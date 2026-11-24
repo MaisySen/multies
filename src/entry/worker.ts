@@ -681,7 +681,8 @@ async function runScheduledSteps(deps: Deps) {
       deps.log?.info("cron.lease_skipped", { lease: "scheduled_tick" });
       return;
     }
-    await runCronSteps(deps, scheduledSteps(deps));
+    // F3: each pass has its own time limit, so the final flush is always reached; a failed or timed out pass flushes at once.
+    await runCronSteps(deps, scheduledSteps(deps), { flush: () => flushReporting() });
   } finally {
     if (claimed) {
       await releaseCronLease(deps, "scheduled_tick", holder).catch((err: unknown) => {
