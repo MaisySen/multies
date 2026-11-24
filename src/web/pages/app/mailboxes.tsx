@@ -102,7 +102,12 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
     <>
       {/* R39 premium pass 5: each mailbox a card with a tinted avatar tile, a kind pill and a storage ring. */}
       <ul className="space-y-2" aria-label="Mailboxes" data-testid="mailbox-cards">
-        {data.map((m) => { const locked = m.openable === false; return (
+        {data.map((m) => {
+          const locked = m.openable === false;
+          // PRIV1b (P59): a personal mailbox is suspended or deleted only by its owner; once the owner left, the workspace owner.
+          const orphan = !!m.personal && !!team.data && !team.data.members.some((x) => x.userId === m.ownerUserId);
+          const removable = !m.personal || m.ownerUserId === me.data?.user.id || (orphan && me.data?.organization?.role === "owner");
+          return (
           <li key={m.id}>
             <Card className="flex items-center gap-3 p-3.5 transition-shadow duration-200 hover:shadow-[var(--shadow-e2)] motion-reduce:transition-none sm:gap-4" data-testid="mailbox-card">
               <AvatarTile label={initials(m.displayName)} name={m.address} />
@@ -126,10 +131,10 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
                 {!locked && <MenuItem icon={<IconEdit />} onSelect={() => setEditing(m)}>Edit</MenuItem>}
                 {!locked && !m.personal && <MenuItem icon={<IconUserCheck />} onSelect={() => setAssigning(m)}>Assign to person</MenuItem>}
                 {!locked && m.personal && m.ownerUserId === me.data?.user.id && <MenuItem icon={<IconTeam />} onSelect={() => setMakingShared(m)}>Make shared</MenuItem>}
-                {m.status === "active"
+                {!removable ? null : m.status === "active"
                   ? <MenuItem icon={<IconPause />} onSelect={() => update.mutate({ id: m.id, status: "suspended" })}>Suspend</MenuItem>
                   : <MenuItem icon={<IconPlay />} onSelect={() => update.mutate({ id: m.id, status: "active" })}>Reactivate</MenuItem>}
-                <MenuItem icon={<IconTrash />} danger onSelect={() => setDeleting(m)}>Delete</MenuItem>
+                {removable && <MenuItem icon={<IconTrash />} danger onSelect={() => setDeleting(m)}>Delete</MenuItem>}
               </Menu>
             </Card>
           </li>
