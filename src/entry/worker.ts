@@ -639,7 +639,8 @@ const handler = {
     const { deps } = await getReady(env);
     // OPS1 feature flags: the background passes follow the platform wide value (a global kill switch stops them too).
     await loadFlagOverridesSafe(deps);
-    ctx.waitUntil(runScheduledSteps(deps));
+    // W3: run here, not handed to waitUntil, so the invocation lives as long as its passes; a timed out pass is kept alive.
+    await runScheduledSteps(deps, ctx);
   },
 };
 
@@ -672,7 +673,7 @@ export function scheduledSteps(deps: Deps): CronStep[] {
 }
 
 /** R43 + MPLAT-96: claims the cross-tick lease, runs passes sequentially, then releases lease & flushes reporting. */
-async function runScheduledSteps(deps: Deps) {
+async function runScheduledSteps(deps: Deps, ctx: ExecutionContext) {
   const holder = crypto.randomUUID();
   let claimed = false;
   try {
@@ -681,8 +682,8 @@ async function runScheduledSteps(deps: Deps) {
       deps.log?.info("cron.lease_skipped", { lease: "scheduled_tick" });
       return;
     }
-    // F3: each pass has its own time limit, so the final flush is always reached; a failed or timed out pass flushes at once.
-    await runCronSteps(deps, scheduledSteps(deps), { flush: () => flushReporting() });
+    // F3 + W3: each pass has its own time limit, flushes reported passes, and timed out passes stay registered with waitUntil.
+    await runCronSteps(deps, scheduledSteps(deps), { flush: () => flushReporting(), keepAlive: (p) => ctx.waitUntil(p.then(() => flushReporting())) });
   } finally {
     if (claimed) {
       await releaseCronLease(deps, "scheduled_tick", holder).catch((err: unknown) => {
