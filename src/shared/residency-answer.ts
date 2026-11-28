@@ -1,0 +1,2 @@
+/** R60: the plain-language residency answer used on Landing, Pricing and Legal without pulling full residency tables. */
+export const RESIDENCY_ANSWER = "Multies does not offer Australia only storage today. Your workspace data, including mail synced from a connected mailbox, is stored in our database in our hosting provider's Oceania region, and our app servers run in Sydney. Some supporting services run outside Australia, mainly in the United States. Each one is listed below with the data it sees.";

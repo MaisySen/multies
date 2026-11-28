@@ -427,10 +427,10 @@ export function SocialAccountsPage() {
   const soc1 = useSoc1On();
   const pages = useSocialPages(soc1);
   const [openPicker, setOpenPicker] = useState<string | null>(null);
-  useConnectReturn((a) => { if (soc1 && a.app === "facebook") setOpenPicker(a.id); });
+  const { confirming } = useConnectReturn((a) => { if (soc1 && a.app === "facebook") setOpenPicker(a.id); });
   const qc = useQueryClient();
   const status = useAppsStatus();
-  const accounts = useAppAccounts();
+  const accounts = useAppAccounts(!confirming);
   const health = useAccountHealth();
   const connect = useConnect();
   const [removing, setRemoving] = useState<ConnectedAccountView | null>(null);

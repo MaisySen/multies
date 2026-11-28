@@ -229,15 +229,17 @@ function GridSkeleton() {
 }
 
 /** Coming back from the provider's sign in page: confirm the account, say so, and tidy the address bar. */
-export function useConnectReturn(onConnected?: (a: ConnectedAccountView) => void) {
+export function useConnectReturn(onConnected?: (a: ConnectedAccountView) => void): { confirming: boolean } {
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
-  const done = useRef(false);
+  const handled = useRef<string | null>(null);
+  const id = params.get("connected_account_id");
+  const st = params.get("status");
+  const confirming = !!(id || st);
   useEffect(() => {
-    const id = params.get("connected_account_id");
-    const st = params.get("status");
-    if (done.current || (!id && !st)) return;
-    done.current = true;
+    const key = `${id ?? ""}:${st ?? ""}`;
+    if (!confirming || handled.current === key) return;
+    handled.current = key;
     const clean = () => setParams((p) => { p.delete("connected_account_id"); p.delete("status"); p.delete("app"); return p; }, { replace: true });
     if (st && st !== "success") { toast.error("The connection was not finished. Try again when you are ready."); clean(); return; }
     if (!id) { clean(); return; }
@@ -252,7 +254,8 @@ export function useConnectReturn(onConnected?: (a: ConnectedAccountView) => void
       .catch((e) => toast.error(errorMessage(e, "Couldn't confirm the connection. Refresh to check.")))
       .finally(() => { void qc.invalidateQueries({ queryKey: appsKeys.accounts }); clean(); });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params, qc, setParams]);
+  }, [confirming, id, st, qc, setParams]);
+  return { confirming };
 }
 
 export function useConnect() {
@@ -266,9 +269,9 @@ export function useConnect() {
 const PAGE = 24; // R82F (MB-280): a lighter first screen; "Show more apps" adds more
 
 function AppsGallery({ canManage }: { canManage: boolean }) {
-  useConnectReturn();
+  const { confirming } = useConnectReturn();
   const qc = useQueryClient();
-  const accounts = useAppAccounts();
+  const accounts = useAppAccounts(!confirming);
   const connect = useConnect();
   // R82F (MB-284): the search and the category live in the address, so Back from a sign in page (or a link to
   // ?group=social) lands on the same list.

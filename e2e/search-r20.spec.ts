@@ -98,8 +98,8 @@ test("Cmd+K finds a word in a doc, a task and a chat message and opens each; My 
   await expect(dialog.getByText(/Nothing matches|No results for/).first()).toBeVisible(); // R98 copy when SEARCH_R98 is on
   await page.keyboard.press("Escape");
 
-  // My Work: first in the nav, my task due today is there and opens.
-  await page.getByRole("link", { name: "My Work" }).first().click();
+  // My Work: Home in the rail opens it, and my task due today is there and opens.
+  await page.getByTestId("rail-home").click();
   await expect(page).toHaveURL(/\/app\/my-work/);
   await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
   await expect(page.getByText("My Work", { exact: true }).last()).toBeVisible();

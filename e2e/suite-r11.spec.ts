@@ -50,7 +50,8 @@ test("creates an incoming webhook and turns a post into a task", async () => {
   const res = await page.request.post(new URL(url).pathname, { data: { title: "E2E enquiry from the website", message: "Two rooms, next week" } });
   expect(res.status()).toBe(201);
   const tasks = (await (await page.request.get("/api/tasks")).json()).tasks as { title: string }[];
-  expect(tasks.some((t) => t.title === "E2E enquiry from the website")).toBe(true);
+  const triage = (await (await page.request.get("/api/triage")).json()).items as { title: string }[];
+  expect([...tasks, ...triage].some((t) => t.title === "E2E enquiry from the website")).toBe(true);
   await page.reload();
   await expect(page.getByText("Working")).toBeVisible();
   await page.getByRole("button", { name: "Recent calls" }).click();

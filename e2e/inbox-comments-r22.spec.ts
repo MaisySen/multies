@@ -23,18 +23,25 @@ test("a team note on a thread mentions a teammate, who gets a notification that 
   expect((await page.request.post("/api/account/onboarding", { data: { name: "Alex Rivera", timezone: "Australia/Sydney", locale: "en-AU", company: `Acme ${tag}`, workspaceTimezone: "Australia/Sydney" }, headers })).status()).toBeLessThan(300);
   await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
 
-  // Claim a personal sender address and a shared team inbox mailbox via a workspace key (PRIV1a/b), then deliver a thread.
-  const senderRes = await page.request.post("/api/free-address", { data: { localPart: `alex.${tag}`, displayName: "Alex Rivera" }, headers });
-  expect(senderRes.status(), await senderRes.text()).toBe(201);
-  const sender = (await senderRes.json()).mailbox as { id: string; address: string };
+  // Claim a shared team inbox mailbox via a workspace key (PRIV1a/b), and send mail from a separate user so each person claims one free address.
   const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Setup" }, headers });
   expect(keyRes.status()).toBe(201);
   const apiKey = (await keyRes.json()).secret as string;
   const deskRes = await page.request.post(`${base}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Desk Support" } });
   expect(deskRes.status(), await deskRes.text()).toBe(201);
-  const desk = (await deskRes.json()).mailbox as { id: string; address: string };
-  const sent = await page.request.post("/api/mail/send", { headers, data: { mailboxId: sender.id, to: [desk.address], subject: "Password reset not arriving", text: "Hi team, I have not received my password reset email yet." } });
+  const deskJson = await deskRes.json();
+  const desk = (deskJson.mailbox ?? deskJson) as { id: string; address: string };
+  const sCtx = await browser.newContext({ baseURL: base, extraHTTPHeaders: process.env.E2E_BASE_URL ? {} : { "x-forwarded-for": ip() } });
+  const sPage = await sCtx.newPage();
+  const sEmail = `sender-${tag}@example.com`;
+  expect((await sPage.request.post("/api/auth/sign-up/email", { data: { name: "Sam Sender", email: sEmail, password: "a-strong-password" }, headers })).status()).toBe(200);
+  await confirmEmail(sPage.request, sEmail);
+  const senderRes = await sPage.request.post("/api/free-address", { data: { localPart: `sender.${tag}`, displayName: "Sam Sender" }, headers });
+  expect(senderRes.status(), await senderRes.text()).toBe(201);
+  const sender = (await senderRes.json()).mailbox as { id: string; address: string };
+  const sent = await sPage.request.post("/api/mail/send", { headers, data: { mailboxId: sender.id, to: [desk.address], subject: "Password reset not arriving", text: "Hi team, I have not received my password reset email yet." } });
   expect(sent.status(), await sent.text()).toBe(201);
+  await sCtx.close();
 
   const threads = (await (await page.request.get("/api/agents/threads")).json()).data as { id: string; subject: string; mailboxId: string }[];
   const thread = threads.find((t) => t.subject === "Password reset not arriving") ?? threads[0];
@@ -50,6 +57,7 @@ test("a team note on a thread mentions a teammate, who gets a notification that 
   expect((await priya.request.post("/api/auth/sign-up/email", { data: { name: "Priya Shah", email, password: "a-strong-password" }, headers })).status()).toBe(200);
   await confirmEmail(priya.request, email);
   expect((await priya.request.post(`/api/invites/${token}/accept`, { headers })).status()).toBe(200);
+  expect((await priya.request.patch("/api/account/preferences", { data: { timezone: "Australia/Sydney", locale: "en-AU" }, headers })).status()).toBe(200);
   // An earlier note from Priya, so the card reads like a real conversation.
   expect((await priya.request.post(`/api/threads/${thread.id}/comments`, { data: { body: "Kai is on the Pro plan. The reset mails bounced on Monday after their DNS change." }, headers })).status()).toBe(201);
 

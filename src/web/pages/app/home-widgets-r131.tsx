@@ -75,7 +75,8 @@ function useNear<T extends HTMLElement>(): [React.RefObject<T | null>, boolean] 
     if (!el || typeof IntersectionObserver === "undefined") { setNear(true); return; }
     const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setNear(true); }, { rootMargin: "300px" });
     io.observe(el);
-    return () => io.disconnect();
+    const timer = window.setTimeout(() => setNear(true), 1500);
+    return () => { io.disconnect(); window.clearTimeout(timer); };
   }, [near]);
   return [ref, near];
 }

@@ -44,7 +44,7 @@ test("plan, fill, start and complete a sprint, carrying the unfinished task over
 
   // Finish one task from the task panel.
   await page.getByRole("list", { name: "Sprint tasks" }).getByRole("button", { name: "Design the new pricing page" }).click();
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
   await expect(panel.getByLabel("Move to sprint")).toHaveValue(/spr_/);
   await expect(panel.getByLabel("Estimate")).toHaveValue("5");
   await panel.getByRole("button", { name: "Mark as done" }).click();

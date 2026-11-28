@@ -28,8 +28,8 @@ export function AskAboutButton({ kind, id, title, compact = false, wrap }: { kin
   const link = (
     <Link to={askAboutHref(kind, id, title)} data-testid="ask-about-this"
       className={compact
-        ? `inline-flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5 ${focus}`
-        : `inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-medium text-fg transition-colors duration-150 hover:bg-hover max-sm:min-h-11 ${focus}`}
+        ? `inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5 ${focus}`
+        : `inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-2.5 text-[13px] font-medium text-fg transition-colors duration-150 hover:bg-hover max-sm:min-h-11 ${focus}`}
       aria-label={compact ? "Ask about this" : undefined} title="Ask a question about this item">
       <IconSparkle className={compact ? "h-4 w-4" : "h-4 w-4 text-muted"} aria-hidden />
       {!compact && <span>Ask about this</span>}

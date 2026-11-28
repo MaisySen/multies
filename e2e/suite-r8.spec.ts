@@ -30,7 +30,8 @@ test("add a custom field, set it on a task and filter the list by it", async ({ 
   await page.goto(`/app/tasks?project=${project.id}&view=list`);
   // The demo's fields show as columns.
   await expect(page.getByTestId("task-table").getByRole("columnheader", { name: "Budget" })).toBeVisible();
-  await page.getByRole("button", { name: "Fields" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "Fields", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Custom fields" });
   await dialog.getByLabel("New field name").fill("Region");
   await dialog.getByLabel("New field type").selectOption("select");
@@ -42,7 +43,7 @@ test("add a custom field, set it on a task and filter the list by it", async ({ 
   const tasks = (await (await page.request.get(`/api/tasks?projectId=${project.id}`)).json()).tasks as { id: string; title: string }[];
   const target = tasks.find((t) => t.title.startsWith("Check SPF"))!;
   await page.goto(`/app/tasks?project=${project.id}&view=list&task=${target.id}`);
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
   await panel.getByRole("combobox", { name: "Region" }).selectOption({ label: "VIC" });
   await expect.poll(async () => {
     const d = await (await page.request.get(`/api/tasks/${target.id}`)).json();
@@ -52,6 +53,7 @@ test("add a custom field, set it on a task and filter the list by it", async ({ 
   await page.keyboard.press("Escape");
   await page.goto(`/app/tasks?project=${project.id}&view=list`);
 
+  await page.getByTestId("tasks-more-filters").click();
   await page.getByRole("button", { name: "Field filter" }).click();
   const picker = page.getByRole("group", { name: "Field filter" });
   await picker.getByLabel("Filter field").selectOption({ label: "Region" });
@@ -59,7 +61,7 @@ test("add a custom field, set it on a task and filter the list by it", async ({ 
   await picker.getByRole("button", { name: "Apply" }).click();
   await expect(page).toHaveURL(/field\./);
   await expect(page.getByText("Region is VIC")).toBeVisible();
-  const rows = page.getByTestId("task-table").locator("tbody tr");
+  const rows = page.getByTestId("task-table").locator("tbody tr[data-task-id]");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Check SPF");
 });
@@ -67,7 +69,8 @@ test("add a custom field, set it on a task and filter the list by it", async ({ 
 test("invite a guest who sees only that project, and can comment", async ({ page, browser }) => {
   const project = await demo(page);
   await page.goto(`/app/tasks?project=${project.id}&view=list`);
-  await page.getByRole("button", { name: "Guests" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "Guests" }).click();
   const dialog = page.getByRole("dialog", { name: /Guests on/ });
   await dialog.getByLabel("Guest email").fill("maria.guest@example.com");
   await dialog.getByLabel("Guest name").fill("Maria");
@@ -122,7 +125,7 @@ test("an agent's guest invite waits in the approval queue until a person approve
   await page.getByRole("dialog").getByLabel("Name").fill("Agents");
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   const workspaceKey = (await page.getByRole("dialog", { name: "Copy your API key" }).locator("code").first().textContent())!.trim();
-  const made = await request.post("/api/v1/agents", { headers: { authorization: `Bearer ${workspaceKey}` }, data: { name: "Client bot", localPart: `clients${Date.now() % 100000}` } });
+  const made = await request.post("/api/v1/agents", { headers: { authorization: `Bearer ${workspaceKey}` }, data: { name: "Client bot", localPart: `clients${Date.now() % 100000}`, allowedRecipients: ["@example.com"] } });
   expect(made.status()).toBe(201);
   const { apiKey } = await made.json();
 
@@ -137,7 +140,8 @@ test("an agent's guest invite waits in the approval queue until a person approve
   expect(out.inviteUrl).toBeUndefined();
 
   await page.goto(`/app/tasks?project=${project.id}&view=list`);
-  await page.getByRole("button", { name: "Guests" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "Guests" }).click();
   const dialog = page.getByRole("dialog", { name: /Guests on/ });
   await expect(dialog.getByRole("listitem").filter({ hasText: email })).toContainText("Waiting for approval");
   await page.keyboard.press("Escape");
@@ -155,7 +159,8 @@ test("an agent's guest invite waits in the approval queue until a person approve
   await expect(page.getByText("Approved and sent").first()).toBeVisible();
 
   await page.goto(`/app/tasks?project=${project.id}&view=list`);
-  await page.getByRole("button", { name: "Guests" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "Guests" }).click();
   await expect(page.getByRole("dialog", { name: /Guests on/ }).getByRole("listitem").filter({ hasText: email })).toContainText("Invited");
 
   await guest.goto(link);

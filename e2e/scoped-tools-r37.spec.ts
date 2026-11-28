@@ -90,11 +90,12 @@ test("a key made with picked areas shows only its tools, and the docs preview fi
 
   await page.goto("/developers/mcp");
   await expect(page.getByRole("heading", { name: "All tools" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("scope-preview-count")).not.toHaveText("0");
   const total = Number(await page.getByTestId("scope-preview-count").textContent());
   await page.getByTestId("scope-preview").getByRole("button", { name: "Read only" }).click();
+  await expect(page.locator("article#create_task")).toHaveCount(0);
   const readOnly = Number(await page.getByTestId("scope-preview-count").textContent());
   expect(readOnly).toBeLessThan(total);
-  await expect(page.locator("article#create_task")).toHaveCount(0);
   await expect(page.locator("article#list_tasks")).toBeVisible();
   await expect(page.locator("article#list_tasks")).toContainText("Real result");
   await ctx.close();

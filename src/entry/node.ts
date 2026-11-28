@@ -7,6 +7,7 @@ import { fakeAskAi, fakeAskAllowed } from "../server/services/ask-fake"; // R110
 import { MemoryToolFileStore } from "../server/services/tools/p2-bindings";
 import { isKnownPage } from "../shared/known-routes";
 import { movedPath } from "../shared/nav-menu"; // R121
+import { canonicalUrl, metaFor, OG_IMAGE, SITE_URL } from "../web/components/seo-meta";
 import * as Sentry from "@sentry/node";
 import { sentryPrivacy } from "../shared/sentry-scrub";
 import { S3BodyStore } from "../server/services/storage/body-store";
@@ -112,6 +113,28 @@ setInterval(tick, 10 * 60_000).unref();
 setTimeout(tick, 5_000).unref();
 
 const webRoot = path.resolve("dist/web");
+const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function withNodePageMeta(html: string, p: string): string {
+  const meta = metaFor(p);
+  const url = `${SITE_URL}${p === "/" ? "/" : p.replace(/\/+$/, "")}`;
+  const img = meta.image ?? OG_IMAGE;
+  let out = html
+    .replace(/<title>[^<]*<\/title>/, `<title>${escHtml(meta.title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*"/, `<meta name="description" content="${escAttr(meta.description)}"`)
+    .replace(/<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${escAttr(canonicalUrl(p))}"`)
+    .replace(/<meta property="og:title" content="[^"]*"/, `<meta property="og:title" content="${escAttr(meta.title)}"`)
+    .replace(/<meta property="og:description" content="[^"]*"/, `<meta property="og:description" content="${escAttr(meta.description)}"`)
+    .replace(/<meta property="og:url" content="[^"]*"/, `<meta property="og:url" content="${escAttr(url)}"`)
+    .replace(/<meta property="og:image" content="[^"]*"/, `<meta property="og:image" content="${escAttr(img)}"`)
+    .replace(/<meta property="og:image:alt" content="[^"]*"/, `<meta property="og:image:alt" content="${escAttr(meta.title)}"`)
+    .replace(/<meta name="twitter:title" content="[^"]*"/, `<meta name="twitter:title" content="${escAttr(meta.title)}"`)
+    .replace(/<meta name="twitter:description" content="[^"]*"/, `<meta name="twitter:description" content="${escAttr(meta.description)}"`)
+    .replace(/<meta name="twitter:image" content="[^"]*"/, `<meta name="twitter:image" content="${escAttr(img)}"`);
+  if (meta.noindex && !/<meta name="robots"/.test(out)) out = out.replace("</head>", '<meta name="robots" content="noindex" />\n  </head>');
+  return out;
+}
+
 if (existsSync(webRoot)) {
   // gzip or brotli for the app's static files (Workers compress at the edge).
   app.use("/*", compress());
@@ -142,7 +165,7 @@ if (existsSync(webRoot)) {
   // Semgrep (QUAL1): not an open redirect. movedPath answers only for the old mail setup paths, always with a fixed
   // /app/settings/ prefix on our own site; the query string rides along (tests/open-redirect-qual1.test.ts).
   app.get("*", (c, next) => { const moved = config.navP2R121 ? movedPath(c.req.path) : null; return moved ? c.redirect(`${moved}${new URL(c.req.url).search}`, 302) : next(); }); // nosemgrep: ajinabraham.njsscan.redirect.open_redirect.express_open_redirect
-  app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.notFound() : c.html(withOriginHints(pageHtml(c.req.path, new URL(c.req.url).search), hints), isKnownPage(c.req.path) ? 200 : 404)));
+  app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.notFound() : c.html(withNodePageMeta(withOriginHints(pageHtml(c.req.path, new URL(c.req.url).search), hints), c.req.path), isKnownPage(c.req.path) ? 200 : 404)));
 }
 
 const port = Number(process.env.PORT ?? 8787);

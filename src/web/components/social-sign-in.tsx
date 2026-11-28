@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { toast } from "sonner";
 import { GoogleSignInButton, MicrosoftLogo, ProviderButton } from "./google-button";
-import { authClient, unwrap } from "@/web/lib/auth-client";
 import { useConfig } from "@/web/lib/queries";
+import { toastError } from "@/web/lib/toast-lazy";
 import { tr } from "@/web/i18n"; // R104
 
 /**
@@ -32,12 +31,13 @@ export function SocialSignInButtons({ callbackURL, loginHint }: { callbackURL: s
   const go = async (connection: SocialConnectionId) => {
     setBusy(connection);
     try {
+      const { authClient, unwrap } = await import("@/web/lib/auth-client");
       await unwrap(authClient.signIn.social({
         provider: "auth0", callbackURL, errorCallbackURL: "/login?error=oauth",
         ...(loginHint ? { loginHint } : {}),
         additionalParams: { connection },
       }));
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
+    } catch (e) { toastError(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
   };
   return (
     <div className="space-y-2" data-testid="social-sign-in">

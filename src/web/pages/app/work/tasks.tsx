@@ -495,6 +495,7 @@ export function NewTaskDialog({ projects, projectId, statusId, onClose, onCreate
       <label className="mr-auto inline-flex min-h-10 cursor-pointer items-center gap-2 text-[13px] text-muted"><input type="checkbox" className="h-4 w-4 accent-[var(--color-brand)]" checked={keepGoing} onChange={(e) => setKeepGoing(e.target.checked)} />{tr("tasks.add_another")}</label>
       <Button variant="secondary" onClick={onClose}>{keepGoing ? "Done" : "Cancel"}</Button><Button loading={busy} disabled={!title.trim()} onClick={() => void submit()}>{keepGoing ? "Add task" : "Create task"}</Button></>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
         <Field label={tr("common.title")}>{(f) => <Input {...f} ref={titleRef} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("tasks.what_needs_doing")} />}</Field>
         <TypePicker value={type} onChange={setType} />
         <div className="grid grid-cols-2 gap-3">

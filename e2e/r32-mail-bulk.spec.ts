@@ -20,6 +20,7 @@ async function list(page: Page, mailboxId: string, extra: string) {
 test("select with X, archive with E, Undo restores; Shift+click range; bulk mark read", async ({ page }) => {
   test.setTimeout(180_000);
   await demo(page);
+  expect((await page.request.put("/api/mail/splits/style", { data: { style: "classic" }, headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
   const overview = await (await page.request.get("/api/mail/overview")).json();
   const mb = [...overview.mailboxes].sort((a, b) => (b.folders.inbox?.total ?? 0) - (a.folders.inbox?.total ?? 0))[0] as { id: string };
   const important = await list(page, mb.id, "folder=inbox&split=important");

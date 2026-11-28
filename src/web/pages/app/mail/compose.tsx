@@ -277,22 +277,22 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
           )}
           <AttachmentChips c={att} />{/* Tools P2: Tools results and local files in one row */}
           <AlsoReplying people={presence.people} />
-          <div data-testid="compose-foot" className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 max-sm:px-1.5 max-sm:py-1 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+          <div data-testid="compose-foot" className="flex items-center justify-between gap-2 border-t border-line px-4 py-3 max-sm:gap-0.5 max-sm:px-1 max-sm:py-1 max-sm:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
             {/* R48 mobile: on a phone Send is in the header, so this row is one line of 44 px controls even at 360 px. */}
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 max-sm:flex-nowrap max-sm:gap-x-0.5">
               <Button type="submit" disabled={!d.to.trim() || !d.mailboxId || !!unverified} className="max-sm:hidden"><IconSend className="h-4 w-4" />{tr("common.send")}</Button>
-              {saveState && <span className="text-[12px] text-subtle" role="status" data-testid="draft-autosave">{saveState === "saving" ? tr("compose.saving") : saveState === "saved" ? tr("common.saved") : tr("compose.not_saved_yet")}</span>}
+              {saveState && <span className="text-[12px] text-subtle max-sm:sr-only" role="status" data-testid="draft-autosave">{saveState === "saving" ? tr("compose.saving") : saveState === "saved" ? tr("common.saved") : tr("compose.not_saved_yet")}</span>}
               {/* Tools P2: attachments go now, not later (Tools results are kept for an hour; scheduled sends carry no files yet). */}
               <SendLaterMenu disabled={!d.to.trim() || att.count > 0 || !!unverified} onPick={(when) => send(true, when)} />
-              <AttachButton c={att} />
-              {docsPlus && <SpellButton compact getText={() => d.text} onFix={(f) => setD((x) => ({ ...x, text: fixPlainText(x.text, f) }))} />}
+              <AttachButton c={att} className="max-sm:shrink-0" />
+              {docsPlus && <SpellButton compact className="max-sm:hidden" getText={() => d.text} onFix={(f) => setD((x) => ({ ...x, text: fixPlainText(x.text, f) }))} />}
               <SendSecurelyButton bodyRef={bodyRef} text={d.text} files={att.items} onRemoveFile={att.remove}
                 onText={(text, cursor) => { setD((x) => ({ ...x, text })); requestAnimationFrame(() => { bodyRef.current?.focus(); bodyRef.current?.setSelectionRange(cursor, cursor); }); }} />
               <span className="hidden items-center gap-1 text-[11px] text-subtle sm:flex"><Kbd>⌘</Kbd><Kbd>↵</Kbd></span>
-              <label className="ml-1 flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-muted hover:bg-hover max-sm:ml-0 max-sm:min-h-11 max-sm:px-2" title={tr("compose.how_long_you_have_to_undo_after_pressing_send")}>
-                <IconUndo className="h-3.5 w-3.5" aria-hidden />
+              <label className="ml-1 flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-muted hover:bg-hover max-sm:ml-0 max-sm:min-h-11 max-sm:shrink-0 max-sm:gap-0 max-sm:px-0" title={tr("compose.how_long_you_have_to_undo_after_pressing_send")}>
+                <IconUndo className="h-3.5 w-3.5 max-sm:hidden" aria-hidden />
                 <Select bare value={undoSeconds} onChange={(e) => setUndoSeconds(parseUndoSeconds(e.target.value))} className="cursor-pointer bg-transparent outline-none" aria-label={tr("compose.undo_send_window")}
-                  phoneClassName="inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap bg-transparent text-left text-[13px]">
+                  phoneClassName="inline-flex h-11 w-11 shrink-0 items-center justify-center whitespace-nowrap bg-transparent text-center text-[13px]">
                   {UNDO_SEND_CHOICES.map((n) => <option key={n} value={n}>{n} s</option>)}
                 </Select>
               </label>

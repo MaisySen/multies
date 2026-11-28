@@ -137,28 +137,8 @@ export const SECTIONS_P2: Section[] = [
 ];
 
 /** Settings, Mail setup (plan section 3): the setup pages that left the Mail sidebar, inside the one Settings sidebar. */
-export const MAIL_SETUP: { to: string; label: string; old?: string }[] = [
-  { to: "/app/settings/mailboxes", label: "Mailboxes", old: "/app/mailboxes" },
-  { to: "/app/settings/domains", label: "Domains", old: "/app/domains" },
-  { to: "/app/settings/deliverability", label: "Deliverability", old: "/app/deliverability" },
-  { to: "/app/settings/mail", label: "Routing" },
-];
-
-/** Old address prefix to its new home, when the P2 menu is on. Deep links (ids), query and hash ride along. */
-export const MOVED_P2: readonly (readonly [string, string])[] = MAIL_SETUP.filter((m) => m.old).map((m) => [m.old!, m.to] as const);
-
-/** The new address for an old one (null when it did not move). Works on paths with a query or hash. */
-export function movedPath(url: string): string | null {
-  const cut = url.search(/[?#]/);
-  const path = cut < 0 ? url : url.slice(0, cut);
-  const rest = cut < 0 ? "" : url.slice(cut);
-  const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
-  for (const [from, to] of MOVED_P2) {
-    if (clean === from) return `${to}${rest}`;
-    if (clean.startsWith(`${from}/`)) return `${to}${clean.slice(from.length)}${rest}`;
-  }
-  return null;
-}
+import { movedPath } from "./moved-path";
+export { MAIL_SETUP, MOVED_P2, movedPath } from "./moved-path";
 
 /** The address to link to: the new home while the P2 menu is on, the old address otherwise. */
 export const navHref = (url: string, p2: boolean): string => (p2 ? movedPath(url) ?? url : url);

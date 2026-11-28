@@ -4,7 +4,7 @@
  */
 import { freeHeadline } from "../../shared/free-plan";
 import { SWITCH_SOURCES } from "../../shared/switch-sources";
-import { AREAS } from "../../shared/marketing-areas";
+import { AREA_SUMMARIES } from "../../shared/marketing-areas-summary";
 
 export const SITE_URL = "https://multies.si";
 export const OG_IMAGE = `${SITE_URL}/og-image.png`;
@@ -38,7 +38,7 @@ export const PUBLIC_META: Record<string, PageMeta> = {
   "/whats-new": { title: "What's new | Multies", description: "New in Multies, newest first: invoices and quotes, booking, Ask, contracts, files, newsletters and more.", image: `${SITE_URL}/og/whats-new.jpg` },
   // W1: the features list and one page per product area, each with its own link preview picture.
   "/features": { title: "Features | Multies", description: "Mail, tasks, chat, docs, files, meetings, booking, contacts, invoices, signing, social and AI agents, in one workspace on your own domain.", image: `${SITE_URL}/og/features.jpg` },
-  ...Object.fromEntries(AREAS.map((a) => [`/features/${a.slug}`, { title: a.title, description: a.description, image: `${SITE_URL}/og/${a.slug}.jpg` }])),
+  ...Object.fromEntries(AREA_SUMMARIES.map((a) => [`/features/${a.slug}`, { title: a.title, description: a.description, image: `${SITE_URL}/og/${a.slug}.jpg` }])),
   "/privacy": { title: "Privacy policy | Multies", description: "What Multies collects, why, where it is processed and how to delete it. Workspace data, including synced mail, is stored in the Oceania region; some services run in the United States. Not Australia only." },
   "/terms": { title: "Terms of service | Multies", description: "The terms for using Multies' email, work management and agent features." },
   "/acceptable-use": { title: "Acceptable use policy | Multies", description: "What you may and may not send or store with Multies." },

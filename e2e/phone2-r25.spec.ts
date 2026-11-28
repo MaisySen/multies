@@ -221,7 +221,11 @@ test("walk: nav drawer, compose, task panel, meeting, docs toolbar and Settings 
   expect(barBox.x + barBox.width).toBeLessThanOrEqual(390);
   expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   for (const b of await bar.getByRole("button").all()) await atLeast40Settled(`toolbar ${await b.getAttribute("aria-label")}`, b);
-  await atLeast40Settled("Delete doc", page.getByRole("button", { name: "Delete doc" }));
+  const moreDoc = page.getByTestId("doc-more").getByRole("button");
+  await atLeast40Settled("More doc actions", moreDoc);
+  await moreDoc.tap();
+  await atLeast40Settled("Delete doc", page.getByRole("menuitem", { name: "Delete doc" }));
+  await page.keyboard.press("Escape");
   await bar.getByRole("button", { name: "Link a page or task" }).tap();
   await noSidewaysScroll("docs link picker");
   await page.keyboard.press("Escape");

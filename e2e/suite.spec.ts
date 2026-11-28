@@ -30,7 +30,7 @@ test("make a task from an email, and see the thread on the task", async ({ page 
   const chip = page.getByTestId("linked-task").filter({ hasText: "To do" });
   await expect(chip).toBeVisible();
   await chip.click();
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
   await expect(panel.getByLabel("Title")).toHaveValue("Launch checklist for Friday");
   const thread = panel.getByRole("region", { name: "Email thread" });
   await expect(thread.getByText("Quick checklist before Friday's launch", { exact: false })).toBeVisible();
@@ -75,7 +75,7 @@ test("a contact is made automatically from mail, with the thread on their timeli
   const row = page.getByTestId("contact-list").getByRole("link", { name: /lena@harbourfresh\.com\.au/ });
   await expect(row).toContainText("Harbourfresh");
   await row.click();
-  await expect(page.getByTestId("contact-timeline").getByText(subject)).toBeVisible();
+  await expect(page.getByTestId("crm-timeline").or(page.getByTestId("contact-timeline")).first().getByText(subject)).toBeVisible();
   // Mail that arrived before the suite existed is in contacts too.
   await page.goto("/app/contacts");
   await page.getByLabel("Search contacts").fill("maria");
@@ -102,10 +102,15 @@ test("an agent makes and finishes a task with MCP tool calls, and the team sees 
   const made = await call("create_task", { title: "Chase the Blue Harbor DNS change", priority: "high", due: "2026-12-01" });
   expect(made.task.ref).toMatch(/^TSK-\d+$/);
   await call("comment_on_task", { id: made.task.ref, body: "Asked Maria's IT contact for access." });
+  // AIS1: tasks created by an API key wait in Triage until a person accepts them.
+  if (made.task.triage?.state === "pending") {
+    const acc = await page.request.post(`/api/triage/${made.task.id}/accept`, { headers: { origin: new URL(page.url()).origin }, data: {} });
+    expect(acc.status()).toBe(200);
+  }
   const listed = await call("list_tasks", { q: "Blue Harbor DNS" });
   expect(listed.tasks.map((t: { ref: string }) => t.ref)).toContain(made.task.ref);
   await page.goto(`/app/tasks?view=list&task=${made.task.id}`);
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
   await expect(panel.getByLabel("Title")).toHaveValue("Chase the Blue Harbor DNS change");
   await expect(panel.getByRole("region", { name: "Comments" })).toContainText("Asked Maria's IT contact for access.");
 });

@@ -76,3 +76,19 @@ export function criticalIconFiles(root: string): Set<string> {
   const roots = [...["web/main.tsx", "web/pages/landing.tsx"].map((r) => path.join(src, r)), ...frame, ...frame.flatMap((f) => lazyImports(f, src))];
   return iconFilesFor(criticalIconNames(roots, src), path.join(src, "web/components/ui/icons"));
 }
+
+/** Public and auth first-load glyph files kept separate from signed-in /app critical icons. */
+export function publicIconFiles(root: string): Set<string> {
+  const src = path.join(root, "src");
+  const roots = [
+    "web/main.tsx",
+    "web/layouts/marketing.tsx",
+    "web/layouts/auth.tsx",
+    "web/pages/landing.tsx",
+    "web/pages/auth.tsx",
+    "web/pages/pricing.tsx",
+    "web/pages/status.tsx",
+    "web/pages/legal.tsx",
+  ].map((r) => path.join(src, r));
+  return iconFilesFor(criticalIconNames(roots, src), path.join(src, "web/components/ui/icons"));
+}

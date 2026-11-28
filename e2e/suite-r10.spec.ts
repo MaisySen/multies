@@ -114,9 +114,11 @@ test("a task set to repeat weekly makes the next one when done", async () => {
   const tasks = demoTasks;
   const t = tasks[0];
   await page.goto(`/app/tasks?task=${t.id}`);
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
+  const repeatSaved = page.waitForResponse((r) => r.url().includes(`/api/tasks/${t.id}`) && r.request().method() === "PATCH");
   await panel.getByRole("combobox", { name: "Repeat" }).selectOption("weekly");
   await expect(panel.getByTestId("repeat-preview")).toContainText(/Every week/);
+  await repeatSaved;
   const before = ((await (await page.request.get(`/api/tasks?projectId=${t.projectId}`)).json()).tasks as { title: string }[]).filter((x) => x.title === t.title).length;
   await panel.getByRole("button", { name: "Mark as done" }).click();
   await expect.poll(async () => ((await (await page.request.get(`/api/tasks?projectId=${t.projectId}`)).json()).tasks as { title: string }[]).filter((x) => x.title === t.title).length).toBe(before + 1);

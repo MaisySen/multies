@@ -63,6 +63,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800 }, { name: "phon
         await link(write.id, design.id, 3);
         await link(press.id, design.id, -1);
         await page.goto(`/app/tasks?view=timeline&project=${project.id}`);
+        if (size.width < 640) {
+          const showChart = page.getByTestId("timeline-show-chart");
+          await expect(showChart.or(page.getByTestId("timeline-bar-label").first())).toBeVisible({ timeout: 15_000 });
+          if (await showChart.isVisible().catch(() => false)) await showChart.click();
+        }
         await expect(page.getByTestId("timeline-bar-label").first()).toBeVisible({ timeout: 15_000 });
         await page.waitForTimeout(900);
         await page.locator(".mm-gantt .wx-chart").first().evaluate((el) => { el.scrollLeft = 0; });

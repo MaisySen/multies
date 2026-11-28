@@ -23,16 +23,22 @@ test("a round robin mail rule assigns new support threads to two people in turn;
   expect((await page.request.post("/api/account/onboarding", { data: { name: "Alex Rivera", timezone: "Australia/Sydney", locale: "en-AU", company: `Rules ${tag}`, workspaceTimezone: "Australia/Sydney" }, headers })).status()).toBeLessThan(300);
   await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
 
-  // Claim a shared team mailbox (API key) and a founders sender mailbox so mail can flow internally.
-  const foundersRes = await page.request.post("/api/free-address", { data: { localPart: `founders.${tag}`, displayName: "Founders" }, headers });
-  expect(foundersRes.status(), await foundersRes.text()).toBe(201);
-  const founders = (await foundersRes.json()).mailbox as { id: string; address: string; localPart: string };
+  // Claim a shared team mailbox (API key), and send inbound mail from a separate user so each person claims one free address.
   const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Rules Setup" }, headers });
   expect(keyRes.status()).toBe(201);
   const apiKey = (await keyRes.json()).secret as string;
   const deskRes = await page.request.post(`${base}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Support Desk" } });
   expect(deskRes.status(), await deskRes.text()).toBe(201);
-  const support = (await deskRes.json()).mailbox as { id: string; address: string; localPart: string };
+  const deskJson = await deskRes.json();
+  const support = (deskJson.mailbox ?? deskJson) as { id: string; address: string; localPart: string };
+  const fCtx = await browser.newContext({ baseURL: base, extraHTTPHeaders: process.env.E2E_BASE_URL ? {} : { "x-forwarded-for": ip() } });
+  const fPage = await fCtx.newPage();
+  const fEmail = `founders-${tag}@example.com`;
+  expect((await fPage.request.post("/api/auth/sign-up/email", { data: { name: "Sam Founder", email: fEmail, password: "a-strong-password" }, headers })).status()).toBe(200);
+  await confirmEmail(fPage.request, fEmail);
+  const foundersRes = await fPage.request.post("/api/free-address", { data: { localPart: `founders.${tag}`, displayName: "Founders" }, headers });
+  expect(foundersRes.status(), await foundersRes.text()).toBe(201);
+  const founders = (await foundersRes.json()).mailbox as { id: string; address: string; localPart: string };
   expect(support && founders).toBeTruthy();
 
   // A second person who can open the shared desk mailbox.
@@ -64,9 +70,10 @@ test("a round robin mail rule assigns new support threads to two people in turn;
 
   // Two new emails arrive at support (sent from the founders mailbox, delivered inside the workspace).
   for (const subject of ["Order 1182 arrived damaged", "Can I move my billing date"]) {
-    const r = await page.request.post("/api/mail/send", { data: { mailboxId: founders.id, to: [support.address], subject, text: "Hi team, can you help with this?" }, headers });
+    const r = await fPage.request.post("/api/mail/send", { data: { mailboxId: founders.id, to: [support.address], subject, text: "Hi team, can you help with this?" }, headers });
     expect(r.status()).toBe(201);
   }
+  await fCtx.close();
 
   // The shared inbox: each one is with a different person.
   await page.goto("/app/inbox");

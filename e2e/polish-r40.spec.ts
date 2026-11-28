@@ -40,7 +40,8 @@ test("New project starts from a template, statuses under Customize; Add another 
   const page = await ctx.newPage();
   await signUp(page);
   await page.goto("/app/tasks");
-  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "New project" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("radio", { name: /Kanban/ })).toHaveAttribute("aria-checked", "true");
   await expect(dialog.getByLabel("Status name").first()).toBeHidden();

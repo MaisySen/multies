@@ -40,7 +40,7 @@ async function seedOld(page: Page, tag: string, n: number) {
 async function emptyImportant(page: Page) {
   await page.route(/\/api\/mail\/messages\?/, (route) => {
     const u = new URL(route.request().url());
-    if (u.searchParams.get("folder") === "inbox" && u.searchParams.get("split") === "important" && !u.searchParams.get("q")) {
+    if (u.searchParams.get("folder") === "inbox" && (u.searchParams.get("split") === "important" || u.searchParams.get("split") === "primary") && !u.searchParams.get("q")) {
       return route.fulfill({ json: { messages: [], nextCursor: null, asOf: new Date().toISOString() } });
     }
     return route.fallback();

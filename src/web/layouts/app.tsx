@@ -1,7 +1,7 @@
 import { setDisplayLocale } from "@/web/lib/date-input";
 import { badgeCount } from "@/web/lib/format-count";
 import { pageFrameClass, pageWidth } from "@/web/lib/page-width"; // R75: page widths next to the sidebar
-import { Suspense, lazy, useEffect, useState, type ReactElement } from "react";
+import { Suspense, useEffect, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { HostSlot, useStableHost } from "./stable-host"; // R100: the page survives the 1024 px layout switch
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -13,8 +13,9 @@ import { AppearanceControl } from "@/web/components/theme";
 import { Avatar, Kbd } from "@/web/components/ui/misc";
 import { UpdatePill } from "@/web/components/update-pill"; // R32
 import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu itself loads on demand
-import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe } from "@/web/components/tours-r130-entry"; // R130
+import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
 const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
+import { OPEN_CUSTOMISE_MENU_EVENT } from "@/web/lib/customise-menu";
 import { ShortcutsHost } from "@/web/components/shortcuts-sheet"; // R30
 import { openPalette, openShortcutsSheet } from "@/web/lib/shortcuts";
 import { PhoneTabBar } from "@/web/components/phone-tab-bar"; // R46 mobile web
@@ -24,8 +25,8 @@ const CallDockHost = lazyPage(() => import("@/web/pages/app/work/call-r23"), "Ca
 const Onboarding = lazyPage(() => import("@/web/pages/app/onboarding"), "Onboarding");
 const TimerChip = lazyPage(() => import("@/web/pages/app/work/time"), "TimerChip", { quiet: true });
 const CustomiseMenuHost = lazyPage(() => import("@/web/components/nav-p2-r121"), "CustomiseMenuHost", { quiet: true });
-const MoreSheet = lazy(() => import("@/web/components/nav-p2-r121").then((m) => ({ default: m.MoreSheet })));
-const DesktopShellPanels = lazy(() => import("./desktop-shell-r79").then((m) => ({ default: m.DesktopShellPanels })));
+const MoreSheet = lazyPage(() => import("@/web/components/nav-p2-r121"), "MoreSheet", { quiet: true });
+const DesktopShellPanels = lazyPage(() => import("./desktop-shell-r79"), "DesktopShellPanels", { quiet: true });
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { useWhatsNew } from "@/web/lib/whats-new"; // R53 (MB-133)
 import { useConfig, useMe, useWorkspaces } from "@/web/lib/queries";
@@ -54,7 +55,7 @@ import { LoadErrorStrip } from "@/web/components/load-error-t1g"; // T1G (T1-8)
 import { browserTimeZone, initials, setDisplayTimeZone } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { AppSkeleton } from "./app-skeleton";
-import { PLANS } from "@/shared/plans";
+import { PLAN_NAMES } from "@/shared/plan-names";
 import { prefetchWhenIdle } from "@/web/lib/prefetch";
 import { useCollapsingTitle } from "@/web/lib/large-title";
 import { badgeTotal, useCounts, useTitleCount } from "@/web/lib/counts"; // R34: one counts query for every badge
@@ -63,8 +64,13 @@ import { lazyPage } from "@/web/components/lazy-page";
 import { setLayoutUser, sidebarHiddenOn, useLayout } from "@/web/lib/layout-prefs"; // R79
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { Breadcrumbs, ContextSidebar, CreateMenu, IconRail, SearchEntry, ViewMenu, useSidebarShortcut, type NavCounts } from "./shell"; // R79
+import { registerAppTitleResolver } from "@/web/components/seo";
 import { pageTitle, sectionFor, setNavModel, visibleSections } from "./shell-nav"; // R79; R82F (MB-283) titles; R121 model
-import { tr, tl } from "@/web/i18n"; // R104
+import { addEnglish, tr, tl } from "@/web/i18n"; // R104
+import { enApp } from "@/web/i18n/en-app"; // R104
+
+addEnglish(enApp);
+registerAppTitleResolver(pageTitle);
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -137,6 +143,21 @@ export function AppLayout() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [drawer, setDrawer] = useState(false);
+  const [hostsReady, setHostsReady] = useState(false);
+  const [customiseMounted, setCustomiseMounted] = useState(false);
+  const tourStore = useTourStore();
+  useEffect(() => {
+    const onCustomise = () => setCustomiseMounted(true);
+    window.addEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
+    const id = typeof requestIdleCallback === "function"
+      ? requestIdleCallback(() => setHostsReady(true), { timeout: 900 })
+      : window.setTimeout(() => setHostsReady(true), 600);
+    return () => {
+      window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(id as number);
+      else clearTimeout(id as number);
+    };
+  }, []);
   // F13 (R121 bug 2): Escape or a tap on the backdrop closes the phone menu and puts focus back on the More tab.
   const closeDrawerBack = () => { setDrawer(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-more"]')?.focus()); };
   useEffect(() => {
@@ -377,12 +398,12 @@ export function AppLayout() {
         </main>
         <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
         <PaletteHost onSignOut={signOut} />
-        <Suspense fallback={null}><ToursHost /></Suspense>
+        {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         <ShortcutsHost />
-        {config.data?.navP2 && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
-        <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>
-        <Suspense fallback={null}><CallDockHost /></Suspense>
+        {config.data?.navP2 && customiseMounted && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
+        {hostsReady && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
+        {hostsReady && <Suspense fallback={null}><CallDockHost /></Suspense>}
     </div>
   );
 
@@ -463,7 +484,7 @@ function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { 
           <WorkspaceMark name={current?.name} className="h-6 w-6 text-[11px]" onSidebar />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium">{current?.name}</span>
-            <span className="block text-[11px] text-subtle">{current ? PLANS[current.plan].name : ""} plan</span>
+            <span className="block text-[11px] text-subtle">{current ? PLAN_NAMES[current.plan] : ""} plan</span>
           </span>
           <IconChevronsUpDown className="h-4 w-4 shrink-0 text-subtle" />
         </button>)      }>

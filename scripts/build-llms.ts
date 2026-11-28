@@ -36,7 +36,7 @@ export const LINKS = [
   { title: "Multies", path: "/", note: "Mail on your own domain, tasks, chat, docs, forms, meetings and agents in one app." },
 ];
 
-export function buildLlms(read: (f: string) => string = (f) => readFileSync(join(root, f), "utf8")) {
+export function buildLlms(read: (f: string) => string = (f) => readFileSync(join(root, f), "utf8").replace(/\r\n/g, "\n")) {
   const llms = [
     "# Multies",
     "",

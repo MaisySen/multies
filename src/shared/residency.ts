@@ -33,7 +33,8 @@ export interface ResidencyRow {
   detail: string;
 }
 
-export const RESIDENCY_ANSWER = "Multies does not offer Australia only storage today. Your workspace data, including mail synced from a connected mailbox, is stored in our database in our hosting provider's Oceania region, and our app servers run in Sydney. Some supporting services run outside Australia, mainly in the United States. Each one is listed below with the data it sees.";
+import { RESIDENCY_ANSWER } from "./residency-answer";
+export { RESIDENCY_ANSWER };
 
 export const WHERE_DATA_LIVES: ResidencyRow[] = [
   { data: "Workspace data: mail (including synced copies of connected mailboxes), attachments, tasks, contacts, docs, chat and uploaded files", where: "Oceania region (Australia and New Zealand)", region: "au", detail: "One primary database, placed in our hosting provider's Oceania region, with no read copies elsewhere. Attachments and files are stored in the same database. The provider treats a region as a location hint and does not promise a country." },

@@ -4,14 +4,14 @@
  * changes the page: every t() reads the English source, the html lang stays as served and no chunk loads.
  */
 import { useSyncExternalStore } from "react";
-import { en } from "./en";
+import { enPublic } from "./en-public";
 import { isUiLang, LANG_LOCALE, slugKey, translate, uiLangOf, type Bundle, type UiLang, type Vars } from "./core";
 
 export { LANG_NAMES, UI_LANGS, uiLangOf, isUiLang, type UiLang } from "./core";
 
 const STORE = "multies.lang";
-// R104B: English grows as pages load (each area's English rides in its own page chunk; see w2/en-*.ts).
-const english: Record<string, Bundle[string]> = { ...en };
+// R104B: English starts with public/auth strings and grows when app or page chunks load.
+const english: Record<string, Bundle[string]> = { ...enPublic };
 const bundles: Partial<Record<UiLang, Bundle>> = { en: english };
 // R104B: each language is the first wave plus the second (w2), two small chunks fetched together.
 const loaders: Record<Exclude<UiLang, "en">, () => Promise<Bundle>> = {

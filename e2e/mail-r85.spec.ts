@@ -26,6 +26,7 @@ async function list(page: Page, mailboxId: string, q: string) {
 test("tab style, move to tab with Undo, and labels", async ({ page, baseURL }) => {
   test.setTimeout(150_000);
   await demo(page);
+  expect((await page.request.put("/api/mail/splits/style", { data: { style: "classic" }, headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
   const mb = await busiest(page);
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(`/app/mail?mailbox=${mb.id}`);
@@ -89,6 +90,7 @@ test("tab style, move to tab with Undo, and labels", async ({ page, baseURL }) =
 test("a rule made in the editor: test on recent mail, save, run on new mail, run log, turn off", async ({ page, baseURL }) => {
   test.setTimeout(180_000);
   await demo(page);
+  expect((await page.request.put("/api/mail/splits/style", { data: { style: "classic" }, headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
   const mb = await busiest(page);
   const origin = new URL(baseURL!).origin;
   const sample = (await list(page, mb.id, "folder=inbox"))[0];
@@ -162,6 +164,7 @@ test("a rule made in the editor: test on recent mail, save, run on new mail, run
 test("rules page and Inbox at 390 wide: no sideways scroll, menus reachable", async ({ page }) => {
   test.setTimeout(120_000);
   await demo(page);
+  expect((await page.request.put("/api/mail/splits/style", { data: { style: "classic" }, headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
   const mb = await busiest(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/app/mail?mailbox=${mb.id}`);

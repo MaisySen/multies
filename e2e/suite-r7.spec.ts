@@ -25,7 +25,7 @@ test("start and stop a timer on a task, and see it on the timesheet", async ({ p
   await demo(page);
   const tasks = (await (await page.request.get("/api/tasks?q=Point MX")).json()).tasks;
   await page.goto(`/app/tasks?view=list&task=${tasks[0].id}`);
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
   await panel.getByTestId("timer-start").click();
   await expect(panel.getByTestId("timer-stop")).toBeVisible();
   await expect(page.getByTestId("timer-chip")).toBeVisible();
@@ -79,7 +79,7 @@ test("start a meeting from a task, with video switched off", async ({ page }) =>
   await demo(page);
   const tasks = (await (await page.request.get("/api/tasks?q=Confirm cutover")).json()).tasks;
   await page.goto(`/app/tasks?view=list&task=${tasks[0].id}`);
-  const panel = page.getByRole("dialog", { name: "Task" });
+  const panel = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
   await panel.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Start a meeting" }).click();
   await expect(page).toHaveURL(/\/app\/meetings\/mtg_/);
