@@ -53,10 +53,10 @@ export function Workspace({ id, name, ownerEmail }: { id: string; name: string |
 
 /** Scrolls to the section with this id when the address names it (#mail-held), e.g. after an old ?tab= link. */
 export function useScrollToSection(id: string) {
-  const { hash } = useLocation();
+  const { hash: fragment } = useLocation();
   useEffect(() => {
-    if (hash === `#${id}`) document.getElementById(id)?.scrollIntoView({ block: "start" });
-  }, [hash, id]);
+    if (fragment === `#${id}`) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [fragment, id]);
 }
 
 /**

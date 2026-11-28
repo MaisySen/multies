@@ -60,13 +60,13 @@ export function RequirePermission({ permission, children }: { permission: Permis
 
 function Blocked({ icon, title, body, action }: { icon: ReactNode; title: string; body: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mx-auto max-w-lg px-4 pt-12 md:pt-20" data-testid="console-blocked">
+    <main id="main" className="mx-auto max-w-lg px-4 pt-12 md:pt-20" data-testid="console-blocked">
       <h1 className="sr-only">Operator console</h1>
       <Card className="overflow-hidden p-0">
         <div className="h-1 bg-gradient-to-r from-brand via-brand/40 to-transparent" aria-hidden />
         <EmptyState icon={icon} title={title} body={body} action={action} />
       </Card>
-    </div>
+    </main>
   );
 }
 
@@ -129,11 +129,11 @@ export function ConsoleGuard({ children }: { children: ReactNode }) {
   const q = useConsoleMeQuery();
   if (q.isPending) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-10" role="status" aria-busy="true" aria-label="Loading the operator console">
+      <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pt-10" role="status" aria-busy="true" aria-label="Loading the operator console">
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-28 rounded-xl" />
         <Skeleton className="h-64 rounded-xl" />
-      </div>
+      </main>
     );
   }
   if (q.error) {

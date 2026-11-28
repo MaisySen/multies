@@ -22,7 +22,7 @@ test("two-factor setup, then sign-in asks for the code", async ({ page }) => {
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("heading", { name: "Save your backup codes" })).toBeVisible();
   await page.getByRole("button", { name: "I've saved them" }).click();
-  await expect(page.getByText("Two-factor is on")).toBeVisible();
+  await expect(page.getByText("Multies two-step is on")).toBeVisible();
 
   await page.context().clearCookies();
   await page.goto("/login");

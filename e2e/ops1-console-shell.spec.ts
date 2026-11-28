@@ -175,25 +175,29 @@ test("a lower tier role sees a shorter menu", async ({ page }) => {
   expect(await nav.getByRole("link").count()).toBeLessThan(ownerLinks);
 });
 
-test("the two-step refusal says the right fix: turn it on, or sign in again with the code", async ({ page }) => {
+test("the two-step refusal says the right fix: turn it on, complete provider step, or sign in again with the code", async ({ page }) => {
   await signUp(page, "Tess Twostep");
   let reason: string | null = "not_enrolled";
   await page.route("**/api/console/me", (r) => r.fulfill({ status: 403, json: { error: {
     code: "two_factor_required", message: "Sign in with your password and two-step code to open the operator console.", ...(reason ? { details: { reason } } : {}),
   } } }));
   await page.goto("/console");
-  await expect(page.getByRole("heading", { name: "Turn on two-step sign in" })).toBeVisible({ timeout: 15_000 });
-  // The session that turns it on opens the console: no sign in again, and a way back.
-  await expect(page.getByText("then come back here")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Verified two-step sign-in required" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Use your approved sign-in provider")).toBeVisible();
   await expect(page.getByTestId("console-two-step-settings")).toHaveAttribute("href", "/app/settings/account");
   await expect(page.getByTestId("console-two-step-retry")).toHaveAttribute("href", "/console");
   await expect(page.getByTestId("console-sign-in-again")).toHaveCount(0);
+
+  reason = "provider_two_step_required";
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Complete two-step sign-in for Console" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("console-sign-in-again")).toBeVisible();
 
   // An older server that gives no reason: the general card, which covers both fixes.
   reason = null;
   await page.reload();
   await expect(page.getByRole("heading", { name: "Sign in again with your two-step code" })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("If two-step sign in is off, turn it on in your account security settings first.")).toBeVisible();
+  await expect(page.getByText("If two-step sign in is off, contact an owner for setup.")).toBeVisible();
 
   reason = "no_second_factor_this_session";
   await page.reload();

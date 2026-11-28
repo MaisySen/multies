@@ -9,7 +9,7 @@
 import { and, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { apiKeys, oauthClients, oauthGrants, organizations, users, webhookDeliveries, webhookEndpoints } from "../../db/schema";
-import { badRequest } from "../../lib/errors";
+import { badRequest, notFound } from "../../lib/errors";
 import { containsAny } from "../../lib/like-search";
 import { inIds } from "../../lib/sql-chunks";
 import { newestRows } from "./recent-rows";
@@ -75,9 +75,10 @@ export interface RevokedApiKey { id: string; orgId: string; name: string; prefix
 
 /** Deletes the key (the workspace's own deleteApiKey): requests with it are refused from the next call. */
 export async function revokeApiKey(deps: Deps, id: string): Promise<RevokedApiKey> {
-  const k = found(await deps.db.select({ orgId: apiKeys.orgId }).from(apiKeys).where(eq(apiKeys.id, id)).get(), "API key");
-  const out = await deleteApiKey(deps, k.orgId, id);
-  return { id: out.id, orgId: k.orgId, name: out.name, prefix: out.prefix };
+  const row = await deps.db.select({ orgId: apiKeys.orgId }).from(apiKeys).where(eq(apiKeys.id, id)).get();
+  if (!row) throw notFound("Developer key");
+  const out = await deleteApiKey(deps, row.orgId, id);
+  return { id: out.id, orgId: row.orgId, name: out.name, prefix: out.prefix };
 }
 
 // ---------------------------------------------------------------- webhook endpoints
