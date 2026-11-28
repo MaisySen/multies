@@ -575,7 +575,14 @@ export function wwwRedirect(request: Request): Response | null {
 export async function withNoindex(request: Request, noindex: boolean, next: () => Promise<Response>): Promise<Response> {
   if (!noindex) return isWorkersDevHost(request.url) ? withRobotsHeader(await next()) : next();
   if (new URL(request.url).pathname === "/robots.txt") {
-    return new Response("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex, nofollow" } });
+    return new Response("User-agent: *\nDisallow: /\n", {
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "x-robots-tag": "noindex, nofollow",
+        "x-content-type-options": "nosniff",
+        ...(isHttps(request.url) ? { "strict-transport-security": "max-age=63072000; includeSubDomains; preload" } : {}),
+      },
+    });
   }
   const res = await next();
   if (res.status === 101) return res;

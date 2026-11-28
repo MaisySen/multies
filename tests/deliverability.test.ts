@@ -11,16 +11,24 @@ import { mailauthAuthenticator } from "@/server/services/mail/mailauth";
 
 const RESEND_SECRET = `whsec_${Buffer.from("resend-test-secret-0123456789ab").toString("base64")}`;
 
-const dmarcXml = (domain: string, id = "rep-1") => `<?xml version="1.0" encoding="UTF-8" ?>
+/** Report window inside the dashboard's last-30-days filter (MB-7: avoid aging out as wall clock advances). */
+const dmarcDay = () => {
+  const end = Math.floor(Date.now() / 1000) - 3600;
+  return { begin: end - 86_400, end };
+};
+const dmarcXml = (domain: string, id = "rep-1") => {
+  const { begin, end } = dmarcDay();
+  return `<?xml version="1.0" encoding="UTF-8" ?>
 <feedback>
   <report_metadata><org_name>google.com</org_name><email>noreply-dmarc-support@google.com</email><report_id>${id}</report_id>
-    <date_range><begin>1792627200</begin><end>1792713599</end></date_range></report_metadata>
+    <date_range><begin>${begin}</begin><end>${end}</end></date_range></report_metadata>
   <policy_published><domain>${domain}</domain><adkim>r</adkim><aspf>r</aspf><p>none</p><sp>none</sp><pct>100</pct></policy_published>
   <record><row><source_ip>209.85.220.41</source_ip><count>40</count><policy_evaluated><disposition>none</disposition><dkim>pass</dkim><spf>pass</spf></policy_evaluated></row>
     <identifiers><header_from>${domain}</header_from></identifiers><auth_results><dkim><domain>${domain}</domain><result>pass</result></dkim><spf><domain>${domain}</domain><result>pass</result></spf></auth_results></record>
   <record><row><source_ip>45.83.12.9</source_ip><count>10</count><policy_evaluated><disposition>none</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row>
     <identifiers><header_from>${domain}</header_from></identifiers><auth_results><spf><domain>spoof.example</domain><result>fail</result></spf></auth_results></record>
 </feedback>`;
+};
 
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
 let c: Client;
@@ -170,5 +178,33 @@ describe("mailauth on inbound mail (Node)", () => {
     expect((await auth(raw, { sender: "bob@sender.test" })).results).toMatchObject({ dkim: "pass", dmarc: "pass" });
     const tampered = new TextEncoder().encode((signed.signatures + msg).replace("Hello, signed.", "Hello, changed."));
     expect((await auth(tampered, { sender: "bob@sender.test" })).results).toMatchObject({ dkim: "fail", dmarc: "fail" });
+  });
+});
+
+describe("DMARC test data on a later date (MB-7)", () => {
+  it("still summarizes and scores a report uploaded 400 days from now", async () => {
+    const realNow = Date.now;
+    const futureMs = realNow() + 400 * 86_400_000;
+    Date.now = () => futureMs;
+    try {
+      const fx = await makeTestApp({ RESEND_WEBHOOK_SECRET: RESEND_SECRET });
+      const fc = new Client(fx.app);
+      await fc.signup();
+      const dId = (await fc.post("/api/domains", { name: "future.io" })).body.domain.id;
+      const { body } = await fc.get(`/api/domains/${dId}`);
+      for (const r of body.domain.records) {
+        if (r.id === "mx") fx.dns.records.mx = { ...fx.dns.records.mx, [r.fqdn]: r.values.map((v: { value: string; priority: number }) => ({ exchange: v.value, priority: v.priority })) };
+        else fx.dns.records.txt = { ...fx.dns.records.txt, [r.fqdn]: [r.value] };
+      }
+      await fc.post(`/api/domains/${dId}/verify`);
+      const contentB64 = Buffer.from(dmarcXml("future.io", "rep-future")).toString("base64");
+      expect((await fc.post("/api/deliverability/dmarc/reports", { contentB64 })).status).toBe(201);
+      const sum = await fc.get("/api/deliverability/dmarc");
+      expect(sum.body.reports[0]).toMatchObject({ domain: "future.io", messages: 50, passed: 40 });
+      const h = (await fc.get("/api/deliverability/health")).body.domains[0];
+      expect(h.stats.dmarcPassRate).toBe(80);
+    } finally {
+      Date.now = realNow;
+    }
   });
 });
