@@ -9,8 +9,8 @@
  *   - check throttling and where update health reports go (the mobile Sentry DSN, public by design).
  *
  * GET /api/v1/app-config is public and cached for a minute. PUT changes the stored overrides and needs
- * the deployment's APP_CONFIG_TOKEN (the release scripts in mobile/scripts/ota.js hold it). Platform
- * admins can read and change it from the operator console too (GET/PUT /api/admin/app-config).
+ * the deployment's APP_CONFIG_TOKEN (the release scripts in mobile/scripts/ota.js hold it). Operators
+ * read and change it in the operator console (GET/PUT /api/console/mobile, routes/console/mobile.ts).
  * Stored in app_settings under one key, so there is no migration and a change is one D1 write.
  */
 import { Hono, type Context } from "hono";
@@ -18,7 +18,6 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import type { AppEnv } from "../context";
 import { appSettings } from "../db/schema";
-import { requireAuth, requirePlatformAdmin } from "../middleware";
 
 export const APP_CONFIG_KEY = "mobile_app_config";
 
@@ -162,20 +161,5 @@ export function appConfigRoutes() {
       const p = await parsePatch(c);
       if ("error" in p) return p.error;
       return c.json(await writePatch(c, p.patch!, "token"));
-    });
-}
-
-/** Mounted at /api/admin/app-config for the operator console (platform admins, cookie session). */
-export function adminAppConfigRoutes() {
-  return new Hono<AppEnv>()
-    .use("*", requireAuth, requirePlatformAdmin)
-    .get("/", async (c) => {
-      const { stored, updatedAt } = await readStored(c);
-      return c.json(resolveAppConfig(stored, c.var.deps.config.mobileApp?.sentryDsn, updatedAt));
-    })
-    .put("/", async (c) => {
-      const p = await parsePatch(c);
-      if ("error" in p) return p.error;
-      return c.json(await writePatch(c, p.patch!, `admin:${c.var.auth?.userId ?? "?"}`));
     });
 }

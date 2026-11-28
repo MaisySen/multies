@@ -32,9 +32,9 @@ function oldPhoneList(flags: NavFlagSet): string[] {
   const block = src.slice(src.indexOf("const nav: NavItem[] = ["), src.indexOf("];", src.indexOf("const nav: NavItem[] = [")));
   const tos = [...block.matchAll(/to: "([^"]+)"/g)].map((m) => m[1]);
   expect(tos.length).toBeGreaterThan(20);
-  return [...tos, ...(flags.tools ? ["/app/tools"] : []), ...(flags.files ? ["/app/files"] : []), ...(flags.scheduling ? ["/app/scheduling"] : []), ...(flags.operator ? ["/app/admin"] : [])];
+  return [...tos, ...(flags.tools ? ["/app/tools"] : []), ...(flags.files ? ["/app/files"] : []), ...(flags.scheduling ? ["/app/scheduling"] : []), ...(flags.operator ? ["/console"] : [])]; // OPS1: the operator console moved from /app/admin
 }
-const settingsPanes = (groups: typeof SETTINGS_GROUPS, flags: NavFlagSet) => groups.flatMap((g) => g.items).map((p) => p.to).filter((to) => to !== "/app/admin" || !!flags.operator);
+const settingsPanes = (groups: typeof SETTINGS_GROUPS, flags: NavFlagSet) => groups.flatMap((g) => g.items).map((p) => p.to).filter((to) => to !== "/console" || !!flags.operator); // OPS1
 
 function p2Reachable(flags: NavFlagSet): Set<string> {
   return new Set([...visibleIn(SECTIONS_P2, flags).flatMap((s) => s.pages.map((p) => p.to)), ...settingsPanes(SETTINGS_GROUPS_P2, flags), nav.SOCIAL_NEW]);
@@ -58,8 +58,8 @@ describe("R121 reachability: no route lost", () => {
     }
   });
   it("Operator stays with platform admins only, in the rail and in Settings", () => {
-    expect(p2Reachable({}).has("/app/admin")).toBe(false);
-    expect(p2Reachable({ operator: true }).has("/app/admin")).toBe(true);
+    expect(p2Reachable({}).has("/console")).toBe(false); // OPS1: the operator console moved from /app/admin
+    expect(p2Reachable({ operator: true }).has("/console")).toBe(true);
   });
   it("every P2 address is a page the server knows (no 404 for a menu entry)", () => {
     for (const to of p2Reachable(Object.fromEntries(FLAGS.map((f) => [f, true])))) expect(isKnownPage(to), to).toBe(true);
@@ -199,8 +199,15 @@ describe("R121 GET /api/nav/menu (the model the mobile app reads)", () => {
   });
   it("members never get Operator; a platform admin does; off answers the P1 model", () => {
     const pages = (m: ReturnType<typeof menuFor>) => m.sections.flatMap((s) => s.pages.map((p) => p.to));
+    // OPS1: the console (/console on the web) goes to the phone as /app/admin, which opens /console: the phone's menu
+    // parser (mobile/src/lib/nav-menu.ts) and its one time web sign in link accept only /app pages.
     expect(pages(menuFor(base, { role: "member" }))).not.toContain("/app/admin");
     expect(pages(menuFor(base, { role: "owner", platformRole: "admin" }))).toContain("/app/admin");
+    expect(pages(menuFor(base, { role: "member", platformRole: "ops_readonly" }))).toContain("/app/admin");
+    for (const navP2R121 of [true, false]) {
+      const m = menuFor({ config: { ...(base as { config: object }).config, navP2R121 } } as never, { role: "owner", platformRole: "admin" });
+      for (const to of [...m.sections.map((s) => s.to), ...pages(m), ...m.mailSetup.map((x) => x.to)]) expect(to, to).toMatch(/^\/app(\/|$)/);
+    }
     const off = menuFor({ config: { tools: { enabled: false, features: [] } } } as never, { role: "admin" });
     expect(off.navP2).toBe(false);
     expect(off.sections.map((s) => s.id)).toEqual(["home", "mail", "tasks", "docs", "social", "chat", "dashboards", "agents", "workspace"]);

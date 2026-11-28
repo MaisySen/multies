@@ -64,3 +64,45 @@ export async function verifyIdToken(token: string, opts: { domain: string; audie
     picture: typeof payload.picture === "string" ? payload.picture : undefined,
   };
 }
+
+/**
+ * OPS1 live security parity: verifies an Auth0 ID token produced during interactive native MFA step-up
+ * (amr includes "mfa", recent auth_time bounded by startedAt, exact nonce/subject/audience/issuer, RS256).
+ */
+export async function verifyOperatorIdpMfaToken(
+  token: string,
+  opts: { domain: string; audience: string; nonce: string; subject: string; startedAt: number; now: Date },
+): Promise<string | null> {
+  if (token.length > 16_384 || !Number.isSafeInteger(opts.startedAt)) return null;
+  const nowSec = Math.floor(opts.now.getTime() / 1000);
+  if (opts.startedAt < nowSec - 600 || opts.startedAt > nowSec) return null;
+  try {
+    const { jwtVerify } = await import("jose");
+    const { payload } = await jwtVerify(token, await jwksFor(opts.domain), {
+      issuer: idpIssuer(opts.domain),
+      audience: opts.audience,
+      subject: opts.subject,
+      algorithms: ["RS256"],
+      requiredClaims: ["sub", "exp", "iat", "nonce", "amr", "auth_time"],
+      maxTokenAge: "180s",
+      currentDate: opts.now,
+      clockTolerance: 5,
+    });
+    const singleAud = payload.aud === opts.audience || (Array.isArray(payload.aud) && payload.aud.length === 1 && payload.aud[0] === opts.audience);
+    const authTime = payload.auth_time;
+    const hasMfaAmr = Array.isArray(payload.amr) && payload.amr.every((v) => typeof v === "string") && payload.amr.includes("mfa");
+    if (
+      !hasMfaAmr || !singleAud || (payload.azp !== undefined && payload.azp !== opts.audience) ||
+      payload.nonce !== opts.nonce || payload.email_verified !== true ||
+      typeof payload.email !== "string" || !payload.email.includes("@") ||
+      typeof payload.iat !== "number" || typeof authTime !== "number" || !Number.isSafeInteger(authTime) ||
+      authTime < opts.startedAt || authTime < nowSec - 300 || authTime > nowSec + 5 ||
+      authTime > payload.iat || payload.iat > nowSec + 5
+    ) {
+      return null;
+    }
+    return payload.email.toLowerCase();
+  } catch {
+    return null;
+  }
+}

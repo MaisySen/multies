@@ -1,6 +1,7 @@
 import type { Plan, PlanId } from "@/shared/plans";
 import type { DnsCheckReport, ExpectedRecord } from "@/shared/dns";
 import type { Address, AuthResults, Folder } from "@/shared/mail";
+import type { PublicAnnouncement } from "@/shared/announcement";
 
 export type { Plan, PlanId, DnsCheckReport, ExpectedRecord, Address, Folder };
 
@@ -9,11 +10,19 @@ export interface Me {
   organization: { id: string; name: string; plan: PlanId; isDemo: boolean; role: "owner" | "admin" | "member"; timezone: string; country: string; requireSso?: boolean; onboarded?: boolean } | null;
   /** A short one time onboarding: the person's zone and language, and the workspace's name, country and zone for its admins. */
   onboarding?: { needed: boolean; workspace: boolean };
-  session?: { loginMethod: string; ssoBlocked: boolean };
+  session?: {
+    loginMethod: string; ssoBlocked: boolean;
+    /** OPS1 impersonation: set while an operator views or acts as this person (the app shows ImpersonationBanner). */
+    impersonation?: { mode: "view" | "act"; expiresAt: string; secondsLeft: number; operatorEmail: string | null } | null;
+  };
   /** The person has a Multies password (an email and password account); Auth0-only people do not. */
   hasPassword?: boolean;
   /** R39 (MB-202): invitations for this person's confirmed address, in workspaces they haven't joined yet. */
   pendingInvites?: { token: string; organization: { name: string }; role: "admin" | "member"; invitedBy: string | null }[];
+  /** OPS1 feature flags: the /api/config flag booleans whose value differs for this workspace (useConfig merges them). */
+  flags?: Record<string, boolean>;
+  /** OPS1 announcements: the active one for this person (an "admins" one only for owners and admins), or null. */
+  announcement?: PublicAnnouncement | null;
 }
 
 export interface PublicConfig {
@@ -136,6 +145,8 @@ export interface PublicConfig {
   mxHosts: { host: string; priority: number }[];
   plans: Plan[];
   sentry: { dsn: string; environment: string; release?: string; tracesSampleRate?: number } | null;
+  /** OPS1 announcements: the active audience "all" announcement (null when none). */
+  announcement?: PublicAnnouncement | null;
 }
 
 export interface Domain {

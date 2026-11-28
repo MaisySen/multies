@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMemo, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { clearMeCache, isSignedOut, meRetry, meRetryDelay, readMeCache, writeMeCache } from "./me-cache";
 import type { Alias, Dashboard, Domain, Mailbox, MailboxOverview, Me, OrgInfo, PublicConfig, TeamInfo, Workspace } from "./types";
+import type { PublicAnnouncement } from "@/shared/announcement";
 
 export const qk = {
   me: ["me"] as const,
@@ -33,11 +35,18 @@ export const useSession = () => useQuery({
 export const useSignedIn = () => !!useSession().data?.user;
 
 /**
+ * OPS1 announcements: /me is never polled (D1 read budget). It is read on load and again on a window refocus once its
+ * copy is 5 minutes old. The public config, which costs no database work once warm, is read again every 5 minutes while
+ * the tab is visible, so an announcement for everyone shows in open tabs.
+ */
+export const ME_STALE_MS = 5 * 60_000;
+export const CONFIG_POLL_MS = 5 * 60_000;
+/**
  * R40 (MB-200): the account check retries with backoff on a dropped request or an empty 5xx, starts from the
  * last good copy (so the shell paints at once and refreshes behind it), and keeps polling calmly while
  * Multies is unreachable. Only a 401 means signed out; it also drops the saved copy.
  */
-export const useMe = () => useQuery({
+export const meQueryOptions = queryOptions({
   queryKey: qk.me,
   queryFn: async () => {
     try {
@@ -53,10 +62,65 @@ export const useMe = () => useQuery({
   initialDataUpdatedAt: 0,
   retry: meRetry,
   retryDelay: meRetryDelay,
-  staleTime: 60_000,
+  // OPS1: a refocus reads /me again once the copy is 5 minutes old (announcements for owners and admins, flags).
+  staleTime: ME_STALE_MS,
+  // Only while Multies is unreachable (never a periodic read of a healthy session).
   refetchInterval: (query) => (query.state.status === "error" && !isSignedOut(query.state.error) ? 15_000 : false),
 });
-export const useConfig = () => useQuery({ queryKey: qk.config, queryFn: () => api.get<PublicConfig>("/config"), staleTime: Infinity });
+export const useMe = () => useQuery(meQueryOptions);
+/**
+ * OPS1 feature flags: the workspace's flag differences from a fetched /account/me (an operator's workspace override),
+ * read from the query cache without starting a request, so signed out pages (no /me) are untouched. A copy painted
+ * from the saved me (initialData, updatedAt 0) is not used: it can belong to another workspace or be old.
+ */
+export function meFlagsFrom(qc: QueryClient): Record<string, boolean> | undefined {
+  const state = qc.getQueryState<Me>(qk.me);
+  if (!state?.dataUpdatedAt || !state.data) return undefined;
+  const flags = state.data.flags;
+  return flags && Object.keys(flags).length ? flags : undefined;
+}
+
+/** The public config with the workspace's flag differences on top (the same object when there are none). */
+export function mergeConfigFlags(config: PublicConfig | undefined, flags: Record<string, boolean> | undefined): PublicConfig | undefined {
+  if (!config || !flags) return config;
+  return { ...config, ...flags } as PublicConfig;
+}
+
+function useMeFlags(): Record<string, boolean> | undefined {
+  const qc = useQueryClient();
+  return useSyncExternalStore(
+    (onChange) => qc.getQueryCache().subscribe((e) => { if (e.query.queryHash === ME_HASH) onChange(); }),
+    () => meFlagsFrom(qc),
+    () => undefined,
+  );
+}
+const ME_HASH = JSON.stringify(qk.me);
+
+/** The public config: fetched once, then again every 5 minutes while the tab is visible (OPS1 announcements). */
+export const configQueryOptions = queryOptions({ queryKey: qk.config, queryFn: () => api.get<PublicConfig>("/config"), staleTime: Infinity, refetchInterval: CONFIG_POLL_MS });
+
+/**
+ * OPS1 announcements: which one the banner shows. /me (read on load and on refocus) carries "admins" ones, which the
+ * public config never does; the config is re-read every 5 minutes, so for an "everyone" one it is the fresher answer:
+ * a new one shows from it, and a cleared one is gone from it even while an older /me still has it.
+ */
+export function pickAnnouncement(me: Pick<Me, "announcement"> | undefined, config: Pick<PublicConfig, "announcement"> | undefined): PublicAnnouncement | null {
+  if (!config) return me?.announcement ?? null;
+  if (config.announcement) return config.announcement;
+  return me?.announcement?.audience === "admins" ? me.announcement : null;
+}
+
+/**
+ * The public config (fetched once, see configQueryOptions). OPS1: merged with /account/me's `flags` for signed in people, so every call site
+ * sees its workspace's value. A workspace switch clears the query cache (layouts/app.tsx), so /me, and with it the
+ * merge, is evaluated again for the new workspace.
+ */
+export const useConfig = () => {
+  const query = useQuery(configQueryOptions);
+  const flags = useMeFlags();
+  const data = useMemo(() => mergeConfigFlags(query.data, flags), [query.data, flags]);
+  return data === query.data ? query : ({ ...query, data } as typeof query);
+};
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: () => api.get<Dashboard>("/dashboard") });
 export const useDomains = () => useQuery({ queryKey: qk.domains, queryFn: async () => (await api.get<{ domains: Domain[] }>("/domains")).domains });
 export const useDomain = (id: string) => useQuery({ queryKey: qk.domain(id), queryFn: async () => (await api.get<{ domain: Domain }>(`/domains/${id}`)).domain });
