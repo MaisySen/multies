@@ -13,6 +13,8 @@
  * sent, so a localhost base counts it as not applicable (the line says so). Extra notes (not graded):
  * HSTS preload, COOP, CORP, wildcard sources, cookie flags.
  */
+import { pathToFileURL } from "node:url";
+
 const args = process.argv.slice(2);
 const base = (args.find((a) => !a.startsWith("--")) ?? "http://localhost:8788").replace(/\/+$/, "");
 const asJson = args.includes("--json");
@@ -95,4 +97,4 @@ async function main() {
 }
 function rank(g) { return ["A+", "A", "B", "C", "D", "E", "F", "?"].indexOf(g); }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
