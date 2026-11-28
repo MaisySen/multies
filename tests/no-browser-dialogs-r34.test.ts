@@ -20,7 +20,7 @@ function walk(dir: string, out: string[] = []) {
 /** Lines that call a browser dialog, ignoring comments and our own awaited themed versions. */
 export function browserDialogCalls(source: string) {
   const hits: string[] = [];
-  source.split("\n").forEach((line, i) => {
+  source.split(/\r?\n/).forEach((line, i) => {
     const code = line.replace(/\/\/.*$/, "").replace(/^\s*\*.*$/, "");
     if (!BAD.test(code)) return;
     if (/\bawait\s+(confirm|prompt)\s*\(/.test(code) && !/window\.|globalThis\./.test(code)) return; // useDialogs()

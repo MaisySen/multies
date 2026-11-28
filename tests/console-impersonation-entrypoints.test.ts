@@ -45,8 +45,10 @@ function sources(dir: string): string[] {
  * - auth/operator.ts: operatorSession refuses every impersonated session (403 impersonating) except Stop.
  * - auth/mobile-web-link.ts: GET /auth/mobile/web reads the current session only to refuse swapping a browser signed
  *   in as someone else; the code in the link, minted by requireAuth (blocked while impersonated), is the credential.
+ * - services/mnet.ts: mnetPerson intentionally skips resolveAuth (which bootstraps a workspace) and checks
+ *   row.impersonatedBy alongside liveEligibility s.impersonated_by IS NULL to refuse all impersonated sessions.
  */
-const REVIEWED = new Set(["src/server/auth/guards.ts", "src/server/auth/operator.ts", "src/server/auth/mobile-web-link.ts"]);
+const REVIEWED = new Set(["src/server/auth/guards.ts", "src/server/auth/operator.ts", "src/server/auth/mobile-web-link.ts", "src/server/services/mnet.ts"]);
 const DIRECT = /\bresolveAuth\s*\(|\bresolveAuthCached\s*\(|\.api\.getSession\s*\(|\bgetSessionFromCtx\s*\(/;
 
 describe("entry point sweep", () => {

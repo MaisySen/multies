@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
-    const p = join(dir, n);
+    const p = join(dir, n).replace(/\\/g, "/");
     return statSync(p).isDirectory() ? files(p) : /\.tsx$/.test(n) ? [p] : [];
   });
 }

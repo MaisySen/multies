@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { copyFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PDFDocument } from "pdf-lib";
 import { fixPdf, looksEncrypted, qpdfArgs, readOutcome, type QpdfFactory } from "../src/web/lib/pdf-c/qpdf";
 
@@ -12,7 +13,7 @@ const cjs = join(tmpdir(), "r100-qpdf-test.cjs");
 copyFileSync(new URL("../public/vendor/qpdf/qpdf.js", import.meta.url), cjs);
 const mod = req(cjs) as QpdfFactory | { default: QpdfFactory };
 const factory = (typeof mod === "function" ? mod : mod.default) as QpdfFactory;
-const wasmPath = new URL("../public/vendor/qpdf/qpdf.wasm", import.meta.url).pathname;
+const wasmPath = fileURLToPath(new URL("../public/vendor/qpdf/qpdf.wasm", import.meta.url));
 const wasmBinary = readFileSync(wasmPath);
 const run = (b: Uint8Array, op: Parameters<typeof fixPdf>[1], o: Parameters<typeof fixPdf>[2] = {}) => fixPdf(b, op, o, factory, { wasmBinary, locateFile: () => wasmPath });
 
