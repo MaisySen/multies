@@ -1034,13 +1034,19 @@
     {
       "idx": 168,
       "version": "6",
+<<<<<<< HEAD
       "when": 1794300171000,
       "tag": "0171_operator_access_audit",
+=======
+      "when": 1794300181000,
+      "tag": "0181_mnet_device_bridge",
+>>>>>>> origin/agent/mnet-list-integration-rebased
       "breakpoints": true
     },
     {
       "idx": 169,
       "version": "6",
+<<<<<<< HEAD
       "when": 1794300172000,
       "tag": "0172_platform_audit_ops1",
       "breakpoints": true
@@ -1099,6 +1105,20 @@
       "version": "6",
       "when": 1794300180000,
       "tag": "0180_cron_tick_lease",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "6",
+      "when": 1794300181000,
+      "tag": "0181_mnet_device_bridge",
+      "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "6",
+      "when": 1794300182000,
+      "tag": "0182_mnet_membership_binding",
       "breakpoints": true
     }
   ]

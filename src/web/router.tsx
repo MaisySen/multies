@@ -97,6 +97,8 @@ function ForgotPasswordPage() {
 }
 const ResetPasswordPage = lazyPage(() => authPages(), "ResetPasswordPage");
 const EmailVerifiedPage = lazyPage(() => authPages(), "EmailVerifiedPage");
+const MnetDevicesPage = lazyPage(() => import("./pages/mnet-devices"), "MnetDevicesPage");
+const MnetAuthorizePage = lazyPage(() => import("./pages/mnet-authorize"), "MnetAuthorizePage");
 const OAuthAuthorizePage = lazyPage(() => import("./pages/oauth-authorize"), "OAuthAuthorizePage");
 const AppLayout = lazyPage(() => import("./layouts/app"), "AppLayout");
 // OPS1: the operator console, its own shell at /console. Every section's page loads on its own.
@@ -328,6 +330,8 @@ export const router = createBrowserRouter([
       { path: "/forgot-password", element: <ForgotPasswordPage /> },
       { path: "/reset-password", element: <ResetPasswordPage /> },
       { path: "/email-verified", element: <EmailVerifiedPage /> },
+      { path: "/mnet/devices", element: <MnetDevicesPage /> },
+      { path: "/mnet/authorize", element: <MnetAuthorizePage /> },
       { path: "/oauth/authorize", element: <OAuthAuthorizePage /> },
     ],
   },
