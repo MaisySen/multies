@@ -185,6 +185,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   const askAboutOn = useAskAboutOn();
   const qc = useQueryClient();
   const me = useMe();
+  const spellOpenRef = useRef<(() => void) | null>(null);
   const [title, setTitle] = useState(doc.title);
   const onUpdate = useRef<(tr?: Transaction) => void>(() => {});
   const userName = me.data?.user.name || me.data?.user.email || "Someone";
@@ -312,14 +313,11 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
         <div className="shrink-0 sm:hidden" data-testid="doc-more">
           <Menu label={tr("docs.more_doc_actions")} sheet trigger={<button type="button" aria-label={tr("docs.more_doc_actions")} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg"><IconMore className="h-5 w-5" aria-hidden /></button>}>
             {!embed && askAboutOn && <MenuItem icon={<IconSparkle />} title="Ask a question about this item" onSelect={() => navigate(askAboutHref("docs", id, title))}>Ask about this</MenuItem>}
-            {docsPlus && e && !isBoard && mode === "doc" && <MenuItem onSelect={() => document.querySelector<HTMLButtonElement>('[data-testid="doc-spell-phone"] [data-testid="spell-button"]')?.click()}>{tr("docs.spelling")}</MenuItem>}
+            {docsPlus && e && !isBoard && mode === "doc" && <MenuItem onSelect={() => spellOpenRef.current?.()}>{tr("docs.spelling")}</MenuItem>}
             <MenuItem icon={<IconTemplate />} onSelect={() => void saveAsTemplate()}>{tr("docs.save_as_template")}</MenuItem>
             {!embed && <MenuItem icon={<IconTrash />} danger onSelect={() => void deleteDoc()}>{tr("docs.delete_doc")}</MenuItem>}
           </Menu>
         </div>
-        {docsPlus && e && !isBoard && mode === "doc" && (
-          <div className="hidden" data-testid="doc-spell-phone"><SpellButton compact getText={() => e.getText({ blockSeparator: "\n" })} onFix={(f) => fixInEditor(e, f)} /></div>
-        )}
       </div>
       {!embed && <DocBreadcrumbs docId={id} title={title} />}
       <h1 className="sr-only">{title || tr("docs.untitled_doc")}</h1>
@@ -355,7 +353,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
           <ToolButton label={tr("docs.bulleted_list")} active={e.isActive("bulletList")} on={() => e.chain().focus().toggleBulletList().run()}><IconList /></ToolButton>
           <ToolButton label={tr("docs.numbered_list")} active={e.isActive("orderedList")} on={() => e.chain().focus().toggleOrderedList().run()}><IconListOrdered /></ToolButton>
           <ToolButton label={tr("nav.quote")} active={e.isActive("blockquote")} on={() => e.chain().focus().toggleBlockquote().run()}><IconQuote /></ToolButton>
-          {docsPlus && <span className="max-sm:hidden"><SpellButton compact getText={() => e.getText({ blockSeparator: "\n" })} onFix={(f) => fixInEditor(e, f)} /></span>}
+          {docsPlus && <SpellButton compact openRef={spellOpenRef} wrapClassName="max-sm:hidden" getText={() => e.getText({ blockSeparator: "\n" })} onFix={(f) => fixInEditor(e, f)} />}
           <ToolButton label={tr("docs.link_a_page_or_task")} active={picker} on={() => setPicker((p) => !p)}><IconLink /></ToolButton>
           <PageLinkPicker editor={e} open={picker} onClose={() => setPicker(false)} selfId={id} />
         </div>

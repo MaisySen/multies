@@ -181,7 +181,12 @@ export function WebmailPage() {
     onSettled: () => { void refresh(); },
   });
 
-  const open = (id: string | null) => setParam({ m: id });
+  const cursor = useRef<string | null>(selected ?? null);
+  const open = (id: string | null) => {
+    cursor.current = id;
+    if (id) setFocus("mail", id);
+    setParam({ m: id });
+  };
 
   // R32: multi-select. X toggles the open row, Shift+X or Shift+click selects a range, Cmd/Ctrl+A selects every
   // visible row, Escape clears. E, H, # and U act on the whole selection; every action can be undone for 8 seconds.
@@ -381,7 +386,6 @@ export function WebmailPage() {
   const focusId = selected ?? sel.ids[0] ?? null;
   // R32: J, K and X typed quickly run before the page re-renders, so the open row is tracked here as well
   // (otherwise "x j x" toggled the same row twice). The URL stays the source of truth once it catches up.
-  const cursor = useRef<string | null>(selected ?? null);
   useEffect(() => { cursor.current = selected ?? null; }, [selected]);
   const cursorId = () => (cursor.current && items.some((m) => m.id === cursor.current) ? cursor.current : selected ?? null);
   const step = (by: 1 | -1) => {
@@ -474,7 +478,7 @@ export function WebmailPage() {
   }
   if (!mailboxes.length && !early) {
     return (
-      <div className="grid h-full place-items-center p-6">
+      <div className="grid h-full grid-cols-1 place-items-center p-4 sm:p-6">
         {/* R74 (MB-212): no domain needed for a first email: the free address is offered right here when it is on. */}
         <NoMailboxes />
       </div>
@@ -993,7 +997,7 @@ function NoMailboxes() {
   const free = useFreeAddress().data;
   const offer = !!free?.enabled && !!free.available && !free.addresses[0];
   return (
-    <div className="w-full max-w-lg space-y-4" data-testid="mail-no-mailboxes">
+    <div className="w-full min-w-0 max-w-lg space-y-4" data-testid="mail-no-mailboxes">
       {offer && <FreeAddressCard />}
       <EmptyState icon={<IconInbox />} title={tr("mail.no_mailboxes_yet")}
         body={offer ? tr("mail.take_the_free_address") : tr("mail.create_a_mailbox_on_one_of_your_domains")}

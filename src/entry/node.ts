@@ -147,7 +147,7 @@ if (existsSync(webRoot)) {
   app.get("/", async (c, next) => {
     const landing = path.join(webRoot, "landing.html");
     if (!existsSync(landing)) return next();
-    return c.html(readFileSync(landing, "utf8"));
+    return c.html(withNodePageMeta(readFileSync(landing, "utf8"), "/"));
   });
   app.use("/*", serveStatic({ root: path.relative(process.cwd(), webRoot) }));
   // Read per request so a rebuilt web app is picked up without a restart.
