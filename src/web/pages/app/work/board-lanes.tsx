@@ -45,7 +45,8 @@ export function useBoardSettings(projectId: string | undefined) {
   });
   const m = useMutation({
     mutationFn: async (patch: BoardPatch) => (await api.put<{ board: BoardSettings }>(`/projects/${projectId}/board`, patch)).board,
-    onMutate: (patch) => {
+    onMutate: async (patch) => {
+      await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<BoardSettings>(key);
       const base = prev ?? DEFAULT_BOARD;
       let limits = { ...base.limits };

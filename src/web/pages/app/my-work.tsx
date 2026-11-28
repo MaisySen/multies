@@ -104,7 +104,7 @@ export function MyWorkPage() {
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
-    const raf = requestAnimationFrame(() => { t = setTimeout(() => setSettled(true), 300); });
+    const raf = requestAnimationFrame(() => { t = setTimeout(() => setSettled(true), 1000); });
     return () => { cancelAnimationFrame(raf); if (t) clearTimeout(t); };
   }, []);
   const qc = useQueryClient();

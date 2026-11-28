@@ -44,9 +44,9 @@ import { scopeOf, setOfflineScope } from "@/web/lib/offline-lists"; // R33
 import { OfflineBanner } from "@/web/components/offline-banner-r32"; // R32
 import { useAnnounceWorkspace, WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-banner-r58"; // R58 (MB-245)
 import { workspaceTabs } from "@/web/lib/workspace-tabs-r58"; // R58 (MB-245)
-import { PendingInviteBanner } from "@/web/components/pending-invite-banner-r39"; // R39 (MB-202)
-import { PrivateInboxNotice } from "@/web/components/mailbox-privacy-priv1a"; // PRIV1a (MB-366)
-import { JoinInvitePrompt } from "@/web/components/join-invite-prompt-r41"; // R41 (MB-221)
+const PendingInviteBanner = lazyPage(() => import("@/web/components/pending-invite-banner-r39"), "PendingInviteBanner", { quiet: true }); // R39 (MB-202)
+const PrivateInboxNotice = lazyPage(() => import("@/web/components/mailbox-privacy-priv1a"), "PrivateInboxNotice", { quiet: true }); // PRIV1a (MB-366)
+const JoinInvitePrompt = lazyPage(() => import("@/web/components/join-invite-prompt-r41"), "JoinInvitePrompt"); // R41 (MB-221)
 import { api } from "@/web/lib/api";
 import { ONE_INBOX_PATH, useOneInboxCount } from "@/web/lib/one-inbox-td6"; // TD6
 import { clearMeCache, isSignedOut } from "@/web/lib/me-cache"; // R40 (MB-200)
@@ -146,18 +146,24 @@ export function AppLayout() {
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
   const tourStore = useTourStore();
+  const hasMe = !!me.data;
   useEffect(() => {
     const onCustomise = () => setCustomiseMounted(true);
     window.addEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
-    const id = typeof requestIdleCallback === "function"
-      ? requestIdleCallback(() => setHostsReady(true), { timeout: 900 })
-      : window.setTimeout(() => setHostsReady(true), 600);
-    return () => {
-      window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
-      if (typeof cancelIdleCallback === "function") cancelIdleCallback(id as number);
-      else clearTimeout(id as number);
-    };
+    return () => { window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise); };
   }, []);
+  useEffect(() => {
+    if (!hasMe) return;
+    let idle: number | undefined;
+    const t = window.setTimeout(() => {
+      if (typeof requestIdleCallback === "function") idle = requestIdleCallback(() => setHostsReady(true), { timeout: 1000 });
+      else setHostsReady(true);
+    }, 1000);
+    return () => {
+      clearTimeout(t);
+      if (idle !== undefined && typeof cancelIdleCallback === "function") cancelIdleCallback(idle);
+    };
+  }, [hasMe]);
   // F13 (R121 bug 2): Escape or a tap on the backdrop closes the phone menu and puts focus back on the More tab.
   const closeDrawerBack = () => { setDrawer(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-more"]')?.focus()); };
   useEffect(() => {
@@ -244,7 +250,7 @@ export function AppLayout() {
   }
   // R41 (MB-221, MB-202): a pending invite comes before setting up a personal workspace.
   const firstInvite = me.data.pendingInvites?.[0];
-  if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} />;
+  if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <Suspense fallback={<AppSkeleton />}><JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} /></Suspense>;
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
 
@@ -390,8 +396,7 @@ export function AppLayout() {
         <ReadOnlyBanner />
         <OfflineBanner />
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
-        <PendingInviteBanner />
-        <PrivateInboxNotice />
+        {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}
         <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", isMail ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
           {isMail ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
