@@ -24,28 +24,29 @@ test("every sitemap page loads with its own title and no errors, at 1280 and 390
   for (const width of [1280, 390]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
     await ctx.addInitScript(() => { try { localStorage.setItem("multies.cookie-notice", "ok"); } catch { /* ignore */ } });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 160)); });
+    page.on("pageerror", (e) => errors.push(String(e).slice(0, 160)));
     for (const p of paths) {
-      const page = await ctx.newPage();
-      const errors: string[] = [];
-      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 160)); });
-      page.on("pageerror", (e) => errors.push(String(e).slice(0, 160)));
+      errors.length = 0;
       const res = await page.goto(p, { waitUntil: "networkidle" });
       if (res?.status() !== 200) problems.push(`${p} @${width}: status ${res?.status()}`);
       await expect(page.locator("h1").first()).toBeVisible();
       const title = await page.title();
       if (/not found/i.test(title)) problems.push(`${p} @${width}: title "${title}"`);
       if (await page.getByRole("heading", { name: "This page bounced." }).count()) problems.push(`${p} @${width}: not-found page`);
-      const robots = await page.locator('meta[name="robots"]').getAttribute("content").catch(() => null);
-      if (robots?.includes("noindex")) problems.push(`${p} @${width}: noindex`);
       const facts = await page.evaluate(() => ({
+        robots: [...document.querySelectorAll('meta[name="robots"]')].map((m) => m.getAttribute("content") ?? "").join(","),
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         broken: [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src),
       }));
+      if (facts.robots.includes("noindex")) problems.push(`${p} @${width}: noindex`);
       if (facts.overflow > 0) problems.push(`${p} @${width}: ${facts.overflow}px sideways scroll`);
       if (facts.broken.length) problems.push(`${p} @${width}: broken images ${facts.broken.join(", ")}`);
       if (errors.length) problems.push(`${p} @${width}: console ${errors.join(" | ")}`);
-      await page.close();
     }
+    await page.close();
     await ctx.close();
   }
   expect(problems, problems.join("\n")).toEqual([]);

@@ -28,6 +28,7 @@ async function busiest(page: Page) {
 test("Important and Other split the demo inbox, and a custom split by domain takes its mail", async ({ page }) => {
   test.setTimeout(150_000);
   await demo(page);
+  expect((await page.request.put("/api/mail/splits/style", { data: { style: "classic" }, headers: origin(page) })).status()).toBe(200);
   const mb = await busiest(page);
   const all = await list(page, mb.id, "folder=inbox");
   const important = await list(page, mb.id, "folder=inbox&split=important");
@@ -52,7 +53,7 @@ test("Important and Other split the demo inbox, and a custom split by domain tak
   await expect(page.getByTestId("split-preview-count")).toContainText(/thread/);
   await page.getByTestId("split-save").click();
   await expect(page.getByText("Tab added")).toBeVisible();
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
 
   const custom = tabs.getByRole("tab", { name: /^From that domain/ });
   await expect(custom).toBeVisible();

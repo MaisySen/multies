@@ -28,7 +28,8 @@ test("formula and rollup columns in the table, live preview, rollup of subtasks,
   }
 
   await page.goto(`/app/tasks?view=list&project=${project.id}`);
-  await page.getByRole("button", { name: "Fields" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "Fields", exact: true }).click();
   const dialog = page.getByRole("dialog");
   // A number field.
   await dialog.getByLabel("New field name").fill("Budget");
@@ -70,7 +71,7 @@ test("formula and rollup columns in the table, live preview, rollup of subtasks,
   await page.reload();
   const table = page.getByTestId("task-table");
   const row = (title: string) => table.locator("tr", { hasText: title }).first();
-  const cell = (title: string, col: string) => row(title).locator(`td[aria-label="${col}"]`);
+  const cell = (title: string, col: string) => row(title).locator(`td[data-col-name="${col}"]`);
   await expect(cell("Launch campaign", "With GST")).toHaveText("13,200");
   await expect(cell("Design the pricing page", "With GST")).toHaveText("4,950");
   await expect(cell("Set up analytics", "With GST")).toHaveText("-");

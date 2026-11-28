@@ -8,7 +8,7 @@ import { CatchupCard } from "@/web/components/catchup-card"; // R31
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Transaction } from "@tiptap/pm/state";
-import { IconArrowLeft, IconBold, IconDocs, IconDownload, IconHeading2, IconItalic, IconLink, IconList, IconListOrdered, IconPlay, IconPlus, IconQuote, IconShapes, IconBook, IconTable, IconTasks, IconTemplate, IconTrash, IconUser } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconBold, IconDocs, IconDownload, IconHeading2, IconItalic, IconLink, IconList, IconListOrdered, IconPlay, IconPlus, IconQuote, IconShapes, IconSparkle, IconBook, IconTable, IconTasks, IconTemplate, IconTrash, IconUser } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
@@ -41,7 +41,7 @@ import { SpellButton } from "@/web/components/spell-check-r103";
 import { SpellAttrs, fixInEditor } from "./doc-spell-r103";
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
 import { isServerLoadError } from "@/web/lib/load-errors-t1g";
-import { AskAboutButton } from "@/web/components/ask-about-td1"; // TD1
+import { AskAboutButton, askAboutHref, useAskAboutOn } from "@/web/components/ask-about-td1"; // TD1
 import { DocLangLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { tr } from "@/web/i18n"; // R104B
@@ -182,8 +182,10 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   const { confirm, dialogs } = useDialogs();
   const id = doc.id;
   const navigate = useNavigate();
+  const askAboutOn = useAskAboutOn();
   const qc = useQueryClient();
   const me = useMe();
+  const spellOpenRef = useRef<(() => void) | null>(null);
   const [title, setTitle] = useState(doc.title);
   const onUpdate = useRef<(tr?: Transaction) => void>(() => {});
   const userName = me.data?.user.name || me.data?.user.email || "Someone";
@@ -300,7 +302,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
         )}
         <ShareButton kind="doc" targetId={id} />
         {docsPlus && <DocCommentsButton docId={id} open={commentsOpen} onToggle={() => setCommentsOpen((o) => !o)} />}
-        {!embed && <AskAboutButton kind="docs" id={id} title={title} compact />}
+        {!embed && <AskAboutButton kind="docs" id={id} title={title} compact wrap="max-sm:hidden" />}
         {translateOn && !isBoard && <DocLangLazy editor={editor} title={title} />}
         <DocHistoryButton onOpen={openHistory} />
         <button aria-label={tr("docs.save_as_template")} title={tr("docs.save_as_template")} className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-sm:hidden" onClick={() => void saveAsTemplate()}>
@@ -310,6 +312,8 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
         {/* PAR1: on a phone the bar has no room for every action, so the less used ones sit in More (nothing is off screen). */}
         <div className="shrink-0 sm:hidden" data-testid="doc-more">
           <Menu label={tr("docs.more_doc_actions")} sheet trigger={<button type="button" aria-label={tr("docs.more_doc_actions")} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg"><IconMore className="h-5 w-5" aria-hidden /></button>}>
+            {!embed && askAboutOn && <MenuItem icon={<IconSparkle />} title="Ask a question about this item" onSelect={() => navigate(askAboutHref("docs", id, title))}>Ask about this</MenuItem>}
+            {docsPlus && e && !isBoard && mode === "doc" && <MenuItem onSelect={() => spellOpenRef.current?.()}>{tr("docs.spelling")}</MenuItem>}
             <MenuItem icon={<IconTemplate />} onSelect={() => void saveAsTemplate()}>{tr("docs.save_as_template")}</MenuItem>
             {!embed && <MenuItem icon={<IconTrash />} danger onSelect={() => void deleteDoc()}>{tr("docs.delete_doc")}</MenuItem>}
           </Menu>
@@ -349,7 +353,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
           <ToolButton label={tr("docs.bulleted_list")} active={e.isActive("bulletList")} on={() => e.chain().focus().toggleBulletList().run()}><IconList /></ToolButton>
           <ToolButton label={tr("docs.numbered_list")} active={e.isActive("orderedList")} on={() => e.chain().focus().toggleOrderedList().run()}><IconListOrdered /></ToolButton>
           <ToolButton label={tr("nav.quote")} active={e.isActive("blockquote")} on={() => e.chain().focus().toggleBlockquote().run()}><IconQuote /></ToolButton>
-          {docsPlus && <SpellButton compact getText={() => e.getText({ blockSeparator: "\n" })} onFix={(f) => fixInEditor(e, f)} />}
+          {docsPlus && <SpellButton compact openRef={spellOpenRef} wrapClassName="max-sm:hidden" getText={() => e.getText({ blockSeparator: "\n" })} onFix={(f) => fixInEditor(e, f)} />}
           <ToolButton label={tr("docs.link_a_page_or_task")} active={picker} on={() => setPicker((p) => !p)}><IconLink /></ToolButton>
           <PageLinkPicker editor={e} open={picker} onClose={() => setPicker(false)} selfId={id} />
         </div>

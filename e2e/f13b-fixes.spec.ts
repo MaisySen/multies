@@ -169,6 +169,7 @@ test("top bar Create menu opens for the owner at 1280 on My Work, Tools and Temp
     const items = menu.getByRole("menuitem");
     for (let i = 0; i < await items.count(); i++) await expect(items.nth(i).locator("svg").first()).toBeVisible();
     await expect(page.getByText("Something went wrong on this page")).toHaveCount(0);
+    await expect.poll(() => menu.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
     expect(await serious(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);

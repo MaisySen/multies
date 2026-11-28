@@ -39,11 +39,10 @@ test("every branding action works and shows at once", async ({ page }) => {
   await expect.poll(() => brandVar(page)).toBe(start);
   await expect(bar).toContainText("All changes saved");
 
-  // Colours, corners, density and font all change the draft; Ctrl S saves.
+  // Colours, corners and font all change the draft; Ctrl S saves (density moved to the View/Layout menu in R82F).
   await page.getByLabel("Brand colour hex").fill("#0f726b");
   await expect.poll(() => brandVar(page)).toBe("#0f726b");
   await page.getByRole("radio", { name: "Round", exact: true }).click();
-  await page.getByRole("radio", { name: "Compact", exact: true }).click();
   await page.getByRole("radio", { name: /Serif/ }).click();
   await page.keyboard.press("Control+s");
   await expect(bar).toContainText("Saved for everyone");
@@ -67,8 +66,11 @@ test("every branding action works and shows at once", async ({ page }) => {
   await row.getByRole("button", { name: "Try again" }).click();
   await expect(row).toHaveAttribute("data-state", "saved");
   await expect(row.locator("img")).toHaveCount(1);
-  // The square logo shows at the top of the sidebar right away.
+  // The square logo shows at the top of the sidebar right away (P1 layout hides ContextSidebar inside Settings).
+  await page.goto("/app/my-work");
   await expect(page.getByTestId("workspace-mark-logo")).toBeVisible();
+  await page.goto("/app/settings/branding");
+  await expect(page.getByTestId("branding-settings")).toBeVisible();
 
   // A wrong file type is refused with plain words.
   await page.getByTestId("logo-wide_light").locator("input[type=file]").setInputFiles({ name: "x.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });

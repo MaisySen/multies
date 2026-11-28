@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
 import { THEME_KEY, useAppearance } from "@/web/components/theme";
 import { cn } from "@/web/lib/cn";
-import { logoUrl, logoScheme, pickLogo, type Appearance, type Brand, type ContrastCheck, type Personal } from "@/shared/branding";
+import { logoUrl, logoScheme, pickLogo, type Appearance, type Brand, type ContrastCheck, type Personal } from "@/shared/branding-logo";
 
 export interface BrandingData { orgId: string; brand: Brand; personal: Personal; canEdit: boolean; css: string; checks: ContrastCheck[] }
 

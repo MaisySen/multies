@@ -467,7 +467,7 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
                     const isEdit = editing?.r === r && editing.c === c;
                     const inlineEditor = col.editor === "text" || col.editor === "date" || col.editor === "labels" || col.editor === "points";
                     return (
-                      <td key={col.id} role="gridcell"
+                      <td key={col.id} role="gridcell" data-col={col.id} data-col-name={typeof col.header === "string" ? col.header : col.id}
                         onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); /* shift click picks a range of rows, not text */ }}
                         onClick={(e) => {
                           if (e.shiftKey) { toggleRow(r, true); return; }

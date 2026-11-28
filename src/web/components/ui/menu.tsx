@@ -43,10 +43,10 @@ export function Menu({ trigger, children, align = "end", label, sheet }: { trigg
 }
 
 /** R79: checked makes the item one choice of a set (a radio in a menu, read out as checked or not). */
-export function MenuItem({ children, onSelect, danger, icon, checked, hint }: { children: ReactNode; onSelect: () => void; danger?: boolean; icon?: ReactNode; checked?: boolean; hint?: ReactNode }) {
+export function MenuItem({ children, onSelect, danger, icon, checked, hint, title }: { children: ReactNode; onSelect: () => void; danger?: boolean; icon?: ReactNode; checked?: boolean; hint?: ReactNode; title?: string }) {
   return (
     <button
-      type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} onClick={onSelect}
+      type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} onClick={onSelect} title={title}
       className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] outline-none transition-colors duration-100 hover:bg-hover focus-visible:bg-hover max-sm:min-h-11 max-sm:text-[15px] [&_svg]:h-4 [&_svg]:w-4", danger ? "text-bad" : "text-fg/90")}
     >
       {icon}

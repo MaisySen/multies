@@ -22,6 +22,8 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${DIR}/${name}.png` });
 }
 async function axe(page: Page, where: string, include?: string) {
+  if (include) await expect(page.locator(include).first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 4_000 }).catch(() => {});
   await page.waitForTimeout(300);
   // The preview iframe is sandboxed (no origin), so axe cannot enter it; the same html is checked as the public page.
   const b = new AxeBuilder({ page }).exclude('iframe[title="Page preview"]');
@@ -55,6 +57,7 @@ test("admin builds, previews, publishes and schedules pages; visitors read and c
   await page.setViewportSize({ width: 1280, height: 860 });
   await demo(page);
   await page.goto("/app/docs/sites");
+  await expect(page.getByText("Build a simple website for your team")).toBeVisible({ timeout: 20_000 });
   await shot(page, "01-empty-1280-light");
   problems.push(...(await axe(page, "empty", "main")));
   const slug = await startSite(page);
@@ -99,7 +102,7 @@ test("admin builds, previews, publishes and schedules pages; visitors read and c
   await page.getByRole("menuitem", { name: "Page settings" }).click();
   await page.getByLabel("Title in search results").fill("Acme studio, calm websites");
   await page.getByLabel("Description").fill("Small studio in Sydney making calm websites for local teams.");
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Draft saved")).toBeVisible();
   await shot(page, "03-editor-1280-light");

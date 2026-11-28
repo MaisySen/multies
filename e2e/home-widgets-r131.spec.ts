@@ -62,7 +62,7 @@ test.describe("R131 home widgets", () => {
     const page = await signUp(browser);
     await page.goto("/app");
     await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-    expect(await order(page)).toEqual(["tasks", "calendar", "inbox", "links", "overview"]);
+    expect(await order(page)).toEqual(["tasks", "calendar", "inbox", "links", "overview", "billing"]);
     await expect(page.getByTestId("widget-calendar").getByText("No meetings today.")).toBeVisible();
     await expect(page.getByTestId("widget-links").getByText("Add the links you open every day.")).toBeVisible();
     // quick link: a bad address is refused, a good one is saved and survives a reload
@@ -93,14 +93,14 @@ test.describe("R131 home widgets", () => {
     expect(await axe(page), "axe customize").toEqual([]);
     await page.getByTestId("done-home").click();
     await expect(page.getByTestId("home-note")).toHaveText("Home saved.");
-    expect(await order(page)).toEqual(["tasks", "inbox", "links", "overview", "dashboards"]);
+    expect(await order(page)).toEqual(["tasks", "inbox", "links", "overview", "dashboards", "billing"]);
     await page.getByTestId("widget-dashboards").scrollIntoViewIfNeeded(); // below the fold: it reads when scrolled near
     await expect(page.getByTestId("widget-dashboards").getByText(/No dashboards yet/)).toBeVisible();
     // reset brings the default back
     await page.getByTestId("customize-home").click();
     await page.getByTestId("reset-home").click();
     await expect(page.getByTestId("home-note")).toHaveText("Home is back to the default.");
-    expect(await order(page)).toEqual(["tasks", "calendar", "inbox", "links", "overview"]);
+    expect(await order(page)).toEqual(["tasks", "calendar", "inbox", "links", "overview", "billing"]);
   });
 
   test("arrange by keyboard, by the arrow buttons and by drag at 1280", async ({ browser }) => {
@@ -109,7 +109,7 @@ test.describe("R131 home widgets", () => {
     await page.getByTestId("customize-home").click();
     // arrow button
     await page.getByTestId("down-tasks").click();
-    expect(await order(page)).toEqual(["calendar", "tasks", "inbox", "links", "overview"]);
+    expect(await order(page)).toEqual(["calendar", "tasks", "inbox", "links", "overview", "billing"]);
     // keyboard: space picks up, arrow moves, space drops
     await page.getByTestId("drag-overview").focus();
     await page.keyboard.press("Space");
@@ -118,7 +118,7 @@ test.describe("R131 home widgets", () => {
     await page.waitForTimeout(400);
     await page.keyboard.press("Space");
     await page.waitForTimeout(400);
-    await expect.poll(() => order(page)).not.toEqual(["calendar", "tasks", "inbox", "links", "overview"]);
+    await expect.poll(() => order(page)).not.toEqual(["calendar", "tasks", "inbox", "links", "overview", "billing"]);
     const afterKeys = await order(page);
     expect(afterKeys.indexOf("overview")).toBeLessThan(4);
     // mouse drag: links onto the first place
@@ -172,7 +172,7 @@ test.describe("R131 home widgets", () => {
     await page.getByTestId("sheet-show-dashboards").check();
     await page.getByTestId("sheet-done").click();
     await expect(page.getByTestId("home-note")).toHaveText("Home saved.");
-    expect(await order(page)).toEqual(["calendar", "tasks", "inbox", "links", "overview", "dashboards"]);
+    expect(await order(page)).toEqual(["calendar", "tasks", "inbox", "links", "overview", "dashboards", "billing"]);
   });
 
   test("an admin sets the workspace default; a member sees it and cannot set one", async ({ browser }) => {

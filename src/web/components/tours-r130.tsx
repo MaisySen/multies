@@ -4,13 +4,13 @@
  * builder uses. Mounted only inside the signed in app shell, so public pages (sites, blog, booking, forms, reports)
  * and project guests never see any of it. No tracking: the only writes are the person's own progress rows.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
-import { useConfig, useMe } from "@/web/lib/queries";
+import { useMe } from "@/web/lib/queries";
 import { openPalette } from "@/web/lib/shortcuts";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
@@ -19,46 +19,24 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { IconCheck, IconClose } from "@/web/components/ui/icons";
 import {
   BUILTIN_TOURS, builtinToursFor, checklistVisible, inApp, pageMatches, TARGET_RE,
-  type AdminTour, type ChecklistStepDef, type ChecklistView, type TourDef, type ToursMe,
+  type AdminTour, type ChecklistStepDef, type ChecklistView, type TourDef,
 } from "@/shared/tours-r130";
 import { tr, tl } from "@/web/i18n"; // R104
 import { enTours } from "@/web/i18n/w2/en-tours"; // R104B
+import {
+  getTourStore, PICK_KEY, PREVIEW_KEY, setTourStore, startTour, TourRingSvg, toursKey, useToursMe, useTourStore,
+  type RunningTour,
+} from "./tours-r130-entry";
+export { beginPick, beginPreview, ChecklistRing, openGetStarted, openToursList, startTour, toursKey, useToursMe } from "./tours-r130-entry";
+
 /** R104B: built in checklist and tour words in the language on screen; words an admin wrote stay as written. */
 const BUILTIN = new Map(Object.entries(enTours).filter(([k]) => k.startsWith("home.builtin_")).map(([k, v]) => [v as string, k]));
 const builtIn = (text: string) => { const k = BUILTIN.get(text); return k ? tr(k) : text; };
 
-export const toursKey = ["tours-r130", "me"] as const;
-const PICK_KEY = "multies-tour-pick";
-const PREVIEW_KEY = "multies-tour-preview";
-
-/* ------------------------------------------------------------------ a tiny store the shell and pages share */
-
-type Running = { tour: TourDef; preview: boolean } | null;
-type Store = { running: Running; pending: TourDef | null; panel: boolean; list: boolean };
-let store: Store = { running: null, pending: null, panel: false, list: false };
-const subs = new Set<() => void>();
-const set = (p: Partial<Store>) => { store = { ...store, ...p }; subs.forEach((f) => f()); };
-const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => store, () => store);
-
-/** Start a tour now (on this page) or after navigating to its page. */
-export function startTour(tour: TourDef, opts: { preview?: boolean } = {}) {
-  if (store.running) return;
-  set({ running: { tour, preview: !!opts.preview }, pending: null, panel: false, list: false });
-}
-export const openGetStarted = () => set({ panel: true, list: false });
-export const openToursList = () => set({ list: true, panel: false });
-
-export function useToursMe() {
-  const config = useConfig();
-  const on = !!config.data?.toursR130;
-  const q = useQuery({ queryKey: toursKey, enabled: on, staleTime: 60_000, queryFn: () => api.get<ToursMe>("/tours/me") });
-  return { on: on && !!q.data?.enabled, data: q.data, query: q };
-}
-
 function useChecklistAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: { action: "mark" | "dismiss" | "resume" | "celebrated"; step?: string }) => api.post<ToursMe>("/tours/checklist", b),
+    mutationFn: (b: { action: "mark" | "dismiss" | "resume" | "celebrated"; step?: string }) => api.post("/tours/checklist", b),
     onSuccess: (d) => qc.setQueryData(toursKey, d),
   });
 }
@@ -88,7 +66,7 @@ async function waitForAny(ids: string[], ms: number): Promise<void> {
 
 /* ------------------------------------------------------------------ the runner */
 
-function TourRunner({ run, onEnd }: { run: NonNullable<Running>; onEnd: (state: "done" | "skipped" | "empty", step: number) => void }) {
+function TourRunner({ run, onEnd }: { run: NonNullable<RunningTour>; onEnd: (state: "done" | "skipped" | "empty", step: number) => void }) {
   const [steps, setSteps] = useState<TourDef["steps"] | null>(null);
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -202,24 +180,13 @@ function TourRunner({ run, onEnd }: { run: NonNullable<Running>; onEnd: (state: 
 
 /* ------------------------------------------------------------------ checklist */
 
-function Ring({ done, total, size = 22 }: { done: number; total: number; size?: number }) {
-  const r = (size - 4) / 2; const c = 2 * Math.PI * r; const f = total ? done / total : 0;
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0 -rotate-90">
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={2.5} className="stroke-line" />
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={2.5} strokeLinecap="round" className="stroke-brand motion-safe:transition-[stroke-dashoffset] motion-safe:duration-300"
-        strokeDasharray={c} strokeDashoffset={c * (1 - f)} />
-    </svg>
-  );
-}
-
 export function ChecklistPanel({ view, embedded, onNavigate }: { view: ChecklistView; embedded?: boolean; onNavigate?: () => void }) {
   const act = useChecklistAction();
   const navigate = useNavigate();
   const doStep = (s: ChecklistStepDef) => {
     onNavigate?.();
     if (s.action === "palette") { act.mutate({ action: "mark", step: "palette" }); openPalette(); return; }
-    if (s.action === "tour") { const t = BUILTIN_TOURS[0]!; set({ pending: t, panel: false }); navigate(t.page); return; }
+    if (s.action === "tour") { const t = BUILTIN_TOURS[0]!; setTourStore({ pending: t, panel: false }); navigate(t.page); return; }
     if (s.to) navigate(s.to);
   };
   const hide = () => {
@@ -245,7 +212,7 @@ export function ChecklistPanel({ view, embedded, onNavigate }: { view: Checklist
   return (
     <Card className={cn("overflow-hidden", embedded && "border-0 shadow-none")} data-testid="checklist" aria-labelledby="checklist-title">
       <div className="flex items-center gap-3 px-5 pb-3 pt-4">
-        <Ring done={view.doneCount} total={view.total} size={28} />
+        <TourRingSvg done={view.doneCount} total={view.total} size={28} />
         <div className="min-w-0 flex-1">
           <h2 id="checklist-title" className="text-sm font-semibold">{tr("common.get_started")}</h2>
           <p className="text-xs text-muted" data-testid="checklist-count">{tr("tours.n_of_total_done", { done: view.doneCount, total: view.total })}</p>
@@ -282,26 +249,10 @@ export function GetStartedCard() {
   return <div className="mb-6" data-tour="get-started"><ChecklistPanel view={t.data.checklist} /></div>;
 }
 
-/** App shell: a small ring that opens the checklist. */
-export function ChecklistRing({ className }: { className?: string }) {
-  const t = useToursMe();
-  const v = t.data?.checklist;
-  if (!t.on || !v || !checklistVisible(v) || v.complete) return null;
-  return (
-    <button type="button" onClick={openGetStarted} data-testid="tours-ring" data-tour="tours-ring" data-done={v.doneCount} data-total={v.total}
-      aria-label={tr("tours.get_started_progress", { done: v.doneCount, total: v.total })}
-      className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 lg:h-8 lg:w-8", className)}>
-      <Ring done={v.doneCount} total={v.total} />
-    </button>
-  );
-}
-
 /* ------------------------------------------------------------------ picker (builder) */
 
 type Pick = { tourId: string; index: number };
 function readPick(): Pick | null { try { const p = JSON.parse(sessionStorage.getItem(PICK_KEY) ?? "null") as Pick | null; return p && typeof p.tourId === "string" ? p : null; } catch { return null; } }
-export function beginPick(p: Pick) { sessionStorage.setItem(PICK_KEY, JSON.stringify(p)); }
-export function beginPreview(id: string) { sessionStorage.setItem(PREVIEW_KEY, id); }
 function idOf(el: Element | null): string | null {
   for (let e = el; e && e !== document.body; e = e.parentElement) {
     if (e.closest("[data-tour-ui]")) return null;
@@ -385,7 +336,7 @@ function PickerBar({ pick, onDone }: { pick: Pick; onDone: () => void }) {
 
 export function ToursHost() {
   const t = useToursMe();
-  const s = useStore();
+  const s = useTourStore();
   const loc = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -427,15 +378,16 @@ export function ToursHost() {
       void api.get<AdminTour>(`/tours/admin/${encodeURIComponent(pv)}`).then((tour) => startTour(tour, { preview: true }), showError);
       return;
     }
-    if (store.running) return;
-    if (store.pending && pageMatches(store.pending.page, loc.pathname)) { const tour = store.pending; const id = setTimeout(() => startTour(tour), 500); return () => clearTimeout(id); }
+    const cur = getTourStore();
+    if (cur.running) return;
+    if (cur.pending && pageMatches(cur.pending.page, loc.pathname)) { const tour = cur.pending; const id = setTimeout(() => startTour(tour), 500); return () => clearTimeout(id); }
     const next = (t.data?.tours ?? []).find((x) => pageMatches(x.page, loc.pathname) && !started.current.has(x.id));
     if (next) { const id = setTimeout(() => { started.current.add(next.id); startTour(next); }, 900); return () => clearTimeout(id); }
   }, [t.on, t.data, loc.pathname, s.pending]);
 
   const end = useCallback((state: "done" | "skipped" | "empty", step: number) => {
-    const run = store.running;
-    set({ running: null });
+    const run = getTourStore().running;
+    setTourStore({ running: null });
     if (!run || run.preview || state === "empty") { if (run?.preview && state !== "empty") toast(tr("tours.preview_finished")); return; }
     progress.mutate({ key: run.tour.id, state, step });
   }, [progress]);
@@ -446,10 +398,10 @@ export function ToursHost() {
     <>
       {s.running && <TourRunner key={s.running.tour.id + String(s.running.preview)} run={s.running} onEnd={end} />}
       {pick && <PickerBar pick={pick} onDone={() => setPick(null)} />}
-      <Dialog open={s.panel && !!view} onClose={() => set({ panel: false })} title={tr("common.get_started")} className="max-w-lg">
-        {view && s.panel && <ChecklistPanel view={view} embedded onNavigate={() => set({ panel: false })} />}
+      <Dialog open={s.panel && !!view} onClose={() => setTourStore({ panel: false })} title={tr("common.get_started")} className="max-w-lg">
+        {view && s.panel && <ChecklistPanel view={view} embedded onNavigate={() => setTourStore({ panel: false })} />}
       </Dialog>
-      <Dialog open={s.list} onClose={() => set({ list: false })} title={tr("tours.tours")} description={tr("tours.short_walk_throughs_of_where_things_live")}>
+      <Dialog open={s.list} onClose={() => setTourStore({ list: false })} title={tr("tours.tours")} description={tr("tours.short_walk_throughs_of_where_things_live")}>
         <ul className="divide-y divide-line" data-testid="tours-list">
           {tours.map((x) => (
             <li key={x.id} className="flex items-center gap-3 py-2.5">
@@ -458,7 +410,7 @@ export function ToursHost() {
                 <p className="text-[12.5px] text-muted">{t.data?.seen.includes(x.id) ? tr("home.seen") : `${x.steps.length} short ${x.steps.length === 1 ? "step" : "steps"}`}</p>
               </div>
               <Button size="sm" variant="secondary" data-testid={`tours-start-${x.id.replace("builtin:", "")}`}
-                onClick={() => { set({ list: false }); if (pageMatches(x.page, loc.pathname) || x.page === "/app") { if (x.page !== "/app" || loc.pathname === "/app") startTour(x); else { set({ pending: x }); navigate(x.page); } } else { set({ pending: x }); navigate(x.page); } }}>
+                onClick={() => { setTourStore({ list: false }); if (pageMatches(x.page, loc.pathname) || x.page === "/app") { if (x.page !== "/app" || loc.pathname === "/app") startTour(x); else { setTourStore({ pending: x }); navigate(x.page); } } else { setTourStore({ pending: x }); navigate(x.page); } }}>
                 {tr("tours.start")}<span className="sr-only">{`: ${x.name}`}</span>
               </Button>
             </li>

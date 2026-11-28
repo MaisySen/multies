@@ -13,15 +13,20 @@ import { AppearanceControl } from "@/web/components/theme";
 import { Avatar, Kbd } from "@/web/components/ui/misc";
 import { UpdatePill } from "@/web/components/update-pill"; // R32
 import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu itself loads on demand
-import { ChecklistRing, ToursHost, openGetStarted, openToursList, toursKey, useToursMe } from "@/web/components/tours-r130"; // R130
+import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
+const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
+import { OPEN_CUSTOMISE_MENU_EVENT } from "@/web/lib/customise-menu";
 import { ShortcutsHost } from "@/web/components/shortcuts-sheet"; // R30
 import { openPalette, openShortcutsSheet } from "@/web/lib/shortcuts";
-import { TimerChip } from "@/web/pages/app/work/time";
 import { PhoneTabBar } from "@/web/components/phone-tab-bar"; // R46 mobile web
 import { watchKeyboardInset } from "@/web/lib/keyboard-inset"; // R49 mobile web
-// R31: the call dock and onboarding load on demand (their code is not on the first paint path).
+// R31 / R40: the call dock, timer chip, menu customisation, desktop resizable panels and onboarding load on demand.
 const CallDockHost = lazyPage(() => import("@/web/pages/app/work/call-r23"), "CallDockHost", { quiet: true });
 const Onboarding = lazyPage(() => import("@/web/pages/app/onboarding"), "Onboarding");
+const TimerChip = lazyPage(() => import("@/web/pages/app/work/time"), "TimerChip", { quiet: true });
+const CustomiseMenuHost = lazyPage(() => import("@/web/components/nav-p2-r121"), "CustomiseMenuHost", { quiet: true });
+const MoreSheet = lazyPage(() => import("@/web/components/nav-p2-r121"), "MoreSheet", { quiet: true });
+const DesktopShellPanels = lazyPage(() => import("./desktop-shell-r79"), "DesktopShellPanels", { quiet: true });
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { useWhatsNew } from "@/web/lib/whats-new"; // R53 (MB-133)
 import { useConfig, useMe, useWorkspaces } from "@/web/lib/queries";
@@ -39,9 +44,9 @@ import { scopeOf, setOfflineScope } from "@/web/lib/offline-lists"; // R33
 import { OfflineBanner } from "@/web/components/offline-banner-r32"; // R32
 import { useAnnounceWorkspace, WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-banner-r58"; // R58 (MB-245)
 import { workspaceTabs } from "@/web/lib/workspace-tabs-r58"; // R58 (MB-245)
-import { PendingInviteBanner } from "@/web/components/pending-invite-banner-r39"; // R39 (MB-202)
-import { PrivateInboxNotice } from "@/web/components/mailbox-privacy-priv1a"; // PRIV1a (MB-366)
-import { JoinInvitePrompt } from "@/web/components/join-invite-prompt-r41"; // R41 (MB-221)
+const PendingInviteBanner = lazyPage(() => import("@/web/components/pending-invite-banner-r39"), "PendingInviteBanner", { quiet: true }); // R39 (MB-202)
+const PrivateInboxNotice = lazyPage(() => import("@/web/components/mailbox-privacy-priv1a"), "PrivateInboxNotice", { quiet: true }); // PRIV1a (MB-366)
+const JoinInvitePrompt = lazyPage(() => import("@/web/components/join-invite-prompt-r41"), "JoinInvitePrompt"); // R41 (MB-221)
 import { api } from "@/web/lib/api";
 import { ONE_INBOX_PATH, useOneInboxCount } from "@/web/lib/one-inbox-td6"; // TD6
 import { clearMeCache, isSignedOut } from "@/web/lib/me-cache"; // R40 (MB-200)
@@ -50,20 +55,22 @@ import { LoadErrorStrip } from "@/web/components/load-error-t1g"; // T1G (T1-8)
 import { browserTimeZone, initials, setDisplayTimeZone } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { AppSkeleton } from "./app-skeleton";
-import { PLANS } from "@/shared/plans";
+import { PLAN_NAMES } from "@/shared/plan-names";
 import { prefetchWhenIdle } from "@/web/lib/prefetch";
 import { useCollapsingTitle } from "@/web/lib/large-title";
 import { badgeTotal, useCounts, useTitleCount } from "@/web/lib/counts"; // R34: one counts query for every badge
 import { useOpenReportCount } from "@/web/lib/open-report-count"; // R35 (R45: its own module, not the moderation page)
 import { lazyPage } from "@/web/components/lazy-page";
-import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels"; // R79 (MIT): resizable shell panes
-import { panelStorage, setLayoutUser, sidebarHiddenOn, useLayout, useLayoutGeneration } from "@/web/lib/layout-prefs"; // R79
-import { setInspectorEl, useInspectorOpen } from "@/web/lib/inspector"; // R79
+import { setLayoutUser, sidebarHiddenOn, useLayout } from "@/web/lib/layout-prefs"; // R79
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { Breadcrumbs, ContextSidebar, CreateMenu, IconRail, SearchEntry, ViewMenu, useSidebarShortcut, type NavCounts } from "./shell"; // R79
+import { registerAppTitleResolver } from "@/web/components/seo";
 import { pageTitle, sectionFor, setNavModel, visibleSections } from "./shell-nav"; // R79; R82F (MB-283) titles; R121 model
-import { CustomiseMenuHost, MoreSheet } from "@/web/components/nav-p2-r121"; // R121
-import { tr, tl } from "@/web/i18n"; // R104
+import { addEnglish, tr, tl } from "@/web/i18n"; // R104
+import { enApp } from "@/web/i18n/en-app"; // R104
+
+addEnglish(enApp);
+registerAppTitleResolver(pageTitle);
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -136,6 +143,27 @@ export function AppLayout() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [drawer, setDrawer] = useState(false);
+  const [hostsReady, setHostsReady] = useState(false);
+  const [customiseMounted, setCustomiseMounted] = useState(false);
+  const tourStore = useTourStore();
+  const hasMe = !!me.data;
+  useEffect(() => {
+    const onCustomise = () => setCustomiseMounted(true);
+    window.addEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
+    return () => { window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise); };
+  }, []);
+  useEffect(() => {
+    if (!hasMe) return;
+    let idle: number | undefined;
+    const t = window.setTimeout(() => {
+      if (typeof requestIdleCallback === "function") idle = requestIdleCallback(() => setHostsReady(true), { timeout: 1000 });
+      else setHostsReady(true);
+    }, 1000);
+    return () => {
+      clearTimeout(t);
+      if (idle !== undefined && typeof cancelIdleCallback === "function") cancelIdleCallback(idle);
+    };
+  }, [hasMe]);
   // F13 (R121 bug 2): Escape or a tap on the backdrop closes the phone menu and puts focus back on the More tab.
   const closeDrawerBack = () => { setDrawer(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-more"]')?.focus()); };
   useEffect(() => {
@@ -154,14 +182,11 @@ export function AppLayout() {
   // R79: the person's own layout (read before first paint once they are known) and the desktop shell's hooks.
   if (me.data?.user?.id) setLayoutUser(me.data.user.id, { silent: true });
   const layout = useLayout();
-  const layoutGen = useLayoutGeneration();
-  const inspectorOpen = useInspectorOpen();
   // On Mail the page's own folder list is the sidebar, so the shell's folds away unless the person shows it there.
   const sidebarHidden = sidebarHiddenOn(layout, loc.pathname);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const mainHost = useStableHost("flex h-full min-h-0 min-w-0 flex-1 flex-col");
   useSidebarShortcut();
-  const shellLayout = useDefaultLayout({ id: "shell", storage: panelStorage, panelIds: [...(sidebarHidden ? [] : ["shell-sidebar"]), "shell-main", ...(inspectorOpen ? ["shell-inspector"] : [])] });
   const projectParam = loc.pathname === "/app/tasks" ? new URLSearchParams(loc.search).get("project") : null;
   const projectList = useQuery({ queryKey: ["projects"], enabled: !!projectParam && !!me.data?.organization, staleTime: 30_000,
     queryFn: async () => (await api.get<{ projects: { id: string; name: string }[] }>("/projects")).projects });
@@ -225,7 +250,7 @@ export function AppLayout() {
   }
   // R41 (MB-221, MB-202): a pending invite comes before setting up a personal workspace.
   const firstInvite = me.data.pendingInvites?.[0];
-  if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} />;
+  if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <Suspense fallback={<AppSkeleton />}><JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} /></Suspense>;
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
 
@@ -284,7 +309,9 @@ export function AppLayout() {
         </button>
       </div>
       {/* R121 (P2 menu): every section as a tile with its count, then New social post and Settings (plan section 9). */}
-      {config.data?.navP2 ? <MoreSheet sections={sections} counts={navCounts} active={section.id} canPost={navFlags.social} onNavigate={() => setDrawer(false)} /> : (
+      {config.data?.navP2 ? (
+        <Suspense fallback={null}><MoreSheet sections={sections} counts={navCounts} active={section.id} canPost={navFlags.social} onNavigate={() => setDrawer(false)} /></Suspense>
+      ) : (
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" aria-label={tr("shell.app")}>
         {navGroups(withOneInbox(!!config.data?.inboxTd6, ([...((config.data?.tools ? (x: NavItem[]) => withTools(x, !!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus) : (x: NavItem[]) => x)(config.data?.scheduling ? withScheduling : nav)), ...(me.data?.user.platformAdmin ? [{ to: "/app/admin", label: "Operator", icon: IconShield, end: false, group: "admin" as const }] : [])] as NavItem[]))).map(({ group, items }, gi) => (
           <div key={group} className={cn(gi > 0 && "pt-4 max-lg:pt-5")}>
@@ -369,20 +396,19 @@ export function AppLayout() {
         <ReadOnlyBanner />
         <OfflineBanner />
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
-        <PendingInviteBanner />
-        <PrivateInboxNotice />
+        {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}
         <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", isMail ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
           {isMail ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
         </main>
         <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
         <PaletteHost onSignOut={signOut} />
-        <ToursHost />
+        {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         <ShortcutsHost />
-        {config.data?.navP2 && <CustomiseMenuHost sections={sections} />}{/* R121 */}
-        <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><TimerChip /></div>
-        <Suspense fallback={null}><CallDockHost /></Suspense>
+        {config.data?.navP2 && customiseMounted && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
+        {hostsReady && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
+        {hostsReady && <Suspense fallback={null}><CallDockHost /></Suspense>}
     </div>
   );
 
@@ -398,24 +424,14 @@ export function AppLayout() {
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.create_something")}</a>}
       {desktop ? (<>
         <IconRail sections={sections} active={section.id} counts={navCounts} footer={accountButton} />
-        <Group key={layoutGen} id="shell" orientation="horizontal" className="min-w-0 flex-1" defaultLayout={shellLayout.defaultLayout} onLayoutChanged={shellLayout.onLayoutChanged}>
-          {!sidebarHidden && <>
-            <Panel id="shell-sidebar" defaultSize="248px" minSize="200px" maxSize="420px" className="glass-sidebar">
-              <aside aria-label={tr("common.sidebar")} className="h-full">
-                <ContextSidebar section={section} counts={navCounts} logo={<Link to="/app" aria-label={`${me.data?.organization?.name || "Multies"} overview`}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>} header={<WorkspaceSwitcher current={organization} />} footer={demoNote} />
-              </aside>
-            </Panel>
-            {/* R82F: named by title (still read out), so axe does not count the handle as page content outside a landmark. */}
-            <Separator className="shell-separator" title={tr("shell.resize_sidebar")} />
-          </>}
-          <Panel id="shell-main" minSize="480px"><HostSlot host={mainHost} className="flex h-full min-w-0 flex-col" /></Panel>
-          {inspectorOpen && <>
-            <Separator className="shell-separator" title={tr("shell.resize_details_panel")} />
-            <Panel id="shell-inspector" defaultSize="420px" minSize="340px" maxSize="760px">
-              <div ref={setInspectorEl} className="h-full min-w-0 overflow-hidden" />
-            </Panel>
-          </>}
-        </Group>
+        <Suspense fallback={<HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />}>
+          <DesktopShellPanels
+            userId={me.data?.user?.id}
+            sidebarHidden={sidebarHidden}
+            mainHost={mainHost}
+            sidebarNode={<ContextSidebar section={section} counts={navCounts} logo={<Link to="/app" aria-label={`${me.data?.organization?.name || "Multies"} overview`}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>} header={<WorkspaceSwitcher current={organization} />} footer={demoNote} />}
+          />
+        </Suspense>
       </>) : (<>
         <aside aria-label={tr("common.sidebar")} className="glass-sidebar hairline-r hidden w-60 shrink-0 lg:block">{sidebar}</aside>
         <HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />
@@ -473,7 +489,7 @@ function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { 
           <WorkspaceMark name={current?.name} className="h-6 w-6 text-[11px]" onSidebar />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium">{current?.name}</span>
-            <span className="block text-[11px] text-subtle">{current ? PLANS[current.plan].name : ""} plan</span>
+            <span className="block text-[11px] text-subtle">{current ? PLAN_NAMES[current.plan] : ""} plan</span>
           </span>
           <IconChevronsUpDown className="h-4 w-4 shrink-0 text-subtle" />
         </button>)      }>

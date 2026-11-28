@@ -94,7 +94,7 @@ export function FreeAddressCard({ className, compact = false, onDone }: { classN
     claim.mutate(v);
   };
   return (
-    <Card className={cn("p-4 sm:p-5", className)} data-testid="free-address">
+    <Card className={cn("min-w-0 max-w-full p-4 sm:p-5", className)} data-testid="free-address">
       <div className="flex items-start gap-3">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-soft text-brand"><IconMention className="h-4 w-4" aria-hidden /></span>
         <div className="min-w-0 flex-1">
@@ -106,9 +106,9 @@ export function FreeAddressCard({ className, compact = false, onDone }: { classN
         <div className="min-w-0 flex-1">
           <label htmlFor="free-local" className="sr-only">Address</label>
           <div className={cn("flex items-center rounded-lg border bg-surface focus-within:ring-2 focus-within:ring-brand/40", error ? "border-bad" : "border-line")}>
-            <input id="free-local" value={value} onChange={(e) => { setLocal(e.target.value.replace(/\s+/g, "").toLowerCase()); setError(null); }}
+            <input id="free-local" size={1} value={value} onChange={(e) => { setLocal(e.target.value.replace(/\s+/g, "").toLowerCase()); setError(null); }}
               autoComplete="off" spellCheck={false} maxLength={40} aria-invalid={!!error} aria-describedby={error ? "free-local-error" : undefined}
-              className="min-w-0 flex-1 bg-transparent px-3 py-2 text-[15px] outline-none" />
+              className="w-full min-w-0 flex-1 bg-transparent px-3 py-2 text-[15px] outline-none" />
             <span className="shrink-0 pr-3 text-[15px] text-subtle">@{d.domain}</span>
           </div>
           {error && <p id="free-local-error" role="alert" className="mt-1.5 text-[13px] text-bad">{error}</p>}

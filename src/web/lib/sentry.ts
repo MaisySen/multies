@@ -2,9 +2,10 @@
  * Browser error tracking with the official Sentry SDK. Off unless the server reports a DSN,
  * and loaded only then (it is about a third of the first-load JavaScript otherwise).
  */
-import { envelopeItemAllowed, sentryPrivacy } from "../../shared/sentry-scrub";
 import { shouldHoldBack as slowConnection } from "./prefetch";
 import { isStaleChunkError } from "./stale-chunk";
+
+let scrubAllowed: ((type: unknown) => boolean) | null = null;
 
 type SentryModule = typeof import("@sentry/react");
 let sdk: SentryModule | null = null;
@@ -26,7 +27,8 @@ export async function startSentry() {
     const res = await fetch("/api/config", { credentials: "same-origin" });
     const config = (await res.json()) as { sentry: { dsn: string; environment: string; release?: string; tracesSampleRate?: number } | null };
     if (!config.sentry || sdk) return;
-    const mod = await import("@sentry/react");
+    const [mod, { envelopeItemAllowed, sentryPrivacy }] = await Promise.all([import("@sentry/react"), import("../../shared/sentry-scrub")]);
+    scrubAllowed = envelopeItemAllowed;
     mod.init({
       dsn: config.sentry.dsn,
       environment: config.sentry.environment,
@@ -64,16 +66,17 @@ export const MAX_ITEM_BYTES = 150_000;
 
 /** POL5: removes every envelope item whose type is not on the allowed list, or that is too heavy, in place. */
 export function filterEnvelope(envelope: unknown) {
+  const allow = scrubAllowed ?? ((type: unknown) => type === "event" || type === "transaction" || type === "client_report");
   const items = Array.isArray(envelope) ? (envelope[1] as unknown) : null;
   if (!Array.isArray(items)) return;
   for (let i = items.length - 1; i >= 0; i--) {
     const item = Array.isArray(items[i]) ? (items[i] as unknown[]) : [];
     const head = item[0] as { type?: unknown } | undefined;
     let heavy = false;
-    if (envelopeItemAllowed(head?.type)) {
+    if (allow(head?.type)) {
       try { const body = item[1]; heavy = (typeof body === "string" ? body.length : JSON.stringify(body)?.length ?? 0) > MAX_ITEM_BYTES; } catch { heavy = true; }
     }
-    if (!envelopeItemAllowed(head?.type) || heavy) items.splice(i, 1);
+    if (!allow(head?.type) || heavy) items.splice(i, 1);
   }
 }
 

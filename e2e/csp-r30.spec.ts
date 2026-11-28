@@ -30,7 +30,7 @@ async function visit(page: Page, path: string, ready?: () => Promise<void>) {
   const res = await page.goto(path);
   expect(res?.headers()["content-security-policy"], `CSP on ${path}`).toBeTruthy();
   if (ready) await ready();
-  await page.waitForLoadState("networkidle").catch(() => undefined);
+  await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
   await page.waitForTimeout(400);
 }
 

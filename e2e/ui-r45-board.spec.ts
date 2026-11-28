@@ -252,6 +252,7 @@ test("backlog keyboard: Shift with arrows selects, Space toggles, Escape clears,
   await page.keyboard.press("Enter");
   await expect.poll(() => moved.at(-1)).toEqual({ to: "r45_sprint_b", ids: ["r45b_43", "r45b_44", "r45b_45"] });
   await expect(menu).toHaveCount(0);
+  await expect(page.locator(":focus")).toHaveAttribute("data-backlog-check", "");
   // Escape closes the menu and gives the row its focus back.
   await page.keyboard.press("m");
   await expect(menu).toBeVisible();
@@ -301,6 +302,7 @@ test("swimlanes under load: 5,000 tasks across lanes and columns stay light", as
   const lanes = page.getByTestId("lane-board");
   await expect(lanes.getByText("Long list task 1", { exact: true })).toBeVisible({ timeout: 60_000 });
   const visibleMs = Date.now() - t0;
+  await expect(lanes.getByTestId("lane").first()).toBeVisible({ timeout: 20_000 });
   const laneCount = await lanes.getByTestId("lane").count();
   const cells = await lanes.getByTestId("lane-cell").count();
   const cards = await lanes.getByTestId("board-card").count();
@@ -327,6 +329,7 @@ test("swimlanes under load, 10 lanes: 5,000 tasks over 10 people and 5 columns s
   const lanes = page.getByTestId("lane-board");
   await expect(lanes.getByText("Long list task 1", { exact: true })).toBeVisible({ timeout: 60_000 });
   const visibleMs = Date.now() - t0;
+  await expect(lanes.getByTestId("lane").first()).toBeVisible({ timeout: 20_000 });
   const laneCount = await lanes.getByTestId("lane").count();
   const cells = await lanes.getByTestId("lane-cell").count();
   const cards = await lanes.getByTestId("board-card").count();

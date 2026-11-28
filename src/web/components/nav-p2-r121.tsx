@@ -12,7 +12,7 @@ import { Button } from "@/web/components/ui/button";
 import { Switch } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
 import { resetMenu, setLayout, setRailHidden, useLayout } from "@/web/lib/layout-prefs";
-import { OPEN_CUSTOMISE_MENU_EVENT, openCustomiseMenu } from "@/web/lib/customise-menu";
+import { OPEN_CUSTOMISE_MENU_EVENT, openCustomiseMenu, takePendingCustomiseMenu } from "@/web/lib/customise-menu";
 import { canHide, FOURTH_TABS, sectionBadge, withoutHidden, type FourthTab, type NavCount, type Section, type SectionId } from "@/shared/nav-menu";
 import { NAV_ICONS } from "@/web/layouts/shell";
 import { SOCIAL_NEW } from "@/web/layouts/shell-nav";
@@ -121,7 +121,9 @@ export function CustomiseMenuHost({ sections }: { sections: Section[] }) {
   const returnTo = useRef<string | undefined>(undefined);
   const layout = useLayout();
   useEffect(() => {
-    const on = (e: Event) => { returnTo.current = (e as CustomEvent<{ returnTo?: string } | undefined>).detail?.returnTo; setOpen(true); };
+    const pending = takePendingCustomiseMenu();
+    if (pending !== null) { returnTo.current = pending; setOpen(true); }
+    const on = (e: Event) => { takePendingCustomiseMenu(); returnTo.current = (e as CustomEvent<{ returnTo?: string } | undefined>).detail?.returnTo; setOpen(true); };
     window.addEventListener(OPEN_CUSTOMISE_MENU_EVENT, on);
     return () => window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, on);
   }, []);

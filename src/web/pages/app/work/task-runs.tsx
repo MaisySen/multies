@@ -58,6 +58,9 @@ export function withRun<T extends { runs: AgentRun[] }>(data: T | undefined, run
 /** Whether a run can still be cancelled (queued or running). */
 export const canCancelRun = (r: Pick<AgentRun, "status">) => r.status === "queued" || r.status === "running";
 
+// Preserve expanded/confirming run across docked side-panel <-> dialog remounts when viewport crosses breakpoints.
+const runUiByTask = new Map<string, { open: string | null; confirming: string | null }>();
+
 export function TaskRuns({ taskId, refreshedAt }: { taskId: string; refreshedAt?: number }) {
   const qc = useQueryClient();
   const key = ["task-runs", taskId];
@@ -68,10 +71,23 @@ export function TaskRuns({ taskId, refreshedAt }: { taskId: string; refreshedAt?
   });
   // Follow the task panel: when its detail refreshes, so do the runs.
   useEffect(() => { if (refreshedAt) void qc.invalidateQueries({ queryKey: key }); }, [refreshedAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpenState] = useState<string | null>(() => runUiByTask.get(taskId)?.open ?? null);
   const runs = q.data?.runs ?? [];
 
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirmingState] = useState<string | null>(() => runUiByTask.get(taskId)?.confirming ?? null);
+  useEffect(() => {
+    const saved = runUiByTask.get(taskId);
+    setOpenState(saved?.open ?? null);
+    setConfirmingState(saved?.confirming ?? null);
+  }, [taskId]);
+  const setOpen = (id: string | null) => {
+    setOpenState(id);
+    runUiByTask.set(taskId, { open: id, confirming: runUiByTask.get(taskId)?.confirming ?? null });
+  };
+  const setConfirming = (id: string | null) => {
+    setConfirmingState(id);
+    runUiByTask.set(taskId, { open: runUiByTask.get(taskId)?.open ?? open, confirming: id });
+  };
   // R30: optimistic cancel with rollback.
   const cancel = useMutation({
     mutationFn: (id: string) => api.post<{ run: AgentRun }>(`/agent-runs/${id}/cancel`, {}),

@@ -1,13 +1,9 @@
 name: CI
-# Minutes: this repository is private on a free GitHub account (2,000 Linux minutes a month for
-# all private repos). Every push runs only the fast checks the builders run locally before a push
-# (npm ci, audit, tsc, eslint, copy check, Vale, unit tests). The slow half (build, Playwright E2E,
-# Lighthouse) runs on pull requests, nightly, on demand, and whenever a deploy is asked for.
-# QUAL1: on the 2 core runner a push costs about 25 minutes and a pull request or night 65 to 75 (check plus
-# e2e), so the nightly run alone would use about all of the 2,000 minutes a month. Fewer nights, a public repo,
-# a larger runner or shards are the owner's choice; the limits below only fit the measured times.
-# Deploys are manual by default (Run workflow), because production is deployed by hand
-# (docs/runbooks/deploy.md); set the repository variable AUTO_DEPLOY=true to deploy on every push.
+# This repository is public, so CI runs Playwright E2E across 4 parallel shards alongside Lighthouse CI.
+# Fast checks (npm ci, audit, tsc, eslint, copy check, Vale, unit tests) run on every push. Slow checks
+# (build, release guard, sharded Playwright E2E, Lighthouse) run on pull requests, nightly, on demand,
+# and whenever a deploy is asked for. Deploys are manual by default (Run workflow), because production
+# is deployed intentionally (docs/runbooks/deploy.md); set AUTO_DEPLOY=true to deploy on every push.
 on:
   push:
     branches: [main]
@@ -76,13 +72,14 @@ jobs:
           path: coverage/
           retention-days: 7
 
-  e2e:
-    # Slow checks: never on a plain push unless pushes deploy (AUTO_DEPLOY=true).
+  e2e-shard:
     if: github.event_name != 'push' || vars.AUTO_DEPLOY == 'true'
     runs-on: ubuntu-24.04
-    # QUAL1: sized from a run on 2 CPU cores: build 1 min, Playwright 33 to 39 min with two workers (a tenth of the
-    # suite took 3.9 min, peak 4.5 GB; scaled by count and by the full run's test times), Lighthouse up to 10.
-    timeout-minutes: 80
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -91,24 +88,49 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build && npm run build:worker
-      # The runner image already carries Chrome's system libraries, so only the browser is
-      # downloaded. --with-deps went through a slow apt mirror and timed out twice.
+      - run: npm run verify:worker
+      # The runner image already carries Chrome's system libraries, so only the browser is downloaded.
       - run: npx playwright install chromium
         timeout-minutes: 5
-      # The connected mailbox spec skips itself here (no STALWART_TEST_* on the runner).
-      # QUAL1: Playwright gives a two core runner one worker by default; two are set here (measured above).
-      - name: End to end tests (Playwright)
-        run: npm run test:e2e -- --workers=2
-        timeout-minutes: 60
+      - name: End to end tests (Playwright shard ${{ matrix.shard }})
+        run: npm run test:e2e -- --workers=2 --shard=${{ matrix.shard }}
+        timeout-minutes: 25
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: playwright-report/
           retention-days: 7
+
+  lighthouse:
+    if: github.event_name != 'push' || vars.AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build && npm run build:worker
+      - run: npm run verify:worker
       - name: Lighthouse CI (performance, accessibility and best practice budgets)
         run: npm run lhci
         timeout-minutes: 10
+
+  e2e:
+    needs: [e2e-shard, lighthouse]
+    if: always() && (github.event_name != 'push' || vars.AUTO_DEPLOY == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify E2E shards and Lighthouse CI passed
+        run: |
+          if [ "${{ needs.e2e-shard.result }}" != "success" ] || [ "${{ needs.lighthouse.result }}" != "success" ]; then
+            echo "e2e-shard=${{ needs.e2e-shard.result }} lighthouse=${{ needs.lighthouse.result }}"
+            exit 1
+          fi
 
   deploy-staging:
     needs: [check, e2e]
@@ -134,22 +156,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Build (release = commit)
+      - name: Build and seal release (release = commit)
         run: |
           echo "RELEASE=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
-          RELEASE=${GITHUB_SHA::12} npm run build:web
-          RELEASE=${GITHUB_SHA::12} npm run build:worker
+          RELEASE=${GITHUB_SHA::12} npm run build:release
       - name: Sentry release and source maps
         if: env.SENTRY_AUTH_TOKEN != ''
         run: |
           npx --yes @sentry/cli@2 releases new "$RELEASE" -p mymail-api -p mymail-web
           npx --yes @sentry/cli@2 sourcemaps upload --release "$RELEASE" -p mymail-web dist/web/assets
           npx --yes @sentry/cli@2 sourcemaps upload --release "$RELEASE" -p mymail-api dist/worker/_worker.js dist/worker/_worker.js.map
-      - name: Apply database migrations (staging)
-        run: npx wrangler d1 migrations apply mymail-staging --remote --env staging
       # R58: keep the live release's /assets files beside the new ones, so a tab opened before the deploy still loads.
       - name: Carry the previous release's assets (staging)
         run: node scripts/carry-assets.mjs https://mymail-staging.mymail-app.workers.dev dist/worker/assets
+      - name: Verify sealed Worker release (staging)
+        run: npm run verify:worker -- --release "$RELEASE"
+      - name: Apply database migrations (staging)
+        run: npx wrangler d1 migrations apply mymail-staging --remote --env staging
       - name: Deploy to staging
         run: npx wrangler deploy --env staging --var RELEASE:$RELEASE
       - name: Smoke test staging
@@ -188,10 +211,12 @@ jobs:
           name: worker-build
           path: dist/
       - run: echo "RELEASE=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
-      - name: Apply database migrations (idempotent, before the new code goes live)
-        run: npx wrangler d1 migrations apply mymail-au --remote
       - name: Carry the previous release's assets (production)
         run: node scripts/carry-assets.mjs https://multies.si dist/worker/assets
+      - name: Verify promoted Worker release seal (production)
+        run: npm run verify:worker -- --release "$RELEASE"
+      - name: Apply database migrations (idempotent, before the new code goes live)
+        run: npx wrangler d1 migrations apply mymail-au --remote
       - name: Deploy the app (Workers + D1)
         run: |
           test -f dist/worker/.assetsignore || { echo "dist/worker/.assetsignore is missing from the promoted build"; exit 1; }

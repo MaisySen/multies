@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { api, ApiError } from "./api";
+import { toastError } from "./toast-lazy";
 
 export const DEMO_PAUSED_TITLE = "The demo is resting for today";
 export const DEMO_PAUSED_MESSAGE = "The demo is resting for today. Create a free account instead, or try the demo again tomorrow.";
@@ -27,10 +27,10 @@ export function useStartDemo() {
     } catch (err) {
       if (err instanceof ApiError && err.code === "demo_paused") {
         setPaused(err.message || DEMO_PAUSED_MESSAGE);
-        toast(DEMO_PAUSED_TITLE, { description: "Create a free account instead. No card needed.", duration: 10_000, action: { label: "Create account", onClick: () => navigate("/signup") } });
+        void import("sonner").then((m) => m.toast(DEMO_PAUSED_TITLE, { description: "Create a free account instead. No card needed.", duration: 10_000, action: { label: "Create account", onClick: () => navigate("/signup") } }));
         return;
       }
-      toast.error(err instanceof ApiError && err.status === 404 ? "The live demo isn't enabled on this server." : err instanceof Error ? err.message : "Couldn't open the demo.");
+      toastError(err instanceof ApiError && err.status === 404 ? "The live demo isn't enabled on this server." : err instanceof Error ? err.message : "Couldn't open the demo.");
     } finally {
       setLoading(false);
     }

@@ -1,18 +1,32 @@
 import "./lib/polyfills";
 import "./lib/board-asset-path";
-import { StrictMode } from "react";
+import { StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
-import { preloadAuthPages, router } from "./router";
+import { preloadAuthPages, preloadLanding, preloadMarketing, router } from "./router";
 import { api } from "./lib/api";
 import { queryRetry } from "./lib/load-errors-t1g"; // T1G
 import { qk } from "./lib/queries";
 import type { PublicConfig } from "./lib/types";
 import { captureWarning, scheduleSentry, tracksErrors } from "./lib/sentry";
 import { ErrorBoundary } from "./components/error-boundary";
-import { ThemedToaster } from "./components/theme";
+import { lazyPage } from "./components/lazy-page";
 import { applyMeta } from "./components/seo";
+
+const ThemedToaster = lazyPage(() => import("./components/toaster-lazy"), "ThemedToaster", { quiet: true });
+function ToasterMount() {
+  const [on, setOn] = useState(() => window.location.pathname.startsWith("/app"));
+  useEffect(() => {
+    if (on) return;
+    const enable = () => setOn(true);
+    window.addEventListener("pointerdown", enable, { once: true, passive: true });
+    window.addEventListener("keydown", enable, { once: true, passive: true });
+    const stop = router.subscribe((s) => { if (s.location.pathname.startsWith("/app")) { stop(); setOn(true); } });
+    return () => { window.removeEventListener("pointerdown", enable); window.removeEventListener("keydown", enable); stop(); };
+  }, [on]);
+  return on ? <Suspense fallback={null}><ThemedToaster /></Suspense> : null;
+}
 import { ProductAnalytics } from "./components/product-analytics";
 import "./index.css";
 import { prefetchOnIntent, prefetchRoute } from "./lib/prefetch";
@@ -126,7 +140,7 @@ const render = () => { if (prerenderedAuth) delete rootEl.dataset.prerendered; c
       <ErrorBoundary>
         <LanguageRoot><RouterProvider router={router} /></LanguageRoot>
       </ErrorBoundary>
-      <ThemedToaster />
+      <ToasterMount />
       {!privatePage && <ProductAnalytics subscribe={beaconRoutes} />}
     </QueryClientProvider>
   </StrictMode>,
@@ -151,12 +165,16 @@ const hydrate = () => {
   createRoot(side).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <ThemedToaster />
+        <ToasterMount />
         {!privatePage && <ProductAnalytics subscribe={beaconRoutes} />}
       </QueryClientProvider>
     </StrictMode>,
   );
 };
 if (beforeRender) void beforeRender.then(render);
-else if (prerenderedPage) hydrate();
+else if (prerenderedPage) {
+  const loads: Promise<unknown>[] = [preloadMarketing()];
+  if (rootEl.dataset.prerendered === "landing") loads.push(preloadLanding());
+  void Promise.all(loads).finally(hydrate);
+}
 else render();

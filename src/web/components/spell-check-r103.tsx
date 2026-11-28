@@ -2,7 +2,7 @@
  * R103: the spelling button for Docs and Mail compose. Opens a small dialog: underline spelling on or off, the
  * language (20), and "Check spelling", which lists common typos with a fix each, "Fix all" and "Ignore".
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Button } from "@/web/components/ui/button";
 import { Select } from "@/web/components/ui/input";
@@ -14,13 +14,15 @@ import { useSpellPref } from "@/web/lib/spell-r103";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-docs"; // R104B
 
-export function SpellButton({ getText, onFix, className, compact }: {
+export function SpellButton({ getText, onFix, className, compact, openRef, wrapClassName }: {
   /** The text to check, read when the dialog opens. */
   getText: () => string;
   /** Replace every whole word `word` with `fix` in the source. */
   onFix: (fixes: { word: string; suggestion: string }[]) => void;
   className?: string;
   compact?: boolean;
+  openRef?: { current: (() => void) | null };
+  wrapClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [pref, setPref] = useSpellPref();
@@ -34,13 +36,23 @@ export function SpellButton({ getText, onFix, className, compact }: {
   }, [text, pref.lang, pref.ignore, done]);
   const english = pref.lang.startsWith("en-");
   const start = () => { setText(getText()); setDone([]); setOpen(true); };
+  const startRef = useRef(start);
+  startRef.current = start;
+  useEffect(() => {
+    if (!openRef) return;
+    openRef.current = () => startRef.current();
+    return () => { openRef.current = null; };
+  }, [openRef]);
   const fix = (list: { word: string; suggestion: string }[]) => { onFix(list); setDone((d) => [...d, ...list.map((x) => x.word.toLowerCase())]); };
+  const btn = (
+    <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={start} aria-label={tr("docs.spelling")} title={tr("docs.spelling")} data-testid="spell-button"
+      className={cn("inline-flex shrink-0 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:min-w-11", className)}>
+      <IconText className="h-4 w-4 max-sm:h-5 max-sm:w-5" />{!compact && <span className="max-lg:hidden">{tr("docs.spelling")}</span>}
+    </button>
+  );
   return (
     <>
-      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={start} aria-label={tr("docs.spelling")} title={tr("docs.spelling")} data-testid="spell-button"
-        className={cn("inline-flex shrink-0 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:min-w-11", className)}>
-        <IconText className="h-4 w-4 max-sm:h-5 max-sm:w-5" />{!compact && <span className="max-lg:hidden">{tr("docs.spelling")}</span>}
-      </button>
+      {wrapClassName ? <span className={wrapClassName}>{btn}</span> : btn}
       <Dialog open={open} onClose={() => setOpen(false)} title={tr("docs.spelling")} description={tr("docs.your_browser_underlines_words_it_does_not_know_r")}
         footer={<Button variant="secondary" onClick={() => setOpen(false)}>{tr("common.done")}</Button>}>
         <div className="space-y-4" data-testid="spell-dialog">

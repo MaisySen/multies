@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { IconCheck, IconCopy } from "./icon";
 import { cn } from "@/web/lib/cn";
 import { useMarkSkeleton } from "@/web/lib/load-errors-t1g"; // T1G (T1-8)
-import { toast } from "sonner";
+import { toastSuccess } from "@/web/lib/toast-lazy";
 import { tr } from "@/web/i18n"; // POL5 (MB-363)
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
@@ -51,7 +51,7 @@ export function CopyButton({ value, label, className, toastText }: { value: stri
       type="button"
       onClick={async () => {
         try { await navigator.clipboard.writeText(value); } catch { /* clipboard blocked */ }
-        if (toastText) toast.success(toastText);
+        if (toastText) toastSuccess(toastText);
         setDone(true);
         setTimeout(() => setDone(false), 1400);
       }}

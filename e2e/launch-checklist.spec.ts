@@ -108,7 +108,7 @@ test("8. Open Graph image and social tags", async ({ page, request }) => {
   expect(await metaContent(page, 'meta[property="og:url"]')).toBe(`${SITE_URL}/pricing`);
   expect(await metaContent(page, 'meta[name="twitter:card"]')).toBe("summary_large_image");
   const image = await metaContent(page, 'meta[property="og:image"]');
-  expect(image).toBe(`${SITE_URL}/og-image.png`);
+  expect(image).toBe(`${SITE_URL}/og/home.jpg`);
   const r = await request.get("/og-image.png");
   expect(r.status()).toBe(200);
   expect(r.headers()["content-type"]).toContain("image/png");

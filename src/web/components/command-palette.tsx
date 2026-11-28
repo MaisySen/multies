@@ -233,7 +233,7 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
   }, [content.loading, content.data]);
   useEffect(() => { heldEnter.current = false; }, [open]);
   return (
-    <Command.Dialog open={open} onOpenChange={(v) => { if (!v && filterMenuState.open) return; /* R98: Esc closes the filter list first */ if (!v) close(); else onOpenChange(v); }} label="Command menu" filter={paletteScore}
+    <Command.Dialog loop open={open} onOpenChange={(v) => { if (!v && filterMenuState.open) return; /* R98: Esc closes the filter list first */ if (!v) close(); else onOpenChange(v); }} label="Command menu" filter={paletteScore}
       onKeyDown={(e) => {
         if (e.key === "Backspace" && !search && page) { e.preventDefault(); onPage(null); }
         // R98: Alt and a number picks a type; Backspace in an empty box takes off the last filter.

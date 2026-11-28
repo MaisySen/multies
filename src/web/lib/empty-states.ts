@@ -1,7 +1,9 @@
 /**
  * R30: what an empty task view says and offers. Pure, so the copy and the choice of action are unit tested.
  */
-import { tl } from "@/web/i18n"; // R104
+import { addEnglish, tl } from "@/web/i18n"; // R104
+import { enApp } from "@/web/i18n/en-app";
+addEnglish(enApp);
 export type TaskViewKind = "list" | "board" | "calendar" | "timeline" | "workload" | "sprints";
 export interface EmptyCopy { title: string; body: string; action: "clear" | "new" | null; actionLabel: string | null }
 

@@ -13,8 +13,10 @@ import { AiUsageLine, useAiUsage } from "./tools-ai"; // Tools P2: today's AI us
 import { useConfig } from "@/web/lib/queries";
 import type { Ai2ProviderCard } from "@/shared/ai-connect-ai2";
 import { AiConnectPanel, type BuiltinStatus } from "./ai-connect-ai2"; // AI2
-import { tr } from "@/web/i18n"; // R104B
+import { addEnglish, tr } from "@/web/i18n"; // R104B
+import { enApp } from "@/web/i18n/en-app";
 import "@/web/i18n/w2/en-home"; // R104B
+addEnglish(enApp);
 
 export type AiProviderId = "openai" | "anthropic" | "openrouter" | "groq" | "gemini" | "mistral" | "deepseek" | "custom";
 export interface AiStatus {

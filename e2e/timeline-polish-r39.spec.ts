@@ -113,6 +113,7 @@ test("timeline polish: label flips at the right edge, lag drawn on arrows, days 
   await expect(gaps.filter({ hasText: "+3d" })).toHaveAttribute("title", /Waits 3 days after [A-Z]+-\d+ ends/);
 
   // 3. Days off picker: Saturday and Sunday are off by default; turn on working days, add Friday, and it is saved.
+  await page.getByTestId("timeline-settings").click();
   await page.getByRole("switch", { name: "Working days only" }).click();
   await page.getByTestId("days-off-button").click();
   const picker = page.getByTestId("days-off-picker");
@@ -137,6 +138,7 @@ test("timeline polish: label flips at the right edge, lag drawn on arrows, days 
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await page.reload();
+  await page.getByTestId("timeline-settings").click();
   await page.getByTestId("days-off-button").click();
   await expect(page.getByTestId("days-off-picker").getByRole("checkbox", { name: "Friday" })).toBeChecked();
 

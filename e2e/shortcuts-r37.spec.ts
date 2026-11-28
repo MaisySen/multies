@@ -315,6 +315,7 @@ test("notification keys: J K U H E Shift+E and O", async ({ page }) => {
   const r0 = await shownRead();
   await page.keyboard.press("u");
   await expect.poll(readOf, { timeout: 10_000 }).toBe(!r0);
+  await expect.poll(shownRead, { timeout: 10_000 }).toBe(!r0);
   await page.keyboard.press("u");
   await expect.poll(readOf, { timeout: 10_000 }).toBe(r0);
   // H opens the snooze menu; Esc closes it.
@@ -387,7 +388,17 @@ test("timeline key: Shift+D opens the date clashes sheet", async ({ page }) => {
   test.setTimeout(240_000);
   await demo(page);
   const projects = (await (await page.request.get("/api/projects")).json()).projects as { id: string }[];
-  await page.goto(`/app/tasks?view=timeline&project=${projects[0].id}`);
+  const pid = projects[0].id;
+  // R75: the schedule status pill only shows when the project has at least one dependency link.
+  const sched = await (await page.request.get(`/api/tasks/dependencies/check?projectId=${pid}`)).json() as { links?: unknown[] };
+  if (!sched.links?.length) {
+    const headers = { origin: new URL(page.url()).origin };
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const a = (await (await page.request.post("/api/tasks", { headers, data: { projectId: pid, title: "Clash blocker", start: day(2), due: day(5) } })).json()).task as { id: string };
+    const b = (await (await page.request.post("/api/tasks", { headers, data: { projectId: pid, title: "Clash dependent", start: day(3), due: day(6) } })).json()).task as { id: string };
+    await page.request.post(`/api/tasks/${b.id}/dependencies`, { headers, data: { blockedBy: a.id } });
+  }
+  await page.goto(`/app/tasks?view=timeline&project=${pid}`);
   await expect(page.getByTestId("schedule-clash-pill").or(page.getByTestId("schedule-ok-pill")).first()).toBeVisible({ timeout: 60_000 });
   await blur(page);
   await page.keyboard.press("Shift+D");
@@ -400,9 +411,13 @@ test("timeline key: Shift+D opens the date clashes sheet", async ({ page }) => {
 /** R45: inserts `count` unread notifications for the signed in person, each pointing at one of their workspace's tasks. */
 async function seedNotifications(page: Page, count: number) {
   const me = (await (await page.request.get("/api/account/me")).json()) as { user: { id: string }; organization: { id: string } };
-  const res = await page.request.get("/api/tasks");
-  const tasks = (((await res.json()) as { tasks?: { id: string; title: string }[] }).tasks ?? []).slice(0, 5);
-  expect(tasks.length, `the demo workspace has tasks to point at (GET /api/tasks ${res.status()})`).toBeGreaterThan(0);
+  let tasks: { id: string; title: string }[] = [];
+  await expect.poll(async () => {
+    const res = await page.request.get("/api/tasks");
+    if (!res.ok()) return 0;
+    tasks = (((await res.json()) as { tasks?: { id: string; title: string }[] }).tasks ?? []).slice(0, 5);
+    return tasks.length;
+  }, { timeout: 20_000 }).toBeGreaterThan(0);
   const db = new Database(path.resolve(".data/e2e.db"), { fileMustExist: true, timeout: 10_000 });
   try {
     const insert = db.prepare("insert into notifications (id, org_id, user_id, type, entity_type, entity_id, title, actor_name, created_at) values (?, ?, ?, 'task.mentioned', 'task', ?, ?, 'Test seed', ?)");

@@ -1,12 +1,10 @@
 import { Suspense, useState, type ReactNode } from "react";
 import { Navigate, createBrowserRouter, useLocation, useParams } from "react-router";
 import { RouteError } from "./components/route-error";
-import { MarketingLayout } from "./layouts/marketing";
 import { AuthLayout } from "./layouts/auth";
-import { Landing } from "./pages/landing";
 import { NotFound } from "./pages/not-found";
 import { ToolFeatureGate } from "./components/tools/feature-gate"; // R66 (MB-259)
-import { movedPath } from "@/shared/nav-menu"; // R121
+import { movedPath } from "@/shared/moved-path"; // R121
 import { useConfig } from "./lib/queries"; // R121
 import { SettingsEmbed } from "./components/ui/misc"; // R121
 
@@ -51,6 +49,22 @@ import { lazyPage } from "@/web/components/lazy-page";
 
 // R25: sign-in and the other public pages load on their own, so the landing page carries none of the
 // auth client and the app carries none of the marketing pages.
+let marketingModule: typeof import("./layouts/marketing") | null = null;
+const marketingPages = () => import("./layouts/marketing").then((m) => (marketingModule = m));
+export const preloadMarketing = () => marketingPages();
+const MarketingLazy = lazyPage(marketingPages, "MarketingLayout", { quiet: true });
+function MarketingLayout() {
+  const [Loaded] = useState(() => marketingModule?.MarketingLayout ?? null);
+  return Loaded ? <Loaded /> : <MarketingLazy />;
+}
+let landingModule: typeof import("./pages/landing") | null = null;
+const landingPages = () => import("./pages/landing");
+export const preloadLanding = () => landingPages().then((m) => (landingModule = m));
+const LandingLazy = lazyPage(() => landingPages(), "Landing");
+function Landing() {
+  const [Loaded] = useState(() => landingModule?.Landing ?? null);
+  return Loaded ? <Loaded /> : <LandingLazy />;
+}
 const StartupsPage = lazyPage(() => import("./pages/startups"), "StartupsPage"); // R58 (MB-237)
 const switchPages = () => import("./pages/switch"); // R58 (MB-237)
 const SwitchIndexPage = lazyPage(() => switchPages(), "SwitchIndexPage");
@@ -243,7 +257,10 @@ const TrustPage = lazyPage(() => import("./pages/trust"), "TrustPage");
 const ContactUsPage = lazyPage(() => import("./pages/contact"), "ContactUsPage");
 const SupportPage = lazyPage(() => import("./pages/support"), "SupportPage");
 const DeleteAccountPage = lazyPage(() => import("./pages/support"), "DeleteAccountPage");
-const LegalPage = lazyPage(() => import("./pages/legal"), "LegalPage");
+const PrivacyPage = lazyPage(() => import("./pages/legal-privacy"), "PrivacyPage");
+const TermsPage = lazyPage(() => import("./pages/legal-terms"), "TermsPage");
+const AcceptableUsePage = lazyPage(() => import("./pages/legal-aup"), "AcceptableUsePage");
+const DpaPage = lazyPage(() => import("./pages/legal-dpa"), "DpaPage");
 const InvitePage = lazyPage(() => import("./pages/invite"), "InvitePage");
 const MyWorkPage = lazyPage(() => import("./pages/app/my-work"), "MyWorkPage");
 const TriagePage = lazyPage(() => import("./pages/app/work/triage"), "TriagePage");
@@ -257,7 +274,7 @@ export const router = createBrowserRouter([
     element: <MarketingLayout />,
     errorElement: <RouteError />,
     children: [
-      { path: "/", element: <Landing /> },
+      { path: "/", element: publicPage(<Landing />) },
       { path: "/pricing", element: publicPage(<PricingPage />) },
       { path: "/startups", element: publicPage(<StartupsPage />) }, // R58 (MB-237): the free plan for small teams
       { path: "/switch", element: publicPage(<SwitchIndexPage />) }, // R58 (MB-237)
@@ -271,16 +288,16 @@ export const router = createBrowserRouter([
       { path: "/mousy", element: publicPage(<MousyPage />) },
       { path: "/features", element: publicPage(<FeaturesIndexPage />) }, // W1
       { path: "/features/:area", element: publicPage(<FeatureAreaRoute />) }, // W1: one page per product area
-      { path: "/privacy", element: publicPage(<LegalPage slug="privacy" />) },
+      { path: "/privacy", element: publicPage(<PrivacyPage />) },
       { path: "/support", element: publicPage(<SupportPage />) },
       { path: "/contact", element: publicPage(<ContactUsPage />) },
       { path: "/check", element: publicPage(<CheckPage />) },
       { path: "/trust", element: publicPage(<TrustPage />) },
       { path: "/security", element: publicPage(<TrustPage />) }, // R60: the address security reviews and assistants try first
       { path: "/delete-account", element: publicPage(<DeleteAccountPage />) },
-      { path: "/terms", element: publicPage(<LegalPage slug="terms" />) },
-      { path: "/acceptable-use", element: publicPage(<LegalPage slug="acceptable-use" />) },
-      { path: "/dpa", element: publicPage(<LegalPage slug="dpa" />) },
+      { path: "/terms", element: publicPage(<TermsPage />) },
+      { path: "/acceptable-use", element: publicPage(<AcceptableUsePage />) },
+      { path: "/dpa", element: publicPage(<DpaPage />) },
     ],
   },
   {

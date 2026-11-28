@@ -28,7 +28,8 @@ test("a taken key is refused under the field; a free key saves and old refs stil
   expect(task.ref).toBe("SALX-1");
 
   await page.goto(`/app/tasks?project=${project.id}`);
-  await page.getByRole("button", { name: "Project settings" }).click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "Project settings" }).click();
   const key = page.getByTestId("project-key");
   await expect(key).toHaveValue("SALX");
   await key.fill("opsx");

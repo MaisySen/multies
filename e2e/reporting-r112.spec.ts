@@ -150,7 +150,7 @@ test("1. reporter sends a report, comes back with the passphrase and reads the h
   await page.getByTestId("handler-reply-text").fill("Internal: check the dock camera roster first.");
   await page.getByTestId("handler-reply-send").click();
   await expect(page.getByText("Internal: check the dock camera roster first.")).toBeVisible();
-  await page.getByTestId("internal-toggle").uncheck();
+  await expect(page.getByTestId("internal-toggle")).not.toBeChecked();
   await page.getByTestId("handler-reply-text").fill("Thank you. We have started looking into this and will update you here.");
   await page.getByTestId("handler-reply-send").click();
   await expect(page.getByText("We have started looking into this")).toBeVisible();

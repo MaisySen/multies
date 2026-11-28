@@ -89,8 +89,8 @@ test("(b) a create retried after a lost answer makes one project", async ({ page
     if (first) { first = false; await route.fetch(); await route.fulfill(empty503); return; } // committed, answer lost
     await route.continue();
   });
-  // The tasks page opens on all tasks ("Project") or on the last project ("New project"); both open the same form.
-  await page.getByRole("button", { name: /^(New project|Project)$/ }).first().click();
+  await page.getByTestId("project-actions").click();
+  await page.getByRole("menuitem", { name: "New project" }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 });
@@ -108,8 +108,10 @@ test("(c) two pages on one task: live update and a clear conflict", async ({ pag
   const b = await context.newPage();
   await page.goto(`/app/tasks?task=${task.id}`);
   await b.goto(`/app/tasks?task=${task.id}`);
-  const titleA = page.getByRole("dialog", { name: "Task" }).getByLabel("Title");
-  const titleB = b.getByRole("dialog", { name: "Task" }).getByLabel("Title");
+  const panelA = page.getByRole("complementary", { name: "Task details" }).or(page.getByRole("dialog", { name: "Task" })).first();
+  const panelB = b.getByRole("complementary", { name: "Task details" }).or(b.getByRole("dialog", { name: "Task" })).first();
+  const titleA = panelA.getByLabel("Title");
+  const titleB = panelB.getByLabel("Title");
   await expect(titleA).toHaveValue("Two tab task", { timeout: 20_000 });
   await expect(titleB).toHaveValue("Two tab task", { timeout: 20_000 });
 

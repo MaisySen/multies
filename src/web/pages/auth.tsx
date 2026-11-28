@@ -3,12 +3,12 @@ import { READ_ONLY_MESSAGE } from "@/web/lib/read-only";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { IconCheckCircle, IconChevronDown, IconEye, IconEyeOff, IconKey, IconMailCheck, IconPlay, IconShieldCheck } from "@/web/components/ui/icon";
-import { toast } from "sonner";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/web/components/ui/button";
 import { Field, Input } from "@/web/components/ui/input";
 import { api, ApiError } from "@/web/lib/api";
-import { authClient, unwrap } from "@/web/lib/auth-client";
+import { toastError, toastSuccess } from "@/web/lib/toast-lazy";
+const loadAuthClient = () => import("@/web/lib/auth-client");
 import { useConfig } from "@/web/lib/queries";
 import { authProvidersQuery } from "@/web/lib/auth-providers";
 import { useStartDemo } from "@/web/lib/demo";
@@ -46,7 +46,7 @@ function useAuthSubmit(action: AuthAction, opts: { thanks?: boolean } = {}) {
       const dest = signInDestination(params.get("next"), HOME);
       // R40 (MB-218): straight into the app after sign up (no /thanks stop), with a one time welcome toast.
       navigate(dest);
-      if (opts.thanks) toast.success(tr("auth.welcome_to_multies"), { id: "welcome", description: "Your workspace is ready. We sent a link to confirm your email address.", duration: 6000 });
+      if (opts.thanks) toastSuccess(tr("auth.welcome_to_multies"), { id: "welcome", description: "Your workspace is ready. We sent a link to confirm your email address.", duration: 6000 });
     } catch (err) {
       if (err instanceof ApiError && err.fields) setFields(err.fields);
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -68,6 +68,7 @@ function safeNext(next: string | null) {
 
 /** Sends the browser to the identity provider's sign in (or sign up) page; it comes back to `next` or a remembered invite. */
 export async function startIdentitySignIn(which: "signin" | "signup", opts: { next?: string | null; email?: string | null } = {}) {
+  const { authClient, unwrap } = await loadAuthClient();
   await unwrap(authClient.signIn.social({
     provider: "auth0", callbackURL: safeNext(opts.next ?? null), errorCallbackURL: "/login?error=oauth",
     ...(opts.email ? { loginHint: opts.email } : {}),
@@ -85,7 +86,7 @@ function IdentityButtons({ mode, showDivider }: { mode: "signin" | "signup"; sho
   const go = async (which: "signin" | "signup") => {
     setBusy(which);
     try { await startIdentitySignIn(which, { next: params.get("next"), email: params.get("email") }); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
+    catch (e) { toastError(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
   };
   const primary = mode === "signup" ? "signup" : "signin";
   const secondary = primary === "signin" ? "signup" : "signin";
@@ -126,8 +127,10 @@ function SocialButtons() {
   const label = { google: "Google", github: "GitHub" };
   const go = async (provider: (typeof list)[number]) => {
     setBusy(provider);
-    try { await unwrap(authClient.signIn.social({ provider, callbackURL: safeNext(params.get("next")), errorCallbackURL: "/login?error=oauth" })); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
+    try {
+      const { authClient, unwrap } = await loadAuthClient();
+      await unwrap(authClient.signIn.social({ provider, callbackURL: safeNext(params.get("next")), errorCallbackURL: "/login?error=oauth" }));
+    } catch (e) { toastError(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
   };
   return (
     <div className="mt-6 space-y-2">
@@ -201,7 +204,10 @@ function VerifyEmailNotice() {
 }
 
 export function LoginPage() {
-  const { submit, loading, error, fields, needsSecondFactor } = useAuthSubmit((b) => unwrap(authClient.signIn.email({ email: b.email, password: b.password })));
+  const { submit, loading, error, fields, needsSecondFactor } = useAuthSubmit(async (b) => {
+    const { authClient, unwrap } = await loadAuthClient();
+    return unwrap(authClient.signIn.email({ email: b.email, password: b.password }));
+  });
   const [params] = useSearchParams();
   const providers = useAuthProviders();
   const idp = !!providers.data?.idp;
@@ -309,10 +315,12 @@ function SignInFailed({ idp }: { idp: boolean }) {
 
 function SecondFactor() {
   const [recovery, setRecovery] = useState(false);
-  const { submit, loading, error, fields } = useAuthSubmit((b) =>
-    recovery
+  const { submit, loading, error, fields } = useAuthSubmit(async (b) => {
+    const { authClient, unwrap } = await loadAuthClient();
+    return recovery
       ? unwrap(authClient.twoFactor.verifyBackupCode({ code: b.code.trim() }))
-      : unwrap(authClient.twoFactor.verifyTotp({ code: b.code.replace(/\s/g, "") })));
+      : unwrap(authClient.twoFactor.verifyTotp({ code: b.code.replace(/\s/g, "") }));
+  });
   const [code, setCode] = useState("");
   return (
     <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur">
@@ -391,7 +399,7 @@ function ManagedAtSignIn({ title, body }: { title: string; body: string }) {
 function LocalForgotPassword() {
   const config = useConfig();
   const [email, setEmail] = useState("");
-  const send = useMutation({ mutationFn: () => unwrap(authClient.requestPasswordReset({ email, redirectTo: "/reset-password" })) });
+  const send = useMutation({ mutationFn: async () => { const { authClient, unwrap } = await loadAuthClient(); return unwrap(authClient.requestPasswordReset({ email, redirectTo: "/reset-password" })); } });
   const deliveryConnected = config.data?.outboundDriver !== "log";
   if (send.isSuccess) {
     return (
@@ -433,8 +441,8 @@ function LocalResetPassword() {
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const reset = useMutation({
-    mutationFn: () => unwrap(authClient.resetPassword({ token, newPassword: password })),
-    onSuccess: () => { toast.success(tr("auth.password_updated"), { description: "Sign in with your new password." }); navigate("/login"); },
+    mutationFn: async () => { const { authClient, unwrap } = await loadAuthClient(); return unwrap(authClient.resetPassword({ token, newPassword: password })); },
+    onSuccess: () => { toastSuccess(tr("auth.password_updated"), { description: "Sign in with your new password." }); navigate("/login"); },
   });
   if (!token || params.get("error")) {
     return (
@@ -504,6 +512,7 @@ export function SignupPage() {
 
 function LocalSignup({ idp }: { idp: boolean }) {
   const { submit, loading, error, fields } = useAuthSubmit(async (b) => {
+    const { authClient, unwrap } = await loadAuthClient();
     await unwrap(authClient.signUp.email({ name: b.name, email: b.email, password: b.password, callbackURL: "/email-verified" }));
     await api.get("/account/me"); // creates the personal workspace
     // This form is the onboarding for email and password accounts: the browser fills in the zone, language and country.

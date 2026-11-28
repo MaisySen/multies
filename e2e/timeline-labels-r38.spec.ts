@@ -94,5 +94,8 @@ test("timeline on a phone: labels sit beside short bars, none cut", async ({ pag
   await demo(page, 390);
   const project = await seed(page);
   await page.goto(`/app/tasks?view=timeline&project=${project.id}`);
+  const showChart = page.getByTestId("timeline-show-chart");
+  await expect(showChart.or(page.getByTestId("timeline-bar-label").first())).toBeVisible({ timeout: 15_000 });
+  if (await showChart.isVisible().catch(() => false)) await showChart.click();
   await checkLabels(page);
 });

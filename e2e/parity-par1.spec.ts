@@ -14,13 +14,13 @@ const SHOTS = process.env.SHOTS_DIR;
 let visitor = 0;
 const ip = () => `10.198.${test.info().workerIndex % 200}.${++visitor}`;
 
-/** Desktop only on purpose: keyboard hints, resize handles and hover previews have no phone meaning. */
-const DESKTOP_ONLY = [/^resize/, /^drag /, /keyboard shortcuts?$/, /^collapse sidebar$/, /^expand sidebar$/];
+/** Desktop only on purpose: keyboard hints, resize handles and hover previews have no phone meaning (All tasks sits in the phone tab bar). */
+const DESKTOP_ONLY = [/^resize/, /^drag /, /keyboard shortcuts?$/, /^collapse sidebar$/, /^expand sidebar$/, /^all tasks$/];
 
 async function names(page: Page, scope: string, opts: { touch: boolean }) {
   return page.evaluate(({ scope, touch }) => {
     const out = new Set<string>();
-    const shown = (el: Element) => {
+    const visibleBox = (el: Element, allowAriaHidden = false) => {
       const b = el.getBoundingClientRect();
       if (b.width < 2 || b.height < 2) return false;
       for (let p: Element | null = el; p; p = p.parentElement) {
@@ -28,11 +28,20 @@ async function names(page: Page, scope: string, opts: { touch: boolean }) {
         if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) < 0.05) return false;
         if (touch && s.pointerEvents === "none" && p === el) return false;
       }
-      return !el.closest("[aria-hidden=true],[inert]") && !el.closest(".sr-only");
+      return (allowAriaHidden || !el.closest("[aria-hidden=true],[inert]")) && !el.closest(".sr-only");
+    };
+    const shown = (el: Element) => {
+      if (el.matches(":disabled, [aria-disabled=true]")) return false;
+      if (!touch && (el.closest('aside')?.querySelector('[data-testid="settings-rail"]') || el.closest("nav")?.classList.contains("max-lg:hidden"))) return false;
+      if (touch && el.tagName === "SELECT") {
+        const ps = el.parentElement?.querySelector('[data-testid="phone-select"]');
+        if (ps && visibleBox(ps, true)) return true;
+      }
+      return visibleBox(el);
     };
     const norm = (t: string) => t.toLowerCase().replace(/[0-9,.:]+/g, " ").replace(/\s+/g, " ").trim();
     const roots = Array.from(document.querySelectorAll(scope));
-    const nodes = roots.flatMap((r) => Array.from(r.querySelectorAll("button, a[href], [role=button], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option], select, [role=switch]")));
+    const nodes = roots.flatMap((r) => Array.from(r.querySelectorAll("button, a[href], [role=button], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option], [role=radiogroup][aria-label], select, [role=switch]")));
     for (const el of nodes) {
       if (!shown(el)) continue;
       if (el.tagName === "SELECT") { for (const o of Array.from((el as HTMLSelectElement).options)) out.add(norm(o.text)); const l = el.getAttribute("aria-label"); if (l) out.add(norm(l)); continue; }
@@ -47,13 +56,16 @@ async function names(page: Page, scope: string, opts: { touch: boolean }) {
 
 async function phoneReach(page: Page) {
   const reach = new Set(await names(page, "body", { touch: true }));
-  const triggers = page.locator("main button[aria-haspopup]:visible, main button[aria-expanded=false]:visible, header button[aria-haspopup]:visible, main summary:visible, main button:visible").filter({ hasNotText: /^(delete|remove|send|sign out|discard)/i });
+  const triggers = page.locator("main button[aria-haspopup]:visible, main button[aria-expanded=false]:visible, main [role=tab][aria-selected=false]:visible, header button[aria-haspopup]:visible, main summary:visible, main button:visible, main a[href]:visible").filter({ hasNotText: /^(delete|remove|send|sign out|discard)/i });
   const n = Math.min(await triggers.count(), 40);
   const url = page.url();
   for (let i = 0; i < n; i++) {
     const t = triggers.nth(i);
-    const label = ((await t.getAttribute("aria-label")) ?? (await t.innerText().catch(() => ""))).toLowerCase();
-    const popup = (await t.getAttribute("aria-haspopup")) || (await t.getAttribute("aria-expanded")) || /more|option|action|menu|filter|view|sort|sheet|tools|details|panel|info|comments|history/.test(label);
+    if (!(await t.isVisible().catch(() => false))) continue;
+    const tag = await t.evaluate((el) => el.tagName).catch(() => "");
+    const label = ((await t.getAttribute("aria-label", { timeout: 500 }).catch(() => null)) ?? (await t.innerText({ timeout: 500 }).catch(() => ""))).toLowerCase().trim();
+    if (tag === "A" && label !== "back") continue;
+    const popup = (await t.getAttribute("aria-haspopup", { timeout: 500 }).catch(() => null)) || (await t.getAttribute("aria-expanded", { timeout: 500 }).catch(() => null)) || (await t.getAttribute("role", { timeout: 500 }).catch(() => null)) === "tab" || (tag === "A" && label === "back") || /more|option|action|menu|filter|view|sort|sheet|tools|details|panel|info|comments|history/.test(label);
     if (!popup) continue;
     if (/delete|remove|sign out|discard|leave|archive all/.test(label)) continue;
     await t.click({ timeout: 2_000 }).catch(() => {});
@@ -116,7 +128,7 @@ test.beforeAll(async ({ browser }) => {
     ["docs", "/app/docs"], ...(docId ? [["doc", `/app/docs/${docId}`] as [string, string]] : []),
     ["calendar", "/app/tasks?view=calendar"], ["meetings", "/app/meetings"], ["social-compose", "/app/social/compose"],
     ["contacts", "/app/contacts"], ...(contactId ? [["contact", `/app/contacts/${contactId}`] as [string, string]] : []),
-    ["chat", "/app/chat"], ["settings", "/app/settings"], ["account", "/app/settings/account"], ["billing", "/app/settings/billing"],
+    ["chat", "/app/chat"], ["settings", "/app/settings/general"], ["account", "/app/settings/account"], ["billing", "/app/settings/billing"],
     ["notifications", "/app/notifications"], ["portals", "/app/contacts/portals"],
   ];
   const state = await ctx.storageState();

@@ -7,7 +7,7 @@ import { MarketingBottom } from "@/web/components/marketing-bottom";
 import { ButtonLink } from "@/web/components/ui/button";
 import { useSignedIn } from "@/web/lib/queries";
 import { cn } from "@/web/lib/cn";
-import { AREAS } from "@/shared/marketing-areas";
+import { AREA_SUMMARIES as AREAS } from "@/shared/marketing-areas-summary";
 import { tr, tl } from "@/web/i18n"; // R104
 import { LanguageSwitch } from "@/web/i18n/switch"; // R104
 

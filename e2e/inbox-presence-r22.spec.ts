@@ -21,13 +21,33 @@ async function browserFor(browser: Browser) {
 test("a teammate sees viewing, then replying, then takes over the saved draft", async ({ browser }) => {
   test.setTimeout(150_000);
   const a = await browserFor(browser);
-  await a.page.goto("/login");
-  await a.page.getByRole("button", { name: "Explore a demo workspace" }).click();
-  await expect(a.page).toHaveURL(/\/app/, { timeout: 20_000 });
-  const adaName = (await (await a.page.request.get("/api/account/me")).json()).user.name as string;
-
-  // Ben joins the demo workspace as an admin (every mailbox).
   const tag = Math.random().toString(36).slice(2, 8);
+  const ownerEmail = `ada-${tag}@example.com`;
+  expect((await a.page.request.post("/api/auth/sign-up/email", { data: { name: "Ada Owner", email: ownerEmail, password: "a-strong-password" }, headers: a.headers })).status()).toBe(200);
+  await confirmEmail(a.page.request, ownerEmail);
+  expect((await a.page.request.post("/api/account/onboarding", { data: { name: "Ada Owner", timezone: "Australia/Sydney", locale: "en-AU", company: `Presence ${tag}`, workspaceTimezone: "Australia/Sydney" }, headers: a.headers })).status()).toBeLessThan(300);
+  await a.page.request.post("/api/org/plan", { data: { plan: "pro" }, headers: a.headers });
+  const adaName = "Ada Owner";
+
+  const keyRes = await a.page.request.post("/api/developer/keys", { data: { name: "R22 Presence Setup" }, headers: a.headers });
+  expect(keyRes.status()).toBe(201);
+  const apiKey = (await keyRes.json()).secret as string;
+  const deskRes = await a.page.request.post(`${test.info().project.use.baseURL!}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Desk" } });
+  expect(deskRes.status(), await deskRes.text()).toBe(201);
+  const deskJson = await deskRes.json();
+  const desk = (deskJson.mailbox ?? deskJson) as { id: string; address: string };
+  const s = await browserFor(browser);
+  const sEmail = `sender-${tag}@example.com`;
+  expect((await s.page.request.post("/api/auth/sign-up/email", { data: { name: "Sam Sender", email: sEmail, password: "a-strong-password" }, headers: s.headers })).status()).toBe(200);
+  await confirmEmail(s.page.request, sEmail);
+  const senderRes = await s.page.request.post("/api/free-address", { data: { localPart: `sender.${tag}`, displayName: "Sam Sender" }, headers: s.headers });
+  expect(senderRes.status(), await senderRes.text()).toBe(201);
+  const sender = (await senderRes.json()).mailbox as { id: string; address: string };
+  const sent = await s.page.request.post("/api/mail/send", { headers: s.headers, data: { mailboxId: sender.id, to: [desk.address], subject: "Password reset not arriving", text: "Can someone help me reset my password?" } });
+  expect(sent.status(), await sent.text()).toBe(201);
+  await s.ctx.close();
+
+  // Ben joins the workspace as an admin (every mailbox).
   const inv = await a.page.request.post("/api/team/invites", { data: { email: `ben-${tag}@example.com`, role: "admin" }, headers: a.headers });
   expect(inv.status()).toBe(201);
   const b = await browserFor(browser);

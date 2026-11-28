@@ -26,7 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Semgrep (OWASP Top 10, TypeScript, React, Node, secrets)
-        run: semgrep scan --metrics=off --error --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets
+        # Exclude njsscan's two noisy style rules (Math.random for non-crypto IDs/jitter and literals flagged as ReDoS) while keeping all OWASP/secret rules blocking.
+        run: semgrep scan --metrics=off --error --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets --exclude-rule ajinabraham.njsscan.crypto.crypto_node.node_insecure_random_generator --exclude-rule ajinabraham.njsscan.dos.regex_dos.regex_dos
 
   gitleaks:
     runs-on: ubuntu-24.04

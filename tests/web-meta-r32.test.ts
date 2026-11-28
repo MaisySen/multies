@@ -74,7 +74,7 @@ describe("R32 llms.txt", () => {
     const fresh = buildLlms();
     expect(fresh.llms).toBe(LLMS_TXT);
     expect(fresh.full).toBe(LLMS_FULL_TXT);
-    expect(readFileSync("src/server/generated/llms.generated.ts", "utf8")).toBe(renderModule(fresh));
+    expect(readFileSync("src/server/generated/llms.generated.ts", "utf8").replace(/\r\n/g, "\n")).toBe(renderModule(fresh));
     expect(LLMS_TXT.startsWith("# Multies\n\n> ")).toBe(true);
   });
   it("holds public docs only: no runbooks, notes, credentials or secret-looking values", () => {
@@ -109,7 +109,7 @@ describe("R33 docs as Markdown", () => {
       expect(r.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
       expect(r.headers.get("cache-control")).toContain("max-age=3600");
       const body = await r.text();
-      expect(body).toBe(`${readFileSync(d.file, "utf8").trim()}\n`);
+      expect(body).toBe(`${readFileSync(d.file, "utf8").replace(/\r\n/g, "\n").trim()}\n`);
       expect(WEB_META_PATHS.has(d.path)).toBe(true);
       expect(LLMS_TXT).toContain(`(${SITE}${d.path})`);
     }

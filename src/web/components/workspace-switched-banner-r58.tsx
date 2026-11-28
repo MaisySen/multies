@@ -4,7 +4,6 @@
  * into an open dialog first and opens the workspace now active; the next page says the text is on the clipboard.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { toast } from "sonner";
 import { Button } from "@/web/components/ui/button";
 import type { Me } from "@/web/lib/types";
 import { CARRY_KEY, typedText, workspaceTabs, type Behind } from "@/web/lib/workspace-tabs-r58";
@@ -27,10 +26,10 @@ export function useAnnounceWorkspace(org: Me["organization"] | null | undefined)
     const text = carried?.text;
     if (!text) return;
     const words = carried?.copied ? "What you typed before reloading is copied. Paste it to carry on." : "What you typed before reloading is kept. Copy it to carry on.";
-    const t = setTimeout(() => toast.success(words, {
+    const t = setTimeout(() => void import("sonner").then(({ toast }) => toast.success(words, {
       id: "carried-text", duration: 20_000,
       action: { label: "Copy", onClick: () => { void navigator.clipboard?.writeText(text).catch(() => undefined); } },
-    }), 250);
+    })), 250);
     return () => clearTimeout(t);
   }, [ready]);
 }

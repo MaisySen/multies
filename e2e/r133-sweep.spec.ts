@@ -5,6 +5,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 /** R133 audit sweep (not part of CI): every rail page at 1280 and 390, light, dark and Forest. */
 const OUT = process.env.R133_OUT ?? "/tmp/r133";
 const SHOTS = process.env.R133_SHOTS ?? "";
+mkdirSync(OUT, { recursive: true });
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 let n = 0;
 const ip = () => `10.133.${Math.floor(Math.random() * 200)}.${++n}`;
