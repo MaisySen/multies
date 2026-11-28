@@ -850,7 +850,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     toursR130: ["1", "true", "on"].includes(String(env.TOURS_R130 ?? "").toLowerCase()), // R130
     toursExclude: env.TOURS_EXCLUDE ?? "", // R130
     aiConnectAi2: ["1", "true", "on"].includes(String(env.AI_CONNECT_AI2 ?? "").toLowerCase()), // AI2
-    aiKeyFallback: ["1", "true", "on"].includes(String(env.AI_KEY_FALLBACK ?? "").toLowerCase()), // QUAL1: off unless on
+    aiKeyFallback: !["0", "false", "off"].includes(String(env.AI_KEY_FALLBACK ?? "").toLowerCase()), // On by default so built-in AI stands in unless disabled
     aiGlobalDailyUnits: /^\d{1,6}$/.test(String(env.AI_GLOBAL_DAILY_UNITS ?? "")) ? Number(env.AI_GLOBAL_DAILY_UNITS) : undefined, // AI2: only lowers (ai-meter globalCap)
     // AI2: only an https sign in page is taken (the local stand in is https://openrouter.mock/auth).
     openRouterAuthUrl: /^https:\/\/[^\s]+$/.test(String(env.OPENROUTER_AUTH_URL ?? "")) ? String(env.OPENROUTER_AUTH_URL) : undefined,
