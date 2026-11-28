@@ -16,17 +16,31 @@ test("a team note on a thread mentions a teammate, who gets a notification that 
   if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
   const base = test.info().project.use.baseURL!;
   const headers = { origin: new URL(base).origin };
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Explore a demo workspace" }).click();
-  await expect(page).toHaveURL(/\/app/, { timeout: 20_000 });
+  const tag = Math.random().toString(36).slice(2, 8);
+  const ownerEmail = `alex-${tag}@example.com`;
+  expect((await page.request.post("/api/auth/sign-up/email", { data: { name: "Alex Rivera", email: ownerEmail, password: "a-strong-password" }, headers })).status()).toBe(200);
+  await confirmEmail(page.request, ownerEmail);
+  expect((await page.request.post("/api/account/onboarding", { data: { name: "Alex Rivera", timezone: "Australia/Sydney", locale: "en-AU", company: `Acme ${tag}`, workspaceTimezone: "Australia/Sydney" }, headers })).status()).toBeLessThan(300);
+  await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
+
+  // Claim a personal sender address and a shared team inbox mailbox via a workspace key (PRIV1a/b), then deliver a thread.
+  const senderRes = await page.request.post("/api/free-address", { data: { localPart: `alex.${tag}`, displayName: "Alex Rivera" }, headers });
+  expect(senderRes.status(), await senderRes.text()).toBe(201);
+  const sender = (await senderRes.json()).mailbox as { id: string; address: string };
+  const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Setup" }, headers });
+  expect(keyRes.status()).toBe(201);
+  const apiKey = (await keyRes.json()).secret as string;
+  const deskRes = await page.request.post(`${base}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Desk Support" } });
+  expect(deskRes.status(), await deskRes.text()).toBe(201);
+  const desk = (await deskRes.json()).mailbox as { id: string; address: string };
+  const sent = await page.request.post("/api/mail/send", { headers, data: { mailboxId: sender.id, to: [desk.address], subject: "Password reset not arriving", text: "Hi team, I have not received my password reset email yet." } });
+  expect(sent.status(), await sent.text()).toBe(201);
 
   const threads = (await (await page.request.get("/api/agents/threads")).json()).data as { id: string; subject: string; mailboxId: string }[];
   const thread = threads.find((t) => t.subject === "Password reset not arriving") ?? threads[0];
   expect(thread).toBeTruthy();
 
   // A second member who can open the thread's mailbox.
-  await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
-  const tag = Math.random().toString(36).slice(2, 8);
   const email = `priya-${tag}@example.com`;
   const inv = await page.request.post("/api/team/invites", { data: { email, role: "member", mailboxIds: [thread.mailboxId] }, headers });
   expect(inv.status()).toBe(201);

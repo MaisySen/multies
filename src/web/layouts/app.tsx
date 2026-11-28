@@ -1,7 +1,7 @@
 import { setDisplayLocale } from "@/web/lib/date-input";
 import { badgeCount } from "@/web/lib/format-count";
 import { pageFrameClass, pageWidth } from "@/web/lib/page-width"; // R75: page widths next to the sidebar
-import { Suspense, useEffect, useState, type ReactElement } from "react";
+import { Suspense, lazy, useEffect, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { HostSlot, useStableHost } from "./stable-host"; // R100: the page survives the 1024 px layout switch
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -13,15 +13,19 @@ import { AppearanceControl } from "@/web/components/theme";
 import { Avatar, Kbd } from "@/web/components/ui/misc";
 import { UpdatePill } from "@/web/components/update-pill"; // R32
 import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu itself loads on demand
-import { ChecklistRing, ToursHost, openGetStarted, openToursList, toursKey, useToursMe } from "@/web/components/tours-r130"; // R130
+import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe } from "@/web/components/tours-r130-entry"; // R130
+const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
 import { ShortcutsHost } from "@/web/components/shortcuts-sheet"; // R30
 import { openPalette, openShortcutsSheet } from "@/web/lib/shortcuts";
-import { TimerChip } from "@/web/pages/app/work/time";
 import { PhoneTabBar } from "@/web/components/phone-tab-bar"; // R46 mobile web
 import { watchKeyboardInset } from "@/web/lib/keyboard-inset"; // R49 mobile web
-// R31: the call dock and onboarding load on demand (their code is not on the first paint path).
+// R31 / R40: the call dock, timer chip, menu customisation, desktop resizable panels and onboarding load on demand.
 const CallDockHost = lazyPage(() => import("@/web/pages/app/work/call-r23"), "CallDockHost", { quiet: true });
 const Onboarding = lazyPage(() => import("@/web/pages/app/onboarding"), "Onboarding");
+const TimerChip = lazyPage(() => import("@/web/pages/app/work/time"), "TimerChip", { quiet: true });
+const CustomiseMenuHost = lazyPage(() => import("@/web/components/nav-p2-r121"), "CustomiseMenuHost", { quiet: true });
+const MoreSheet = lazy(() => import("@/web/components/nav-p2-r121").then((m) => ({ default: m.MoreSheet })));
+const DesktopShellPanels = lazy(() => import("./desktop-shell-r79").then((m) => ({ default: m.DesktopShellPanels })));
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { useWhatsNew } from "@/web/lib/whats-new"; // R53 (MB-133)
 import { useConfig, useMe, useWorkspaces } from "@/web/lib/queries";
@@ -56,13 +60,10 @@ import { useCollapsingTitle } from "@/web/lib/large-title";
 import { badgeTotal, useCounts, useTitleCount } from "@/web/lib/counts"; // R34: one counts query for every badge
 import { useOpenReportCount } from "@/web/lib/open-report-count"; // R35 (R45: its own module, not the moderation page)
 import { lazyPage } from "@/web/components/lazy-page";
-import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels"; // R79 (MIT): resizable shell panes
-import { panelStorage, setLayoutUser, sidebarHiddenOn, useLayout, useLayoutGeneration } from "@/web/lib/layout-prefs"; // R79
-import { setInspectorEl, useInspectorOpen } from "@/web/lib/inspector"; // R79
+import { setLayoutUser, sidebarHiddenOn, useLayout } from "@/web/lib/layout-prefs"; // R79
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { Breadcrumbs, ContextSidebar, CreateMenu, IconRail, SearchEntry, ViewMenu, useSidebarShortcut, type NavCounts } from "./shell"; // R79
 import { pageTitle, sectionFor, setNavModel, visibleSections } from "./shell-nav"; // R79; R82F (MB-283) titles; R121 model
-import { CustomiseMenuHost, MoreSheet } from "@/web/components/nav-p2-r121"; // R121
 import { tr, tl } from "@/web/i18n"; // R104
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -154,14 +155,11 @@ export function AppLayout() {
   // R79: the person's own layout (read before first paint once they are known) and the desktop shell's hooks.
   if (me.data?.user?.id) setLayoutUser(me.data.user.id, { silent: true });
   const layout = useLayout();
-  const layoutGen = useLayoutGeneration();
-  const inspectorOpen = useInspectorOpen();
   // On Mail the page's own folder list is the sidebar, so the shell's folds away unless the person shows it there.
   const sidebarHidden = sidebarHiddenOn(layout, loc.pathname);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const mainHost = useStableHost("flex h-full min-h-0 min-w-0 flex-1 flex-col");
   useSidebarShortcut();
-  const shellLayout = useDefaultLayout({ id: "shell", storage: panelStorage, panelIds: [...(sidebarHidden ? [] : ["shell-sidebar"]), "shell-main", ...(inspectorOpen ? ["shell-inspector"] : [])] });
   const projectParam = loc.pathname === "/app/tasks" ? new URLSearchParams(loc.search).get("project") : null;
   const projectList = useQuery({ queryKey: ["projects"], enabled: !!projectParam && !!me.data?.organization, staleTime: 30_000,
     queryFn: async () => (await api.get<{ projects: { id: string; name: string }[] }>("/projects")).projects });
@@ -284,7 +282,9 @@ export function AppLayout() {
         </button>
       </div>
       {/* R121 (P2 menu): every section as a tile with its count, then New social post and Settings (plan section 9). */}
-      {config.data?.navP2 ? <MoreSheet sections={sections} counts={navCounts} active={section.id} canPost={navFlags.social} onNavigate={() => setDrawer(false)} /> : (
+      {config.data?.navP2 ? (
+        <Suspense fallback={null}><MoreSheet sections={sections} counts={navCounts} active={section.id} canPost={navFlags.social} onNavigate={() => setDrawer(false)} /></Suspense>
+      ) : (
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" aria-label={tr("shell.app")}>
         {navGroups(withOneInbox(!!config.data?.inboxTd6, ([...((config.data?.tools ? (x: NavItem[]) => withTools(x, !!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus) : (x: NavItem[]) => x)(config.data?.scheduling ? withScheduling : nav)), ...(me.data?.user.platformAdmin ? [{ to: "/app/admin", label: "Operator", icon: IconShield, end: false, group: "admin" as const }] : [])] as NavItem[]))).map(({ group, items }, gi) => (
           <div key={group} className={cn(gi > 0 && "pt-4 max-lg:pt-5")}>
@@ -377,11 +377,11 @@ export function AppLayout() {
         </main>
         <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
         <PaletteHost onSignOut={signOut} />
-        <ToursHost />
+        <Suspense fallback={null}><ToursHost /></Suspense>
         <UpdatePill />{/* R32: new version prompt */}
         <ShortcutsHost />
-        {config.data?.navP2 && <CustomiseMenuHost sections={sections} />}{/* R121 */}
-        <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><TimerChip /></div>
+        {config.data?.navP2 && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
+        <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>
         <Suspense fallback={null}><CallDockHost /></Suspense>
     </div>
   );
@@ -398,24 +398,14 @@ export function AppLayout() {
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.create_something")}</a>}
       {desktop ? (<>
         <IconRail sections={sections} active={section.id} counts={navCounts} footer={accountButton} />
-        <Group key={layoutGen} id="shell" orientation="horizontal" className="min-w-0 flex-1" defaultLayout={shellLayout.defaultLayout} onLayoutChanged={shellLayout.onLayoutChanged}>
-          {!sidebarHidden && <>
-            <Panel id="shell-sidebar" defaultSize="248px" minSize="200px" maxSize="420px" className="glass-sidebar">
-              <aside aria-label={tr("common.sidebar")} className="h-full">
-                <ContextSidebar section={section} counts={navCounts} logo={<Link to="/app" aria-label={`${me.data?.organization?.name || "Multies"} overview`}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>} header={<WorkspaceSwitcher current={organization} />} footer={demoNote} />
-              </aside>
-            </Panel>
-            {/* R82F: named by title (still read out), so axe does not count the handle as page content outside a landmark. */}
-            <Separator className="shell-separator" title={tr("shell.resize_sidebar")} />
-          </>}
-          <Panel id="shell-main" minSize="480px"><HostSlot host={mainHost} className="flex h-full min-w-0 flex-col" /></Panel>
-          {inspectorOpen && <>
-            <Separator className="shell-separator" title={tr("shell.resize_details_panel")} />
-            <Panel id="shell-inspector" defaultSize="420px" minSize="340px" maxSize="760px">
-              <div ref={setInspectorEl} className="h-full min-w-0 overflow-hidden" />
-            </Panel>
-          </>}
-        </Group>
+        <Suspense fallback={<HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />}>
+          <DesktopShellPanels
+            userId={me.data?.user?.id}
+            sidebarHidden={sidebarHidden}
+            mainHost={mainHost}
+            sidebarNode={<ContextSidebar section={section} counts={navCounts} logo={<Link to="/app" aria-label={`${me.data?.organization?.name || "Multies"} overview`}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>} header={<WorkspaceSwitcher current={organization} />} footer={demoNote} />}
+          />
+        </Suspense>
       </>) : (<>
         <aside aria-label={tr("common.sidebar")} className="glass-sidebar hairline-r hidden w-60 shrink-0 lg:block">{sidebar}</aside>
         <HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />

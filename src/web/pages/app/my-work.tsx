@@ -1,15 +1,15 @@
 /** My Work (round 20), the Today home since R35: a large dated title, summary cards with depth, a Focus list and quick add. */
 import { formatDateIn } from "@/web/i18n/intl"; // R104
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, lazy, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { formatCount } from "@/web/lib/format-count";
 import { api } from "@/web/lib/api";
 import { MyWorkNewTask } from "./work/my-work-new-task-load"; // F13b (MB-306)
-import { GetStartedCard } from "@/web/components/tours-r130"; // R130
+const GetStartedCard = lazy(() => import("@/web/components/tours-r130").then((m) => ({ default: m.GetStartedCard }))); // R130 + R40 cold bundle
 import { displayFirstName } from "@/shared/display-name";
 import { Link, useNavigate } from "react-router";
-import { MyDay } from "./work/my-day-r95"; // R95
+const MyDay = lazy(() => import("./work/my-day-r95").then((m) => ({ default: m.MyDay }))); // R95 + R40 cold bundle
 import { IconApprovals, IconCalendarClock, IconCheck, IconChat, IconChevronRight, IconClipboardCheck, IconCompose, IconDocs, IconInbox, IconMail, IconMention, IconPlus, IconAlertCircle, IconRefresh, IconSnooze, IconTasks, IconUserCheck, IconVideo, IconWarning, type IconComponent } from "@/web/components/ui/icon";
 import { ClearDayArt } from "@/web/components/illustrations";
 import { Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
@@ -150,7 +150,7 @@ export function MyWorkPage() {
         <Link to="/app/tasks" className="pressable inline-flex h-8 items-center gap-1 self-start rounded-lg px-3 text-[13px] text-muted hover:bg-elevated hover:text-fg max-sm:hidden sm:self-auto">{tr("mywork.all_tasks")}<IconChevronRight size={14} /></Link>
       </div>
 
-      <GetStartedCard />{/* R130: Get started checklist (TOURS_R130), nothing when hidden or done */}
+      <Suspense fallback={null}><GetStartedCard /></Suspense>{/* R130: Get started checklist (TOURS_R130), nothing when hidden or done */}
       {/* R46 mobile: one row that scrolls sideways with snap, fading at the right edge so the cut off chip reads as "more". */}
       <div className="no-scrollbar -mx-4 mb-5 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 [mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] max-sm:mb-4 sm:mx-0 sm:flex-wrap sm:px-0 sm:[mask-image:none]" role="group" aria-label={tr("mywork.quick_add")} data-testid="today-quick">
         <button type="button" onClick={() => setNewTask(true)} data-testid="mywork-new-task" className="pressable elev-1 inline-flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full bg-surface px-3.5 text-[13px] font-medium text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-sm:min-h-11 max-sm:px-4 max-sm:text-[14px]">
@@ -188,7 +188,7 @@ export function MyWorkPage() {
           </div>
           )}
 
-          {plus && <MyDay focusTaskId={madeTask} userEmail={me.data?.user.email} />}
+          {plus && <Suspense fallback={null}><MyDay focusTaskId={madeTask} userEmail={me.data?.user.email} /></Suspense>}
 
           {allQuiet ? null : nothing ? (
             <EmptyState className="mb-4" art={<ClearDayArt />} title={tr("mywork.you_re_clear_for_today")} body={tr("mywork.nothing_is_due_nobody_is_waiting_on_you_and_ther")} />

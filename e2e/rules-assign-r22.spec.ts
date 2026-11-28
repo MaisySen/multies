@@ -16,18 +16,26 @@ test("a round robin mail rule assigns new support threads to two people in turn;
   if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
   const base = test.info().project.use.baseURL!;
   const headers = { origin: new URL(base).origin };
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Explore a demo workspace" }).click();
-  await expect(page).toHaveURL(/\/app/, { timeout: 20_000 });
+  const tag = Math.random().toString(36).slice(2, 8);
+  const ownerEmail = `alex-${tag}@example.com`;
+  expect((await page.request.post("/api/auth/sign-up/email", { data: { name: "Alex Rivera", email: ownerEmail, password: "a-strong-password" }, headers })).status()).toBe(200);
+  await confirmEmail(page.request, ownerEmail);
+  expect((await page.request.post("/api/account/onboarding", { data: { name: "Alex Rivera", timezone: "Australia/Sydney", locale: "en-AU", company: `Rules ${tag}`, workspaceTimezone: "Australia/Sydney" }, headers })).status()).toBeLessThan(300);
+  await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
 
-  const mailboxes = (await (await page.request.get("/api/mailboxes")).json()).mailboxes as { id: string; address: string; localPart: string }[];
-  const support = mailboxes.find((m) => m.localPart === "support")!;
-  const founders = mailboxes.find((m) => m.localPart === "founders")!;
+  // Claim a shared team mailbox (API key) and a founders sender mailbox so mail can flow internally.
+  const foundersRes = await page.request.post("/api/free-address", { data: { localPart: `founders.${tag}`, displayName: "Founders" }, headers });
+  expect(foundersRes.status(), await foundersRes.text()).toBe(201);
+  const founders = (await foundersRes.json()).mailbox as { id: string; address: string; localPart: string };
+  const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Rules Setup" }, headers });
+  expect(keyRes.status()).toBe(201);
+  const apiKey = (await keyRes.json()).secret as string;
+  const deskRes = await page.request.post(`${base}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Support Desk" } });
+  expect(deskRes.status(), await deskRes.text()).toBe(201);
+  const support = (await deskRes.json()).mailbox as { id: string; address: string; localPart: string };
   expect(support && founders).toBeTruthy();
 
-  // A second person who can open support.
-  await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
-  const tag = Math.random().toString(36).slice(2, 8);
+  // A second person who can open the shared desk mailbox.
   const email = `priya-${tag}@example.com`;
   const inv = await page.request.post("/api/team/invites", { data: { email, role: "member", mailboxIds: [support.id] }, headers });
   expect(inv.status()).toBe(201);
