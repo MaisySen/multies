@@ -32,10 +32,21 @@ function YourDataSection() {
   );
 }
 
-/** Security state comes from the session (Better Auth): verified email and 2FA. */
+/** Security state comes from the session: verified email, 2FA, login method, and password presence. */
 const useSecurity = () => {
   const me = useMe();
-  return { isPending: me.isPending, data: me.data ? { emailVerified: me.data.user.emailVerified, twoFactor: { enabled: me.data.user.twoFactor } } : undefined };
+  return {
+    isPending: me.isPending,
+    refetch: me.refetch,
+    data: me.data
+      ? {
+          emailVerified: me.data.user.emailVerified,
+          twoFactor: { enabled: me.data.user.twoFactor },
+          loginMethod: me.data.session?.loginMethod,
+          hasLocalPassword: me.data.hasPassword === true,
+        }
+      : undefined,
+  };
 };
 
 export function AccountSettings() {
@@ -153,14 +164,25 @@ function TwoFactorSection() {
     onSuccess: () => { setCodes(setup!.backupCodes); setSetup(null); qc.invalidateQueries({ queryKey: qk.me }); },
   });
   const tf = sec.data?.twoFactor;
+  const isAuth0 = sec.data?.loginMethod === "auth0";
+  const hasLocalPassword = sec.data?.hasLocalPassword === true;
   return (
-    <Section title="Two-factor authentication" description="A code from an authenticator app (1Password, Google Authenticator, Authy) every time you sign in.">
-      {sec.isPending ? <Skeleton className="h-16 max-w-md" /> : tf?.enabled ? (
+    <Section title="Two-factor authentication" description={isAuth0 ? "Your sign-in provider manages two-step for this session." : "Manage two-step for Multies password sign-ins."}>
+      {!sec.isPending && isAuth0 && (
+        <div className="mb-3 flex max-w-md items-start gap-3 rounded-lg border border-line bg-surface p-3" data-testid="auth0-two-step-status">
+          <IconShieldCheck className="mt-0.5 h-5 w-5 text-muted" aria-hidden="true" />
+          <div className="text-sm">
+            <div className="font-medium text-fg">Managed by Auth0</div>
+            <p className="text-muted">Auth0 handles authenticator setup and verification when you sign in. Multies cannot display your Auth0 enrollment here.</p>
+          </div>
+        </div>
+      )}
+      {sec.isPending ? <Skeleton className="h-16 max-w-md" /> : sec.data ? hasLocalPassword ? tf?.enabled ? (
         <div className="max-w-md space-y-4">
           <div className="flex items-start gap-3 rounded-lg border border-ok/20 bg-ok-soft p-3">
             <IconShieldCheck className="mt-0.5 h-5 w-5 text-ok" />
-            <div className="text-sm"><div className="font-medium text-fg">Two-factor is on</div>
-              <div className="text-muted">Sign-ins ask for a code from your authenticator app.</div></div>
+            <div className="text-sm"><div className="font-medium text-fg">Multies two-step is on</div>
+              <div className="text-muted">Multies password sign-ins ask for a code from your authenticator app.</div></div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setPwFor("regenerate")}><IconKey className="h-4 w-4" />New backup codes</Button>
@@ -169,9 +191,13 @@ function TwoFactorSection() {
         </div>
       ) : (
         <div className="max-w-md">
-          <p className="text-sm text-muted">Your account is protected by your password only.</p>
+          <p className="text-sm text-muted">Multies two-step is off. This does not change any protection managed by your sign-in provider.</p>
           <Button className="mt-4" onClick={() => setPwFor("enable")}><IconShieldCheck className="h-4 w-4" />Set up two-factor</Button>
         </div>
+      ) : !isAuth0 && (
+        <p className="text-sm text-muted">You do not have a Multies password. Any separate two-step protection is managed by your sign-in provider.</p>
+      ) : (
+        <LoadErrorInline onRetry={sec.refetch} />
       )}
 
       <Dialog open={!!setup} onClose={() => setSetup(null)} title="Set up two-factor authentication" description="Scan the code with your authenticator app, then enter the 6-digit code it shows."

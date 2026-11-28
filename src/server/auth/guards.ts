@@ -6,7 +6,7 @@ import type { AppEnv, AuthContext, Deps } from "../context";
 import { forbidden, HttpError, unauthorized } from "../lib/errors";
 import { isLostRequestState, withAuthRequestState } from "../lib/request-state";
 import { noteRequestCaller } from "../lib/request-caller";
-import { invitations, members, organizations, sessions, users } from "../db/schema";
+import { invitations, members, organizations, platformAuditLogs, sessions, users } from "../db/schema";
 import { newId } from "../lib/crypto";
 import { audit } from "../services/audit";
 import { authFor } from "./options";
@@ -15,6 +15,9 @@ import { workspaceMark } from "./workspace-mark";
 import { DEFAULT_COUNTRY, DEFAULT_TIMEZONE, isCountry } from "@/shared/locale";
 import { autoWorkspaceName } from "@/shared/person-name";
 import { REFERRAL_COOKIE } from "@/shared/referral-link";
+import { isOperatorRole } from "@/shared/operator-permissions";
+import { legacyOwnerAccessAllowed } from "./legacy-owner-access";
+import { activeImpersonationFor, closeImpersonationSockets, ALWAYS_BLOCKED_MESSAGE, impersonationBlock, VIEW_ONLY_MESSAGE } from "../services/console/impersonation"; // OPS1 impersonation
 
 /*
  * Route guards. Every route that acts for a person goes through requireAuth (the session
@@ -41,6 +44,15 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   }
   if (!s) return null;
   const { db } = deps;
+  // OPS1 impersonation: an operator's "View as" session. Its operator_impersonations row (one indexed read) decides
+  // whether it is still usable, and with what mode; no row, an ended row or one past OUR expiry deletes the session.
+  // Such a session never runs the sign in side effects below (invite joins, a new workspace, referral, operator
+  // bootstrap): a page load while viewing as someone must never write on their behalf.
+  const impersonatedBy = (s.session as { impersonatedBy?: string | null }).impersonatedBy ?? null;
+  const impersonation = impersonatedBy
+    ? await activeImpersonationFor(db, { id: s.session.id, userId: s.user.id, impersonatedBy }, deps.now(), (row) => closeImpersonationSockets(deps, row)) // OPS1 security (L2)
+    : null;
+  if (impersonatedBy && !impersonation) return null;
   // The membership and the workspace's SSO rule in one query: on D1 each query is a round trip.
   const memberWithOrg = (where: ReturnType<typeof and>) => db.select({ member: members, requireSso: organizations.requireSso })
     .from(members).innerJoin(organizations, eq(organizations.id, members.organizationId)).where(where).get();
@@ -53,7 +65,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   // R41 (MB-221, MB-202): a brand new person whose confirmed email has a pending invitation joins that
   // workspace on their first sign in, instead of getting a personal workspace and its setup. One indexed
   // lookup by email, only on this first sign in path (never on a signed in read).
-  if (!member && s.user.emailVerified && opts.autoJoin !== false) {
+  if (!member && s.user.emailVerified && !impersonation && opts.autoJoin !== false) { // OPS1 impersonation: never joins for the person
     const joined = await joinPendingInviteOnFirstSignIn(deps, headers, s.user, s.session.id);
     if (joined) {
       found = await memberWithOrg(and(eq(members.userId, s.user.id), eq(members.organizationId, joined)));
@@ -61,6 +73,8 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
       requireSso = found?.requireSso ?? false;
     }
   }
+  // OPS1 impersonation: a person with no workspace left is not set up one while viewed (the session reads as signed out).
+  if (!member && impersonation) return null;
   if (!member) {
     // AIS1 (audit row 1): an account made before the fix whose address reaches an AI agent never gets a workspace of
     // its own either. Only on this no workspace path (a first sign in), never on a member's signed in read: a few
@@ -98,25 +112,60 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   if (member.organizationId !== s.session.activeOrganizationId) {
     await db.update(sessions).set({ activeOrganizationId: member.organizationId }).where(eq(sessions.id, s.session.id));
   }
-  let platformRole = s.user.role ?? "user";
+  // OPS1 impersonation: an impersonated session is never an operator, whatever the person's role.
+  let platformRole = impersonation ? "user" : s.user.role ?? "user";
   // Bootstrap operators: listed user ids, or listed emails once the address is verified
   // (an unverified address proves nothing; anyone could have signed up with it).
-  const listed = deps.config.platformAdmins.includes(s.user.id.toLowerCase())
-    || (s.user.emailVerified && deps.config.platformAdmins.includes(s.user.email.toLowerCase()));
-  if (platformRole !== "admin" && listed) {
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, s.user.id));
-    platformRole = "admin";
+  const listedId = deps.config.platformAdmins.includes(s.user.id.toLowerCase());
+  let listed = listedId || (s.user.emailVerified && deps.config.platformAdmins.includes(s.user.email.toLowerCase()));
+  // OPS1 security (H2): an address an operator marked confirmed (console Verify) proves nothing about who owns it, so
+  // it never makes an owner. Only on this rare path (listed by address and not yet admin): one indexed read.
+  if (listed && !listedId && !impersonation && platformRole !== "admin" && await operatorVerifiedEmail(deps, s.user.id)) listed = false;
+  // OPS1 live security parity: honor the 0171 operator_access_audit cutoff before resolving an operator role.
+  if (!impersonation && (isOperatorRole(platformRole) || listed) && !(await legacyOwnerAccessAllowed(db, s.user.id))) {
+    platformRole = "user";
+    listed = false;
+  }
+  const loginMethod = (s.session as { loginMethod?: string | null }).loginMethod ?? "email";
+  const sessionCreatedAt = s.session.createdAt instanceof Date ? s.session.createdAt : new Date(s.session.createdAt);
+  if (!impersonation && platformRole !== "admin" && listed) { // OPS1 impersonation: no bootstrap promotion
+    const { meetsTwoFactorRule, isFreshSignIn } = await import("./operator");
+    const mayPromote = !deps.config.operator.requireTwoFactor || (
+      isFreshSignIn(deps, { sessionCreatedAt }) &&
+      await meetsTwoFactorRule(deps, { userId: s.user.id, sessionId: s.session.id, loginMethod, twoFactor: !!s.user.twoFactorEnabled })
+    );
+    if (mayPromote) {
+      await db.update(users).set({ role: "admin" }).where(eq(users.id, s.user.id));
+      platformRole = "admin";
+    }
   }
   // Workspaces that require SSO: everyone but the owner (the break glass account) must
   // have signed in this session through an SSO provider.
-  const loginMethod = (s.session as { loginMethod?: string | null }).loginMethod ?? "email";
-  const ssoBlocked = ssoBlocks(requireSso, member.role, loginMethod);
+  // OPS1 impersonation: support can open a workspace that requires SSO (the operator signed in to the console instead).
+  const ssoBlocked = impersonation ? false : ssoBlocks(requireSso, member.role, loginMethod);
   return {
     ssoBlocked, loginMethod,
     userId: s.user.id, email: s.user.email, name: s.user.name, orgId: member.organizationId, role: member.role,
     sessionId: s.session.id, emailVerified: s.user.emailVerified, twoFactor: !!s.user.twoFactorEnabled,
     platformRole,
+    // OPS1: Better Auth's session row carries createdAt, and impersonatedBy from the admin plugin's schema.
+    sessionCreatedAt,
+    impersonatedBy,
+    impersonation, // OPS1 impersonation
   };
+}
+
+/**
+ * OPS1 security (H2): true when an operator marked this account's address confirmed from the console (a platform audit
+ * row user.email_verified on the user; platform_audit_target_idx). Such an address was never proven by the person, so
+ * it never bootstraps an owner and never auto-joins a pending invite. Called only on rare paths (a listed address not
+ * yet promoted; a first sign in with no workspace and a pending invite).
+ */
+export async function operatorVerifiedEmail(deps: Pick<Deps, "db">, userId: string): Promise<boolean> {
+  const row = await deps.db.select({ id: platformAuditLogs.id }).from(platformAuditLogs)
+    .where(and(eq(platformAuditLogs.targetId, userId), eq(platformAuditLogs.targetType, "user"), eq(platformAuditLogs.action, "user.email_verified")))
+    .limit(1).get();
+  return !!row;
 }
 
 /**
@@ -132,6 +181,9 @@ export async function joinPendingInviteOnFirstSignIn(deps: Deps, headers: Header
     .where(and(eq(invitations.email, user.email.toLowerCase()), eq(invitations.status, "pending"), gt(invitations.expiresAt, deps.now())))
     .orderBy(desc(invitations.createdAt)).limit(1).get();
   if (!inv) return null;
+  // OPS1 security (H2): an address an operator confirmed is not proof the person owns it, so it is never joined
+  // silently; the person can still choose Join on the invite banner.
+  if (await operatorVerifiedEmail(deps, user.id)) return null;
   try {
     await authFor(deps).api.acceptInvitation({ headers, body: { invitationId: inv.id } });
   } catch (err) {
@@ -215,14 +267,14 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   // workspace, a switch or signing out are writes, which drop the copy first.
   const me = path === "/api/account/me";
   const autoJoin = !(method === "POST" && /^\/api\/invites\/[^/]+\/accept$/.test(path));
-  const read = (method === "GET" || method === "HEAD") && (me || !path.startsWith("/api/account")) && !path.startsWith("/api/admin");
+  const read = (method === "GET" || method === "HEAD") && (me || !path.startsWith("/api/account")) && !path.startsWith("/api/admin") && !path.startsWith("/api/console");
   if (!key) return resolveAuth(deps, headers, { autoJoin });
   const now = Date.now();
   // Multiws: a copy made before this browser switched workspace (in any isolate) carries another mark and is not used.
   const mark = workspaceMark(headers);
   if (read) {
     const hit = authCache.get(key);
-    if (hit && hit.until > now && hit.mark === mark && (!me || (hit.auth.emailVerified && !hit.auth.ssoBlocked))) return hit.auth;
+    if (hit && !isOperatorRole(hit.auth.platformRole) && hit.until > now && hit.mark === mark && (!me || (hit.auth.emailVerified && !hit.auth.ssoBlocked))) return hit.auth;
     // /me that does not use the copy also drops it, as it did when /me always read afresh (it is the app's refresh).
     if (me) authCache.delete(key);
   } else {
@@ -232,7 +284,8 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   // A write can change what the session points at (accepting an invite, switching workspace), so only reads
   // fill the cache. /me reads a copy another read made but never fills one (it is the first call after sign in).
   if (!read || me) return auth;
-  if (auth) {
+  // OPS1: impersonated and operator sessions are never cached so role changes, cutoffs and ends apply at once.
+  if (auth && !auth.impersonatedBy && !isOperatorRole(auth.platformRole)) {
     if (authCache.size >= AUTH_CACHE_MAX) authCache.delete(authCache.keys().next().value as string);
     authCache.set(key, { auth, until: now + AUTH_CACHE_MS, mark });
   } else {
@@ -243,8 +296,9 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
 
 /** Requires a valid session; populates `c.var.auth`. */
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const auth = await resolveAuthCached(c.var.deps, c.req.raw.headers, c.req.method, c.req.path);
+  let auth = await resolveAuthCached(c.var.deps, c.req.raw.headers, c.req.method, c.req.path);
   if (!auth) throw unauthorized();
+  if (auth.impersonatedBy) auth = await enforceImpersonation(c, auth); // OPS1 impersonation
   // A workspace that requires SSO only lets password sessions reach account level routes
   // (profile, export, switching workspaces), so the person can still move or leave.
   if (auth.ssoBlocked && !c.req.path.startsWith("/api/account")) {
@@ -256,9 +310,56 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Operators only (Better Auth admin role). */
+/**
+ * OPS1 impersonation: what an impersonated session may do here. A cached copy past OUR expiry is read afresh (which
+ * deletes the session and answers 401); then the always blocked list (both modes) and, in view mode, every write.
+ */
+async function enforceImpersonation(c: Context<AppEnv>, cached: AuthContext): Promise<AuthContext> {
+  let auth: AuthContext | null = cached;
+  if (!auth.impersonation || auth.impersonation.expiresAt.getTime() <= c.var.deps.now().getTime()) {
+    forgetCachedAuth(c.req.raw.headers);
+    auth = await resolveAuth(c.var.deps, c.req.raw.headers);
+    if (!auth) throw unauthorized();
+  }
+  assertImpersonationAllows(auth, c.req.method, c.req.path);
+  return auth;
+}
+
+/**
+ * OPS1 impersonation: THE check for an impersonated session doing `method path`. Throws 401 when the session has no
+ * usable impersonation, 403 impersonation_blocked when the always blocked list (both modes) or view mode refuses it.
+ * Does nothing for a normal session. requireAuth runs it; any other entry point must use resolveAuthFor below.
+ */
+export function assertImpersonationAllows(auth: AuthContext, method: string, path: string): void {
+  if (!auth.impersonatedBy) return;
+  const imp = auth.impersonation;
+  if (!imp) throw unauthorized();
+  const block = impersonationBlock(imp.mode, method, path);
+  if (block === "always") throw new HttpError(403, "impersonation_blocked", ALWAYS_BLOCKED_MESSAGE);
+  if (block === "view") throw new HttpError(403, "impersonation_blocked", VIEW_ONLY_MESSAGE);
+}
+
+/**
+ * OPS1 impersonation: the session for an entry point that does not run requireAuth (the doc and chat WebSockets, and
+ * anything added later). Same as resolveAuth, then assertImpersonationAllows for the request it stands for. Callers
+ * that hold a connection open must also honour `auth.impersonation.mode` (view: receive only). A source sweep
+ * (tests/console-impersonation-entrypoints.test.ts) fails when a new file calls resolveAuth directly.
+ */
+export async function resolveAuthFor(deps: Deps, headers: Headers, req: { method: string; path: string }): Promise<AuthContext | null> {
+  const auth = await resolveAuth(deps, headers);
+  if (auth) assertImpersonationAllows(auth, req.method, req.path);
+  return auth;
+}
+
+/** OPS1 impersonation: true when this session may only receive on a live connection (view mode). */
+export const receiveOnly = (auth: Pick<AuthContext, "impersonation">): boolean => auth.impersonation?.mode === "view";
+
+/**
+ * Operators only. OPS1: any operator role (src/shared/operator-permissions.ts) passes; routes that need a particular
+ * permission use requireOperator (auth/operator.ts) instead. Kept for older callers.
+ */
 export const requirePlatformAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.var.auth.platformRole !== "admin") throw forbidden("Only platform operators can do that.");
+  if (!isOperatorRole(c.var.auth.platformRole)) throw forbidden("Only platform operators can do that.");
   await next();
 };
 

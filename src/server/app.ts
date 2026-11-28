@@ -22,11 +22,14 @@ import { createHash } from "./lib/hash";
 import { accountRoutes } from "./routes/account";
 import { contactFormRoutes } from "./routes/contact";
 import { adminRoutes } from "./routes/admin";
-import { adminAppConfigRoutes, appConfigRoutes } from "./routes/app-config-r29b";
+import { appConfigRoutes } from "./routes/app-config-r29b";
 import { authFor } from "./auth";
 import { clearAuthCache, forgetCachedAuth } from "./auth/guards";
 import { forgetProjectCounts } from "./services/suite/tasks";
 import { forgetOrgCache } from "./services/plans";
+import { clientFlags, featureOn, featureVariesByWorkspace, loadFlagOverridesSafe } from "./services/console/flags"; // OPS1 feature flags
+import { flagOn, formsPlusAnywhere, formsPlusForEmbed } from "./services/console/flag-gate";
+import { publicAnnouncement } from "./services/console/announcements"; // OPS1 announcements
 import { forgetUserCaches } from "./lib/isolate-cache";
 import { APIError } from "better-auth/api";
 import { domainRoutes } from "./routes/domains";
@@ -171,7 +174,10 @@ export function requestIp(ip: string, localAddresslessUnlimited?: boolean): stri
 }
 
 /** Writes that can change another person's access or end their sessions (R40 sec). */
-const ACCESS_WRITE = /^\/api\/(team|org|admin|invites|account)(\/|$)|^\/api\/auth\/(revoke|change-password|reset-password|organization|admin|two-factor|delete-user)/;
+const ACCESS_WRITE = /^\/api\/(team|org|admin|console|invites|account)(\/|$)|^\/api\/auth\/(revoke|change-password|reset-password|organization|admin|two-factor|delete-user)/;
+
+/** OPS1: the operator routes (console and the older /api/admin), which never charge the operator's own workspace. */
+const isOperatorPath = (p: string) => p === "/api/console" || p.startsWith("/api/console/") || p === "/api/admin" || p.startsWith("/api/admin/");
 
 /** R45 (MB-199): per app, builds the lazily made public API now. Used by the Worker at isolate startup only. */
 export const appPrebuild = new WeakMap<object, () => void>();
@@ -212,7 +218,8 @@ export function createApp(deps: Deps) {
   // the response, so answers land in seconds; the cron pass picks up anything left. Nothing happens with the flag off.
   app.use("/api/*", async (c, next) => {
     await next();
-    if (!deps.config.teamaiTd8) return;
+    // OPS1 feature flags: on for the platform or for some workspace (only workspaces with it on queue a run).
+    if (!featureOn(deps, "teamaiTd8") && !featureVariesByWorkspace(deps, "teamaiTd8")) return;
     const { takePending, drainPending } = await import("./services/teamai-td8");
     const orgs = takePending();
     if (!orgs.length) return;
@@ -255,12 +262,18 @@ export function createApp(deps: Deps) {
     // R112: anonymous reports write no access line at all (not even the path and status).
     if (c.req.path.startsWith("/api/") && c.req.path !== "/api/health" && !c.req.path.startsWith("/api/pub/report/")) {
       const status = c.res.status;
-      const fields = { method: c.req.method, path: c.req.routePath && c.req.routePath !== "/*" ? c.req.routePath : c.req.path, status, ms: Date.now() - started, user: c.var.auth?.userId, org: c.var.auth?.orgId };
+      const fields = { method: c.req.method, path: c.req.routePath && c.req.routePath !== "/*" ? c.req.routePath : c.req.path, status, ms: Date.now() - started, user: c.var.auth?.userId ?? c.var.logUser?.userId, org: c.var.auth?.orgId ?? c.var.logUser?.orgId ?? undefined };
       // R40 deploy 3 (free plan CPU): a successful read writes no access line in production; the platform's own
       // request log already has it, and building and printing the JSON line cost CPU on every page load.
       const quietRead = status < 400 && (c.req.method === "GET" || c.req.method === "HEAD") && deps.config.mode === "production";
       if (status >= 500) log.error("request", fields); else if (status >= 400) log.warn("request", fields); else if (!quietRead) log.info("request", fields);
     }
+  });
+  // OPS1 feature flags: the operator overrides (services/console/flags.ts), read at most once per isolate per 60
+  // seconds, so featureOn below answers from memory. Never fails a request: on an error the env defaults stand.
+  app.use("/api/*", async (c, next) => {
+    await loadFlagOverridesSafe({ ...deps, log: c.var.log });
+    await next();
   });
   const hsts = isHttps(deps.config.appUrl);
   const apiHeaders = securityHeaders({ csp: API_CSP, hsts });
@@ -281,8 +294,8 @@ export function createApp(deps: Deps) {
     for (const [k, v] of Object.entries(set)) c.res.headers.set(k, v);
     if (p === "/auth/mobile/web") { c.res.headers.set("referrer-policy", "no-referrer"); c.res.headers.set("cache-control", "no-store"); c.res.headers.set("content-security-policy", apiHeaders["content-security-policy"]); } // MH1: a bodiless redirect: the code never leaks onward or into a cache, and the strictest policy (nothing may load)
     if (p.startsWith("/api/ai/oauth/")) c.res.headers.set("referrer-policy", "no-referrer"); // AI2 (MB-322): the OpenRouter sign in start and callback carry a state and a code; neither may leak onward
-    // R93: only the form inside the website bubble may be framed by other sites.
-    if (EMBED_FORM_PATH.test(p) && deps.config.formsPlus) { c.res.headers.delete("x-frame-options"); c.res.headers.set("content-security-policy", frameableCsp(formPageHeaders["content-security-policy"])); }
+    // R93: only the form inside the website bubble may be framed by other sites. OPS1: while Forms plus is on for the form's workspace.
+    if (EMBED_FORM_PATH.test(p) && (await formsPlusForEmbed(c))) { c.res.headers.delete("x-frame-options"); c.res.headers.set("content-security-policy", frameableCsp(formPageHeaders["content-security-policy"])); }
   });
   app.use("/api/*", async (c, next) => {
     await next();
@@ -351,6 +364,8 @@ export function createApp(deps: Deps) {
   if (deps.config.workspaceBudget.daily) {
     app.use("/api/*", async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS") return next();
+      // OPS1: operator actions are platform work, never charged to the operator's own workspace.
+      if (isOperatorPath(c.req.path)) return next();
       const { rows } = await runMetered(() => next());
       const orgId = (c.var as { auth?: { orgId?: string | null } }).auth?.orgId;
       if (!orgId || !rows) return;
@@ -365,6 +380,8 @@ export function createApp(deps: Deps) {
   if (deps.config.writeBudget.strict) {
     app.use("/api/*", async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS" || c.req.path === "/api/health") return next();
+      // OPS1: the operator console keeps working on a read only staging day, so an operator can still act (and its writes are few).
+      if (c.req.path === "/api/console" || c.req.path.startsWith("/api/console/")) return next();
       // Round 22: presence heartbeats live in memory and write nothing, so they keep working.
       if (PRESENCE_PATH.test(c.req.path)) return next();
       const r = await writeBudget(deps);
@@ -443,19 +460,25 @@ export function createApp(deps: Deps) {
     // QUAL1 (audit row 69): no platform mail volume on the public page (operators: /api/admin/status).
     return c.json({ ...publicStatus(body), history }, body.overall === "down" ? 503 : 200);
   });
-  app.get("/api/config", (c) =>
-    c.json({
+  // OPS1 feature flags: each switch in src/shared/feature-flags.ts answers the flag engine's platform wide value (env
+  // default, then a global override). This endpoint is public, so no workspace override applies here; signed in people
+  // get their workspace's differences on /api/account/me (flags), which useConfig merges over this.
+  app.get("/api/config", async (c) => {
+    const cf = clientFlags(deps);
+    // The wall clock, not deps.now: this path must not consume a stepping clock (tests), as before.
+    const announcement = await publicAnnouncement(deps, new Date()).catch(() => null);
+    return c.json({
       appName: deps.config.appName,
       mode: deps.config.mode,
       release: deps.config.release,
       cfBeaconToken: deps.config.cfBeaconToken,
       // ANALYTICS-PH: internal product usage analytics (on only with ANALYTICS_PH and its keys; the browser still honours Do Not Track).
       analyticsPh: !!deps.config.productAnalytics,
-      demoEnabled: deps.config.demoEnabled,
+      demoEnabled: cf.demoEnabled,
       // R117: Social composer v2, planner views and slots, drafts and approvals, library (SOCIAL_P2; on unless "off").
-      socialP2: deps.config.socialP2 !== false,
+      socialP2: cf.socialP2,
       // R118: Social inbox, analytics and account health alerts (SOCIAL_P2B); the staging only test network.
-      socialP2b: deps.config.socialP2b !== false,
+      socialP2b: cf.socialP2b,
       socialTestNetwork: deps.config.socialTestNetwork === true,
       supportEmail: deps.config.supportEmail,
       outboundDriver: deps.outbound.name,
@@ -463,81 +486,81 @@ export function createApp(deps: Deps) {
       mxHosts: deps.config.mail.mxHosts,
       plans: Object.values(PLANS),
       meetings: !!deps.config.meetings,
-      scheduling: deps.config.schedulingEnabled,
-      flows: deps.config.flows !== false, // R90
+      scheduling: cf.scheduling,
+      flows: cf.flows, // R90
       // R94: CRM timeline (CRM_TIMELINE): paged timeline, logged calls and notes, segments, CSV import, deal forecast.
-      crmTimeline: !!deps.config.crmTimeline,
-      tasksPlus: !!deps.config.tasksPlus, // R95
-      webinar: !!deps.config.webinar, // R114: webinar mode for meetings
+      crmTimeline: cf.crmTimeline,
+      tasksPlus: cf.tasksPlus, // R95
+      webinar: cf.webinar, // R114: webinar mode for meetings
       // R91: dashboards plus (DASHBOARDS_PLUS): share, reports, question builder, alerts, data sources.
-      dashboardsPlus: !!deps.config.dashboardsPlus,
+      dashboardsPlus: cf.dashboardsPlus,
       // R98: typo tolerant search with filters and instant results in the command menu (SEARCH_R98).
-      searchR98: !!deps.config.searchR98,
+      searchR98: cf.searchR98,
       // R115: maps (MAPS_R115): address cards, visit routes, booking meeting place.
-      maps: !!deps.config.mapsR115,
+      maps: cf.maps,
       // R108: contracts (CONTRACTS_R108): templates, guided interview, clause library, reminders.
-      contractsR108: !!deps.config.contractsR108,
+      contractsR108: cf.contractsR108,
       // R110: Ask across the workspace (ASK_R110).
-      askR110: !!deps.config.askR110,
-      askTd1: !!deps.config.askTd1, // TD1: Ask v2 and AI trust controls
-      crmTd10: !!deps.config.crmTd10, // TD10: CRM suggestions, saved analyses, shortcut switch
-      portalTd9: !!(deps.config.clientPortal && deps.config.portalTd9), // TD9: portal access per area, project view, private comments
-      videoRecVid1: !!(deps.config.videoRecVid1 && deps.config.meetings), // VID1: admins save a video of the call on their own device
-      videoRecVid2: !!(deps.config.videoRecVid2 && deps.config.videoRecVid1 && deps.config.meetings), // VID2: pause, layouts, crash safe, chat and transcript files
-      videoPhoneVid3: !!(deps.config.videoPhoneVid3 && deps.config.videoRecVid2 && deps.config.videoRecVid1 && deps.config.meetings), // VID3: recording on phone browsers
-      translateR116: !!deps.config.translateR116, // R116: translate and read aloud
-      langR104: !!deps.config.langR104, // R104: the app in Nepali and Hindi
-      vaultR128: !!deps.config.vaultR128, // R128: team password vault
-      peopleR126: !!deps.config.peopleR126, // R126: staff directory, onboarding, assets
-      mentionsTd5: !!deps.config.mentionsTd5, // TD5: record mentions and References
-      inboxTd6: !!deps.config.inboxTd6, // TD6: One inbox
-      teamaiTd8: !!deps.config.teamaiTd8, // TD8: Team AI
-      designDes1: !!deps.config.designDes1, // DES1: web app design pass
-      passkeyDes1: !!deps.config.passkeyDes1, // DES1: passkey sign in
-      invoices: deps.config.invoicesEnabled, // R105
-      coursesR129: !!deps.config.coursesR129, // R129: courses (vv8k gets 404 from the API and no entry points)
-      bookingPlus: deps.config.bookingPlus, // R92: resources, time polls, events
-      officeEditR113: !!deps.config.officeEditR113, // R113: office files in the browser
-      expenses: deps.config.invoicesEnabled && deps.config.expensesR106, // R106
-      billTd4: !!deps.config.invoicesEnabled && !!deps.config.billTd4, // TD4: time to invoice (owners and admins)
-      tablesR125: !!deps.config.tablesR125, // R125: tables (vv8k gets 404 from the API and no entry points)
-      polishPol1: !!deps.config.polishPol1, // POL1: tables and courses to the trash with restore
-      formsPlus: !!deps.config.formsPlus, // R93: chat forms, webhook, embed, feedback boards, calls for submissions
-      formsTd2: !!deps.config.formsTd2, // TD2: Forms pro
-      formsTd7: !!deps.config.formsTd7, // TD7: Forms pro B
-      homeWidgetsR131: !!deps.config.homeWidgetsR131, // R131: Home widgets
-      toursR130: !!deps.config.toursR130, // R130: guided onboarding (vv8k gets enabled false from /api/tours/me)
-      aiConnectAi2: !!deps.config.aiConnectAi2, // AI2: connect AI properly
-      meetTd3: !!deps.config.meetTd3, // TD3: meetings to tasks
-      reporting: !!deps.config.reporting, // R112: anonymous reporting channel and data requests
-      socialP3R132: !!deps.config.socialP3R132, // R132: Social P3
-      socialMultiSoc1: !!deps.config.socialMultiSoc1, // SOC1: several Pages and accounts
-      socialYoutubeUploadR132: !!deps.config.socialP3R132 && !!deps.config.socialYoutubeUploadR132, // R132 held
-      socialGbpR132: !!deps.config.socialP3R132 && !!deps.config.socialGbpR132, // R132 held
+      askR110: cf.askR110,
+      askTd1: cf.askTd1, // TD1: Ask v2 and AI trust controls
+      crmTd10: cf.crmTd10, // TD10: CRM suggestions, saved analyses, shortcut switch
+      portalTd9: cf.portalTd9, // TD9: portal access per area, project view, private comments
+      videoRecVid1: cf.videoRecVid1, // VID1: admins save a video of the call on their own device
+      videoRecVid2: cf.videoRecVid2, // VID2: pause, layouts, crash safe, chat and transcript files
+      videoPhoneVid3: cf.videoPhoneVid3, // VID3: recording on phone browsers
+      translateR116: cf.translateR116, // R116: translate and read aloud
+      langR104: cf.langR104, // R104: the app in Nepali and Hindi
+      vaultR128: cf.vaultR128, // R128: team password vault
+      peopleR126: cf.peopleR126, // R126: staff directory, onboarding, assets
+      mentionsTd5: cf.mentionsTd5, // TD5: record mentions and References
+      inboxTd6: cf.inboxTd6, // TD6: One inbox
+      teamaiTd8: cf.teamaiTd8, // TD8: Team AI
+      designDes1: cf.designDes1, // DES1: web app design pass
+      passkeyDes1: cf.passkeyDes1, // DES1: passkey sign in
+      invoices: cf.invoices, // R105
+      coursesR129: cf.coursesR129, // R129: courses (vv8k gets 404 from the API and no entry points)
+      bookingPlus: cf.bookingPlus, // R92: resources, time polls, events
+      officeEditR113: cf.officeEditR113, // R113: office files in the browser
+      expenses: cf.expenses, // R106
+      billTd4: cf.billTd4, // TD4: time to invoice (owners and admins)
+      tablesR125: cf.tablesR125, // R125: tables (vv8k gets 404 from the API and no entry points)
+      polishPol1: cf.polishPol1, // POL1: tables and courses to the trash with restore
+      formsPlus: cf.formsPlus, // R93: chat forms, webhook, embed, feedback boards, calls for submissions
+      formsTd2: cf.formsTd2, // TD2: Forms pro
+      formsTd7: cf.formsTd7, // TD7: Forms pro B
+      homeWidgetsR131: cf.homeWidgetsR131, // R131: Home widgets
+      toursR130: cf.toursR130, // R130: guided onboarding (vv8k gets enabled false from /api/tours/me)
+      aiConnectAi2: cf.aiConnectAi2, // AI2: connect AI properly
+      meetTd3: cf.meetTd3, // TD3: meetings to tasks
+      reporting: cf.reporting, // R112: anonymous reporting channel and data requests
+      socialP3R132: cf.socialP3R132, // R132: Social P3
+      socialMultiSoc1: cf.socialMultiSoc1, // SOC1: several Pages and accounts
+      socialYoutubeUploadR132: cf.socialYoutubeUploadR132, // R132 held
+      socialGbpR132: cf.socialGbpR132, // R132 held
       // R59: chat channels (WhatsApp, Messenger, Instagram), CHAT_CHANNELS=on. Off: no pane, menu entry or chat rows.
-      chatChannels: deps.config.channels.enabled,
+      chatChannels: cf.chatChannels,
       // R111: mail archive and retention (MAIL_ARCHIVE_R111=on): the Archive and retention pane and Audit log filters.
-      mailArchive: !!deps.config.mailArchive,
+      mailArchive: cf.mailArchive,
       // Tools P1: whether the Tools page and its menu entries show (TOOLS_ENABLED with an engine configured).
       tools: deps.config.tools.enabled,
       // Tools P2: the P2 features on here (TOOLS_FEATURES), so menus can follow each flag without another request.
       toolFeatures: deps.config.tools.enabled ? activeToolFeatures(deps) : [],
       // R122: the help center in Docs (HELP_CENTER=on).
-      helpCenter: !!deps.config.helpCenter,
-      sites: !!deps.config.sites, // R123
-      blog: !!deps.config.blogR124, // R124: the blog in Sites
-      navP2: !!deps.config.navP2R121, // R121: layout plan P2 navigation
-      davSync: !!deps.config.davSync,
+      helpCenter: cf.helpCenter,
+      sites: cf.sites, // R123
+      blog: cf.blog, // R124: the blog in Sites
+      navP2: cf.navP2, // R121: layout plan P2 navigation
+      davSync: cf.davSync,
       // R103: Docs plus (DOCS_PLUS_R103=on).
-      docsPlus: !!deps.config.docsPlus,
+      docsPlus: cf.docsPlus,
       // R101: Files plus (FILES_PLUS_R101=on): the drive and brand library on the Files page.
-      filesPlus: !!deps.config.filesPlus,
+      filesPlus: cf.filesPlus,
       // R102: Smart document inbox, Files > Documents (DOC_INBOX_R102=on, needs Files plus).
-      docInbox: !!deps.config.filesPlus && !!deps.config.docInbox,
+      docInbox: cf.docInbox,
       // R43: whether the import pages say a run carries on after the page closes (BACKGROUND_COPY).
-      backgroundCopy: !!deps.config.backgroundCopy,
+      backgroundCopy: cf.backgroundCopy,
       // R89: whiteboards, diagrams, mind map and Present in Docs (DOCS_VISUAL; on unless "off").
-      docsVisual: deps.config.docsVisual !== false,
+      docsVisual: cf.docsVisual,
       // Round 25: provider connections shown as sign in buttons (AUTH0_SOCIAL_CONNECTIONS).
       socialConnections: deps.config.auth.socialConnections ?? [],
       // R32: the VAPID public key a browser subscribes with (absent when web push is off).
@@ -546,16 +569,45 @@ export function createApp(deps: Deps) {
       sentry: deps.config.sentry.dsnWeb
         ? { dsn: deps.config.sentry.dsnWeb, environment: deps.config.sentry.environment, release: deps.config.release, tracesSampleRate: deps.config.sentry.tracesSampleRate }
         : null,
-    }),
-  );
+      // OPS1 announcements: the console's in-app banner, only an audience "all" one inside its window (30 s per isolate
+      // cache, never a write). An "admins" one is never here; signed in owners and admins get it on /api/account/me.
+      announcement,
+    });
+  });
 
   // ANALYTICS-PH: a successful key action (send mail, new task, invite...) is recorded after the response (off unless ANALYTICS_PH).
   app.use("/api/*", productAnalyticsActions);
   app.route("/api/account", accountRoutes());
   app.route("/api/contact", contactFormRoutes());
-  app.route("/api/admin/app-config", adminAppConfigRoutes()); // R29b: mobile remote config
-  app.route("/api/admin/reports", adminReportsRoutes()); // R35: moderation queue (Apple 1.2)
+  // OPS1 security: the older operator API keeps only the reads something still calls (the nav badge's report count,
+  // the scripts' health and the runbooks' status). Every change moved to /api/console; any other /api/admin path is 404.
+  app.route("/api/admin/reports", adminReportsRoutes()); // R35: the open report count (nav badge)
   app.route("/api/admin", adminRoutes());
+  app.all("/api/admin", (c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
+  app.all("/api/admin/*", (c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
+  // OPS1: the operator console API, built on its first request (one dynamic import) so other requests load none of it.
+  let consoleApp: import("hono").Hono<AppEnv> | undefined;
+  const consoleVars = new WeakMap<Request, { deps: Deps; ip: string; requestId: string; log: AppEnv["Variables"]["log"]; auth?: AppEnv["Variables"]["auth"] }>();
+  const consoleHandler = async (c: Context<AppEnv>) => {
+    if (!consoleApp) {
+      const { consoleRoutes } = await import("./routes/console");
+      const built = consoleRoutes(consoleVars);
+      built.notFound(notFoundHandler);
+      built.onError(errorHandler);
+      consoleApp = built;
+    }
+    const holder: { deps: Deps; ip: string; requestId: string; log: AppEnv["Variables"]["log"]; auth?: AppEnv["Variables"]["auth"] } = { deps: c.var.deps, ip: c.var.ip, requestId: c.var.requestId, log: c.var.log };
+    consoleVars.set(c.req.raw, holder);
+    let ctx: Parameters<import("hono").Hono<AppEnv>["fetch"]>[2];
+    try { ctx = c.executionCtx; } catch { ctx = undefined; }
+    const res = await consoleApp.fetch(c.req.raw, c.env, ctx);
+    // OPS1 security (L4): the console resolved the session in its own context; hand its user id to this one so the
+    // access log line names the operator (only the log reads logUser; c.var.auth stays unset here on purpose).
+    if (holder.auth?.userId) c.set("logUser", { userId: holder.auth.userId, orgId: holder.auth.orgId ?? null });
+    return res;
+  };
+  app.all("/api/console", consoleHandler);
+  app.all("/api/console/*", consoleHandler);
   // Better Auth: sign-up/in, sessions, 2FA, password reset, verification, organizations, OAuth.
   // R39 security hotfix: Better Auth's own organization endpoints (list, read and accept invitations, members,
   // roles) are not used by any client; the app's /api/team and /api/invites routes carry the checks. Closed over HTTP;
@@ -565,6 +617,11 @@ export function createApp(deps: Deps) {
   // PRIV1b (P49): account deletion goes through DELETE /api/account (password, Auth0 user); Better Auth's own endpoint needed only a fresh session.
   app.all("/api/auth/delete-user", (c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
   app.all("/api/auth/delete-user/*", (c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
+  // OPS1: Better Auth's admin endpoints (impersonate, set role, ban, set password, create and remove users) are not used
+  // by any client and skipped the console's role, reason and audit rules. Closed over HTTP; the console calls the ones it
+  // needs in process (auth.api.banUser and friends) after its own guard and audit.
+  app.all("/api/auth/admin", (c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
+  app.all("/api/auth/admin/*", (c) => c.json({ error: { code: "not_found", message: "Not found." } }, 404));
   app.on(["GET", "POST"], "/api/auth/*", (c) => authFor(deps).handler(c.req.raw));
   app.route("/api/domains", domainRoutes());
   app.route("/api/mailboxes", mailboxRoutes());
@@ -581,10 +638,10 @@ export function createApp(deps: Deps) {
   app.route("/api/crm-td10", crmTd10Routes()); // TD10: CRM suggestions from mail, saved analyses, shortcut switch
   app.route("/api/tools/ai", toolsAiRoutes()); // Tools P2: AI documents (ask, translate, invoices, expenses, contracts)
   // R116: translate a mail, doc or chat message (TRANSLATE_R116). Off: no such endpoint, as before. Loaded on first use.
-  app.post("/api/translate", async (c, next) => (c.var.deps.config.translateR116 ? next() : notFoundHandler(c)), requireAuth,
+  app.post("/api/translate", async (c, next) => ((await flagOn(c, "translateR116")) ? next() : notFoundHandler(c)), requireAuth, // OPS1: per workspace flag
     async (c) => (await import("./routes/translate-r116")).translateHandler(c));
   // R104: workspace admins suggest a better wording for a translated string (LANG_R104). Off: no such endpoint. Loaded on first use.
-  app.on(["GET", "POST"], "/api/i18n/suggestions", async (c, next) => (c.var.deps.config.langR104 ? next() : notFoundHandler(c)), requireAuth,
+  app.on(["GET", "POST"], "/api/i18n/suggestions", async (c, next) => ((await flagOn(c, "langR104")) ? next() : notFoundHandler(c)), requireAuth, // OPS1: per workspace flag
     async (c) => (await import("./routes/i18n-r104")).suggestionsHandler(c));
   app.route("/api/tools/share", toolsShareRoutes()); // Tools P2: share links
   app.route("/api/tools/requests", toolsRequestRoutes()); // R88: file requests
@@ -603,7 +660,7 @@ export function createApp(deps: Deps) {
   app.route("/api/pub/data-request", dataRequestPublicRoutes()); // R112: data requests with a one time email link
   app.route("/api/reporting", reportingRoutes()); // R112: cases for admins and their handlers
   app.route("/api/data-requests", dataRequestRoutes()); // R112: export or delete a person's data (admins)
-  app.get("/forms-embed.js", (c) => (c.var.deps.config.formsPlus ? c.body(FORMS_EMBED_JS, 200, FORMS_EMBED_HEADERS) : c.notFound())); // R93
+  app.get("/forms-embed.js", async (c) => ((await formsPlusAnywhere(c)) ? c.body(FORMS_EMBED_JS, 200, FORMS_EMBED_HEADERS) : c.notFound())); // R93; OPS1: on for the platform or some workspace (the form itself checks its own)
   app.route("/api/tools/esign", toolsEsignRoutes()); // Tools P2: e-sign
   app.route("/api/tools", toolsRoutes()); // Tools P1: document tools (off unless TOOLS_ENABLED)
   app.route("/api/tools/campaigns", campaignRoutes()); // R109 (flag merge_plus_r109)

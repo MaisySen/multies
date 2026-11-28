@@ -85,13 +85,19 @@ test("report a message, block the person, DM refused, operator dismisses", async
   await expect.poll(() => lastEmailTo("ops-r35@example.com")?.subject ?? "").toContain("Confirm your email");
   await ops.page.goto(lastEmailTo("ops-r35@example.com")!.text.match(/https?:\/\/\S+/)![0]);
   // The report mailed the operator inbox too (at most once per 15 minutes).
-  await ops.page.goto("/app/admin/reports");
+  await ops.page.goto("/app/admin/reports"); // OPS1: the old address opens the console's Moderation section
+  await expect(ops.page).toHaveURL(/\/console\/moderation$/);
   const card = ops.page.getByTestId("moderation-report").filter({ hasText: "You are all useless" });
   await expect(card).toBeVisible();
   await expect(card).toContainText("Harassment or bullying");
   await expect(card).toContainText("Third time this week");
   await ops.page.screenshot({ path: `${SHOTS}/admin-after-moderation-queue.png` });
   await card.getByTestId("report-dismiss").click();
+  // OPS1: every console action asks for a reason (kept in the audit log and as the report's note).
+  const dismiss = ops.page.getByRole("dialog", { name: "Dismiss this report?" });
+  await dismiss.getByLabel("Reason").fill("Reviewed, no action needed");
+  await dismiss.getByRole("button", { name: "Dismiss report" }).click();
+  await expect(dismiss).toBeHidden();
   await expect(ops.page.getByTestId("moderation-report").filter({ hasText: "You are all useless" })).toHaveCount(0);
 
   // Settings lists the block with Unblock.

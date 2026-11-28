@@ -6,7 +6,7 @@
 import { fakeAskAi, fakeAskAllowed } from "../server/services/ask-fake"; // R110
 import { MemoryToolFileStore } from "../server/services/tools/p2-bindings";
 import { isKnownPage } from "../shared/known-routes";
-import { movedPath } from "../shared/nav-menu"; // R121
+import { movedPath } from "../shared/moved-path"; // R121
 import { canonicalUrl, metaFor, OG_IMAGE, SITE_URL } from "../web/components/seo-meta";
 import * as Sentry from "@sentry/node";
 import { sentryPrivacy } from "../shared/sentry-scrub";
@@ -52,6 +52,7 @@ import { mockComposioAllowed, mockComposioFetch } from "../server/services/integ
 import { mockDirectAllowed, mockDirectFetch } from "../server/services/direct-social/mock"; // R83: local stand in only
 import { AUTH_SHELL_PATHS, BRAND_CACHE, AUTH_CARD_PATH, loginHtmlFor, originHintsFor, withOriginHints, type LoginPrerender } from "../shared/prerender-shell";
 import { loginVariant } from "../server/auth/config";
+import { featurePassOn, loadFlagOverridesSafe } from "../server/services/console/flags"; // OPS1 feature flags
 
 loadDotEnv();
 const config = loadConfig(process.env);
@@ -99,18 +100,20 @@ const deps = {
 const app = createApp(deps);
 
 // Housekeeping: DNS re-checks, session expiry, sandbox purge.
-const tick = () => {
+const tick = async () => {
+  // OPS1 feature flags: the background passes follow the platform wide value (a global kill switch stops them too).
+  await loadFlagOverridesSafe(deps);
   void runMaintenanceIfMigrated(deps).catch((err) => console.error("[maintenance]", err));
   // R129: course reminders (self hosted servers run the same pass as the cloud cron).
-  if (deps.config.coursesR129) void import("../server/services/courses-r129").then((m) => m.runCourseReminders(deps)).catch((err) => console.error("[courses.reminders]", err));
-  if (deps.config.teamaiTd8) void import("../server/services/teamai-td8").then((m) => m.runTeamAiPass(deps)).catch(() => console.error("[teamai.pass] failed")); // TD8
+  if (featurePassOn(deps, "coursesR129")) void import("../server/services/courses-r129").then((m) => m.runCourseReminders(deps)).catch((err) => console.error("[courses.reminders]", err));
+  if (featurePassOn(deps, "teamaiTd8")) void import("../server/services/teamai-td8").then((m) => m.runTeamAiPass(deps)).catch(() => console.error("[teamai.pass] failed")); // TD8
   // R97: due notification digests (self hosted servers run the same pass as the cloud cron).
-  if (deps.config.notificationCentre !== false) {
+  if (featurePassOn(deps, "notificationCentre")) { // OPS1 security review N1: a workspace override counts
     void import("../server/services/suite/notify-centre-r97").then((m) => m.runNotificationDigests(deps)).catch((err) => console.error("[notify.digest]", err));
   }
 };
-setInterval(tick, 10 * 60_000).unref();
-setTimeout(tick, 5_000).unref();
+setInterval(() => void tick(), 10 * 60_000).unref();
+setTimeout(() => void tick(), 5_000).unref();
 
 const webRoot = path.resolve("dist/web");
 const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -161,6 +164,14 @@ if (existsSync(webRoot)) {
     try { return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as LoginPrerender) : null; } catch { return null; }
   };
   const pageHtml = (p: string, search: string) => loginHtmlFor(p, search, AUTH_CARD_PATH.test(p) ? loginPrerender() : null, variant) ?? readFileSync(path.join(webRoot, shellPath(p)), "utf8");
+  // Redirect legacy /admin bookmarks directly to the /console operator console (preserving query parameters).
+  // Semgrep (QUAL1): targets are fixed /console* paths on our own site.
+  app.get("*", (c, next) => {
+    const p = c.req.path.replace(/\/+$/, "") || "/";
+    if (p === "/admin" || p === "/app/admin") return c.redirect(`/console${new URL(c.req.url).search}`, 302); // nosemgrep: ajinabraham.njsscan.redirect.open_redirect.express_open_redirect
+    if (p === "/admin/reports" || p === "/app/admin/reports") return c.redirect(`/console/moderation${new URL(c.req.url).search}`, 302); // nosemgrep: ajinabraham.njsscan.redirect.open_redirect.express_open_redirect
+    return next();
+  });
   // R121 (NAV_P2_R121): an old mail setup address lands in Settings, Mail setup (302: the switch can be turned off).
   // Semgrep (QUAL1): not an open redirect. movedPath answers only for the old mail setup paths, always with a fixed
   // /app/settings/ prefix on our own site; the query string rides along (tests/open-redirect-qual1.test.ts).

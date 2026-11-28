@@ -20,7 +20,7 @@ data looking wrong, a security problem.
 - Sentry: new issues and the release they started in (each deploy is a release tied to its commit). Alerts arrive by email at the support mailbox; how to read them: [sentry-triage.md](sentry-triage.md).
 - `/api/config`: which release is serving. `/api/health` says only whether the app and its database answer (`{ ok, db }`); the release, D1 writes and reads and the busiest workspaces are on `/api/admin/health` for platform operators, and the status page's 24 hour mail volume is on `/api/admin/status`.
 - Workers logs (Cloudflare dashboard, Workers, mymail, Logs): filter on `level:error` or a `requestId` from a customer report. Every response carries `x-request-id`.
-- Job queue: the operator console (`/app/admin`) shows queued, dead and failing jobs; outbound mail that cannot be sent waits there instead of being lost.
+- Job queue: the operator console, Jobs (`/console/jobs`) shows queued, dead and failing jobs; outbound mail that cannot be sent waits there instead of being lost.
 - Provider status pages: Cloudflare, Resend, Stripe.
 
 ## 3. Mitigate first, fix second
@@ -29,8 +29,8 @@ data looking wrong, a security problem.
 | --- | --- |
 | Bad deploy | Roll back: [rollback.md](rollback.md) |
 | Bad migration or data damage | Stop writes (roll back), then follow [db-backup-restore.md](db-backup-restore.md) |
-| Outbound provider down | Nothing to do right away: the circuit breaker opens and sends queue as `delayed`. Replay dead jobs from the operator console once it recovers |
-| Spam or abuse from a workspace | Suspend it or set a send cap in the operator console |
+| Outbound provider down | Nothing to do right away: the circuit breaker opens and sends queue as `delayed`. Replay dead jobs from the operator console (`/console/jobs`) once it recovers |
+| Spam or abuse from a workspace | Suspend it or set a send cap in the operator console (`/console/workspaces`, open the workspace) |
 | Leaked secret | Rotate it now ([secrets-rotation.md](../security/secrets-rotation.md)), then look for misuse in the audit log |
 | Traffic flood | Rate limits answer 429 on their own; for an attack, turn on Cloudflare Under Attack mode or add a WAF rule |
 
@@ -43,3 +43,14 @@ data looking wrong, a security problem.
 
 - Confirm the fix with the smoke test and a clean Sentry release.
 - Within 5 working days write a blameless postmortem in `docs/postmortems/YYYY-MM-DD-title.md`: timeline (UTC), impact (who, how long, error budget spent), root cause, what went well, what didn't, and action items with owners.
+
+## Operator sign-in (the operator console, /console)
+
+The full rules, roles and settings are in [operator-console.md](operator-console.md).
+
+- In production the console opens only when the account has two-step sign in turned on **and** this session gave a second factor at sign in: the two-step code, a backup code, or a passkey. A passkey counts only when the account also has two-step sign in turned on; a passkey sign in on an account without two-step does not open the console (`meetsTwoFactorRule` in `src/server/auth/operator.ts`). Signing in with Google, Auth0, the phone app or a remembered device does not count either, unless that sign-in method is listed in `OPERATOR_SSO_METHODS` (a listed method is accepted whatever the account's two-step state). List a method there only if that provider makes every operator use multi-factor. It is empty by default.
+- If the console says "Turn on two-step sign in", two-step is off on your account: turn it on in Account and security, then come back to the console. The session you turned it on in opens it; there is no need to sign in again.
+- If the console says "Sign in again with your two-step code", two-step is on but this session did not give a code (an outside sign in or a remembered device). Choose Sign in again and sign in with your password and code, or a passkey.
+- Before you give someone an operator role on the Operators page, ask them to turn on two-step sign in (Account and security). The console refuses the grant until they have.
+- Every owner gets an email when an operator turns two-step sign in on or off. If you did not expect it, check with that person, and remove their operator access until it is sorted out. An operator who turns two-step off can't open the console until they turn it on again and sign in with the code.
+- Accounts listed in `PLATFORM_ADMIN_EMAILS` become owners without two-step, but they can't open the console until they turn it on and sign in with the code. Someone holding only such an owner's password could turn it on first, and the other owners would get the email. Turn on two-step for every operator before go-live.
