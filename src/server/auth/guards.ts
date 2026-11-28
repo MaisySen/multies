@@ -28,7 +28,7 @@ import { REFERRAL_COOKIE } from "@/shared/referral-link";
  * workspace yet (a brand-new or social sign-in) gets a personal one here, so every
  * sign-in path ends in the same place.
  */
-export async function resolveAuth(deps: Deps, rawHeaders: Headers): Promise<AuthContext | null> {
+export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJoin?: boolean } = {}): Promise<AuthContext | null> {
   // R32: the WebSocket upgrades reach here without the app's cookie middleware; read the __Host- cookie too.
   const headers = authHeaders(rawHeaders, deps.config.mode === "production");
   const getSession = () => authFor(deps).api.getSession({ headers });
@@ -53,7 +53,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers): Promise<Auth
   // R41 (MB-221, MB-202): a brand new person whose confirmed email has a pending invitation joins that
   // workspace on their first sign in, instead of getting a personal workspace and its setup. One indexed
   // lookup by email, only on this first sign in path (never on a signed in read).
-  if (!member && s.user.emailVerified) {
+  if (!member && s.user.emailVerified && opts.autoJoin !== false) {
     const joined = await joinPendingInviteOnFirstSignIn(deps, headers, s.user, s.session.id);
     if (joined) {
       found = await memberWithOrg(and(eq(members.userId, s.user.id), eq(members.organizationId, joined)));
@@ -214,8 +214,9 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   // only once the address is confirmed, so confirming it in another isolate (or on the phone) shows at once; a new
   // workspace, a switch or signing out are writes, which drop the copy first.
   const me = path === "/api/account/me";
+  const autoJoin = !(method === "POST" && /^\/api\/invites\/[^/]+\/accept$/.test(path));
   const read = (method === "GET" || method === "HEAD") && (me || !path.startsWith("/api/account")) && !path.startsWith("/api/admin");
-  if (!key) return resolveAuth(deps, headers);
+  if (!key) return resolveAuth(deps, headers, { autoJoin });
   const now = Date.now();
   // Multiws: a copy made before this browser switched workspace (in any isolate) carries another mark and is not used.
   const mark = workspaceMark(headers);
@@ -227,7 +228,7 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   } else {
     authCache.delete(key);
   }
-  const auth = await resolveAuth(deps, headers);
+  const auth = await resolveAuth(deps, headers, { autoJoin });
   // A write can change what the session points at (accepting an invite, switching workspace), so only reads
   // fill the cache. /me reads a copy another read made but never fills one (it is the first call after sign in).
   if (!read || me) return auth;

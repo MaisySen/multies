@@ -126,6 +126,23 @@ describe("team invitations", () => {
     const list = await owner.get(`/api/mail/messages?mailboxId=${salesId}&folder=inbox`);
     expect(list.body.messages[0].subject).toContain("invited you to Acme");
   });
+
+  it("allows explicit accept after email verification without triggering auto-join 410", async () => {
+    const { owner } = await ownerWithMailboxes();
+    const inv = await owner.post("/api/team/invites", { email: "verified-joiner@acme.io", role: "member" });
+    expect(inv.status).toBe(201);
+    const joiner = new Client(ctx.app);
+    // Raw sign-up + email verification without an intermediate /me request (E2E workload-r24 flow).
+    const su = await joiner.call("POST", "/api/auth/sign-up/email", { name: "Verified Joiner", email: "verified-joiner@acme.io", password: "a-strong-password" });
+    expect(su.status).toBe(200);
+    const { users } = await import("@/server/db/schema");
+    const { eq } = await import("drizzle-orm");
+    await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, "verified-joiner@acme.io"));
+    const token = tokenOf(inv.body.link);
+    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(200);
+    // Replaying an accepted link still fails with 410.
+    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(410);
+  });
 });
 
 describe("workspaces", () => {

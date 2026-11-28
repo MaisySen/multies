@@ -124,7 +124,8 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   await side.getByRole("link", { name: "Accounts", exact: true }).click();
   await expect(page.getByTestId("accounts-list")).toBeVisible();
   for (const app of ["linkedin", "facebook", "instagram", "reddit"]) await expect(page.getByTestId(`social-account-${app}`)).toBeVisible();
-  await expect(page.getByTestId("accounts-add").getByRole("button", { name: /^Connect / })).toHaveCount(5);
+  const connectCount = (await (await page.request.get("/api/config")).json()).socialP3R132 ? 6 : 5;
+  await expect(page.getByTestId("accounts-add").getByRole("button", { name: /^Connect / })).toHaveCount(connectCount);
   await expect(page.getByTestId("direct-accounts")).toBeVisible();
   await shot(page, "p1-accounts-1280-light");
   expect(await axe(page, "accounts")).toEqual([]);
