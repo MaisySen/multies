@@ -1034,19 +1034,13 @@
     {
       "idx": 168,
       "version": "6",
-<<<<<<< HEAD
       "when": 1794300171000,
       "tag": "0171_operator_access_audit",
-=======
-      "when": 1794300181000,
-      "tag": "0181_mnet_device_bridge",
->>>>>>> origin/agent/mnet-list-integration-rebased
       "breakpoints": true
     },
     {
       "idx": 169,
       "version": "6",
-<<<<<<< HEAD
       "when": 1794300172000,
       "tag": "0172_platform_audit_ops1",
       "breakpoints": true
