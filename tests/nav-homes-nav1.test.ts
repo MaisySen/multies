@@ -173,7 +173,7 @@ function moduleOf(router: string, component: string): string | undefined {
 function resolveModule(from: string, spec: string): string | undefined {
   const base = spec.startsWith("@/") ? join("src", spec.slice(2)) : spec.startsWith(".") ? normalize(join(dirname(from), spec)) : undefined;
   if (!base) return undefined;
-  return [base, `${base}.tsx`, `${base}.ts`, join(base, "index.tsx"), join(base, "index.ts")].find((f) => /\.tsx?$/.test(f) && existsSync(f));
+  return [base, `${base}.tsx`, `${base}.ts`, join(base, "index.tsx"), join(base, "index.ts")].find((f) => /\.tsx?$/.test(f) && existsSync(f))?.replace(/\\/g, "/");
 }
 /** The modules that a file imports (static imports and import() calls), resolved to files. */
 function importsOf(file: string): string[] {

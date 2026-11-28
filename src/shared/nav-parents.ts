@@ -14,7 +14,6 @@ export const NAV_PARENTS: Record<string, NavParent> = {
   "/app/docs/learning": { parent: "/app/docs", file: "src/web/pages/app/work/docs.tsx", reason: "My learning opens from the Docs page header." },
   "/app/contacts/assets/labels": { parent: "/app/contacts/staff", file: "src/web/pages/app/people-r126/staff.tsx", reason: "Asset labels opens from the Staff page." },
   "/app/contacts/invoices": { parent: "/app/deals", file: "src/web/pages/app/work/deals.tsx", reason: "Invoices opens from the Deals page header (and from Create, Invoice or Quote)." },
-  "/app/admin/reports": { parent: "/app/admin", file: "src/web/pages/app/admin-moderation-r35.tsx", reason: "The Operator page shows ModerationLink, which opens the moderation queue." },
   "/app/contacts/staff": { parent: "/app/contacts", file: "src/web/pages/app/work/contacts.tsx", reason: "Staff is a tab of the Contacts page when PEOPLE_R126 is on." },
   "/app/settings/general": { parent: "/app/settings", file: "src/web/pages/app/settings.tsx", reason: "The phone Settings hub opens General at this address." },
   "/app/settings/team/onboarding": { parent: "/app/settings/team", file: "src/web/pages/app/team.tsx", reason: "Onboarding opens from the Team pane." },

@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { triageWaitingLine } from "@/web/lib/triage-waiting-nav1";
-import { t } from "@/web/i18n";
-import { en } from "@/web/i18n/en";
+import { addEnglish, t } from "@/web/i18n";
+import { en, enApp } from "@/web/i18n/en";
 import { hi } from "@/web/i18n/hi";
 import { ne } from "@/web/i18n/ne";
+
+addEnglish(enApp);
 
 /** MPT-11 (NAV1 slice 2): when the "N waiting in Triage" line shows above a project's tasks, and where it links. */
 const base = { projectId: "prj_1", triageOn: true, view: "board", count: 2, failed: false };
