@@ -6,7 +6,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker-provider.js";
 import { StreamableHTTPTransport } from "@hono/mcp";
-import { mcpPostReply } from "./mcp-accept";
+import { mcpPostReply, withNormalizedMcpAccept } from "./mcp-accept";
 import { z } from "zod";
 import { BUSY_MESSAGE, isD1BusyError } from "../lib/d1-busy";
 import { hasIdempotencySeed } from "../lib/idempotency"; // R53 (MB-239)
@@ -87,7 +87,6 @@ import { registerAuthEmailSettingsTools } from "./mcp-r28-auth-email-settings"; 
 
 export type Scoped = Actor & { scope?: string; toolList?: "scoped" | "all" }; // R36: "full", "read" or a per area list (lib/api-scopes.ts). R37: toolList "scoped" hides tools the key can't use from tools/list
 import { registerReportsR35Tools } from "./reports-r35"; // R35
-import { featureOn } from "../services/console/flags"; // OPS1 feature flags
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
 const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
@@ -515,7 +514,7 @@ export async function handleMcp(c: Context<AppEnv>, actor: Scoped) {
   const server = buildMcpServer(c.var.deps, actor, new URL(c.req.url).origin, await mcpCallContext(c.req.raw));
   const transport = new StreamableHTTPTransport({ sessionIdGenerator: undefined, enableJsonResponse: mode === "json" });
   await server.connect(transport);
-  const res = await transport.handleRequest(c);
+  const res = await transport.handleRequest(c.req.method === "POST" ? withNormalizedMcpAccept(c) : c);
   return res ?? c.body(null, 202);
 }
 
@@ -849,7 +848,7 @@ function registerR11Tools(server: McpServer, deps: Deps, actor: Scoped, writable
     const { createIncomingHook } = await import("../services/suite/integrations");
     return createIncomingHook(deps, a, { name: x.name, action: x.action, config: { projectId: x.projectId, channelId: x.channelId, mapping: x.mapping } }, await mcpCreate("ihk")); // R54 (MB-239)
   }));
-  if (featureOn(deps, "schedulingEnabled")) { // OPS1: the platform wide flag
+  if (deps.config.schedulingEnabled) {
     server.registerTool("list_bookings", {
       title: "List meeting bookings", annotations: ro,
       description: "Bookings made through the workspace's public booking pages, with time, guest name and email, status and the meeting.",
