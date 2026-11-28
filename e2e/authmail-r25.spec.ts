@@ -21,7 +21,9 @@ test("a workspace key brands the auth emails and previews them in English and Ne
     const key = await post("/api/developer/keys", { name: "Haajir HQ" });
     const ro = await post("/api/developer/keys", { name: "Reader", scope: "read" });
     const boxes = await fetch("/api/mailboxes").then((r) => r.json());
-    return { key: key.secret as string, ro: ro.secret as string, from: (boxes.mailboxes ?? boxes)[0].address as string };
+    const list = (boxes.mailboxes ?? boxes) as { address: string; personal?: boolean; kind?: string }[];
+    const sender = list.find((m) => !m.personal && m.kind !== "agent") ?? list[0];
+    return { key: key.secret as string, ro: ro.secret as string, from: sender.address };
   });
   expect(session.key).toMatch(/^mm_live_/);
   const api = (k: string) => ({ authorization: `Bearer ${k}`, "content-type": "application/json" });
