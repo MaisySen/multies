@@ -252,6 +252,7 @@ test("backlog keyboard: Shift with arrows selects, Space toggles, Escape clears,
   await page.keyboard.press("Enter");
   await expect.poll(() => moved.at(-1)).toEqual({ to: "r45_sprint_b", ids: ["r45b_43", "r45b_44", "r45b_45"] });
   await expect(menu).toHaveCount(0);
+  await expect(page.locator(":focus")).toHaveAttribute("data-backlog-check", "");
   // Escape closes the menu and gives the row its focus back.
   await page.keyboard.press("m");
   await expect(menu).toBeVisible();
