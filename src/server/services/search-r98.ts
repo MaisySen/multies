@@ -12,7 +12,7 @@
  * Reads only, bounded: every query has a LIMIT, the typo pass runs only when a word finds nothing, and nothing here
  * runs on a hot route (the menu calls it while someone types, the index when the menu opens).
  */
-import { and, desc, eq, gte, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { Deps } from "../context";
 import { chatChannels, chatFiles, chatMessages, contacts, crmEntries, deals, docs, members, messages, projects, taskFiles, tasks, users } from "../db/schema";
 import { HttpError } from "../lib/errors";
@@ -241,21 +241,32 @@ async function taskGroup(c: Ctx): Promise<Candidate[]> {
   const orgId = orgOf(c.v);
   const projectId = c.v.kind === "guest" ? c.v.projectId : c.f.project ?? undefined;
   if (c.v.kind === "guest" && c.f.project && c.f.project !== c.v.projectId) return [];
-  const cols = { id: tasks.id, title: tasks.title, notes: tasks.notes, number: tasks.number, status: tasks.status, projectId: tasks.projectId, updatedAt: tasks.updatedAt, key: projects.key, projectName: projects.name };
-  const base = and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), isNull(tasks.triageState), projectId ? eq(tasks.projectId, projectId) : undefined,
+  const cols = { id: tasks.id, title: tasks.title, notes: tasks.notes, number: tasks.number, status: tasks.status, triageState: tasks.triageState, projectId: tasks.projectId, updatedAt: tasks.updatedAt, key: projects.key, projectName: projects.name };
+  const shared = and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), projectId ? eq(tasks.projectId, projectId) : undefined,
     c.person ? or(and(eq(tasks.assigneeType, "member"), eq(tasks.assigneeId, c.person.id)), eq(tasks.createdById, c.person.id), containsText(tasks.coAssignees, `"member:${c.person.id}"`)) : undefined,
-    range(tasks.updatedAt, c.f), onlyIds(c, tasks.id));
+    onlyIds(c, tasks.id));
+  const liveBase = and(shared, isNull(tasks.triageState), range(tasks.updatedAt, c.f));
   const key = c.words.length === 1 ? TASK_KEY.exec(c.words[0]) : null;
   const exact = key ? await c.deps.db.select(cols).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(base, eq(projects.orgId, orgId), sql`upper(${projects.key}) = ${key[1].toUpperCase()}`, eq(tasks.number, Number(key[2])))).limit(1) : [];
+    .where(and(shared, c.v.kind === "guest" ? isNull(tasks.triageState) : undefined, eq(projects.orgId, orgId), sql`upper(${projects.key}) = ${key[1].toUpperCase()}`, eq(tasks.number, Number(key[2])))).limit(1) : [];
   const rows = await c.deps.db.select(cols).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(base, matchAll([sql`${tasks.title}`, sql`${tasks.notes}`], c.words, c.fuzzy))).orderBy(desc(tasks.updatedAt)).limit(fetchN(c));
+    .where(and(liveBase, matchAll([sql`${tasks.title}`, sql`${tasks.notes}`], c.words, c.fuzzy))).orderBy(desc(tasks.updatedAt)).limit(fetchN(c));
+  // MPLAT-107 + T1F: keep live search on tasks_org_updated_live_idx (no temp sort) and query triage via tasks_org_triage_idx.
+  const triageRows = c.v.kind !== "guest"
+    ? await c.deps.db.select(cols).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
+      .where(and(shared, isNotNull(tasks.triageState), range(tasks.createdAt, c.f), matchAll([sql`${tasks.title}`, sql`${tasks.notes}`], c.words, c.fuzzy))).orderBy(desc(tasks.createdAt)).limit(Math.min(fetchN(c), 10))
+    : [];
   const toCand = (t: (typeof rows)[number], pinned = false): Candidate => ({
     title: t.title, body: t.notes, at: new Date(t.updatedAt).getTime(), pinned,
-    item: { type: "tasks", id: t.id, title: t.title, subtitle: `${t.key}-${t.number} · ${STATUS_LABEL[t.status]} · ${t.projectName}`,
+    item: { type: "tasks", id: t.id, title: t.title, subtitle: `${t.key}-${t.number} · ${t.triageState ? "Triage" : STATUS_LABEL[t.status]} · ${t.projectName}`,
       snippet: c.words.every((w) => t.title.toLowerCase().includes(w)) ? "" : excerpt(t.notes, c.words[0]), url: c.v.kind === "guest" ? `/guest?task=${encodeURIComponent(t.id)}` : `/app/tasks?project=${encodeURIComponent(t.projectId)}&task=${encodeURIComponent(t.id)}`, at: iso(t.updatedAt) },
   });
-  return [...exact.map((t) => toCand(t, true)), ...rows.filter((r) => !exact.some((e) => e.id === r.id)).map((t) => toCand(t))];
+  const seen = new Set(exact.map((e) => e.id));
+  const merged = [...exact.map((t) => toCand(t, true))];
+  for (const t of [...rows, ...triageRows]) {
+    if (!seen.has(t.id)) { seen.add(t.id); merged.push(toCand(t)); }
+  }
+  return merged;
 }
 
 async function docGroup(c: Ctx): Promise<Candidate[]> {
@@ -358,7 +369,7 @@ async function fileGroup(c: Ctx): Promise<Candidate[]> {
   const n = fetchN(c);
   const onTasks = c.deps.db.select({ id: taskFiles.id, filename: taskFiles.filename, sizeBytes: taskFiles.sizeBytes, createdAt: taskFiles.createdAt, by: taskFiles.uploadedByName, taskId: tasks.id, taskTitle: tasks.title, projectId: tasks.projectId })
     .from(taskFiles).innerJoin(tasks, eq(tasks.id, taskFiles.taskId))
-    .where(and(eq(taskFiles.orgId, orgId), eq(tasks.orgId, orgId), isNull(tasks.deletedAt), isNull(tasks.triageState), projectId ? eq(tasks.projectId, projectId) : undefined,
+    .where(and(eq(taskFiles.orgId, orgId), eq(tasks.orgId, orgId), isNull(tasks.deletedAt), projectId ? isNull(tasks.triageState) : undefined, projectId ? eq(tasks.projectId, projectId) : undefined,
       c.person ? and(eq(taskFiles.uploadedByType, "member"), eq(taskFiles.uploadedById, c.person.id)) : undefined, range(taskFiles.createdAt, c.f), onlyIds(c, taskFiles.id),
       matchAll([sql`${taskFiles.filename}`], c.words, c.fuzzy)))
     .orderBy(desc(taskFiles.createdAt)).limit(n);
@@ -533,7 +544,7 @@ export async function searchIndex(deps: Deps, a: SuiteActor): Promise<{ items: I
   const [taskRows, docRows, projectRows, contactRows, dealRows, channels] = await Promise.all([
     db.select({ id: tasks.id, title: tasks.title, number: tasks.number, projectId: tasks.projectId, updatedAt: tasks.updatedAt, assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, key: projects.key, projectName: projects.name })
       .from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), isNull(tasks.triageState))).orderBy(sql`${tasks}.rowid desc`).limit(INDEX_CAP.tasks),
+      .where(and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt))).orderBy(sql`${tasks}.rowid desc`).limit(INDEX_CAP.tasks),
     db.select({ id: docs.id, title: docs.title, updatedAt: docs.updatedAt, projectId: docs.projectId, kind: docs.kind, createdById: docs.createdById }).from(docs)
       .where(and(eq(docs.orgId, orgId), isNull(docs.deletedAt))).orderBy(desc(docs.updatedAt)).limit(INDEX_CAP.docs),
     db.select({ id: projects.id, name: projects.name, key: projects.key, updatedAt: projects.updatedAt }).from(projects)
@@ -549,7 +560,7 @@ export async function searchIndex(deps: Deps, a: SuiteActor): Promise<{ items: I
   const [tf, cf] = await Promise.all([
     db.select({ id: taskFiles.id, filename: taskFiles.filename, createdAt: taskFiles.createdAt, taskId: tasks.id, taskTitle: tasks.title, projectId: tasks.projectId })
       .from(taskFiles).innerJoin(tasks, eq(tasks.id, taskFiles.taskId))
-      .where(and(eq(taskFiles.orgId, orgId), eq(tasks.orgId, orgId), isNull(tasks.deletedAt), isNull(tasks.triageState))).orderBy(sql`${taskFiles}.rowid desc`).limit(INDEX_CAP.files),
+      .where(and(eq(taskFiles.orgId, orgId), eq(tasks.orgId, orgId), isNull(tasks.deletedAt))).orderBy(sql`${taskFiles}.rowid desc`).limit(INDEX_CAP.files),
     readable.length ? db.select({ id: chatFiles.id, filename: chatFiles.filename, createdAt: chatFiles.createdAt, channelId: chatFiles.channelId, messageId: chatFiles.messageId, parentId: chatMessages.parentId })
       .from(chatFiles).innerJoin(chatMessages, eq(chatMessages.id, chatFiles.messageId))
       .where(and(eq(chatFiles.orgId, orgId), inIds(chatFiles.channelId, readable), isNull(chatMessages.deletedAt), notBlockedBy(chatMessages.authorId, a.userId)))
@@ -628,7 +639,7 @@ export async function openableR98(deps: Deps, v: SearchViewer, refs: SourceRef[]
 export async function retrieveRefsR98(deps: Deps, v: SearchViewer, refs: SourceRef[]): Promise<RetrievedR98[]> {
   const allowed = new Set(allowedTypes(deps, v, ASK_SOURCE_TYPES));
   const out: RetrievedR98[] = [];
-  for (const r of refs.slice(0, 5)) {
+  for (const r of refs.slice(0, 6)) {
     if (!allowed.has(r.type) || r.type === "attachments") continue;
     const c: Ctx = { deps, v, words: [], fuzzy: false, limit: 20, f: {}, person: null, ids: [r.id] };
     const hit = (await GROUPS[r.type](c)).find((x) => x.item.id === r.id);

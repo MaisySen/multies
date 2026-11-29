@@ -232,9 +232,19 @@ async function checkDmarc(dns: DnsResolver, d: DomainDnsInput): Promise<RecordCh
   const found = (await dns.txt(`_dmarc.${d.name}`)).filter((v) => /^v=DMARC1/i.test(v.trim()));
   if (!found.length) return { id: "dmarc", status: "warn", found, message: "No DMARC policy. Mail still flows, but Gmail and Yahoo increasingly expect one." };
   if (found.length > 1) return { id: "dmarc", status: "fail", found, message: "Multiple DMARC records; receivers will ignore all of them. Keep one." };
-  const p = found[0].replace(/\s+/g, "").match(/(?:^|;)p=(none|quarantine|reject)/i)?.[1]?.toLowerCase();
+  const compact = found[0].replace(/\s+/g, "");
+  const p = compact.match(/(?:^|;)p=(none|quarantine|reject)/i)?.[1]?.toLowerCase();
   if (!p) return { id: "dmarc", status: "fail", found, message: "DMARC record has no valid p= policy." };
-  if (p === "none") return { id: "dmarc", status: "warn", found, message: "DMARC is in monitor-only mode (p=none). Move to quarantine once mail looks healthy." };
+  const hasRua = /(?:^|;)rua=mailto:[^;]+/i.test(compact);
+  if (p === "none") {
+    return {
+      id: "dmarc", status: "warn", found,
+      message: hasRua
+        ? "DMARC is in monitor-only mode (p=none). Move to quarantine once mail looks healthy."
+        : "DMARC is in monitor-only mode (p=none) and has no rua= address. Add rua=mailto:... so daily reports arrive.",
+    };
+  }
+  if (!hasRua) return { id: "dmarc", status: "warn", found, message: `DMARC policy is ${p}, but no rua= address is set. Add rua=mailto:... so daily reports arrive.` };
   return { id: "dmarc", status: "pass", found, message: `DMARC policy is ${p}.` };
 }
 

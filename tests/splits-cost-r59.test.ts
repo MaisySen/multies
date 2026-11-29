@@ -162,8 +162,12 @@ describe("Primary, Updates and Promotions (R85, accounts made after 2026-10-31 1
     expect(await subjects("updates")).toEqual(["Receipt"]);
     expect(await subjects("promotions")).toEqual(["50% off this weekend"]);
     expect(await tabs()).toEqual({ Primary: 2, Updates: 1, Promotions: 1 });
-    // The counts route keeps its Important and Other fields for API callers; they agree with those lists.
-    expect(await counts()).toEqual({ inbox: 4, important: (await subjects("important")).length, other: (await subjects("other")).length });
+    // The counts route keeps its Important and Other fields for API callers; in categories mode they align with Primary and Updates/Promotions.
+    expect(await counts()).toEqual({
+      inbox: 4,
+      important: (await subjects("primary")).length,
+      other: (await subjects("updates")).length + (await subjects("promotions")).length,
+    });
   });
 
   it("a split that claims mail leaves the built in tabs, in tabs and lists", async () => {

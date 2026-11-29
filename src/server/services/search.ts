@@ -125,10 +125,10 @@ async function searchMail(deps: Deps, actor: SuiteActor, term: string, limit: nu
 
 const STATUS_LABEL = { todo: "To do", doing: "In progress", done: "Done" } as const;
 
-async function searchTasks(deps: Deps, orgId: string, term: string, limit: number, projectId?: string): Promise<SearchItem[]> {
+async function searchTasks(deps: Deps, orgId: string, term: string, limit: number, projectId?: string, includeTriage = true): Promise<SearchItem[]> {
   const key = TASK_KEY.exec(term);
-  const cols = { id: tasks.id, title: tasks.title, notes: tasks.notes, number: tasks.number, status: tasks.status, projectId: tasks.projectId, updatedAt: tasks.updatedAt, key: projects.key, projectName: projects.name };
-  const base = and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), isNull(tasks.triageState), projectId ? eq(tasks.projectId, projectId) : undefined);
+  const cols = { id: tasks.id, title: tasks.title, notes: tasks.notes, number: tasks.number, status: tasks.status, triageState: tasks.triageState, projectId: tasks.projectId, updatedAt: tasks.updatedAt, key: projects.key, projectName: projects.name };
+  const base = and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), includeTriage ? undefined : isNull(tasks.triageState), projectId ? eq(tasks.projectId, projectId) : undefined);
   let exact = key
     ? await deps.db.select(cols).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
       .where(and(base, eq(projects.orgId, orgId), sql`upper(${projects.key}) = ${key[1].toUpperCase()}`, eq(tasks.number, Number(key[2])))).limit(1)
@@ -145,7 +145,7 @@ async function searchTasks(deps: Deps, orgId: string, term: string, limit: numbe
     .orderBy(desc(tasks.updatedAt)).limit(limit);
   const all = [...exact, ...rows.filter((r) => !exact.some((e) => e.id === r.id))].slice(0, limit);
   return all.map((t) => ({
-    type: "tasks" as const, id: t.id, title: t.title, subtitle: `${t.key}-${t.number} · ${STATUS_LABEL[t.status]} · ${t.projectName}`,
+    type: "tasks" as const, id: t.id, title: t.title, subtitle: `${t.key}-${t.number} · ${t.triageState ? "Triage" : STATUS_LABEL[t.status]} · ${t.projectName}`,
     snippet: t.title.toLowerCase().includes(term) ? "" : excerpt(t.notes, term), url: `/app/tasks?project=${encodeURIComponent(t.projectId)}&task=${encodeURIComponent(t.id)}`, at: iso(t.updatedAt),
   }));
 }
@@ -267,7 +267,7 @@ export async function searchEverything(deps: Deps, v: SearchViewer, rawQuery: st
   if (!(tools.enabled && tools.features.includes("index") && deps.indexDb)) types = types.filter((t) => t !== "attachments");
   const run = (t: SearchType): Promise<SearchItem[]> => {
     if (v.kind === "guest") {
-      if (t === "tasks") return searchTasks(deps, v.orgId, term, limit, v.projectId);
+      if (t === "tasks") return searchTasks(deps, v.orgId, term, limit, v.projectId, false);
       if (t === "docs") return searchDocs(deps, v.orgId, term, limit, v.projectId);
       return searchChat(deps, v, term, limit);
     }

@@ -111,11 +111,21 @@ describe("POL1 trash API", () => {
     expect((await learner.get("/api/courses/learning")).body.items.length).toBe(1);
   });
 
-  it("a plain doc is not affected: restore refuses it and the docs delete is unchanged", async () => {
+  it("plain docs and whiteboards appear in the trash and restore cleanly", async () => {
     const t = await setup();
     const m = await mate(t);
     const d = await t.c.post("/api/docs", { title: "Plan" });
-    expect((await m.del(`/api/docs/${d.body.doc.id}`)).status).toBe(200);
-    expect((await t.c.post(`/api/docs/${d.body.doc.id}/restore`, {})).status).toBe(404);
+    const wb = await t.c.post("/api/docs", { title: "Flow", content: { type: "doc", content: [{ type: "whiteboard", attrs: { id: "board", scene: "[]", page: true, height: 420 } }] } });
+    const docId = d.body.doc.id as string;
+    const wbId = wb.body.doc.id as string;
+    expect((await m.del(`/api/docs/${docId}`)).status).toBe(200);
+    expect((await m.del(`/api/docs/${wbId}`)).status).toBe(200);
+    const list = (await t.c.get("/api/docs/trash")).body.items.map((i: { id: string; kind: string }) => `${i.kind}:${i.id}`);
+    expect(list).toContain(`doc:${docId}`);
+    expect(list).toContain(`whiteboard:${wbId}`);
+    expect((await m.post(`/api/docs/${docId}/restore`, {})).status).toBe(200);
+    expect((await t.c.post(`/api/docs/${wbId}/restore`, {})).status).toBe(200);
+    expect((await t.c.get(`/api/docs/${docId}`)).status).toBe(200);
+    expect((await t.c.get(`/api/docs/${wbId}`)).status).toBe(200);
   });
 });

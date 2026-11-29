@@ -124,6 +124,7 @@ export async function runMaintenance(deps: Deps, opts: { rotate?: boolean; probe
       pruneJobs(deps), pruneAgentEvents(deps), pruneImports(deps),
       import("./suite/flows").then((m) => m.pruneFlowRuns(deps)),
       import("./mailserver").then((m) => m.sweepForeignAppPasswords(deps)), // PRIV1b (P42): app passwords on personal mailboxes their owner didn't make
+      import("./suite/calls").then((m) => m.sweepAbandonedCalls(deps)),
       pruneMailboxOpens(deps),
     ]);
   });

@@ -10,7 +10,9 @@
  */
 
 export const CONTRACT_NOTE = "This is a template, not legal advice.";
-export const CONTRACT_NOTE_LONG = "This is a template, not legal advice. It is written in plain words for Australian small businesses and has not been reviewed for your situation. Read it carefully and get advice from a lawyer if you are unsure.";
+export const CONTRACT_JURISDICTION = "Australia";
+export const CONTRACT_REVIEW_NOTE = "Written for Australian law. Review every clause before you send or sign, and get advice from a lawyer if you are unsure.";
+export const CONTRACT_NOTE_LONG = "This is a template, not legal advice. Written for Australian law for small businesses and not reviewed for your situation. Review every clause before you send or sign, and get advice from a lawyer if you are unsure.";
 export const BLANK = "________________";
 
 export const CONTRACT_LIMITS = { name: 80, description: 240, clauseTitle: 80, clauseBody: 8000, clausesPerTemplate: 30, answer: 2000, longAnswer: 6000 } as const;
@@ -25,7 +27,7 @@ export interface Question {
 export interface ClauseRef { key: string; when?: string }
 export interface ReminderRule { dateKey: string; offsetDays: number; offsetKey?: string; title: string; when?: string }
 export interface ContractTemplateDef {
-  id: string; name: string; description: string; category: string;
+  id: string; name: string; description: string; category: string; jurisdiction: string;
   titlePattern: string; partiesLine: string;
   questions: Question[]; clauses: ClauseRef[]; reminders: ReminderRule[];
 }
@@ -94,7 +96,7 @@ const q = (key: string, label: string, type: QuestionType, section: string, extr
 
 export const STANDARD_TEMPLATES: ContractTemplateDef[] = [
   {
-    id: "std-service", name: "Service agreement", category: "Clients", description: "For doing work for a client: what you will do, fees, payment, who owns the work and how it ends.",
+    id: "std-service", name: "Service agreement", category: "Clients", jurisdiction: CONTRACT_JURISDICTION, description: "For doing work for a client: what you will do, fees, payment, who owns the work and how it ends.",
     titlePattern: "Service agreement: {{provider_name}} and {{client_name}}", partiesLine: "Between {{provider_name}}[[if provider_abn]] (ABN {{provider_abn}})[[end]] and {{client_name}}[[if client_abn]] (ABN {{client_abn}})[[end]]",
     questions: [
       q("provider_name", "Your business name", "text", "Parties", { defaultValue: "{{workspace_name}}" }),
@@ -123,7 +125,7 @@ export const STANDARD_TEMPLATES: ContractTemplateDef[] = [
     ],
   },
   {
-    id: "std-nda", name: "Confidentiality agreement (NDA)", category: "Partners", description: "Before you share private plans, prices or ideas. Mutual or one way.",
+    id: "std-nda", name: "Confidentiality agreement (NDA)", category: "Partners", jurisdiction: CONTRACT_JURISDICTION, description: "Before you share private plans, prices or ideas. Mutual or one way.",
     titlePattern: "Confidentiality agreement: {{party_a}} and {{party_b}}", partiesLine: "Between {{party_a}} and {{party_b}}",
     questions: [
       q("party_a", "First party", "text", "Parties", { defaultValue: "{{workspace_name}}" }),
@@ -139,7 +141,7 @@ export const STANDARD_TEMPLATES: ContractTemplateDef[] = [
     reminders: [{ dateKey: "start_date", offsetDays: 0, offsetKey: "years", title: "Confidentiality period ends: {{title}}" }],
   },
   {
-    id: "std-contractor", name: "Contractor agreement", category: "People", description: "For hiring an independent contractor: the work, pay, insurance and who owns the result.",
+    id: "std-contractor", name: "Contractor agreement", category: "People", jurisdiction: CONTRACT_JURISDICTION, description: "For hiring an independent contractor: the work, pay, insurance and who owns the result.",
     titlePattern: "Contractor agreement: {{business_name}} and {{contractor_name}}", partiesLine: "Between {{business_name}} and {{contractor_name}} (ABN {{contractor_abn}})",
     questions: [
       q("business_name", "Your business name", "text", "Parties", { defaultValue: "{{workspace_name}}" }),
@@ -162,7 +164,7 @@ export const STANDARD_TEMPLATES: ContractTemplateDef[] = [
     reminders: [{ dateKey: "end_date", offsetDays: -14, title: "Contract ends in two weeks: {{title}}" }, { dateKey: "end_date", offsetDays: 0, title: "Contract ends: {{title}}" }],
   },
   {
-    id: "std-quote-terms", name: "Quote terms", category: "Clients", description: "Short terms to send with a quote: how long it is valid, deposit, payment, changes and cancelling.",
+    id: "std-quote-terms", name: "Quote terms", category: "Clients", jurisdiction: CONTRACT_JURISDICTION, description: "Short terms to send with a quote: how long it is valid, deposit, payment, changes and cancelling.",
     titlePattern: "Quote terms: {{business_name}}", partiesLine: "Terms for quotes from {{business_name}}",
     questions: [
       q("business_name", "Your business name", "text", "Basics", { defaultValue: "{{workspace_name}}" }),
@@ -179,7 +181,7 @@ export const STANDARD_TEMPLATES: ContractTemplateDef[] = [
     reminders: [],
   },
   {
-    id: "std-privacy", name: "Privacy notice", category: "Your business", description: "A plain privacy notice for your website: what you collect, why, who sees it and how to ask.",
+    id: "std-privacy", name: "Privacy notice", category: "Your business", jurisdiction: CONTRACT_JURISDICTION, description: "A plain privacy notice for your website: what you collect, why, who sees it and how to ask.",
     titlePattern: "Privacy notice: {{business_name}}", partiesLine: "Privacy notice for {{business_name}}, last updated {{today}}",
     questions: [
       q("business_name", "Your business name", "text", "Basics", { defaultValue: "{{workspace_name}}" }),

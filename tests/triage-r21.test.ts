@@ -59,7 +59,7 @@ describe("triage intake", () => {
     const proj = (await c.get("/api/projects")).body.projects.find((p: { id: string }) => p.id === project.id);
     expect(proj.counts).toEqual({ todo: 0, doing: 0, done: 0 });
     expect(JSON.stringify((await c.get("/api/my-work")).body)).not.toContain("Quote for 6 mailboxes");
-    expect(JSON.stringify((await c.get("/api/search?q=mailboxes")).body)).not.toContain(id);
+    expect(JSON.stringify((await c.get("/api/search?q=mailboxes")).body)).toContain(id);
     expect((await c.get(`/api/triage/${id}`)).body.item.id).toBe(id);
   });
 

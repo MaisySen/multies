@@ -65,7 +65,8 @@ export function groupForPath(pathname: string): ShortcutGroup | undefined {
 }
 
 /** Where "G then key" goes, or null. */
-export function goToTarget(key: string): string | null {
+export function goToTarget(key?: string): string | null {
+  if (!key) return null;
   return GO_TO.find((g) => g.key === key.toLowerCase())?.to ?? null;
 }
 

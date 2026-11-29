@@ -16,14 +16,16 @@ export interface Ai2ProviderCard {
   keysUrl: string;
   /** True when the one tap sign in is offered instead of a pasted key. */
   oneTap?: boolean;
+  /** True when the provider supports speech-to-text transcription for call recordings. */
+  supportsSpeech?: boolean;
 }
 
 export const AI2_PROVIDER_CARDS: Record<Ai2ProviderId, Ai2ProviderCard> = {
   openrouter: { id: "openrouter", name: "OpenRouter", blurb: "One account for every major model. Sign in and approve, no key to copy.", keysUrl: "https://openrouter.ai/keys", oneTap: true },
   anthropic: { id: "anthropic", name: "Anthropic", blurb: "Claude models, strong at writing and careful replies.", keysUrl: "https://console.anthropic.com/settings/keys" },
-  openai: { id: "openai", name: "OpenAI", blurb: "GPT models, a solid all rounder.", keysUrl: "https://platform.openai.com/api-keys" },
+  openai: { id: "openai", name: "OpenAI", blurb: "GPT models, a solid all rounder. Includes call recording transcripts.", keysUrl: "https://platform.openai.com/api-keys", supportsSpeech: true },
   gemini: { id: "gemini", name: "Google Gemini", blurb: "Gemini models, fast with a free tier.", keysUrl: "https://aistudio.google.com/app/apikey" },
-  groq: { id: "groq", name: "Groq", blurb: "Open models with very fast replies.", keysUrl: "https://console.groq.com/keys" },
+  groq: { id: "groq", name: "Groq", blurb: "Open models with very fast replies. Includes call recording transcripts.", keysUrl: "https://console.groq.com/keys", supportsSpeech: true },
   mistral: { id: "mistral", name: "Mistral", blurb: "Mistral models, hosted in Europe.", keysUrl: "https://console.mistral.ai/api-keys" },
   deepseek: { id: "deepseek", name: "DeepSeek", blurb: "Low cost chat and reasoning models.", keysUrl: "https://platform.deepseek.com/api_keys" },
   custom: { id: "custom", name: "Other (OpenAI compatible)", blurb: "Your own server or any service with an OpenAI compatible address.", keysUrl: "" },

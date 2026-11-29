@@ -76,11 +76,16 @@ test("pre-join, Enter joins, one notes doc for two joins, and So far lists who i
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("meeting-room")).toBeVisible();
-  // The notes doc is made as the call starts.
+  // Notes doc is not created eagerly on join (MPLAT-37).
+  expect((await (await page.request.get(`/api/meetings/${m.id}`)).json()).meeting.docId).toBeNull();
+
+  // Opening Notes creates the call's doc on demand in the panel.
+  await page.getByTestId("call-tab-notes").click();
+  await expect(page.getByTestId("call-panel")).toBeVisible();
   await expect.poll(async () => (await (await page.request.get(`/api/meetings/${m.id}`)).json()).meeting.docId, { timeout: 15_000 }).toBeTruthy();
   const firstDoc = (await (await page.request.get(`/api/meetings/${m.id}`)).json()).meeting.docId as string;
 
-  // So far lists who is in the call.
+  // So far lists who is in the call and the call notes agenda.
   await page.getByTestId("call-tab-so-far").click();
   const so = page.getByTestId("so-far");
   await expect(so).toBeVisible();
@@ -90,10 +95,6 @@ test("pre-join, Enter joins, one notes doc for two joins, and So far lists who i
   await expect(so).toContainText("Agenda");
   await page.waitForTimeout(400); // let the panel's fade finish
   await page.screenshot({ path: `${SHOTS}/meet-summary-so-far.png` });
-
-  // Notes opens the call's doc in the panel.
-  await page.getByTestId("call-tab-notes").click();
-  await expect(page.getByTestId("call-panel")).toBeVisible();
 
   // Leave and join again: still the same single notes doc.
   await page.getByRole("button", { name: "Leave" }).first().click();

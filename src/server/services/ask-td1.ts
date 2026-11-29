@@ -19,6 +19,7 @@ import { retrieveR98, retrieveRefsR98, type RetrievedR98 } from "./search-r98";
 import type { SearchViewer } from "./search";
 import { aiAllowed } from "./ai-trust-td1";
 import { assertPerson, keywordsOf } from "./ask-r110";
+import { parseStructuredTaskQuery, retrieveStructuredTasks } from "./ask-task-filter";
 import { meetingNotes } from "./suite/meeting-notes";
 import type { AboutKind, AskCoverage } from "@/shared/ask-td1";
 
@@ -127,14 +128,23 @@ export async function meaningPool(deps: Deps, v: SearchViewer, orgId: string, qu
   return { pool, meaning };
 }
 
-/** Ask retrieval for TD1: the about item first (when given), then the best matches, with what was and was not read. */
-export async function retrieveTd1(deps: Deps, v: SearchViewer, orgId: string, question: string, about: RetrievedR98 | null): Promise<Retrieval> {
-  const { pool, meaning } = await meaningPool(deps, v, orgId, question);
-  const rest = about ? pool.filter((x) => key(x) !== key(about)) : pool;
-  const sources = [...(about ? [about] : []), ...rest].slice(0, SOURCES_MAX);
+/** Ask retrieval for TD1: the about item first (when given), structured task matches, then the best matches and carried follow-up sources. */
+export async function retrieveTd1(deps: Deps, v: SearchViewer, orgId: string, question: string, about: RetrievedR98 | null, carried: RetrievedR98[] = []): Promise<Retrieval> {
+  const filter = v.kind === "actor" ? parseStructuredTaskQuery(question) : null;
+  const [structured, { pool, meaning }] = await Promise.all([
+    filter && v.kind === "actor" ? retrieveStructuredTasks(deps, v.actor, filter, SOURCES_MAX) : Promise.resolve([]),
+    meaningPool(deps, v, orgId, question),
+  ]);
+  const merged = new Map<string, RetrievedR98>();
+  const add = (xs: RetrievedR98[]) => { for (const x of xs) if (!merged.has(key(x))) merged.set(key(x), x); };
+  if (about) add([about]);
+  add(structured);
+  add(pool);
+  add(carried);
+  const sources = [...merged.values()].slice(0, SOURCES_MAX);
   return {
     sources,
-    coverage: { matched: rest.length + (about ? 1 : 0), read: sources.length, trimmed: sources.filter((s) => s.body.length > SOURCE_READ_CHARS).length, meaning, about: !!about },
+    coverage: { matched: merged.size, read: sources.length, trimmed: sources.filter((s) => s.body.length > SOURCE_READ_CHARS).length, meaning, about: !!about, ...(filter ? { filter: filter.label } : {}) },
   };
 }
 

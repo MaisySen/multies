@@ -18,7 +18,7 @@ import { LoadFailure } from "@/web/components/load-error-t1g";
 import { coverageLine, GONE_SOURCE, type AskCoverage } from "@/shared/ask-td1"; // TD1
 
 type SourceType = "mail" | "tasks" | "docs" | "contacts" | "deals" | "files" | "chat" | "notes";
-interface Source { n: number; type: SourceType; id: string; title: string; subtitle: string; url: string; cited: boolean }
+interface Source { n: number; type: SourceType; id: string; title: string; subtitle: string; url: string; cited: boolean; flagged?: boolean }
 interface ChangeCard { id: string; kind: "task_status" | "deal_stage" | "task_create"; status: "pending" | "applied" | "dismissed"; label: string; detail: string; targetUrl: string | null }
 export interface AskMessage {
   id: string; question: string; answer: string; status: "answered" | "no_sources" | "limit" | "restricted"; sources: Source[]; cards: ChangeCard[]; createdAt: string;
@@ -100,9 +100,15 @@ function Answer({ m, onSaved }: { m: AskMessage; onSaved: (docId: string) => voi
         <AnswerText m={m} />
       )}
       {(m.gone ?? 0) > 0 && <p className="text-[13px] text-muted" data-testid="ask-gone">{goneLine(m.gone)} It is not shown or opened.</p>}
+      {m.coverage?.filter && <p className="text-xs text-subtle" data-testid="ask-filter">Filter: {m.coverage.filter}</p>}
       {m.status === "answered" && listed.length > 0 && (
         <div>
           <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Sources</h3>
+          {listed.some((s) => s.flagged) && (
+            <p role="note" data-testid="ask-injection-warning" className="mt-1.5 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-fg">
+              One or more items contain instructions to AI. They were treated as data only.
+            </p>
+          )}
           <ol className="mt-1.5 space-y-1" data-testid="ask-sources">
             {listed.map((s) => (
               <li key={`${s.type}:${s.id}`}>
@@ -110,6 +116,7 @@ function Answer({ m, onSaved }: { m: AskMessage; onSaved: (docId: string) => voi
                   <span className="w-5 shrink-0 text-center text-[12px] font-semibold text-subtle">{s.n}</span>
                   <Badge>{TYPE_LABEL[s.type] ?? s.type}</Badge>
                   <span className="min-w-0 flex-1 truncate font-medium text-fg">{s.title}</span>
+                  {s.flagged && <Badge tone="warn" data-testid="ask-source-flagged">Contains instructions to AI</Badge>}
                   {s.subtitle && s.subtitle !== TYPE_LABEL[s.type] && <span className="hidden min-w-0 max-w-[40%] truncate text-xs text-subtle sm:block">{s.subtitle}</span>}
                 </Link>
               </li>

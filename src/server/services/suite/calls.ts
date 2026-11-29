@@ -11,6 +11,7 @@ import type { SuiteActor } from "./common";
 import { guestChannel, visibleChannel, type GuestViewer } from "./chat";
 import { notify } from "./notify";
 import { closedReason } from "./meeting-open-meet";
+import { pruneUntouchedNotesDoc } from "./meeting-notes";
 import { liveMinutes, meetingMinutes, minutesState, participantMinutes, recordMeetingMinutes, type MinutesState, type SeenPerson } from "./meeting-minutes-r34";
 
 export interface CallParticipant { identity: string; name: string; joinedAt: number | null }
@@ -47,7 +48,8 @@ export function livekitRooms(cfg: { url: string; apiKey: string; apiSecret: stri
         const ps = await (await client).listParticipants(room);
         return ps.map((p) => ({ identity: p.identity, name: p.name || p.identity, joinedAt: p.joinedAt ? Number(p.joinedAt) * 1000 : null }));
       } catch (err) {
-        if (/not.?found|does not exist/i.test(String((err as Error)?.message ?? err))) return [];
+        const meta = err as { status?: number; code?: string; message?: string };
+        if (/not.?found|does not exist|already closed|room.*closed/i.test(String(meta?.message ?? err)) || meta?.status === 409 || meta?.code === "failed_precondition") return [];
         throw err;
       }
     },
@@ -148,7 +150,7 @@ export function endedCallMinutes(m: { startsAt: Date }, people: Map<string, Seen
 }
 
 /** One write, only while the meeting is still scheduled: a second isolate or a repeat read writes nothing. */
-async function markEnded(deps: Deps, m: MeetingRow) {
+async function markEnded(deps: Deps, m: MeetingRow, opts: { recordUsage?: boolean } = {}) {
   const now = deps.now();
   // MEET fixes: a weekly series stays scheduled; endedAt closes its link until the next meeting (meeting-open-meet.ts).
   // Still one write per call: a racing isolate finds endedAt already set for this meeting in the series.
@@ -159,9 +161,13 @@ async function markEnded(deps: Deps, m: MeetingRow) {
   if (done.length) { if (!series) m.status = "ended"; m.endedAt = now; }
   // R24 polish: recipes listening for meeting_ended hear a call that emptied too. A failed rule never breaks the call status.
   if (done.length) await (await import("./automations-r24-events")).runCallEnded(deps, m).catch(() => 0);
-  // R34 (MB-171): one counter upsert per call end. A failed count never breaks the call status.
+  // MPLAT-37: drop an untouched empty template notes doc when the call ends.
+  if (done.length) await pruneUntouchedNotesDoc(deps, m).catch(() => false);
+  // R34 (MB-171): one counter upsert per call end. Sweeps of never-joined calls pass recordUsage: false.
   if (done.length) {
-    await recordMeetingMinutes(deps, m.orgId, endedCallMinutes(m, usageSeen.get(m.room), now.getTime())).catch(() => 0);
+    if (opts.recordUsage !== false) {
+      await recordMeetingMinutes(deps, m.orgId, endedCallMinutes(m, usageSeen.get(m.room), now.getTime())).catch(() => 0);
+    }
     usageSeen.delete(m.room);
   }
   return done.length > 0;
@@ -242,16 +248,41 @@ export async function meetingCallStatus(deps: Deps, a: SuiteActor, meetingId: st
 
 /**
  * A person's client left a call: read the room fresh, and when nobody is left mark the call ended
- * (one write, never repeated). Only for calls started from chat, and only for people.
+ * (one write, never repeated). Works for both chat calls and standalone meetings.
  */
 export async function leftCall(deps: Deps, a: SuiteActor, meetingId: string) {
   if (isKey(a) || !a.userId) throw new HttpError(403, "forbidden", "Only people join calls.");
   const m = await visibleMeeting(deps, a, meetingId);
   const rooms = roomsFor(deps);
-  if (!rooms || !m.channelId || closedReason(m, deps.now())) return { enabled: !!rooms, ...(await statusOf(deps, rooms, m)) };
+  if (!rooms || closedReason(m, deps.now())) return { enabled: !!rooms, ...(await statusOf(deps, rooms, m)) };
   const ps = await participants(deps, rooms, m.room, true);
   if (!ps.length && (await markEnded(deps, m))) { seen.delete(m.room); emptySince.delete(m.room); }
   return { enabled: true, ...(await statusOf(deps, rooms, m)) };
+}
+
+/** MPLAT-43: scheduled non-recurring calls past (startsAt + durationMin + 15m) whose room is empty end cleanly without phantom usage. */
+export async function sweepAbandonedCalls(deps: Deps, limit = 20): Promise<number> {
+  const nowMs = deps.now().getTime();
+  const cutoff = new Date(nowMs - 15 * 60_000);
+  const candidates = await deps.db.select().from(meetings)
+    .where(and(eq(meetings.status, "scheduled"), isNull(meetings.deletedAt), isNull(meetings.recurrence), lt(meetings.startsAt, cutoff)))
+    .orderBy(desc(meetings.startsAt)).limit(limit);
+  const stale = candidates.filter((m) => m.startsAt.getTime() + m.durationMin * 60_000 <= nowMs - 15 * 60_000);
+  if (!stale.length) return 0;
+  const rooms = roomsFor(deps);
+  let endedCount = 0;
+  for (const m of stale) {
+    if (rooms) {
+      const ps = await participants(deps, rooms, m.room, true).catch(() => null);
+      if (!ps || ps.length > 0) continue;
+    }
+    if (await markEnded(deps, m, { recordUsage: usageSeen.has(m.room) })) {
+      seen.delete(m.room);
+      emptySince.delete(m.room);
+      endedCount++;
+    }
+  }
+  return endedCount;
 }
 
 /** E2E only: sets who is in a meeting's room. 404 unless CALLS_TEST_HOOK is on (never in production). */

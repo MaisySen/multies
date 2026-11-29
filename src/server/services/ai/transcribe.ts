@@ -10,7 +10,7 @@ import type { Deps } from "../../context";
 import { aiKeys } from "../../db/schema";
 import { decryptSecret } from "../../lib/crypto";
 import { HttpError } from "../../lib/errors";
-import { AiProviderError, type AiProviderId } from "./providers";
+import { AI_PROVIDER_INFO, AiProviderError, type AiProviderId } from "./providers";
 
 export type TranscribeProviderId = "openai" | "groq";
 export const TRANSCRIBE_URL: Record<TranscribeProviderId, string> = {
@@ -31,7 +31,7 @@ export const RECORDING_AI_OFF_MESSAGE = "AI is off for this workspace, so calls 
 
 export function setupError(provider: AiProviderId | null) {
   if (!provider) return new HttpError(409, SETUP_CODES.noKey, RECORDING_SETUP_MESSAGE);
-  const name = provider === "anthropic" ? "Anthropic" : "OpenRouter";
+  const name = AI_PROVIDER_INFO[provider]?.name ?? provider;
   return new HttpError(409, SETUP_CODES.wrongProvider, `${name} keys can't transcribe audio. ${RECORDING_SETUP_MESSAGE}`);
 }
 

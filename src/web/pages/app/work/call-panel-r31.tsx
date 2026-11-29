@@ -176,6 +176,7 @@ export function CallSidePanel({ meetingId, guestToken, member, tab, onClose, so 
   meetingId?: string; guestToken?: string; member: boolean; tab: CallTab; onClose: () => void;
   so: ReturnType<typeof useSoFar>;
 }) {
+  useCallNotesDoc(meetingId, member && tab === "notes");
   const [written, setWritten] = useState<string | null>(null);
   const write = useMutation({
     mutationFn: () => api.post<{ summary: string }>(`/meeting-live/${meetingId}/so-far/summary`, {}),

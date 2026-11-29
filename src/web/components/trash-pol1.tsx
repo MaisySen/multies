@@ -15,15 +15,15 @@ import { useDialogs } from "@/web/components/ui/confirm";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Skeleton } from "@/web/components/ui/misc";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
-import { IconBook, IconMore, IconTable, IconTrash, IconUndo } from "@/web/components/ui/icon";
+import { IconBook, IconDocs, IconMore, IconShapes, IconTable, IconTrash, IconUndo } from "@/web/components/ui/icon";
 import { useConfig } from "@/web/lib/queries";
 
-export type TrashKind = "table" | "course";
+export type TrashKind = "doc" | "whiteboard" | "table" | "course";
 interface TrashItem { id: string; title: string; kind: TrashKind; deletedAt: string }
 
 export const usePolishOn = () => !!useConfig().data?.polishPol1;
 
-const WORD: Record<TrashKind, string> = { table: "table", course: "course" };
+const WORD: Record<TrashKind, string> = { doc: "doc", whiteboard: "whiteboard", table: "table", course: "course" };
 
 /** The confirm text for each kind (tests read these). */
 export function trashConfirm(kind: TrashKind, title: string, detail?: { rows?: number; learners?: number }) {
@@ -36,10 +36,17 @@ export function trashConfirm(kind: TrashKind, title: string, detail?: { rows?: n
       confirmLabel: "Move to trash",
     };
   }
-  const rows = detail?.rows ?? 0;
+  if (kind === "table") {
+    const rows = detail?.rows ?? 0;
+    return {
+      title: `Move ${name} to the trash?`,
+      description: `${rows ? `Its ${rows === 1 ? "1 row" : `${rows.toLocaleString("en-AU")} rows`} and views go with it` : "Its rows and views go with it"}, and its forms stop taking answers. You can restore it from Docs, Trash within 30 days.`,
+      confirmLabel: "Move to trash",
+    };
+  }
   return {
     title: `Move ${name} to the trash?`,
-    description: `${rows ? `Its ${rows === 1 ? "1 row" : `${rows.toLocaleString("en-AU")} rows`} and views go with it` : "Its rows and views go with it"}, and its forms stop taking answers. You can restore it from Docs, Trash within 30 days.`,
+    description: "You can restore it from Docs, Trash within 30 days.",
     confirmLabel: "Move to trash",
   };
 }
@@ -69,7 +76,7 @@ export function useTrashAction(kind: TrashKind, id: string, title: string, detai
       await api.del(kind === "table" ? `/tables/${id}` : `/courses/${id}`);
       refreshDocs(qc);
       navigate("/app/docs");
-      toast.success(kind === "table" ? "Table moved to the trash" : "Course moved to the trash", {
+      toast.success(`${kind === "table" ? "Table" : kind === "course" ? "Course" : kind === "whiteboard" ? "Whiteboard" : "Doc"} moved to the trash`, {
         duration: 10_000,
         action: { label: "Undo", onClick: () => void restoreDoc(qc, id).then((ok) => { if (ok) { toast.success("Restored"); navigate(`/app/docs/${id}`); } }) },
       });
@@ -100,24 +107,28 @@ export function TrashDialog({ open, onClose }: { open: boolean; onClose: () => v
   };
   const items = q.data?.items ?? [];
   return (
-    <Dialog open={open} onClose={onClose} title="Trash" description="Tables and courses deleted in the last 30 days. Restore brings back the rows, lessons and learners' progress."
+    <Dialog open={open} onClose={onClose} title="Trash" description="Docs, whiteboards, tables and courses deleted in the last 30 days. Restore brings everything back."
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <div data-testid="doc-trash">
         {q.isPending ? <div className="space-y-2" aria-busy="true"><Skeleton className="h-11" /><Skeleton className="h-11" /></div>
           : q.error ? <LoadErrorInline onRetry={() => q.refetch()} />
-          : !items.length ? <p className="py-6 text-center text-[13px] text-muted" data-testid="doc-trash-empty">Nothing in the trash. Deleted tables and courses show here for 30 days.</p>
+          : !items.length ? <p className="py-6 text-center text-[13px] text-muted" data-testid="doc-trash-empty">Nothing in the trash. Deleted docs, whiteboards, tables and courses show here for 30 days.</p>
           : (
             <ul className="divide-y divide-line">
-              {items.map((it) => (
-                <li key={it.id} className="flex min-h-12 items-center gap-3 py-2" data-testid="doc-trash-item">
-                  <span className="text-muted [&_svg]:h-4 [&_svg]:w-4" aria-hidden="true">{it.kind === "table" ? <IconTable /> : <IconBook />}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium text-fg">{it.title}</span>
-                    <span className="block text-[12px] text-subtle">{it.kind === "table" ? "Table" : "Course"} · deleted {new Date(it.deletedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
-                  </span>
-                  <Button size="sm" variant="secondary" loading={busy === it.id} onClick={() => void restore(it)} aria-label={`Restore ${it.title}`}><IconUndo className="h-4 w-4" />Restore</Button>
-                </li>
-              ))}
+              {items.map((it) => {
+                const icon = it.kind === "table" ? <IconTable /> : it.kind === "course" ? <IconBook /> : it.kind === "whiteboard" ? <IconShapes /> : <IconDocs />;
+                const kindLabel = it.kind === "table" ? "Table" : it.kind === "course" ? "Course" : it.kind === "whiteboard" ? "Whiteboard" : "Doc";
+                return (
+                  <li key={it.id} className="flex min-h-12 items-center gap-3 py-2" data-testid="doc-trash-item">
+                    <span className="text-muted [&_svg]:h-4 [&_svg]:w-4" aria-hidden="true">{icon}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-medium text-fg">{it.title}</span>
+                      <span className="block text-[12px] text-subtle">{kindLabel} · deleted {new Date(it.deletedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                    </span>
+                    <Button size="sm" variant="secondary" loading={busy === it.id} onClick={() => void restore(it)} aria-label={`Restore ${it.title}`}><IconUndo className="h-4 w-4" />Restore</Button>
+                  </li>
+                );
+              })}
             </ul>
           )}
       </div>

@@ -87,6 +87,7 @@ export function AiSection() {
     <Section id="ai" title="AI" description={<>{BYO_AI_LINE} {tr("home.multies_never_charges_for_ai")} <Link className="underline underline-offset-2 hover:text-fg" to="/agents#mcp">{tr("home.mcp_setup")}</Link></>}>
       <div className="space-y-4 text-sm">
         <p className="text-muted">{tr("home.the_assistant_in_the_inbox_summaries_drafted_rep")}</p>
+        <p className="text-xs text-muted">Chat and summaries work with any provider. Call recording transcripts need an OpenAI or Groq key.</p>
         {d?.connected ? (
           <div className="flex flex-wrap items-center gap-3">
             {d.problem ? <Badge tone="bad" dot>{keyProblemBadge(d.problem)}</Badge> : <Badge tone="ok" dot>{tr("home.connected")}</Badge>}

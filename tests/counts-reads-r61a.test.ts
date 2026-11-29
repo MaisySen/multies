@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { makeTestApp, Client } from "./helpers";
 import { getCounts } from "@/server/services/counts-r34";
 import { splitCountParts } from "@/server/services/mail/splits";
+import { setTabStyle } from "@/server/services/mail/tabs-r85";
+import { badgeTotal, mailBadgeCount } from "@/web/lib/counts";
 import { readsView } from "@/server/services/write-budget";
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import type { SQL } from "drizzle-orm";
@@ -53,9 +55,23 @@ describe("R61a counts read the Important rule once", () => {
 
   it("counts Important and Other the same as before (Important: a sender written to, a first time sender with passing auth)", async () => {
     const { ctx, actor } = await seeded();
+    await setTabStyle(ctx.deps, actor, "classic");
     const r = await getCounts(ctx.deps, actor);
     // Unread Inbox: ann, robot, bob x2. Important: ann (written to) and bob's first message. Other: robot and bob's second.
     expect(r.mail).toEqual({ inbox: 4, important: 2, other: 2 });
+  });
+
+  it("aligns counts with categories, off mode, robot prefixes, and noise-free badges", async () => {
+    const { ctx, actor, raw } = await seeded();
+    raw.prepare(`INSERT INTO messages (id, org_id, mailbox_id, folder, thread_id, from_address, to_json, snippet, size_bytes, date, created_at, is_read, auth_results)
+      VALUES ('m_robot2', ?, 'mbx_1', 'inbox', 't_robot2', 'donotreply+alerts@x.com', '[]', 'hi', 100, ?, ?, 0, null)`).run((actor as { orgId: string }).orgId, Date.now(), Date.now());
+    const cat = await getCounts(ctx.deps, actor);
+    expect(cat.mail).toEqual({ inbox: 5, important: 3, other: 2 });
+    await setTabStyle(ctx.deps, actor, "off");
+    const off = await getCounts(ctx.deps, actor);
+    expect(off.mail).toEqual({ inbox: 5, important: 5, other: 0 });
+    expect(mailBadgeCount({ ...cat, mail: { inbox: 4, important: 0, other: 4 } })).toBe(0);
+    expect(badgeTotal({ at: "", mail: { inbox: 7, important: 2, other: 5 }, chat: { unread: 1, mentions: 0 }, notifications: { unread: 2 }, triage: 0, tasks: { dueToday: 0, overdue: 0 } })).toBe(5);
   });
 
   it("MAIL_SPLIT_COUNTS=off answers 0 for Important and Other and never evaluates the rule", async () => {

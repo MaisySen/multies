@@ -114,6 +114,7 @@ export function ShortcutsHost() {
     const reset = () => { state.current = idleKeys(); setHint(null); };
     const onOpen = () => setOpen(true);
     const onKey = (e: KeyboardEvent) => {
+      if (!e.key) return;
       // POL3 (MB-314): a control that owns the keys for a moment (Row while its new row is made) is skipped like a field.
       if (e.defaultPrevented || isTypingTarget(e.target) || ownsKeys(e.target) || document.querySelector("dialog[open], [role=dialog]:not([data-keys-pass])")) { reset(); return; }
       // TD10: single keys switched off for this person: nothing (here or on a page) reads them; chords still work.

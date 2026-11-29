@@ -34,7 +34,7 @@ export function dashboardRoutes() {
       storage: sql<number>`(select coalesce(sum(${mailboxes.usedBytes}), 0) from ${mailboxes} where ${mailboxes.orgId} = ${orgId})`,
       inbound: sql<number>`(select count(*) from ${deliveries} where ${deliveries.orgId} = ${orgId} and ${deliveries.direction} = 'inbound')`,
       outbound: sql<number>`(select count(*) from ${deliveries} where ${deliveries.orgId} = ${orgId} and ${deliveries.direction} = 'outbound')`,
-      sentToday: sql<number>`(select count(*) from ${deliveries} where ${deliveries.orgId} = ${orgId} and ${deliveries.direction} = 'outbound' and ${deliveries.status} in ('sent', 'queued', 'delivered') and ${deliveries.createdAt} >= ${dayStart.getTime()})`,
+      sentToday: sql<number>`(select count(*) from ${deliveries} where ${deliveries.orgId} = ${orgId} and ${deliveries.direction} = 'outbound' and ${deliveries.status} in ('sent', 'queued', 'delivered', 'forwarded') and ${deliveries.createdAt} >= ${dayStart.getTime()})`,
       invites: sql<number>`(select count(*) from ${invitations} where ${invitations.organizationId} = ${orgId})`,
       humans: sql<number>`(select count(*) from ${members} where ${members.organizationId} = ${orgId} and ${members.kind} = 'human')`,
       agents: sql<number>`(select count(*) from ${members} where ${members.organizationId} = ${orgId} and ${members.kind} = 'agent')`,
@@ -85,8 +85,11 @@ export function dashboardRoutes() {
         outbound: Number(daily.find((r) => r.day === d && r.direction === "outbound")?.n ?? 0),
       });
     }
+    const displayPlan = org?.sendCapDaily !== null && org?.sendCapDaily !== undefined
+      ? { ...plan, limits: { ...plan.limits, dailySends: org.sendCapDaily } }
+      : plan;
     return c.json({
-      plan, usage: used, domains: doms, storageBytes: Number(storage?.used ?? 0),
+      plan: displayPlan, usage: used, domains: doms, storageBytes: Number(storage?.used ?? 0),
       sentToday: today, series, recent, onboarding, team,
     });
   });

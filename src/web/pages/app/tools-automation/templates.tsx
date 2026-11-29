@@ -129,7 +129,7 @@ export function TemplatesPage() {
       ))}
     </div>
   );
-  if (view === "contracts") return <AutoPage entryKey="templates" title="Contracts" description="Plain words contract templates for small businesses. Answer a few questions, check the preview, then save a Doc, download it or send it to sign." actions={switcher} usage={false}><ContractsView /></AutoPage>;
+  if (view === "contracts") return <AutoPage entryKey="templates" title="Contracts" description="Plain words Australian contract templates for small businesses. Answer a few questions, review every clause carefully, then save a Doc, download it or send it to sign." actions={switcher} usage={false}><ContractsView /></AutoPage>;
   return <DocumentTemplates switcher={switcher} />;
 }
 

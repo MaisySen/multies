@@ -11,16 +11,14 @@
 import { and, count, eq, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Deps } from "../context";
 import { messages, notifications, tasks } from "../db/schema";
-import { IsolateCache } from "../lib/isolate-cache";
 import { snoozeHiddenCond } from "./mail/schedules";
-import { hasPins, listSplits, splitCountParts, tabCondsFor, tabsState, type TabsState } from "./mail/splits";
+import { countsSplitsCache, hasPins, listSplits, splitCountParts, tabCondsFor, tabsState } from "./mail/splits";
 import { unreadQuery } from "./suite/chat";
 import { scopeOf, type SuiteActor } from "./suite/common";
 import { inIds } from "../lib/sql-chunks";
 import { scopeCond } from "./mail-access-priv1a";
 import { DEFAULT_SNOOZE_ZONE, inboxWhere } from "./suite/notify-triage";
 import { triageCountQuery } from "./suite/triage";
-import type { MailSplit } from "@/shared/mail-splits";
 import { featureOn } from "./console/flags"; // OPS1 feature flags
 
 export interface Counts {
@@ -73,7 +71,6 @@ export function localDay(now: Date, tz: string): { start: Date; end: Date } {
  * mailbox scope is a subquery too. Only the person's own mail tabs (their split rules) are read first, from a
  * short per isolate copy.
  */
-const splitsCopy = new IsolateCache<{ list: MailSplit[]; st: TabsState }>(60_000);
 
 /** Every count for the caller. An agent key has no inbox, chat or notifications: those parts are 0. */
 export async function getCounts(deps: Deps, a: SuiteActor, opts: { tz?: string | null } = {}): Promise<Counts> {
@@ -99,20 +96,29 @@ export async function getCounts(deps: Deps, a: SuiteActor, opts: { tz?: string |
   // R61a kill switch (MAIL_SPLIT_COUNTS=off): Important and Other read 0 and their rule is not evaluated at all.
   const splitsOn = featureOn(deps, "mailSplitCounts"); // OPS1: the platform wide flag
   const tabsMine = splitsOn
-    ? await splitsCopy.getOr(`${a.userId}:${a.orgId}`, async () => {
+    ? await countsSplitsCache.getOr(`${a.userId}:${a.orgId}`, async () => {
       const actor = { orgId: a.orgId, userId: a.userId };
       const [list, st] = await Promise.all([listSplits(deps, actor), tabsState(deps, actor)]);
       return { list, st };
     })
     : null;
   const list = tabsMine?.list ?? [];
+  const style = tabsMine?.st.style ?? "classic";
   // R59 hotfix: the Important rule is evaluated once per row; Other is "not claimed" minus Important.
   const { important, notClaimed } = splitCountParts(a.orgId, list);
-  // R85T: senders or threads the person moved to a tab (R85 pins) change what Important and Other hold, so the counts
-  // take the same per tab rule as the tabs and lists (one sum each). Without pins the cheap R59 path above is exact.
-  const pinned = tabsMine && hasPins(tabsMine.st.pins)
-    ? { important: tabCondsFor(a.orgId, list, tabsMine.st, "important")!, other: tabCondsFor(a.orgId, list, tabsMine.st, "other")! }
-    : null;
+  // R85 / MPLAT-36: "categories" counts Primary vs Updates+Promotions; "off" treats all Inbox mail as primary;
+  // "classic" with pins uses per-tab rules; "classic" without pins uses the cheap R59/R61a path.
+  const customConds = !tabsMine ? null
+    : style === "off"
+      ? { important: sql`1 = 1`, other: sql`1 = 0` }
+      : style === "categories"
+        ? {
+          important: tabCondsFor(a.orgId, list, tabsMine.st, "primary")!,
+          other: sql`(${tabCondsFor(a.orgId, list, tabsMine.st, "updates")!} or ${tabCondsFor(a.orgId, list, tabsMine.st, "promotions")!})`,
+        }
+        : hasPins(tabsMine.st.pins)
+          ? { important: tabCondsFor(a.orgId, list, tabsMine.st, "important")!, other: tabCondsFor(a.orgId, list, tabsMine.st, "other")! }
+          : null;
   // PRIV1a (MB-366): the one mailbox rule (team mailboxes for admins, grants for members, personal mailboxes only for
   // their owner and shares). One bound variable whatever the list's length.
   // People: one SQL condition inside the same statement (R41: counts stays one statement). Agents and system: their list.
@@ -125,9 +131,9 @@ export async function getCounts(deps: Deps, a: SuiteActor, opts: { tz?: string |
   const notes = deps.db.select({ n: count() }).from(notifications).where(and(eq(notifications.orgId, a.orgId), eq(notifications.userId, a.userId), isNull(notifications.readAt), inboxWhere(now)));
   const r = await deps.db.select({
     inbox: sql<number>`count(*)`,
-    important: !splitsOn ? sql<number>`0` : sql<number>`coalesce(sum(case when ${pinned?.important ?? important} then 1 else 0 end), 0)`,
-    notClaimed: !splitsOn ? sql<number>`0` : pinned ? sql<number>`0` : notClaimed ? sql<number>`coalesce(sum(case when ${notClaimed} then 1 else 0 end), 0)` : sql<number>`count(*)`,
-    pinnedOther: pinned ? sql<number>`coalesce(sum(case when ${pinned.other} then 1 else 0 end), 0)` : sql<number>`0`,
+    important: !splitsOn ? sql<number>`0` : sql<number>`coalesce(sum(case when ${customConds?.important ?? important} then 1 else 0 end), 0)`,
+    notClaimed: !splitsOn ? sql<number>`0` : customConds ? sql<number>`0` : notClaimed ? sql<number>`coalesce(sum(case when ${notClaimed} then 1 else 0 end), 0)` : sql<number>`count(*)`,
+    pinnedOther: customConds ? sql<number>`coalesce(sum(case when ${customConds.other} then 1 else 0 end), 0)` : sql<number>`0`,
     dueToday: sql<number>`(${dueToday})`,
     overdue: sql<number>`(${overdue})`,
     triage: sql<number>`(${triage})`,
@@ -140,7 +146,7 @@ export async function getCounts(deps: Deps, a: SuiteActor, opts: { tz?: string |
   out.tasks = { dueToday: Number(r?.dueToday ?? 0), overdue: Number(r?.overdue ?? 0) };
   out.triage = Number(r?.triage ?? 0);
   const importantN = Number(r?.important ?? 0);
-  const otherN = pinned ? Number(r?.pinnedOther ?? 0) : Math.max(0, Number(r?.notClaimed ?? 0) - importantN);
+  const otherN = customConds ? Number(r?.pinnedOther ?? 0) : Math.max(0, Number(r?.notClaimed ?? 0) - importantN);
   out.mail = { inbox: Number(r?.inbox ?? 0), important: importantN, other: otherN };
   out.chat = { unread: Number(r?.chat ?? 0), mentions: Number(r?.mentions ?? 0) };
   out.notifications = { unread: Number(r?.notes ?? 0) };

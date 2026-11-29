@@ -10,6 +10,7 @@ import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { mailPrefs, mailSplits, messages, users } from "../../db/schema";
 import { newId } from "../../lib/crypto";
+import { IsolateCache } from "../../lib/isolate-cache";
 import { badRequest, HttpError, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { BULK_LOCAL_PARTS, SPLITS_MAX, type MailSplit, type SplitRuleT, type SplitTab } from "@/shared/mail-splits";
@@ -43,10 +44,22 @@ function teammateCond(orgId: string): SQL {
 }
 
 const ROBOT_LOCALS = sql.raw(BULK_LOCAL_PARTS.map((p) => `'${p}'`).join(", "));
+const ROBOT_PREFIXES = BULK_LOCAL_PARTS.flatMap((p) => ["+", "-", "."].map((sep) => `${p}${sep}%`));
 /** Not bulk: no bulk headers on ingest and no robot sender address (older rows have no is_bulk). */
 export function notBulkCond(): SQL {
   const local = sql`lower(substr(${messages.fromAddress}, 1, instr(${messages.fromAddress}, '@') - 1))`;
-  return sql`(coalesce(${messages.isBulk}, 0) = 0 and ${local} not in (${ROBOT_LOCALS}) and ${local} not like 'noreply%' and ${local} not like 'no-reply%' and ${local} not like 'notification%')`;
+  const prefixes = sql.join(
+    ["noreply%", "no-reply%", "notification%", ...ROBOT_PREFIXES].map((pat) => sql`${local} not like ${sql.raw(`'${pat}'`)}`),
+    sql` and `,
+  );
+  return sql`(coalesce(${messages.isBulk}, 0) = 0 and ${local} not in (${ROBOT_LOCALS}) and ${prefixes})`;
+}
+
+/** Shared IsolateCache for per-user tab style + splits used by GET /api/counts. */
+export const countsSplitsCache = new IsolateCache<{ list: MailSplit[]; st: TabsState }>(60_000);
+
+export function forgetCountsSplitsCache(orgId: string, userId: string) {
+  countsSplitsCache.delete(`${userId}:${orgId}`);
 }
 
 /** Mail from a person: someone the workspace wrote to, a teammate, a saved contact, or a reply in a thread this mailbox wrote in. */
@@ -143,11 +156,13 @@ export async function createSplit(deps: Deps, a: SplitActor, input: { name: stri
     id, orgId: a.orgId, userId, name, rules: JSON.stringify(input.rules), match: input.match ?? "all",
     leavesImportant: input.leavesImportant ?? true, position: input.position ?? existing.length, createdAt: now, updatedAt: now,
   });
+  forgetCountsSplitsCache(a.orgId, userId);
   return getSplit(deps, a, id);
 }
 
 export async function updateSplit(deps: Deps, a: SplitActor, id: string, patch: { name?: string; rules?: SplitRuleT[]; match?: "all" | "any"; leavesImportant?: boolean; position?: number }) {
   writable(a);
+  const userId = person(a);
   await own(deps, a, id);
   if (patch.name !== undefined) {
     const name = patch.name.trim();
@@ -163,12 +178,14 @@ export async function updateSplit(deps: Deps, a: SplitActor, id: string, patch: 
     ...(patch.position !== undefined ? { position: patch.position } : {}),
     updatedAt: deps.now(),
   }).where(eq(mailSplits.id, id));
+  forgetCountsSplitsCache(a.orgId, userId);
   return getSplit(deps, a, id);
 }
 
 /** Sets the order of all the person's splits at once (ids in the new order). One write per split that moved. */
 export async function reorderSplits(deps: Deps, a: SplitActor, ids: string[]) {
   writable(a);
+  const userId = person(a);
   const current = await listSplits(deps, a);
   const known = new Set(current.map((s) => s.id));
   if (ids.length !== current.length || ids.some((id) => !known.has(id))) throw badRequest("List every split once, in the new order.");
@@ -176,13 +193,16 @@ export async function reorderSplits(deps: Deps, a: SplitActor, ids: string[]) {
   for (const [i, id] of ids.entries()) {
     if (current.find((s) => s.id === id)?.position !== i) await deps.db.update(mailSplits).set({ position: i, updatedAt: now }).where(eq(mailSplits.id, id));
   }
+  forgetCountsSplitsCache(a.orgId, userId);
   return listSplits(deps, a);
 }
 
 export async function deleteSplit(deps: Deps, a: SplitActor, id: string) {
   writable(a);
+  const userId = person(a);
   await own(deps, a, id);
   await deps.db.delete(mailSplits).where(eq(mailSplits.id, id));
+  forgetCountsSplitsCache(a.orgId, userId);
   return { deleted: true };
 }
 
