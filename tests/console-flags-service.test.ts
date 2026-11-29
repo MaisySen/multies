@@ -4,7 +4,7 @@
  * row winning; reads never write and select the table at most once per 60 seconds.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { makeTestApp } from "./helpers";
+import { Client, makeTestApp } from "./helpers";
 import { featureFlagOverrides } from "@/server/db/schema";
 import type { DB } from "@/server/db";
 import { CONFIG_NON_FLAG_KEYS, FEATURE_FLAGS, flagDef, type FlagDef, type FlagKey } from "@/shared/feature-flags";
@@ -27,9 +27,11 @@ function envAll(value: string): Record<string, string> {
   return env;
 }
 
-/** The boolean answers of the real /api/config, minus the ones that are not operator switches. */
-async function configBooleans(app: { request: (p: string) => Response | Promise<Response> }) {
-  const body = await (await app.request("/api/config")).json() as Record<string, unknown>;
+/** The boolean answers of the signed-in /api/config, minus the ones that are not operator switches. */
+async function configBooleans(app: Awaited<ReturnType<typeof makeTestApp>>["app"], i = 0) {
+  const c = new Client(app);
+  await c.signup(`flags-svc-${i}-${Math.random().toString(36).slice(2)}@example.com`, "Ada");
+  const body = (await c.get("/api/config")).body as Record<string, unknown>;
   return Object.fromEntries(Object.entries(body).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>;
 }
 
@@ -75,6 +77,11 @@ describe("registry", () => {
       // And nothing in the registry claims a client name /api/config does not answer.
       const missing = DEFS.filter((d) => d.clientKey && !exposed.includes(d.clientKey)).map((d) => d.key);
       expect(missing).toEqual([]);
+      // Unauthenticated visitors only see publicConfig flags (plus global non-flag booleans).
+      const anonBody = await (await app.request("/api/config")).json() as Record<string, unknown>;
+      const anonExposed = Object.keys(anonBody).filter((k) => typeof anonBody[k] === "boolean");
+      const publicAllowed = new Set([...DEFS.filter((d) => d.publicConfig && d.clientKey).map((d) => d.clientKey!), ...Object.keys(CONFIG_NON_FLAG_KEYS)]);
+      expect(anonExposed.filter((k) => !publicAllowed.has(k))).toEqual([]);
     }
   });
 

@@ -14,9 +14,9 @@
  * budget's warn level, or near its time limit, and running it again carries on where it stopped.
  */
 import { invalidateStatuses } from "../suite/read-cache";
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq, isNull, max, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { changes, members, projects, projectStatuses, taskChecklistItems, taskComments, tasks, usageCounters, users } from "../../db/schema";
+import { changes, members, projects, projectStatuses, sprints, taskChecklistItems, taskComments, tasks, usageCounters, users } from "../../db/schema";
 import { runBatch } from "../../db";
 import { HttpError } from "../../lib/errors";
 import { writeBudget } from "../write-budget";
@@ -109,10 +109,17 @@ async function usedToday(deps: Deps, orgId: string) {
   return row?.n ?? 0;
 }
 
+const CANONICAL_STATUS: Record<string, string> = {
+  "to do": "To do", todo: "To do", open: "To do",
+  "in progress": "In progress",
+  complete: "Done", completed: "Done", closed: "Done", resolved: "Done", done: "Done",
+};
+const canonicalStatus = (name: string) => CANONICAL_STATUS[name.trim().toLowerCase()] ?? name.trim();
+
 function present(r: ImportRow) {
   return {
     title: r.title, status: r.status, group: r.category, assignees: r.assignees, due: r.due?.toISOString().slice(0, 10) ?? null,
-    start: r.start?.toISOString().slice(0, 10) ?? null, priority: r.priority, labels: r.labels, parent: r.parent,
+    start: r.start?.toISOString().slice(0, 10) ?? null, sprint: r.sprint, priority: r.priority, labels: r.labels, parent: r.parent,
     description: r.description.slice(0, 200), comments: r.comments.length, checklist: r.checklist.length,
   };
 }
@@ -189,7 +196,15 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
   const fallbackNeeded = (c: Category) => rows.some((r) => r.category === c && (!r.status || plan.find((s) => s.name.toLowerCase() === r.status!.toLowerCase())?.category !== c));
   if (!projectId) {
     const name = (input.projectName?.trim() || table.name || `${label} import`).slice(0, 120);
-    let statuses = plan.length ? [...plan] : DEFAULT_STATUSES.map((s) => ({ name: s.name, category: s.category }));
+    const seenNames = new Set<string>();
+    const normalizedPlan: { name: string; category: Category }[] = [];
+    for (const s of plan) {
+      const n = canonicalStatus(s.name).slice(0, 60);
+      if (seenNames.has(n.toLowerCase())) continue;
+      seenNames.add(n.toLowerCase());
+      normalizedPlan.push({ name: n, category: s.category });
+    }
+    let statuses = normalizedPlan.length ? normalizedPlan : DEFAULT_STATUSES.map((s) => ({ name: s.name, category: s.category }));
     for (const [c, n] of [["todo", "To do"], ["doing", "In progress"], ["done", "Done"]] as const) {
       if ((fallbackNeeded(c) || (c === "done")) && !statuses.some((s) => s.category === c)) statuses = c === "todo" ? [{ name: n, category: c }, ...statuses] : [...statuses, { name: n, category: c }];
     }
@@ -220,11 +235,32 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
   // Statuses the project lacks are added after its own, in the file's order.
   const statuses = [...project.statuses];
   const mappedOk = (name: string) => { const id = mapped.get(name.toLowerCase()); return !!id && statuses.some((x) => x.id === id); };
-  const missing: { name: string; category: Category }[] = plan.filter((s) => !mappedOk(s.name) && !statuses.some((x) => x.name.toLowerCase() === s.name.toLowerCase()));
+  const missing: { name: string; category: Category }[] = projectCreated ? [] : plan.filter((s) => !mappedOk(s.name) && !statuses.some((x) => x.name.toLowerCase() === s.name.toLowerCase()));
   for (const c of ["todo", "doing", "done"] as const) {
     if (fallbackNeeded(c) && ![...statuses, ...missing].some((s) => s.category === c)) missing.push({ name: c === "todo" ? "To do" : c === "doing" ? "In progress" : "Done", category: c });
   }
   const todoRows = rows.filter((_, i) => !existing.has(keys[i]));
+  const sprintIds = new Map<string, string>();
+  const sprintNames = [...new Set(todoRows.map((r) => r.sprint?.trim()).filter(Boolean) as string[])];
+  if (sprintNames.length) {
+    const existingSprints = await deps.db.select({ id: sprints.id, name: sprints.name }).from(sprints)
+      .where(and(eq(sprints.orgId, actor.orgId), eq(sprints.projectId, projectId!), isNull(sprints.deletedAt)));
+    for (const s of existingSprints) sprintIds.set(s.name.trim().toLowerCase(), s.id);
+    const nowSp = deps.now();
+    const toAddSprints: (typeof sprints.$inferInsert)[] = [];
+    sprintNames.forEach((n, idx) => {
+      const k = n.toLowerCase();
+      if (sprintIds.has(k)) return;
+      const id = sortableId("spr", nowSp.getTime() + idx);
+      sprintIds.set(k, id);
+      toAddSprints.push({
+        id, orgId: actor.orgId, projectId: projectId!, name: n.slice(0, 80),
+        startAt: nowSp, endAt: new Date(nowSp.getTime() + 14 * 86_400_000), status: "planned",
+        ...createdBy(actor), createdAt: nowSp, updatedAt: nowSp,
+      });
+    });
+    if (toAddSprints.length) await runBatch(deps.db, toAddSprints.map((v) => deps.db.insert(sprints).values(v)));
+  }
   const createdStatusIds: string[] = [];
   if (missing.length && todoRows.length) {
     const now = deps.now();
@@ -239,7 +275,8 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
     const pick = r.status ? mapped.get(r.status.toLowerCase()) : undefined;
     const chosen = pick ? statuses.find((s) => s.id === pick) : undefined;
     if (chosen) return chosen;
-    const named = r.status ? statuses.find((s) => s.name.toLowerCase() === r.status!.toLowerCase()) : undefined;
+    const cname = r.status ? canonicalStatus(r.status).toLowerCase() : null;
+    const named = r.status ? (statuses.find((s) => s.name.toLowerCase() === r.status!.toLowerCase()) ?? statuses.find((s) => s.name.toLowerCase() === cname)) : undefined;
     if (named && (!r.category || named.category === r.category)) return named;
     const cat = r.category ?? "todo";
     return statuses.filter((s) => s.category === cat).sort((a, b) => a.position - b.position)[0] ?? statuses[0];
@@ -359,11 +396,14 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
         others.length ? `Assigned in ${label}: ${others.join(", ")}` : "",
         r.parent && !parentOf(r) ? `Parent in ${label}: ${r.parent}` : ""].filter(Boolean).join("\n\n");
       const sub = kids.get(id);
+      const createdAt = r.createdAt ?? at;
+      const completedAt = st.category === "done" ? (r.completedAt ?? null) : null;
+      const sprintId = r.sprint ? (sprintIds.get(r.sprint.trim().toLowerCase()) ?? null) : null;
       const task = deps.db.insert(tasks).values({
         id, orgId: actor.orgId, projectId: projectId!, number: first + j, statusId: st.id, status: st.category, title: r.title, notes,
-        assigneeType: assignee ? "member" : null, assigneeId: assignee, priority: r.priority, startAt: r.start, dueAt: r.due,
-        labels: JSON.stringify(r.labels), parentId: parentOf(r), position: maxPos + (created + j + 1) * 1024, completedAt: st.category === "done" ? at : null,
-        importKey: key, ...createdBy(actor), createdAt: at, updatedAt: at,
+        assigneeType: assignee ? "member" : null, assigneeId: assignee, priority: r.priority, startAt: r.start, dueAt: r.due, sprintId,
+        labels: JSON.stringify(r.labels), parentId: parentOf(r), position: maxPos + (created + j + 1) * 1024, completedAt,
+        importKey: key, ...createdBy(actor), createdAt, updatedAt: completedAt ?? createdAt,
         ...(wait ? { triageState: "pending" as const, triageSource: wait.source } : {}),
         ...(sub ? { subtaskTotal: sub.total, subtaskDone: sub.done } : {}),
         ...(atomic ? { commentCount: r.comments.length, checklistTotal: r.checklist.length, checklistDone: r.checklist.filter((c) => c.done).length } : {}),

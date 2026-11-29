@@ -101,25 +101,8 @@ const MnetDevicesPage = lazyPage(() => import("./pages/mnet-devices"), "MnetDevi
 const MnetAuthorizePage = lazyPage(() => import("./pages/mnet-authorize"), "MnetAuthorizePage");
 const OAuthAuthorizePage = lazyPage(() => import("./pages/oauth-authorize"), "OAuthAuthorizePage");
 const AppLayout = lazyPage(() => import("./layouts/app"), "AppLayout");
-// OPS1: the operator console, its own shell at /console. Every section's page loads on its own.
-const ConsoleLayout = lazyPage(() => import("./layouts/console"), "ConsoleLayout");
-const ConsoleOverviewPage = lazyPage(() => import("./pages/console/overview"), "ConsoleOverviewPage");
-const ConsoleWorkspacesPage = lazyPage(() => import("./pages/console/workspaces/list"), "ConsoleWorkspacesPage");
-const ConsoleWorkspaceDetailPage = lazyPage(() => import("./pages/console/workspaces/detail"), "ConsoleWorkspaceDetailPage");
-const ConsoleUsersPage = lazyPage(() => import("./pages/console/users/list"), "ConsoleUsersPage");
-const ConsoleUserDetailPage = lazyPage(() => import("./pages/console/users/detail"), "ConsoleUserDetailPage");
-const ConsoleBillingPage = lazyPage(() => import("./pages/console/billing"), "ConsoleBillingPage");
-const ConsoleMailPage = lazyPage(() => import("./pages/console/mail"), "ConsoleMailPage");
-const ConsoleAgentsPage = lazyPage(() => import("./pages/console/agents"), "ConsoleAgentsPage");
-const ConsoleDeveloperPage = lazyPage(() => import("./pages/console/developer"), "ConsoleDeveloperPage");
-const ConsoleJobsPage = lazyPage(() => import("./pages/console/jobs"), "ConsoleJobsPage");
-const ConsoleModerationPage = lazyPage(() => import("./pages/console/moderation"), "ConsoleModerationPage");
-const ConsoleFlagsPage = lazyPage(() => import("./pages/console/flags"), "ConsoleFlagsPage");
-const ConsoleSystemPage = lazyPage(() => import("./pages/console/system"), "ConsoleSystemPage");
-const ConsoleMobilePage = lazyPage(() => import("./pages/console/mobile"), "ConsoleMobilePage");
-const ConsoleAnnouncementsPage = lazyPage(() => import("./pages/console/announcements"), "ConsoleAnnouncementsPage");
-const ConsoleOperatorsPage = lazyPage(() => import("./pages/console/operators"), "ConsoleOperatorsPage");
-const ConsoleAuditPage = lazyPage(() => import("./pages/console/audit"), "ConsoleAuditPage");
+// OPS1: the operator console routes live in pages/console/router so visitors never load its route metadata.
+const ConsoleRouter = lazyPage(() => import("./pages/console/router"), "ConsoleRouter");
 const DashboardPage = lazyPage(() => import("./pages/app/dashboard"), "DashboardPage");
 const DomainsPage = lazyPage(() => import("./pages/app/domains"), "DomainsPage");
 const DomainDetailPage = lazyPage(() => import("./pages/app/domain-detail"), "DomainDetailPage");
@@ -503,31 +486,7 @@ export const router = createBrowserRouter([
   { path: "/thank-you", element: publicPage(<ThanksPage />), errorElement: <RouteError /> },
   { path: "/admin", element: <Navigate to="/console" replace /> },
   { path: "/admin/reports", element: <Navigate to="/console/moderation" replace /> },
-  // OPS1: the operator console. The full tree is here; each section's page is its own file under pages/console.
-  {
-    path: "/console",
-    element: <Suspense fallback={<div className="min-h-dvh bg-bg" aria-busy="true" />}><ConsoleLayout /></Suspense>,
-    errorElement: <RouteError />,
-    children: [
-      { index: true, element: page(<ConsoleOverviewPage />) },
-      { path: "workspaces", element: page(<ConsoleWorkspacesPage />) },
-      { path: "workspaces/:id/:tab?", element: page(<ConsoleWorkspaceDetailPage />) },
-      { path: "users", element: page(<ConsoleUsersPage />) },
-      { path: "users/:id", element: page(<ConsoleUserDetailPage />) },
-      { path: "billing", element: page(<ConsoleBillingPage />) },
-      { path: "mail", element: page(<ConsoleMailPage />) },
-      { path: "agents", element: page(<ConsoleAgentsPage />) },
-      { path: "developer", element: page(<ConsoleDeveloperPage />) },
-      { path: "jobs", element: page(<ConsoleJobsPage />) },
-      { path: "moderation", element: page(<ConsoleModerationPage />) },
-      { path: "flags", element: page(<ConsoleFlagsPage />) },
-      { path: "system", element: page(<ConsoleSystemPage />) },
-      { path: "mobile", element: page(<ConsoleMobilePage />) },
-      { path: "announcements", element: page(<ConsoleAnnouncementsPage />) },
-      { path: "operators", element: page(<ConsoleOperatorsPage />) },
-      { path: "audit", element: page(<ConsoleAuditPage />) },
-      { path: "*", element: <NotFound /> },
-    ],
-  },
+  // OPS1: the operator console, isolated in pages/console/router.
+  { path: "/console/*", element: <Suspense fallback={<div className="min-h-dvh bg-bg" aria-busy="true" />}><ConsoleRouter /></Suspense>, errorElement: <RouteError /> },
   { path: "*", element: <NotFound /> },
 ]);

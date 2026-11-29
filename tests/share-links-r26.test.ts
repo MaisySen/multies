@@ -161,10 +161,14 @@ describe("share links (R26, MB-87)", () => {
     expect((await v1(ro, "DELETE", `/share-links/${mine.body.link.id}`)).status).toBe(403);
     const made = await v1(full, "POST", "/share-links", { kind: "project_board", targetId: projectId, expiresInDays: 30 });
     expect(made.status).toBe(201);
-    expect(made.body.link.url).toContain("/s/");
+    expect(made.body.awaitingApproval).toBe(true);
+    expect(made.body.link.url).toBeNull();
+    const approved = await owner.post(`/api/share-links/${made.body.link.id}/approve`);
+    expect(approved.status).toBe(200);
+    expect(approved.body.link.url).toContain("/s/");
     expect((await v1(full, "POST", "/share-links", { kind: "doc", targetId: otherDocId })).status).toBe(404);
     expect((await v1(full, "DELETE", `/share-links/${made.body.link.id}`)).status).toBe(200);
-    expect((await page(tokenOf(made.body.link.url))).status).toBe(404);
+    expect((await page(tokenOf(approved.body.link.url))).status).toBe(404);
   });
 
   it("an admin can turn every link off and back on", async () => {

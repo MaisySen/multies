@@ -23,6 +23,7 @@ import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } 
 import { checkRateLimit } from "../lib/rate-limit";
 import { resolveOAuthToken } from "../services/developer/oauth";
 import { noteRequestCaller } from "../lib/request-caller";
+import { isPersonSession } from "../lib/actor-kind";
 import { WEBHOOK_EVENTS, createEndpoint, deleteEndpoint, listEndpoints } from "../services/developer/webhooks";
 import { createDomain, getDomain, listDomains, presentDomain, verifyDomain } from "../services/domains";
 import { getMessage, getThread, listMessages } from "../services/mail/mailbox-view";
@@ -159,7 +160,7 @@ const SendResult = z.object({
 }).openapi("SendResult");
 
 const WebhookEndpoint = z.object({
-  id: z.string(), url: z.string().url(), description: z.string().nullable(), events: z.array(z.string()), enabled: z.boolean(), createdAt: z.string().datetime(),
+  id: z.string(), url: z.string().url(), description: z.string().nullable(), events: z.array(z.string()), enabled: z.boolean(), awaitingApproval: z.boolean().optional(), createdAt: z.string().datetime(),
 }).openapi("WebhookEndpoint");
 
 const IdParam = z.object({ id: z.string().min(1).openapi({ param: { name: "id", in: "path" } }) });
@@ -527,7 +528,11 @@ export function v1Routes() {
     responses: { 201: json(WebhookEndpoint.extend({ secret: z.string().openapi({ example: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" }) }), "The endpoint and its signing secret."), 401: errors[401], 422: errors[422] } }),
   async (c) => {
     const { auth, deps } = c.var;
-    const out = await createEndpoint(deps, auth.orgId, c.req.valid("json"), await idempotentCreate(c.req.raw, "whe")); // R53 (MB-239): same id on a retry
+    if ((auth as { agentId?: string | null }).agentId) throw new HttpError(403, "agent_key_scope", "Agent API keys cannot create webhook endpoints.");
+    const out = await createEndpoint(deps, auth.orgId, c.req.valid("json"), {
+      ...(await idempotentCreate(c.req.raw, "whe")), // R53 (MB-239): same id on a retry
+      awaitingApproval: !isPersonSession(auth),
+    });
     return c.json({ ...out.endpoint, createdAt: iso(out.endpoint.createdAt)!, secret: out.secret }, 201);
   });
 

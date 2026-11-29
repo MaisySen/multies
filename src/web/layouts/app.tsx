@@ -135,16 +135,18 @@ export function AppLayout() {
   if (me.data) setOfflineScope(scopeOf(me.data));
   const config = useConfig();
   setNavModel(!!config.data?.navP2); // R121: P2 navigation (NAV_P2_R121); set during render so the rail and titles agree
-  // R123: Sites shows in Docs only once the workspace has a site (one small read per session, kept 10 minutes).
-  const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites, staleTime: 600_000, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
+  // R123: Sites shows in Docs only once the workspace has a site (one small read when opening Docs/Sites).
+  const loc = useLocation();
+  const [drawer, setDrawer] = useState(false);
+  const [sitesRequested, setSitesRequested] = useState(false);
+  const inDocsOrSites = loc.pathname.startsWith("/app/docs") || loc.pathname.startsWith("/app/sites");
+  const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites && !!me.data?.organization && (inDocsOrSites || sitesRequested || drawer), staleTime: 600_000, refetchOnWindowFocus: false, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
   useDemoSeedCatchUp(!!me.data?.organization?.isDemo);
   useAnnounceWorkspace(me.data?.organization); // R58 (MB-245): other tabs learn which workspace is open
-  const loc = useLocation();
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const barTitle = useCollapsingTitle(mainEl, loc.pathname); // R35: large title folds into the bar on phones
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [drawer, setDrawer] = useState(false);
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
   const tourStore = useTourStore();
@@ -205,7 +207,7 @@ export function AppLayout() {
   }, [heldOwnerKey]);
   useEffect(() => watchKeyboardInset(), []); // R49 mobile: composers stay above the on screen keyboard
   const approvals = useQuery({
-    queryKey: ["approvals", "pending"], enabled: !!me.data?.organization, refetchInterval: 30_000,
+    queryKey: ["approvals", "pending"], enabled: !!me.data?.organization, staleTime: 60_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false,
     queryFn: async () => (await api.get<{ approvals: unknown[] }>("/approvals?status=pending")).approvals,
   });
   const pendingCount = approvals.data?.length ?? 0;
@@ -390,10 +392,10 @@ export function AppLayout() {
           <header className="@container hairline-b flex h-12 shrink-0 items-center gap-3 px-4" data-desktop-topbar>
             <Breadcrumbs projectName={projectName} />
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
-            <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1"><ChecklistRing /><ViewMenu /><CreateMenu flags={navFlags} /></div>
+            <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1"><ChecklistRing /><ViewMenu /><CreateMenu flags={navFlags} onOpenChange={(open) => { if (open) setSitesRequested(true); }} /></div>
           </header>
         )}
-        <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
+        {!desktop && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
           {/* R46 mobile: phones get the tab bar (More opens the menu); a tablet keeps the menu button here. */}
           <button className="hidden h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover transition-colors hover:bg-hover md:grid" onClick={() => setDrawer(true)} aria-label={tr("shell.open_navigation")}><IconMenu className="h-[22px] w-[22px]" /></button>
           <div className="min-w-0"><WorkspaceSwitcher current={organization} variant="chip" compact={!!barTitle} /></div>
@@ -403,7 +405,7 @@ export function AppLayout() {
             <button onClick={() => openPalette()} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label={tr("common.search")} data-testid="topbar-search"><IconSearch className="h-[22px] w-[22px]" /></button>
             {accountMenu(<button className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-hover" aria-label={tr("common.account")} data-testid="topbar-account"><span className="relative"><Avatar label={initials(user.name)} className="h-8 w-8" drawn />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span></button>, "end")}
           </div>
-        </header>
+        </header>}
         <WorkspaceSwitchedBanner />
         <ReadOnlyBanner />
         <OfflineBanner />
@@ -460,10 +462,11 @@ export function AppLayout() {
 }
 
 function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { current: Me["organization"]; /** R46 mobile: "chip" is the phone top bar's workspace button. */ variant?: "sidebar" | "chip"; compact?: boolean }) {
-  const ws = useWorkspaces();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const ws = useWorkspaces(menuOpen || creating);
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -491,7 +494,7 @@ function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { 
   };
   return (
     <>
-      <Menu align="start" trigger={variant === "chip" ? (
+      <Menu align="start" onOpenChange={setMenuOpen} trigger={variant === "chip" ? (
         <button className="flex h-11 min-w-0 max-w-[58vw] items-center gap-2 rounded-full pl-1 pr-2 text-left transition-colors hover:bg-hover" aria-label={`${current?.name ?? "Workspace"}, switch workspace`} /* R54: the name a screen reader hears starts with the words on the button (WCAG 2.5.3) */ data-testid="topbar-workspace">
           <WorkspaceMark name={current?.name} rounded="rounded-[9px]" className="h-8 w-8 text-[14px] shadow-[var(--shadow-e1)]" /* R54: the initial is drawn by CSS, not a text node; R77: the workspace logo when it has one */ />
           {!compact && <span className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-fg">{current?.name}</span>}
@@ -508,7 +511,7 @@ function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { 
         </button>)      }>
         <MenuLabel>{tr("shell.workspaces")}</MenuLabel>
         {(ws.data?.workspaces ?? []).map((w) => (
-          <MenuItem key={w.id} icon={w.id === current?.id ? <IconCheck /> : <span className="grid h-4 w-4 place-items-center rounded bg-fill text-[9px] font-bold">{w.name[0]?.toUpperCase()}</span>} onSelect={() => go(w.id)}>
+          <MenuItem key={w.id} icon={w.id === current?.id ? <IconCheck /> : <span className="grid h-4 w-4 place-items-center rounded bg-fill text-[11px] font-bold">{w.name[0]?.toUpperCase()}</span>} onSelect={() => go(w.id)}>
             <span className="truncate" data-testid="workspace-option">{w.name}{switching === w.id ? "…" : ""}</span>
           </MenuItem>
         ))}

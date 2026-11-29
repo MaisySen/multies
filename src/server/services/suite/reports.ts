@@ -30,8 +30,8 @@ export async function dashboard(deps: Deps, actor: SuiteActor, q: ReportQuery = 
     deps.db.select({ id: tasks.id, number: tasks.number, title: tasks.title, projectId: tasks.projectId, dueAt: tasks.dueAt, assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, priority: tasks.priority })
       .from(tasks).where(and(base, ne(tasks.status, "done"), lt(tasks.dueAt, todayStart))).orderBy(tasks.dueAt).limit(20),
     deps.db.select({ day: sql<string>`strftime('%Y-%m-%d', ${tasks.completedAt} / 1000, 'unixepoch')`, n: sql<number>`count(*)` })
-      .from(tasks).where(and(base, eq(tasks.status, "done"), gte(tasks.completedAt, from))).groupBy(sql`1`),
-    deps.db.select({ n: sql<number>`count(*)` }).from(tasks).where(and(base, gte(tasks.createdAt, from))).get(),
+      .from(tasks).where(and(base, eq(tasks.status, "done"), isNull(tasks.importKey), gte(tasks.completedAt, from))).groupBy(sql`1`),
+    deps.db.select({ n: sql<number>`count(*)` }).from(tasks).where(and(base, isNull(tasks.importKey), gte(tasks.createdAt, from))).get(),
     deps.db.select({ stage: deals.stage, n: sql<number>`count(*)`, cents: sql<number>`sum(${deals.valueCents})` }).from(deals).where(and(eq(deals.orgId, org), isNull(deals.deletedAt))).groupBy(deals.stage),
     secondsByProject(deps, org, from, now),
     deps.db.select({ id: projects.id, name: projects.name, key: projects.key, color: projects.color }).from(projects).where(and(eq(projects.orgId, org), isNull(projects.deletedAt))),

@@ -82,7 +82,8 @@ test("make Team overview, see the counts, add a widget from a saved filter, reor
   await expect(widgets).toHaveCount(5);
   expect(await titles()).toEqual(["Open tasks by person", "Tasks by status", "Due this week and overdue", "Completed per week", "High priority tasks"]);
   await expect(page.locator('[data-title="High priority tasks"]').getByTestId("widget-number")).toHaveText("2");
-  await expect(page.locator('[data-title="Completed per week"] .recharts-line-dots circle')).toHaveCount(8);
+  await expect(page.locator('[data-title="Completed per week"] .recharts-bar-rectangle')).toHaveCount(1);
+  await expect(page.locator('[data-title="Completed per week"] .recharts-xAxis .recharts-cartesian-axis-tick')).toHaveCount(8);
   mkdirSync(`${SHOTS_ROOT}/multies-r24`, { recursive: true });
   await page.screenshot({ path: `${SHOTS_ROOT}/multies-r24/dash.png` });
   await ctx.close();

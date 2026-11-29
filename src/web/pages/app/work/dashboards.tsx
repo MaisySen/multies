@@ -265,7 +265,7 @@ function Lines({ rows, x, lines }: { rows: Record<string, unknown>[]; x: string;
   return (
     <div className="h-56"><ResponsiveContainer><LineChart data={rows} margin={{ left: -20, right: 12, top: 6 }}>
       <CartesianGrid vertical={false} stroke="var(--color-line)" /><XAxis dataKey={x} {...axis} tickFormatter={shortDay} minTickGap={20} /><YAxis {...axis} allowDecimals={false} /><Tooltip {...tip} labelFormatter={(v) => shortDay(String(v))} />
-      {lines.map((l) => <Line key={l.key} type="monotone" dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={2} strokeDasharray={l.dash ? "4 4" : undefined} dot={{ r: 2.5, strokeWidth: 0, fill: l.color }} connectNulls={false} isAnimationActive={false} />)}
+      {lines.map((l) => <Line key={l.key} type="linear" dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={2} strokeDasharray={l.dash ? "4 4" : undefined} dot={{ r: 2.5, strokeWidth: 0, fill: l.color }} connectNulls={false} isAnimationActive={false} />)}
     </LineChart></ResponsiveContainer></div>
   );
 }

@@ -15,7 +15,7 @@ async function setup(events: string[] | null) {
     return { status: r.status, body: (await r.json().catch(() => null)) as Record<string, { id: string }> & { id?: string } };
   };
   if (events) {
-    const w = await v1("POST", "/webhooks", { url: "https://example.com/hooks/r51", events });
+    const w = await c.post("/api/developer/webhooks", { url: "https://example.com/hooks/r51", events });
     expect(w.status, JSON.stringify(w.body)).toBeLessThan(300);
   }
   const db = t.db as unknown as { all: (q: unknown) => { name?: string; n?: number }[] };

@@ -32,11 +32,11 @@ describe("flag overrides middleware", () => {
   }, 60_000);
 
   it("never fails a request when the overrides cannot be read, and keeps the env defaults", async () => {
-    const { app, deps, db } = await makeTestApp({ CRM_TIMELINE: "on" });
+    const { app, deps, db } = await makeTestApp({ CRM_TIMELINE: "on", FORMS_PLUS_R93: "true" });
     await db.run(sql`drop table feature_flag_overrides`);
     const res = await app.request("/api/config");
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { crmTimeline: boolean }).crmTimeline).toBe(true);
+    expect(((await res.json()) as { formsPlus: boolean }).formsPlus).toBe(true);
     expect(featureOn(deps, "crmTimeline")).toBe(true);
     expect((await app.request("/api/config")).status).toBe(200);
   }, 60_000);

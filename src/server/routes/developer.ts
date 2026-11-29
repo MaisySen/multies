@@ -15,7 +15,7 @@ const toStoredScope = (input: string | string[]) => {
   return n.value;
 };
 import {
-  WEBHOOK_EVENTS, createEndpoint, deleteEndpoint, endpointSecret, listDeliveries, listEndpoints, sendTestEvent, updateEndpoint, replayFailed,
+  WEBHOOK_EVENTS, approveEndpoint, createEndpoint, deleteEndpoint, endpointSecret, listDeliveries, listEndpoints, sendTestEvent, updateEndpoint, replayFailed,
 } from "../services/developer/webhooks";
 
 const eventsSchema = z.array(z.enum([...WEBHOOK_EVENTS, "*"])).min(1, "Pick at least one event.").max(WEBHOOK_EVENTS.length + 1);
@@ -74,6 +74,7 @@ export function developerRoutes() {
     })
     .get("/webhooks/:id/secret", async (c) => c.json({ secret: await endpointSecret(c.var.deps, c.var.auth.orgId, c.req.param("id")) }))
     .get("/webhooks/:id/deliveries", async (c) => c.json({ deliveries: await listDeliveries(c.var.deps, c.var.auth.orgId, c.req.param("id")) }))
+    .post("/webhooks/:id/approve", async (c) => c.json({ endpoint: await approveEndpoint(c.var.deps, c.var.auth, c.req.param("id")) }))
     .post("/webhooks/:id/test", async (c) => c.json({ delivery: await sendTestEvent(c.var.deps, c.var.auth.orgId, c.req.param("id")) }))
     // Dead letters: send failed deliveries again (all, or the ids given), re-enabling the endpoint.
     .post("/webhooks/:id/replay", async (c) => {

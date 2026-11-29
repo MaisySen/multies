@@ -43,8 +43,8 @@ export function registerShareLinkRoutes(api: OpenAPIHono<AppEnv>) {
     const r = ShareCreateBody.safeParse(await c.req.json().catch(() => ({})));
     if (!r.success) throw new HttpError(422, "validation_failed", r.error.issues[0]?.message ?? "Check the body.", r.error.issues);
     if (!limiter.take(actor(c).orgId)) throw tooMany("Too many share links in the last hour.");
-    const { link } = await createShareLink(c.var.deps, actor(c), r.data);
-    return send(c, { link }, 201);
+    const out = await createShareLink(c.var.deps, actor(c), r.data);
+    return send(c, { link: out.link, awaitingApproval: out.awaitingApproval }, 201);
   });
 
   api.openapi(createRoute({

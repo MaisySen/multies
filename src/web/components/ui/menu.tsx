@@ -3,8 +3,15 @@ import { cn } from "@/web/lib/cn";
 
 /** Small accessible dropdown: click or Enter to open, Esc / outside click to close, arrow keys to move. */
 /** sheet: on a phone the menu opens as a sheet from the bottom of the screen instead of a small dropdown. */
-export function Menu({ trigger, children, align = "end", label, sheet }: { trigger: ReactNode; children: ReactNode; align?: "start" | "end"; label?: string; sheet?: boolean }) {
+export function Menu({ trigger, children, align = "end", label, sheet, onOpenChange }: { trigger: ReactNode; children: ReactNode; align?: "start" | "end"; label?: string; sheet?: boolean; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false);
+  const onOpenRef = useRef(onOpenChange);
+  onOpenRef.current = onOpenChange;
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    if (!mountedRef.current) { mountedRef.current = true; return; }
+    onOpenRef.current?.(open);
+  }, [open]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

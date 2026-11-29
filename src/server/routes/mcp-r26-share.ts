@@ -28,7 +28,8 @@ export function registerShareLinkTools(server: McpServer, deps: Deps, actor: Sco
     },
   }, tool(async (x: { kind: "doc" | "project_board"; targetId: string; expiresInDays?: 7 | 30 | null; showWorkspaceName?: boolean }) => {
     writable();
-    return { link: (await createShareLink(deps, a, x)).link };
+    const out = await createShareLink(deps, a, x);
+    return { link: out.link, awaitingApproval: out.awaitingApproval };
   }) as never);
 
   server.registerTool("list_share_links", {

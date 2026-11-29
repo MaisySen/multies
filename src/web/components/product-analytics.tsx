@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/web/lib/api";
-import { qk } from "@/web/lib/queries";
+import { useConfig } from "@/web/lib/queries";
 import { isAuthLayoutPath } from "@/web/lib/auth-providers";
 import { createProductAnalytics, flushOnPageHide } from "@/web/lib/product-analytics";
 
@@ -13,7 +11,7 @@ export function ProductAnalytics({ subscribe }: { subscribe?: (fn: (path: string
   const [path, setPath] = useState(() => (typeof window === "undefined" ? "/" : window.location.pathname));
   useEffect(() => subscribe?.(setPath), [subscribe]);
   const onApp = path.startsWith("/app") && !isAuthLayoutPath(path);
-  const config = useQuery({ queryKey: qk.config, queryFn: () => api.get("/config"), staleTime: Infinity, enabled: onApp });
+  const config = useConfig();
   const enabled = onApp && (config.data as { analyticsPh?: boolean } | undefined)?.analyticsPh === true;
   const pa = useRef<ReturnType<typeof createProductAnalytics> | null>(null);
   useEffect(() => {

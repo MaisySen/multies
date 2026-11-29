@@ -55,9 +55,16 @@ describe("AIS1 row 67: public links made by keys and AI apps end", () => {
     const key = (await c.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret as string;
     const plain = await v1(key, "POST", "/share-links", { kind: "doc", targetId: docId });
     expect(plain.status).toBe(201);
+    expect(plain.body.awaitingApproval).toBe(true);
+    expect(plain.body.link.url).toBeNull();
     expect(daysFromNow(plain.body.link.expiresAt)).toBe(30);
     const week = await v1(key, "POST", "/share-links", { kind: "doc", targetId: docId, expiresInDays: 7 });
+    expect(week.body.awaitingApproval).toBe(true);
     expect(daysFromNow(week.body.link.expiresAt)).toBe(7);
+    const approved = await c.post(`/api/share-links/${week.body.link.id}/approve`);
+    expect(approved.status).toBe(200);
+    expect(approved.body.awaitingApproval).toBe(false);
+    expect(approved.body.link.url).toContain("/s/");
     const never = await v1(key, "POST", "/share-links", { kind: "doc", targetId: docId, expiresInDays: null });
     expect(never.status).toBe(403);
     expect(never.body.error.code).toBe("person_only");
@@ -66,10 +73,12 @@ describe("AIS1 row 67: public links made by keys and AI apps end", () => {
     expect((await v1(key, "GET", `/share-links?kind=doc&targetId=${docId}`)).body.links).toHaveLength(2);
   });
 
-  it("MCP with a key: no expiry gives 30 days, null is refused with person_only", async () => {
+  it("MCP with a key: no expiry gives 30 days awaiting approval, null is refused with person_only", async () => {
     const key = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret as string;
     const m = await mcpWith(key);
     const made = data(await m.callTool({ name: "create_share_link", arguments: { kind: "doc", targetId: docId } }));
+    expect(made.awaitingApproval).toBe(true);
+    expect(made.link.url).toBeNull();
     expect(daysFromNow(made.link.expiresAt)).toBe(30);
     const out = await m.callTool({ name: "create_share_link", arguments: { kind: "doc", targetId: docId, expiresInDays: null } });
     expect(out.isError).toBe(true);
@@ -83,6 +92,8 @@ describe("AIS1 row 67: public links made by keys and AI apps end", () => {
     expect(out.isError).toBe(true);
     expect(text(out)).toMatch(/^person_only: /);
     const made = data(await m.callTool({ name: "create_share_link", arguments: { kind: "doc", targetId: docId } }));
+    expect(made.awaitingApproval).toBe(true);
+    expect(made.link.url).toBeNull();
     expect(daysFromNow(made.link.expiresAt)).toBe(30);
     await m.close();
   });
@@ -99,7 +110,10 @@ describe("AIS1 row 67: public links made by keys and AI apps end", () => {
     const base = { orgId: me.organization.id, userId: me.user.id, email: me.user.email, name: me.user.name, role: "owner" as const };
     for (const caller of [{ ...base, apiKeyId: "key_1" }, { ...base, apiKeyId: "oauth:grant_1" }]) {
       await expect(createShareLink(ctx.deps, caller, { kind: "doc", targetId: docId, expiresInDays: null })).rejects.toMatchObject({ status: 403, code: "person_only" });
-      expect(daysFromNow((await createShareLink(ctx.deps, caller, { kind: "doc", targetId: docId })).link.expiresAt)).toBe(30);
+      const req = await createShareLink(ctx.deps, caller, { kind: "doc", targetId: docId });
+      expect(req.awaitingApproval).toBe(true);
+      expect(req.link.url).toBeNull();
+      expect(daysFromNow(req.link.expiresAt)).toBe(30);
     }
     expect((await createShareLink(ctx.deps, base, { kind: "doc", targetId: docId, expiresInDays: null })).link.expiresAt).toBeNull();
     await expect(createShareLink(ctx.deps, { ...base, guest: true }, { kind: "doc", targetId: docId })).rejects.toMatchObject({ status: 403, code: "forbidden" });

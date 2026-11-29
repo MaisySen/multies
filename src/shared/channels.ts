@@ -78,6 +78,8 @@ export interface ChatMessage {
   /** Written by an AI agent through the API (MCP): which agent, so the chat view can say so. */
   agent: { id: string | null; name: string } | null;
   templateName: string | null;
+  provenance?: "external" | "workspace";
+  untrusted?: boolean;
 }
 
 /** GET /api/channels/conversations/:id */

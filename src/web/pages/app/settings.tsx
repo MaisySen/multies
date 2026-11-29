@@ -17,6 +17,7 @@ import { showError } from "@/web/lib/show-error";
 import { api, ApiError } from "@/web/lib/api";
 import { authClient, unwrap } from "@/web/lib/auth-client";
 import { useConfig, useMe, useOrg, qk } from "@/web/lib/queries";
+import { useMediaQuery } from "@/web/lib/use-compact";
 import { TranslateSettingsLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { Card, CopyButton, Kbd, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { useUndoSeconds } from "@/web/lib/undo-send";
@@ -136,6 +137,7 @@ export function SettingsLayout() {
   const loc = useLocation();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const desktopPane = useMediaQuery("(min-width: 768px)");
   useEffect(() => { if (loc.hash) setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: "smooth" }), 100); }, [loc.hash]);
   const pane = paneFor(loc.pathname);
   const atHub = (loc.pathname.replace(/\/+$/, "") === "/app/settings") && !loc.hash;
@@ -193,7 +195,7 @@ export function SettingsLayout() {
                           <span className={cn("flex min-h-[48px] flex-1 items-center justify-between gap-2 py-2 text-[16px]", i > 0 && "border-t border-line")}>
                             <span className="min-w-0">
                               <span className="block truncate">{tl("nav", t.label)}</span>
-                              {t.hint && <span className="mt-0.5 block truncate text-[12px] text-subtle">{t.hint}</span>}
+                              {t.hint && <span aria-hidden="true" className="mt-0.5 block truncate text-[12px] text-subtle">{t.hint}</span>}
                             </span>
                             <IconChevronRight className="h-4 w-4 shrink-0 text-subtle" />
                           </span>
@@ -217,7 +219,7 @@ export function SettingsLayout() {
             <div className="min-w-0">
               <p className="text-[13px] font-semibold text-brand-hover max-md:hidden">{tr("common.settings")}</p>
               <h1 className="large-title" data-testid="settings-title">{tl("nav", pane.label)}</h1>
-              {pane.hint && <p className="mt-0.5 text-[13px] text-muted max-md:hidden">{pane.hint}</p>}
+              {pane.hint && desktopPane && <p className="mt-0.5 text-[13px] text-muted">{pane.hint}</p>}
             </div>
           </div>
           <div className="settings-pane"><Outlet /></div>

@@ -53,18 +53,31 @@ export function watchCountInvalidations(qc: QueryClient) {
   });
 }
 
+const countListeners = new WeakMap<QueryClient, { n: number; stop: () => void }>();
+
 export function useCounts(enabled: boolean) {
   const qc = useQueryClient();
   const q = useQuery({
-    queryKey: COUNTS_KEY, enabled, refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 10_000, // R59 hotfix (D1 reads): 60 s like the phone app; pushes and mail changes still refresh at once
+    queryKey: COUNTS_KEY, enabled, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false, staleTime: 30_000,
     queryFn: () => api.get<Counts>(`/counts${tz() ? `?tz=${encodeURIComponent(tz())}` : ""}`),
   });
   useEffect(() => {
     if (!enabled) return;
-    const off = watchCountInvalidations(qc);
-    const onPush = () => void qc.invalidateQueries({ queryKey: COUNTS_KEY });
-    window.addEventListener(PUSH_ON_PAGE_EVENT, onPush);
-    return () => { off(); window.removeEventListener(PUSH_ON_PAGE_EVENT, onPush); };
+    let entry = countListeners.get(qc);
+    if (!entry) {
+      const off = watchCountInvalidations(qc);
+      const onPush = () => void qc.invalidateQueries({ queryKey: COUNTS_KEY });
+      window.addEventListener(PUSH_ON_PAGE_EVENT, onPush);
+      entry = { n: 0, stop: () => { off(); window.removeEventListener(PUSH_ON_PAGE_EVENT, onPush); countListeners.delete(qc); } };
+      countListeners.set(qc, entry);
+    }
+    entry.n += 1;
+    return () => {
+      const cur = countListeners.get(qc);
+      if (!cur) return;
+      cur.n -= 1;
+      if (cur.n <= 0) cur.stop();
+    };
   }, [enabled, qc]);
   return q;
 }

@@ -6,7 +6,7 @@ export const ONE_INBOX_PATH = "/app/one-inbox";
 
 export function useOneInboxCount(enabled: boolean) {
   return useQuery({
-    queryKey: ["one-inbox", "count"], enabled, refetchInterval: 60_000, staleTime: 30_000, retry: false,
+    queryKey: ["one-inbox", "count"], enabled, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false, staleTime: 60_000, retry: false,
     queryFn: async () => (await api.get<{ unread: number }>("/one-inbox/count")).unread,
   });
 }

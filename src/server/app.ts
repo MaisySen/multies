@@ -25,10 +25,10 @@ import { contactFormRoutes } from "./routes/contact";
 import { adminRoutes } from "./routes/admin";
 import { appConfigRoutes } from "./routes/app-config-r29b";
 import { authFor } from "./auth";
-import { clearAuthCache, forgetCachedAuth } from "./auth/guards";
+import { clearAuthCache, forgetCachedAuth, resolveAuthFor } from "./auth/guards";
 import { forgetProjectCounts } from "./services/suite/tasks";
 import { forgetOrgCache } from "./services/plans";
-import { clientFlags, featureOn, featureVariesByWorkspace, loadFlagOverridesSafe } from "./services/console/flags"; // OPS1 feature flags
+import { clientFlags, featureOn, featureVariesByWorkspace, loadFlagOverridesSafe, publicClientFlags } from "./services/console/flags"; // OPS1 feature flags
 import { flagOn, formsPlusAnywhere, formsPlusForEmbed } from "./services/console/flag-gate";
 import { publicAnnouncement } from "./services/console/announcements"; // OPS1 announcements
 import { forgetUserCaches } from "./lib/isolate-cache";
@@ -473,13 +473,40 @@ export function createApp(deps: Deps) {
     // QUAL1 (audit row 69): no platform mail volume on the public page (operators: /api/admin/status).
     return c.json({ ...publicStatus(body), history }, body.overall === "down" ? 503 : 200);
   });
-  // OPS1 feature flags: each switch in src/shared/feature-flags.ts answers the flag engine's platform wide value (env
-  // default, then a global override). This endpoint is public, so no workspace override applies here; signed in people
-  // get their workspace's differences on /api/account/me (flags), which useConfig merges over this.
+  // OPS1 + MPLAT-78: unauthenticated /api/config answers only public boot switches (no internal workspace flags).
+  // Signed-in callers receive the full platform-wide flag map and transport details (with Vary: Cookie);
+  // workspace overrides arrive on /api/account/me (flags + workspaceFlags), which useConfig merges over this.
   app.get("/api/config", async (c) => {
-    const cf = clientFlags(deps);
+    const cookie = c.req.header("cookie") ?? "";
+    const auth = cookie.includes("session_token=")
+      ? await resolveAuthFor(deps, c.req.raw.headers, { method: c.req.method, path: c.req.path }).catch(() => null)
+      : null;
     // The wall clock, not deps.now: this path must not consume a stepping clock (tests), as before.
     const announcement = await publicAnnouncement(deps, new Date()).catch(() => null);
+    const sentry = deps.config.sentry.dsnWeb
+      ? { dsn: deps.config.sentry.dsnWeb, environment: deps.config.sentry.environment, release: deps.config.release, tracesSampleRate: deps.config.sentry.tracesSampleRate }
+      : null;
+    if (!auth) {
+      return c.json({
+        appName: deps.config.appName,
+        mode: deps.config.mode,
+        release: deps.config.release,
+        cfBeaconToken: deps.config.cfBeaconToken,
+        analyticsPh: !!deps.config.productAnalytics,
+        ...publicClientFlags(deps),
+        supportEmail: deps.config.supportEmail,
+        billingEnabled: deps.config.billing.enabled,
+        plans: Object.values(PLANS),
+        meetings: !!deps.config.meetings,
+        socialConnections: deps.config.auth.socialConnections ?? [],
+        vapidPublicKey: deps.config.webPush?.publicKey ?? null,
+        sentry,
+        announcement,
+      });
+    }
+    c.header("Cache-Control", "private, no-store");
+    c.header("Vary", "Cookie");
+    const cf = clientFlags(deps);
     return c.json({
       appName: deps.config.appName,
       mode: deps.config.mode,
@@ -578,10 +605,7 @@ export function createApp(deps: Deps) {
       socialConnections: deps.config.auth.socialConnections ?? [],
       // R32: the VAPID public key a browser subscribes with (absent when web push is off).
       vapidPublicKey: deps.config.webPush?.publicKey ?? null,
-      // A browser DSN is public by design (it can only submit events).
-      sentry: deps.config.sentry.dsnWeb
-        ? { dsn: deps.config.sentry.dsnWeb, environment: deps.config.sentry.environment, release: deps.config.release, tracesSampleRate: deps.config.sentry.tracesSampleRate }
-        : null,
+      sentry,
       // OPS1 announcements: the console's in-app banner, only an audience "all" one inside its window (30 s per isolate
       // cache, never a write). An "admins" one is never here; signed in owners and admins get it on /api/account/me.
       announcement,

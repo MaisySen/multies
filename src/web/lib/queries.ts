@@ -75,15 +75,22 @@ export const useMe = () => useQuery(meQueryOptions);
  */
 export function meFlagsFrom(qc: QueryClient): Record<string, boolean> | undefined {
   const state = qc.getQueryState<Me>(qk.me);
-  if (!state?.dataUpdatedAt || !state.data) return undefined;
-  const flags = state.data.flags;
-  return flags && Object.keys(flags).length ? flags : undefined;
+  if (!state?.dataUpdatedAt) return undefined;
+  const f = state.data?.flags;
+  return f && Object.keys(f).length ? f : undefined;
 }
 
-/** The public config with the workspace's flag differences on top (the same object when there are none). */
-export function mergeConfigFlags(config: PublicConfig | undefined, flags: Record<string, boolean> | undefined): PublicConfig | undefined {
-  if (!config || !flags) return config;
-  return { ...config, ...flags } as PublicConfig;
+export function meWorkspaceFlagsFrom(qc: QueryClient): Record<string, boolean> | undefined {
+  const state = qc.getQueryState<Me>(qk.me);
+  if (!state?.dataUpdatedAt) return undefined;
+  const wf = state.data?.workspaceFlags;
+  return wf && Object.keys(wf).length ? wf : undefined;
+}
+
+/** The public config with workspace defaults underneath (for pre-login cache transitions) and workspace overrides on top. */
+export function mergeConfigFlags(config: PublicConfig | undefined, flags: Record<string, boolean> | undefined, workspaceFlags?: Record<string, boolean>): PublicConfig | undefined {
+  if (!config || (!flags && !workspaceFlags)) return config;
+  return { ...workspaceFlags, ...config, ...flags } as PublicConfig;
 }
 
 function useMeFlags(): Record<string, boolean> | undefined {
@@ -94,10 +101,19 @@ function useMeFlags(): Record<string, boolean> | undefined {
     () => undefined,
   );
 }
+
+function useMeWorkspaceFlags(): Record<string, boolean> | undefined {
+  const qc = useQueryClient();
+  return useSyncExternalStore(
+    (onChange) => qc.getQueryCache().subscribe((e) => { if (e.query.queryHash === ME_HASH) onChange(); }),
+    () => meWorkspaceFlagsFrom(qc),
+    () => undefined,
+  );
+}
 const ME_HASH = JSON.stringify(qk.me);
 
 /** The public config: fetched once, then again every 5 minutes while the tab is visible (OPS1 announcements). */
-export const configQueryOptions = queryOptions({ queryKey: qk.config, queryFn: () => api.get<PublicConfig>("/config"), staleTime: Infinity, refetchInterval: CONFIG_POLL_MS });
+export const configQueryOptions = queryOptions({ queryKey: qk.config, queryFn: () => api.get<PublicConfig>("/config"), staleTime: Infinity, refetchInterval: CONFIG_POLL_MS, refetchOnWindowFocus: false });
 
 /**
  * OPS1 announcements: which one the banner shows. /me (read on load and on refocus) carries "admins" ones, which the
@@ -118,7 +134,8 @@ export function pickAnnouncement(me: Pick<Me, "announcement"> | undefined, confi
 export const useConfig = () => {
   const query = useQuery(configQueryOptions);
   const flags = useMeFlags();
-  const data = useMemo(() => mergeConfigFlags(query.data, flags), [query.data, flags]);
+  const workspaceFlags = useMeWorkspaceFlags();
+  const data = useMemo(() => mergeConfigFlags(query.data, flags, workspaceFlags), [query.data, flags, workspaceFlags]);
   return data === query.data ? query : ({ ...query, data } as typeof query);
 };
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: () => api.get<Dashboard>("/dashboard") });
@@ -133,4 +150,10 @@ export const useMailOverview = () => useQuery({ queryKey: qk.overview, queryFn: 
 export const useAliases = () => useQuery({ queryKey: qk.aliases, queryFn: async () => (await api.get<{ aliases: Alias[] }>("/aliases")).aliases });
 export const useOrg = () => useQuery({ queryKey: qk.org, queryFn: () => api.get<OrgInfo>("/org") });
 export const useTeam = () => useQuery({ queryKey: qk.team, queryFn: () => api.get<TeamInfo>("/team") });
-export const useWorkspaces = () => useQuery({ queryKey: qk.workspaces, queryFn: () => api.get<{ workspaces: Workspace[]; currentId: string }>("/account/workspaces") });
+export const useWorkspaces = (enabled = true) => useQuery({
+  queryKey: qk.workspaces,
+  enabled,
+  staleTime: 5 * 60_000,
+  refetchOnWindowFocus: false,
+  queryFn: () => api.get<{ workspaces: Workspace[]; currentId: string }>("/account/workspaces"),
+});

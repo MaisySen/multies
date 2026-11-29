@@ -184,7 +184,7 @@
 }
 :root[data-design="des1"] [data-testid="context-sidebar"] nav a[aria-current="page"] *,
 :root[data-design="des1"] [data-testid="context-sidebar"] nav [role="listitem"]:has(> a[aria-current="page"]) * { color: var(--color-brand-fg); }
-:root[data-design="des1"] [data-testid="context-sidebar"] nav button[aria-expanded] { text-transform: uppercase; letter-spacing: 0.07em; font-size: 10.5px; }
+:root[data-design="des1"] [data-testid="context-sidebar"] nav button[aria-expanded] { text-transform: uppercase; letter-spacing: 0.07em; font-size: var(--ds-text-xs); }
 :root[data-design="des1"] [data-testid="context-sidebar"] > div.text-\[15px\] { font-size: var(--ds-text-xl); line-height: var(--ds-lh-xl); font-weight: 700; letter-spacing: -0.02em; }
 :root[data-design="des1"] div[class*="mb-2.5"][class*="rounded-lg"][class*="bg-fill"][class*="p-3"] {
   border-radius: var(--ds-radius-card); background: linear-gradient(160deg, color-mix(in srgb, var(--color-brand) 14%, var(--color-surface)), var(--color-surface));

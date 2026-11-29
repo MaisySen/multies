@@ -12,7 +12,7 @@
 import { and, asc, eq, gte, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Deps } from "../../context";
-import { dashboards, mailboxes, messages, projects, projectStatuses, savedViews, sprints, tasks } from "../../db/schema";
+import { dashboards, mailboxes, messages, projects, savedViews, sprints, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, sortableId, type SuiteActor } from "./common";
 import { assignees } from "./tasks";
@@ -82,7 +82,7 @@ export interface Widget extends R38WidgetSettings {
 }
 
 export const DEFAULT_CHART: Record<WidgetType, Widget["chart"]> = {
-  count: "number", breakdown: "bar", due: "table", completed: "line", burndown: "line", goals: "table", reply_times: "table", mail_volume: "line", workload: "bar",
+  count: "number", breakdown: "bar", due: "table", completed: "bar", burndown: "line", goals: "table", reply_times: "table", mail_volume: "line", workload: "bar",
   calculation: "number", battery: "bar", pivot: "table", created_completed: "bar", task_list: "table", time_tracked: "bar", note: "table", question: "bar",
 };
 const GROUP_LABEL: Record<GroupBy, string> = { status: "status", assignee: "person", priority: "priority", project: "project", sprint: "sprint", type: "type", label: "label" };
@@ -190,7 +190,7 @@ export const STARTER: Record<"team", { name: string; widgets: WidgetInput[] }> =
       { type: "breakdown", groupBy: "status", chart: "donut", title: "Tasks by status" },
       { type: "breakdown", groupBy: "assignee", chart: "bar", title: "Open tasks by person" },
       { type: "due", chart: "table", title: "Due this week and overdue" },
-      { type: "completed", chart: "line", title: "Completed per week", size: 2 },
+      { type: "completed", chart: "bar", title: "Completed per week", size: 2 },
     ],
   },
 };
@@ -347,19 +347,17 @@ async function breakdown(c: Ctx, w: Widget) {
   const db = c.deps.db;
   let groups: Group[] = [];
   if (by === "status") {
-    const rows = await db.select({ id: tasks.statusId, cat: tasks.status, n: sql<number>`count(*)` }).from(tasks).where(where).groupBy(tasks.statusId, tasks.status).limit(500);
-    const ids = [...new Set(rows.map((r) => r.id))];
-    const sts = ids.length ? await db.select({ id: projectStatuses.id, name: projectStatuses.name, color: projectStatuses.color }).from(projectStatuses).where(inIds(projectStatuses.id, ids)) : [];
-    const sm = new Map(sts.map((s) => [s.id, s]));
-    const merged = new Map<string, Group>();
-    for (const r of rows) {
-      const s = sm.get(r.id);
-      const name = s?.name ?? r.cat;
-      const g = merged.get(name) ?? { key: name, label: name, color: s?.color ?? "#8E8E93", count: 0 };
-      g.count += Number(r.n);
-      merged.set(name, g);
-    }
-    groups = [...merged.values()];
+    const meta: Record<"todo" | "doing" | "done", { label: string; color: string; order: number }> = {
+      todo: { label: "To do", color: "#8E8E93", order: 0 },
+      doing: { label: "In progress", color: "#0071E3", order: 1 },
+      done: { label: "Done", color: "#34C759", order: 2 },
+    };
+    const rows = await db.select({ cat: tasks.status, n: sql<number>`count(*)` }).from(tasks).where(where).groupBy(tasks.status);
+    rows.sort((a, b) => (meta[a.cat]?.order ?? 9) - (meta[b.cat]?.order ?? 9));
+    groups = rows.map((r) => {
+      const m = meta[r.cat] ?? { label: r.cat, color: "#8E8E93" };
+      return { key: r.cat, label: m.label, color: m.color, count: Number(r.n) };
+    });
   } else if (by === "assignee") {
     const rows = await db.select({ type: tasks.assigneeType, id: tasks.assigneeId, n: sql<number>`count(*)` }).from(tasks).where(where).groupBy(tasks.assigneeType, tasks.assigneeId).limit(500);
     const names = await c.people;
@@ -425,7 +423,7 @@ async function completed(c: Ctx, w: Widget) {
   const end = c.weekEnd;
   const bucket = sql.join(weeks.slice(1).map((s, i) => sql`when ${tasks.completedAt} < ${s} then ${i}`), sql` `);
   const rows = await c.deps.db.select({ b: sql<number>`case ${bucket} else 7 end`, n: sql<number>`count(*)` }).from(tasks)
-    .where(and(...taskConds(c, w), eq(tasks.status, "done"), gte(tasks.completedAt, new Date(weeks[0])), lt(tasks.completedAt, new Date(end)))).groupBy(sql`1`);
+    .where(and(...taskConds(c, w), eq(tasks.status, "done"), isNull(tasks.importKey), gte(tasks.completedAt, new Date(weeks[0])), lt(tasks.completedAt, new Date(end)))).groupBy(sql`1`);
   const m = new Map(rows.map((r) => [Number(r.b), Number(r.n)]));
   return { weeks: weeks.map((s, i) => ({ week: dayKey(s, c.tz), count: m.get(i) ?? 0 })), total: rows.reduce((s, r) => s + Number(r.n), 0) };
 }
