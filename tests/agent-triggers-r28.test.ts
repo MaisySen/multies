@@ -65,7 +65,7 @@ beforeEach(async () => {
   builder = await agent("Builder");
   const t = (await c.post("/api/tasks", { title: "Nightly triage", projectId, assignee: `member:${builder.id}` })).body.task;
   taskId = t.id; taskRef = t.ref;
-  wsKey = (await c.post("/api/developer/keys", { name: "ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret;
   readKey = (await c.post("/api/developer/keys", { name: "reader", scope: "read" })).body.secret;
 });
 

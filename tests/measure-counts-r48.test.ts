@@ -18,7 +18,7 @@ describe.skipIf(!OUT)("measure D1 rows per task list call (R48)", () => {
     await c.signup("owner@acme.io", "Olive Owner");
     const p = (await c.post("/api/projects", { name: "Big", key: "BIG" })).body.project;
     const field = (await c.post("/api/fields", { projectId: p.id, name: "Hours", type: "number" })).body.field;
-    const key = (await c.post("/api/developer/keys", { name: "API" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "API", scope: "full" })).body.secret as string;
     const raw = (db as unknown as { $client: Raw }).$client;
     const org = (raw.prepare("select org_id from projects where id = ?").get(p.id) as { org_id: string }).org_id;
     const todo = p.statuses.find((s: { category: string }) => s.category === "todo").id;

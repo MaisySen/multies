@@ -40,7 +40,7 @@ beforeEach(async () => {
   await owner.signup("owner@haajir.test", "Olive Owner");
   orgId = (await owner.get("/api/account/me")).body.organization.id;
   await ctx.db.update(organizations).set({ name: "Haajir HQ" }).where(eq(organizations.id, orgId));
-  key = (await owner.post("/api/developer/keys", { name: "Org setup script" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "Org setup script", scope: "full" })).body.secret;
 });
 
 describe("DF-4: titles and bios for members, and on invitations", () => {
@@ -136,7 +136,7 @@ describe("DF-7: the public API covers an org setup", () => {
     expect(admin.status).toBe(201);
     expect((await owner.post(`/api/team/invites/${admin.body.id}/confirm`)).status).toBe(200); // AIS1: a person confirms a key's invite
     const cto = await join("cto@haajir.test", admin.body.id, "Cee Tee");
-    const ctoKey = (await cto.post("/api/developer/keys", { name: "CTO script" })).body.secret as string;
+    const ctoKey = (await cto.post("/api/developer/keys", { name: "CTO script", scope: "full" })).body.secret as string;
     expect(ctoKey).toMatch(/^mm_live_/);
     const r = await api(ctoKey, "POST", "/invites", { email: "vp@haajir.test", role: "admin" });
     expect(r.status).toBe(403);
@@ -167,7 +167,7 @@ describe("DF-7: the public API covers an org setup", () => {
   it("each org setup route is scoped to the key's workspace (404) and refuses a read only key (403)", async () => {
     const other = new Client(ctx.app);
     await other.signup("other@else.test", "Other Owner", "Elsewhere");
-    const otherKey = (await other.post("/api/developer/keys", { name: "theirs" })).body.secret as string;
+    const otherKey = (await other.post("/api/developer/keys", { name: "theirs", scope: "full" })).body.secret as string;
     const ch = (await api(otherKey, "POST", "/chat/channels", { name: "general", topic: "theirs" })).body.channel;
     const msg = (await api(otherKey, "POST", `/chat/channels/${ch.id}/messages`, { body: "hello" })).body.message;
     const doc = (await api(otherKey, "POST", "/docs", { title: "Their doc", text: "x" })).body.doc;

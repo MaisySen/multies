@@ -129,7 +129,7 @@ describe("team chat", () => {
     expect(((await other.client.get("/api/chat/channels")).body.channels as { id: string }[]).some((x) => x.id === priv.id)).toBe(false);
     expect((await mate.client.get(`/api/chat/channels/${priv.id}`)).status).toBe(200);
     expect((await c.post("/api/chat/channels", { name: "leadership" })).status).toBe(409);
-    const key = (await c.post("/api/developer/keys", { name: "Chat bot" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Chat bot", scope: "full" })).body.secret;
     const list = await api(key, "GET", "/chat/channels");
     expect(list.status).toBe(200);
     expect(list.body.channels.map((x: { name: string }) => x.name)).toEqual(["general"]);
@@ -346,7 +346,7 @@ describe("agents: REST, MCP and webhooks for round 10", () => {
   beforeEach(setup);
 
   it("covers chat, templates, goals and notifications through the API and MCP", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Ops bot" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Ops bot", scope: "full" })).body.secret;
     const g = (await api(key, "GET", "/chat/channels")).body.channels[0];
     const posted = await api(key, "POST", `/chat/channels/${g.id}/messages`, { body: "Daily summary: 3 tasks due" });
     expect(posted.status).toBe(201);

@@ -1066,7 +1066,7 @@ it("R25 (MB-60): branding an auth email hook is one row; a preview and an unchan
   }
   await u.post(`/api/domains/${d.id}/verify`);
   await u.post("/api/mailboxes", { domainId: d.id, localPart: "no-reply", displayName: "Haajir" });
-  const key = (await u.post("/api/developer/keys", { name: "Haajir HQ" })).body.secret as string;
+  const key = (await u.post("/api/developer/keys", { name: "Haajir HQ", scope: "full" })).body.secret as string;
   const v1 = async (method: string, path: string, b?: unknown) => (await ctx.app.request(`/api/v1${path}`, { method, headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: b !== undefined ? JSON.stringify(b) : undefined })).json();
   const secret = `v1,whsec_${Buffer.from("supabase-hook-secret-0123456789").toString("base64")}`;
   await v1("GET", "/auth-email-hooks"); // warm the key's last used write
@@ -1248,7 +1248,7 @@ it("AIS1: a session whose address is an AI agent's inbox and has no workspace wr
   const owner = new Client(ctx.app);
   await owner.signup("owner@acme.io", "Olive Owner");
   await verifiedDomain(ctx, owner, "acme.io");
-  const key = (await owner.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+  const key = (await owner.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
   const made = await ctx.app.request("/api/v1/agents", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ name: "Agent", localPart: "agent" }) });
   expect(made.status).toBe(201);
   // An account made before the fix whose member row the owner removed; its session lives on.

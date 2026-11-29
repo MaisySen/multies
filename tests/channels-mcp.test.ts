@@ -30,7 +30,7 @@ beforeEach(async () => {
   await owner.post("/api/channels/mock/inbound", { channelId, from: "61400111222", name: "Priya Shah", text: "Do you deliver on Sundays?" });
   await owner.post("/api/channels/mock/inbound", { channelId, from: "61400333444", name: "Sam Lee", text: "Thanks!" });
   convId = (await owner.get("/api/channels/conversations?q=Priya")).body.data[0].id;
-  key = (await owner.post("/api/developer/keys", { name: "Agent" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "Agent", scope: "full" })).body.secret;
 });
 
 describe("chat channel MCP tools", () => {

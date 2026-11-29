@@ -162,7 +162,7 @@ describe("epic progress", () => {
 
 describe("REST v1 and permissions", () => {
   it("a workspace key creates typed tasks, filters by type, lists epics and adds items; a read only key can only read", async () => {
-    const ws = (await c.post("/api/developer/keys", { name: "ws" })).body.secret;
+    const ws = (await c.post("/api/developer/keys", { name: "ws", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const k = new Client(ctx.app);
     const mk = async (body: Record<string, unknown>) => (await k.call("POST", "/api/v1/tasks", { projectId, ...body }, bearer(ws))).body;
@@ -210,7 +210,7 @@ describe("REST v1 and permissions", () => {
     expect(row.parentId).toBeNull();
     // A signed out caller gets nothing.
     expect((await new Client(ctx.app).get("/api/epics")).status).toBe(401);
-    const otherKey = (await other.post("/api/developer/keys", { name: "theirs" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "theirs", scope: "full" })).body.secret;
     expect((await other.call("GET", `/api/v1/epics/${e.id}`, undefined, bearer(otherKey))).status).toBe(404);
   });
 
@@ -236,7 +236,7 @@ describe("MCP: list_epics, get_epic, add_to_epic and typed tasks", () => {
   const data = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0].text);
 
   it("creates an epic and a bug, adds the bug, reads progress; a read only key can't add", async () => {
-    const ws = (await c.post("/api/developer/keys", { name: "ws" })).body.secret;
+    const ws = (await c.post("/api/developer/keys", { name: "ws", scope: "full" })).body.secret;
     const mcp = await connect(ws);
     const epic = data(await mcp.callTool({ name: "create_task", arguments: { title: "Billing", projectId, type: "epic" } })).task;
     expect(epic.type).toBe("epic");

@@ -147,7 +147,7 @@ describe("task watchers", () => {
 
   it("works over REST and MCP, with read only keys limited to the list", async () => {
     const sam = await teammate();
-    const key = (await c.post("/api/developer/keys", { name: "Ops" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "Read", scope: "read" })).body.secret;
     expect((await api(key, "GET", `/tasks/LAU-1/watchers`)).body.count).toBe(1);
     expect((await api(key, "POST", `/tasks/${taskId}/watchers`, { userId: sam.id })).body.count).toBe(2);
@@ -240,7 +240,7 @@ describe("duplicate a task", () => {
   });
 
   it("works over REST and MCP; read only keys can't duplicate", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Ops" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "Read", scope: "read" })).body.secret;
     const r = await api(key, "POST", `/tasks/LAU-1/duplicate`, { title: "Ship the beta again" });
     expect(r.status).toBe(201);

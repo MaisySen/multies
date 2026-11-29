@@ -19,7 +19,7 @@ beforeAll(async () => {
   ctx = await makeTestApp();
   owner = new Client(ctx.app);
   await owner.signup("owner@big.test", "Olive Owner");
-  key = (await owner.post("/api/developer/keys", { name: "rw" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
   const project = (await owner.post("/api/projects", { name: "Big", key: "BIG" })).body.project;
   ids.project = project.id;
   const first = (await owner.post("/api/tasks", { projectId: project.id, title: "Template task" })).body.task;

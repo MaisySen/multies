@@ -92,7 +92,7 @@ describe("agent members", () => {
     expect(r.body.person).toMatchObject({ title: "Founder", bio: "Runs the company." });
     expect((await c.patch(`/api/team/people/${me.userId}`, { name: "Someone else" })).status).toBe(403);
     // Workspace key over REST and MCP read them.
-    const key = (await c.post("/api/developer/keys", { name: "ops" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret as string;
     const list = await v1(key, "GET", "/people");
     expect(list.body.people[0]).toMatchObject({ title: "Founder", bio: "Runs the company." });
     const spec = await ctx.app.request("/api/v1/openapi.json");
@@ -170,7 +170,7 @@ describe("weekly meeting series", () => {
   });
 
   it("REST v1 and MCP read and write series", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "ops" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret as string;
     const made = await v1(key, "POST", "/meetings", { title: "Standup", startsAt: new Date(Date.now() + 86_400_000).toISOString(), recurrence: "FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=9" });
     expect(made.status).toBe(201);
     const id = made.body.meeting.id;

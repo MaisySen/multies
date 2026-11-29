@@ -209,7 +209,7 @@ describe("docs tree and backlinks in the API and MCP", () => {
   it("serves the tree, moves with a full key only, and lists backlinks; MCP tools too", async () => {
     const a = await mk("A");
     const b = await mk("B", { content: doc(para(text("A", `/app/docs/${a.id}`))) });
-    const full = (await c.post("/api/developer/keys", { name: "full" })).body.secret;
+    const full = (await c.post("/api/developer/keys", { name: "full", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const call = (path: string, key: string, init: RequestInit = {}) => ctx.app.request(`/api/v1${path}`, { ...init, headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" } });
     const tree = await (await call("/docs/tree", ro)).json() as { tree: { title: string }[] };
@@ -227,7 +227,7 @@ describe("docs tree and backlinks in the API and MCP", () => {
     expect(((await (await call(`/tasks/${t.id}/backlinks`, ro)).json()) as { backlinks: unknown[] }).backlinks).toEqual([]);
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else", "Else");
-    const evil = (await other.post("/api/developer/keys", { name: "k" })).body.secret;
+    const evil = (await other.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     expect((await call(`/docs/${a.id}/backlinks`, evil)).status).toBe(404);
     expect((await call(`/docs/${a.id}/move`, evil, { method: "PATCH", body: JSON.stringify({ parentId: null }) })).status).toBe(404);
 

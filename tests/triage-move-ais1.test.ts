@@ -31,7 +31,7 @@ async function mcpWith(token: string) {
   await client.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/v1/mcp"), { requestInit: { headers: { authorization: `Bearer ${token}` } }, fetch: fetchViaApp }));
   return client;
 }
-const key = async () => (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+const key = async () => (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
 const data = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0].text);
 const text = (r: unknown) => (r as { content: { text: string }[] }).content[0].text;
 const boardTitles = async (projectId: string) => ((await c.get(`/api/tasks?projectId=${projectId}`)).body.tasks as { title: string }[]).map((t) => t.title);

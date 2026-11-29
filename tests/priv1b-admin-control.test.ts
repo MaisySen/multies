@@ -57,7 +57,7 @@ describe("PRIV1b (P7) a personal mailbox's name and Reply-To", () => {
     expect((await w.admin.c.patch(`/api/mailboxes/${w.boxes.team}`, { replyTo: "support@acme.io" })).status).toBe(200);
     expect((await w.member.c.patch(`/api/mailboxes/${w.boxes.team}`, { replyTo: "max@evil.example" })).status).toBe(403);
     // v1 and MCP go through the same rule: an admin's workspace key can't set Pat's Reply-To.
-    const key = (await w.admin.c.post("/api/developer/keys", { name: "ops" })).body.secret as string;
+    const key = (await w.admin.c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret as string;
     const v1 = await w.ctx.app.request(`/api/v1/mailboxes/${p}`, { method: "PATCH", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ replyTo: "ada@evil.example" }) });
     expect(v1.status).toBe(404);
     // S4: the MCP tool on the same key fails the same way.
@@ -100,7 +100,7 @@ describe("PRIV1b (P23) GET /api/mailboxes", () => {
     // M2: the v1 list on an admin's key leaves Pat's mailbox out (it is the full shape, Reply-To included).
     await w.ctx.db.update(mailboxes).set({ replyTo: "pat.replies@acme.io" }).where(eq(mailboxes.id, w.boxes.personal));
     const v1 = async (key: string) => (await (await w.ctx.app.request("/api/v1/mailboxes", { headers: { authorization: `Bearer ${key}` } })).json()) as { data: { id: string }[] };
-    const adaKey = (await w.admin.c.post("/api/developer/keys", { name: "ops" })).body.secret as string;
+    const adaKey = (await w.admin.c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret as string;
     const adaV1 = await v1(adaKey);
     expect(adaV1.data.map((m) => m.id)).toContain(w.boxes.team);
     expect(adaV1.data.map((m) => m.id)).not.toContain(w.boxes.personal);

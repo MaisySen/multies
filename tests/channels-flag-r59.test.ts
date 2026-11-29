@@ -21,7 +21,7 @@ async function setup(env: Record<string, string>) {
 }
 
 async function mcpTools(ctx: Awaited<ReturnType<typeof makeTestApp>>, owner: Client) {
-  const key = (await owner.post("/api/developer/keys", { name: "Agent" })).body.secret as string;
+  const key = (await owner.post("/api/developer/keys", { name: "Agent", scope: "full" })).body.secret as string;
   const fetchViaApp = ((url: string | URL, init?: RequestInit) => ctx.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;
   const client = new McpClient({ name: "test", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/v1/mcp"), { requestInit: { headers: { authorization: `Bearer ${key}` } }, fetch: fetchViaApp }));

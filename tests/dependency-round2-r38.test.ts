@@ -97,7 +97,7 @@ beforeEach(async () => {
   c = new Client(ctx.app);
   await c.signup("owner@plan2.test");
   project = (await c.post("/api/projects", { name: "Launch", key: "LCH" })).body.project.id;
-  key = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+  key = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
 });
 
 describe("dependencies round 2 (API)", () => {

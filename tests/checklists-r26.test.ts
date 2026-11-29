@@ -30,7 +30,7 @@ beforeEach(async () => {
   await c.signup("owner@acme.io", "Olive Owner");
   const projectId = (await c.post("/api/projects", { name: "Launch", key: "LAU" })).body.project.id;
   taskId = (await c.post("/api/tasks", { title: "Ship the beta", projectId })).body.task.id;
-  wsKey = (await c.post("/api/developer/keys", { name: "MCP" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret;
 });
 
 describe("checklists in the app", () => {
@@ -84,7 +84,7 @@ describe("checklists in the app", () => {
     expect((await other.patch(`/api/checklist-items/${item.id}`, { done: true })).status).toBe(404);
     expect((await other.del(`/api/checklist-items/${item.id}`)).status).toBe(404);
     expect((await other.post(`/api/checklist-items/${item.id}/to-subtask`)).status).toBe(404);
-    const otherKey = (await other.post("/api/developer/keys", { name: "k" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     expect((await api(otherKey, "GET", `/tasks/${taskId}/checklist`)).status).toBe(404);
     expect((await api(otherKey, "PATCH", `/checklist-items/${item.id}`, { done: true })).status).toBe(404);
     expect((await c.get(`/api/tasks/${taskId}/checklist`)).body.items[0].done).toBe(false);

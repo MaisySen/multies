@@ -22,7 +22,7 @@ async function v1(w: W, key: string, method: string, path: string, body?: unknow
   return { status: res.status, body: json };
 }
 
-const wsKey = async (c: W["admin"]["c"]) => (await c.post("/api/developer/keys", { name: "ws" })).body.secret as string;
+const wsKey = async (c: W["admin"]["c"]) => (await c.post("/api/developer/keys", { name: "ws", scope: "full" })).body.secret as string;
 
 /** Pat becomes an admin (members can't make agents) and makes an agent on her own personal mailbox. */
 async function patAgent(w: W, approvalMode: "always" | "never" = "always") {
@@ -236,7 +236,7 @@ describe("PRIV1b P8: agent keys can't export or import the workspace", () => {
     const key = ag.body.apiKey.secret as string;
     const ex = await v1(w, key, "POST", "/data-moves/exports");
     expect(ex.status).toBe(403);
-    expect(ex.body.error.code).toBe("agent_key_scope");
+    expect(ex.body.error.code).toBe("insufficient_scope");
     expect(JSON.stringify(ex.body)).not.toContain("downloadUrl");
     expect((await v1(w, key, "GET", "/data-moves")).status).toBe(403);
     expect((await v1(w, key, "POST", "/data-moves/imports/run", { kind: "contacts", content: "BEGIN:VCARD\nFN:A\nEND:VCARD" })).status).toBe(403);
@@ -257,7 +257,11 @@ describe("PRIV1b P8: agent keys can't export or import the workspace", () => {
     const adaKey = await wsKey(w.admin.c);
     const good = await v1(w, adaKey, "POST", "/data-moves/exports");
     expect(good.status).toBe(200);
-    expect(good.body.downloadUrl ?? good.body.export?.downloadUrl ?? JSON.stringify(good.body)).toContain("download");
+    expect(good.body.awaitingApproval).toBe(true);
+    expect(good.body.downloadUrl).toBeNull();
+    const approved = await w.admin.c.post(`/api/data-moves/exports/${good.body.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    expect(approved.body.downloadPath).toContain("download");
   }, 120_000);
 });
 
@@ -420,7 +424,7 @@ describe("PRIV1b S4: test gaps", () => {
     try {
       const imp = await m.call("import_file", { kind: "contacts", content: "BEGIN:VCARD\nFN:A\nEND:VCARD" });
       expect(imp.isError).toBe(true);
-      expect(imp.text).toContain("agent");
+      expect(imp.text).toContain("insufficient_scope");
       expect((await m.call("undo_import", { id: "mov_whatever" })).isError).toBe(true);
     } finally { await m.close(); }
     const adaKey = await wsKey(w.admin.c);

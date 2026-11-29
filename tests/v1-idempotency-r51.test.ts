@@ -46,7 +46,7 @@ describe("v1 replay safety on every write route (R51 MB-239)", () => {
     const t = await makeTestApp();
     const c = new Client(t.app);
     await c.signup("owner.r51@acme.io", "Olive Owner");
-    const secret = (await c.post("/api/developer/keys", { name: "rw" })).body.secret as string;
+    const secret = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret as string;
     const h = (extra: Record<string, string> = {}) => ({ host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", ...extra });
     const v1 = async (method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
       const r = await t.app.request(`/api/v1${path}`, { method, headers: h(extra), body: body === undefined ? undefined : JSON.stringify(body) });

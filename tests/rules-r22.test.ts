@@ -227,7 +227,7 @@ describe("R22.5 Waiting status", () => {
 
   it("REST and MCP accept waiting; read only keys can't set it", async () => {
     const t = await inbound();
-    const key = (await owner.post("/api/developer/keys", { name: "Ops" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
     const ro = (await owner.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret;
     expect((await api(ro, "POST", `/threads/${t.threadId}/status`, { status: "waiting" })).status).toBe(403);
     expect((await api(key, "POST", `/threads/${t.threadId}/status`, { status: "waiting" })).body.state.status).toBe("waiting");

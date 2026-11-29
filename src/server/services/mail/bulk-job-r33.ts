@@ -17,6 +17,7 @@ import { runBatch } from "../../db";
 import { mailBulkJobs, mailSyncOutbox, messages } from "../../db/schema";
 import { newId } from "../../lib/crypto";
 import { badRequest, HttpError, notFound } from "../../lib/errors";
+import { hasScope } from "../../lib/api-scopes";
 import { SQL_IN_CHUNK, inIds, notInIds } from "../../lib/sql-chunks";
 import { mailboxScope } from "../team";
 import { runBulkMail, type BulkMailAction, type QueueFn } from "./bulk-r32";
@@ -279,6 +280,9 @@ async function stepUndo(deps: Deps, actor: ScheduleActor, j: Job, queue?: QueueF
  */
 export async function runBulkJob(deps: Deps, actor: ScheduleActor, input: BulkJobInput, queue?: QueueFn): Promise<JobView> {
   if (actor.scope === "read") throw new HttpError(403, "read_only_key", "This API key can only read.");
+  if (input.action === "spam" && actor.scope && !hasScope(actor.scope, "mail:delete")) {
+    throw new HttpError(403, "insufficient_scope", "Marking spam in bulk requires the mail:delete scope.");
+  }
   if (!(BULK_JOB_ACTIONS as readonly string[]).includes(input.action)) throw badRequest("That action can't run on everything at once.");
   const existing = await deps.db.select().from(mailBulkJobs).where(and(eq(mailBulkJobs.orgId, actor.orgId), eq(mailBulkJobs.clientJobId, input.clientJobId))).get();
   if (existing) {

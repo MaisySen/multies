@@ -105,7 +105,7 @@ describe("bulk status changes notify watchers", () => {
     const kimBefore = (await watchStatus(kim.id)).length; // the single move above
     // Kim leaves the workspace: her watch rows stay, but she hears nothing.
     expect((await c.del(`/api/team/members/${kim.id}`)).status).toBeLessThan(300);
-    const key = (await c.post("/api/developer/keys", { name: "Ops" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
     const r = await api(key, "POST", "/tasks/bulk", { ids, patch: { status: "done" } });
     expect(r.status).toBe(200);
     const samN = await watchStatus(sam.id);

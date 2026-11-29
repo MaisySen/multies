@@ -486,7 +486,7 @@ describe("REST and MCP", () => {
     await schedule(owner, { title: "Pricing review", startsAt: "2026-11-03T01:00:00Z" });
     await schedule(maya, { title: "Maya alone", startsAt: "2026-11-05T01:00:00Z" });
     await owner.post("/api/tasks", { title: "Send the quote", due: "2026-11-20", assignee: `member:${ownerId}` });
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const r = await api(key, "GET", "/calendar/events?from=2026-11-01&to=2026-12-01");
     expect(r.status).toBe(200);
     const titles = r.body.events.map((e: { title: string }) => e.title);
@@ -509,7 +509,7 @@ describe("REST and MCP", () => {
     // Another workspace's key sees none of this.
     const other = new Client(ctx.app);
     await other.signup("eve@other.io", "Eve Other", "Other");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret;
     expect((await api(otherKey, "GET", "/calendar/events?from=2026-11-01&to=2026-12-01")).body.events).toEqual([]);
 
     const mcp = await mcpFor(key);

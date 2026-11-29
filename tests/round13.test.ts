@@ -154,7 +154,7 @@ describe("dogfood round 13", () => {
       const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
       return { status: res.status, body: await res.json() };
     };
-    const wsKey = (await c.post("/api/developer/keys", { name: "Org setup script" })).body.secret as string;
+    const wsKey = (await c.post("/api/developer/keys", { name: "Org setup script", scope: "full" })).body.secret as string;
     const ch = (await v1(wsKey, "POST", "/chat/channels", { name: "general-r13" })).body.channel;
     const a = (await v1(wsKey, "POST", `/chat/channels/${ch.id}/messages`, { body: "Welcome." })).body.message;
     expect(a.author.name).toBe("Acme");
@@ -175,7 +175,7 @@ describe("transactional email without SMTP (round 13)", () => {
     await publish(ctx.dns, d.records);
     expect((await c.post(`/api/domains/${d.id}/verify`)).body.domain.status).toBe("verified");
     expect((await c.post("/api/mailboxes", { domainId: d.id, localPart: "no-reply", displayName: "Haajir" })).status).toBe(201);
-    const key = (await c.post("/api/developer/keys", { name: "Haajir app" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "Haajir app", scope: "full" })).body.secret as string;
     const v1 = async (method: string, path: string, body?: unknown) => {
       const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
       return { status: res.status, body: await res.json() };

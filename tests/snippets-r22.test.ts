@@ -215,7 +215,7 @@ describe("saved replies in the app", () => {
 
 describe("saved replies over the API and MCP", () => {
   it("REST: full keys write, read only keys list and render, agent keys write as the agent, other workspaces 404", async () => {
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const made = await api(key, "POST", "/snippets", { name: "Shipped", shortcut: "shipped", body: "Hi {{first_name}}, it shipped. {{my_name}}" });
     expect(made.status).toBe(201);
     const id = made.body.snippet.id;
@@ -248,14 +248,14 @@ describe("saved replies over the API and MCP", () => {
 
     const other = new Client(ctx.app);
     await other.signup("eve@other.io", "Eve", "Other");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret;
     expect((await api(otherKey, "GET", `/snippets/${byAgent.body.snippet.id}`)).status).toBe(404);
     expect((await api(otherKey, "POST", `/snippets/${byAgent.body.snippet.id}/render`, {})).status).toBe(404);
     expect((await api("mm_live_nope", "GET", "/snippets")).status).toBe(401);
   });
 
   it("MCP: list, render and create; read only keys can't create", async () => {
-    const key = (await owner.post("/api/developer/keys", { name: "MCP" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret;
     const mcp = await mcpFor(key);
     const made = data(await mcp.callTool({ name: "create_snippet", arguments: { name: "Hello", body: "Hello {{first_name}} from {{company}}", shortcut: "hello" } }));
     expect(made.snippet.shortcut).toBe("hello");

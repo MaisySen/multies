@@ -84,7 +84,7 @@ describe("triage accept or decline with a comment", () => {
     expect((await taskRow(id))?.triageState).not.toBe("pending"); // nothing changed
   });
   it("the API and MCP refuse a key's accept, decline or undo with a comment, and write no comment (AIS1 row 66)", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Agent" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "Agent", scope: "full" })).body.secret as string;
     const id = await item("From the API");
     const res = await ctx.app.request(`/api/v1/tasks/${id}/triage`, { method: "POST", headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: JSON.stringify({ action: "decline", comment: "Duplicate of last week" }) });
     expect(res.status).toBe(403);

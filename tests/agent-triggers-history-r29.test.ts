@@ -55,7 +55,7 @@ beforeEach(async () => {
   builder = await agent("Builder");
   const t = (await c.post("/api/tasks", { title: "Nightly triage", projectId, assignee: `member:${builder.id}` })).body.task;
   taskId = t.id; taskRef = t.ref;
-  wsKey = (await c.post("/api/developer/keys", { name: "ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret;
   readKey = (await c.post("/api/developer/keys", { name: "reader", scope: "read" })).body.secret;
 });
 
@@ -145,7 +145,7 @@ describe("trigger history", () => {
     const other = new Client(ctx.app);
     await other.signup("eve@evil.io", "Eve", "Evil");
     expect((await other.get(`/api/agent-triggers/${t.id}/history`)).status).toBe(404);
-    const evilKey = (await other.post("/api/developer/keys", { name: "x" })).body.secret;
+    const evilKey = (await other.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     expect((await v1(evilKey, "GET", `/agent-triggers/${t.id}/history`)).status).toBe(404);
     expect((await c.get("/api/agent-triggers/trg_nope0000000/history")).status).toBe(404);
     // Signed out.

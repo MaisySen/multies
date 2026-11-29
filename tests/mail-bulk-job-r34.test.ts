@@ -123,7 +123,7 @@ describe("R34: snooze, move and delete over everything", () => {
 
   it("MCP mail_bulk_job snoozes everything with snooze_until", async () => {
     await seedMany(4);
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const mcp = await mcpFor(key);
     const out = data(await mcp.callTool({ name: "mail_bulk_job", arguments: { job_id: "job_mcp_snooze1", action: "snooze", mailbox_id: mailboxId, folder: "inbox", snooze_until: "2026-10-28T09:00:00Z", max_received_at: seen() } }));
     expect(out).toMatchObject({ status: "done", done: 4 });

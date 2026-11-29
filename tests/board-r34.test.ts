@@ -80,7 +80,7 @@ describe("board settings API", () => {
     const c = new Client(ctx.app);
     await c.signup("owner@acme.io", "Olive Owner");
     const p = (await c.post("/api/projects", { name: "Build" })).body.project as { id: string; statuses: { id: string }[] };
-    const rw = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const rw = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const req = (key: string | null, method: string, path: string, body?: unknown) => ctx.app.request(`/api/v1${path}`, { method, headers: { host: "localhost", ...(key ? { authorization: `Bearer ${key}` } : {}), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     expect((await req(null, "GET", `/projects/${p.id}/board`)).status).toBe(401);
@@ -99,7 +99,7 @@ describe("board settings API", () => {
     const c = new Client(ctx.app);
     await c.signup("owner@acme.io", "Olive Owner");
     const p = (await c.post("/api/projects", { name: "Build" })).body.project as { id: string; statuses: { id: string }[] };
-    const rw = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const rw = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const fetchViaApp = ((url: string | URL, init?: RequestInit) => ctx.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;
     const connect = async (key: string) => {

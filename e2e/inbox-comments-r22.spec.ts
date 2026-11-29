@@ -24,7 +24,7 @@ test("a team note on a thread mentions a teammate, who gets a notification that 
   await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
 
   // Claim a shared team inbox mailbox via a workspace key (PRIV1a/b), and send mail from a separate user so each person claims one free address.
-  const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Setup" }, headers });
+  const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Setup", scope: "full" }, headers });
   expect(keyRes.status()).toBe(201);
   const apiKey = (await keyRes.json()).secret as string;
   const deskRes = await page.request.post(`${base}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Desk Support" } });

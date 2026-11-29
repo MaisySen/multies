@@ -267,7 +267,7 @@ describe("importing into a project", () => {
 
   it("works on the v1 API with a workspace key, and a read only key cannot import", async () => {
     const { app, c } = await owner();
-    const full = (await c.post("/api/developer/keys", { name: "Import" })).body.secret as string;
+    const full = (await c.post("/api/developer/keys", { name: "Import", scope: "full" })).body.secret as string;
     const read = (await c.post("/api/developer/keys", { name: "Read", scope: "read" })).body.secret as string;
     const call = (key: string, path: string, b: unknown) => app.request(`/api/v1${path}`, { method: "POST", headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(b) });
     const content = fixture("linear.csv");

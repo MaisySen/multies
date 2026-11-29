@@ -108,13 +108,13 @@ describe("scoped tool list: keys, MCP and /api/mcp-tools", () => {
   });
 
   it("keeps Full keys and keys made before R37 unchanged, and a read key can opt in per connection", async () => {
-    const full = (await c.post("/api/developer/keys", { name: "Full", showOnlyUsableTools: true })).body;
+    const full = (await c.post("/api/developer/keys", { name: "Full", scope: "full", showOnlyUsableTools: true })).body;
     expect(full.apiKey).toMatchObject({ scope: "full", showOnlyUsableTools: false });
     const fm = await connect(full.secret, "?tools=scoped");
     expect((await names(fm)).length).toBe(ALL.length); // Full keys see everything, even when asked to hide
     await fm.close();
-    const ro = (await c.post("/api/developer/keys", { name: "Old style reader", scope: "read" })).body;
-    expect(ro.apiKey.showOnlyUsableTools).toBe(false); // the Read only preset keeps its old list unless asked
+    const ro = (await c.post("/api/developer/keys", { name: "Old style reader", scope: "read", showOnlyUsableTools: false })).body;
+    expect(ro.apiKey.showOnlyUsableTools).toBe(false); // Opt-out keeps the full tool list unless overridden per connection
     const before = await connect(ro.secret);
     expect((await names(before)).length).toBe(ALL.length);
     await before.close();

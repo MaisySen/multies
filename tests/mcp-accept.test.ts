@@ -38,7 +38,7 @@ describe("POST /api/v1/mcp honors uppercase, wildcard and weighted Accept header
     app = x.app;
     const web = new Client(app);
     await web.signup("mcp-accept@example.test");
-    const created = await web.post("/api/developer/keys", { name: "MCP Accept Key" });
+    const created = await web.post("/api/developer/keys", { name: "MCP Accept Key", scope: "full" });
     expect(created.status).toBe(201);
     token = created.body.secret as string;
   });
@@ -89,7 +89,7 @@ describe("POST /api/v1/mcp honors uppercase, wildcard and weighted Accept header
     x.deps.reportError = (e) => { errors.push(e); return undefined; };
     const web = new Client(x.app);
     await web.signup("mcp-proto@example.test");
-    const created = await web.post("/api/developer/keys", { name: "MCP Proto Key" });
+    const created = await web.post("/api/developer/keys", { name: "MCP Proto Key", scope: "full" });
     expect(created.status).toBe(201);
     const key = created.body.secret as string;
     const res = await x.app.request("/api/v1/mcp", {

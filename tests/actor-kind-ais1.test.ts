@@ -82,7 +82,7 @@ describe("AIS1 callerKind on a real workspace key", () => {
     const { app, deps } = await makeTestApp();
     const u = new Client(app);
     await u.signup();
-    const made = await u.post("/api/developer/keys", { name: "script" });
+    const made = await u.post("/api/developer/keys", { name: "script", scope: "full" });
     expect(typeof made.body.secret).toBe("string");
     const actor = await resolveApiKey(deps, `Bearer ${made.body.secret}`);
     expect(actor).not.toBeNull();

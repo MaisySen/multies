@@ -176,7 +176,7 @@ describe("workload: permissions and writes", () => {
     expect((await ctx.app.request("/api/v1/workload", { headers: { host: "localhost" } })).status).toBe(401);
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else", "Else");
-    const evilKey = (await other.post("/api/developer/keys", { name: "k" })).body.secret;
+    const evilKey = (await other.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     expect((await ctx.app.request(`/api/v1/workload?projectId=${pts}`, { headers: { host: "localhost", authorization: `Bearer ${evilKey}` } })).status).toBe(404);
     const theirs = await (await ctx.app.request("/api/v1/workload?tz=UTC", { headers: { host: "localhost", authorization: `Bearer ${evilKey}` } })).json();
     expect(JSON.stringify(theirs)).not.toContain("Ours");

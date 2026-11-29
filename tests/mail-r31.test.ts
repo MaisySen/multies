@@ -130,7 +130,7 @@ describe("split inbox", () => {
 
   it("splits are each person's own, and work in v1 and MCP", async () => {
     await inbound("Cold pitch", { address: "sam@vendor.io", name: "Sam" });
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const made = await api(key, "POST", "/mail/splits", { name: "Vendors", rules: [{ field: "fromDomain", value: "vendor.io" }] });
     expect(made.status).toBe(201);
     expect((await api(key, "POST", "/mail/splits/preview", { rules: [{ field: "fromContains", value: "sam" }] })).body.threads).toBe(1);
@@ -165,7 +165,7 @@ describe("split inbox", () => {
     await inbound("Hello from Ana", { address: "ana@studio.io", name: "Ana" });
     await inbound("Cold pitch", { address: "sam@vendor.io", name: "Sam" }, { "list-unsubscribe": "<https://vendor.io/u>" });
     await inbound("Your receipt", { address: "noreply@shop.com", name: "Shop" });
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const made = await api(key, "POST", "/mail/splits", { name: "Vendors", rules: [{ field: "fromDomain", value: "vendor.io" }] });
     expect(made.status).toBe(201);
     expect(await subjects("primary")).toEqual(["Hello from Ana"]);
@@ -231,7 +231,7 @@ describe("read status", () => {
     expect(thread[0].readStatus?.opens).toBe(2);
 
     // v1 and MCP.
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     expect((await api(key, "GET", `/mail/messages/${tracked.id}/read-status`)).body.readStatus.opens).toBe(2);
     expect((await api(key, "GET", "/mail/prefs")).body.prefs.readStatus).toBe(true);
     const mcp = await mcpFor(key);

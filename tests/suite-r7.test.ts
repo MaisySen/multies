@@ -107,21 +107,22 @@ describe("time tracking", () => {
     expect((await c.get("/api/time?from=2026-10-01&to=2026-10-31")).body.entries).toHaveLength(2);
   });
 
-  it("lets an agent key log time under its own name, and keeps a workspace key's timer under its maker", async () => {
+  it("refuses agent inbox key on time endpoints with insufficient_scope, while a workspace key's timer runs under its maker", async () => {
     const t = await task("Draft SPF record");
     const { apiKey } = (await c.post("/api/agents", { name: "Ops bot", localPart: "ops" })).body;
-    const wsKey = (await c.post("/api/developer/keys", { name: "Suite" })).body.secret;
+    const wsKey = (await c.post("/api/developer/keys", { name: "Suite", scope: "full" })).body.secret;
+    // MPLAT-19: agent inbox keys only hold mail:read mail:send.
     const r = await api(apiKey.secret, "POST", "/time/start", { taskId: t.ref });
-    expect(r.status).toBe(201);
-    expect(r.body.entry.person).toMatchObject({ type: "agent", name: "Ops bot" });
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe("insufficient_scope");
     // A workspace key acts as the person who made it.
     expect((await api(wsKey, "POST", "/time/start", { taskId: t.ref })).body.entry.person).toMatchObject({ type: "member", name: "Ada Lovelace" });
-    const mcp = await mcpFor(apiKey.secret);
+    const mcp = await mcpFor(wsKey);
     clock += 5 * 60_000;
     const stopped = data(await mcp.callTool({ name: "stop_timer", arguments: {} }));
     expect(stopped.entry.seconds).toBe(300);
     const sheet = data(await mcp.callTool({ name: "get_timesheet", arguments: { from: "2026-10-14", to: "2026-10-21" } }));
-    expect(sheet.rows.find((r: { person: string }) => r.person === "Ops bot")).toMatchObject({ total: 300 });
+    expect(sheet.rows.find((r: { person: string }) => r.person === "Ada Lovelace")).toMatchObject({ total: 300 });
   });
 });
 
@@ -261,13 +262,19 @@ describe("meetings", () => {
 
   it("sends an agent's invite through the approval queue", async () => {
     await setup();
-    const { apiKey } = (await c.post("/api/agents", { name: "Scheduler", localPart: "scheduler", allowedRecipients: null })).body; // AIS1: the guest is outside the default list
-    const mcp = await mcpFor(apiKey.secret);
-    const res = data(await mcp.callTool({ name: "schedule_meeting", arguments: { title: "Intro call", invitees: ["jordan@lumen.dev"], sendInvites: true } }));
-    expect(res.invites.status).toBe("pending_approval");
+    const { agent, apiKey } = (await c.post("/api/agents", { name: "Scheduler", localPart: "scheduler", allowedRecipients: null })).body; // AIS1: the guest is outside the default list
+    const mcpAgent = await mcpFor(apiKey.secret);
+    const denied = await mcpAgent.callTool({ name: "schedule_meeting", arguments: { title: "Intro call", invitees: ["jordan@lumen.dev"], sendInvites: true } });
+    expect(denied.isError).toBe(true);
+    expect((denied.content as { text: string }[])[0].text).toContain("insufficient_scope");
+    await mcpAgent.close();
+
+    const wsKey = (await c.post("/api/developer/keys", { name: "Suite", scope: "full" })).body.secret;
+    const res = await api(wsKey, "POST", "/meetings", { title: "Intro call", invitees: ["jordan@lumen.dev"], sendInvites: true, agentId: agent.id });
+    expect(res.status).toBe(201);
+    expect(res.body.invites.status).toBe("pending_approval");
     const approvals = (await c.get("/api/approvals?status=pending")).body.approvals;
     expect(approvals[0]).toMatchObject({ subject: "Invitation: Intro call", to: ["jordan@lumen.dev"] });
-    const wsKey = (await c.post("/api/developer/keys", { name: "Suite" })).body.secret;
     expect((await api(wsKey, "POST", "/meetings", { title: "No agent", invitees: ["x@y.io"], sendInvites: true })).body.error.code).toBe("agent_required");
     const listed = await api(wsKey, "GET", "/meetings");
     expect(listed.body.meetings).toHaveLength(1);

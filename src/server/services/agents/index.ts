@@ -311,7 +311,7 @@ export async function createAgent(deps: Deps, actor: Actor, input: CreateAgentIn
   await audit(db, { orgId: actor.orgId, ...actorFields(actor), agentId: id, action: "agent.created", targetType: "agent", targetId: id, metadata: { name: input.name, address, approvalMode: input.approvalMode ?? "always", sendCapDaily: cap, allowedRecipients: allow, via: actor.apiKeyId ? "api" : "app" } });
   let key: { id: string; secret: string; prefix: string } | null = null;
   if (input.createKey !== false) {
-    const k = await createApiKey(deps, actor, { name: `${input.name} agent key`, scope: "full", agentId: id });
+    const k = await createApiKey(deps, actor, { name: `${input.name} agent key`, scope: "mail:read mail:send", showOnlyUsableTools: true, agentId: id });
     key = { id: k.apiKey.id, prefix: k.apiKey.prefix, secret: k.secret };
     await audit(db, { orgId: actor.orgId, ...actorFields(actor), agentId: id, action: "agent.key_created", targetType: "api_key", targetId: k.apiKey.id, metadata: { name: k.apiKey.name, prefix: k.apiKey.prefix } });
   }
@@ -403,7 +403,7 @@ export async function createAgentKey(deps: Deps, actor: Actor, agentId: string, 
       .where(and(eq(agentMailboxAccess.agentId, a.id), eq(mailboxes.personal, true))).limit(1).get();
     if (personal) throw forbidden("This agent works a personal mailbox. Only the person who made it can create its keys.");
   }
-  const k = await createApiKey(deps, actor, { name: name ?? `${a.name} agent key`, scope: "full", agentId: a.id });
+  const k = await createApiKey(deps, actor, { name: name ?? `${a.name} agent key`, scope: "mail:read mail:send", showOnlyUsableTools: true, agentId: a.id });
   await audit(deps.db, { orgId: actor.orgId, ...actorFields(actor), agentId: a.id, action: "agent.key_created", targetType: "api_key", targetId: k.apiKey.id, metadata: { name: k.apiKey.name, prefix: k.apiKey.prefix } });
   return k;
 }

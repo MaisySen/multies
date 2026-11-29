@@ -53,7 +53,8 @@ export function DeveloperSettings() {
   );
 }
 
-interface ScopeArea { area: string; label: string; read: string; write: string; readLabel: string; writeLabel: string; note: string }
+interface ScopeExtra { scope: string; label: string }
+interface ScopeArea { area: string; label: string; read: string; write: string; readLabel: string; writeLabel: string; note: string; extra?: ScopeExtra[] }
 type Preset = "full" | "read" | "custom";
 
 /** R36: the stored value for a picked preset or list ("full" and "read" stay presets, so old keys are unchanged). */
@@ -68,10 +69,15 @@ function ScopeChips({ chips }: { chips: string[] }) {
 function ScopePicker({ preset, picked, onChange }: { preset: Preset; picked: string[]; onChange: (preset: Preset, picked: string[]) => void }) {
   const areas = useQuery({ queryKey: ["api-scopes"], queryFn: async () => (await api.get<{ areas: ScopeArea[] }>("/developer/scopes")).areas, staleTime: Infinity });
   const set = new Set(picked);
-  const toggle = (a: ScopeArea, level: "read" | "write", on: boolean) => {
+  const toggle = (a: ScopeArea, level: "read" | "write" | string, on: boolean) => {
     const next = new Set(set);
     if (level === "write") { if (on) { next.add(a.write); next.add(a.read); } else next.delete(a.write); }
-    else if (on) next.add(a.read); else { next.delete(a.read); next.delete(a.write); }
+    else if (level === "read") {
+      if (on) next.add(a.read);
+      else { next.delete(a.read); next.delete(a.write); for (const ex of a.extra ?? []) next.delete(ex.scope); }
+    } else {
+      if (on) { next.add(level); next.add(a.read); } else next.delete(level);
+    }
     onChange("custom", [...next]);
   };
   return (
@@ -91,6 +97,9 @@ function ScopePicker({ preset, picked, onChange }: { preset: Preset; picked: str
               <div className="min-w-0 basis-full sm:basis-0 sm:flex-1"><p className="text-sm font-medium">{a.label}</p><p className="truncate text-xs text-subtle">{a.note}</p></div>
               <label className="flex min-h-9 items-center gap-1.5 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-brand" checked={set.has(a.read)} onChange={(e) => toggle(a, "read", e.target.checked)} aria-label={`${a.label}: read`} />Read</label>
               <label className="flex min-h-9 items-center gap-1.5 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-brand" checked={set.has(a.write)} onChange={(e) => toggle(a, "write", e.target.checked)} aria-label={`${a.label}: ${a.writeLabel.toLowerCase()}`} />{a.writeLabel}</label>
+              {(a.extra ?? []).map((ex) => (
+                <label key={ex.scope} className="flex min-h-9 items-center gap-1.5 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-brand" checked={set.has(ex.scope)} onChange={(e) => toggle(a, ex.scope, e.target.checked)} aria-label={`${a.label}: ${ex.label.toLowerCase()}`} />{ex.label}</label>
+              ))}
             </div>
           ))}
           {areas.isPending ? <Skeleton className="h-40" /> : null}
@@ -135,17 +144,17 @@ function ApiKeys() {
   const keys = useQuery({ queryKey: ["api-keys"], queryFn: async () => (await api.get<{ apiKeys: ApiKey[] }>("/developer/keys")).apiKeys });
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [preset, setPreset] = useState<Preset>("full");
+  const [preset, setPreset] = useState<Preset>("read");
   const [picked, setPicked] = useState<string[]>([]);
   const [secret, setSecret] = useState<string | null>(null);
   const [editing, setEditing] = useState<ApiKey | null>(null);
-  const [editPreset, setEditPreset] = useState<Preset>("full");
+  const [editPreset, setEditPreset] = useState<Preset>("read");
   const [editPicked, setEditPicked] = useState<string[]>([]);
-  const [hideTools, setHideTools] = useState(true); // R37: on by default for new scoped keys
+  const [hideTools, setHideTools] = useState(true); // AIS1 + R37: on by default for new scoped/read keys
   const [editHide, setEditHide] = useState(false);
   const create = useMutation({
     mutationFn: () => api.post<{ secret: string }>("/developer/keys", { name, scope: scopeValue(preset, picked), showOnlyUsableTools: preset !== "full" && hideTools }),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["api-keys"] }); setOpen(false); setName(""); setPreset("full"); setPicked([]); setHideTools(true); setSecret(r.secret); },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["api-keys"] }); setOpen(false); setName(""); setPreset("read"); setPicked([]); setHideTools(true); setSecret(r.secret); },
   });
   const edit = useMutation({
     mutationFn: () => api.patch(`/developer/keys/${editing!.id}`, { scope: scopeValue(editPreset, editPicked), showOnlyUsableTools: editPreset !== "full" && editHide }),
@@ -199,7 +208,7 @@ function ApiKeys() {
           <Field label="Name" hint="What will use it, for example: Billing service" error={create.error instanceof ApiError ? create.error.message : undefined}>
             {(p) => <Input {...p} autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}
           </Field>
-          <ScopePicker preset={preset} picked={picked} onChange={(pr, list) => { if (pr !== preset) setHideTools(pr === "custom"); setPreset(pr); setPicked(list); }} />
+          <ScopePicker preset={preset} picked={picked} onChange={(pr, list) => { if (pr !== preset) setHideTools(pr !== "full"); setPreset(pr); setPicked(list); }} />
           <ToolListToggle preset={preset} picked={picked} on={hideTools} onChange={setHideTools} />
         </form>
       </Dialog>
@@ -343,7 +352,7 @@ function EndpointRow({ e }: { e: Endpoint }) {
   );
 }
 
-interface Grant { id: string; client: string; scope: "full" | "read"; user: { id: string; name: string; email: string }; createdAt: string; lastUsedAt: string | null; mine: boolean }
+interface Grant { id: string; client: string; scope: string; scopeChips?: string[]; showOnlyUsableTools?: boolean; user: { id: string; name: string; email: string }; createdAt: string; lastUsedAt: string | null; mine: boolean }
 
 /** AI apps and other MCP clients signed in with OAuth, round 20. */
 function ConnectedApps() {
@@ -368,7 +377,8 @@ function ConnectedApps() {
               <IconAgent className="h-4 w-4 shrink-0 text-subtle" aria-hidden />
               <span className="truncate text-sm font-medium">{g.client}</span>
               {!g.mine && <span className="truncate text-xs text-muted">{g.user.name || g.user.email}</span>}
-              <ScopeChips chips={[g.scope === "read" ? "Read only" : g.scope === "full" ? "Read and write" : "Limited"]} />
+              <ScopeChips chips={g.scopeChips ?? [g.scope === "read" ? "Read only" : g.scope === "full" ? "Read and write" : "Limited"]} />
+              {g.showOnlyUsableTools ? <span data-testid="grant-tool-list-chip" className="rounded-full bg-hover px-2 py-0.5 text-[11px] text-muted">Shows only its tools</span> : null}
             </div>
             <div className="flex items-center gap-3 text-xs text-subtle">
               <span>{g.lastUsedAt ? `used ${timeAgo(g.lastUsedAt)}` : `connected ${timeAgo(g.createdAt)}`}</span>

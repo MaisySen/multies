@@ -101,7 +101,7 @@ describe("custom fields", () => {
 
   it("works through the REST API and MCP, with webhooks for field changes", async () => {
     const p = await project();
-    const key = (await c.post("/api/developer/keys", { name: "Fields" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Fields", scope: "full" })).body.secret;
     const f = await api(key, "POST", `/projects/${p.id}/fields`, { name: "Stage", type: "select", options: [{ label: "Draft" }, { label: "Sent" }] });
     expect(f.status).toBe(201);
     const t = (await api(key, "POST", "/tasks", { title: "Quote", projectId: p.id, fields: { Stage: "Sent" } })).body.task;

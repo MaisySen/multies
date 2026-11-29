@@ -55,7 +55,7 @@ describe("task row counts and project status counts (R48)", () => {
     expect((await c.del(`/api/tasks/${s3.id}`)).status).toBe(200);
     expectConsistent(db);
     // comments: app, then v1 delete (soft delete)
-    const k = (await c.post("/api/developer/keys", { name: "API" })).body.secret as string;
+    const k = (await c.post("/api/developer/keys", { name: "API", scope: "full" })).body.secret as string;
     const v1 = async (method: string, path: string, body?: unknown) => {
       const res = await app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${k}`, host: "localhost", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
       return { status: res.status, body: await res.json().catch(() => null) };

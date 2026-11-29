@@ -30,7 +30,7 @@ beforeEach(async () => {
   projectId = (await c.post("/api/projects", { name: "Build", key: "MB" })).body.project.id;
   const made = (await c.post("/api/team/agents", { name: "Builder" })).body;
   builder = { id: made.member.userId, key: made.secret };
-  wsKey = (await c.post("/api/developer/keys", { name: "ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret;
 });
 
 /** A webhook trigger on the project, fired by hand `fires` times (each makes a new task and a queued run). */
@@ -80,7 +80,7 @@ describe("MCP agent_trigger_history (R30)", () => {
     const id = await firedTrigger(1);
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else");
-    const evilKey = (await other.post("/api/developer/keys", { name: "x" })).body.secret;
+    const evilKey = (await other.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     const evil = await mcpFor(evilKey);
     const refused = await evil.callTool({ name: "agent_trigger_history", arguments: { triggerId: id } });
     expect(refused.isError).toBe(true);

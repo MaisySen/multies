@@ -33,7 +33,7 @@ beforeEach(async () => {
   await owner.post(`/api/domains/${d.id}/verify`);
   await owner.post("/api/mailboxes", { domainId: d.id, localPart: "no-reply", displayName: "Haajir" });
   await owner.post("/api/mailboxes", { domainId: d.id, localPart: "hello", displayName: "Hello" });
-  key = (await owner.post("/api/developer/keys", { name: "HQ" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "HQ", scope: "full" })).body.secret;
   mia = new Client(ctx.app);
   await mia.signup("mia@haajir.test", "Mia Member", "");
   const u = (await ctx.db.select().from(users).where(eq(users.email, "mia@haajir.test")).get())!;

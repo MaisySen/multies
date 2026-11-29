@@ -11,6 +11,7 @@ import type { Deps } from "../../context";
 import { mailSchedules, messages } from "../../db/schema";
 import { newId } from "../../lib/crypto";
 import { badRequest, HttpError } from "../../lib/errors";
+import { hasScope } from "../../lib/api-scopes";
 import { chunkIds, inIds } from "../../lib/sql-chunks";
 import { queueRemoteChange, type RemoteAction } from "../connect";
 import { localFolderFor } from "../connect/sync";
@@ -83,6 +84,9 @@ async function unsnoozeRows(deps: Deps, actor: ScheduleActor, rows: Row[]) {
 export async function runBulkMail(deps: Deps, actor: ScheduleActor, input: BulkMailInput, queue?: QueueFn): Promise<{ updated: number; dueAt?: string }> {
   if (actor.scope === "read") throw new HttpError(403, "read_only_key", "This API key can only read.");
   const { action, to } = input;
+  if ((action === "delete" || action === "spam") && actor.scope && !hasScope(actor.scope, "mail:delete")) {
+    throw new HttpError(403, "insufficient_scope", "Permanent mail delete and spam require the mail:delete scope.");
+  }
   const ids = [...new Set(input.ids)];
   if (!ids.length) throw badRequest("Pick at least one message.");
   if (ids.length > BULK_MAIL_MAX) throw badRequest(`Up to ${BULK_MAIL_MAX} messages at a time.`);

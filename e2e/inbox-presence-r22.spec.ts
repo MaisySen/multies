@@ -29,7 +29,7 @@ test("a teammate sees viewing, then replying, then takes over the saved draft", 
   await a.page.request.post("/api/org/plan", { data: { plan: "pro" }, headers: a.headers });
   const adaName = "Ada Owner";
 
-  const keyRes = await a.page.request.post("/api/developer/keys", { data: { name: "R22 Presence Setup" }, headers: a.headers });
+  const keyRes = await a.page.request.post("/api/developer/keys", { data: { name: "R22 Presence Setup", scope: "full" }, headers: a.headers });
   expect(keyRes.status()).toBe(201);
   const apiKey = (await keyRes.json()).secret as string;
   const deskRes = await a.page.request.post(`${test.info().project.use.baseURL!}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Desk" } });

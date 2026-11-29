@@ -152,7 +152,7 @@ describe("bulk mail actions", () => {
 
   it("works on v1 and MCP, and read only keys can't change mail", async () => {
     const ids = await seed(4);
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const v1 = await api(key, "POST", "/mail/messages/bulk", { ids: ids.slice(0, 2), action: "archive" });
     expect(v1.status).toBe(200);
     expect(v1.body.updated).toBe(2);

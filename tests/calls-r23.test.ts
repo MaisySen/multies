@@ -255,7 +255,7 @@ describe("call status for agents: MCP and REST", () => {
     // Another workspace's key sees nothing.
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Eve bot" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Eve bot", scope: "full" })).body.secret;
     expect((await v1(otherKey, `/chat/channels/${g.id}/call`)).status).toBe(404);
     expect((await v1(otherKey, `/meetings/${call.meeting.id}/call`)).status).toBe(404);
   });

@@ -123,7 +123,7 @@ describe.skipIf(!process.env.CAPTURE_MCP_EXAMPLES)("capture MCP example results 
       else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
     }
     await c.post(`/api/domains/${domainId}/verify`);
-    const key = (await c.post("/api/developer/keys", { name: "Docs examples" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Docs examples", scope: "full" })).body.secret;
     const fetchViaApp = ((url: string | URL, init?: RequestInit) => ctx.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;
     const mcp = new McpClient({ name: "docs", version: "1.0.0" });
     await mcp.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/v1/mcp"), { requestInit: { headers: { authorization: `Bearer ${key}` } }, fetch: fetchViaApp }));

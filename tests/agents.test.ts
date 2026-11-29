@@ -42,7 +42,7 @@ beforeEach(async () => {
   await c.signup("owner@acme.io");
   domainId = (await c.post("/api/domains", { name: "acme.io" })).body.domain.id;
   await verify();
-  wsKey = (await c.post("/api/developer/keys", { name: "Agents" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "Agents", scope: "full" })).body.secret;
 });
 
 describe("parsing for agents", () => {
@@ -67,14 +67,12 @@ describe("agent inboxes over the API", () => {
     expect((await api(made.body.apiKey.secret, "GET", "/agents")).body.data).toHaveLength(1);
     // Agent inboxes don't count as mailboxes.
     expect((await c.get("/api/billing")).body.usage).toMatchObject({ mailboxes: 0, agentInboxes: 1 });
-    // An agent key posts in chat under the agent's name, not the key's (dogfood finding F2).
+    // MPLAT-19: an agent inbox key holds only mail:read and mail:send, so chat posts fail with 403 insufficient_scope.
     const channel = (await api(wsKey, "POST", "/chat/channels", { name: "agents-test" })).body;
     const channelId = channel.channel?.id ?? channel.id;
     const post = await api(made.body.apiKey.secret, "POST", `/chat/channels/${channelId}/messages`, { body: "Invoices are in." });
-    expect(post.status).toBe(201);
-    const read = await api(wsKey, "GET", `/chat/channels/${channelId}/messages`);
-    expect(JSON.stringify(read.body)).toContain("Invoice bot");
-    expect(JSON.stringify(read.body)).not.toContain("API key");
+    expect(post.status).toBe(403);
+    expect(post.body.error).toMatchObject({ code: "insufficient_scope", required: "chat:write" });
     const del = await api(wsKey, "DELETE", `/agents/${made.body.agent.id}`);
     expect(del.body).toEqual({ id: made.body.agent.id, deleted: true });
     expect((await api(wsKey, "GET", "/agents")).body.data).toEqual([]);
@@ -85,9 +83,9 @@ describe("agent inboxes over the API", () => {
     const a = (await api(wsKey, "POST", "/agents", { name: "A" })).body;
     const b = (await api(wsKey, "POST", "/agents", { name: "B" })).body;
     const key = a.apiKey.secret;
-    expect((await api(key, "GET", "/domains")).body.error.code).toBe("agent_key_scope");
+    expect((await api(key, "GET", "/domains")).body.error.code).toBe("insufficient_scope");
     expect((await api(key, "POST", "/messages", { mailboxId: a.agent.inboxId, to: ["x@example.com"] })).status).toBe(403);
-    expect((await api(key, "POST", "/agents", { name: "C" })).body.error.code).toBe("agent_key_scope");
+    expect((await api(key, "POST", "/agents", { name: "C" })).body.error.code).toBe("insufficient_scope");
     expect((await api(key, "GET", `/agents/${b.agent.id}/threads`)).status).toBe(403);
     expect((await api(key, "POST", `/agents/${b.agent.id}/send`, { to: ["x@example.com"], subject: "s", text: "t" })).status).toBe(403);
     await inbound(b.agent.address, "For B only", "secret");

@@ -187,7 +187,7 @@ describe("notes never leave the team", () => {
 
 describe("thread notes over the API and MCP", () => {
   it("lists, adds, edits and deletes over REST; read only keys only read; agent keys write as the agent", async () => {
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const made = await api(key, "POST", `/threads/${threadId}/comments`, { body: "From the API", mentions: ["maya@acme.io", ids.max] });
     expect(made.status).toBe(201);
     expect(made.body.comment.mentions).toEqual([{ userId: ids.maya, name: "Maya Lopez" }]);
@@ -214,13 +214,13 @@ describe("thread notes over the API and MCP", () => {
     // Another workspace's key can't see this thread.
     const other = new Client(ctx.app);
     await other.signup("eve@other.io", "Eve", "Other");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret;
     expect((await api(otherKey, "GET", `/threads/${threadId}/comments`)).status).toBe(404);
     expect((await api(otherKey, "POST", `/threads/${threadId}/comments`, { body: "x" })).status).toBe(404);
   });
 
   it("works over MCP, and read only keys can list but not write", async () => {
-    const key = (await owner.post("/api/developer/keys", { name: "MCP" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret;
     const mcp = await mcpFor(key);
     const added = data(await mcp.callTool({ name: "add_thread_comment", arguments: { threadId, body: "Checked the order, it shipped.", mentions: ["maya@acme.io"] } }));
     expect(added.comment.mentions).toEqual([{ userId: ids.maya, name: "Maya Lopez" }]);

@@ -372,7 +372,7 @@ describe("Tools developer API", () => {
     expect((await apiCall(ctx, readKey, "GET", "/tools")).status).toBe(200);
     expect((await apiCall(ctx, readKey, "POST", "/tools/jobs?op=compress", upload())).body.error.required).toBe("tools:run");
     const off = await setup({ ...ON, TOOLS_FEATURES: "workflows" });
-    const k2 = (await off.c.post("/api/developer/keys", { name: "f" })).body.secret as string;
+    const k2 = (await off.c.post("/api/developer/keys", { name: "f", scope: "full" })).body.secret as string;
     expect((await apiCall(off, k2, "GET", "/tools")).status).toBe(404);
   });
 });

@@ -80,7 +80,7 @@ describe("AIS1: history lines written outside recordWrite name the key or connec
   });
 
   it("a workspace key's bulk delete names the key; the person's own bulk delete does not", async () => {
-    const made = await c.post("/api/developer/keys", { name: "Cleanup bot" });
+    const made = await c.post("/api/developer/keys", { name: "Cleanup bot", scope: "full" });
     expect(made.status).toBe(201);
     const t1 = (await c.post("/api/tasks", { title: "Old one" })).body.task;
     const t2 = (await c.post("/api/tasks", { title: "Old two" })).body.task;

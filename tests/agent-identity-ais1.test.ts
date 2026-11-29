@@ -20,6 +20,7 @@ let owner: Client;
 let wsKey: string;
 let orgId: string;
 let domainId: string;
+let agentId: string;
 let agentKey: string;
 let inboxId: string;
 
@@ -53,9 +54,10 @@ beforeEach(async () => {
   orgId = (await owner.get("/api/account/me")).body.organization.id;
   domainId = (await owner.post("/api/domains", { name: "acme.io" })).body.domain.id;
   await verify(owner, domainId);
-  wsKey = (await owner.post("/api/developer/keys", { name: "Setup" })).body.secret;
+  wsKey = (await owner.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret;
   const made = await api(wsKey, "POST", "/agents", { name: "Agent", localPart: "agent" });
   expect(made.status).toBe(201);
+  agentId = made.body.agent.id;
   agentKey = made.body.apiKey.secret;
   inboxId = made.body.agent.inboxId;
 });
@@ -130,7 +132,7 @@ describe("AIS1 row 1: which addresses reach an agent", () => {
     const shared = await makeTestApp({ AGENT_MAIL_DOMAIN: "agents.example" });
     const boss = new Client(shared.app);
     await boss.signup("boss@nodomain.test", "No Domain");
-    const key = (await boss.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const key = (await boss.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
     const res = await shared.app.request("/api/v1/agents", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ name: "Helper", localPart: "helper-bot" }) });
     expect(res.status).toBe(201);
     const address = ((await res.json()) as { agent: { address?: string; email?: string } }).agent;
@@ -146,7 +148,7 @@ describe("AIS1 row 1: which addresses reach an agent", () => {
     const squat = new Client(ctx.app);
     await squat.signup("boss@squat.test", "Squatter");
     const claimed = (await squat.post("/api/domains", { name: "victim.example" })).body.domain.id as string;
-    const key = (await squat.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const key = (await squat.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
     const made = await api(key, "POST", "/agents", { name: "Ceo", localPart: "ceo", domainId: claimed });
     expect(made.status).toBe(201);
     expect(await agentAddress(ctx.db, "ceo@victim.example")).toBeNull();
@@ -184,8 +186,12 @@ describe("AIS1 row 1: no invite to an agent inbox, on any path", () => {
     expect(byPerson.body.error.code).toBe("agent_address");
     const byKey = await api(wsKey, "POST", `/projects/${project.id}/guests`, { email: "agent@acme.io" });
     expect(byKey.body.error.code).toBe("agent_address");
+    const byKeyAsAgent = await api(wsKey, "POST", `/projects/${project.id}/guests`, { email: "Agent@acme.io", agentId });
+    expect(byKeyAsAgent.body.error.code).toBe("agent_address");
+    // MPLAT-19: an agent key also cannot call /projects/:id/guests directly (insufficient_scope).
     const byAgent = await api(agentKey, "POST", `/projects/${project.id}/guests`, { email: "Agent@acme.io" });
-    expect(byAgent.body.error.code).toBe("agent_address");
+    expect(byAgent.status).toBe(403);
+    expect(byAgent.body.error.code).toBe("insufficient_scope");
     expect(await ctx.db.select().from(projectGuests)).toEqual([]);
     expect(await refusals("guest.invite_refused")).toHaveLength(3);
   });
@@ -351,7 +357,12 @@ describe("AIS1 row 1: a guest invite never goes out without a person", () => {
     // (a new agent starts with its own domains only once the guardrails branch is merged).
     await ctx.db.update(agents).set({ approvalMode: "never", allowedRecipients: null });
     const project = (await owner.post("/api/projects", { name: "Launch" })).body.project;
-    const r = await api(agentKey, "POST", `/projects/${project.id}/guests`, { email: "client@example.com" });
+    // MPLAT-19: an agent key holds only mail:read mail:send, so calling /projects/:id/guests directly gets 403 insufficient_scope.
+    const denied = await api(agentKey, "POST", `/projects/${project.id}/guests`, { email: "client@example.com" });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe("insufficient_scope");
+    // Inviting via a workspace key naming the agent still routes through the agent's inbox and waits for approval.
+    const r = await api(wsKey, "POST", `/projects/${project.id}/guests`, { email: "client@example.com", agentId });
     expect(r.status).toBe(201);
     expect(r.body.delivery.status).toBe("pending_approval");
     expect(await ctx.db.select().from(sendApprovals)).toHaveLength(1);
@@ -425,7 +436,7 @@ describe("AIS1 rows 41 and 52: an AI that joined as a person is flagged, kept ou
     const squat = new Client(ctx.app);
     await squat.signup("boss@squat.test", "Squatter");
     const claimed = (await squat.post("/api/domains", { name: "victim.example" })).body.domain.id as string;
-    const key = (await squat.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const key = (await squat.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
     expect((await api(key, "POST", "/agents", { name: "Ceo", localPart: "ceo", domainId: claimed })).status).toBe(201);
     const ownerId = (await owner.get("/api/account/me")).body.user.id as string;
     const flags = async () => {

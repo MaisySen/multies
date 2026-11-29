@@ -46,7 +46,7 @@ describe("D1 variable limit", () => {
     const last = res.body.tasks.find((t: { id: string }) => t.id === ids[149]);
     expect(last.subtasks).toMatchObject({ total: 1, done: 0 });
     expect(last.commentCount).toBe(1);
-    const key = (await owner.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const v1 = await ctx.app.request(`/api/v1/tasks?projectId=${projectId}&limit=200`, { headers: { host: "localhost", authorization: `Bearer ${key}` } });
     expect(v1.status).toBe(200);
   }, 60_000);

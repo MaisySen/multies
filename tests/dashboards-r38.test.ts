@@ -182,7 +182,7 @@ describe("R38 widget types: API and MCP", () => {
     const d = (await c.post("/api/dashboards", { name: "All new", widgets: all })).body.dashboard;
     expect(d.widgets.map((x: { type: string }) => x.type)).toEqual([...R38_WIDGET_TYPES]);
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
-    const full = (await c.post("/api/developer/keys", { name: "full" })).body.secret;
+    const full = (await c.post("/api/developer/keys", { name: "full", scope: "full" })).body.secret;
     const h = (k: string) => ({ host: "localhost", authorization: `Bearer ${k}`, "content-type": "application/json" });
     const res = await ctx.app.request(`/api/v1/dashboards/${d.id}/data?tz=UTC`, { headers: h(ro) });
     expect(res.status).toBe(200);

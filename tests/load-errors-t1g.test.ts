@@ -85,7 +85,7 @@ describe("T1G: server answers", () => {
   });
 
   it("T1-1: a malformed MCP body is a 400 JSON-RPC parse error, not a 500", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "MCP" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret as string;
     const res = await ctx.app.request("/api/v1/mcp", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{bad json" });
     expect(res.status).toBe(400);
     const body = await res.json() as { jsonrpc: string; error: { code: number; message: string }; id: null };

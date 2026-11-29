@@ -49,7 +49,7 @@ async function oauthToken() {
 }
 const data = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0].text);
 const text = (r: unknown) => (r as { content: { text: string }[] }).content[0].text;
-const key = async (name = "Bot") => (await c.post("/api/developer/keys", { name })).body.secret as string;
+const key = async (name = "Bot") => (await c.post("/api/developer/keys", { name, scope: "full" })).body.secret as string;
 const row = (id: string) => ctx.deps.db.select().from(tasks).where(eq(tasks.id, id)).get();
 const commentsOf = (id: string) => ctx.deps.db.select().from(taskComments).where(eq(taskComments.taskId, id)).all();
 

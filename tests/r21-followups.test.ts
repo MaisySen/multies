@@ -41,7 +41,7 @@ describe("bulk type", () => {
 
   it("works through REST and MCP with a write key and is refused for a read only key", async () => {
     const a = await task("A");
-    const full = (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+    const full = (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
     const ro = (await c.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret as string;
     const rest = await ctx.app.request("/api/v1/tasks/bulk", { method: "POST", headers: { authorization: `Bearer ${full}`, "content-type": "application/json", host: "localhost" }, body: JSON.stringify({ ids: [a.id], patch: { type: "story" } }) });
     expect(rest.status).toBe(200);
@@ -55,7 +55,7 @@ describe("bulk type", () => {
 describe("MCP tasks carry estimates and sprints", () => {
   it("create_task and update_task take points and sprintId; null moves back to the backlog", async () => {
     const sprint = (await c.post("/api/sprints", { projectId })).body.sprint as { id: string };
-    const key = (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
     const mcp = await mcpFor(key);
     const made = data(await mcp.callTool({ name: "create_task", arguments: { title: "Agent task", projectId, points: 3, sprintId: sprint.id, type: "story" } })).task;
     expect(made).toMatchObject({ points: 3, sprintId: sprint.id, type: "story" });

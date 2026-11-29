@@ -55,9 +55,20 @@ const TOKEN_RE = /(<@(?:member|agent):[A-Za-z0-9_-]+>|<#(?:task|thread|doc):[A-Z
 /** TD5: with MENTIONS_TD5 on, every record type is a chip (resolved on the server for this reader). */
 const TOKEN_RE_TD5 = /(<@(?:member|agent):[A-Za-z0-9_-]+>|<#(?:task|thread|doc|project|contact|deal|meeting|form|invoice):[A-Za-z0-9_.@-]+>|<!(?:channel|here)>)/g;
 
+const isFromOutside = (body: string) => body.startsWith("[External form submission]");
+
 /** Message text with mentions as names and links as chips. Never renders HTML from the message. */
 function Body({ m }: { m: ChatMessage }) {
   const on = useMentionsOn();
+  if (isFromOutside(m.body)) {
+    const hasUrl = /https?:\/\//i.test(m.body);
+    return (
+      <div>
+        <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.body}</p>
+        {hasUrl && <p className="mt-1 text-[11.5px] text-muted" data-testid="from-outside-link-warning">From outside: links in this message are not clickable.</p>}
+      </div>
+    );
+  }
   const parts = m.body.split(on ? TOKEN_RE_TD5 : TOKEN_RE);
   return (
     <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
@@ -119,6 +130,7 @@ function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onRea
           <time className="text-[11.5px] text-subtle" dateTime={m.createdAt}>{mailDate(m.createdAt)}</time>
           {m.editedAt && !m.deleted && <span className="text-[11px] text-subtle">{tr("chat.edited")}</span>}
           {m.announcement && !m.deleted && <span className="rounded bg-brand/15 px-1.5 text-[11px] text-brand-hover" data-testid="announcement-label">{tr("chat.announcement")}</span>}
+          {isFromOutside(m.body) && !m.deleted && <span className="rounded bg-warn/15 px-1.5 text-[11px] text-warn" data-testid="from-outside-label">From outside</span>}
           {m.pinnedAt && !m.deleted && <span className="inline-flex items-center gap-1 text-[11px] text-subtle" data-testid="pinned-label"><IconPin className="h-3 w-3" aria-hidden />{tr("chat.pinned")}{m.pinnedBy ? ` by ${m.pinnedBy}` : ""}</span>}
           {compact && !m.deleted && (
             <button type="button" onClick={() => setSheet(true)} aria-label={tr("chat.message_actions")} aria-haspopup="dialog" data-testid="message-more" className="-my-3 -mr-2 ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-lg text-subtle active:bg-elevated">

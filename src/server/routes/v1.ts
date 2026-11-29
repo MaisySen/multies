@@ -20,6 +20,7 @@ import { createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, lis
 import { createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
 import { resolveApiKey } from "../services/developer/api-keys";
 import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
+import { checkRateLimit } from "../lib/rate-limit";
 import { resolveOAuthToken } from "../services/developer/oauth";
 import { noteRequestCaller } from "../lib/request-caller";
 import { WEBHOOK_EVENTS, createEndpoint, deleteEndpoint, listEndpoints } from "../services/developer/webhooks";
@@ -61,7 +62,7 @@ import { registerDocVersionV1Routes } from "./doc-versions-r39"; // R39: page hi
 import { registerDashboardRoutes } from "./v1-r24-dashboards";
 import { registerFormulaRoutes } from "./v1-r24-formulas";
 import { registerWorkImportRoutes } from "./v1-work-import";
-import { isDataExportStart, registerDataMoveRoutes } from "./v1-data-move";
+import { registerDataMoveRoutes } from "./v1-data-move";
 import { registerR21Routes } from "./v1-r21";
 import { registerEpicRoutes } from "./v1-r21-types";
 import { registerTaskBulkRoutes } from "./v1-tasks-bulk";
@@ -178,8 +179,12 @@ const apiKeyAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const header = c.req.header("authorization");
   const isMcp = c.req.path === "/mcp" || c.req.path.endsWith("/mcp");
   // OAuth access tokens (round 20) are issued for the MCP endpoint only; API keys work everywhere.
-  const auth = (await resolveApiKey(c.var.deps, header)) ?? (isMcp ? await resolveOAuthToken(c.var.deps, header) : null);
+  const auth = header ? ((await resolveApiKey(c.var.deps, header)) ?? (isMcp ? await resolveOAuthToken(c.var.deps, header) : null)) : null;
   if (!auth) {
+    // MPLAT-54: count missing or invalid credentials against a tight per-IP auth bucket (never per raw header)
+    // so arbitrary bogus Bearer tokens cannot bypass rate limits or flood D1.
+    const unauthLimited = await checkRateLimit(c, "auth", `v1-unauth:${c.var.ip}`, { countReads: true });
+    if (unauthLimited) return unauthLimited;
     if (isMcp) {
       // Tells MCP clients where to sign in (RFC 9728): Claude, ChatGPT and Cursor follow this.
       const origin = new URL(c.req.url).origin;
@@ -190,8 +195,15 @@ const apiKeyAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     }
     throw unauthorized("Send an API key: Authorization: Bearer mm_live_...");
   }
+  const keyLimited = await checkRateLimit(c, "api", `v1-key:${auth.apiKeyId}`, { countReads: true });
+  if (keyLimited) return keyLimited;
+  if (c.req.method === "POST" && /\/data-moves\/exports$/.test(c.req.path)) {
+    const exportLimited = await checkRateLimit(c, "auth", `v1-export:${auth.apiKeyId}`, { countReads: true });
+    if (exportLimited) return exportLimited;
+  }
   // MCP speaks JSON-RPC over POST; its write tools check the key's scope themselves.
-  if (auth.scope === "read" && c.req.method !== "GET" && !c.req.path.endsWith("/mcp") && !isSnippetRender(c.req.method, c.req.path) && !isSplitPreview(c.req.method, c.req.path) && !isAuthHookPreview(c.req.method, c.req.path) && !isDataExportStart(c.req.method, c.req.path)) throw new HttpError(403, "read_only_key", "This API key can only read.");
+  const isReadPostPreview = /\/work-imports\/preview$/.test(c.req.path) || /\/data-moves\/imports\/preview$/.test(c.req.path);
+  if (auth.scope === "read" && c.req.method !== "GET" && !c.req.path.endsWith("/mcp") && !isReadPostPreview && !isSnippetRender(c.req.method, c.req.path) && !isSplitPreview(c.req.method, c.req.path) && !isAuthHookPreview(c.req.method, c.req.path)) throw new HttpError(403, "read_only_key", "This API key can only read.");
   // R36: a key with per area scopes needs the route's scope (preset "full" and "read" keys keep the check above).
   if (!isPresetScope(auth.scope) && !c.req.path.endsWith("/mcp")) {
     const sub = c.req.path.replace(/^.*?\/api\/v1(?=\/|$)/, "") || "/";

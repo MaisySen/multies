@@ -61,7 +61,7 @@ beforeEach(async () => {
   owner = new Client(ctx.app);
   await owner.signup("owner@haajir.test", "Olive Owner");
   await workspace(owner, "haajir.test");
-  key = (await owner.post("/api/developer/keys", { name: "Haajir HQ" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "Haajir HQ", scope: "full" })).body.secret;
 });
 
 describe("rendering (pure)", () => {
@@ -231,7 +231,7 @@ describe("permissions", () => {
 
     const other = new Client(ctx.app);
     await other.signup("boss@other.test", "Other Boss");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret as string;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret as string;
     expect((await api(otherKey, "PATCH", `/auth-email-hooks/${id}`, { branding: { footer: "mine now" } })).status).toBe(404);
     expect((await api(otherKey, "POST", `/auth-email-hooks/${id}/preview?type=signup`)).status).toBe(404);
     expect((await api(key, "GET", "/auth-email-hooks")).body.hooks[0].branding).toBeNull();
@@ -263,7 +263,7 @@ describe("permissions", () => {
     expect(roRes.content[0].text).toMatch(/read_only_key/);
     const other = new Client(ctx.app);
     await other.signup("boss@other.test", "Other Boss");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret as string;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret as string;
     const nf = await (await connect(otherKey)).callTool({ name: "update_auth_email_hook", arguments: { hookId: id, branding: null } }) as { content: { text: string }[]; isError?: boolean };
     expect(nf.isError).toBe(true);
     expect(nf.content[0].text).toMatch(/not_found/);

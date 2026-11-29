@@ -19,7 +19,7 @@ async function setup() {
   const c = new Client(t.app);
   await c.signup("owner.retry55@acme.io", "Olive Owner");
   await c.post("/api/org/plan", { plan: "pro" });
-  const owner = (await c.post("/api/developer/keys", { name: "r55" })).body.secret as string;
+  const owner = (await c.post("/api/developer/keys", { name: "r55", scope: "full" })).body.secret as string;
   const headers = (secret: string, extra: Record<string, string>) => ({ host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream", ...extra });
   const keyed = (key?: string): Record<string, string> => (key ? { "idempotency-key": key } : {});
   const post = async (body: unknown, extra: Record<string, string> = {}, secret = owner) => {

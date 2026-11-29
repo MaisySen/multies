@@ -88,7 +88,7 @@ describe("pinned chat messages", () => {
 
 describe("round 12 public API routes", () => {
   it("updates a channel, pins a message, creates templates from scratch and deletes a doc", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Org setup script" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "Org setup script", scope: "full" })).body.secret as string;
     const ch = (await v1(key, "POST", "/chat/channels", { name: "releases" })).body.channel;
     const up = await v1(key, "PATCH", `/chat/channels/${ch.id}`, { topic: "Every release, with notes." });
     expect(up.status).toBe(200);

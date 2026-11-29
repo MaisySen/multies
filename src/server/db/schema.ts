@@ -540,7 +540,7 @@ export const apiKeys = sqliteTable("api_keys", {
   prefix: text("prefix").notNull(),
   keyHash: text("key_hash").notNull(),
   /** `full`, `read`, or (R36) a space separated list of per area scopes (src/server/lib/api-scopes.ts). */
-  scope: text("scope").notNull().default("full"),
+  scope: text("scope").notNull().default("read"),
   /** An agent key acts only as this agent: its own inbox and the mailboxes it was given. */
   agentId: text("agent_id"),
   lastUsedAt: ts("last_used_at"),
@@ -1848,8 +1848,8 @@ export const oauthGrants = sqliteTable("oauth_grants", {
   clientId: text("client_id").notNull().references(() => oauthClients.id, { onDelete: "cascade" }),
   orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  /** `read` or `full`. */
-  scope: text("scope", { enum: ["full", "read"] }).notNull().default("read"),
+  /** `read`, `full`, or (AIS1 / R36) a space separated list of per area scopes (plus optional list:scoped). */
+  scope: text("scope").notNull().default("read"),
   redirectUri: text("redirect_uri").notNull(),
   codeHash: text("code_hash"),
   codeChallenge: text("code_challenge"),

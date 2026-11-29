@@ -89,7 +89,7 @@ describe("M4: routes that read stored address lists", () => {
   });
 
   it("an agent's reply-all reads a message whose to and cc hold plain strings", async () => {
-    const wsKey = (await c.post("/api/developer/keys", { name: "Agents" })).body.secret as string;
+    const wsKey = (await c.post("/api/developer/keys", { name: "Agents", scope: "full" })).body.secret as string;
     const call = async (key: string, method: string, path: string, body?: unknown) => {
       const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
       return { status: res.status, body: await res.json() as any }; // eslint-disable-line @typescript-eslint/no-explicit-any

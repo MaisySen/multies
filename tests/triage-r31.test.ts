@@ -161,7 +161,7 @@ describe("notification triage (v1 + MCP)", () => {
 
   it("v1 lists by view and marks done, undone and snoozed; read keys are refused writes", async () => {
     const { mate, list } = await seed("admin");
-    const made = await mate.client.post("/api/developer/keys", { name: "sam" });
+    const made = await mate.client.post("/api/developer/keys", { name: "sam", scope: "full" });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const key = made.body.secret as string;
     const readKey = (await mate.client.post("/api/developer/keys", { name: "reader", scope: "read" })).body.secret as string;
@@ -181,7 +181,7 @@ describe("notification triage (v1 + MCP)", () => {
 
   it("MCP notification_list, notification_done, notification_snooze, notification_undone", async () => {
     const { mate, list } = await seed("admin");
-    const key = (await mate.client.post("/api/developer/keys", { name: "sam" })).body.secret as string;
+    const key = (await mate.client.post("/api/developer/keys", { name: "sam", scope: "full" })).body.secret as string;
     const mcp = await mcpFor(key);
     const names = (await mcp.listTools()).tools.map((t) => t.name);
     for (const n of ["notification_list", "notification_done", "notification_snooze", "notification_undone", "catchup_get"]) expect(names).toContain(n);
@@ -273,7 +273,7 @@ describe("catch-up", () => {
   it("v1 GET /catchup and MCP catchup_get", async () => {
     const mate = await teammate();
     const g = await general();
-    const key = (await c.post("/api/developer/keys", { name: "olive" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "olive", scope: "full" })).body.secret as string;
     expect((await api(key, "POST", "/catchup/visit", { type: "channel", id: g.id })).body.written).toBe(true);
     await mate.client.post(`/api/chat/channels/${g.id}/messages`, { body: "Hello" });
     const r = await api(key, "GET", `/catchup?type=channel&id=${g.id}`);

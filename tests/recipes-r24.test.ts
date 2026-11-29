@@ -289,7 +289,7 @@ describe("REST and MCP", () => {
   beforeEach(() => setup());
 
   it("lists and enables through /api/v1 and MCP; read only keys can list but not enable; another workspace's key sees its own state", async () => {
-    const full = (await c.post("/api/developer/keys", { name: "full" })).body.secret;
+    const full = (await c.post("/api/developer/keys", { name: "full", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const h = (k: string) => ({ host: "localhost", authorization: `Bearer ${k}`, "content-type": "application/json" });
     const list = await (await ctx.app.request("/api/v1/automations/recipes", { headers: h(ro) })).json() as { recipes: { key: string; on: boolean }[] };
@@ -301,7 +301,7 @@ describe("REST and MCP", () => {
     expect(bad.status).toBe(422);
     const other = new Client(ctx.app);
     await other.signup("eve@evil.io", "Eve");
-    const evil = (await other.post("/api/developer/keys", { name: "k" })).body.secret;
+    const evil = (await other.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     const theirs = await (await ctx.app.request("/api/v1/automations/recipes", { headers: h(evil) })).json() as { recipes: { key: string; on: boolean }[] };
     expect(theirs.recipes.find((r) => r.key === "done_post_channel")!.on).toBe(false);
     expect((await ctx.app.request("/api/v1/automations/recipes/done_post_channel/enable", { method: "POST", headers: h(evil), body: JSON.stringify({ blanks: { channelId: chan } }) })).status).toBe(422);

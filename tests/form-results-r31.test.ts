@@ -32,7 +32,7 @@ beforeEach(async () => {
   ctx = await makeTestApp();
   c = new Client(ctx.app);
   await c.signup("owner@acme.io");
-  key = (await c.post("/api/developer/keys", { name: "Forms" })).body.secret;
+  key = (await c.post("/api/developer/keys", { name: "Forms", scope: "full" })).body.secret;
 });
 
 async function makeForm() {

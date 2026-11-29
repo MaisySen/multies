@@ -70,7 +70,7 @@ beforeEach(async () => {
   orgId = (await c.get("/api/account/me")).body.organization.id;
   domainId = (await c.post("/api/domains", { name: "acme.io" })).body.domain.id;
   await verify(c, domainId);
-  wsKey = (await c.post("/api/developer/keys", { name: "Agents" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "Agents", scope: "full" })).body.secret;
 });
 
 describe("AIS1 row 4: a key or an AI app creates agents only at 'a person approves every message'", () => {
@@ -467,7 +467,7 @@ describe("AIS1 row 51: safe defaults for every new agent", () => {
     const d = new Client(ctx.app);
     await d.signup("solo@bakery.example");
     await d.post("/api/domains", { name: "bakery.example" }); // added, not verified
-    const key = (await d.post("/api/developer/keys", { name: "Agents" })).body.secret;
+    const key = (await d.post("/api/developer/keys", { name: "Agents", scope: "full" })).body.secret;
     expect((await api(key, "POST", "/agents", { name: "Baker" })).body.agent.allowedRecipients).toEqual(["solo@bakery.example"]);
     expect((await d.post("/api/agents", { name: "Baker two" })).body.agent.allowedRecipients).toEqual(["solo@bakery.example"]);
   });

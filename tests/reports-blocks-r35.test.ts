@@ -178,7 +178,7 @@ describe("blocks", () => {
 
   it("works over the public API and MCP", async () => {
     const sam = await teammate();
-    const full = (await a.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+    const full = (await a.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
     const res = await ctx.app.request("/api/v1/blocks", { headers: { authorization: `Bearer ${full}`, host: "localhost" } });
     expect([200, 403]).toContain(res.status);
     const bot = await mcpFor(full);

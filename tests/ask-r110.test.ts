@@ -161,7 +161,7 @@ describe("asking (member, admin, guest, key, revoked access)", () => {
     expect((await guest.post("/api/guest/accept", { token })).status).toBe(200);
     expect((await guest.get("/api/ask/state")).status).toBe(401);
     expect((await guest.post("/api/ask", { question: "harbour plans" })).status).toBe(401);
-    const key = (await c.post("/api/developer/keys", { name: "Ops" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
     const res = await ctx.app.request("/api/ask/state", { headers: { authorization: `Bearer ${key}`, host: "localhost" } });
     expect([401, 403]).toContain(res.status);
   });

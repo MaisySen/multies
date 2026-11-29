@@ -13,7 +13,7 @@ async function setup() {
   const t = await makeTestApp();
   const c = new Client(t.app);
   await c.signup("owner.r53imp@acme.io", "Olive Owner");
-  const secret = (await c.post("/api/developer/keys", { name: "rw" })).body.secret as string;
+  const secret = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret as string;
   const v1 = async (method: string, path: string, body?: unknown, key?: string) => {
     const r = await t.app.request(`/api/v1${path}`, { method, headers: { host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> };

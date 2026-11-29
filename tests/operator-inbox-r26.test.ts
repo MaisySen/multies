@@ -102,8 +102,8 @@ describe("delivery into the operator's shared inbox", () => {
       return { status: res.status, body: await res.json() };
     };
     const ro = (await op.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret as string;
-    const full = (await op.post("/api/developer/keys", { name: "Full" })).body.secret as string;
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret as string;
+    const full = (await op.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret as string;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret as string;
     expect((await v1(ro, "POST", "/inbound-keys")).status).toBe(403);
     const made = await v1(full, "POST", "/inbound-keys");
     expect(made.status).toBe(201);

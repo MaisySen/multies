@@ -113,7 +113,7 @@ describe("chat reactions", () => {
     expect((await react(stranger, pub.id, "\u{1F44D}")).status).toBe(404);
 
     // MCP: a full key reacts in public channels only; a read only key can't react.
-    const full = (await c.post("/api/developer/keys", { name: "Bot" })).body.secret;
+    const full = (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret;
     const bot = await mcpFor(full);
     const ok = await bot.callTool({ name: "react_to_chat_message", arguments: { messageId: pub.id, emoji: "\u2705" } });

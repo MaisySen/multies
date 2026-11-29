@@ -11,21 +11,26 @@
  */
 
 export const SCOPE_AREAS = [
-  { area: "mail", label: "Mail", read: "mail:read", write: "mail:send", readLabel: "Read mail", writeLabel: "Send and change mail", note: "Inboxes, threads, search, sends, replies, snippets and splits." },
+  { area: "mail", label: "Mail", read: "mail:read", write: "mail:send", readLabel: "Read mail", writeLabel: "Send and change mail", note: "Inboxes, threads, search, sends, replies, snippets and splits.", extra: [{ scope: "mail:delete", label: "Permanent delete and spam" }] },
   { area: "tasks", label: "Tasks and projects", read: "tasks:read", write: "tasks:write", readLabel: "Read", writeLabel: "Create and change", note: "Tasks, projects, sprints, goals, time, dashboards and notifications." },
   { area: "chat", label: "Chat", read: "chat:read", write: "chat:write", readLabel: "Read", writeLabel: "Post and change", note: "Channels, threads, reactions, reports and blocks." },
   { area: "docs", label: "Docs and forms", read: "docs:read", write: "docs:write", readLabel: "Read", writeLabel: "Create and change", note: "Docs, forms, results and share links." },
   { area: "calendar", label: "Calendar and meetings", read: "calendar:read", write: "calendar:write", readLabel: "Read", writeLabel: "Schedule and change", note: "Meetings, notes, transcripts, calls and booking." },
   { area: "contacts", label: "Contacts and deals", read: "contacts:read", write: "contacts:write", readLabel: "Read", writeLabel: "Create and change", note: "Contacts, companies, deals and timelines." },
   { area: "tools", label: "Tools", read: "tools:read", write: "tools:run", readLabel: "List tools and read jobs", writeLabel: "Run tools and workflows", note: "Document tools, jobs, downloads and saved workflows." },
-  { area: "admin", label: "Workspace admin", read: "admin:read", write: "admin:write", readLabel: "Read", writeLabel: "Change", note: "Domains, mailboxes, aliases, webhooks, integrations, agent members, guests and invites." },
+  { area: "admin", label: "Workspace admin", read: "admin:read", write: "admin:write", readLabel: "Read", writeLabel: "Change", note: "Domains, mailboxes, aliases, webhooks, integrations, exports, agent members, guests and invites.", extra: [{ scope: "admin:export", label: "Export workspace" }] },
 ] as const;
 
 export type ScopeArea = (typeof SCOPE_AREAS)[number]["area"];
-export type Scope = (typeof SCOPE_AREAS)[number]["read"] | (typeof SCOPE_AREAS)[number]["write"];
-export const ALL_SCOPES: Scope[] = SCOPE_AREAS.flatMap((a) => [a.read, a.write]);
+export type ExtraScope = "mail:delete" | "admin:export";
+export type Scope = (typeof SCOPE_AREAS)[number]["read"] | (typeof SCOPE_AREAS)[number]["write"] | ExtraScope;
+export const ALL_SCOPES: Scope[] = SCOPE_AREAS.flatMap((a) => [a.read, a.write, ...("extra" in a ? a.extra.map((e) => e.scope) : [])]) as Scope[];
 export const READ_SCOPES: Scope[] = SCOPE_AREAS.map((a) => a.read);
-const WRITE_TO_READ = new Map<string, string>(SCOPE_AREAS.map((a) => [a.write, a.read]));
+const WRITE_TO_READ = new Map<string, string>([
+  ...SCOPE_AREAS.map((a): [string, string] => [a.write, a.read]),
+  ["mail:delete", "mail:read"],
+  ["admin:export", "admin:read"],
+]);
 
 /** The two presets every key had before R36, kept as named values so old keys work exactly as before. */
 export const SCOPE_PRESETS = [
@@ -80,7 +85,11 @@ export function scopeChips(stored: string | null | undefined): string[] {
   if (v === "full" || v === "") return ["Full access"];
   if (v === "read") return ["Read only"];
   const g = grantedScopes(v);
-  return SCOPE_AREAS.filter((a) => g.has(a.read)).map((a) => `${a.label}: ${g.has(a.write) ? a.writeLabel.toLowerCase() : "read"}`);
+  return SCOPE_AREAS.filter((a) => g.has(a.read)).map((a) => {
+    const base = g.has(a.write) ? a.writeLabel.toLowerCase() : "read";
+    const extras = ("extra" in a ? a.extra : []).filter((e) => g.has(e.scope)).map((e) => e.label.toLowerCase());
+    return `${a.label}: ${[base, ...extras].join(", ")}`;
+  });
 }
 
 // ------------------------------------------------------------------------ MCP tools
@@ -106,8 +115,14 @@ for (const [area, list] of Object.entries(TOOL_AREAS)) for (const n of (list ?? 
 export const toolArea = (name: string): ScopeArea | null => TOOL_AREA.get(name) ?? null;
 export const listedTools = () => [...TOOL_AREA.keys()];
 
+const TOOL_SCOPE_OVERRIDES: Partial<Record<string, Scope>> = {
+  export_workspace: "admin:export",
+};
+
 /** The scope one MCP tool call needs; "full" when the tool is not in the map (fail closed). */
 export function toolScope(name: string, readOnly: boolean): Scope | "full" {
+  const override = TOOL_SCOPE_OVERRIDES[name];
+  if (override) return override;
   const area = TOOL_AREA.get(name);
   if (!area) return "full";
   const a = SCOPE_AREAS.find((x) => x.area === area)!;
@@ -136,13 +151,14 @@ const ROUTE_OVERRIDES: Record<string, ScopeArea> = {
 /** Public routes with no key at all (the spec, the reference page). */
 const ROUTE_PUBLIC = new Set(["openapi.json", "reference", "reference.js", "mcp"]);
 /** POSTs that only render or preview (read only keys could always call them). */
-const ROUTE_READ_POSTS = [/^\/snippets\/[^/]+\/render$/, /^\/mail\/splits\/preview$/, /^\/auth-email-hooks\/[^/]+\/preview$/, /^\/auth-email-settings\/preview$/, /^\/work-imports\/preview$/, /^\/data-moves\/imports\/preview$/, /^\/data-moves\/exports$/];
+const ROUTE_READ_POSTS = [/^\/snippets\/[^/]+\/render$/, /^\/mail\/splits\/preview$/, /^\/auth-email-hooks\/[^/]+\/preview$/, /^\/auth-email-settings\/preview$/, /^\/work-imports\/preview$/, /^\/data-moves\/imports\/preview$/];
 
 /** The scope a /api/v1 request needs. `path` is relative to /api/v1 (a route pattern or a real path). null: no scope (public or MCP, which checks per tool). "full": not mapped. */
 export function routeScope(method: string, path: string, pattern?: string): Scope | "full" | null {
   const seg = path.split("/")[1] ?? "";
   if (ROUTE_PUBLIC.has(seg)) return null;
   const m = method.toUpperCase();
+  if (m === "POST" && /^\/data-moves\/exports$/.test(path)) return "admin:export";
   const area = (pattern && ROUTE_OVERRIDES[`${m} ${pattern}`]) || ROUTE_AREAS[seg];
   if (!area) return "full";
   const a = SCOPE_AREAS.find((x) => x.area === area)!;

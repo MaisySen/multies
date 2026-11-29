@@ -262,13 +262,15 @@ export function registerAgentRoutes(api: OpenAPIHono<AppEnv>) {
         const g = await deps.db.select({ revokedAt: oauthGrants.revokedAt, scope: oauthGrants.scope, member: members.id }).from(oauthGrants)
           .leftJoin(members, and(eq(members.userId, oauthGrants.userId), eq(members.organizationId, oauthGrants.orgId)))
           .where(and(eq(oauthGrants.id, grantId), eq(oauthGrants.orgId, actor.orgId))).get();
-        return !!g && !g.revokedAt && !!g.member && sameScope(g.scope);
+        return !!g && !g.revokedAt && !!g.member && sameScope(splitToolList(g.scope).scope);
       }
       if (!actor.apiKeyId) return true;
-      const k = await deps.db.select({ id: apiKeys.id, scope: apiKeys.scope, member: members.id }).from(apiKeys)
+      const k = await deps.db.select({ id: apiKeys.id, scope: apiKeys.scope, agentId: apiKeys.agentId, member: members.id }).from(apiKeys)
         .leftJoin(members, and(eq(members.userId, apiKeys.createdByUserId), eq(members.organizationId, apiKeys.orgId)))
         .where(and(eq(apiKeys.id, actor.apiKeyId), eq(apiKeys.orgId, actor.orgId))).get();
-      return !!k && !(actor.userId && !k.member) && sameScope(splitToolList(k.scope).scope);
+      const kPlain = k ? splitToolList(k.scope).scope : "";
+      const kScope = k?.agentId && (!kPlain || kPlain === "full") ? "mail:read mail:send" : kPlain;
+      return !!k && !(actor.userId && !k.member) && sameScope(kScope);
     };
     const stillValid = async () => (await keyValid()) && getAgent(deps, actor.orgId, id).then(() => true, () => false);
     return streamSSE(c, async (stream) => {
