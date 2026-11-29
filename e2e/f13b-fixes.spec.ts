@@ -160,7 +160,9 @@ test("top bar Create menu opens for the owner at 1280 on My Work, Tools and Temp
   await page.getByLabel("Site address").fill(`f13b-${uniq()}`);
   await page.getByRole("button", { name: "Start a site" }).click();
   await expect(page.getByRole("tab", { name: "Blog" })).toBeVisible({ timeout: 20_000 });
-  for (const path of ["/app/my-work", "/app/tools", "/app/tools/templates?view=contracts"]) {
+  const cfg = (await (await page.request.get("/api/config")).json()) as { tools?: boolean; toolFeatures?: string[] };
+  const paths = ["/app/my-work", "/app/tools", "/app/templates", ...(cfg.tools && (cfg.toolFeatures ?? []).includes("templates") ? ["/app/tools/templates?view=contracts"] : [])];
+  for (const path of paths) {
     await page.goto(path);
     await page.getByTestId("create-menu").click();
     const menu = page.getByRole("menu");
