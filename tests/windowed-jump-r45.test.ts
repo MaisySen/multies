@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isJump } from "@/web/lib/use-windowed-list";
+import { isJump, sameKeys } from "@/web/lib/use-windowed-list";
 
 describe("R45 isJump (light cards while a column is jump scrolled)", () => {
   it("a normal scroll is not a jump", () => {
@@ -15,5 +15,15 @@ describe("R45 isJump (light cards while a column is jump scrolled)", () => {
   it("small boxes still need at least 400 px", () => {
     expect(isJump(0, 390, 200)).toBe(false);
     expect(isJump(0, 401, 200)).toBe(true);
+  });
+
+  it("sameKeys treats equal arrays with new references as unchanged (WEB-1A)", () => {
+    const a = ["tsk_1", "tsk_2", "tsk_3"];
+    expect(sameKeys(a, a)).toBe(true);
+    expect(sameKeys(a, ["tsk_1", "tsk_2", "tsk_3"])).toBe(true);
+    expect(sameKeys(a, ["tsk_1", "tsk_3", "tsk_2"])).toBe(false);
+    expect(sameKeys(a, ["tsk_1", "tsk_2"])).toBe(false);
+    expect(sameKeys(undefined, undefined)).toBe(true);
+    expect(sameKeys(a, undefined)).toBe(false);
   });
 });

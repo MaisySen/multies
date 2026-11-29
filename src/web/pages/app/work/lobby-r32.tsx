@@ -142,7 +142,7 @@ export function LobbyRequests({ meetingId, className }: { meetingId?: string; cl
   }, [q.data]);
   if (!waiting.length) return null;
   const onKey = (e: React.KeyboardEvent, id: string) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || !e.key) return;
     const k = e.key.toLowerCase();
     if (k === LOBBY_KEYS.admit) { e.preventDefault(); decide.mutate({ lobbyId: id, decision: "admit" }); }
     if (k === LOBBY_KEYS.deny) { e.preventDefault(); decide.mutate({ lobbyId: id, decision: "deny" }); }

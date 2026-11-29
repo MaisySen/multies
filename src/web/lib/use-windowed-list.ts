@@ -63,6 +63,14 @@ export function findScrollParent(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/** R44 / WEB-1A: structural check so inline `rows.map((r) => r.id)` arrays do not thrash offsets or layout effects. */
+export function sameKeys(a?: readonly string[], b?: readonly string[]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 /** Pure range math, exported for tests: which rows cover `offset` to `offset + viewport`, plus overscan. */
 export function windowRange(count: number, rowHeight: number, offset: number, viewport: number, overscan: number): [number, number] {
   const h = Math.max(1, rowHeight);
@@ -127,17 +135,32 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
   const sizes = useRef(new Map<string, number>());
   const sizeSum = useRef(0);
   const measuredSig = useRef("");
-  // R45: a new keys array (tasks changed, edited or moved) measures the window again.
+  // R45: new key values (tasks changed, edited or moved) measure the window again; identical fresh arrays do not.
   const keysVersion = useRef(0);
-  const lastKeys = useRef(keys);
-  if (lastKeys.current !== keys) { lastKeys.current = keys; keysVersion.current++; }
+  const stableKeys = useRef(keys);
+  if (!sameKeys(stableKeys.current, keys)) { stableKeys.current = keys; keysVersion.current++; }
+  const activeKeys = stableKeys.current;
   const [sizesVersion, setSizesVersion] = useState(0);
-  const variable = !!keys && keys.length === count;
-  const offsets = useMemo(() => (windowed && variable ? rowOffsets(keys!, sizes.current, rowHeight) : null),
+  const variable = !!activeKeys && activeKeys.length === count;
+  const offsets = useMemo(() => (windowed && variable ? rowOffsets(activeKeys!, sizes.current, rowHeight) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [windowed, variable, keys, rowHeight, sizesVersion]);
+    [windowed, variable, activeKeys, rowHeight, sizesVersion]);
   const oRef = useRef(offsets);
   oRef.current = offsets;
+  // WEB-1A: break synchronous measure/compute ping-pong before React's nested update limit (#185).
+  const layoutUpdates = useRef(0);
+  const layoutReset = useRef(false);
+  const canUpdateInLayout = useCallback(() => {
+    if (!layoutReset.current) {
+      layoutReset.current = true;
+      const reset = () => { layoutUpdates.current = 0; layoutReset.current = false; };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(reset);
+      else setTimeout(reset, 0);
+    }
+    if (layoutUpdates.current >= 6) return false;
+    layoutUpdates.current++;
+    return true;
+  }, []);
 
   const scroller = useCallback(() => scrollRef?.current ?? findScrollParent(listRef.current), [listRef, scrollRef]);
 
@@ -205,8 +228,8 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
     if (fastRef.current && shellsRef.current) return;
     // R45: with keyed rows, measure only when the rendered rows changed (a new window, new keys). Reading heights
     // after every render forced a layout per render per list, 15 per frame on a board with swimlanes.
-    const sig = variable ? `${range[0]}:${range[1]}:${count}:${keysVersion.current}` : "";
-    if (variable && sig === measuredSig.current) return;
+    const sig = `${range[0]}:${range[1]}:${count}:${keysVersion.current}`;
+    if (sig === measuredSig.current) return;
     measuredSig.current = sig;
     const rows = list.querySelectorAll<HTMLElement>(":scope > [data-win-row]");
     let sum = 0;
@@ -224,18 +247,18 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
         }
       }
     }
-    if (changed) setSizesVersion((v) => v + 1);
+    if (changed && canUpdateInLayout()) setSizesVersion((v) => v + 1);
     if (variable) {
       // Unknown rows count as the average of every row measured so far (R45: a running sum, not a walk of the map).
       const avg = sizes.current.size ? sizeSum.current / sizes.current.size : 0;
-      if (avg > 0 && Math.abs(avg - hRef.current) > 0.5) setRowHeight(avg);
+      if (avg > 0 && Math.abs(avg - hRef.current) > 0.5 && canUpdateInLayout()) setRowHeight(avg);
       return;
     }
     const avg = rows.length ? sum / rows.length : 0;
-    if (avg > 0 && Math.abs(avg - hRef.current) > 0.5) setRowHeight(avg);
+    if (avg > 0 && Math.abs(avg - hRef.current) > 0.5 && canUpdateInLayout()) setRowHeight(avg);
   });
 
-  useLayoutEffect(() => { if (windowed) compute(); }, [windowed, count, rowHeight, offsets, compute]);
+  useLayoutEffect(() => { if (windowed && canUpdateInLayout()) compute(); }, [windowed, count, rowHeight, offsets, compute, canUpdateInLayout]);
 
   const scrollToIndex = useCallback((index: number) => {
     const list = listRef.current;

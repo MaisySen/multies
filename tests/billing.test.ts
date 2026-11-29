@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { makeTestApp, Client } from "./helpers";
 import { constructWebhookEvent, signStripePayload, stripeClient } from "@/server/services/billing/stripe";
 import { enforceGracePeriods, maybeUsageAlert } from "@/server/services/billing/dunning";
+import { cancelForDeletion } from "@/server/services/billing";
 import { organizations } from "@/server/db/schema";
 
 const STRIPE_ENV = {
@@ -385,5 +386,17 @@ describe("add-ons on one subscription", () => {
     expect((await a.post("/api/billing/addons", { addons: { bogus: 1 } })).status).toBe(400);
     // The AI assistant add-on is retired: Multies never sells AI (bring your own AI).
     expect((await a.post("/api/billing/addons", { addons: { ai: 1 } })).status).toBe(400);
+  });
+
+  it("cancelForDeletion ignores already-missing Stripe subscriptions without calling reportError (MYMAIL-API-29)", async () => {
+    const reported: unknown[] = [];
+    const deps = {
+      config: { billing: { enabled: true, stripeSecretKey: "sk_test_fake" } },
+      fetch: async () => new Response(JSON.stringify({ error: { code: "resource_missing", message: "No such subscription: 'sub_missing'" } }), { status: 404, headers: { "content-type": "application/json" } }),
+      reportError: (err: unknown) => { reported.push(err); return undefined; },
+    } as never;
+    const org = { id: "org_1", stripeSubscriptionId: "sub_missing", subscriptionStatus: "active" } as never;
+    expect(await cancelForDeletion(deps, org)).toBe(false);
+    expect(reported).toEqual([]);
   });
 });

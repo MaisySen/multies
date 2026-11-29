@@ -313,7 +313,7 @@ export function WebmailPage() {
       const t = e.target as HTMLElement | null;
       if (l.compose || e.defaultPrevented || !t || t.closest?.("input, textarea, select, [contenteditable=true], [role=dialog], dialog")) return;
       const mod = e.metaKey || e.ctrlKey;
-      const k = e.key.toLowerCase();
+      const k = e.key?.toLowerCase() ?? "";
       if (mod && !e.altKey && !e.shiftKey && k === "z") { if (l.runUndo()) e.preventDefault(); return; }
       if (mod && !e.altKey && !e.shiftKey && k === "a" && l.rowIds.length) { e.preventDefault(); e.stopImmediatePropagation(); setSel(selectAll(l.rowIds)); return; }
       if (!mod && !e.altKey && e.shiftKey && k === "x" && l.current) { e.preventDefault(); e.stopImmediatePropagation(); setSel((s) => selectRange(s, l.current!.id, l.rowIds)); return; }

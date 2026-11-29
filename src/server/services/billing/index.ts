@@ -479,6 +479,7 @@ export async function cancelForDeletion(deps: Deps, org: typeof organizations.$i
     await (await loadStripe()).stripeClient(b.stripeSecretKey, deps.fetch).subscriptions.cancel(org.stripeSubscriptionId, { prorate: true, invoice_now: true });
     return true;
   } catch (err) {
+    if (isMissingInStripe(err)) return false;
     deps.reportError?.(err, { where: "cancelForDeletion", org: org.id });
     return false;
   }

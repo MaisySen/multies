@@ -27,8 +27,8 @@ export const TRIAGE_KEYS: { key: string; label: string }[] = [
 
 export type TriageAction = "next" | "prev" | "open" | "done" | "undo" | "snooze" | "toggle-read";
 /** Which action a key press means on the triage list, or null to let it through. */
-export function triageActionFor(e: { key: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): TriageAction | null {
-  if (e.metaKey || e.ctrlKey || e.altKey) return null;
+export function triageActionFor(e: { key?: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): TriageAction | null {
+  if (e.metaKey || e.ctrlKey || e.altKey || !e.key) return null;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.shiftKey) return k === "e" ? "undo" : null;
   switch (k) {

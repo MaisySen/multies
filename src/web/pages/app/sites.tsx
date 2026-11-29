@@ -332,7 +332,7 @@ function Editor({ page, site, brandColor }: { page: PageDetail; site: SiteInfo; 
   useEffect(() => {
     if (!canEdit) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!save.isPending) save.mutate(); }
+      if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === "s") { e.preventDefault(); if (!save.isPending) save.mutate(); }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); setConfirmPub(true); }
     };
     window.addEventListener("keydown", onKey);
