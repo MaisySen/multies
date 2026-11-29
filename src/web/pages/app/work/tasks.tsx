@@ -337,9 +337,11 @@ export function TasksPage() {
           <option value="">{tr("tasks.anyone")}</option><option value="me">{tr("tasks.me")}</option><option value="none">{tr("tasks.nobody")}</option>
           {people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{isAgentLike(p) ? " (agent)" : ""}</option>)}
         </ChipSelect>
-        <ChipSelect label={tr("common.status")} aria-label={tr("tasks.status_filter")} active={!!filters.status} value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value || null })} className="max-sm:hidden">
-          <option value="">{tr("tasks.any")}</option><option value="todo">{tr("tasks.to_do")}</option><option value="doing">{tr("tasks.doing")}</option><option value="done">{tr("common.done")}</option>
-        </ChipSelect>
+        {view !== "board" && (
+          <ChipSelect label={tr("common.status")} aria-label={tr("tasks.status_filter")} active={!!filters.status} value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value || null })} className="max-sm:hidden">
+            <option value="">{tr("tasks.any")}</option><option value="todo">{tr("tasks.to_do")}</option><option value="doing">{tr("tasks.doing")}</option><option value="done">{tr("common.done")}</option>
+          </ChipSelect>
+        )}
         {(tagList.data?.length ?? 0) > 0 && (
           <ChipSelect label={tr("tasks.tag")} aria-label={tr("tasks.tag_filter")} active={!!filters.label} value={filters.label ?? ""} onChange={(e) => set({ label: e.target.value || null })} className="max-sm:hidden">
             <option value="">{tr("tasks.any")}</option>
@@ -359,6 +361,16 @@ export function TasksPage() {
             </span>
           )}>
             <div className="grid gap-3">
+              {view === "board" && (
+                <Field label={tr("common.status")}>{(p) => (
+                  <Select {...p} aria-label={tr("tasks.status_filter")} value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value || null })} className="h-9 text-[13px]">
+                    <option value="">{tr("tasks.any")}</option>
+                    <option value="todo">{tr("tasks.to_do")}</option>
+                    <option value="doing">{tr("tasks.doing")}</option>
+                    <option value="done">{tr("common.done")}</option>
+                  </Select>
+                )}</Field>
+              )}
               <Field label={tr("common.priority")}>{(p) => (
                 <Select {...p} value={filters.priority ?? ""} onChange={(e) => set({ priority: e.target.value || null })} className="h-9 text-[13px]">
                   <option value="">{tr("tasks.any_priority")}</option>
@@ -378,7 +390,7 @@ export function TasksPage() {
         {fieldFilters.map(([k, v]) => (
           <span key={k} className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-elevated px-2 text-[12.5px]">
             {describeFilter(listFields.find((f) => f.id === k.slice(6)), v, people.data ?? [])}
-            <button aria-label={tr("tasks.remove_this_filter")} onClick={() => set({ [k]: null })} className="text-subtle hover:text-fg"><IconClose className="h-3 w-3" /></button>
+            <button type="button" aria-label={tr("tasks.remove_this_filter")} onClick={() => set({ [k]: null })} className="-mr-1 grid h-6 w-6 place-items-center rounded text-subtle hover:bg-hover hover:text-fg"><IconClose className="h-3 w-3" /></button>
           </span>
         ))}
         {view === "board" && project && (

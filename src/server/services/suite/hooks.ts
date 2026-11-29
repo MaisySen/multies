@@ -12,7 +12,7 @@ import { featureOn } from "../console/flags"; // OPS1 feature flags
 interface StoredMail {
   orgId: string; mailboxId: string; messageId: string; threadId: string; direction: "inbound" | "outbound";
   from: { address: string; name?: string }; to?: { address: string; name?: string }[]; cc?: { address: string; name?: string }[];
-  subject: string; date: Date; folder?: string;
+  subject: string; date: Date; folder?: string; isBulk?: boolean;
 }
 
 export async function onMailStored(deps: Deps, m: StoredMail) {
@@ -27,7 +27,7 @@ export async function onMailStored(deps: Deps, m: StoredMail) {
   await step("contacts", async () => {
     const { upsertFromMail } = await import("./contacts");
     // PRIV1a (MB-366): who writes to someone's personal mailbox stays private; it never fills the workspace's contacts.
-    if (personal) return;
+    if (personal || m.isBulk) return;
     await upsertFromMail(deps, m.orgId, m.direction === "inbound" ? [m.from] : [...(m.to ?? []), ...(m.cc ?? [])], m.date);
   });
   await step("tasks", async () => {

@@ -6,6 +6,7 @@ import { tl } from "@/web/i18n"; // R104
 export class ApiError extends Error {
   /** OPS1 impersonation: set for a call the app made on its own (polling, heartbeats), not one the person asked for. */
   background = false;
+  retryAfterMs?: number;
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>, public details?: unknown) {
     super(message);
   }
@@ -97,14 +98,21 @@ async function once<T>(method: string, path: string, body: unknown, headers: Rec
   let json: any = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) {
+    const rawRetry = res.headers?.get?.("retry-after");
+    const parsedRetry = rawRetry ? Number(rawRetry) : NaN;
+    const retryAfterMs = Number.isFinite(parsedRetry) && parsedRetry > 0 ? Math.min(30_000, Math.round(parsedRetry * 1000)) : undefined;
     const e = json?.error;
     if (res.status === 503 && e?.code === "read_only") markReadOnly();
     if (res.status === 429 && e?.code === "workspace_budget") markWorkspaceBudget();
+    const attach = (err: ApiError) => {
+      if (retryAfterMs !== undefined) err.retryAfterMs = retryAfterMs;
+      return err;
+    };
     // An empty or non JSON 5xx is the platform, not Multies: one plain message, no status code.
-    if (!e && res.status >= 500) throw new ApiError(res.status, "unreachable", UNREACHABLE_MESSAGE);
-    if (!e) throw new ApiError(res.status, "error", res.status >= 500 ? UNREACHABLE_MESSAGE : "Something went wrong. Try again.");
+    if (!e && res.status >= 500) throw attach(new ApiError(res.status, "unreachable", UNREACHABLE_MESSAGE));
+    if (!e) throw attach(new ApiError(res.status, "error", res.status >= 500 ? UNREACHABLE_MESSAGE : "Something went wrong. Try again."));
     const code: string = e.code ?? "error";
-    throw new ApiError(res.status, code, TRANSIENT_CODES.has(code) ? UNREACHABLE_MESSAGE : (e.message ?? "Something went wrong. Try again."), e.details?.fields, e.details);
+    throw attach(new ApiError(res.status, code, TRANSIENT_CODES.has(code) ? UNREACHABLE_MESSAGE : (e.message ?? "Something went wrong. Try again."), e.details?.fields, e.details));
   }
   return json as T;
 }
@@ -127,7 +135,8 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Re
     } catch (err) {
       if (opts.background && err instanceof ApiError) err.background = true; // OPS1 impersonation
       if (i >= delays.length || !isTransientError(err) || (err as ApiError).code === "timeout") throw err;
-      await sleep(delays[i]!);
+      const waitMs = Math.min(30_000, Math.max(delays[i]!, err instanceof ApiError ? (err.retryAfterMs ?? 0) : 0));
+      await sleep(waitMs);
     }
   }
 }

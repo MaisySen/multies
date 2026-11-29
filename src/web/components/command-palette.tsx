@@ -232,6 +232,13 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>("[cmdk-item][data-selected=true], [cmdk-item]")?.click());
   }, [content.loading, content.data]);
   useEffect(() => { heldEnter.current = false; }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const mark = () => document.querySelector("[cmdk-dialog]")?.setAttribute("aria-modal", "true");
+    mark();
+    const id = requestAnimationFrame(mark);
+    return () => cancelAnimationFrame(id);
+  }, [open]);
   return (
     <Command.Dialog loop open={open} onOpenChange={(v) => { if (!v && filterMenuState.open) return; /* R98: Esc closes the filter list first */ if (!v) close(); else onOpenChange(v); }} label="Command menu" filter={paletteScore}
       onKeyDown={(e) => {

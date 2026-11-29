@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { IconMonitor, IconMoon, IconToday, type IconComponent } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
 import { tl } from "@/web/i18n"; // R104
@@ -9,6 +9,18 @@ const KEY = THEME_KEY;
 /** R81B: a light or dark choice saved under the key from before the rename moves to THEME_KEY once, on the first
  *  load of the app code; public/theme.js and the inline script read THEME_KEY only. Remove after 30 Nov 2026. */
 const LEGACY_KEY = "mymail-theme";
+export function syncThemeColor(theme: "light" | "dark" | null) {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+  for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    if (theme) {
+      m.content = theme === "dark" ? "#0c0c0d" : "#f5f5f7";
+    } else {
+      const mediaAttr = m.getAttribute("media") ?? "";
+      m.content = mediaAttr.includes("dark") ? "#0c0c0d" : "#f5f5f7";
+    }
+  }
+}
+
 (function carryOverLegacyChoice() {
   try {
     if (typeof localStorage === "undefined") return;
@@ -17,6 +29,7 @@ const LEGACY_KEY = "mymail-theme";
     if (localStorage.getItem(KEY) === null && (old === "light" || old === "dark")) {
       localStorage.setItem(KEY, old);
       document.documentElement.dataset.theme = old;
+      syncThemeColor(old);
     }
     localStorage.removeItem(LEGACY_KEY);
   } catch { /* storage blocked */ }
@@ -52,11 +65,20 @@ export function useAppearance() {
   const systemDark = useSyncExternalStore(subscribe, () => media().matches, () => false);
   const wsDefault = useSyncExternalStore(subscribe, () => (inApp() ? workspaceDefault() : null), () => null);
   const resolved: "light" | "dark" = choice === "system" ? (wsDefault ?? (systemDark ? "dark" : "light")) : choice;
+  useEffect(() => {
+    syncThemeColor(choice === "system" ? wsDefault : choice);
+  }, [choice, wsDefault]);
   const set = (next: Appearance) => {
     try { if (next === "system") localStorage.removeItem(KEY); else localStorage.setItem(KEY, next); } catch { /* storage blocked */ }
     // R77: "System" goes back to the workspace default when the workspace set one, else the device setting.
     const fallback = inApp() ? workspaceDefault() : null;
-    if (next === "system") { if (fallback) document.documentElement.dataset.theme = fallback; else delete document.documentElement.dataset.theme; } else document.documentElement.dataset.theme = next;
+    if (next === "system") {
+      if (fallback) document.documentElement.dataset.theme = fallback; else delete document.documentElement.dataset.theme;
+      syncThemeColor(fallback);
+    } else {
+      document.documentElement.dataset.theme = next;
+      syncThemeColor(next);
+    }
     listeners.forEach((fn) => fn());
   };
   return { choice, resolved, set };

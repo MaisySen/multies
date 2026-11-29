@@ -140,7 +140,7 @@
 :root[data-design="des1"] .ds-btn-secondary { background: var(--color-surface); box-shadow: var(--ds-shadow-control); }
 :root[data-design="des1"] .ds-btn-secondary:hover { background: var(--color-hover); }
 :root[data-design="des1"] .ds-btn-outline { border-color: transparent; box-shadow: var(--ds-shadow-control); }
-:root[data-design="des1"] .ds-btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+:root[data-design="des1"] .ds-btn:focus-visible { outline: 2px solid var(--ring-color); outline-offset: 2px; }
 
 /* Inputs: one radius with the buttons; the focus ring stays the brand ring the app already uses. */
 :root[data-design="des1"] #main input.rounded-lg.border-line-strong,

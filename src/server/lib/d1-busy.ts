@@ -19,16 +19,16 @@ const CLASSES: { kind: BusyKind; pattern: RegExp; retryAfter: number }[] = [
   // "D1_ERROR: Currently processing a long-running export." An export can take a minute or more.
   { kind: "export", pattern: /long[- ]running export|export (is )?(currently )?(in progress|running)|processing (an? )?(long[- ]running )?export/i, retryAfter: 30 },
   // "D1 DB is overloaded. Too many requests queued." and "Requests queued for too long."
-  { kind: "overloaded", pattern: /\boverloaded\b|too many requests queued|requests? queued for too long/i, retryAfter: 5 },
+  { kind: "overloaded", pattern: /\boverloaded\b|too many requests( queued)?|requests? queued for too long|capacity temporarily exceeded|too busy|throttl|rate[- ]limit|query timeout/i, retryAfter: 5 },
   // "D1_ERROR: Network connection lost." and "Cannot resolve D1 DB due to transient issue on remote node."
-  { kind: "network", pattern: /network connection lost|transient issue on remote node|cannot resolve d1 db/i, retryAfter: 2 },
+  { kind: "network", pattern: /network connection lost|transient issue on remote node|cannot resolve d1 db|connection reset|econnreset|socket hang up/i, retryAfter: 2 },
   // "Internal error while starting up D1 DB storage caused object to be reset.", "D1 DB storage operation
   // exceeded timeout which caused object to be reset.", "Durable Object reset because its code was updated."
-  { kind: "reset", pattern: /caused object to be reset|object (was )?reset because its code was updated|code (was|has been) updated, this version can no longer access storage/i, retryAfter: 2 },
+  { kind: "reset", pattern: /caused object to be reset|object (was )?reset because its code was updated|code (was|has been) updated, this version can no longer access storage|D1_RESET_DO|starting up D1 DB/i, retryAfter: 2 },
   // SQLite (self hosted): SQLITE_BUSY, SQLITE_LOCKED, "database is locked".
   { kind: "locked", pattern: /SQLITE_BUSY|SQLITE_LOCKED|database (table )?is locked/i, retryAfter: 2 },
   // Any other D1 error that says it is temporary.
-  { kind: "unavailable", pattern: /D1_ERROR.*(temporarily unavailable|try again later|please retry)/i, retryAfter: 5 },
+  { kind: "unavailable", pattern: /D1_ERROR.*(temporarily unavailable|try again later|please retry|internal error)|internal error;\s*reference\s*=/i, retryAfter: 5 },
 ];
 
 /** The busy class of an error (or of its causes), or null for every other error. */
@@ -55,19 +55,35 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Stmt = { bind?: (...args: unknown[]) => Stmt; all?: (...a: unknown[]) => Promise<unknown>; raw?: (...a: unknown[]) => Promise<unknown>; first?: (...a: unknown[]) => Promise<unknown> };
 
 /**
- * Reads retry once, after a short pause, when D1 is briefly unavailable (a lost connection or a
- * reset usually clears in well under a second). Only plain SELECT statements retry, so a write
- * is never sent twice. The real statement objects are kept (their methods are wrapped in place),
- * so D1's batch() still receives D1 statements.
+ * Reads retry up to `retries` times (default 2) with exponential backoff when D1 is briefly unavailable
+ * (a lost connection or a reset usually clears quickly). Only plain SELECT statements (and read-only
+ * `batch` calls) retry, so a write is never sent twice. The real statement objects are kept, so D1's
+ * batch() still receives D1 statements.
  */
-export function withReadRetry<T extends object>(db: T, opts: { delayMs?: number; wait?: (ms: number) => Promise<void>; onRetry?: (kind: BusyKind) => void } = {}): T {
-  const d = db as T & { prepare?: (sql: string) => Stmt; __readRetry?: boolean };
+export function withReadRetry<T extends object>(db: T, opts: { delayMs?: number; retries?: number; wait?: (ms: number) => Promise<void>; onRetry?: (kind: BusyKind) => void } = {}): T {
+  const d = db as T & { prepare?: (sql: string) => Stmt; batch?: (stmts: object[]) => Promise<unknown>; __readRetry?: boolean };
   if (typeof d.prepare !== "function" || d.__readRetry) return db;
   const delay = opts.delayMs ?? 150;
+  const retries = Math.max(0, opts.retries ?? 2);
   const wait = opts.wait ?? sleep;
+  const jitter = opts.wait ? () => 0 : () => Math.floor(Math.random() * 50);
   const prepare = d.prepare.bind(db);
+  const stmtSql = new WeakMap<object, string>();
+  const runRead = async <R>(fn: () => Promise<R>): Promise<R> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        const busy = d1BusyKind(err);
+        if (!busy || busy.kind === "export" || attempt >= retries) throw err;
+        opts.onRetry?.(busy.kind);
+        await wait(delay * 2 ** attempt + jitter());
+      }
+    }
+  };
   const wrap = (stmt: Stmt, sql: string): Stmt => {
     if (!stmt || typeof stmt !== "object") return stmt;
+    stmtSql.set(stmt, sql);
     if (typeof stmt.bind === "function") {
       const bind = stmt.bind.bind(stmt);
       stmt.bind = (...args: unknown[]) => wrap(bind(...args), sql);
@@ -77,20 +93,23 @@ export function withReadRetry<T extends object>(db: T, opts: { delayMs?: number;
       const fn = stmt[m];
       if (typeof fn !== "function") continue;
       const call = fn.bind(stmt);
-      stmt[m] = async (...args: unknown[]) => {
-        try { return await call(...args); } catch (err) {
-          const busy = d1BusyKind(err);
-          if (!busy || busy.kind === "export") throw err; // an export lasts far longer than one short pause
-          opts.onRetry?.(busy.kind);
-          await wait(delay);
-          return call(...args);
-        }
-      };
+      stmt[m] = (...args: unknown[]) => runRead(() => call(...args));
     }
     return stmt;
   };
   try {
     Object.defineProperty(d, "prepare", { value: (sql: string) => wrap(prepare(sql), sql), configurable: true, writable: true });
+    if (typeof d.batch === "function") {
+      const batch = d.batch.bind(db);
+      Object.defineProperty(d, "batch", {
+        value: (stmts: object[]) => {
+          const readOnly = stmts.length > 0 && stmts.every((s) => READ_ONLY_SQL.test(stmtSql.get(s) ?? ""));
+          return readOnly ? runRead(() => batch(stmts)) : batch(stmts);
+        },
+        configurable: true,
+        writable: true,
+      });
+    }
     Object.defineProperty(d, "__readRetry", { value: true });
   } catch { /* a binding that can't be extended works as before, without the retry */ }
   return db;

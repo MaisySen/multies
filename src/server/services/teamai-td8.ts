@@ -71,13 +71,13 @@ async function memberActor(deps: Deps, orgId: string, userId: string): Promise<A
 /** The AI state the page shows: the switch, whether a key is connected (never the key) and today's use. */
 const freeLimitOf = (deps: Deps) => deps.config.teamaiFreeDailyCalls ?? 50;
 const freePeriodOf = (deps: Deps): "day" | "week" => (deps.config.teamaiFreePeriod === "week" ? "week" : "day");
-const freeSince = (deps: Deps) => freeWindowStart(deps.now().getTime(), freePeriodOf(deps));
-async function freeUsedNow(deps: Deps, orgId: string): Promise<number> {
-  const [r] = await deps.db.all<{ n: number }>(sql`select count(*) as n from teamai_runs where org_id = ${orgId} and created_at >= ${freeSince(deps)} and ai_source = 'free'`);
+const freeSince = (deps: Deps, tz: string) => freeWindowStart(deps.now().getTime(), freePeriodOf(deps), tz);
+async function freeUsedNow(deps: Deps, orgId: string, tz: string): Promise<number> {
+  const [r] = await deps.db.all<{ n: number }>(sql`select count(*) as n from teamai_runs where org_id = ${orgId} and created_at >= ${freeSince(deps, tz)} and ai_source = 'free'`);
   return Number(r?.n ?? 0);
 }
-async function aiState(deps: Deps, orgId: string) {
-  const [on, key, freeUsed] = await Promise.all([teamAiSwitchOn(deps, orgId), aiKeyStatus(deps, orgId), freeUsedNow(deps, orgId)]);
+async function aiState(deps: Deps, orgId: string, tz: string) {
+  const [on, key, freeUsed] = await Promise.all([teamAiSwitchOn(deps, orgId), aiKeyStatus(deps, orgId), freeUsedNow(deps, orgId, tz)]);
   // QUAL1 (audit row 14): a key the provider refused is not "Ready": built-in AI stands in under the free limit when
   // it is here, else nothing can run, and the page says which and why.
   const problem = key.connected ? key.problem ?? null : null;
@@ -88,15 +88,16 @@ async function aiState(deps: Deps, orgId: string) {
     ...(problem ? { keyProblem: problem, keyProblemMessage: key.problemMessage ?? null } : {}),
   };
 }
-async function usedToday(deps: Deps, orgId: string): Promise<number> {
-  const [r] = await deps.db.all<{ n: number }>(sql`select count(*) as n from teamai_runs where org_id = ${orgId} and created_at >= ${dayStart(deps.now().getTime())}
+async function usedToday(deps: Deps, orgId: string, tz: string): Promise<number> {
+  const [r] = await deps.db.all<{ n: number }>(sql`select count(*) as n from teamai_runs where org_id = ${orgId} and created_at >= ${dayStart(deps.now().getTime(), tz)}
     and status in ('running', 'done', 'failed', 'queued')`);
   return Number(r?.n ?? 0);
 }
 
 export async function teamAiState(deps: Deps, a: A): Promise<TeamAiState> {
-  const [ai, used, zone, channels, forms, projects] = await Promise.all([
-    aiState(deps, a.orgId), usedToday(deps, a.orgId), zoneOf(deps, a.orgId),
+  const zone = await zoneOf(deps, a.orgId);
+  const [ai, used, channels, forms, projects] = await Promise.all([
+    aiState(deps, a.orgId, zone), usedToday(deps, a.orgId, zone),
     deps.db.all<{ id: string; name: string; is_private: number }>(sql`select c.id, c.name, c.is_private from chat_channels c where c.org_id = ${a.orgId} and c.kind = 'channel' and c.archived = 0
       and (c.is_private = 0 or exists (select 1 from chat_members cm where cm.channel_id = c.id and cm.user_id = ${a.userId})) order by c.name limit 200`),
     deps.db.all<{ id: string; name: string }>(sql`select id, name from forms where org_id = ${a.orgId} order by name limit 200`),
@@ -427,10 +428,11 @@ interface Enqueue {
 /** Inserts a queued run once per event (a repeat of the same event inserts nothing). Returns its id, or null over the cap. */
 async function enqueue(deps: Deps, orgId: string, e: Enqueue): Promise<string | null> {
   const now = deps.now().getTime();
-  if ((await usedToday(deps, orgId)) >= CAP.runsPerDay) {
+  const tz = await zoneOf(deps, orgId);
+  if ((await usedToday(deps, orgId, tz)) >= CAP.runsPerDay) {
     // One visible line per routine (or for chat) per day, so the log says why runs stopped.
     await deps.db.run(sql`insert into teamai_runs (id, org_id, routine_id, kind, label, event_key, status, reason, output, actor_id, actor_name, created_at, finished_at)
-      values (${newId("tan")}, ${orgId}, ${e.routineId}, ${e.kind}, ${e.label.slice(0, 120)}, ${`cap:${e.routineId ?? e.kind}:${dayStart(now)}`}, 'skipped', 'cap', 'none', ${e.actorId}, ${e.actorName.slice(0, 120)}, ${now}, ${now})
+      values (${newId("tan")}, ${orgId}, ${e.routineId}, ${e.kind}, ${e.label.slice(0, 120)}, ${`cap:${e.routineId ?? e.kind}:${dayStart(now, tz)}`}, 'skipped', 'cap', 'none', ${e.actorId}, ${e.actorName.slice(0, 120)}, ${now}, ${now})
       on conflict (org_id, event_key) do nothing`);
     return null;
   }
@@ -504,8 +506,9 @@ const builtinStandsIn = (deps: Deps) => keyFallbackOn(deps);
 
 async function callBuiltIn(deps: Deps, r: RunRow, req: { system: string; user: string }, skipOwnKey = false): Promise<string> {
   if (!deps.ai) throw new RunStop("no_key", "skipped"); // no key and no built in AI here: nothing can run
+  const tz = await zoneOf(deps, r.org_id);
   const claimed = await deps.db.all<{ id: string }>(sql`update teamai_runs set ai_source = 'free' where id = ${r.id} and org_id = ${r.org_id}
-    and (select count(*) from teamai_runs where org_id = ${r.org_id} and created_at >= ${freeSince(deps)} and ai_source = 'free') < ${freeLimitOf(deps)} returning id`);
+    and (select count(*) from teamai_runs where org_id = ${r.org_id} and created_at >= ${freeSince(deps, tz)} and ai_source = 'free') < ${freeLimitOf(deps)} returning id`);
   if (!claimed.length) throw new RunStop("free_limit", "skipped");
   const giveBack = async () => { try { await deps.db.run(sql`update teamai_runs set ai_source = null where id = ${r.id} and org_id = ${r.org_id}`); } catch { /* the run still ends skipped */ } };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -611,7 +614,8 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
     if (!(await orgOpen(deps, r.org_id))) throw new RunStop("ai_off", "skipped");
     // The AI switch first: off means no provider call and no key read.
     if (!(await teamAiSwitchOn(deps, r.org_id))) throw new RunStop("ai_off", "skipped");
-    const [over] = await deps.db.all<{ n: number }>(sql`select count(*) as n from teamai_runs where org_id = ${r.org_id} and created_at >= ${dayStart(now)} and status in ('running', 'done', 'failed') and id <> ${r.id}`);
+    const tz = await zoneOf(deps, r.org_id);
+    const [over] = await deps.db.all<{ n: number }>(sql`select count(*) as n from teamai_runs where org_id = ${r.org_id} and created_at >= ${dayStart(now, tz)} and status in ('running', 'done', 'failed') and id <> ${r.id}`);
     if (Number(over?.n ?? 0) >= CAP.runsPerDay) throw new RunStop("cap", "skipped");
     const input = (() => { try { return JSON.parse(r.input ?? "{}") as Record<string, unknown>; } catch { return {}; } })();
     const notes = await activeMemory(deps, r.org_id);

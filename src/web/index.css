@@ -130,6 +130,7 @@
     --color-subtle: #9a9a9f;
     --color-brand: #0071e3;
     --color-brand-hover: #5ea4ff;
+    --ring-color: #5ea4ff;
     --color-brand-soft: rgb(10 132 255 / 0.16);
     --color-brand-fg: #ffffff;
     --color-brand-press: color-mix(in srgb, var(--color-brand) 86%, black);
@@ -167,6 +168,7 @@
       --color-subtle: #9a9a9f;
       --color-brand: #0071e3;
       --color-brand-hover: #5ea4ff;
+      --ring-color: #5ea4ff;
       --color-brand-soft: rgb(10 132 255 / 0.16);
       --color-brand-fg: #ffffff;
       --color-brand-press: color-mix(in srgb, var(--color-brand) 86%, black);
@@ -521,7 +523,7 @@
 .pane-separator[aria-orientation="horizontal"]::after { inset: -4px 0; }
 .shell-separator:hover, .shell-separator[data-separator="hover"], .shell-separator[data-separator="active"],
 .pane-separator:hover, .pane-separator[data-separator="hover"], .pane-separator[data-separator="active"] { background: var(--color-brand); }
-.shell-separator:focus-visible, .pane-separator:focus-visible { background: var(--color-brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 35%, transparent); }
+.shell-separator:focus-visible, .pane-separator:focus-visible { background: var(--ring-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring-color) 35%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .shell-separator, .pane-separator { transition: background-color 120ms ease; } }
 
 /* R79: density from the View menu (per person). html[data-density] outranks the workspace brand on :root. */
@@ -552,7 +554,7 @@ html[data-density="comfortable"] { --spacing: 0.25rem; }
 .mm-present { color-scheme: dark; }
 .mm-present-btn { display: inline-grid; place-items: center; min-width: 40px; height: 40px; border-radius: 9999px; color: #fff; transition: background-color 150ms ease-out; }
 .mm-present-btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
-.mm-present-btn:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.mm-present-btn:focus-visible { outline: 2px solid var(--ring-color); outline-offset: 2px; }
 .mm-present-btn:disabled { opacity: 0.35; }
 .mm-present-btn-light { color: var(--color-fg); }
 .mm-present-btn-light:hover:not(:disabled) { background: var(--color-hover); }
@@ -570,7 +572,7 @@ html[data-density="comfortable"] { --spacing: 0.25rem; }
 /* TD5: record mention chips (resolved for the reader; restricted and deleted items are muted and carry no title). */
 .ref-chip { display: inline-flex; align-items: center; max-width: 100%; border-radius: 0.375rem; background: var(--color-brand-soft); color: var(--color-brand-hover); padding: 0 0.375rem; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; transition: background-color 150ms ease; }
 a.ref-chip:hover { text-decoration: underline; }
-a.ref-chip:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+a.ref-chip:focus-visible { outline: 2px solid var(--ring-color); outline-offset: 1px; }
 .ref-chip-muted { background: var(--color-fill); color: var(--color-muted); font-style: italic; font-weight: 400; }
 @media (prefers-reduced-motion: reduce) { .ref-chip { transition: none; } }
 /* TD7 Forms pro B: a form brand kit from fixed choices only (no free colours or CSS), set by data attributes. */

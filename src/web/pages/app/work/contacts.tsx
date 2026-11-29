@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { toast } from "sonner";
 import { useConfig } from "@/web/lib/queries"; // R126
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconArrowLeft, IconReceipt, IconBuilding, IconHandshake, IconMail, IconPlus, IconTasks, IconTeam, IconUpload, IconVideo } from "@/web/components/ui/icon";
@@ -56,12 +57,20 @@ export function ContactsPage() {
   const [filters, setFilters] = useState<SegFilters>({});
   const [importing, setImporting] = useState(false);
   const [newCompany, setNewCompany] = useState(false);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const qc = useQueryClient();
   const filtered = crm.on && (!!segment || hasFilters(filters));
   const people = useQuery({
     queryKey: ["contacts", q, segment?.id ?? "", filters],
     queryFn: () => filtered
       ? api.get<{ contacts: Contact[]; total: number }>(`/crm/contacts?${segment ? `segment=${segment.id}${q ? `&q=${encodeURIComponent(q)}` : ""}` : filtersQuery(filters, q)}`)
       : api.get<{ contacts: Contact[]; total: number }>(`/contacts${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+    enabled: tab === "people",
+  });
+  const cleanup = useQuery({
+    queryKey: ["contacts", "cleanup"],
+    queryFn: () => api.get<{ count: number; contacts: { id: string; name: string; email: string }[] }>("/contacts/cleanup"),
     enabled: tab === "people",
   });
   const suggestions = useSuggestions(crmTd10); // TD10: the tab count
@@ -90,6 +99,16 @@ export function ContactsPage() {
         {tab === "people" && people.data && <span className="text-[12.5px] text-subtle">{people.data.total} {people.data.total === 1 ? "person" : "people"}</span>}
       </div>
       {crm.on && tab === "people" && <SegmentBar segment={segment} setSegment={setSegment} filters={filters} setFilters={setFilters} />}
+      {tab === "people" && (cleanup.data?.count ?? 0) > 0 && (
+        <div data-testid="contacts-cleanup-banner" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-elevated px-3.5 py-2.5 text-[13px]">
+          <span className="text-muted">
+            <strong className="font-medium text-fg">{cleanup.data!.count}</strong> automated {cleanup.data!.count === 1 ? "sender address" : "sender addresses"} from old notifications or mailers can be removed.
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => setConfirmCleanup(true)} data-testid="contacts-cleanup-open">
+            Review &amp; clean up
+          </Button>
+        </div>
+      )}
       {tab === "suggestions" ? <SuggestionsTab /> : tab === "portals" ? <PortalsTab query={q} /> : tab === "visits" ? <VisitsPlanner /> : tab === "people" ? (
         people.isError && !people.data ? <LoadError onRetry={() => people.refetch()} /> : people.isPending ? <Skeleton className="h-48" /> : !people.data?.contacts.length ? (
           <EmptyState icon={<IconTeam />} art={q ? <NoSearchResultsArt /> : <NoContactsArt />} title={q || filtered ? tr("contacts.nobody_matches") : tr("contacts.no_contacts_yet")} body={filtered ? "Nobody fits these filters right now. Change them or pick Everyone." : "When mail arrives or you send to someone outside your team, they show up here with their company."} />
@@ -126,6 +145,45 @@ export function ContactsPage() {
       {adding && <AddContact onClose={() => setAdding(false)} />}
       {importing && <ImportContactsDialog onClose={() => setImporting(false)} />}
       {newCompany && <NewCompanyDialog onClose={() => setNewCompany(false)} />}
+      <Dialog
+        open={confirmCleanup}
+        onClose={() => { if (!cleaning) setConfirmCleanup(false); }}
+        title="Remove automated contacts"
+        description={`Remove ${cleanup.data?.count ?? 0} automated sender addresses created from inbound mail? Manually saved contacts, contacts with notes, and deal contacts are kept.`}
+      >
+        <div className="space-y-3">
+          <div className="max-h-56 overflow-y-auto rounded-lg border border-line divide-y divide-line">
+            {(cleanup.data?.contacts ?? []).map((c) => (
+              <div key={c.id} className="px-3 py-2 text-[12.5px]">
+                <div className="font-medium text-fg">{c.name || c.email}</div>
+                {c.name && <div className="text-subtle">{c.email}</div>}
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirmCleanup(false)} disabled={cleaning}>Cancel</Button>
+            <Button
+              loading={cleaning}
+              data-testid="contacts-cleanup-confirm"
+              onClick={async () => {
+                setCleaning(true);
+                try {
+                  const res = await api.post<{ removed: number }>("/contacts/cleanup", {});
+                  toast.success(`Removed ${res.removed} automated ${res.removed === 1 ? "contact" : "contacts"}`);
+                  setConfirmCleanup(false);
+                  await qc.invalidateQueries({ queryKey: ["contacts"] });
+                } catch (err) {
+                  showError(err as Error);
+                } finally {
+                  setCleaning(false);
+                }
+              }}
+            >
+              Remove automated contacts
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

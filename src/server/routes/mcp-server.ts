@@ -511,6 +511,10 @@ async function mcpCallContext(req: Request): Promise<McpCallContext | undefined>
 export async function handleMcp(c: Context<AppEnv>, actor: Scoped) {
   const mode = c.req.method === "POST" ? mcpPostReply(c.req.header("accept")) : "json";
   if (!mode) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Not Acceptable: request JSON or an event stream." } }, 406);
+  if (c.req.method === "POST") {
+    try { await c.req.raw.clone().json(); }
+    catch { return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error: invalid JSON body." } }, 400); }
+  }
   const server = buildMcpServer(c.var.deps, actor, new URL(c.req.url).origin, await mcpCallContext(c.req.raw));
   const transport = new StreamableHTTPTransport({ sessionIdGenerator: undefined, enableJsonResponse: mode === "json" });
   await server.connect(transport);

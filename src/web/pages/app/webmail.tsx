@@ -697,6 +697,11 @@ function ListRow({ m, row, total, active, folder, onOpen, onStar, checked, selec
           <LabelChips labels={m.labels?.slice(0, 2)} className="shrink-0 flex-nowrap" />
         </div>
         <div className="mt-0.5 truncate text-[12.5px] text-subtle">{m.snippet || "\u00a0"}</div>
+        {folder === "sent" && m.deliveryStatus && (
+          <span data-testid="sent-held-badge" title={m.deliveryStatus.error ?? undefined} className="mt-1 inline-flex items-center rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn">
+            Delivery held
+          </span>
+        )}
         {folder === "sent" && <ReadStatusLine status={(m as { readStatus?: ReadStatus | null }).readStatus} className="mt-1" />}
       </button>
       {onStar && <button onClick={onStar} data-testid="mail-star" className={cn("absolute right-0 top-1 inline-flex h-10 w-10 items-center justify-center rounded-lg transition-opacity max-sm:after:absolute max-sm:after:-inset-0.5 max-sm:after:content-['']", m.isStarred ? "text-warn opacity-100" : "text-subtle opacity-0 hover:text-fg focus:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100")} aria-label={m.isStarred ? "Unstar" : "Star"} aria-pressed={m.isStarred}>
@@ -941,6 +946,15 @@ function ThreadMessage({ m, defaultOpen }: { m: Message; defaultOpen: boolean })
       </button>
       {open && (
         <div className="px-4 pb-5 sm:pl-[60px]">
+          {m.folder === "sent" && m.deliveryStatus && (
+            <div role="alert" data-testid="sent-held-banner" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[13px] text-fg">
+              <span>
+                <strong>Delivery {m.deliveryStatus.status === "failed" ? "failed" : m.deliveryStatus.status === "delayed" ? "delayed" : "held"}:</strong>{" "}
+                {m.deliveryStatus.error || "This message has not been accepted by the external mail provider yet."}
+              </span>
+              <a href="/app/domains" className="shrink-0 font-medium text-brand-hover hover:underline">Check domains</a>
+            </div>
+          )}
           {m.folder === "sent" && <div className="mb-3"><ReadStatusLine status={(m as { readStatus?: ReadStatus | null }).readStatus} /></div>}
           {translateOn ? <MailBodyLazy id={m.id} html={m.html} text={m.text} /> : m.html ? <HtmlBody html={m.html} /> : <TextBody text={m.text} />}
           {m.attachments.length > 0 && (

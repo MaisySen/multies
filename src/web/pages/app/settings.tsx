@@ -265,7 +265,7 @@ function ToolsSection() {
     <Section id="tools" title={tr("settings.tools")} description={tr("settings.compress_merge_convert_and_the_other_document_to")}>
       {q.isPending ? <Skeleton className="h-6 w-64" /> : (
         <div className="space-y-2 text-sm">
-          <Switch checked={!!q.data?.on} disabled={!isAdmin || m.isPending} onChange={(v) => m.mutate(v)} label={tr("settings.let_people_in_this_workspace_use_tools")} />
+          <Switch checked={!!q.data?.on} disabled={!isAdmin || m.isPending} onChange={(v) => m.mutate(v)} label={tr("settings.let_people_in_this_workspace_use_tools")} showLabel />
           {!isAdmin && <p className="text-muted">{tr("settings.only_workspace_admins_can_change_this")}</p>}
         </div>
       )}

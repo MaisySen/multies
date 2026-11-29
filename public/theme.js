@@ -1,2 +1,2 @@
 // Applies a saved appearance choice before first paint. No saved choice means the system setting.
-try { var t = localStorage.getItem("multies-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch { /* storage blocked */ }
+try { var t = localStorage.getItem("multies-theme"); if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; var ms = document.querySelectorAll('meta[name="theme-color"]'); for (var i = 0; i < ms.length; i++) ms[i].content = t === "dark" ? "#0c0c0d" : "#f5f5f7"; } } catch { /* storage blocked */ }

@@ -184,7 +184,7 @@ export const STARTERS: Starter[] = [
   {
     id: "starter-meeting-notes", kind: "doc", name: "Meeting notes", category: "Docs",
     description: "Who came, what was decided and who does what next.",
-    data: { title: "Meeting notes", text: "# Meeting notes\nDate and time:\nPeople:\n# Agenda\n- \n# Decisions\n- \n# Actions\n- Owner, task, due date" },
+    data: { title: "Meeting notes", text: "Date and time:\nPeople:\n## Agenda\n- \n## Decisions\n- \n## Actions\n- Owner, task, due date" },
   },
   {
     id: "starter-project-brief", kind: "doc", name: "Project brief", category: "Docs",

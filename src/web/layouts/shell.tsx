@@ -129,7 +129,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
 
   const heading = (id: string, label: string, action?: ReactNode) => (
     <div className="group flex items-center gap-1 px-2 pb-1 pt-3">
-      <button type="button" onClick={() => fold(id)} aria-expanded={!folded(id)} className="flex min-w-0 flex-1 items-center gap-1 rounded text-[11.5px] font-semibold text-subtle hover:text-fg">
+      <button type="button" onClick={() => fold(id)} aria-expanded={!folded(id)} className="flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded text-[11.5px] font-semibold text-subtle hover:text-fg">
         {folded(id) ? <IconChevronRight className="h-3 w-3" aria-hidden /> : <IconChevronDown className="h-3 w-3" aria-hidden />}{label}
       </button>
       {action}

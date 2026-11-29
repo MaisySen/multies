@@ -255,6 +255,7 @@ export function AppLayout() {
   if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <Suspense fallback={<AppSkeleton />}><JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} /></Suspense>;
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
+  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname);
 
   const signOut = async () => {
     clearMeCache(); // R40: the saved account copy goes with the session
@@ -409,8 +410,8 @@ export function AppLayout() {
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
         {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}
-        <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", isMail ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
-          {isMail ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
+        <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", fullViewport ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
+          {fullViewport ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
         </main>
         <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
         <PaletteHost onSignOut={signOut} />

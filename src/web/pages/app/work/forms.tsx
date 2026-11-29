@@ -384,6 +384,10 @@ function ClassicPublicForm() {
               </div>
               {site && <div ref={widget} />}
               <Button type="submit" className="w-full" loading={busy} disabled={!!site && !token}>Send</Button>
+              <p data-testid="form-privacy-notice" className="text-center text-[12px] text-subtle">
+                Your submission is sent to {f.workspace} and processed through Multies.{" "}
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-fg">Privacy policy</a>
+              </p>
             </form>
             {slug && <Td7SaveResume slug={slug} form={f} answers={answers} onRestore={setAnswers} />}
           </Card>

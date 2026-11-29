@@ -97,8 +97,11 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
   const me = useMe();
   const from = mailboxes.find((m) => m.id === d.mailboxId);
   const fromDomain = from?.address.split("@")[1]?.toLowerCase();
-  const unverified = !me.data?.organization?.isDemo && !(from && "connected" in from && from.connected)
-    ? domains.data?.find((x) => x.name.toLowerCase() === fromDomain && x.status !== "verified") ?? null : null;
+  const matchedDomain = !me.data?.organization?.isDemo && !(from && "connected" in from && from.connected)
+    ? domains.data?.find((x) => x.name.toLowerCase() === fromDomain) ?? null : null;
+  const unverified = matchedDomain && matchedDomain.status !== "verified" ? matchedDomain : null;
+  const sendingIssue = matchedDomain && matchedDomain.status === "verified" && matchedDomain.sending && matchedDomain.sending.status !== "verified"
+    ? { id: matchedDomain.id, name: matchedDomain.name, ...matchedDomain.sending } : null;
   const dirty = d.to !== initial.to || d.subject !== initial.subject || d.text !== initial.text || att.count !== (initial.files?.length ?? 0) + (initial.toolFiles?.length ?? 0);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["mail"] });
@@ -255,6 +258,13 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
               <IconWarning className="h-4 w-4 shrink-0 text-warn" aria-hidden />
               <span className="min-w-0 flex-1">{unverified.name} {tr("compose.isn_t_verified_yet_so_mail_from")} {from?.address} {tr("compose.can_t_go_out_verify_the_domain_or_pick_another_f")}</span>
               <Link to={`/app/domains/${unverified.id}`} onClick={() => close()} className="shrink-0 rounded-md px-2 py-1 font-medium text-brand-hover hover:bg-hover max-sm:min-h-11 max-sm:inline-flex max-sm:items-center">{tr("compose.verify_domain")}</Link>
+            </div>
+          )}
+          {!unverified && sendingIssue && (
+            <div role="alert" data-testid="compose-sending-issue" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-warn-soft px-4 py-2 text-[13px]">
+              <IconWarning className="h-4 w-4 shrink-0 text-warn" aria-hidden />
+              <span className="min-w-0 flex-1">{sendingIssue.detail || `Sending for ${sendingIssue.name} is not active yet. Outside mail may be held until provider setup completes.`}</span>
+              <Link to={`/app/domains/${sendingIssue.id}`} onClick={() => close()} className="shrink-0 rounded-md px-2 py-1 font-medium text-brand-hover hover:bg-hover max-sm:min-h-11 max-sm:inline-flex max-sm:items-center">Check domain</Link>
             </div>
           )}
           <Row label={tr("compose.to")}>

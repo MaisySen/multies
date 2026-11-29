@@ -21,7 +21,7 @@ describe("security headers", () => {
     const res = await app.request("/api/v1/reference", { headers: { host: "localhost" } });
     expect(res.headers.get("content-security-policy")).not.toContain("https://cdn.jsdelivr.net"); // F13: our own copy
     const csp = appCsp();
-    expect(csp).toContain("script-src 'self' 'sha256-tTjXVFtiGiMpAU0jVWic+HURQaoh9Btt7O5R4TAwLWs=' 'wasm-unsafe-eval';"); // R31: + the inline theme script hash
+    expect(csp).toContain("script-src 'self' 'sha256-a7bp0sPTiPuhssGZ158Y9M26etmjkbRtlDVqFkRqv2k=' 'wasm-unsafe-eval';"); // R31: + the inline theme script hash
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
     // F13: no page, the public form page included, loads an outside script.
@@ -32,7 +32,7 @@ describe("security headers", () => {
     const directives = Object.fromEntries(appCsp().split(";").map((d) => d.trim()).filter(Boolean).map((d) => { const [k, ...v] = d.split(/\s+/); return [k, v.join(" ")]; }));
     expect(directives).toEqual({
       "default-src": "'self'",
-      "script-src": "'self' 'sha256-tTjXVFtiGiMpAU0jVWic+HURQaoh9Btt7O5R4TAwLWs=' 'wasm-unsafe-eval'",
+      "script-src": "'self' 'sha256-a7bp0sPTiPuhssGZ158Y9M26etmjkbRtlDVqFkRqv2k=' 'wasm-unsafe-eval'",
       "style-src": "'self' 'unsafe-inline'",
       "img-src": "'self' data: blob: https:",
       "font-src": "'self' data:",

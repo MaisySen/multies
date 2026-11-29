@@ -253,7 +253,7 @@ function Composer({ people, placeholder, onSend, testId, onType }: { people: Per
     try { await onSend(body, files); setText(""); setFiles([]); setPicked([]); picker.reset(); } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
   return (
-    <form onSubmit={submit} className="relative border-t border-line p-3 max-sm:px-2 max-sm:py-1.5">
+    <form onSubmit={submit} className="relative shrink-0 border-t border-line p-3 max-sm:px-2 max-sm:py-1.5">
       {on && picker.list}
       {matches.length > 0 && (
         <ul role="listbox" aria-label={tr("chat.mention_someone")} className="absolute bottom-full left-3 mb-1 w-64 overflow-hidden rounded-lg border border-line-strong bg-elevated shadow-pop">
@@ -427,7 +427,7 @@ export function ChatPage() {
   );
 
   return (
-    <div className="-m-4 flex h-[calc(100dvh-3.5rem)] sm:-m-6 lg:h-dvh max-sm:-mx-4 max-sm:-my-6 max-md:h-[calc(100dvh-3rem-env(safe-area-inset-top)-var(--tabbar-h,0px))]" data-testid="chat-page">
+    <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden max-md:h-[calc(100dvh-3rem-env(safe-area-inset-top)-var(--tabbar-h,0px))]" data-testid="chat-page">
       {dialogs}
       {moderation.sheet}
       <h1 className="sr-only">{tr("nav.chat")}</h1>

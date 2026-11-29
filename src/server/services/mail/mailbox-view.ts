@@ -1,12 +1,13 @@
-import { and, desc, eq, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "../../db";
-import { attachments, mailboxDelegations, mailboxes, mailConnections, messages } from "../../db/schema";
+import { attachments, deliveries, mailboxDelegations, mailboxes, mailConnections, messages } from "../../db/schema";
 import { notFound } from "../../lib/errors";
 import type { Folder } from "@/shared/mail";
-import { inIds } from "../../lib/sql-chunks";
+import { inChunks, inIds } from "../../lib/sql-chunks";
 import { PENDING_FROM } from "./pending-from";
 import { containsAny } from "../../lib/like-search";
 import { parseAddressList } from "./address-list";
+import { cleanSnippet } from "./mime";
 
 type Row = typeof messages.$inferSelect;
 
@@ -15,7 +16,7 @@ export function presentListItem(m: Row) {
     id: m.id, mailboxId: m.mailboxId, folder: m.folder, threadId: m.threadId,
     from: { address: m.fromAddress, name: m.fromName || undefined },
     to: parseAddressList(m.to), // Wave 3 (M4): the documented shape, whatever the row holds
-    subject: m.subject, snippet: m.snippet, date: m.date, isRead: m.isRead, isStarred: m.isStarred, hasAttachments: m.hasAttachments,
+    subject: m.subject, snippet: cleanSnippet(m.snippet), date: m.date, isRead: m.isRead, isStarred: m.isStarred, hasAttachments: m.hasAttachments,
     sentByAgentId: m.sentByAgentId ?? null,
     /** Round 19: the provider folder a connected mailbox's message is in (a folder key), or null. */
     remoteBox: m.remoteBox ?? null,
@@ -118,6 +119,31 @@ export async function getThread(db: DB, orgId: string, m: Row) {
     ? await db.select().from(attachments).where(inIds(attachments.messageId, rows.map((r) => r.id)))
     : [];
   return rows.map((r) => presentMessage(r, atts.filter((a) => a.messageId === r.id)));
+}
+
+export type SentDeliveryStatus = {
+  status: "queued" | "delayed" | "failed" | "suppressed";
+  error: string | null;
+};
+
+const HELD_DELIVERY_STATUSES = ["queued", "delayed", "failed", "suppressed"] as const;
+
+/** Latest held/failed outbound delivery state per sent message so Sent mail can surface holds inline. */
+export async function heldDeliveriesFor(db: DB, orgId: string, messageIds: string[]): Promise<Map<string, SentDeliveryStatus>> {
+  if (!messageIds.length) return new Map();
+  const rows = await inChunks(messageIds, (ids) =>
+    db
+      .select({ messageId: deliveries.messageId, status: deliveries.status, detail: deliveries.detail })
+      .from(deliveries)
+      .where(and(eq(deliveries.orgId, orgId), eq(deliveries.direction, "outbound"), inIds(deliveries.messageId, ids), inArray(deliveries.status, [...HELD_DELIVERY_STATUSES])))
+      .orderBy(desc(deliveries.createdAt)),
+  );
+  const out = new Map<string, SentDeliveryStatus>();
+  for (const r of rows) {
+    if (!r.messageId || out.has(r.messageId)) continue;
+    out.set(r.messageId, { status: r.status as SentDeliveryStatus["status"], error: r.detail ?? null });
+  }
+  return out;
 }
 
 export async function deleteMessagesPermanently(db: DB, rows: Row[]) {
