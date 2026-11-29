@@ -3,6 +3,10 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.19 (OTA, runs on Android versionCode 16 and iOS build 20), 29 Nov 2026
+
+- Mail reading fix: opening email threads and screens with plural counts no longer fails on iPhone where Intl.PluralRules is unavailable in the mobile JavaScript engine, and crash reports now keep full iOS Hermes stack frames.
+
 ## 1.10.18 (OTA, runs on Android versionCode 16 and iOS build 20), 29 Nov 2026
 
 - Mail stability: fixed crashes when opening Inbox or reading email threads on iPhone by hardening navigation headers, scroll chrome, partial/offline cache parsing, and adding automatic crash recovery.

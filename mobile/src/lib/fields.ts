@@ -4,9 +4,19 @@ import { LOCALE } from "./format";
 /** A field value ready to show: the words, an optional colour per chip, or empty for a dash. */
 export interface ShownValue { empty: boolean; text: string; chips?: { label: string; color: string | null }[] }
 
+type NumFmt = { format(n: number): string };
+function safeNumFmt(options: Intl.NumberFormatOptions, fallback: (n: number) => string): NumFmt {
+  if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+    try { return new Intl.NumberFormat(LOCALE, options); } catch {
+      try { return new Intl.NumberFormat("en", options); } catch { return { format: fallback }; }
+    }
+  }
+  return { format: fallback };
+}
+
 const EMPTY: ShownValue = { empty: true, text: "-" };
-const aud = new Intl.NumberFormat(LOCALE, { style: "currency", currency: "AUD" });
-const num = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 6 });
+const aud = safeNumFmt({ style: "currency", currency: "AUD" }, (n) => `A$${n.toFixed(2)}`);
+const num = safeNumFmt({ maximumFractionDigits: 6 }, (n) => String(n));
 
 /** Australian dollars with the A$ prefix, the way the web app shows them: A$1,250.00. */
 export function formatAud(n: number): string {

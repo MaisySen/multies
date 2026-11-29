@@ -137,6 +137,29 @@ describe("the thread screen with partial data", () => {
     expect(r.replace).toHaveBeenCalledWith("/inbox");
     r.canGoBack.mockReturnValue(true);
   });
+
+  it("renders a thread cleanly without hitting ScreenErrorBoundary when Intl.PluralRules is undefined", async () => {
+    const { resetIntlCachesForTests } = require("@/i18n/core") as typeof import("@/i18n/core");
+    const intlRec = Intl as unknown as Record<string, unknown>;
+    const origPlural = intlRec.PluralRules;
+    try {
+      intlRec.PluralRules = undefined;
+      resetIntlCachesForTests();
+      mockQuery = {
+        data: { message: { id: "m1", subject: "Receipt", from: { address: "billing@example.com" }, to: [], text: "Paid in full." }, thread: [{ id: "m1", subject: "Receipt", from: { address: "billing@example.com" }, to: [], text: "Paid in full." }] },
+        error: null,
+        refetch: jest.fn(),
+      };
+      const s = await screen();
+      expect(s.queryByTestId("error-boundary-thread")).toBeNull();
+      expect(s.getByText("Receipt")).toBeTruthy();
+      expect(s.getByText("1 message")).toBeTruthy();
+      expect(s.getByText("Paid in full.")).toBeTruthy();
+    } finally {
+      intlRec.PluralRules = origPlural;
+      resetIntlCachesForTests();
+    }
+  });
 });
 
 describe("the offline check uses the lenient view", () => {

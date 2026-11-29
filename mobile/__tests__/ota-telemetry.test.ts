@@ -18,7 +18,7 @@ describe("Sentry envelope", () => {
     expect(ev).toMatchObject({ level: "info", environment: "mobile-production", release: "multies-mobile@1.9.6", user: { id: "inst-1" }, fingerprint: ["ota", "applied", "upd-1"], message: { formatted: "Update applied" } });
     const crash = buildEvent({ event: "crash", updateId: "upd-1", message: "boom", error: { type: "TypeError", value: "x is undefined", stack: "TypeError: x\n    at render (index.bundle:10:5)\n    at main (index.bundle:2:1)" }, at: 1 }, tags, "inst-1", "f".repeat(32));
     expect(crash.level).toBe("fatal");
-    expect(crash.exception?.values[0].stacktrace.frames.map((f) => f.function)).toEqual(["main", "render"]);
+    expect(crash.exception?.values[0].stacktrace?.frames.map((f) => f.function)).toEqual(["main", "render"]);
     expect(crash.fingerprint).toEqual(["ota-crash", "upd-1", "TypeError"]);
     const env = buildEnvelope(crash, DSN, 0).split("\n");
     expect(env).toHaveLength(3);
@@ -114,5 +114,13 @@ describe("Hermes release stacks", () => {
     expect(frames).toHaveLength(2);
     expect(frames[1]).toEqual({ function: "anonymous", filename: "index.bundle", lineno: 1, colno: 123456 });
     expect(frames[0].function).toBe("onProgress");
+  });
+
+  it("parses iOS Hermes 'address at' frames whose paths contain spaces, and omits empty stacktrace", () => {
+    const stack = "TypeError: undefined cannot be used as a constructor.\n    at ThreadBody (address at /var/mobile/Containers/Data/Application/C003/Library/Application Support/.expo-internal/bundle.bundle:1:2121289)\n    at Thread (<anonymous>)";
+    const frames = framesFromStack(stack);
+    expect(frames).toEqual([{ function: "ThreadBody", filename: "/var/mobile/Containers/Data/Application/C003/Library/Application Support/.expo-internal/bundle.bundle", lineno: 1, colno: 2121289 }]);
+    const noStack = buildEvent({ event: "crash", updateId: "upd-1", message: "boom", error: { type: "TypeError", value: "boom" }, at: 1 }, tags, "inst-1", "e".repeat(32));
+    expect("stacktrace" in noStack.exception!.values[0]).toBe(false);
   });
 });
