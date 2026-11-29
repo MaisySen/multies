@@ -114,7 +114,7 @@ describe("MB-8: create a personal or a shared address on a linked domain", () =>
   it("refuses a personal address at a member's sign in address for anyone but that member (review R1)", async () => {
     const pat = await join("pat@acme.io", "Pat Person", "member");
     const max = await join("max@acme.io", "Max Member", "member");
-    const key = (await owner.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const key = (await owner.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
     const wrong = await owner.post("/api/mailboxes", { domainId, localPart: "pat", displayName: "Pat", type: "personal", ownerUserId: max.id });
     expect(wrong.status).toBe(422);
     expect(wrong.body.error.details.fields.ownerUserId).toContain("sign in address of another member");
@@ -164,7 +164,7 @@ describe("MB-8: create a personal or a shared address on a linked domain", () =>
 
   it("takes the same type and owner on the public API", async () => {
     const pat = await join("pat@acme.io", "Pat Person", "member");
-    const key = (await owner.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const key = (await owner.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
     const p = await v1(key, "POST", "/mailboxes", { domainId, localPart: "pat", displayName: "Pat", type: "personal", ownerUserId: pat.id });
     expect(p.status).toBe(201);
     expect(p.body).toMatchObject({ address: "pat@acme.io", type: "personal", ownerUserId: pat.id });
