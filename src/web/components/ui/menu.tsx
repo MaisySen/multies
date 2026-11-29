@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, cloneElement, isValidElement } from "react";
+import { useEffect, useRef, useState, type ReactNode, cloneElement, isValidElement } from "react";
 import { cn } from "@/web/lib/cn";
 
 /** Small accessible dropdown: click or Enter to open, Esc / outside click to close, arrow keys to move. */
@@ -7,20 +7,18 @@ export function Menu({ trigger, children, align = "end", label, sheet, onOpenCha
   const [open, setOpen] = useState(false);
   const onOpenRef = useRef(onOpenChange);
   onOpenRef.current = onOpenChange;
-  const setMenuOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
-    setOpen((prev) => {
-      const value = typeof next === "function" ? next(prev) : next;
-      if (value !== prev) onOpenRef.current?.(value);
-      return value;
-    });
-  }, []);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    if (!mountedRef.current) { mountedRef.current = true; return; }
+    onOpenRef.current?.(open);
+  }, [open]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setMenuOpen(false); };
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => {
       // R82F (MB-282): Escape puts focus back on the button that opened the menu, so keyboard users keep their place.
-      if (e.key === "Escape") { setMenuOpen(false); ref.current?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus(); }
+      if (e.key === "Escape") { setOpen(false); ref.current?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus(); }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
@@ -32,15 +30,15 @@ export function Menu({ trigger, children, align = "end", label, sheet, onOpenCha
     document.addEventListener("keydown", onKey);
     setTimeout(() => ref.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus(), 0);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open, setMenuOpen]);
+  }, [open]);
   return (
     <div ref={ref} className="relative">
-      <div onClick={() => setMenuOpen((o) => !o)}>
+      <div onClick={() => setOpen((o) => !o)}>
         {isValidElement<Record<string, unknown>>(trigger)
           ? cloneElement(trigger, { "aria-haspopup": "menu", "aria-expanded": open, ...(label && !trigger.props["aria-label"] ? { "aria-label": label } : {}) })
           : trigger}
       </div>
-      {open && sheet && <div className="fixed inset-0 z-40 bg-black/30 sm:hidden" aria-hidden onClick={() => setMenuOpen(false)} />}
+      {open && sheet && <div className="fixed inset-0 z-40 bg-black/30 sm:hidden" aria-hidden onClick={() => setOpen(false)} />}
       {open && (
         <div role="menu" onClick={() => setOpen(false)} className={cn("absolute z-50 mt-1.5 min-w-48 animate-pop-in rounded-[var(--radius-r14)] border border-line bg-elevated p-1 shadow-pop", align === "end" ? "right-0 origin-top-right" : "left-0 origin-top-left",
           sheet && "max-sm:fixed max-sm:inset-x-2 max-sm:bottom-2 max-sm:left-2 max-sm:right-2 max-sm:top-auto max-sm:mt-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:animate-sheet-up max-sm:rounded-2xl max-sm:p-2 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]")}>

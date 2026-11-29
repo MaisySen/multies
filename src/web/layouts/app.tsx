@@ -137,15 +137,16 @@ export function AppLayout() {
   setNavModel(!!config.data?.navP2); // R121: P2 navigation (NAV_P2_R121); set during render so the rail and titles agree
   // R123: Sites shows in Docs only once the workspace has a site (one small read when opening Docs/Sites).
   const loc = useLocation();
+  const [drawer, setDrawer] = useState(false);
+  const [sitesRequested, setSitesRequested] = useState(false);
   const inDocsOrSites = loc.pathname.startsWith("/app/docs") || loc.pathname.startsWith("/app/sites");
-  const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites && !!me.data?.organization && inDocsOrSites, staleTime: 600_000, refetchOnWindowFocus: false, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
+  const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites && !!me.data?.organization && (inDocsOrSites || sitesRequested || drawer), staleTime: 600_000, refetchOnWindowFocus: false, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
   useDemoSeedCatchUp(!!me.data?.organization?.isDemo);
   useAnnounceWorkspace(me.data?.organization); // R58 (MB-245): other tabs learn which workspace is open
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const barTitle = useCollapsingTitle(mainEl, loc.pathname); // R35: large title folds into the bar on phones
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [drawer, setDrawer] = useState(false);
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
   const tourStore = useTourStore();
@@ -391,7 +392,7 @@ export function AppLayout() {
           <header className="@container hairline-b flex h-12 shrink-0 items-center gap-3 px-4" data-desktop-topbar>
             <Breadcrumbs projectName={projectName} />
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
-            <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1"><ChecklistRing /><ViewMenu /><CreateMenu flags={navFlags} /></div>
+            <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1"><ChecklistRing /><ViewMenu /><CreateMenu flags={navFlags} onOpenChange={(open) => { if (open) setSitesRequested(true); }} /></div>
           </header>
         )}
         {!desktop && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>

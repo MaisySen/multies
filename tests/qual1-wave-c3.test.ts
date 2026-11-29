@@ -4,6 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { Client, makeTestApp } from "./helpers";
 import { chatMessages, sprints, tasks } from "@/server/db/schema";
+import { mergeConfigFlags } from "@/web/lib/queries";
+import type { PublicConfig } from "@/web/lib/types";
 
 describe("Wave C3 verification (MPLAT-21, 58, 38, 72, 35, 39, 78)", () => {
   it("MPLAT-21: webhooks/integrations/share links await person approval and untrusted inputs carry external provenance", async () => {
@@ -136,5 +138,11 @@ describe("Wave C3 verification (MPLAT-21, 58, 38, 72, 35, 39, 78)", () => {
     const me = (await owner.get("/api/account/me")).body as { workspaceFlags: Record<string, boolean> };
     expect(me.workspaceFlags.askR110).toBe(true);
     expect(me.workspaceFlags.tablesR125).toBe(true);
+
+    const baseCfg = { inboxTd6: false } as unknown as PublicConfig;
+    const mergedCfg = mergeConfigFlags(baseCfg, { crmTimeline: false }, { inboxTd6: true, askR110: true, crmTimeline: true }) as unknown as Record<string, unknown>;
+    expect(mergedCfg.askR110).toBe(true);
+    expect(mergedCfg.inboxTd6).toBe(false);
+    expect(mergedCfg.crmTimeline).toBe(false);
   });
 });

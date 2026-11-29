@@ -73,22 +73,24 @@ export const useMe = () => useQuery(meQueryOptions);
  * read from the query cache without starting a request, so signed out pages (no /me) are untouched. A copy painted
  * from the saved me (initialData, updatedAt 0) is not used: it can belong to another workspace or be old.
  */
-const meFlagsCache = new WeakMap<Me, Record<string, boolean> | undefined>();
-
 export function meFlagsFrom(qc: QueryClient): Record<string, boolean> | undefined {
   const state = qc.getQueryState<Me>(qk.me);
-  if (!state?.dataUpdatedAt || !state.data) return undefined;
-  if (meFlagsCache.has(state.data)) return meFlagsCache.get(state.data);
-  const merged = { ...(state.data.workspaceFlags ?? {}), ...(state.data.flags ?? {}) };
-  const out = Object.keys(merged).length ? merged : undefined;
-  meFlagsCache.set(state.data, out);
-  return out;
+  if (!state?.dataUpdatedAt) return undefined;
+  const f = state.data?.flags;
+  return f && Object.keys(f).length ? f : undefined;
 }
 
-/** The public config with the workspace's flag differences on top (the same object when there are none). */
-export function mergeConfigFlags(config: PublicConfig | undefined, flags: Record<string, boolean> | undefined): PublicConfig | undefined {
-  if (!config || !flags) return config;
-  return { ...config, ...flags } as PublicConfig;
+export function meWorkspaceFlagsFrom(qc: QueryClient): Record<string, boolean> | undefined {
+  const state = qc.getQueryState<Me>(qk.me);
+  if (!state?.dataUpdatedAt) return undefined;
+  const wf = state.data?.workspaceFlags;
+  return wf && Object.keys(wf).length ? wf : undefined;
+}
+
+/** The public config with workspace defaults underneath (for pre-login cache transitions) and workspace overrides on top. */
+export function mergeConfigFlags(config: PublicConfig | undefined, flags: Record<string, boolean> | undefined, workspaceFlags?: Record<string, boolean>): PublicConfig | undefined {
+  if (!config || (!flags && !workspaceFlags)) return config;
+  return { ...workspaceFlags, ...config, ...flags } as PublicConfig;
 }
 
 function useMeFlags(): Record<string, boolean> | undefined {
@@ -96,6 +98,15 @@ function useMeFlags(): Record<string, boolean> | undefined {
   return useSyncExternalStore(
     (onChange) => qc.getQueryCache().subscribe((e) => { if (e.query.queryHash === ME_HASH) onChange(); }),
     () => meFlagsFrom(qc),
+    () => undefined,
+  );
+}
+
+function useMeWorkspaceFlags(): Record<string, boolean> | undefined {
+  const qc = useQueryClient();
+  return useSyncExternalStore(
+    (onChange) => qc.getQueryCache().subscribe((e) => { if (e.query.queryHash === ME_HASH) onChange(); }),
+    () => meWorkspaceFlagsFrom(qc),
     () => undefined,
   );
 }
@@ -123,7 +134,8 @@ export function pickAnnouncement(me: Pick<Me, "announcement"> | undefined, confi
 export const useConfig = () => {
   const query = useQuery(configQueryOptions);
   const flags = useMeFlags();
-  const data = useMemo(() => mergeConfigFlags(query.data, flags), [query.data, flags]);
+  const workspaceFlags = useMeWorkspaceFlags();
+  const data = useMemo(() => mergeConfigFlags(query.data, flags, workspaceFlags), [query.data, flags, workspaceFlags]);
   return data === query.data ? query : ({ ...query, data } as typeof query);
 };
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: () => api.get<Dashboard>("/dashboard") });
