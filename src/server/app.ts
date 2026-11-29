@@ -6,6 +6,7 @@ import { crmRoutes } from "./routes/crm-r94"; // R94: CRM timeline
 import { mapsRoutes } from "./routes/maps-r115"; // R115: maps
 import { recordWorkspaceWrites, runMetered } from "./services/workspace-budget";
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { isD1LimitError, READ_ONLY_BODY } from "./lib/d1-limit";
 import { busyBody, d1BusyKind } from "./lib/d1-busy";
 import { noteD1LimitHit, writeBudget } from "./services/write-budget";
@@ -187,6 +188,7 @@ export function createApp(deps: Deps) {
   const app = new Hono<AppEnv>();
   const notFoundHandler = (c: Context<AppEnv>) => (c.req.path.startsWith("/api/") ? c.json({ error: { code: "not_found", message: "No such endpoint." } }, 404) : c.text("Not found", 404));
   const errorHandler = (err: Error, c: Context<AppEnv>) => {
+    if (err instanceof HTTPException) return err.getResponse();
     if (err instanceof HttpError) {
       return c.json({ error: { code: err.code, message: err.message, details: err.details } }, err.status);
     }

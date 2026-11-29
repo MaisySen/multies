@@ -94,5 +94,8 @@ export function metaFor(path: string): PageMeta {
   if (clean.startsWith("/w/")) {
     return { title: "Webinar | Multies", description: "Register for a webinar on Multies, then watch, ask questions and vote in polls from your own link.", noindex: true };
   }
+  if (clean === "/console" || clean.startsWith("/console/")) {
+    return { title: "Operator console | Multies", description: "Multies platform operator console.", noindex: true };
+  }
   return NOT_FOUND_META;
 }

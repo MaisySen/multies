@@ -26,6 +26,7 @@ interface BillingInfo {
   testMode: boolean;
   webhooks: boolean;
   plan: Plan;
+  compPlan?: boolean;
   addons: AddonQuantities;
   charge: { interval: BillingInterval; amount: number; monthly: number; yearlySaving: number };
   interval: BillingInterval | null;
@@ -109,7 +110,7 @@ export function BillingSettings() {
   const hasLiveSub = !!sub && ["active", "trialing", "past_due"].includes(sub.status ?? "");
   const legacy = !!b.plan.legacy;
   const chosen = draft ?? b.addons;
-  const base = legacy && !dropLegacy ? b.plan.priceMonthly : 0;
+  const base = legacy && !b.compPlan && !dropLegacy ? b.plan.priceMonthly : 0;
   const next = chargeFor(chosen, base, intervalChoice ?? b.interval);
   const intervalChanged = hasLiveSub && !!b.interval && next.amount > 0 && next.interval !== b.interval;
   const dirty = (!!draft && (JSON.stringify(clean(draft)) !== JSON.stringify(clean(b.addons)) || dropLegacy)) || (!!intervalChoice && intervalChanged);
@@ -250,7 +251,7 @@ export function BillingSettings() {
           </div>
           {isOwner && (
             <div className="flex flex-wrap items-center gap-3">
-              {legacy && hasLiveSub && (
+              {legacy && !b.compPlan && hasLiveSub && (
                 <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={dropLegacy} onChange={(e) => { setDropLegacy(e.target.checked); setDraft(chosen); }} />Move to Free, keep these add-ons</label>
               )}
               {draft && <Button variant="secondary" size="sm" onClick={() => { setDraft(null); setDropLegacy(false); setIntervalChoice(null); }}>Reset</Button>}

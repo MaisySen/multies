@@ -41,6 +41,7 @@ async function join(browser: Browser, email: string, name: string, role: "member
   return p;
 }
 async function axe(page: Page, label: string) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5_000 }).catch(() => undefined);
   // Toasts fade in and out (their own component); the page under them is what is checked here.
   const { violations } = await new AxeBuilder({ page }).exclude("[data-sonner-toaster]").analyze();
   const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");

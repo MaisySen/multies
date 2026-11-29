@@ -82,4 +82,29 @@ describe("POST /api/v1/mcp honors uppercase, wildcard and weighted Accept header
       expect(raw).toContain('"id":1');
     }
   });
+
+  it("returns 4xx without calling reportError when @hono/mcp throws HTTPException on an unsupported protocol version", async () => {
+    const errors: unknown[] = [];
+    const x = await makeTestApp();
+    x.deps.reportError = (e) => { errors.push(e); return undefined; };
+    const web = new Client(x.app);
+    await web.signup("mcp-proto@example.test");
+    const created = await web.post("/api/developer/keys", { name: "MCP Proto Key" });
+    expect(created.status).toBe(201);
+    const key = created.body.secret as string;
+    const res = await x.app.request("/api/v1/mcp", {
+      method: "POST",
+      headers: {
+        host: "localhost",
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "1999-01-01",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    expect(errors).toEqual([]);
+  });
 });
