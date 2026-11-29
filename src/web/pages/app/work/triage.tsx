@@ -134,6 +134,7 @@ export function TriagePage() {
       const t = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || declining || merging || snoozing || busy || commenting) return;
       if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (!e.key) return;
       const k = e.key.toLowerCase();
       if (k === "j") { e.preventDefault(); setCursor((c) => Math.min(c + 1, items.length - 1)); }
       else if (k === "k") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }

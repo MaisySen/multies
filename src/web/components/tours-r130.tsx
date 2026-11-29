@@ -356,7 +356,7 @@ export function ToursHost() {
   // Client observed steps: Ctrl K (or the search entry) and opening Mail.
   useEffect(() => {
     if (!t.on || !markable.has("palette")) return;
-    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") act.mutate({ action: "mark", step: "palette" }); };
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key?.toLowerCase() === "k") act.mutate({ action: "mark", step: "palette" }); };
     const click = (e: MouseEvent) => { if ((e.target as Element)?.closest?.('[data-testid="topbar-search-entry"], [data-testid="topbar-search"]')) act.mutate({ action: "mark", step: "palette" }); };
     window.addEventListener("keydown", key, true); document.addEventListener("click", click, true);
     return () => { window.removeEventListener("keydown", key, true); document.removeEventListener("click", click, true); };

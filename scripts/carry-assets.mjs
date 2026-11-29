@@ -13,6 +13,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const base = (process.argv[2] ?? "").replace(/\/+$/, "");
 const dir = process.argv[3] ?? "dist/worker/assets";
@@ -63,6 +64,6 @@ async function main() {
   console.log(`carry-assets: live files ${seen.size}, already in this build ${present}, carried ${carried} (${Math.round(bytes / 1024)} KB), unreadable ${missing}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => console.log(`carry-assets: stopped early (${err?.message ?? err}); the deploy goes on`));
 }

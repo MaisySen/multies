@@ -6,6 +6,30 @@ version. Round dates are UTC. Rounds 1 to 9 were reconstructed from `git log` af
 boundaries are approximate; from round 10 on, this file is updated in the same release.
 
 
+## UIX1 Design system guards and interface fixes (2026-11-27)
+
+- Colour names with no token (text-danger, text-good, text-success, text-ink, bg-canvas, border-warning; 43 places) made no CSS, so error text showed in the body colour, success ticks had no colour and the board's sticky lane header had no tint behind it. They are now second names for the bad, warn, ok, fg and bg tokens, plus a new info status colour; light, dark and workspace brand themes move them together.
+- `dark:` utilities follow the app theme (an explicit Light or Dark choice first, then the system), the same rule as the tokens. Before, a person who picked a theme that differs from their system got mismatched status colours.
+- Eight entrance animations written in a plugin style this build does not have (`animate-in fade-in`) now use the theme's own `animate-fade-in`, `animate-pop-in` and `animate-route-in`.
+- Base layer: the hand cursor on everything pressable and a not allowed cursor on disabled controls, one focus ring token set, brand coloured native checkboxes and radios, balanced headings, in page links that land below the fixed header, fields the browser filled keep their own surface, scroll bars for older Safari, `prefers-contrast: more` and Windows high contrast support, and the page can no longer scroll sideways.
+- Keyboard focus rings on three bare selects (inbox assignee, undo send window, remind me); 44 px targets on phones for the approvals and mailboxes tabs, the pricing calculator field, the mail star and the task search field; the public site menu shows the current page and its menu button is 44 px at every width under 768 px.
+- Status colours in the write budget page, mail reminders and failed chat messages use the status tokens instead of palette colours.
+- New: `docs/design/design-system.md` (tokens, type, spacing, radius, elevation, layers, motion, icons, accessibility, component standards and a review checklist) and `tests/design-tokens-uix1.test.ts`, which fails when a rule above is broken. No server, database, route or API change.
+
+## MPT-11 Boards show "N waiting in Triage" with a link (2026-11-25)
+
+- On the board and the list of a project with Triage on, a line "N waiting in Triage" shows above the tasks when N is more than 0. The line links to the Triage page, filtered to the project.
+- The line is hidden when N is 0, when Triage is off, and when the count read fails (for example, without a workspace session).
+- `GET /api/triage/count` takes an optional `projectId`. With it, the count covers the pending items of that project only, without snoozed items. Without it, the answer is the same as before. The public API and MCP do not change.
+- The text is in English, Hindi and Nepali. The count refreshes when the Triage page accepts or declines an item.
+
+## MPT-10 Every app page has a menu home (a check in CI) (2026-11-25)
+
+- Tests and test data only. No product behaviour changed. No file under `src/web/pages` changed. `src/web/components/tools/tool-directory.ts` exports the list of Tools tile features (`PAGE_FEATURES`) for the test.
+- `tests/nav-homes-nav1.test.ts` reads every `/app` route in `src/web/router.tsx` with the TypeScript syntax tree, in any layout. It skips detail routes and redirects. It fails when a page has no rail entry, Settings pane, Tools tile or declared parent, and it names each such page. It also fails when it cannot read a route.
+- `src/shared/nav-parents.ts` lists 12 pages that open from a parent page. Each parent must have a home, and the file must be the parent's page module, a module that it imports, or the app shell, with a real link to the page. It lists 2 pages with no home yet (Analyses and Automation rules), each with the NAV1 slice that will give it a home.
+- `docs/testing.md` has a new rule: every new app page gets a menu home or a declared parent.
+
 ## MEET fixes (POL6): one Admit, the call stays while you move around, the account you join as, links that keep working (2026-11-12)
 
 - One Admit per waiting guest: the "wants to join" toast no longer has its own Admit (it stayed up after the row's Admit and read as a second button). A guest asking again (a reload, a second tap, the quiet retry) sends the request it already holds (`lobbyId` on `POST /api/public/meeting-lobby/<token>`), so it is the same request; an earlier request under another name is closed. Two requests under one name show as one row, and one Admit lets the guest in on either. No migration.

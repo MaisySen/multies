@@ -188,7 +188,7 @@ export function ConvertHubPage() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key === "Enter") { e.preventDefault(); startRef.current(); }
-      else if (e.key.toLowerCase() === "o") { e.preventDefault(); inputRef.current?.click(); }
+      else if (e.key?.toLowerCase() === "o") { e.preventDefault(); inputRef.current?.click(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

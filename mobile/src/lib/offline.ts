@@ -33,7 +33,15 @@ export async function cached<T>(store: KV, key: string, fetcher: () => Promise<T
     if (err instanceof ApiError && err.isNetwork) {
       setOffline(true);
       const hit = await store.get(key);
-      if (hit) { const v = (JSON.parse(hit) as { v: T }).v; return onHit ? onHit(v) : v; }
+      if (hit) {
+        try {
+          const parsed = JSON.parse(hit) as { v?: T };
+          if (parsed && typeof parsed === "object" && "v" in parsed && parsed.v !== undefined) {
+            return onHit ? onHit(parsed.v) : parsed.v;
+          }
+        } catch { /* corrupted cached entry: drop it below */ }
+        await store.remove(key).catch(() => {});
+      }
     }
     // PRIV1b (P53): gone or no longer shared with this person, so the saved copy goes too.
     if (err instanceof ApiError && (err.status === 403 || err.status === 404)) await store.remove(key).catch(() => {});
@@ -67,7 +75,8 @@ export async function allowedMailboxes(store: KV, mailboxIds?: readonly string[]
 /** PRIV1b (MH5): a saved list page shown offline keeps only mail in the mailboxes this person can still open. */
 export async function offlinePage(store: KV, page: MessagePage, mailboxIds?: readonly string[]): Promise<MessagePage> {
   const allowed = await allowedMailboxes(store, mailboxIds);
-  return { ...page, messages: page.messages.filter((m) => allowed.has(m.mailboxId)) };
+  const messages = Array.isArray(page?.messages) ? page.messages.filter((m) => m && allowed.has(m.mailboxId)) : [];
+  return { ...page, messages };
 }
 
 /**

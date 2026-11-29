@@ -63,7 +63,7 @@ describe("R27 credentials helper: values go to env or files, never to output", (
     const dir = mkdtempSync(path.join(os.tmpdir(), "creds-"));
     const r = writeSecretFile("AUTH0_CLIENT_SECRET", path.join(dir, "s.txt"), { entries });
     expect(r).toEqual({ file: path.join(dir, "s.txt"), length: 28 });
-    expect(statSync(r.file).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(r.file).mode & 0o777).toBe(0o600);
     expect(readFileSync(r.file, "utf8")).toBe("QWERTYfake1234567890abcdefgh");
   });
 

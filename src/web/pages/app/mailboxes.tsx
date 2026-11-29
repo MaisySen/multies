@@ -41,7 +41,7 @@ export function MailboxesPage() {
       <div role="tablist" aria-label="Address type" className="mb-5 inline-flex rounded-lg bg-fill p-0.5">
         {(["mailboxes", "aliases"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === "aliases" ? { tab: t } : {})}
-            className={cn("rounded-md px-3 py-1.5 text-[13px] font-medium capitalize transition-colors", tab === t ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}>
+            className={cn("rounded-md px-3 py-1.5 text-[13px] font-medium capitalize transition-colors max-sm:min-h-11", tab === t ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}>
             {t}{" "}{usage && limits && <span className="ml-1 text-subtle tabular-nums">{usage[t]}/{limits[t].toLocaleString(LOCALE)}</span>}
           </button>
         ))}
@@ -110,7 +110,7 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
                   {locked && <Badge tone="neutral">{t("priv1a.private")}</Badge>}
                   {m.status === "suspended" && <Badge tone="warn">Suspended</Badge>}
                   {freeDomain && m.address.endsWith(`@${freeDomain}`) ? <Badge tone="neutral">Free address</Badge>
-                    : !locked && domainStatus.get(m.domainId) !== "verified" && <Badge tone="neutral">Domain pending</Badge>}
+                    : !locked && domainStatus.has(m.domainId) && domainStatus.get(m.domainId) !== "verified" && <Badge tone="neutral">Domain pending</Badge>}
                 </div>
                 <div className="mt-0.5 truncate text-[13px] text-muted">{m.displayName}{m.replyTo ? ` · replies to ${m.replyTo}` : ""}</div>
               </div>

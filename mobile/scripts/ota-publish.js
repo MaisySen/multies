@@ -27,11 +27,11 @@
  * (drill only: pretend the code has these runtimes; never publishes).
  * Secrets are read from files under ~/.multies-secrets (paths overridable by env) and never printed.
  */
-const { execFileSync } = require("child_process");
 const { readFileSync } = require("fs");
 const { join } = require("path");
 const os = require("os");
 const crypto = require("crypto");
+const { execCmd } = require("./ota");
 const { bundleEnv, commitsFromViews, evaluateGuard, groupIdsFromList, nativeChanges, parseFlags } = require("./ota-guard");
 const { liveIos, liveAndroid, checkRuntimes, manifestIdFrom, parseRuntimeOverride, PLATFORMS } = require("./ota-live");
 const whatsNew = require("./whats-new");
@@ -45,8 +45,9 @@ const ASC_ISSUER_ID = process.env.ASC_ISSUER_ID || "de0b7491-5b63-4b19-b34f-f7ce
 const appJson = JSON.parse(readFileSync(join(root, "app.json"), "utf8"));
 const UPDATE_URL = appJson.expo.updates.url;
 
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, ...opts });
+const run = (cmd, args, opts = {}) => execCmd(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024, ...opts });
 const git = (...args) => run("git", args).trim();
+const hasCommit = (sha) => { if (!sha) return false; try { git("cat-file", "-e", `${sha}^{commit}`); return true; } catch { return false; } };
 const b64u = (x) => Buffer.from(x).toString("base64url");
 const log = (...a) => console.log(...a);
 
@@ -173,12 +174,14 @@ async function main() {
   const problems = [...rt.problems];
   if (!drill) {
     const head = git("rev-parse", "HEAD");
-    const since = (live.ios[0] && live.ios[0].commit) || (live.android[0] && live.android[0].commit);
-    const files = since ? git("diff", "--name-only", `${since}..HEAD`).split("\n").filter(Boolean) : [];
-    const nativeFiles = nativeChanges(files, { before: fileAt(since, "app.json"), after: fileAt("HEAD", "app.json") }, { before: fileAt(since, "package.json"), after: fileAt("HEAD", "package.json") });
+    const prefix = git("rev-parse", "--show-prefix");
+    const rawSince = (live.ios[0] && live.ios[0].commit) || (live.android[0] && live.android[0].commit);
+    const since = hasCommit(rawSince) ? rawSince : git("log", "-n", "1", "--format=%H", "--", "store/android-builds.json") || null;
+    const files = since ? git("diff", "--name-only", `${since}..HEAD`, "--", ".").split(/\r?\n/).filter(Boolean).map((f) => (prefix && f.startsWith(prefix) ? f.slice(prefix.length) : f)) : [];
+    const nativeFiles = nativeChanges(files, { before: fileAt(since, `${prefix}app.json`), after: fileAt("HEAD", `${prefix}app.json`) }, { before: fileAt(since, `${prefix}package.json`), after: fileAt("HEAD", `${prefix}package.json`) });
     const store = {};
     for (const p of PLATFORMS) store[p] = { runtimeVersion: current[p] }; // runtimes already compared above
-    const g = evaluateGuard({ channel, dirty: git("status", "--porcelain") !== "", current, store, nativeFiles, head, previewCommits: channel === "production" && !flags["verify-only"] ? previewCommits() : [], whatsNewCurrent: whatsNew.upToDate() });
+    const g = evaluateGuard({ channel, dirty: git("status", "--porcelain", "--", ".") !== "", current, store, nativeFiles, head, previewCommits: channel === "production" && !flags["verify-only"] ? previewCommits() : [], whatsNewCurrent: whatsNew.upToDate() });
     for (const p of g.problems) if (!(flags["verify-only"] && /preview channel|uncommitted/.test(p))) problems.push(p);
   }
   if (problems.length) {
@@ -205,7 +208,7 @@ async function main() {
     const env = { ...process.env, ...bundleEnv(JSON.parse(readFileSync(join(root, "eas.json"), "utf8")), channel) };
     const args = ["update", "--channel", channel, "--environment", channel, "--message", flags.message || git("log", "-1", "--format=%s").slice(0, 200), "--non-interactive", "--json"];
     if (rollout != null && rollout < 100) args.push("--rollout-percentage", String(rollout));
-    const out = execFileSync("eas", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
+    const out = execCmd("eas", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
     const rows = JSON.parse(out.slice(out.search(/[[{]/)));
     for (const u of Array.isArray(rows) ? rows : []) {
       expected[u.platform] = u.id;

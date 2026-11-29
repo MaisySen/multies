@@ -18,7 +18,11 @@ const STATUS_IDS: Record<TaskStatus, { id: string; name: string; color: string }
 
 export function sampleWork(now: number, messages: Message[]): SampleWork {
   const ago = (min: number) => new Date(now - min * 60_000).toISOString();
-  const day = (d: number) => { const x = new Date(now); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
+  const day = (d: number) => {
+    const x = new Date(now);
+    x.setDate(x.getDate() + d);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  };
   const assignees: Assignee[] = [
     { id: "member:usr_sample", type: "member", name: "Mia Nguyen", email: "mia@harbourcoffee.com.au" },
     { id: "member:usr_josh", type: "member", name: "Josh Tran", email: "josh@harbourcoffee.com.au" },

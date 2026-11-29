@@ -88,7 +88,7 @@ export function useMailRowActions(hideRow?: (id: string, label: string, run: () 
   const sheets = (
     <>
       {menuFor ? (
-        <ActionSheet visible title={menuFor.subject || "(no subject)"} subtitle={menuFor.from.name || menuFor.from.address} testID="mail-actions"
+        <ActionSheet visible title={menuFor.subject || "(no subject)"} subtitle={displayName(menuFor.from)} testID="mail-actions"
           options={menuOptions(menuFor, tabs.length > 0)}
           onSelect={(id) => {
             const m = menuFor; setMenuFor(null); tick();
@@ -105,8 +105,10 @@ export function useMailRowActions(hideRow?: (id: string, label: string, run: () 
       {tabFor ? <MoveToTabSheet m={tabFor} tabs={tabs} current={opts.currentTab} onClose={() => setTabFor(null)}
         onPick={(tab, sender) => { const m = tabFor; setTabFor(null); moveToTab(m, tab, sender); }} /> : null}
       {labelFor ? <LabelSheet m={labelFor} onClose={() => setLabelFor(null)} /> : null}
-      <SnoozeSheet visible={!!snoozeFor} title={snoozeFor?.subject || "(no subject)"} onClose={() => setSnoozeFor(null)}
-        onPick={(p) => { const m = snoozeFor; setSnoozeFor(null); if (m) doSnooze(m, p); }} />
+      {snoozeFor ? (
+        <SnoozeSheet visible title={snoozeFor.subject || "(no subject)"} onClose={() => setSnoozeFor(null)}
+          onPick={(p) => { const m = snoozeFor; setSnoozeFor(null); doSnooze(m, p); }} />
+      ) : null}
     </>
   );
 
@@ -149,7 +151,7 @@ export function menuOptions(m: MessageSummary, withTabs: boolean): SheetOption[]
 /** Move to a tab: the tabs with a tick on the current one, and "Do this for all mail from <sender>" (on, as on the web). */
 export function MoveToTabSheet({ m, tabs, current, onPick, onClose }: { m: MessageSummary; tabs: InboxTab[]; current?: string; onPick: (tab: string, sender: boolean) => void; onClose: () => void }) {
   const [sender, setSender] = useState(true);
-  const who = m.from.name || m.from.address;
+  const who = displayName(m.from);
   return (
     <ActionSheet visible title="Move to a tab" subtitle={m.subject || "(no subject)"} testID="move-tab-sheet" onClose={onClose}
       options={tabs.map((t) => ({ id: t.id, label: t.name, icon: "layers", selected: t.id === current }))}

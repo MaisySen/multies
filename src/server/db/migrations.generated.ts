@@ -1956,5 +1956,20 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "-- MPLAT-96 (D1 load): cross-tick cron lease table so two scheduled ticks never overlap even if a prior tick stalls.\r\nCREATE TABLE IF NOT EXISTS `cron_tick_leases` (\r\n  `name` text PRIMARY KEY NOT NULL,\r\n  `holder` text NOT NULL,\r\n  `expires_at` integer NOT NULL\r\n);"
     ]
+  },
+  {
+    "name": "0181_mnet_device_bridge",
+    "statements": [
+      "CREATE TABLE mnet_devices (\r\n id text PRIMARY KEY NOT NULL,\r\n user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,\r\n session_id text NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,\r\n workspace_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\r\n device_key text NOT NULL, challenge text NOT NULL, state text NOT NULL, platform text NOT NULL, redirect_uri text NOT NULL,\r\n status text NOT NULL, code_hash text, credential_hash text, expires_at integer NOT NULL, credential_expires_at integer\r\n);",
+      "CREATE UNIQUE INDEX mnet_code_uq ON mnet_devices(code_hash);",
+      "CREATE UNIQUE INDEX mnet_credential_uq ON mnet_devices(credential_hash);",
+      "CREATE INDEX mnet_owner_idx ON mnet_devices(user_id,workspace_id);"
+    ]
+  },
+  {
+    "name": "0182_mnet_membership_binding",
+    "statements": [
+      "ALTER TABLE mnet_devices ADD COLUMN membership_id text REFERENCES members(id) ON DELETE SET NULL;"
+    ]
   }
 ];

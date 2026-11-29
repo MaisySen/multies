@@ -5,9 +5,13 @@ import { currentLocale } from "@/i18n";
 export const LOCALE = currentLocale();
 
 export function shortDate(iso: string, now = new Date()): string {
+  if (!iso) return "";
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
   const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
+  if (sameDay) {
+    try { return d.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " "); } catch { return ""; }
+  }
   const days = (now.getTime() - d.getTime()) / 86_400_000;
   if (days < 6) return calFmt(d, { weekday: "short" });
   if (d.getFullYear() === now.getFullYear()) return calFmt(d, { day: "numeric", month: "short" });
@@ -15,7 +19,10 @@ export function shortDate(iso: string, now = new Date()): string {
 }
 
 export function longDate(iso: string): string {
-  return calFmt(new Date(iso), { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return calFmt(d, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function timeAgo(iso: string, now = Date.now()): string {
@@ -43,14 +50,18 @@ export function bytes(raw: number | bigint): string {
   return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
-export function initials(nameOrEmail: string): string {
-  const base = nameOrEmail.includes("@") && !nameOrEmail.includes(" ") ? nameOrEmail.split("@")[0] : nameOrEmail;
+export function initials(nameOrEmail: string | null | undefined): string {
+  const s = typeof nameOrEmail === "string" ? nameOrEmail : "";
+  if (!s) return "?";
+  const base = s.includes("@") && !s.includes(" ") ? s.split("@")[0] : s;
   const parts = base.split(/[\s._-]+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "")).toUpperCase();
 }
 
-export function displayName(a: { address: string; name?: string | null }): string {
-  return a.name?.trim() || a.address;
+export function displayName(a: { address?: string | null; name?: string | null } | string | null | undefined): string {
+  if (!a) return "";
+  if (typeof a === "string") return a.trim();
+  return (typeof a.name === "string" ? a.name.trim() : "") || (typeof a.address === "string" ? a.address : "");
 }
 
 /** Turns "a@b.com, c@d.com" or newline lists into clean addresses. */

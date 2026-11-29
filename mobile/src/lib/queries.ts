@@ -8,6 +8,7 @@ import { useForeground, usePollWhileVisible } from "./visible";
 import type { ConnectInput } from "./mail-connect";
 import type { ChatMessage, ChatSend, NotificationSettings, Approval, ListFolder, MessagePage, SendInput, Task, TaskCreate, TaskPatch, TaskQuery, TaskView, MeetingCreate, TimeLog } from "@/api/types";
 import { pendingTask } from "./pending";
+import { normalizeThreadView } from "./thread-view";
 import { ApiError, NETWORK_ERROR } from "@/api/errors";
 import { commandQueue, type NewCommand } from "./command-queue";
 import { countsClient, COUNTS_POLL_MS, type Counts } from "./counts";
@@ -110,8 +111,9 @@ export function useThread(id: string, enabled = true) {
     // like lists and search, so a share that ended does not open from a deep link or a notification.
     const boxes = qc.getQueryData<{ mailboxes: { id: string }[] }>(keys.overview)?.mailboxes.map((m) => m.id);
     return cached(kv(), `thread:${mode}:${id}`, () => api.message(id), async (v) => {
-      if (!(await allowedMailboxes(kv(), boxes)).has(v.message.mailboxId)) throw NETWORK_ERROR();
-      return v;
+      const norm = normalizeThreadView(v);
+      if (!norm || !(await allowedMailboxes(kv(), boxes)).has(norm.message.mailboxId)) throw NETWORK_ERROR();
+      return norm;
     });
   }, enabled: enabled && !!id });
 }

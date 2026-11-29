@@ -12,7 +12,8 @@ import { currentVersionFacts } from "@/lib/app-version";
 import { cachedAppConfig, fetchAppConfig } from "./app-config";
 import { createOtaController, type OtaController, type OtaState, type UpdatesApi } from "./controller";
 import { installCrashHandler } from "./crash-handler";
-import { createTelemetry, installationId } from "./telemetry";
+import { recordActiveScreen } from "./lifecycle";
+import { createTelemetry, installationId, type Telemetry } from "./telemetry";
 import { WHATS_NEW } from "./whats-new.generated";
 import { CriticalUpdateNotice, StoreUpdateScreen, WhatsNewSheet } from "@/components/ota";
 
@@ -25,6 +26,31 @@ const OtaContext = createContext<{ state: OtaState; controller: OtaController } 
 export function useOta() { return useContext(OtaContext); }
 
 let singleton: OtaController | null = null;
+let sharedTelemetry: Telemetry | null = null;
+
+/** Report a React ErrorBoundary crash to the on-device queue and flush it to Sentry immediately. */
+export function reportCapturedError(error: unknown, extra?: Record<string, string | number | boolean | null>): void {
+  const e = error as { name?: string; message?: string; stack?: string } | undefined;
+  const t = sharedTelemetry;
+  if (!t) return;
+  const f = currentVersionFacts();
+  void t.record({
+    event: "crash",
+    updateId: f.embedded ? null : f.updateId,
+    message: e?.message ?? String(error),
+    error: { type: e?.name ?? "Error", value: String(e?.message ?? error).slice(0, 500), stack: e?.stack },
+    extra: { fatal: false, boundary: true, ...extra },
+  }).then(() => t.flush()).catch(() => {});
+}
+
+/** Record only a sanitized route template (no record ids) so early launch crashes name the screen. */
+export function recordOtaScreen(pathname: string): void {
+  if (Platform.OS === "web" || process.env.NODE_ENV === "test") return;
+  if (!pathname) return;
+  const parts = pathname.split("/").filter(Boolean);
+  const sanitized = "/" + parts.map((seg, i) => (i > 0 && parts.length > 1 && /^[A-Za-z0-9_-]{8,}$/.test(seg) ? "[id]" : seg)).join("/");
+  void recordActiveScreen(kv(), sanitized);
+}
 
 function updatesApi(): UpdatesApi | null {
   try {
@@ -54,6 +80,7 @@ function controller(): OtaController | null {
     installId: () => installationId(store),
     tags: () => { const f = facts(); return { updateId: f.embedded ? null : f.updateId, channel: f.channel, runtimeVersion: f.runtimeVersion ?? null, jsVersion: f.jsVersion, nativeVersion: f.nativeVersion, nativeBuild: f.nativeBuild, embedded: f.embedded, os }; },
   });
+  sharedTelemetry = telemetry;
   installCrashHandler(telemetry, { updateId: () => { const f = facts(); return f.embedded ? null : f.updateId; } });
   singleton = createOtaController({
     os,

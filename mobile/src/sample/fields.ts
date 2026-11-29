@@ -74,13 +74,17 @@ function fits(f: CustomField, v: FieldValue): boolean {
 
 /** GET /portfolio: the live Operations project worked out from the sample tasks, plus two fixed ones. */
 export function samplePortfolio(work: SampleWork, extras: SampleExtras, now: number): { projects: PortfolioProject[] } {
-  const today = new Date(now).toISOString().slice(0, 10);
+  const day = (d: number) => {
+    const x = new Date(now);
+    x.setDate(x.getDate() + d);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  };
+  const today = day(0);
   const top = work.tasks.filter((t) => !t.parentId);
   const done = top.filter((t) => t.status === "done").length;
   const open = top.filter((t) => t.status !== "done" && t.due);
   const next = [...open].filter((t) => t.due!.slice(0, 10) >= today).sort((a, b) => a.due!.localeCompare(b.due!))[0] ?? null;
   const seconds = extras.entries.filter((e) => e.projectId === work.project.id).reduce((n, e) => n + (e.running ? Math.floor((now - Date.parse(e.startedAt)) / 1000) : e.seconds), 0);
-  const day = (d: number) => new Date(now + d * 86_400_000).toISOString().slice(0, 10);
   const ops: PortfolioProject = {
     id: work.project.id, name: work.project.name, key: work.project.key, color: work.project.color, archived: false,
     owner: { id: "usr_sample", name: "Mia Nguyen" }, health: "at_risk", healthNote: "INV-1042 is a day overdue. Waiting on the remittance.",

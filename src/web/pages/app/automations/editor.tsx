@@ -127,9 +127,11 @@ function Editor({ flow }: { flow: FlowDto }) {
     if (readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); return; }
+      const k = e.key?.toLowerCase();
+      if (!k) return;
+      if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); void save(); return; }
       if (t.closest("input, textarea, select, [contenteditable]")) return;
-      if (e.key.toLowerCase() === "a" && !e.ctrlKey && !e.metaKey && selected) { const b = freeBranch(selected); if (b) { e.preventDefault(); setAdding({ from: selected, branch: b }); } }
+      if (k === "a" && !e.ctrlKey && !e.metaKey && selected) { const b = freeBranch(selected); if (b) { e.preventDefault(); setAdding({ from: selected, branch: b }); } }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
