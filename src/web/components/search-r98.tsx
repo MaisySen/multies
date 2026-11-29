@@ -94,8 +94,8 @@ export function FilterBar({ filters, onChange, people, projects, notes, problems
   const set = (p: Partial<Filters>) => onChange({ ...filters, ...p });
   return (
     <div className="border-b border-line" data-testid="search-filters">
-      <div role="toolbar" aria-label="Search filters" className="flex items-center gap-1.5 overflow-x-auto px-3 py-2 [scrollbar-width:none] max-sm:gap-2">
-        <div role="radiogroup" aria-label="Type" className="flex items-center gap-1.5 max-sm:gap-2">
+      <div role="toolbar" aria-label="Search filters" className="flex flex-wrap items-center gap-1.5 px-3 py-2 max-sm:gap-2">
+        <div role="radiogroup" aria-label="Type" className="flex flex-wrap items-center gap-1.5 max-sm:gap-2">
           {types.map((t, i) => (
             <button key={t.id} type="button" role="radio" aria-checked={filters.type === t.id} onMouseDown={(e) => e.preventDefault()} onClick={() => set({ type: t.id as TypeChoice })}
               title={`${t.label} (Alt ${i + 1})`} data-testid={`search-type-${t.id}`} className={cn(chip, filters.type === t.id ? chipOn : chipOff)}>

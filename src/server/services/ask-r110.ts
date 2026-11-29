@@ -24,6 +24,7 @@ import { openableR98, retrieveR98, type RetrievedR98, type SourceRef } from "./s
 import type { SearchType, SearchViewer } from "./search";
 import { adjustRow, CHAT_MODEL, estimateTokens, planOf, reserve, reserveRow, unitsFor } from "./tools/ai-meter";
 import { dayOf } from "./tools/usage";
+import { dayKeyInZone } from "@/shared/teamai-td8";
 import type { PlanId } from "@/shared/plans";
 import { aiAllowed, assertAiAllowed } from "./ai-trust-td1"; // TD1
 import { resolveAbout, retrieveTd1 } from "./ask-td1"; // TD1
@@ -72,11 +73,19 @@ async function excluded(deps: Deps, orgId: string): Promise<boolean> {
 
 // ---------------------------------------------------------------- caps (pure helpers + reservation)
 
+async function orgTimezone(deps: Deps, orgId: string): Promise<string> {
+  const [o] = await deps.db.all<{ timezone: string | null }>(sql`select timezone from organizations where id = ${orgId} limit 1`);
+  return o?.timezone || "UTC";
+}
+
 export interface AskUsage { used: number; cap: number; left: number; reached: boolean }
 export async function askUsage(deps: Deps, orgId: string): Promise<AskUsage> {
-  const day = dayOf(deps.now());
-  const plan = await planOf(deps, orgId);
-  const rows = await deps.db.all<{ org_id: string; units: number }>(sql`select org_id, units from ai_usage_daily where day = ${day} and org_id in (${askRow(orgId)}, ${ASK_GLOBAL_ROW})`);
+  const utcDay = dayOf(deps.now());
+  const [tz, plan] = await Promise.all([orgTimezone(deps, orgId), planOf(deps, orgId)]);
+  const orgDay = dayKeyInZone(deps.now().getTime(), tz);
+  const rows = await deps.db.all<{ org_id: string; units: number }>(
+    sql`select org_id, units from ai_usage_daily where (day = ${orgDay} and org_id = ${askRow(orgId)}) or (day = ${utcDay} and org_id = ${ASK_GLOBAL_ROW})`,
+  );
   const used = rows.find((r) => r.org_id === askRow(orgId))?.units ?? 0;
   const global = rows.find((r) => r.org_id === ASK_GLOBAL_ROW)?.units ?? 0;
   const cap = ASK_DAILY_QUESTIONS[plan];
@@ -85,15 +94,15 @@ export async function askUsage(deps: Deps, orgId: string): Promise<AskUsage> {
 }
 
 /** Counts one question and its units against every cap before the call; gives everything back when any cap says no. */
-export async function reserveAsk(deps: Deps, orgId: string, plan: PlanId, units: number, day: string): Promise<boolean> {
-  if (!(await reserveRow(deps, day, askRow(orgId), 1, ASK_DAILY_QUESTIONS[plan]))) return false;
+export async function reserveAsk(deps: Deps, orgId: string, plan: PlanId, units: number, day: string, orgDay = day): Promise<boolean> {
+  if (!(await reserveRow(deps, orgDay, askRow(orgId), 1, ASK_DAILY_QUESTIONS[plan]))) return false;
   if (!(await reserveRow(deps, day, ASK_GLOBAL_ROW, units, ASK_GLOBAL_DAILY_UNITS))) {
-    await adjustRow(deps, day, askRow(orgId), -1, true);
+    await adjustRow(deps, orgDay, askRow(orgId), -1, true);
     return false;
   }
   if (await reserve(deps, orgId, plan, units, day)) {
     await adjustRow(deps, day, ASK_GLOBAL_ROW, -units, true);
-    await adjustRow(deps, day, askRow(orgId), -1, true);
+    await adjustRow(deps, orgDay, askRow(orgId), -1, true);
     return false;
   }
   return true;
@@ -296,6 +305,7 @@ export async function askQuestion(deps: Deps, actor: SuiteActor, input: { questi
   const got = td1 ? await retrieveTd1(deps, v, actor.orgId, asked, about) : null;
   const sources = got ? got.sources : await retrieveFor(deps, v, asked);
   const day = dayOf(deps.now());
+  const orgDay = dayKeyInZone(deps.now().getTime(), await orgTimezone(deps, actor.orgId));
   const plan = await planOf(deps, actor.orgId);
 
   let answer = NO_SOURCES_MESSAGE, status: MessageOut["status"] = "no_sources", cited: number[] = [], proposals: Proposal[] = [];
@@ -304,7 +314,7 @@ export async function askQuestion(deps: Deps, actor: SuiteActor, input: { questi
     if (!runner) throw new HttpError(503, "ai_unavailable", "AI is not available right now. Try again later.");
     const p = buildPrompt(about ? `(This is about source [1], ${about.title}.) ${question}` : question, sources, previous); // TD1: about item
     const est = unitsFor(CHAT_MODEL, estimateTokens(p.system) + estimateTokens(p.user) + OVERHEAD_TOKENS, ASK_MAX_TOKENS);
-    if (!(await reserveAsk(deps, actor.orgId, plan, est, day))) {
+    if (!(await reserveAsk(deps, actor.orgId, plan, est, day, orgDay))) {
       const usage = await askUsage(deps, actor.orgId);
       return { thread: thread ? { id: thread.id, title: thread.title } : { id: "", title: "" }, usage,
         message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() } };

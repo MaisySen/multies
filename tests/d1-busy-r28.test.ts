@@ -188,10 +188,20 @@ describe("withReadRetry", () => {
     await expect(f.db.prepare("select foo from docs").first()).rejects.toThrow("no such column");
     expect(f.calls).toHaveLength(1);
 
-    f = fakeD1([lost(), lost()]);
+    f = fakeD1([lost(), lost(), lost()]);
     withReadRetry(f.db, { wait });
     await expect(f.db.prepare("select 1").all()).rejects.toThrow("Network connection lost");
-    expect(f.calls).toHaveLength(2);
+    expect(f.calls).toHaveLength(3);
+  });
+
+  it("retries twice with backoff for transient read failures and supports read-only batches", async () => {
+    waits.length = 0;
+    const lost = () => new Error("D1_ERROR: Network connection lost.");
+    const f = fakeD1([lost(), lost()]);
+    withReadRetry(f.db, { wait });
+    expect(await f.db.prepare("select 1").all()).toEqual({ results: [{ ok: 1 }] });
+    expect(f.calls).toHaveLength(3);
+    expect(waits).toEqual([150, 300]);
   });
 
   it("keeps the real statements, so batch still gets D1 statements, and wraps only once", async () => {

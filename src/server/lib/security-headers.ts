@@ -68,8 +68,8 @@ const SENTRY_INGEST = ["https://*.ingest.sentry.io", "https://*.ingest.us.sentry
  * paints the cached workspace brand (CSS custom properties only) and the workspace default appearance. Its sha256 is allowed by
  * hash, never 'unsafe-inline'. tests/theme-inline-r31.test.ts keeps this hash equal to the script's bytes.
  */
-export const THEME_SCRIPT = 'try{var d=document.documentElement,t=localStorage.getItem("multies-theme");if(t==="light"||t==="dark")d.dataset.theme=t;if(location.pathname.indexOf("/app")===0){var b=JSON.parse(localStorage.getItem("multies-brand")||"null");if(b){if(t!=="light"&&t!=="dark"&&(b.a==="light"||b.a==="dark"))d.dataset.theme=b.a;if(typeof b.c==="string"&&b.c){var s=document.createElement("style");s.id="brand-tokens";s.textContent=b.c;document.head.appendChild(s)}}}}catch(e){}';
-export const THEME_SCRIPT_HASH = "'sha256-tTjXVFtiGiMpAU0jVWic+HURQaoh9Btt7O5R4TAwLWs='";
+export const THEME_SCRIPT = 'try{var d=document.documentElement,t=localStorage.getItem("multies-theme");if(t==="light"||t==="dark")d.dataset.theme=t;if(typeof location!=="undefined"&&location.pathname.indexOf("/app")===0){var b=JSON.parse(localStorage.getItem("multies-brand")||"null");if(b){if(t!=="light"&&t!=="dark"&&(b.a==="light"||b.a==="dark"))d.dataset.theme=b.a;if(typeof b.c==="string"&&b.c){var s=document.createElement("style");s.id="brand-tokens";s.textContent=b.c;document.head.appendChild(s)}}}var tc=d.dataset.theme;if((tc==="light"||tc==="dark")&&document.querySelectorAll){var ms=document.querySelectorAll(\'meta[name="theme-color"]\');for(var i=0;i<ms.length;i++)ms[i].content=tc==="dark"?"#0c0c0d":"#f5f5f7"}}catch(e){}';
+export const THEME_SCRIPT_HASH = "'sha256-a7bp0sPTiPuhssGZ158Y9M26etmjkbRtlDVqFkRqv2k='";
 
 export function appCsp(opts: CspOptions = {}): string {
   const directives: Record<string, string[]> = {

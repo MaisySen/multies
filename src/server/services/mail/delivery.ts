@@ -187,9 +187,10 @@ export async function deliverInbound(deps: Deps, d: InboundDelivery, depth = 0, 
       threadId: stored?.threadId, latestText: agentsNotified.parsed.latestText, codes: agentsNotified.parsed.codes, links: agentsNotified.parsed.links, agentIds: agentsNotified.agentIds,
     });
     const { onMailStored } = await import("../suite/hooks");
+    const bulk = isBulkMail(d.email.headers ?? {}, d.email.from.address);
     await onMailStored(deps, {
       orgId: mb.orgId, mailboxId: mb.id, messageId, threadId: stored?.threadId ?? "", direction: "inbound", folder: spam ? "spam" : "inbox",
-      from: d.email.from, to: d.email.to, cc: d.email.cc, subject: d.email.subject ?? "", date: d.email.date ?? deps.now(),
+      from: d.email.from, to: d.email.to, cc: d.email.cc, subject: d.email.subject ?? "", date: d.email.date ?? deps.now(), isBulk: bulk,
     });
     return { accepted: true, code: 250, reason: "Delivered.", storedIn: [mb.id], forwardedTo: [] };
   }

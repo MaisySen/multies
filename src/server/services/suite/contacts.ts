@@ -8,16 +8,30 @@ import type { Deps } from "../../context";
 import { aliases, appSettings, companies, contacts, deals, domains, mailboxes, messages, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
-import { addressNeedle, containsLower, inIds } from "../../lib/sql-chunks";
+import { addressNeedle, containsLower, inChunks, inIds } from "../../lib/sql-chunks";
 import { containsAny } from "../../lib/like-search";
 import { parseAddressList } from "../mail/address-list"; // Wave 3 (M4)
+import { cleanSnippet } from "../mail/mime";
 
 const FREE_MAIL = new Set([
   "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.com.au", "live.com", "live.com.au", "msn.com", "yahoo.com", "yahoo.com.au", "ymail.com",
   "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com", "zoho.com", "fastmail.com", "bigpond.com", "bigpond.net.au",
   "optusnet.com.au", "iinet.net.au", "tpg.com.au", "westnet.com.au", "internode.on.net", "dodo.com.au", "outlook.com.au", "mail.com", "hey.com",
 ]);
-export const ROBOT = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?|notif(y|ications?)|alerts?|receipts?|calendar|dmarc(-?reports?)?|reports?|digest|updates|newsletters?|news)([+._-].*)?@/i;
+export const ROBOT = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster|bounces?|notif(y|ications?)?|alerts?|receipts?|calendar|dmarc([-_.]?reports?)?|reports?|digest|updates|newsletters?|news|automated|auto[-_.]?(reply|responder|generated|confirm)|marketing|promo(tions)?|campaigns?|system|daemon|prvs=|srs[01]=)([+._-].*)?@|[-_.]no[-_.]?reply@/i;
+
+const AUTOMATED_DOMAIN = /(^|\.)(amazonses\.com|sendgrid\.net|mailgun\.org|postmarkapp\.com|mandrillapp\.com|mcsv\.net|rsgsv\.net|sparkpostmail\.com)$|^(bounces?|noreply|no-reply)\./i;
+const HEX_VERP_LOCAL = /^(reply|comment|thread|msg|case|ticket)\+[a-f0-9_-]{12,}$/i;
+
+/** True when an address belongs to an automated sender, VERP bounce address, or bulk ESP domain. */
+export function isAutomatedAddress(email: string): boolean {
+  const clean = email.trim().toLowerCase();
+  const at = clean.lastIndexOf("@");
+  if (at <= 0 || at === clean.length - 1) return false;
+  const local = clean.slice(0, at);
+  const domain = clean.slice(at + 1);
+  return ROBOT.test(clean) || HEX_VERP_LOCAL.test(local) || AUTOMATED_DOMAIN.test(domain);
+}
 
 export const isFreeMail = (domain: string) => FREE_MAIL.has(domain.toLowerCase());
 
@@ -69,7 +83,7 @@ export async function upsertFromMail(deps: Deps, orgId: string, people: { addres
     const seen = new Set<string>();
     for (const p of people) {
       const email = p.address?.trim().toLowerCase();
-      if (!email || !email.includes("@") || seen.has(email) || ROBOT.test(email)) continue;
+      if (!email || !email.includes("@") || seen.has(email) || isAutomatedAddress(email)) continue;
       seen.add(email);
       if (await isOwnAddress(deps, orgId, email, own)) continue;
       const name = (p.name ?? "").replace(/^["']|["']$/g, "").trim();
@@ -122,7 +136,7 @@ export async function backfillContacts(deps: Deps, orgId: string, opts: { force?
   const agg = new Map<string, { name: string; count: number; first: Date; last: Date }>();
   const add = (address: string, name: string | undefined, at: Date) => {
     const email = address?.trim().toLowerCase();
-    if (!email || !email.includes("@") || ROBOT.test(email) || own.has(email.split("@")[1] ?? "")) return;
+    if (!email || !email.includes("@") || isAutomatedAddress(email) || own.has(email.split("@")[1] ?? "")) return;
     const cur = agg.get(email);
     if (cur) { cur.count++; if (at < cur.first) cur.first = at; if (at > cur.last) cur.last = at; if (!cur.name && name) cur.name = name; }
     else agg.set(email, { name: name ?? "", count: 1, first: at, last: at });
@@ -224,7 +238,7 @@ async function threadsWith(deps: Deps, orgId: string, email: string, scope: stri
   for (const r of rows) {
     const t = byThread.get(r.threadId);
     if (t) { t.count++; if (r.date < t.firstAt) t.firstAt = r.date; continue; }
-    byThread.set(r.threadId, { threadId: r.threadId, subject: r.subject, lastAt: r.date, firstAt: r.date, count: 1, lastDirection: r.folder === "sent" ? "outbound" : "inbound", snippet: r.snippet, messageId: r.id, mailboxId: r.mailboxId });
+    byThread.set(r.threadId, { threadId: r.threadId, subject: r.subject, lastAt: r.date, firstAt: r.date, count: 1, lastDirection: r.folder === "sent" ? "outbound" : "inbound", snippet: cleanSnippet(r.snippet), messageId: r.id, mailboxId: r.mailboxId });
   }
   return [...byThread.values()].slice(0, limit).map((t) => ({ ...t, lastAt: t.lastAt.toISOString(), firstAt: t.firstAt.toISOString() }));
 }
@@ -414,4 +428,46 @@ export async function deleteDeal(deps: Deps, actor: SuiteActor, id: string) {
   await deps.db.update(deals).set({ deletedAt: deps.now(), updatedAt: deps.now() }).where(eq(deals.id, id));
   await recordWrite(deps, actor, { entityType: "deal", entityId: id, op: "delete", verb: "deleted" });
   return { ok: true };
+}
+
+async function findAutomatedMailContacts(deps: Deps, orgId: string) {
+  const [rows, dealRows] = await Promise.all([
+    deps.db
+      .select({ id: contacts.id, name: contacts.name, email: contacts.email, notes: contacts.notes })
+      .from(contacts)
+      .where(and(eq(contacts.orgId, orgId), eq(contacts.source, "mail"), isNull(contacts.deletedAt))),
+    deps.db
+      .select({ contactId: deals.contactId })
+      .from(deals)
+      .where(and(eq(deals.orgId, orgId), isNull(deals.deletedAt))),
+  ]);
+  const linked = new Set(dealRows.map((d) => d.contactId).filter((x): x is string => !!x));
+  return rows.filter((r) => isAutomatedAddress(r.email) && !r.notes.trim() && !linked.has(r.id));
+}
+
+export async function previewAutomatedContacts(deps: Deps, actor: SuiteActor) {
+  const hits = await findAutomatedMailContacts(deps, actor.orgId);
+  return {
+    count: hits.length,
+    contacts: hits.slice(0, 50).map((r) => ({ id: r.id, name: r.name, email: r.email })),
+  };
+}
+
+export async function cleanupAutomatedContacts(deps: Deps, actor: SuiteActor) {
+  assertWritable(actor);
+  const hits = await findAutomatedMailContacts(deps, actor.orgId);
+  if (!hits.length) return { removed: 0 };
+  const now = deps.now();
+  const ids = hits.map((r) => r.id);
+  await inChunks(ids, (chunk) =>
+    deps.db.update(contacts).set({ deletedAt: now, updatedAt: now }).where(and(eq(contacts.orgId, actor.orgId), inIds(contacts.id, chunk))),
+  );
+  await recordWrite(deps, actor, {
+    entityType: "contact",
+    entityId: ids[0]!,
+    op: "delete",
+    verb: "cleaned",
+    data: { removed: ids.length, automated: true },
+  });
+  return { removed: ids.length };
 }

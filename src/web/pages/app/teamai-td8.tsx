@@ -15,6 +15,7 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { IconClock, IconFileEdit, IconList, IconSparkle } from "@/web/components/ui/icon";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { useDialogs } from "@/web/components/ui/confirm";
 import {
@@ -48,7 +49,7 @@ export function TeamAiPage() {
   const tab = (TABS.find(([t]) => t === params.get("tab"))?.[0] ?? "memory") as Tab;
   const state = useQuery({ queryKey: qk.state, queryFn: () => api.get<TeamAiState>("/team-ai/state"), enabled: on, ...quickRetry });
   if (config.data && !on) {
-    return <EmptyState title="Team AI is not available yet" body="It is coming to your workspace soon." />;
+    return <EmptyState icon={<IconSparkle />} title="Team AI is not available yet" body="It is coming to your workspace soon." />;
   }
   const s = state.data;
   const go = (t: Tab) => setParams(t === "memory" ? {} : { tab: t }, { replace: true });
@@ -174,7 +175,7 @@ function MemoryTab({ s }: { s: TeamAiState }) {
         </form>
       </Card>
       {q.isError && !q.data ? <LoadError onRetry={() => q.refetch()} /> : !q.data ? <Loading label="Loading notes" /> : !items.length ? (
-        <EmptyState title="Nothing remembered yet" body="The assistant remembers only what you add here, and everyone can see it." />
+        <EmptyState icon={<IconSparkle />} title="Nothing remembered yet" body="The assistant remembers only what you add here, and everyone can see it." />
       ) : (
         <ul className="space-y-2" data-testid="memory-list">
           {items.map((m) => (
@@ -225,7 +226,7 @@ function InstructionDialog({ s, open, initial, onClose }: { s: TeamAiState; open
         <Field label="Instructions" hint={`${body.length} of ${TEAMAI_CAPS.bodyChars.toLocaleString()}`}>
           {(x) => <Textarea {...x} value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={TEAMAI_CAPS.bodyChars} data-testid="ins-body" placeholder="Write a short, friendly summary of this for the team, with next steps." />}
         </Field>
-        {s.isAdmin && <Switch checked={shared} onChange={setShared} label="Share with the workspace (members can use it, admins can change it)" />}
+        {s.isAdmin && <Switch checked={shared} onChange={setShared} label="Share with the workspace (members can use it, admins can change it)" showLabel />}
       </div>
     </Dialog>
   );
@@ -253,7 +254,7 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
     <section aria-label="Instructions" className="space-y-3">
       <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ ins: null })} data-testid="ins-new">New instruction set</Button></div>
       {q.isError && !q.data ? <LoadError onRetry={() => q.refetch()} /> : !q.data ? <Loading label="Loading instruction sets" /> : !items.length ? (
-        <EmptyState title="No instruction sets yet" body="Save an instruction once and run it again whenever you need it, or use it in a routine." action={<Button size="sm" onClick={() => setEdit({ ins: null })}>New instruction set</Button>} />
+        <EmptyState icon={<IconFileEdit />} title="No instruction sets yet" body="Save an instruction once and run it again whenever you need it, or use it in a routine." action={<Button size="sm" onClick={() => setEdit({ ins: null })}>New instruction set</Button>} />
       ) : (
         <ul className="space-y-2" data-testid="ins-list">
           {items.map((i) => (
@@ -377,7 +378,7 @@ function RoutinesTab({ s }: { s: TeamAiState }) {
         {s.isAdmin && <Button size="sm" onClick={() => setEdit({ r: null })} disabled={items.length >= s.caps.routinesMax} data-testid="routine-new">New routine</Button>}
       </div>
       {q.isError && !q.data ? <LoadError onRetry={() => q.refetch()} /> : !q.data ? <Loading label="Loading routines" /> : !items.length ? (
-        <EmptyState title="No routines yet" body={s.isAdmin ? "Run an instruction set every morning, or when a task or form response comes in." : "Your admins have not set up any routines."} />
+        <EmptyState icon={<IconClock />} title="No routines yet" body={s.isAdmin ? "Run an instruction set every morning, or when a task or form response comes in." : "Your admins have not set up any routines."} />
       ) : (
         <ul className="space-y-2" data-testid="routine-list">
           {items.map((r) => (
@@ -393,7 +394,10 @@ function RoutinesTab({ s }: { s: TeamAiState }) {
                 </div>
                 {s.isAdmin && (
                   <div className="flex shrink-0 flex-wrap items-center gap-1">
-                    <Switch checked={r.enabled} onChange={(x) => void toggle(r, x)} label={`${r.name} on`} />
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-muted">
+                      <Switch checked={r.enabled} onChange={(x) => void toggle(r, x)} label={`${r.name} on`} />
+                      <span>{r.enabled ? "On" : "Off"}</span>
+                    </label>
                     <Button size="sm" variant="secondary" loading={busy === r.id} disabled={!s.ai.on || s.ai.source === "none"} onClick={() => void runNow(r)}>Run now</Button>
                     <Button size="sm" variant="ghost" onClick={() => setEdit({ r })} aria-label={`Edit ${r.name}`}>Edit</Button>
                     <Button size="sm" variant="ghost" onClick={() => void remove(r)} aria-label={`Delete ${r.name}`}>Delete</Button>
@@ -441,7 +445,7 @@ function RunsTab({ s }: { s: TeamAiState }) {
     <section aria-label="Run log" className="space-y-3">
       <p className="text-[13px] text-muted">{s.isAdmin ? `Every run in the last ${TEAMAI_CAPS.keepRunsDays} days.` : `Your runs and questions in the last ${TEAMAI_CAPS.keepRunsDays} days.`} Chat answers stay in their channel.</p>
       {q.isError && !q.data ? <LoadError onRetry={() => q.refetch()} /> : !q.data ? <Loading label="Loading the run log" /> : !items.length ? (
-        <EmptyState title="No runs yet" body="Runs from routines, Try it and chat questions show here." />
+        <EmptyState icon={<IconList />} title="No runs yet" body="Runs from routines, Try it and chat questions show here." />
       ) : (
         <ul className="space-y-2" data-testid="run-list">
           {items.map((r) => (

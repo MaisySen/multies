@@ -11,7 +11,7 @@ import { assertSendLevel, sendMessage } from "../services/mail/send";
 import { toolFilesAsAttachments } from "../services/tools/attach"; // Tools P2
 import { attachmentBytes, storeMessage } from "../services/mail/store";
 import { assertNotHeld } from "../services/mail/archive-r111"; // R111: legal holds
-import { deleteMessagesPermanently, getMessage, getThread, listMessages, mailboxOverview, presentMessage } from "../services/mail/mailbox-view";
+import { deleteMessagesPermanently, getMessage, getThread, heldDeliveriesFor, listMessages, mailboxOverview, presentMessage } from "../services/mail/mailbox-view";
 import { badRequest, nothingToChange, notFound, tooMany } from "../lib/errors";
 import { fromB64 } from "../lib/crypto";
 import { COMPOSE_ATTACH_MAX_BYTES, COMPOSE_ATTACH_MAX_FILES, formatMb } from "@/shared/tools-automation";
@@ -152,8 +152,20 @@ export function mailRoutes() {
       }
       // R31: Sent shows read status when the sender has it on ("Opened 2x, last 3:14 PM").
       if (q.folder === "sent" && result.messages.length) {
-        const status = await readStatusFor(c.var.deps, c.var.auth.orgId, result.messages.map((m) => m.id));
-        return c.json({ ...result, asOf, messages: result.messages.map((m) => ({ ...m, readStatus: status.get(m.id) ?? null })) });
+        const ids = result.messages.map((m) => m.id);
+        const [status, held] = await Promise.all([
+          readStatusFor(c.var.deps, c.var.auth.orgId, ids),
+          heldDeliveriesFor(c.var.deps.db, c.var.auth.orgId, ids),
+        ]);
+        return c.json({
+          ...result,
+          asOf,
+          messages: result.messages.map((m) => ({
+            ...m,
+            readStatus: status.get(m.id) ?? null,
+            deliveryStatus: held.get(m.id) ?? null,
+          })),
+        });
       }
       return c.json({ ...result, asOf });
     })
@@ -187,8 +199,15 @@ export function mailRoutes() {
       const plain = await getThread(db, c.var.auth.orgId, m);
       // R31: read status under each sent message in the thread.
       const sentIds = plain.filter((t) => t.folder === "sent").map((t) => t.id);
-      const status = sentIds.length ? await readStatusFor(c.var.deps, c.var.auth.orgId, sentIds) : null;
-      const thread = status ? plain.map((t) => (t.folder === "sent" ? { ...t, readStatus: status.get(t.id) ?? null } : t)) : plain;
+      const [status, held] = sentIds.length
+        ? await Promise.all([
+            readStatusFor(c.var.deps, c.var.auth.orgId, sentIds),
+            heldDeliveriesFor(c.var.deps.db, c.var.auth.orgId, sentIds),
+          ])
+        : [null, null];
+      const thread = status
+        ? plain.map((t) => (t.folder === "sent" ? { ...t, readStatus: status.get(t.id) ?? null, deliveryStatus: held?.get(t.id) ?? null } : t))
+        : plain;
       // R85: the thread's labels, for the reader's chips.
       const labels = (await labelsFor(c.var.deps, c.var.auth.orgId, [m.threadId], [m.mailboxId])).get(m.threadId) ?? []; // PRIV1b (P15): this copy's labels
       return c.json({ message: thread.find((t) => t.id === m.id), thread, labels });

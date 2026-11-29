@@ -25,9 +25,9 @@ describe("page CSP", () => {
 
   it("allows each external service exactly where it is needed", () => {
     // F13: no analytics beacon host (script or reporting).
-    expect(d["script-src"]).toEqual(["'self'", "'sha256-tTjXVFtiGiMpAU0jVWic+HURQaoh9Btt7O5R4TAwLWs='", "'wasm-unsafe-eval'"]);
+    expect(d["script-src"]).toEqual(["'self'", "'sha256-a7bp0sPTiPuhssGZ158Y9M26etmjkbRtlDVqFkRqv2k='", "'wasm-unsafe-eval'"]);
     expect(d["connect-src"]).not.toContain("https://cloudflareinsights.com");
-    expect(directives(appCsp())["script-src"]).toEqual(["'self'", "'sha256-tTjXVFtiGiMpAU0jVWic+HURQaoh9Btt7O5R4TAwLWs='", "'wasm-unsafe-eval'"]);
+    expect(directives(appCsp())["script-src"]).toEqual(["'self'", "'sha256-a7bp0sPTiPuhssGZ158Y9M26etmjkbRtlDVqFkRqv2k='", "'wasm-unsafe-eval'"]);
     expect(directives(appCsp())["connect-src"]).not.toContain("https://cloudflareinsights.com");
     // Sentry browser SDK posts to its ingest hosts.
     expect(d["connect-src"]).toEqual(expect.arrayContaining(["https://*.ingest.sentry.io", "https://*.ingest.us.sentry.io", "https://*.ingest.de.sentry.io"]));

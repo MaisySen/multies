@@ -2,6 +2,7 @@
 let postalMimeModule: Promise<typeof import("postal-mime")> | null = null;
 const loadPostalMime = () => (postalMimeModule ??= import("postal-mime").catch((err: unknown) => { postalMimeModule = null; throw err; }));
 import type { Address, AuthResults } from "@/shared/mail";
+import { decodeEntities } from "@/shared/translate-r116";
 
 export interface ParsedAttachment {
   filename: string;
@@ -95,15 +96,25 @@ export async function parseMime(raw: string | Uint8Array | ArrayBuffer): Promise
 }
 
 /** Plain-text preview of a message for list views. */
-export function makeSnippet(text: string, html?: string): string {
-  let src = text;
-  if (!src.trim() && html) src = html.replace(/<style[\s\S]*?(?:<\/style>|$)|<script[\s\S]*?(?:<\/script>|$)/gi, " ").replace(/<[^>]+>/g, " ");
-  return src
-    .split(/\r?\n/)
-    .filter((l) => !l.trim().startsWith(">"))
-    .join(" ")
-    .replace(/&nbsp;/g, " ")
+/** Strips leftover HTML tags/styles and decodes entities in mail list/thread snippets. */
+export function cleanSnippet(raw: string): string {
+  return decodeEntities(
+    raw
+      .replace(/<style[\s\S]*?(?:<\/style>|$)|<script[\s\S]*?(?:<\/script>|$)/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/<[a-zA-Z!/][^>]*$/g, " "),
+  )
+    .replace(/\u00a0/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
+}
+
+export function makeSnippet(text: string, html?: string): string {
+  const src = text.trim() ? text : html ?? "";
+  const unquoted = src
+    .split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith(">"))
+    .join(" ");
+  return cleanSnippet(unquoted);
 }

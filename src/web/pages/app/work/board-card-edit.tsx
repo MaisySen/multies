@@ -199,11 +199,13 @@ export function MoveHandle({ t, project, dragProps, children }: { t: Task; proje
         ))}
       </div>
     </>, document.body) : null;
+  const dragKeyDown = typeof dragProps?.onKeyDown === "function" ? (dragProps.onKeyDown as (e: React.KeyboardEvent<HTMLButtonElement>) => void) : undefined;
   return (
     <>
       <button ref={btn} type="button" {...dragProps} aria-roledescription="Draggable task" aria-label={`Move ${t.title}`} aria-haspopup="menu" aria-expanded={!!at} data-testid="card-move"
         onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => { if (e.detail === 0) return; e.stopPropagation(); if (at) close(); else open(); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (at) close(); else open(); } else dragKeyDown?.(e); }}
+        onClick={(e) => { e.stopPropagation(); if (at) close(); else open(); }}
         className="grid h-6 w-6 place-items-center rounded text-subtle hover:bg-surface hover:text-fg max-sm:h-9 max-sm:w-9">{children}</button>
       {menu}
     </>

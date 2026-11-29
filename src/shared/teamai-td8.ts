@@ -168,10 +168,22 @@ export function citedNumbers(answer: string, count: number): number[] {
   return out;
 }
 
-/** The UTC day start for the daily cap. */
-export function dayStart(now: number): number {
-  const d = new Date(now);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+/** Local calendar date YYYY-MM-DD in the given timezone (default UTC). */
+export function dayKeyInZone(now: number, tz?: string | null): string {
+  const z = validZone(tz || "UTC");
+  const [y, m, d] = localDay(now, z);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** The local midnight day start for the daily cap (UTC by default). */
+export function dayStart(now: number, tz = "UTC"): number {
+  const z = validZone(tz || "UTC");
+  if (z === "UTC") {
+    const d = new Date(now);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  }
+  const [y, m, d] = localDay(now, z);
+  return zonedTime(y, m, d, 0, z);
 }
 
 export function describeSchedule(r: Pick<Routine, "trigger" | "hour" | "weekday">): string {
@@ -184,12 +196,14 @@ export function describeSchedule(r: Pick<Routine, "trigger" | "hour" | "weekday"
 /** The friendly line the assistant posts in a thread when the workspace's free built in AI runs are used up (no AI call is made). */
 export const FREE_LIMIT_REPLY = "This workspace's free AI runs are used up for now. Add your own AI key in Settings for unlimited use, or ask again later.";
 
-/** Start of the free limit window: the UTC day, or the week from Monday 00:00 UTC. */
-export function freeWindowStart(now: number, period: "day" | "week"): number {
-  const d = dayStart(now);
-  if (period === "day") return d;
-  const back = (new Date(d).getUTCDay() + 6) % 7;
-  return d - back * 86_400_000;
+/** Start of the free limit window: the workspace day, or the week from Monday 00:00 in `tz`. */
+export function freeWindowStart(now: number, period: "day" | "week", tz = "UTC"): number {
+  const z = validZone(tz || "UTC");
+  const [y, m, d, wd] = localDay(now, z);
+  if (period === "day") return dayStart(now, z);
+  const back = (wd + 6) % 7;
+  const mon = new Date(Date.UTC(y, m - 1, d - back, 12));
+  return zonedTime(mon.getUTCFullYear(), mon.getUTCMonth() + 1, mon.getUTCDate(), 0, z);
 }
 
 /** POL2 (HQ MB-329): a time in the workspace's zone, so "Every day at 09:00" and "Next ..." read on one clock.

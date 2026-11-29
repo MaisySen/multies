@@ -318,8 +318,8 @@ function Guardrails({ a, disabled, onSave, saving }: { a: AgentInfo; disabled: b
           <p className="text-xs text-subtle">It reads and replies in these beside your team. Its replies are labelled.</p>
           <div className="mt-2 space-y-1.5">
             {mailboxes.data?.length ? mailboxes.data.map((m) => (
-              <label key={m.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" disabled={disabled} checked={shared.includes(m.id)} onChange={(e) => setShared(e.target.checked ? [...shared, m.id] : shared.filter((x) => x !== m.id))} />
+              <label key={m.id} htmlFor={`agent-mb-${m.id}`} className="flex items-center gap-2 text-sm">
+                <input id={`agent-mb-${m.id}`} name="sharedMailboxes" value={m.id} aria-label={m.address} type="checkbox" disabled={disabled} checked={shared.includes(m.id)} onChange={(e) => setShared(e.target.checked ? [...shared, m.id] : shared.filter((x) => x !== m.id))} />
                 <span className="font-mono text-[13px]">{m.address}</span>
               </label>
             )) : <p className="text-sm text-muted">No other mailboxes yet.</p>}

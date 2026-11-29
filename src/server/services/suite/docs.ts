@@ -136,15 +136,26 @@ async function assertLinkTargets(deps: Deps, orgId: string, targets: LinkTarget[
   }
 }
 
+function stripLeadingTitleHeading(doc: PMNode, title: string): PMNode {
+  const cleanTitle = title.trim().toLowerCase();
+  if (!cleanTitle || !Array.isArray(doc.content) || !doc.content.length) return doc;
+  const first = doc.content[0];
+  if (first?.type !== "heading" || first.attrs?.level !== 1) return doc;
+  if (plainTextOf(first).trim().toLowerCase() !== cleanTitle) return doc;
+  return { ...doc, content: doc.content.slice(1) };
+}
+
 export async function createDoc(deps: Deps, actor: SuiteActor, input: { title: string; content?: unknown; text?: string; projectId?: string | null; links?: LinkTarget[]; parentId?: string | null }, opts: { id?: string; retry?: boolean } = {}) {
   assertWritable(actor);
   if (opts.id && opts.retry && await deps.db.select({ id: docs.id }).from(docs).where(and(eq(docs.id, opts.id), eq(docs.orgId, actor.orgId))).get()) return getDoc(deps, actor.orgId, opts.id); // R52 (MB-239): a retry under the same Idempotency-Key returns what the first attempt made
-  const body = input.content !== undefined ? validDoc(input.content) : editorShape(docFromText(input.text ?? "")); // R29: as the editor holds it
+  const cleanTitle = input.title.trim() || "Untitled";
+  const rawBody = input.content !== undefined ? validDoc(input.content) : editorShape(docFromText(input.text ?? "")); // R29: as the editor holds it
+  const body = stripLeadingTitleHeading(rawBody, cleanTitle);
   await assertLinkTargets(deps, actor.orgId, [...(input.links ?? []), ...(input.projectId ? [{ type: "project" as const, id: input.projectId }] : [])]);
   const place = await placeNewDoc(deps, actor.orgId, input.parentId); // R24: tree position
   const now = deps.now();
   const id = opts.id ?? sortableId("doc", now.getTime()); // R51 (MB-239): the same id on an Idempotency-Key retry
-  await deps.db.insert(docs).values({ id, orgId: actor.orgId, title: input.title.trim() || "Untitled", content: JSON.stringify(body), plainText: plainTextOf(body), kind: docKindOf(body), projectId: input.projectId ?? null, ...place, ...createdBy(actor), createdAt: now, updatedAt: now });
+  await deps.db.insert(docs).values({ id, orgId: actor.orgId, title: cleanTitle, content: JSON.stringify(body), plainText: plainTextOf(body), kind: docKindOf(body), projectId: input.projectId ?? null, ...place, ...createdBy(actor), createdAt: now, updatedAt: now });
   await syncDocLinks(deps, actor.orgId, id, body); // R24: backlinks
   for (const l of [...(input.links ?? []), ...(input.projectId ? [{ type: "project" as const, id: input.projectId }] : [])]) await link(deps, actor.orgId, { type: "doc", id }, l);
   await recordWrite(deps, actor, { entityType: "doc", entityId: id, op: "create", verb: "created", data: { title: input.title }, event: "doc.created", eventData: { id, title: input.title } });

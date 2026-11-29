@@ -35,7 +35,7 @@ export function EmptyState({ icon, art, title, body, action, className }: { icon
   return (
     <div className={cn("ds-empty flex flex-col items-center justify-center px-6 py-14 text-center", className)}>
       {/* R35: an illustration (components/illustrations.tsx) when the list has one, else the round icon. */}
-      {art ? <div className="mb-4" aria-hidden>{art}</div> : <div className="ds-empty-icon mb-4 grid h-12 w-12 place-items-center rounded-full bg-fill text-muted [&_svg]:h-5 [&_svg]:w-5" aria-hidden>{icon}</div>}
+      {art ? <div className="mb-4" aria-hidden>{art}</div> : icon ? <div className="ds-empty-icon mb-4 grid h-12 w-12 place-items-center rounded-full bg-fill text-muted [&_svg]:h-5 [&_svg]:w-5" aria-hidden>{icon}</div> : null}
       <h2 className="text-[15px] font-semibold">{title}</h2>
       <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted">{body}</p>
       {action && <div className="mt-5">{action}</div>}
@@ -86,8 +86,8 @@ export function Avatar({ label, className, drawn }: { label: string; className?:
   );
 }
 
-export function Switch({ checked, onChange, label, disabled, testId }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; testId?: string }) {
-  return (
+export function Switch({ checked, onChange, label, disabled, testId, showLabel }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; testId?: string; showLabel?: boolean }) {
+  const control = (
     <button
       type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} data-testid={testId}
       onClick={() => onChange(!checked)}
@@ -95,6 +95,13 @@ export function Switch({ checked, onChange, label, disabled, testId }: { checked
     >
       <span className={cn("absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-[0_2px_4px_rgb(0_0_0/0.2)] transition-transform duration-200 [transition-timing-function:var(--ease-spring)] max-sm:h-[27px] max-sm:w-[27px]", checked ? "translate-x-4 max-sm:translate-x-5" : "translate-x-0")} />
     </button>
+  );
+  if (!showLabel) return control;
+  return (
+    <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm text-fg">
+      {control}
+      <span>{label}</span>
+    </label>
   );
 }
 
