@@ -6,6 +6,37 @@ version. Round dates are UTC. Rounds 1 to 9 were reconstructed from `git log` af
 boundaries are approximate; from round 10 on, this file is updated in the same release.
 
 
+## UIX1 Design system guards and interface fixes (2026-11-27)
+
+- Colour names with no token (text-danger, text-good, text-success, text-ink, bg-canvas, border-warning; 43 places) made no CSS, so error text showed in the body colour, success ticks had no colour and the board's sticky lane header had no tint behind it. They are now second names for the bad, warn, ok, fg and bg tokens, plus a new info status colour; light, dark and workspace brand themes move them together.
+- `dark:` utilities follow the app theme (an explicit Light or Dark choice first, then the system), the same rule as the tokens. Before, a person who picked a theme that differs from their system got mismatched status colours.
+- Eight entrance animations written in a plugin style this build does not have (`animate-in fade-in`) now use the theme's own `animate-fade-in`, `animate-pop-in` and `animate-route-in`.
+- Base layer: the hand cursor on everything pressable and a not allowed cursor on disabled controls, one focus ring token set, brand coloured native checkboxes and radios, balanced headings, in page links that land below the fixed header, fields the browser filled keep their own surface, scroll bars for older Safari, `prefers-contrast: more` and Windows high contrast support, and the page can no longer scroll sideways.
+- Keyboard focus rings on three bare selects (inbox assignee, undo send window, remind me); 44 px targets on phones for the approvals and mailboxes tabs, the pricing calculator field, the mail star and the task search field; the public site menu shows the current page and its menu button is 44 px at every width under 768 px.
+- Status colours in the write budget page, mail reminders and failed chat messages use the status tokens instead of palette colours.
+- New: `docs/design/design-system.md` (tokens, type, spacing, radius, elevation, layers, motion, icons, accessibility, component standards and a review checklist) and `tests/design-tokens-uix1.test.ts`, which fails when a rule above is broken. No server, database, route or API change.
+
+## MPT-11 Boards show "N waiting in Triage" with a link (2026-11-25)
+
+- On the board and the list of a project with Triage on, a line "N waiting in Triage" shows above the tasks when N is more than 0. The line links to the Triage page, filtered to the project.
+- The line is hidden when N is 0, when Triage is off, and when the count read fails (for example, without a workspace session).
+- `GET /api/triage/count` takes an optional `projectId`. With it, the count covers the pending items of that project only, without snoozed items. Without it, the answer is the same as before. The public API and MCP do not change.
+- The text is in English, Hindi and Nepali. The count refreshes when the Triage page accepts or declines an item.
+
+## MPT-10 Every app page has a menu home (a check in CI) (2026-11-25)
+
+- Tests and test data only. No product behaviour changed. No file under `src/web/pages` changed. `src/web/components/tools/tool-directory.ts` exports the list of Tools tile features (`PAGE_FEATURES`) for the test.
+- `tests/nav-homes-nav1.test.ts` reads every `/app` route in `src/web/router.tsx` with the TypeScript syntax tree, in any layout. It skips detail routes and redirects. It fails when a page has no rail entry, Settings pane, Tools tile or declared parent, and it names each such page. It also fails when it cannot read a route.
+- `src/shared/nav-parents.ts` lists 12 pages that open from a parent page. Each parent must have a home, and the file must be the parent's page module, a module that it imports, or the app shell, with a real link to the page. It lists 2 pages with no home yet (Analyses and Automation rules), each with the NAV1 slice that will give it a home.
+- `docs/testing.md` has a new rule: every new app page gets a menu home or a declared parent.
+
+## MEET fixes (POL6): one Admit, the call stays while you move around, the account you join as, links that keep working (2026-11-12)
+
+- One Admit per waiting guest: the "wants to join" toast no longer has its own Admit (it stayed up after the row's Admit and read as a second button). A guest asking again (a reload, a second tap, the quiet retry) sends the request it already holds (`lobbyId` on `POST /api/public/meeting-lobby/<token>`), so it is the same request; an earlier request under another name is closed. Two requests under one name show as one row, and one Admit lets the guest in on either. No migration.
+- The call stays while you move around the app: the meeting page and the floating call window are two views of one connection per tab, so opening chat, tasks or any page moves the call into the floating window (no hang up, no second join) and Expand brings it back. The window fits a 375 px phone screen, and has a Pop out button for the browser's own picture in picture where the browser offers it.
+- The account you join as: pre-join says "Joining as <name> in <workspace>". A meeting link from another of your workspaces names that workspace with a Switch and open button (404 `meeting_in_other_workspace` with `details.workspace`, only to members of that workspace). The phone app's handoff to a browser signed in as someone else keeps the browser's account as before, but now opens the meeting (with `?account=kept`) and says which account it joins as, with Sign out here; before, it went to /app with no word.
+- Links that keep working: a room read empty ends the meeting only after it stayed empty for 45 seconds (`CALL_EMPTY_GRACE_MS`), so a reload or a network switch no longer ends the meeting for good. The last person pressing Leave still ends it at once, and an ended meeting stays ended for members too (`POST /api/meetings/<id>/join` answers 409 `meeting_ended`; the 10 Nov rule). A weekly series is no longer ended for good by its first call: its link closes after each call and opens again 15 minutes before the next meeting in the series.
+
 ## VID2 Call videos: pause, speaker or gallery view, crash safe, chat and transcript files (2026-11-03)
 
 - Pause and resume while recording (flag VIDEO_REC_VID2, needs VIDEO_REC_VID1; no migration, no new binding, nothing uploaded): MediaRecorder pause keeps paused time out of the file, the banner, a dot on every tile and a pill in the call header switch to Paused for everyone, and the transcript mix goes silent while paused.

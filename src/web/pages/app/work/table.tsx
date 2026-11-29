@@ -361,7 +361,7 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (editing) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(rows.map((t) => t.id))); return; }
+    if (mod && e.key?.toLowerCase() === "a") { e.preventDefault(); setSelected(new Set(rows.map((t) => t.id))); return; }
     if (e.key === "Escape" && selected.size) { e.preventDefault(); setSelected(new Set()); return; }
     if (!rows.length) return;
     const f = focus ?? { r: 0, c: 1 };

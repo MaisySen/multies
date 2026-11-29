@@ -40,7 +40,7 @@ describe("one failed load wording (F12, MB-299)", () => {
     const root = process.cwd();
     const bad: string[] = [];
     for (const f of ROOTS.flatMap((d) => files(join(root, d)))) {
-      const rel = relative(root, f);
+      const rel = relative(root, f).replace(/\\/g, "/");
       readFileSync(f, "utf8").split("\n").forEach((line, i) => {
         const t = line.trim();
         if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return;

@@ -14,7 +14,7 @@ export function apiReferenceHtml(title = "Multies API reference", specUrl = "/ap
     <title>${title}</title>
   </head>
   <body>
-    <div id="app" data-spec-url="${specUrl}"></div>
+    <div id="app"></div>
     <noscript><a href="${specUrl}">OpenAPI document</a></noscript>
     <script type="module" src="/api/v1/reference.js"></script>
   </body>

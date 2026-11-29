@@ -39,7 +39,7 @@ export function PaletteHost({ onSignOut }: { onSignOut: () => void }) {
   const [wanted, setWanted] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+      if (e.key?.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         setWanted(true);
         setPage(null);

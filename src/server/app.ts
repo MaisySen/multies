@@ -1,3 +1,4 @@
+import { mnetRoutes } from "./routes/mnet";
 import { productAnalyticsRoutes } from "./routes/product-analytics";
 import { productAnalyticsActions } from "./services/product-analytics";
 import { docsMarkdown, DOCS_MD_PATHS, llmsFullTxt, llmsTxt, MCP_TOOLS_MD_PATH, versionJson } from "./routes/web-meta-r32";
@@ -5,6 +6,7 @@ import { crmRoutes } from "./routes/crm-r94"; // R94: CRM timeline
 import { mapsRoutes } from "./routes/maps-r115"; // R115: maps
 import { recordWorkspaceWrites, runMetered } from "./services/workspace-budget";
 import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { isD1LimitError, READ_ONLY_BODY } from "./lib/d1-limit";
 import { busyBody, d1BusyKind } from "./lib/d1-busy";
 import { noteD1LimitHit, writeBudget } from "./services/write-budget";
@@ -13,7 +15,7 @@ import { API_CSP, CAMPAIGN_PUBLIC_CSP, EMBED_FORM_PATH, PRIVATE_PAGE_PATH, appCs
 import { installCspReport } from "./routes/csp-report-r30";
 import { installMonitoringTunnel } from "./routes/monitoring-tunnel-pol3";
 import type { AppEnv, Deps } from "./context";
-import { HttpError } from "./lib/errors";
+import { HttpError, isNoValuesToSet, nothingToChange } from "./lib/errors";
 import { clientIp, csrfGuard, requireAuth } from "./middleware";
 import { jsonLogger, requestIdFrom } from "./lib/logger";
 import { runWithRequestCaller } from "./lib/request-caller";
@@ -186,6 +188,7 @@ export function createApp(deps: Deps) {
   const app = new Hono<AppEnv>();
   const notFoundHandler = (c: Context<AppEnv>) => (c.req.path.startsWith("/api/") ? c.json({ error: { code: "not_found", message: "No such endpoint." } }, 404) : c.text("Not found", 404));
   const errorHandler = (err: Error, c: Context<AppEnv>) => {
+    if (err instanceof HTTPException) return err.getResponse();
     if (err instanceof HttpError) {
       return c.json({ error: { code: err.code, message: err.message, details: err.details } }, err.status);
     }
@@ -203,6 +206,13 @@ export function createApp(deps: Deps) {
         return c.redirect("/login?error=read_only", 302);
       }
       return c.json(READ_ONLY_BODY, 503, { "retry-after": "600" });
+    }
+    if (isNoValuesToSet(err)) {
+      // MB-368 (Sentry MYMAIL-API-1Y): an update with nothing in it is the caller's mistake, never a 500. The known
+      // routes refuse it first; this catches any other route that still reaches the database with an empty update.
+      (c.var.log ?? deps.log)?.warn("empty_update", { method: c.req.method, path: c.req.path });
+      const e = nothingToChange();
+      return c.json({ error: { code: e.code, message: e.message } }, 422);
     }
     const busy = d1BusyKind(err); // R28: an export, an overload or a lost connection is a wait, not a bug
     if (busy) {
@@ -577,6 +587,7 @@ export function createApp(deps: Deps) {
 
   // ANALYTICS-PH: a successful key action (send mail, new task, invite...) is recorded after the response (off unless ANALYTICS_PH).
   app.use("/api/*", productAnalyticsActions);
+  app.route("/api/mnet", mnetRoutes());
   app.route("/api/account", accountRoutes());
   app.route("/api/contact", contactFormRoutes());
   // OPS1 security: the older operator API keeps only the reads something still calls (the nav badge's report count,

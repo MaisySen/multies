@@ -362,7 +362,7 @@ export function BrandingSettings() {
   const saveRef = useRef(() => {});
   saveRef.current = () => { if (dirty && canEdit && !save.isPending) save.mutate(); };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); saveRef.current(); } };
+    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key?.toLowerCase() === "s") { e.preventDefault(); saveRef.current(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);

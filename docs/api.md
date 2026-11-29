@@ -328,8 +328,8 @@ item's notes as a comment on another task, moves its mail thread there when the 
 deletes the item.
 
 - Page: `/app/triage` (Triage in the nav, with a count). Keys: j and k move, a accepts, d declines, m merges.
-- App API: `GET /api/triage` (`projectId`, `limit`), `GET /api/triage/count`, `POST /api/triage`, `GET /api/triage/:id`, `POST /api/triage/:id/accept` `{ projectId?, assignee?, statusId?, status?, priority?, due? }`, `POST /api/triage/:id/decline` `{ reason?, reply?, message? }`, `POST /api/triage/:id/merge` `{ targetId }`, `POST /api/triage/bulk` `{ ids (up to 100), action: accept | decline, accept?, decline? }`
-- Public API: the same under `/api/v1/triage` (`GET /triage`, `GET /triage/count`, `POST /triage`, `GET /triage/{id}`, `POST /triage/{id}/accept`, `POST /triage/{id}/decline`, `POST /triage/{id}/merge`, `POST /triage/bulk`). Read only keys can list but not change anything.
+- App API: `GET /api/triage` (`projectId`, `limit`), `GET /api/triage/count` (`projectId`: the count for that project only; without it, the whole workspace), `POST /api/triage`, `GET /api/triage/:id`, `POST /api/triage/:id/accept` `{ projectId?, assignee?, statusId?, status?, priority?, due? }`, `POST /api/triage/:id/decline` `{ reason?, reply?, message? }`, `POST /api/triage/:id/merge` `{ targetId }`, `POST /api/triage/bulk` `{ ids (up to 100), action: accept | decline, accept?, decline? }`
+- Public API: the same under `/api/v1/triage` (`GET /triage`, `GET /triage/count`, `POST /triage`, `GET /triage/{id}`, `POST /triage/{id}/accept`, `POST /triage/{id}/decline`, `POST /triage/{id}/merge`, `POST /triage/bulk`). Read only keys can list but not change anything. `GET /api/v1/triage/count` does not take `projectId`: it always counts the whole workspace.
 - MCP: `list_triage`, `triage_accept`, `triage_decline`, `triage_merge`, `create_triage_item`.
 - Who decides (AIS1): only a person signed in to Multies (the web app or the phone) accepts, declines, merges
   or restores an item, or deletes one that still waits (`DELETE /tasks/{id}` and `POST /tasks/bulk-delete`,
@@ -1101,6 +1101,7 @@ the activity row, like any field.
   tasks, at most 50 rule runs per request. When any ran or were skipped the answer carries
   `automationRuns: { runs, skipped }` (skipped: over the cap, or paused while the daily write budget reads warn or shed).
 - A call started from chat that ends because the last person left runs `meeting_ended` automations once.
+- MEET fixes (12 Nov 2026): a room read empty ends its meeting only once it stayed empty for 45 seconds (a reload or a network switch leaves it open); the last person's Leave still ends it at once. An ended meeting answers `409 meeting_ended` to members joining too. A weekly series stays `scheduled`: its `endedAt` closes the link after each call until 15 minutes before the next meeting in the series. `GET /api/meetings/{id}` and `POST /api/meetings/{id}/join` for a meeting in another of the person's workspaces answer `404 meeting_in_other_workspace` with `details.workspace: { id, name }`. The guest's `POST /api/public/meeting-lobby/{token}` takes the `lobbyId` it already holds and answers the same request again (no second row).
 - MCP `create_custom_field` also takes `formula` (with `config: { expression }`) and `rollup` (with `config: { source, fn, field }`).
 
 ## Saved views (DF-20)

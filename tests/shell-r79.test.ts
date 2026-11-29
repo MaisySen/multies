@@ -92,4 +92,10 @@ describe("shell navigation", () => {
     expect(nav.createItems({}).find((x) => x.kind === "file")!.to).toMatch(/docs/);
     expect(nav.createItems({ tools: true }).find((x) => x.kind === "file")!.to).toMatch(/tools/);
   });
+
+  it("names /app/contacts/invoices in breadcrumbs and tab title", () => {
+    const c = nav.breadcrumbs("/app/contacts/invoices", "");
+    expect(c[c.length - 1].label).toBe("Invoices");
+    expect(nav.pageTitle("/app/contacts/invoices")).toBe("Invoices · Multies");
+  });
 });

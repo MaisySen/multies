@@ -86,7 +86,7 @@ export function EditPdfPage() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key?.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); }
       else if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) { e.preventDefault(); removeItem(selected); }
       else if (e.key === "Escape") { setSelected(null); setTool("move"); }
     };

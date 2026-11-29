@@ -299,10 +299,10 @@ export interface AppConfig {
    */
   integrations: { composio?: { apiKey: string; baseUrl: string; userPrefix: string } };
   /**
-   * R83: our own sign in for TikTok and Threads, beside the platform route. `tiktok` is set when a client key and
-   * secret are present (TIKTOK_MODE=sandbox picks the sandbox pair); `secrets` lists every client secret we hold, so
-   * a webhook signed by either app verifies. `threads` needs THREADS_APP_ID and THREADS_APP_SECRET. The base URLs
-   * point tests at a local stand in.
+   * R83: our own sign in for TikTok and Threads, beside the platform route. An explicit TIKTOK_MODE requires that
+   * app's complete key pair and accepts only that app's webhook secret. With no mode set, production still takes
+   * precedence and either configured app can sign webhooks. `threads` needs THREADS_APP_ID and THREADS_APP_SECRET.
+   * The base URLs point tests at a local stand in.
    */
   direct: {
     tiktok?: { clientKey: string; clientSecret: string; sandbox: boolean; secrets: string[]; apiBase: string; authUrl: string; /** TIKTOK_SCOPES: the scopes the app has (comma list); unset asks for all four. */ scopes?: string[] };
@@ -324,6 +324,8 @@ export interface AppConfig {
   navP2R121?: boolean;
   /** MH1: app to web sign in handoff, POST /api/auth/mobile/web-link and GET /auth/mobile/web (MOBILE_WEB_LINK=on). Off unless set (both answer 404). */
   mobileWebLink?: boolean;
+  /** Isolated Mnet bridge branch only; off unless explicitly enabled. */
+  mnetDeviceBridge?: boolean;
   /** R99: calendar and contacts sync, CalDAV and CardDAV at /dav with app passwords (DAV_SYNC_R99=on). Off unless set. */
   davSync?: boolean;
   /** R103: Docs plus (link library, web clipper, doc comments, spell check), DOCS_PLUS_R103=on. */
@@ -479,7 +481,7 @@ const EnvSchema = z.object({
   TIKTOK_CLIENT_SECRET: z.string().optional(),
   TIKTOK_SANDBOX_CLIENT_KEY: z.string().optional(),
   TIKTOK_SANDBOX_CLIENT_SECRET: z.string().optional(),
-  /** "sandbox" uses the sandbox keys even when production keys are set (until the network approves the app). */
+  /** An explicit mode uses only its own complete key pair; a missing pair leaves TikTok off. */
   TIKTOK_MODE: z.enum(["production", "sandbox"]).optional(),
   TIKTOK_SCOPES: z.string().optional(),
   TIKTOK_API_BASE: z.string().optional(),
@@ -504,6 +506,7 @@ const EnvSchema = z.object({
   BLOG_R124: z.string().optional(), // R124
   MEET_TD3: z.string().optional(), // TD3
   NAV_P2_R121: z.string().optional(), // R121
+  MNET_DEVICE_BRIDGE: z.string().optional(),
   MOBILE_WEB_LINK: z.string().optional(), // MH1
   DAV_SYNC_R99: z.string().optional(),
   DOCS_PLUS_R103: z.string().optional(),
@@ -764,12 +767,12 @@ function directConfig(env: z.infer<typeof EnvSchema>): AppConfig["direct"] {
   const out: AppConfig["direct"] = {};
   const prod = t(env.TIKTOK_CLIENT_KEY) && t(env.TIKTOK_CLIENT_SECRET) ? { key: t(env.TIKTOK_CLIENT_KEY)!, secret: t(env.TIKTOK_CLIENT_SECRET)! } : undefined;
   const sand = t(env.TIKTOK_SANDBOX_CLIENT_KEY) && t(env.TIKTOK_SANDBOX_CLIENT_SECRET) ? { key: t(env.TIKTOK_SANDBOX_CLIENT_KEY)!, secret: t(env.TIKTOK_SANDBOX_CLIENT_SECRET)! } : undefined;
-  const useSandbox = !prod || env.TIKTOK_MODE === "sandbox";
-  const pick = useSandbox ? (sand ?? prod) : prod;
+  const mode = env.TIKTOK_MODE;
+  const pick = mode === "production" ? prod : mode === "sandbox" ? sand : prod ?? sand;
   if (pick) {
     out.tiktok = {
       clientKey: pick.key, clientSecret: pick.secret, sandbox: pick === sand,
-      secrets: [prod?.secret, sand?.secret].filter((s): s is string => !!s),
+      secrets: mode ? [pick.secret] : [prod?.secret, sand?.secret].filter((s): s is string => !!s),
       apiBase: (t(env.TIKTOK_API_BASE) ?? "https://open.tiktokapis.com").replace(/\/$/, ""),
       authUrl: t(env.TIKTOK_AUTH_URL) ?? "https://www.tiktok.com/v2/auth/authorize/",
       ...(t(env.TIKTOK_SCOPES) ? { scopes: t(env.TIKTOK_SCOPES)!.split(/[ ,]+/).filter(Boolean) } : {}),
@@ -850,7 +853,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     toursR130: ["1", "true", "on"].includes(String(env.TOURS_R130 ?? "").toLowerCase()), // R130
     toursExclude: env.TOURS_EXCLUDE ?? "", // R130
     aiConnectAi2: ["1", "true", "on"].includes(String(env.AI_CONNECT_AI2 ?? "").toLowerCase()), // AI2
-    aiKeyFallback: ["1", "true", "on"].includes(String(env.AI_KEY_FALLBACK ?? "").toLowerCase()), // QUAL1: off unless on
+    aiKeyFallback: !["0", "false", "off"].includes(String(env.AI_KEY_FALLBACK ?? "").toLowerCase()), // On by default so built-in AI stands in unless disabled
     aiGlobalDailyUnits: /^\d{1,6}$/.test(String(env.AI_GLOBAL_DAILY_UNITS ?? "")) ? Number(env.AI_GLOBAL_DAILY_UNITS) : undefined, // AI2: only lowers (ai-meter globalCap)
     // AI2: only an https sign in page is taken (the local stand in is https://openrouter.mock/auth).
     openRouterAuthUrl: /^https:\/\/[^\s]+$/.test(String(env.OPENROUTER_AUTH_URL ?? "")) ? String(env.OPENROUTER_AUTH_URL) : undefined,
@@ -1001,6 +1004,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     sitesExclude: env.SITES_EXCLUDE ?? "",
     blogR124: ["on", "true", "1"].includes(String(env.BLOG_R124 ?? "").toLowerCase()) && ["on", "true", "1"].includes(String(env.SITES_R123 ?? "").toLowerCase()), // R124
     navP2R121: ["on", "true", "1"].includes(String(env.NAV_P2_R121 ?? "").toLowerCase()), // R121
+    mnetDeviceBridge: env.MNET_DEVICE_BRIDGE === "on",
     mobileWebLink: ["on", "true", "1"].includes(String(env.MOBILE_WEB_LINK ?? "").toLowerCase()), // MH1
     davSync: ["on", "true", "1"].includes(String(env.DAV_SYNC_R99 ?? "").toLowerCase()),
     docsPlus: ["on", "true", "1"].includes(String(env.DOCS_PLUS_R103 ?? "").toLowerCase()),

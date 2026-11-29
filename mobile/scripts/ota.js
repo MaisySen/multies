@@ -21,7 +21,14 @@ const { latestGroupsByPlatform, parseFlags, rolloutOf } = require("./ota-guard")
 const { evaluateHealth, fetchHealthRows, ageHoursFrom } = require("./ota-health");
 
 const root = join(__dirname, "..");
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
+const execCmd = (cmd, args, opts = {}) => {
+  if (process.platform === "win32" && (cmd === "eas" || cmd === "npx")) {
+    const q = (a) => { const s = String(a); return /^$|\s|"/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s; };
+    return execFileSync(cmd, args.map(q), { shell: true, ...opts });
+  }
+  return execFileSync(cmd, args, opts);
+};
+const run = (cmd, args, opts = {}) => execCmd(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
 
 function easJson(args) {
   const out = run("eas", [...args, "--json"]);
@@ -80,13 +87,13 @@ async function rollback(flags, groups) {
   for (const g of groups) {
     if (flags.embedded) {
       console.log(`${g.platform}: back to the store build's own bundle (runtime ${g.runtimeVersion.slice(0, 10)})`);
-      execFileSync("eas", ["update:roll-back-to-embedded", "--channel", "production", "--runtime-version", g.runtimeVersion, "--platform", g.platform, "--force-end-active-rollout", "--message", flags.message || "Roll back to the store build", "--non-interactive"], { cwd: root, stdio: "inherit" });
+      execCmd("eas", ["update:roll-back-to-embedded", "--channel", "production", "--runtime-version", g.runtimeVersion, "--platform", g.platform, "--force-end-active-rollout", "--message", flags.message || "Roll back to the store build", "--non-interactive"], { cwd: root, stdio: "inherit" });
     } else if (g.rollout != null && g.rollout < 100) {
       console.log(`${g.platform}: ending the ${g.rollout}% rollout of ${g.group}; every phone goes back to the update before it`);
-      execFileSync("eas", ["update:revert-update-rollout", "--group", g.group, "--message", flags.message || "Revert rollout", "--non-interactive"], { cwd: root, stdio: "inherit" });
+      execCmd("eas", ["update:revert-update-rollout", "--group", g.group, "--message", flags.message || "Revert rollout", "--non-interactive"], { cwd: root, stdio: "inherit" });
     } else {
       console.log(`${g.platform}: republishing the update before ${g.group}`);
-      execFileSync("eas", ["update:rollback", g.group, "--message", flags.message || "Roll back", "--non-interactive"], { cwd: root, stdio: "inherit" });
+      execCmd("eas", ["update:rollback", g.group, "--message", flags.message || "Roll back", "--non-interactive"], { cwd: root, stdio: "inherit" });
     }
     bad.push(...g.updateIds);
   }
@@ -121,7 +128,7 @@ async function main() {
     if (h.verdict === "halt" || (h.verdict === "wait" && !flags.force)) { console.error(`Not promoting: health says ${h.verdict}. Wait for more phones, or pass --force after checking Sentry yourself.`); process.exit(20); }
     for (const g of groups) {
       if (g.rollout == null) { console.log(`${g.platform}: group ${g.group} already reaches every phone.`); continue; }
-      execFileSync("eas", ["update:edit", g.group, "--rollout-percentage", String(pct), "--non-interactive"], { cwd: root, stdio: "inherit" });
+      execCmd("eas", ["update:edit", g.group, "--rollout-percentage", String(pct), "--non-interactive"], { cwd: root, stdio: "inherit" });
       console.log(`${g.platform}: rollout ${g.rollout}% -> ${pct}%`);
     }
     return;
@@ -134,4 +141,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(e.message || e); process.exit(1); });
 }
 
-module.exports = { patchAppConfig };
+module.exports = { patchAppConfig, execCmd };

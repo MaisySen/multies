@@ -49,7 +49,7 @@ export function useSnoozed(view: "snoozed" | "returned", mailboxId?: string, ena
   return useQuery({
     queryKey: mailKeys.snoozed(view, mailboxId),
     queryFn: () => cached(kv(), `snoozed:${mode}:${view}:${mailboxId ?? "all"}`, () => api.snoozed(view, mailboxId)),
-    select: (d) => d.items.filter((i) => i.message),
+    select: (d) => (Array.isArray(d?.items) ? d.items : []).filter((i) => i?.message),
     enabled, refetchInterval: 60_000,
   });
 }

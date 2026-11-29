@@ -26,9 +26,9 @@ export async function launchReports(store: KV, f: Facts, logs: LogEntry[], now: 
   const running = f.embedded ? null : f.updateId;
   try {
     const raw = await store.get(MARKER);
-    const m = raw ? (JSON.parse(raw) as { updateId: string | null; at: number; stable: boolean }) : null;
+    const m = raw ? (JSON.parse(raw) as { updateId: string | null; at: number; stable: boolean; screen?: string }) : null;
     if (m && !m.stable) {
-      out.push({ event: "launch_crash", updateId: m.updateId, message: `The app closed within ${STABLE_AFTER_MS / 1000} s of starting`, extra: { started_at: new Date(m.at).toISOString() } });
+      out.push({ event: "launch_crash", updateId: m.updateId, message: `The app closed within ${STABLE_AFTER_MS / 1000} s of starting`, extra: { started_at: new Date(m.at).toISOString(), ...(m.screen ? { last_screen: m.screen } : {}) } });
     }
     await store.set(MARKER, JSON.stringify({ updateId: running, at: now, stable: false }));
 
@@ -70,6 +70,17 @@ export async function armLaunch(store: KV, now: number): Promise<void> {
     if (!raw) return;
     const m = JSON.parse(raw);
     await store.set(MARKER, JSON.stringify({ ...m, at: now, stable: false }));
+  } catch { /* best effort */ }
+}
+
+/** Record the sanitized route template the person opened so an early crash points to the screen. */
+export async function recordActiveScreen(store: KV, screen: string): Promise<void> {
+  try {
+    const raw = await store.get(MARKER);
+    if (!raw) return;
+    const m = JSON.parse(raw) as { updateId: string | null; at: number; stable: boolean; screen?: string };
+    if (m.stable) return;
+    await store.set(MARKER, JSON.stringify({ ...m, screen }));
   } catch { /* best effort */ }
 }
 

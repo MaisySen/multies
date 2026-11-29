@@ -92,6 +92,9 @@ export function breadcrumbs(pathname: string, search: string, ctx: { projectName
     out.push({ label: "Staff", to: "/app/contacts/staff" });
     if (rest[0] === "assets") out.push({ label: "Assets", to: "/app/contacts/staff?view=assets" });
   }
+  if (hit.page.to === "/app/contacts" && rest[0] === "invoices") {
+    out.push({ label: "Invoices", to: "/app/contacts/invoices" });
+  }
   // The last crumb is where you are: it is text, not a link.
   if (out.length) out[out.length - 1] = { label: out[out.length - 1].label };
   return out;

@@ -104,7 +104,7 @@ export function OfficeEditorPage() {
   }, [it, base, state.saving, qc]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (canEdit) void save(); } };
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key?.toLowerCase() === "s") { e.preventDefault(); if (canEdit) void save(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [save, canEdit]);

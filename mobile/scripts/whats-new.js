@@ -76,7 +76,7 @@ function expected() {
 }
 
 function upToDate() {
-  try { return readFileSync(target, "utf8") === expected(); } catch { return false; }
+  try { return readFileSync(target, "utf8").replace(/\r\n/g, "\n") === expected(); } catch { return false; }
 }
 
 if (require.main === module) {

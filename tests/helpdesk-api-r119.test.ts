@@ -229,7 +229,7 @@ describe("website chat", () => {
     expect(r.headers.get("content-type")).toContain("javascript");
     expect(r.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
     expect(gzipSync(WIDGET_JS).length).toBeLessThan(30 * 1024);
-    expect(WIDGET_JS).toBe(readFileSync(new URL("../scripts/widget-src.js", import.meta.url), "utf8"));
+    expect(WIDGET_JS.replace(/\r\n/g, "\n")).toBe(readFileSync(new URL("../scripts/widget-src.js", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
     expect(WIDGET_JS).not.toMatch(/https?:\/\/(?!APP)/); // no third party calls
   });
 });

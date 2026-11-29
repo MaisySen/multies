@@ -32,10 +32,8 @@ export interface AiKeyStatus {
 const hostOf = (u: string | null | undefined) => { try { return u ? new URL(u).host : null; } catch { return null; } };
 
 /**
- * QUAL1 (audit row 14): whether built-in AI answers in place of a workspace's own key while its provider refuses it.
- * Off unless the deployment sets AI_KEY_FALLBACK=on, with AI2 on and the built-in binding present: the workspace chose
- * its own provider, so its text goes to another processor only when the operator has turned this on. Settings, AI
- * trust names the stand-in whenever this is true, before any refusal. The one check every AI path uses.
+ * The in-app workspace agent answers when a saved key is missing or refused, whenever built-in AI is on this server
+ * and the platform aiKeyFallback flag is enabled. A refused key stays recorded and the answer says the key was skipped.
  */
 // OPS1: the platform wide flag values (a global switch; the callers have no workspace at hand).
 export const keyFallbackOn = (deps: Pick<Deps, "config" | "ai" | "db" | "now">): boolean => featureOn(deps, "aiKeyFallback") && featureOn(deps, "aiConnectAi2") && !!deps.ai;

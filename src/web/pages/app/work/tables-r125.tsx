@@ -589,7 +589,7 @@ function Grid(props: GridProps) {
     }
     if (edit) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (canEdit) props.onUndo(); return; }
+    if (mod && e.key?.toLowerCase() === "z") { e.preventDefault(); if (canEdit) props.onUndo(); return; }
     if (!act) { if (rows.length && ["ArrowDown", "ArrowRight", "Enter", "Tab"].includes(e.key)) { e.preventDefault(); setAct({ r: 0, c: 0 }); } return; }
     const go = (r: number, c: number, extend: boolean) => {
       e.preventDefault();

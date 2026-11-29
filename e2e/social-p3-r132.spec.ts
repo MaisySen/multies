@@ -29,6 +29,7 @@ async function connect(page: Page, origin: string, app: string): Promise<string>
   return id;
 }
 async function axe(page: Page, tag: string) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5_000 }).catch(() => undefined);
   const { violations } = await new AxeBuilder({ page }).include("main").analyze();
   const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${tag}: ${v.id} ${v.nodes.slice(0, 3).map((n) => n.target).join(" | ")}`);
   expect(bad).toEqual([]);

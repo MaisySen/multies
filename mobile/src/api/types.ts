@@ -111,6 +111,11 @@ export interface Task {
   fields?: FieldValues;
   /** R27: checklist progress for the "3/5" badge. Servers before R26 leave it out. */
   checklist?: { total: number; done: number };
+  /** R84: everyone on the task, the main assignee first. Older servers leave it out. */
+  assignees?: { type: "member" | "agent"; id: string; name: string }[];
+  type?: "task" | "story" | "bug" | "epic";
+  sprintId?: string | null;
+  points?: number | null;
 }
 
 /** R27: one checklist item inside a task (server R26, MB-85). */
@@ -173,6 +178,8 @@ export interface TaskDetail {
   activity: TaskActivity[];
   docs: { id: string; title: string; updatedAt: string }[];
   contacts: { id: string; name: string | null; email: string | null }[];
+  /** The project's custom field definitions, in order. Older servers leave it out. */
+  customFields?: CustomField[];
 }
 
 /** One stretch of time on a task: a running or stopped timer, or a manual entry. */

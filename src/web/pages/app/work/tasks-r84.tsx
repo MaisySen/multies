@@ -476,9 +476,10 @@ export function DescriptionEditor({ value, onSave, people }: { value: string; on
             onKeyDown={(e) => {
               if (m.onKeyDown(e)) return;
               const mod = e.metaKey || e.ctrlKey;
-              if (mod && e.key.toLowerCase() === "b") { e.preventDefault(); run("bold"); }
-              else if (mod && e.key.toLowerCase() === "i") { e.preventDefault(); run("italic"); }
-              else if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); run("link"); }
+              const k = e.key?.toLowerCase();
+              if (mod && k === "b") { e.preventDefault(); run("bold"); }
+              else if (mod && k === "i") { e.preventDefault(); run("italic"); }
+              else if (mod && k === "k") { e.preventDefault(); run("link"); }
               else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(); }
               else if (mod && e.key === "Enter") { e.preventDefault(); finish(); }
             }}
