@@ -79,10 +79,31 @@ describe("Wave D verification (MPLAT-81, 34, 40, 42, 53, 63, 104)", () => {
     expect(hv).toMatchObject({ today: 115_000, selfToday: 95_000, selfBudget: 150_000, byEnvironment: { production: 20_000, staging: 95_000 } });
     expect(Object.keys(DATABASE_LABELS).length).toBe(6);
 
+    // MPLAT-53 + Worker 128-binding cap: staging auto-derives self DB IDs via SENTRY_ENVIRONMENT without WRITE_BUDGET_SELF_DB_IDS.
+    resetWriteBudgetCache();
+    const derived = await makeTestApp({
+      CF_ANALYTICS_TOKEN: "tok",
+      CF_ACCOUNT_ID: "acct_1",
+      D1_DAILY_WRITE_BUDGET: "1666666",
+      WRITE_BUDGET_WARN_PCT: "50",
+      WRITE_BUDGET_SHED_PCT: "60",
+      WRITE_BUDGET_SELF_DAILY: "150000",
+      SENTRY_ENVIRONMENT: "staging",
+    }, { fetch: fakeFetch as unknown as typeof fetch });
+    derived.deps.now = () => new Date("2026-11-30T01:00:00Z");
+    const derivedReading = await writeBudget(derived.deps, { fresh: true });
+    expect(derivedReading.selfRowsWritten).toBe(95_000);
+    expect(derivedReading.selfBudget).toBe(150_000);
+    expect(derivedReading.level).toBe("shed");
+
     const wrangler = readFileSync(join(__dirname, "..", "wrangler.toml"), "utf8");
     expect(wrangler).toContain('WRITE_BUDGET_SELF_DAILY = "150000"');
     expect(wrangler).toContain('WRITE_BUDGET_WARN_PCT = "50"');
     expect(wrangler).toContain('WRITE_BUDGET_SHED_PCT = "60"');
+    const stgVars = wrangler.slice(wrangler.indexOf("[env.staging.vars]"), wrangler.indexOf("[[env.staging.kv_namespaces]]"));
+    expect(stgVars.split(/\r?\n/).filter((l) => /^[A-Z0-9_]+\s*=/.test(l)).length).toBeLessThanOrEqual(90);
+    expect(stgVars).not.toMatch(/^VIDEO_REC_VID2\s*=/m);
+    expect(stgVars).toMatch(/^FEATURES = "[^"]*VIDEO_REC_VID2/m);
   });
 
   it("MPLAT-42: non-HTML static assets use strict API_CSP without unsafe-inline, excluding /brand/", async () => {

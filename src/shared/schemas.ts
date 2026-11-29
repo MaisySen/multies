@@ -34,12 +34,25 @@ export const localPartSchema = z
 
 export const createDomainSchema = z.object({ name: domainNameSchema });
 
+/**
+ * MB-8: the type of a new address. personal: it belongs to 1 member (ownerUserId), and only that member and the people
+ * they share it with open it. shared: a team inbox that admins open and members open when granted. Without a type the
+ * mailbox is shared, as before.
+ */
+export const mailboxTypeSchema = z.enum(["personal", "shared"]);
+/** MB-8: the rule for type and owner, the same for the app API and the public API. */
+export function checkMailboxOwner(v: { type?: "personal" | "shared"; ownerUserId?: string }, ctx: z.RefinementCtx) {
+  if (v.type === "personal" && !v.ownerUserId) ctx.addIssue({ code: "custom", path: ["ownerUserId"], message: "Pick the person this address belongs to" });
+  if (v.type !== "personal" && v.ownerUserId) ctx.addIssue({ code: "custom", path: ["ownerUserId"], message: "Only a personal address has an owner" });
+}
 export const createMailboxSchema = z.object({
   domainId: z.string().min(1),
   localPart: localPartSchema,
   displayName: z.string().trim().min(1, "Add a display name").max(100),
   quotaMb: z.number().int().positive().optional(),
-});
+  type: mailboxTypeSchema.optional(),
+  ownerUserId: z.string().trim().min(1).max(64).optional(),
+}).superRefine(checkMailboxOwner);
 /** A default Reply-To (MB-61): an address, or null or "" to clear it. */
 export const mailboxReplyToSchema = z.union([z.literal(""), z.string().trim().toLowerCase().email("Enter an email address for replies").max(254)]).nullable()
   .transform((v) => (v ? v : null));

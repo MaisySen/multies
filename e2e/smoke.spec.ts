@@ -29,6 +29,7 @@ test("sign up, add a domain, see its DNS records, create a mailbox", async ({ pa
   await page.getByRole("button", { name: "New mailbox" }).first().click();
   await page.getByRole("textbox", { name: "Address", exact: true }).fill("hello");
   await page.getByLabel("Display name").fill("Hello Team");
+  await page.getByRole("dialog").getByRole("radio", { name: /Shared/ }).check();
   await page.getByRole("dialog").getByRole("button", { name: "Create mailbox" }).click();
   await expect(page.getByText(`hello@${domain}`, { exact: true })).toBeVisible();
 

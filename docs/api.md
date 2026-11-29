@@ -1177,6 +1177,10 @@ Agent members are workspace members of kind `agent` (see docs/adr/0008-agents-as
 - Task assignees and chat people mark agent members `isAgent: true` (assignee `member:<userId>`), and a task assigned to one shows `assignee.isAgent: true` with no email.
 - Session routes for the app: `GET /api/team/agents`, `PATCH /api/team/agents/{userId}` (admins), and `POST /api/team/agents` with the same new fields.
 - MCP: `list_agent_members`, `create_agent_member`, `update_agent_member`.
+## Mailboxes: personal or shared (MB-8)
+
+`POST /api/mailboxes` and `POST /api/v1/mailboxes` take `type` (`personal` or `shared`) and `ownerUserId`. A personal mailbox belongs to `ownerUserId`, a person member of the workspace (not an AI agent member). Only that person, and the people they share it with, open it; owners and admins manage it but can't read it. Personal without `ownerUserId`, an owner outside the workspace or an agent member answers 422. `ownerUserId` with a shared mailbox answers 422. Without `type` the mailbox is shared, as before. v1 mailbox objects carry `type` and `ownerUserId`. A personal mailbox at a member's sign in address can belong only to that member (422 otherwise), because it receives their account mail. The audit entry `mailbox.created` records type and owner.
+
 ## Share links (R26, MB-87)
 
 A read only link to a doc or a project board for someone who is not in the workspace (a client or a partner), without making them a guest.

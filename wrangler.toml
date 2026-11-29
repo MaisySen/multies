@@ -437,9 +437,8 @@ TOOLS_FEATURES = "all"
 CLIENT_PORTAL = "on" # R120: client portals (prod after the verifier passes)
 PORTAL_TD9 = "on" # TD9: portal access per area, live project view, private comments (staging only until verifier PASS)
 VIDEO_REC_VID1 = "on" # VID1: owners and admins save a video of the whole call on their own device, nothing uploaded (staging only until verifier PASS)
-VIDEO_REC_VID2 = "on" # VID2: pause and resume, speaker or gallery view, crash safe pieces on the device, chat and transcript saved next to the video (staging only until verifier PASS)
-# R104: staging switches in one FEATURES list too (no new var line): R116 translate and read aloud, R104 the app in Nepali and Hindi, and VID3 recording on phone browsers (staging only until verifier PASS).
-FEATURES = "TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3"
+# R104: staging switches in one FEATURES list too (keeps total text bindings within the 128 cap): VID2, R116 translate and read aloud, R104 Nepali and Hindi, and VID3 recording on phone browsers.
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3"
 MAIL_ARCHIVE_R111 = "on" # R111: mail archive and retention (prod after the verifier passes; even on, nothing deletes until a workspace admin turns a policy on)
 DOC_ENGINE_URL = "https://doctool.multies.si"
 DOC_ENGINE_KEY_ID = "stg-1"
@@ -460,12 +459,11 @@ APP_URL = "https://preview.multies.si"
 NOINDEX = "true"
 DEMO_DAILY_LIMIT = "2"
 # MPLAT-53: Staging enforces a dedicated low daily write cap across its three D1 databases plus a 50% warn
-# threshold, so staging tests and demos shed before touching production's headroom.
+# threshold (self DB IDs auto-derived from DATABASE_LABELS via SENTRY_ENVIRONMENT), so staging stays clear of production headroom.
 CF_ACCOUNT_ID = "84058c44c33b60521d2bb03c36dc0881"
 D1_DAILY_WRITE_BUDGET = "1666666"
 WRITE_BUDGET_WARN_PCT = "50"
 WRITE_BUDGET_SHED_PCT = "60"
-WRITE_BUDGET_SELF_DB_IDS = "72494627-4880-4fb9-9586-e2175f16e8d3,08d976da-d092-4982-a49b-b5e79b9e1f0d,9df45db2-9c1b-409e-bc15-454035e1b30d"
 WRITE_BUDGET_SELF_DAILY = "150000"
 D1_DAILY_READ_BUDGET = "833333333"
 READ_BUDGET_WARN_PCT = "60"
@@ -498,12 +496,6 @@ SYSTEM_FROM_NAME = "Multies Staging"
 MAIL_SPF_INCLUDES = "_spf.mx.cloudflare.net"
 # R43: small import steps (5 items), so a small test file still exercises the background finish (kept upload, cron).
 IMPORT_STEP_MAX_ITEMS = "5"
-# R45: set here on purpose (wrangler warned they were missing from staging). Staging has no operator shared inbox (that
-# workspace lives only in the production database) and no free personal addresses: mail to mail.multies.si reaches the
-# production email worker, so a staging free address could never receive. Empty means off, as before.
-OPERATOR_INBOX_ORG_ID = ""
-FREE_MAIL_DOMAIN = ""
-FREE_MAIL_DAILY_SENDS = "50"
 
 [[env.staging.kv_namespaces]]
 binding = "IMPORT_FILES"

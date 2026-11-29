@@ -143,8 +143,11 @@ async function fetchReading(deps: Deps): Promise<WriteBudgetReading> {
   let selfRowsWritten: number | undefined;
   let selfBudget: number | undefined;
   let level = acctLevel;
-  if (cfg.selfDbIds?.length && cfg.selfDaily) {
-    selfRowsWritten = cfg.selfDbIds.reduce((sum, id) => sum + (byDatabase[id] ?? 0), 0);
+  const selfIds = cfg.selfDbIds?.length
+    ? cfg.selfDbIds
+    : Object.entries(DATABASE_LABELS).filter(([, envName]) => envName === deps.config.sentry.environment).map(([id]) => id);
+  if (selfIds.length && cfg.selfDaily) {
+    selfRowsWritten = selfIds.reduce((sum, id) => sum + (byDatabase[id] ?? 0), 0);
     selfBudget = cfg.selfDaily;
     level = combinedLevel(acctLevel, levelFor(selfRowsWritten, { daily: cfg.selfDaily, warnAt: cfg.warnAt, shedAt: cfg.shedAt }));
   }

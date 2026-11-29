@@ -17,7 +17,7 @@ import { HttpError, unauthorized } from "../lib/errors";
 import { idempotency, idempotentCreate } from "../lib/idempotency"; // R53: idempotentCreate for webhook endpoints
 import { audit } from "../services/audit";
 import { createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, updateMailbox } from "../services/addresses";
-import { createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
+import { checkMailboxOwner, createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
 import { resolveApiKey } from "../services/developer/api-keys";
 import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
 import { checkRateLimit } from "../lib/rate-limit";
@@ -116,6 +116,8 @@ const Mailbox = z.object({
   quotaMb: z.number().int(),
   usedBytes: z.number().int(),
   status: z.enum(["active", "suspended"]),
+  type: z.enum(["personal", "shared"]).openapi({ description: "MB-8: personal belongs to ownerUserId and only that person (and the people they share it with) opens it. shared is a team inbox." }),
+  ownerUserId: z.string().nullable().openapi({ description: "MB-8: the owner of a personal mailbox. Null for a shared mailbox." }),
   replyTo: z.string().email().nullable().openapi({ example: "support@acme.com", description: "The Reply-To a send from this mailbox carries when the send names none. Null: none." }),
   createdAt: z.string().datetime(),
 }).openapi("Mailbox");
@@ -350,7 +352,8 @@ export function v1Routes() {
     return { id: p.id, name: p.name, status: p.status, createdAt: iso(p.createdAt)!, verifiedAt: iso(p.verifiedAt), lastCheckedAt: iso(p.lastCheckedAt), dkimSelector: p.dkimSelector, catchAllMailboxId: p.catchAllMailboxId, records: p.records as unknown as z.infer<typeof DnsRecord>[] };
   };
   const mailboxOut = (m: Awaited<ReturnType<typeof getMailbox>>) => ({
-    id: m.id, domainId: m.domainId, address: m.address, displayName: m.displayName, quotaMb: m.quotaMb, usedBytes: m.usedBytes, status: m.status, replyTo: m.replyTo ?? null, createdAt: iso(m.createdAt)!,
+    id: m.id, domainId: m.domainId, address: m.address, displayName: m.displayName, quotaMb: m.quotaMb, usedBytes: m.usedBytes, status: m.status,
+    type: m.personal ? "personal" as const : "shared" as const, ownerUserId: m.ownerUserId ?? null, replyTo: m.replyTo ?? null, createdAt: iso(m.createdAt)!,
   });
 
   api.openapi(createRoute({ method: "get", path: "/domains", tags: ["Domains"], summary: "List domains", security: secured,
@@ -400,13 +403,15 @@ export function v1Routes() {
     request: body(z.object({
       domainId: z.string(), localPart: z.string().min(1).max(64).regex(/^[a-z0-9._+-]+$/i).openapi({ example: "hello" }),
       displayName: z.string().min(1).max(100).openapi({ example: "Acme" }), quotaMb: z.number().int().min(50).optional(),
-    })),
+      type: z.enum(["personal", "shared"]).optional().openapi({ description: "MB-8: personal (needs ownerUserId) or shared. Default shared." }),
+      ownerUserId: z.string().min(1).max(64).optional().openapi({ description: "MB-8: the person member a personal mailbox belongs to." }),
+    }).superRefine(checkMailboxOwner)),
     responses: { 201: json(Mailbox, "The new mailbox."), 401: errors[401], 404: errors[404], 422: errors[422] } }),
   async (c) => {
     const input = c.req.valid("json");
     const { auth, deps } = c.var;
     const m = await createMailbox(deps.db, auth.orgId, { ...input, localPart: input.localPart.toLowerCase() }, deps.config, { deps, userId: auth.userId, email: auth.email, ip: c.var.ip }); // PRIV1b (P37)
-    await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId || null, actorEmail: auth.email, action: "mailbox.created", targetType: "mailbox", targetId: m.id, metadata: { address: m.address, via: "api" }, ip: c.var.ip });
+    await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId || null, actorEmail: auth.email, action: "mailbox.created", targetType: "mailbox", targetId: m.id, metadata: { address: m.address, via: "api", type: m.personal ? "personal" : "shared", ownerUserId: m.ownerUserId ?? null }, ip: c.var.ip }); // MB-8
     return c.json(mailboxOut(m), 201);
   });
 

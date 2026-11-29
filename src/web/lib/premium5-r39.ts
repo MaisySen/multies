@@ -27,15 +27,13 @@ export function isRoleLocalPart(localPart: string): boolean {
 }
 
 /**
- * What kind of mailbox this is, from who can open it: an agent member has it in their list, so Agent; two or more
- * people were given it, or the address is a role address (sales@, support@), so Shared; otherwise Personal.
- * Owners and admins open every mailbox (a null list) and are not counted.
+ * What kind of mailbox this is. MB-8: from the stored type, not a guess. An agent member has it in their list: Agent.
+ * A personal mailbox (personal = true): Personal. Any other mailbox is a team inbox: Shared.
  */
-export function mailboxKind(mailbox: { id: string; localPart: string }, members: { kind: "human" | "agent"; mailboxIds: string[] | null }[]): MailboxKind {
+export function mailboxKind(mailbox: { id: string; personal?: boolean }, members: { kind: "human" | "agent"; mailboxIds: string[] | null }[]): MailboxKind {
+  if (mailbox.personal) return "personal";
   if (members.some((m) => m.kind === "agent" && m.mailboxIds?.includes(mailbox.id))) return "agent";
-  const people = members.filter((m) => m.kind === "human" && m.mailboxIds?.includes(mailbox.id)).length;
-  if (people >= 2 || isRoleLocalPart(mailbox.localPart)) return "shared";
-  return "personal";
+  return "shared";
 }
 
 export type PlainStatus = "good" | "check" | "unset";

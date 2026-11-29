@@ -6,6 +6,16 @@ version. Round dates are UTC. Rounds 1 to 9 were reconstructed from `git log` af
 boundaries are approximate; from round 10 on, this file is updated in the same release.
 
 
+## MB-8 Create a personal or a shared address on a linked domain (2026-11-29)
+
+- Before this fix, every address that an admin created on a linked domain was a shared inbox (team mailbox). Owners and admins could open it. There was no way to create a private address for one person.
+- The New mailbox dialog asks for the type: Personal (for one person) or Shared (a team inbox). It has no default. A personal address needs the person it belongs to (default: the admin who creates it).
+- A personal address works like a private email address: only its owner, and the people they share it with, open it. Owners and admins manage it but can't read it. When the server has mail app access, the owner can make app passwords for Outlook and other mail apps.
+- A personal address at a member's sign in address can belong only to that member (it receives their password resets). Any other owner answers 422.
+- Not in this change: an existing shared address can't become personal yet, and the invite flow does not create an address. Both are follow-ups.
+- `POST /api/mailboxes` and `POST /api/v1/mailboxes` take `type` and `ownerUserId`. Without `type` the mailbox is shared, as before. v1 mailbox objects carry `type` and `ownerUserId`.
+- The Personal and Shared pill on the Mailboxes page shows the stored type. Before, it was a guess from the address and the number of people with access.
+
 ## UIX1 Design system guards and interface fixes (2026-11-27)
 
 - Colour names with no token (text-danger, text-good, text-success, text-ink, bg-canvas, border-warning; 43 places) made no CSS, so error text showed in the body colour, success ticks had no colour and the board's sticky lane header had no tint behind it. They are now second names for the bad, warn, ok, fg and bg tokens, plus a new info status colour; light, dark and workspace brand themes move them together.
