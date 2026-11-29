@@ -39,8 +39,8 @@ async function setup() {
   expect((await a.post("/api/account/demo")).status).toBe(201);
   await a.post("/api/account/demo/seed");
   await b.signup("intruder@other.io");
-  const bKey = await b.post("/api/developer/keys", { name: "sweep" });
-  const aKey = await a.post("/api/developer/keys", { name: "sweep" });
+  const bKey = await b.post("/api/developer/keys", { name: "sweep", scope: "full" });
+  const aKey = await a.post("/api/developer/keys", { name: "sweep", scope: "full" });
   expect(bKey.status).toBe(201);
   expect(aKey.status).toBe(201);
   const bMe = (await b.get("/api/account/me")).body;

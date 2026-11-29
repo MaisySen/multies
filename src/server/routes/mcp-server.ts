@@ -681,12 +681,16 @@ function registerR8Tools(server: McpServer, deps: Deps, actor: Scoped, writable:
 
   server.registerTool("invite_guest", {
     title: "Invite a guest to a project", annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    description: "Invite an outside person by email to one project. Guests are free and see only that project's tasks, comments and docs. The invite email goes from this agent's inbox and always waits for a person to approve it, whatever the agent's approval rule. An AI agent's address can't be invited.",
-    inputSchema: { projectId: z.string(), email: z.string().email(), name: z.string().max(80).optional() },
-  }, tool(async (x: { projectId: string; email: string; name?: string }) => {
+    description: "Invite an outside person by email to one project. Guests are free and see only that project's tasks, comments and docs. The invite email goes from an agent's inbox (pass agentId with a workspace key) and always waits for a person to approve it, whatever the agent's approval rule. An AI agent's address can't be invited.",
+    inputSchema: { projectId: z.string(), email: z.string().email(), name: z.string().max(80).optional(), agentId: z.string().optional().describe("Agent inbox to send the invite from (required for workspace keys; agent keys use their own).") },
+  }, tool(async (x: { projectId: string; email: string; name?: string; agentId?: string }) => {
     writable();
-    if (!a.agentId) throw new HttpError(422, "agent_required", "Guest invites from MCP go out as an agent. Use an agent key.");
-    const r = await inviteGuest(deps, a, x.projectId, x);
+    if (!actor.agentId && actor.role === "member") throw new HttpError(403, "agent_member_key_scope", "An agent member's key can't send mail as an agent inbox. Use that agent's own key.");
+    const agId = actor.agentId ?? x.agentId;
+    if (!agId) throw new HttpError(422, "agent_required", "Pass agentId: guest invites go out as an agent inbox. Call list_inboxes to see them.");
+    if (actor.agentId && x.agentId && x.agentId !== actor.agentId) throw new HttpError(403, "agent_key_scope", "This key belongs to another agent.");
+    const ag = await getAgent(deps, a.orgId, agId);
+    const r = await inviteGuest(deps, { ...a, agentId: ag.id, name: ag.name }, x.projectId, x);
     return { guest: r.guest, delivery: r.delivery };
   }));
 

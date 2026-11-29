@@ -360,9 +360,13 @@ async function runAction(deps: Deps, f: FlowRow, runId: string, node: FlowNode, 
     case "post_to_channel": {
       const ch = await deps.db.select({ id: chatChannels.id, name: chatChannels.name }).from(chatChannels).where(and(eq(chatChannels.id, String(c.channelId ?? "")), eq(chatChannels.orgId, f.orgId), eq(chatChannels.isPrivate, false))).get();
       if (!ch) throw new StepError("The channel is gone or private now.");
-      const body = fill(c.message, "{trigger.title}").slice(0, 4000) || f.name;
+      const untrusted = f.triggerKind === "form_submitted" || f.triggerKind === "page_changed" || f.triggerKind === "feed_item";
+      const rawBody = fill(c.message, "{trigger.title}").slice(0, 4000) || f.name;
+      const body = f.triggerKind === "form_submitted" && !rawBody.startsWith("[External form submission]")
+        ? `[External form submission] ${rawBody}`.slice(0, 4000)
+        : rawBody;
       const { postMessage } = await import("./chat");
-      const m = await postMessage(deps, actor, ch.id, { body }, { id: `msg_${runId.slice(4)}_${node.id}`.slice(0, 60) }) as { id?: string } | undefined;
+      const m = await postMessage(deps, actor, ch.id, { body, untrusted }, { id: `msg_${runId.slice(4)}_${node.id}`.slice(0, 60) }) as { id?: string } | undefined;
       return { input: { channel: ch.name, message: body }, output: { messageId: m?.id ?? null, channel: ch.name } };
     }
     case "send_webhook": {

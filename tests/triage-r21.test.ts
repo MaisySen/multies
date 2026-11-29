@@ -197,7 +197,7 @@ describe("triage permissions and API", () => {
   });
 
   it("creates, lists and accepts over the public API", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Agent" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Agent", scope: "full" })).body.secret;
     const made = await api(key, "POST", "/triage", { title: "Call back Priya", notes: "About retention", from: "priya@example.com" });
     expect(made.status).toBe(201);
     expect(made.body.item.triage).toMatchObject({ state: "pending", source: "api", from: "priya@example.com" });
@@ -217,7 +217,7 @@ describe("triage permissions and API", () => {
   });
 
   it("works over MCP, and read only keys can list but not write", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "MCP" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret;
     const mcp = await mcpFor(key);
     const made = data(await mcp.callTool({ name: "create_triage_item", arguments: { title: "From the agent", from: "sam@example.com" } }));
     const listed = data(await mcp.callTool({ name: "list_triage", arguments: {} }));

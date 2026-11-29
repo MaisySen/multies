@@ -38,7 +38,7 @@ describe("agent members R26", () => {
     await c.patch(`/api/team/agents/${id}`, { title: "QA lead" });
     expect(raw().all("select count(*) n from audit_logs")[0]).toEqual(before);
     // REST and MCP list it too; the openapi document has the new paths.
-    const ws = (await c.post("/api/developer/keys", { name: "ops" })).body.secret as string;
+    const ws = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret as string;
     expect((await v1(ws, "GET", "/agent-members")).body.agents[0]).toMatchObject({ userId: id, name: "QA" });
     expect((await v1(ws, "GET", `/agent-members/${id}`)).body.agent.userId).toBe(id);
     const paths = Object.keys((await (await ctx.app.request("/api/v1/openapi.json")).json()).paths);
@@ -73,7 +73,7 @@ describe("agent members R26", () => {
     // Another workspace: its key can't see or edit this agent, and its admin can't either.
     const eve = new Client(ctx.app);
     await eve.signup("eve@evil.io", "Eve", "Evil");
-    const evilKey = (await eve.post("/api/developer/keys", { name: "x" })).body.secret as string;
+    const evilKey = (await eve.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret as string;
     expect((await v1(evilKey, "GET", `/agent-members/${id}`)).status).toBe(404);
     expect((await v1(evilKey, "PATCH", `/agent-members/${id}`, { disabled: true })).status).toBe(404);
     expect((await v1(evilKey, "GET", "/agent-members")).body.agents).toEqual([]);
@@ -128,7 +128,7 @@ describe("agent members R26", () => {
       return m;
     };
     const data = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0].text);
-    const ws = (await c.post("/api/developer/keys", { name: "mcp" })).body.secret as string;
+    const ws = (await c.post("/api/developer/keys", { name: "mcp", scope: "full" })).body.secret as string;
     const mcp = await connect(ws);
     const made = data(await mcp.callTool({ name: "create_agent_member", arguments: { name: "Planner", title: "PM", avatarColor: "#FF9F0A" } }));
     expect(made.member).toMatchObject({ name: "Planner", avatar: { color: "#FF9F0A", initials: "PL" } });

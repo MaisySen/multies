@@ -15,7 +15,7 @@ it("rolls agent thread reads up to one audit row per thread per hour", async () 
     else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
   }
   await c.post(`/api/domains/${domainId}/verify`);
-  const wsKey = (await c.post("/api/developer/keys", { name: "Agents" })).body.secret;
+  const wsKey = (await c.post("/api/developer/keys", { name: "Agents", scope: "full" })).body.secret;
   const api = async (key: string, path: string, method = "GET", b?: unknown) => (await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", ...(b ? { "content-type": "application/json" } : {}) }, body: b ? JSON.stringify(b) : undefined })).json();
   const { agent, apiKey } = await api(wsKey, "/agents", "POST", { name: "Reader", localPart: "reader" });
   await deliverInbound(ctx.deps, {

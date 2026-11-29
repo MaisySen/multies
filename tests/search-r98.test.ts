@@ -52,7 +52,7 @@ beforeEach(async () => {
   orgId = me.organization.id;
   domainId = (await c.post("/api/domains", { name: "acme.io" })).body.domain.id;
   await verify();
-  wsKey = (await c.post("/api/developer/keys", { name: "Ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
 });
 
 let seq = 0;

@@ -80,7 +80,7 @@ beforeEach(async () => {
   orgId = (await owner.get("/api/account/me")).body.organization.id;
   domainId = (await owner.post("/api/domains", { name: "acme.io" })).body.domain.id;
   await verify(domainId);
-  wsKey = (await owner.post("/api/developer/keys", { name: "Setup" })).body.secret;
+  wsKey = (await owner.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret;
   const made = await api(wsKey, "POST", "/agents", { name: "Agent", localPart: "agent" });
   agentKey = made.body.apiKey.secret;
   agentId = made.body.agent.id;
@@ -138,7 +138,7 @@ describe("AIS1 row 32: the platform's own mail never gives an agent its codes or
 
   it("a task made from it copies no text, and an agent reading the task gets none", async () => {
     const m = await platformMail();
-    const mcp = await mcpFor(agentKey);
+    const mcp = await mcpFor(wsKey);
     const made = data(await mcp.callTool({ name: "create_task", arguments: { messageId: m.id } }));
     expect(made.task.notes).not.toContain(SECRET);
     const read = data(await mcp.callTool({ name: "get_task", arguments: { id: made.task.id } }));
@@ -239,7 +239,7 @@ describe("AIS1 row 32 (review): a forward never hands the platform's own mail to
       else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
     }
     expect((await other.post(`/api/domains/${betaDomain}/verify`)).body.domain.status).toBe("verified");
-    const betaKey = (await other.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const betaKey = (await other.post("/api/developer/keys", { name: "Setup", scope: "full" })).body.secret as string;
     expect((await api(betaKey, "POST", "/agents", { name: "Bot", localPart: "bot" })).status).toBe(201);
     await ctx.db.insert(aliases).values({ id: "als_fwd", orgId, domainId, localPart: "fwd", address: "fwd@acme.io", destinations: JSON.stringify(["bot@beta.test", "me@home.example"]) });
     // What the provider hands back for system mail that went out to the alias (no mark, the system sender's From).
@@ -335,7 +335,11 @@ describe("AIS1 row 32 (review): a workspace export a key or an app starts withho
     await outside("hello@acme.io", "noreply@service.example", "Your Acme code", `Your code is ${CODE}`);
     const ex = await api(wsKey, "POST", "/data-moves/exports", {});
     expect(ex.status).toBeLessThan(300);
-    const mail = await mailIn(ex.body.downloadUrl);
+    expect(ex.body.awaitingApproval).toBe(true);
+    expect(ex.body.downloadUrl).toBeNull();
+    const approved = await owner.post(`/api/data-moves/exports/${ex.body.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    const mail = await mailIn(approved.body.downloadPath);
     expect(mail).toContain("Reset your Multies password");
     expect(mail).not.toContain(SECRET);
     expect(mail).toContain("platform_mail");

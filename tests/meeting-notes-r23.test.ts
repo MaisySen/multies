@@ -209,12 +209,12 @@ describe("meeting notes", () => {
     expect((await api(ro, "POST", `/meetings/${m.id}/notes`)).status).toBe(403);
     expect((await api(ro, "POST", `/meetings/${m.id}/action-items`, {})).status).toBe(403);
     await expect(createActionItems(ctx.deps, { ...actor(), scope: "read" }, m.id, {})).rejects.toMatchObject({ status: 403 });
-    const otherKey = (await eve.post("/api/developer/keys", { name: "Other" })).body.secret;
+    const otherKey = (await eve.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret;
     expect((await api(otherKey, "GET", `/meetings/${m.id}/notes`)).status).toBe(404);
   });
 
   it("REST and MCP: read the notes, add items and make tasks", async () => {
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const m = (await owner.post("/api/meetings", { title: "Retro", startsAt: "2026-10-27T00:00:00Z" })).body.meeting;
     const got = await api(key, "GET", `/meetings/${m.id}/notes`);
     expect(got.status).toBe(200);

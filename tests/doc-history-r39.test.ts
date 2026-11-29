@@ -57,7 +57,7 @@ beforeEach(async () => {
   ctx.deps.now = () => new Date(clock);
   c = new Client(ctx.app);
   await c.signup("owner@history.test");
-  key = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+  key = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
 });
 
 describe("page history (API)", () => {

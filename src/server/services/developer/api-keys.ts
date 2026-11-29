@@ -13,9 +13,20 @@ export const MAX_API_KEYS = 25;
 /** "full", "read", or (R36) a space separated list of per area scopes (src/server/lib/api-scopes.ts). */
 export type ApiKeyScope = "full" | "read" | (string & {});
 
+/** AIS1 (row 3): agent inbox keys act only as that agent's mail inbox, never workspace-wide Full access. */
+export function effectiveAgentScope(rawScope: string, agentId: string | null | undefined): ApiKeyScope {
+  if (!agentId) return rawScope;
+  return !rawScope || rawScope === "full" ? "mail:read mail:send" : rawScope;
+}
+
 export function presentApiKey(k: typeof apiKeys.$inferSelect) {
-  const { scope, scopedList } = splitToolList(k.scope); // R37: the tool list option rides in the scope column
-  return { id: k.id, name: k.name, prefix: k.prefix, scope, showOnlyUsableTools: scopedList, scopes: [...grantedScopes(scope)], scopeChips: scopeChips(scope), agentId: k.agentId ?? null, lastUsedAt: k.lastUsedAt, createdAt: k.createdAt, createdByUserId: k.createdByUserId };
+  const { scope: rawScope, scopedList } = splitToolList(k.scope); // R37: the tool list option rides in the scope column
+  const agentId = k.agentId ?? null;
+  const scope = effectiveAgentScope(rawScope, agentId);
+  const chips = agentId
+    ? [scope === "read" || scope === "mail:read" ? "Agent inbox: read only" : "Agent inbox: read and send"]
+    : scopeChips(scope);
+  return { id: k.id, name: k.name, prefix: k.prefix, scope, showOnlyUsableTools: agentId ? true : scopedList, scopes: [...grantedScopes(scope)], scopeChips: chips, agentId, lastUsedAt: k.lastUsedAt, createdAt: k.createdAt, createdByUserId: k.createdByUserId };
 }
 
 export async function listApiKeys(deps: Deps, orgId: string, agentId?: string) {
@@ -96,12 +107,13 @@ export async function resolveApiKey(deps: Deps, header: string | undefined): Pro
   const name = agentMember ? row.creatorName ?? k.name : row.agentName ?? row.orgName;
   return {
     userId, email: `api-key:${k.prefix}`, name, title: agentMember ? row.memberTitle ?? null : null, orgId: k.orgId, role: agentMember ? "member" : "admin",
-    sessionId: `apikey:${k.id}`, apiKeyId: k.id, ...keyScope(k.scope), orgSuspended: !!row.suspendedAt, agentId: k.agentId ?? null, keyName: k.name, keyPrefix: k.prefix,
+    sessionId: `apikey:${k.id}`, apiKeyId: k.id, ...keyScope(k.scope, k.agentId ?? null), orgSuspended: !!row.suspendedAt, agentId: k.agentId ?? null, keyName: k.name, keyPrefix: k.prefix,
   };
 }
 
 /** R37: the plain scope every check reads, plus the key's tool list option for the MCP tools/list answer. */
-function keyScope(stored: string): { scope: ApiKeyScope; toolList?: "scoped" } {
-  const { scope, scopedList } = splitToolList(stored);
-  return scopedList ? { scope, toolList: "scoped" } : { scope };
+function keyScope(stored: string, agentId: string | null): { scope: ApiKeyScope; toolList?: "scoped" } {
+  const { scope: rawScope, scopedList } = splitToolList(stored);
+  const scope = effectiveAgentScope(rawScope, agentId);
+  return agentId || scopedList ? { scope, toolList: "scoped" } : { scope };
 }

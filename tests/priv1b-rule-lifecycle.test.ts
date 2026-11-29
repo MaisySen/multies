@@ -190,7 +190,7 @@ describe("PRIV1b (P17) the access log", () => {
   it("review S2: the v1 attachment download logs a delegate's key; a refused one logs nothing", async () => {
     const w = await privacyWorld();
     const v1 = (key: string, path: string) => w.ctx.app.request(`/api/v1${path}`, { headers: { authorization: `Bearer ${key}`, "cf-connecting-ip": "10.77.0.2" } });
-    const mk = async (c: C) => { const r = await c.post("/api/developer/keys", { name: "reader" }); expect(r.status, JSON.stringify(r.body)).toBe(201); return r.body.secret as string; };
+    const mk = async (c: C) => { const r = await c.post("/api/developer/keys", { name: "reader", scope: "full" }); expect(r.status, JSON.stringify(r.body)).toBe(201); return r.body.secret as string; };
     // Members can't make keys: Pat shares her mailbox with the admin, who reads through a key.
     expect((await w.pat.c.put(`/api/mailboxes/${w.boxes.personal}/sharing/${w.admin.id}`, { level: "read" })).status).toBe(200);
     const ok = await v1(await mk(w.admin.c), `/attachments/${w.attId}`);
@@ -247,7 +247,7 @@ describe("PRIV1b (P26) a free address claimed with an API key", () => {
   it("is a team mailbox the workspace keeps; a claim in the app stays personal", async () => {
     const w = await privacyWorld();
     (w.ctx.deps.config as unknown as { freeMail: { domain: string } }).freeMail.domain = "mail.multies.test";
-    const key = (await w.admin.c.post("/api/developer/keys", { name: "support-bot" })).body.secret as string;
+    const key = (await w.admin.c.post("/api/developer/keys", { name: "support-bot", scope: "full" })).body.secret as string;
     const v1 = (method: string, path: string, body?: unknown) => w.ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "cf-connecting-ip": "10.77.0.1" }, body: body ? JSON.stringify(body) : undefined });
     const claim = await v1("POST", "/free-address", { localPart: `acmedesk${w.n}x` });
     expect(claim.status).toBe(201);

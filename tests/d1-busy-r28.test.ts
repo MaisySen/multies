@@ -53,7 +53,7 @@ describe("the API when the database is busy", () => {
     ctx = await makeTestApp();
     const c = new Client(ctx.app);
     await c.signup("owner@acme.io");
-    key = (await c.post("/api/developer/keys", { name: "Busy" })).body.secret;
+    key = (await c.post("/api/developer/keys", { name: "Busy", scope: "full" })).body.secret;
     failWith = null;
     reported = vi.fn((_err: unknown, _context?: Record<string, unknown>): string | undefined => "evt_1");
     ctx.deps.reportError = reported;

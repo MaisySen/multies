@@ -148,7 +148,7 @@ describe("select all as one server job", () => {
 
   it("works on v1 and MCP, and read only keys get 403", async () => {
     await seedMany(5);
-    const key = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const v1 = await api(key, "POST", "/mail/bulk-jobs", { client_job_id: "job_v1_00001", action: "archive", scope: { mailboxId, folder: "inbox" }, max_received_at: new Date(Date.now() + 1000).toISOString() });
     expect(v1.status).toBe(200);
     expect(v1.body).toMatchObject({ status: "done", done: 5, total: 5 });

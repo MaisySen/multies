@@ -220,7 +220,7 @@ describe("workspace detail", () => {
   });
 
   it("developer: keys without hashes, endpoints without secrets and masked URLs, grants without hashes", async () => {
-    const made = await owner.post("/api/developer/keys", { name: "CI" });
+    const made = await owner.post("/api/developer/keys", { name: "CI", scope: "full" });
     expect(made.status).toBe(201);
     const secret: string = made.body.secret;
     const key = await ctx.db.select().from(apiKeys).where(eq(apiKeys.orgId, orgId)).get();

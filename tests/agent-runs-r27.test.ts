@@ -45,7 +45,7 @@ beforeEach(async () => {
   qa = await agent("QA");
   const t = (await c.post("/api/tasks", { title: "Fix the sprint filter", projectId, assignee: `member:${builder.id}` })).body.task;
   taskId = t.id; taskRef = t.ref;
-  wsKey = (await c.post("/api/developer/keys", { name: "ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret;
 });
 
 describe("agent runs: the happy path", () => {
@@ -140,7 +140,7 @@ describe("agent runs: who may run", () => {
     const run = (await v1(builder.key, "POST", `/tasks/${taskId}/runs`, {})).body.run;
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else");
-    const evilKey = (await other.post("/api/developer/keys", { name: "x" })).body.secret;
+    const evilKey = (await other.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     expect((await v1(evilKey, "GET", `/runs/${run.id}`)).status).toBe(404);
     expect((await v1(evilKey, "GET", `/tasks/${taskId}/runs`)).status).toBe(404);
     expect((await v1(evilKey, "POST", `/runs/${run.id}/finish`, { status: "cancelled" })).status).toBe(404);

@@ -22,7 +22,7 @@ beforeEach(async () => {
   ctx = await makeTestApp();
   owner = new Client(ctx.app);
   await owner.signup("owner@haajir.test", "Olive Owner");
-  key = (await owner.post("/api/developer/keys", { name: "Release notes" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "Release notes", scope: "full" })).body.secret;
 });
 
 async function taskWithComment() {
@@ -75,7 +75,7 @@ describe("MB-77: task comments read back, edit and delete", () => {
     expect(r.body.error.code).toBe("read_only_key");
     const other = new Client(ctx.app);
     await other.signup("other@else.test", "Other Owner");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret;
     expect((await v1(otherKey, "GET", `/tasks/${task.id}/comments`)).status).toBe(404);
     expect((await v1(otherKey, "GET", `/comments/${comment.id}`)).status).toBe(404);
     expect((await v1(otherKey, "PATCH", `/comments/${comment.id}`, { body: "x" })).status).toBe(404);
@@ -113,7 +113,7 @@ describe("MB-77: chat messages read back, edit and delete", () => {
     expect((await v1(ro, "DELETE", `/chat/messages/${message.id}`)).status).toBe(403);
     const other = new Client(ctx.app);
     await other.signup("other@else.test", "Other Owner");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret;
     expect((await v1(otherKey, "GET", `/chat/messages/${message.id}`)).status).toBe(404);
     expect((await v1(otherKey, "PATCH", `/chat/messages/${message.id}`, { body: "x" })).status).toBe(404);
     expect((await v1(key, "DELETE", `/chat/messages/${message.id}`)).status).toBe(200);

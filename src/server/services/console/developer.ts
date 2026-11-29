@@ -311,7 +311,7 @@ export interface OAuthGrantFilters {
 /** One person's sign in of an OAuth client to one workspace. Never the code, refresh token, their hashes or the PKCE challenge. */
 export interface ConsoleOAuthGrant {
   id: string; orgId: string; orgName: string | null; ownerEmail: string | null; clientId: string; clientName: string | null;
-  userId: string; userEmail: string | null; scope: "full" | "read"; redirectUri: string;
+  userId: string; userEmail: string | null; scope: string; redirectUri: string;
   lastUsedAt: Date | null; revokedAt: Date | null; createdAt: Date;
 }
 

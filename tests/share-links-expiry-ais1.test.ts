@@ -52,7 +52,7 @@ const text = (r: unknown) => (r as { content: { text: string }[] }).content[0].t
 describe("AIS1 row 67: public links made by keys and AI apps end", () => {
   it("v1: no expiresInDays gives 30 days, 7 stays 7, and null (never) answers 403 person_only", async () => {
     expect(SHARE_DEFAULT_EXPIRY_DAYS).toBe(30);
-    const key = (await c.post("/api/developer/keys", { name: "Full" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret as string;
     const plain = await v1(key, "POST", "/share-links", { kind: "doc", targetId: docId });
     expect(plain.status).toBe(201);
     expect(daysFromNow(plain.body.link.expiresAt)).toBe(30);
@@ -67,7 +67,7 @@ describe("AIS1 row 67: public links made by keys and AI apps end", () => {
   });
 
   it("MCP with a key: no expiry gives 30 days, null is refused with person_only", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "MCP" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret as string;
     const m = await mcpWith(key);
     const made = data(await m.callTool({ name: "create_share_link", arguments: { kind: "doc", targetId: docId } }));
     expect(daysFromNow(made.link.expiresAt)).toBe(30);

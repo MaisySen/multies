@@ -21,7 +21,7 @@ async function deliveries() {
   return (await ctx.deps.db.select({ t: webhookDeliveries.eventType, p: webhookDeliveries.payload }).from(webhookDeliveries)).map((r) => ({ type: r.t, data: JSON.parse(r.p).data }));
 }
 async function apiKey() {
-  return (await c.post("/api/developer/keys", { name: "ops" })).body.secret as string;
+  return (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret as string;
 }
 async function mcpFor(key: string) {
   const fetchViaApp = ((url: string | URL, init?: RequestInit) => ctx.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;

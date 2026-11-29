@@ -214,7 +214,7 @@ describe("permissions", () => {
     expect((await call("POST", `/api/v1/sprints/${s.id}/tasks`, { taskIds: [t.id] })).status).toBe(403);
     expect((await call("PUT", `/api/v1/tasks/${t.id}/points`, { points: 3 })).status).toBe(403);
 
-    const full = (await c.post("/api/developer/keys", { name: "full" })).body.secret;
+    const full = (await c.post("/api/developer/keys", { name: "full", scope: "full" })).body.secret;
     const fh = { authorization: `Bearer ${full}`, host: "localhost", "content-type": "application/json" };
     const made = await ctx.app.request(`/api/v1/projects/${projectId}/sprints`, { method: "POST", headers: fh, body: JSON.stringify({ name: "API sprint" }) });
     expect(made.status).toBe(201);
@@ -242,7 +242,7 @@ describe("MCP: sprint tools", () => {
   it("plans, fills, starts, reads and completes a sprint; a read only key can only read", async () => {
     const t1 = await task("One", 2);
     const t2 = await task("Two", 3);
-    const key = (await c.post("/api/developer/keys", { name: "MCP" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret;
     const mcp = await mcpConnect(key);
     const names = (await mcp.listTools()).tools.map((x) => x.name);
     for (const n of ["list_sprints", "get_sprint", "create_sprint", "start_sprint", "complete_sprint", "add_to_sprint", "remove_from_sprint"]) expect(names).toContain(n);

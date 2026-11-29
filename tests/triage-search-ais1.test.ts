@@ -53,7 +53,7 @@ describe("AIS1 review: Triage items are findable in task search", () => {
 
   it("the public API search finds it too, and after a person accepts it the search shows a normal task", async () => {
     const { id } = await formAnswer("Quote for 6 mailboxes");
-    const key = (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
     const viaKey = await api(key, `/tasks?q=${encodeURIComponent("Quote for 6 mailboxes")}`);
     expect(viaKey.status).toBe(200);
     expect(ids(viaKey.body.tasks)).toEqual([id]);

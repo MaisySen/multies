@@ -162,6 +162,7 @@ test("create an agent inbox with one API call, then act as the agent by API and 
   await page.goto("/app/settings/developers");
   await page.getByRole("button", { name: "Create API key" }).click();
   await page.getByRole("dialog").getByLabel("Name").fill("Agents");
+  await page.getByRole("dialog").getByRole("radio", { name: "Full access" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   const workspaceKey = (await page.getByRole("dialog", { name: "Copy your API key" }).locator("code").first().textContent())!.trim();
 

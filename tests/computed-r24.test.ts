@@ -254,7 +254,7 @@ describe("permissions", () => {
     const t = await task("Ours");
     await c.patch(`/api/tasks/${t.id}`, { fields: { [budget.id]: 21 } });
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
-    const rw = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const rw = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const h = (k: string) => ({ host: "localhost", authorization: `Bearer ${k}` });
     const comp = await ctx.app.request(`/api/v1/tasks/${t.ref}/computed`, { headers: h(ro) });
     expect(comp.status).toBe(200);
@@ -272,7 +272,7 @@ describe("permissions", () => {
     expect((await ctx.app.request(`/api/v1/projects/${pid}/rollups`, { headers: { host: "localhost" } })).status).toBe(401);
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else", "Else");
-    const evil = (await other.post("/api/developer/keys", { name: "k" })).body.secret;
+    const evil = (await other.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     expect((await ctx.app.request(`/api/v1/projects/${pid}/rollups`, { headers: h(evil) })).status).toBe(404);
     expect((await ctx.app.request(`/api/v1/tasks/${t.id}/computed`, { headers: h(evil) })).status).toBe(404);
 

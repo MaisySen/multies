@@ -111,7 +111,7 @@ describe("R32 task triage: snooze, duplicate, undo", () => {
   it("routes API-key and agent (MCP) tasks into Triage when the project uses it, not otherwise", async () => {
     const p = await triageProject();
     const plain = (await c.post("/api/projects", { name: "Plain", triage: false })).body.project; // AIS1: new projects start with it on
-    const key = (await c.post("/api/developer/keys", { name: "Agent" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Agent", scope: "full" })).body.secret;
     const viaApi = await api(key, "POST", "/tasks", { title: "From the API", projectId: p.id });
     expect(viaApi.status).toBe(201);
     expect(viaApi.body.task.triage).toMatchObject({ state: "pending", source: "api" });
@@ -127,7 +127,7 @@ describe("R32 task triage: snooze, duplicate, undo", () => {
 
   it("REST POST /tasks/{id}/triage and MCP task_triage_list / task_triage_action", async () => {
     const p = await triageProject();
-    const key = (await c.post("/api/developer/keys", { name: "Bot" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret;
     const id = await item("Call back Priya", p.id);
     const sn = await api(key, "POST", `/tasks/${id}/triage`, { action: "snooze", until: days(3) });
     expect(sn.status).toBe(200);

@@ -49,7 +49,7 @@ beforeEach(async () => {
   qa = await agent("QA");
   const t = (await c.post("/api/tasks", { title: "Fix the sprint filter", projectId, assignee: `member:${builder.id}` })).body.task;
   taskId = t.id; taskRef = t.ref;
-  wsKey = (await c.post("/api/developer/keys", { name: "ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body.secret;
   readKey = (await c.post("/api/developer/keys", { name: "reader", scope: "read" })).body.secret;
 });
 
@@ -86,7 +86,7 @@ describe("v1 POST /runs/{id}/cancel", () => {
     expect((await v1(readKey, "POST", `/runs/${run.id}/cancel`, {})).status).toBe(403);
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else");
-    const evilKey = (await other.post("/api/developer/keys", { name: "x" })).body.secret;
+    const evilKey = (await other.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     expect((await v1(evilKey, "POST", `/runs/${run.id}/cancel`, {})).status).toBe(404);
     await v1(builder.key, "POST", `/runs/${run.id}/finish`, { status: "succeeded", result: "done" });
     const late = await v1(wsKey, "POST", `/runs/${run.id}/cancel`, {});

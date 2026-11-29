@@ -24,7 +24,7 @@ test("a round robin mail rule assigns new support threads to two people in turn;
   await page.request.post("/api/org/plan", { data: { plan: "pro" }, headers });
 
   // Claim a shared team mailbox (API key), and send inbound mail from a separate user so each person claims one free address.
-  const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Rules Setup" }, headers });
+  const keyRes = await page.request.post("/api/developer/keys", { data: { name: "R22 Rules Setup", scope: "full" }, headers });
   expect(keyRes.status()).toBe(201);
   const apiKey = (await keyRes.json()).secret as string;
   const deskRes = await page.request.post(`${base}/api/v1/free-address`, { headers: { authorization: `Bearer ${apiKey}` }, data: { localPart: `desk.${tag}`, displayName: "Support Desk" } });

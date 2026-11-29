@@ -171,7 +171,7 @@ describe("R33 project key unique on edit", () => {
   it("API v1 and MCP refuse a taken key the same way", async () => {
     await c.post("/api/projects", { name: "Ops", key: "OPS" });
     const mine = (await c.post("/api/projects", { name: "Sales", key: "SAL" })).body.project;
-    const key = (await c.post("/api/developer/keys", { name: "rw" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret as string;
     const res = await ctx.app.request(`/api/v1/projects/${mine.id}`, { method: "PATCH", headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ key: "Ops" }) });
     expect(res.status).toBe(409);
     expect(JSON.stringify(await res.json())).toContain("key_taken");

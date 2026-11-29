@@ -45,6 +45,8 @@ test("an MCP client adds Multies by URL, the person allows it, and the tools lis
 
   await page.goto(provider.authUrl!.toString());
   await expect(page.getByTestId("oauth-title")).toHaveText("Connect E2E MCP Client to Multies");
+  await expect(page.getByTestId("oauth-scope-read")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("oauth-scope-full").click();
   await expect(page.getByTestId("oauth-scope-full")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: `${SHOTS}/mcp-oauth-consent.png` });
   await page.getByTestId("oauth-allow").click();

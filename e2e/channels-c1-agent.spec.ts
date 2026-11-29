@@ -47,7 +47,7 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     const conv = (await (await page.request.get("/api/channels/conversations?q=Noah", { headers })).json() as { data: { id: string }[] }).data[0];
 
     // The agent replies through MCP with a workspace key.
-    const key = (await (await page.request.post("/api/developer/keys", { data: { name: "Support agent" }, headers })).json() as { secret: string }).secret;
+    const key = (await (await page.request.post("/api/developer/keys", { data: { name: "Support agent", scope: "full" }, headers })).json() as { secret: string }).secret;
     await mcp(page.request, key, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "1" } }, 1);
     const res = await mcp(page.request, key, "tools/call", { name: "reply_chat", arguments: { conversationId: conv.id, text: "Yes, Saturday works. I have moved it for you." } }, 2);
     expect(JSON.parse(res.result!.content![0].text)).toMatchObject({ draft: true });

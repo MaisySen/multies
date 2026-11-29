@@ -98,7 +98,7 @@ describe("API writes docs in the editor's shape (R29)", () => {
     ctx = await makeTestApp();
     const c = new Client(ctx.app);
     await c.signup("owner@acme.io");
-    key = (await c.post("/api/developer/keys", { name: "Docs" })).body.secret;
+    key = (await c.post("/api/developer/keys", { name: "Docs", scope: "full" })).body.secret;
   });
   async function v1(method: string, path: string, body?: unknown) {
     const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });

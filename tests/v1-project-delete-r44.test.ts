@@ -7,7 +7,7 @@ describe("v1 project delete", () => {
     const ctx = await makeTestApp();
     const c = new Client(ctx.app);
     await c.signup("owner@acme.io", "Olive Owner");
-    const rw = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const rw = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const h = (k: string) => ({ host: "localhost", authorization: `Bearer ${k}`, "content-type": "application/json" });
     const made = await ctx.app.request("/api/v1/projects", { method: "POST", headers: h(rw), body: JSON.stringify({ name: "Scratch" }) });
@@ -22,7 +22,7 @@ describe("v1 project delete", () => {
 
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else");
-    const evil = (await other.post("/api/developer/keys", { name: "x" })).body.secret;
+    const evil = (await other.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     expect((await ctx.app.request(`/api/v1/projects/${pid}`, { method: "DELETE", headers: h(evil) })).status).toBe(404);
 
     // AIS1: the key's task waits in Triage (new projects start with it on), and a key can't delete a project while

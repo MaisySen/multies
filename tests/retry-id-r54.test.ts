@@ -17,7 +17,7 @@ async function setup() {
   const t = await makeTestApp();
   const c = new Client(t.app);
   await c.signup("owner.retry54@acme.io", "Olive Owner");
-  const owner = (await c.post("/api/developer/keys", { name: "r54" })).body.secret as string;
+  const owner = (await c.post("/api/developer/keys", { name: "r54", scope: "full" })).body.secret as string;
   const headers = (secret: string, extra: Record<string, string>) => ({ host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream", ...extra });
   const keyed = (key?: string): Record<string, string> => (key ? { "idempotency-key": key } : {});
   const post = async (body: unknown, extra: Record<string, string> = {}, secret = owner) => {
@@ -228,7 +228,7 @@ describe("add_thread_comment keeps the same id on a 5xx retry (R53 listed it wit
       email: { messageId: "<r54-note@example.com>", from: { address: "grace@example.com", name: "Grace" }, to: [{ address: "support@acme54.io" }], cc: [], subject: "Refund", text: "Hi, a refund please.", date: new Date(), attachments: [], authResults: { spf: "pass", dkim: "pass", dmarc: "pass" }, headers: {} },
     });
     const threadId = (await owner.get("/api/agents/threads")).body.data[0].id as string;
-    const secret = (await owner.post("/api/developer/keys", { name: "notes" })).body.secret as string;
+    const secret = (await owner.post("/api/developer/keys", { name: "notes", scope: "full" })).body.secret as string;
     const post = async (body: unknown, key: string) => {
       const r = await t.app.request("/api/v1/mcp", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream", "idempotency-key": key }, body: JSON.stringify(body) });
       const text = await r.text();

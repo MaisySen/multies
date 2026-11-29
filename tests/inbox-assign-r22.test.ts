@@ -260,7 +260,7 @@ describe("R22 REST and MCP", () => {
   it("assigns and lists over REST; a read only key reads but can't assign", async () => {
     await msg({ mailboxId: support.id, threadId: "r1", at: Date.now() - H });
     await msg({ mailboxId: support.id, threadId: "r1", at: Date.now() - H / 2, out: true, byUser: ownerId });
-    const key = (await owner.post("/api/developer/keys", { name: "Ops" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
     const ro = (await owner.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret;
     expect((await api(ro, "POST", "/threads/r1/assign", { userId: kiranId })).status).toBe(403);
     expect((await api(ro, "POST", "/threads/r1/status", { status: "done" })).status).toBe(403);
@@ -281,7 +281,7 @@ describe("R22 REST and MCP", () => {
 
   it("MCP tools assign, list by view, set status and read stats; read only keys can't write", async () => {
     await msg({ mailboxId: support.id, threadId: "p1", at: Date.now() - H });
-    const key = (await owner.post("/api/developer/keys", { name: "Agent" })).body.secret;
+    const key = (await owner.post("/api/developer/keys", { name: "Agent", scope: "full" })).body.secret;
     const ro = (await owner.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret;
     const mcp = await mcpFor(key);
     expect(data(await mcp.callTool({ name: "assign_thread", arguments: { threadId: "p1", userId: kiranId } })).state.assignee.id).toBe(kiranId);

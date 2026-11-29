@@ -45,7 +45,7 @@ describe("GET /api/agents/:id/track-record", () => {
       else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
     }
     await c.post(`/api/domains/${domainId}/verify`);
-    const wsKey = (await c.post("/api/developer/keys", { name: "Agents" })).body.secret;
+    const wsKey = (await c.post("/api/developer/keys", { name: "Agents", scope: "full" })).body.secret;
     const v1 = async (key: string, method: string, path: string, b?: unknown) => {
       const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) });
       return res.json() as Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any

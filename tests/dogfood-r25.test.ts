@@ -43,7 +43,7 @@ beforeEach(async () => {
   await owner.signup("owner@haajir.test", "Olive Owner");
   orgId = (await owner.get("/api/account/me")).body.organization.id;
   await ctx.db.update(organizations).set({ name: "Haajir HQ", timezone: "Australia/Sydney" }).where(eq(organizations.id, orgId));
-  key = (await owner.post("/api/developer/keys", { name: "Org setup script" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "Org setup script", scope: "full" })).body.secret;
 });
 
 describe("DF-2: chat authors for API key posts", () => {
@@ -56,9 +56,10 @@ describe("DF-2: chat authors for API key posts", () => {
     const ch = (await api(key, "POST", "/chat/channels", { name: "eng" })).body.channel;
     const ws = (await api(key, "POST", `/chat/channels/${ch.id}/messages`, { body: "Welcome." })).body.message;
     expect(ws.author.name).toBe("Haajir HQ");
+    // MPLAT-19: an agent inbox key holds only mail:read mail:send, so chat posts fail with 403 insufficient_scope.
     const posted = await api(agentKey, "POST", `/chat/channels/${ch.id}/messages`, { body: "Build is green." });
-    expect(posted.status).toBe(201);
-    expect(posted.body.message.author).toMatchObject({ type: "agent", name: "Builder", agent: true });
+    expect(posted.status).toBe(403);
+    expect(posted.body.error.code).toBe("insufficient_scope");
     const list = (await owner.get(`/api/chat/channels/${ch.id}/messages`)).body.messages as { author: { name: string } }[];
     expect(list.map((m) => m.author.name)).not.toContain('API key "Org setup script"');
     expect(JSON.stringify(list)).not.toContain("API key");
@@ -67,12 +68,11 @@ describe("DF-2: chat authors for API key posts", () => {
   it("migration 0053 renames posts stored with the old API key author", async () => {
     await verifiedDomain(owner, "haajir.test");
     const made = await api(key, "POST", "/agents", { name: "Builder", localPart: "builder" });
-    const agentKey = (made.body.apiKey?.secret ?? made.body.key ?? made.body.secret) as string;
     const ch = (await api(key, "POST", "/chat/channels", { name: "eng" })).body.channel;
-    const a = (await api(agentKey, "POST", `/chat/channels/${ch.id}/messages`, { body: "old agent post" })).body.message;
+    const a = (await api(key, "POST", `/chat/channels/${ch.id}/messages`, { body: "old agent post" })).body.message;
     const w = (await api(key, "POST", `/chat/channels/${ch.id}/messages`, { body: "old script post" })).body.message;
     // How rows written before ae526d7 read.
-    await ctx.db.update(chatMessages).set({ authorName: 'API key "Builder agent key"' }).where(eq(chatMessages.id, a.id));
+    await ctx.db.update(chatMessages).set({ authorType: "agent", authorId: made.body.agent.id, authorName: 'API key "Builder agent key"' }).where(eq(chatMessages.id, a.id));
     await ctx.db.update(chatMessages).set({ authorName: 'API key "Org setup script"' }).where(eq(chatMessages.id, w.id));
     const file = readFileSync("drizzle/0053_r25_mailbox_reply_to.sql", "utf8");
     for (const stmt of file.split("--> statement-breakpoint").map((s) => s.replace(/^\s*--.*$/gm, "").trim()).filter((s) => s.startsWith("UPDATE"))) {

@@ -40,7 +40,7 @@ beforeEach(async () => {
   await owner.post(`/api/domains/${d.id}/verify`);
   await owner.post("/api/mailboxes", { domainId: d.id, localPart: "no-reply", displayName: "Haajir" });
   await owner.post("/api/mailboxes", { domainId: d.id, localPart: "hello", displayName: "Hello" });
-  key = (await owner.post("/api/developer/keys", { name: "HQ" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "HQ", scope: "full" })).body.secret;
   mia = new Client(ctx.app);
   await mia.signup("mia@haajir.test", "Mia Member", "");
   const u = (await ctx.db.select().from(users).where(eq(users.email, "mia@haajir.test")).get())!;
@@ -144,11 +144,11 @@ describe("Sign-up emails settings over MCP", () => {
     const am = await mcpFor(agent);
     for (const [name, args] of [["get_auth_email_settings", {}], ["update_auth_email_settings", { enabled: false }], ["regenerate_auth_email_secret", {}], ["preview_auth_email", {}], ["send_auth_email_test", {}]] as const) {
       const t = errText(await call(am, name, args));
-      expect(t).toContain("forbidden");
-      expect(t).toContain("owners and admins");
+      // MPLAT-19: agent inbox keys carry only mail:read mail:send, so admin tools fail with insufficient_scope.
+      expect(t).toContain("insufficient_scope");
     }
     // A member can't hold a workspace key (keys are for admins), and an agent member's key acts with the member role.
-    expect((await mia.post("/api/developer/keys", { name: "Mia" })).status).toBe(403);
+    expect((await mia.post("/api/developer/keys", { name: "Mia", scope: "full" })).status).toBe(403);
     const ro = await mcpFor((await owner.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret);
     expect(data(await call(ro, "get_auth_email_settings")).settings.enabled).toBe(true);
     expect(data(await call(ro, "preview_auth_email")).preview.type).toBe("signup");

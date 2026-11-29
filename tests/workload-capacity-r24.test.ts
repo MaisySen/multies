@@ -82,7 +82,7 @@ describe("weekly capacity per person", () => {
     expect((await new Client(ctx.app).put("/api/workload/capacity", { person: `member:${me}`, points: 5 })).status).toBe(401);
 
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
-    const rw = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const rw = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const req = (key: string, method: string, body?: unknown) => ctx.app.request("/api/v1/workload/capacity", { method, headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     expect((await req(ro, "GET")).status).toBe(200);
     expect((await req(ro, "PUT", { person: `member:${me}`, points: 5 })).status).toBe(403);
@@ -93,7 +93,7 @@ describe("weekly capacity per person", () => {
 
   it("set_weekly_capacity over MCP sets it, get_workload uses it, and a read only key is refused", async () => {
     await createTask(ctx.deps, actor, { title: "Ours", projectId: pts, due: "2026-11-03T10:00:00Z", points: 7, assignee: { type: "member", id: me } });
-    const rw = (await c.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const rw = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     const fetchViaApp = ((url: string | URL, init?: RequestInit) => ctx.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;
     const connect = async (key: string) => {

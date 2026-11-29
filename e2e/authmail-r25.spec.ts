@@ -18,7 +18,7 @@ test("a workspace key brands the auth emails and previews them in English and Ne
 
   const session = await page.evaluate(async () => {
     const post = (path: string, body: unknown) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
-    const key = await post("/api/developer/keys", { name: "Haajir HQ" });
+    const key = await post("/api/developer/keys", { name: "Haajir HQ", scope: "full" });
     const ro = await post("/api/developer/keys", { name: "Reader", scope: "read" });
     const boxes = await fetch("/api/mailboxes").then((r) => r.json());
     const list = (boxes.mailboxes ?? boxes) as { address: string; personal?: boolean; kind?: string }[];

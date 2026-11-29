@@ -22,7 +22,7 @@ beforeEach(async () => {
   ctx = await makeTestApp();
   c = new Client(ctx.app);
   await c.signup("owner@acme.io");
-  key = (await c.post("/api/developer/keys", { name: "Docs" })).body.secret;
+  key = (await c.post("/api/developer/keys", { name: "Docs", scope: "full" })).body.secret;
 });
 
 describe("markdown to editor nodes", () => {
@@ -129,7 +129,7 @@ describe("POST /api/v1/docs/{id}/append", () => {
     expect((await api(ro, "POST", `/docs/${d.id}/append`, { markdown: "no" })).status).toBe(403);
     const other = new Client(ctx.app);
     await other.signup("someone@else.io");
-    const otherKey = (await other.post("/api/developer/keys", { name: "Other" })).body.secret as string;
+    const otherKey = (await other.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret as string;
     expect((await api(otherKey, "POST", `/docs/${d.id}/append`, { markdown: "no" })).status).toBe(404);
     expect((await api(key, "POST", `/docs/${d.id}/append`, { markdown: "a", text: "b" })).status).toBe(422);
     expect((await api(key, "POST", `/docs/${d.id}/append`, {})).status).toBe(422);

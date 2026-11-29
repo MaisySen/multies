@@ -275,7 +275,7 @@ describe("REST and MCP", () => {
     const draftId = (await t.max.post("/api/mail/drafts", { mailboxId: t.salesId, to: ["buyer@example.com"], subject: "Re: Quote", text: "Draft", inReplyToId: t.salesMsg })).body.id as string;
     await t.max.post(`/api/threads/${t.salesThread}/presence`, { clientId: "maxtab1", state: "replying" });
     const ro = (await t.owner.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret as string;
-    const full = (await t.owner.post("/api/developer/keys", { name: "Writer" })).body.secret as string;
+    const full = (await t.owner.post("/api/developer/keys", { name: "Writer", scope: "full" })).body.secret as string;
     const p = await api(ro, "GET", `/threads/${t.salesThread}/presence`);
     expect(p.status).toBe(200);
     expect(p.body.replying).toEqual(["Max Member"]);
@@ -283,7 +283,7 @@ describe("REST and MCP", () => {
     const roTake = await api(ro, "POST", `/drafts/${draftId}/take-over`);
     expect(roTake.status, JSON.stringify(roTake.body)).toBe(403);
     expect((await api(ro, "GET", `/threads/nope/presence`)).status).toBe(404);
-    const other = (await t.outsider.post("/api/developer/keys", { name: "Other" })).body.secret as string;
+    const other = (await t.outsider.post("/api/developer/keys", { name: "Other", scope: "full" })).body.secret as string;
     expect((await api(other, "GET", `/threads/${t.salesThread}/drafts`)).status).toBe(404);
     expect((await api(other, "POST", `/drafts/${draftId}/take-over`)).status).toBe(404);
     const took = await api(full, "POST", `/drafts/${draftId}/take-over`);
@@ -295,7 +295,7 @@ describe("REST and MCP", () => {
     const t = await team();
     const draftId = (await t.max.post("/api/mail/drafts", { mailboxId: t.salesId, to: ["buyer@example.com"], subject: "Re: Quote", text: "Draft", inReplyToId: t.salesMsg })).body.id as string;
     await t.max.post(`/api/threads/${t.salesThread}/presence`, { clientId: "maxtab1", state: "viewing" });
-    const ro = await mcpFor((await t.owner.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret);
+    const ro = await mcpFor((await t.owner.post("/api/developer/keys", { name: "Reader", scope: "read", showOnlyUsableTools: false })).body.secret);
     const names = (await ro.listTools()).tools.map((x) => x.name);
     expect(names).toEqual(expect.arrayContaining(["get_thread_presence", "list_thread_drafts", "take_over_draft"]));
     const pres = data(await ro.callTool({ name: "get_thread_presence", arguments: { threadId: t.salesThread } }));
@@ -303,7 +303,7 @@ describe("REST and MCP", () => {
     expect(data(await ro.callTool({ name: "list_thread_drafts", arguments: { threadId: t.salesThread } })).drafts[0].id).toBe(draftId);
     const denied = await ro.callTool({ name: "take_over_draft", arguments: { draftId } });
     expect(denied.isError).toBe(true);
-    const rw = await mcpFor((await t.owner.post("/api/developer/keys", { name: "Writer" })).body.secret);
+    const rw = await mcpFor((await t.owner.post("/api/developer/keys", { name: "Writer", scope: "full" })).body.secret);
     const took = data(await rw.callTool({ name: "take_over_draft", arguments: { draftId } }));
     expect(took.draft.id).toBe(draftId);
     const missing = await rw.callTool({ name: "get_thread_presence", arguments: { threadId: t.ceoThread + "x" } });

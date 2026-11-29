@@ -1,24 +1,31 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { IconAgent, IconCheck, IconEye, IconPencilLine, IconShieldCheck } from "@/web/components/ui/icon";
+import { IconAgent, IconCheck, IconEye, IconPencilLine, IconShieldCheck, IconSliders } from "@/web/components/ui/icon";
 import { Button } from "@/web/components/ui/button";
 import { Select } from "@/web/components/ui/input";
+import { Switch } from "@/web/components/ui/misc";
 import { api, ApiError } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 
+interface ScopeExtra { scope: string; label: string }
+interface ScopeArea { area: string; label: string; read: string; write: string; readLabel: string; writeLabel: string; note: string; extra?: ScopeExtra[] }
 interface Info {
   client: { name: string; uri: string | null };
   redirectHost: string;
   requestedScope: "read" | "full";
+  defaultScope?: "read" | "full";
+  areas?: ScopeArea[];
   workspaces: { id: string; name: string; role: string; ssoRequired?: boolean }[];
   activeOrgId: string;
   user: { name: string; email: string };
 }
 
+type OAuthPreset = "read" | "custom" | "full";
+
 /**
- * The OAuth consent screen for MCP clients (round 20): desktop chat apps, code editors and other AI apps send
- * people here to connect a Multies workspace. Signed out people sign in first and come back.
+ * The OAuth consent screen for MCP clients (round 20 + AIS1): desktop chat apps, code editors and other AI apps
+ * send people here to connect a Multies workspace. New grants default to Read only unless widened explicitly.
  */
 export function OAuthAuthorizePage() {
   const [params] = useSearchParams();
@@ -34,15 +41,23 @@ export function OAuthAuthorizePage() {
   const qs = params.toString();
   const info = useQuery({ queryKey: ["oauth-authorize", qs], queryFn: () => api.get<Info>(`/oauth/authorize?${qs}`), retry: false });
   const [orgId, setOrgId] = useState("");
-  const [scope, setScope] = useState<"read" | "full">("full");
+  const [preset, setPreset] = useState<OAuthPreset>("read");
+  const [picked, setPicked] = useState<string[]>(["tasks:read"]);
+  const [hideTools, setHideTools] = useState(true);
   useEffect(() => {
-    if (info.data) { const open = info.data.workspaces.filter((w) => !w.ssoRequired); setOrgId(info.data.activeOrgId && open.some((w) => w.id === info.data!.activeOrgId) ? info.data.activeOrgId : open[0]?.id ?? ""); setScope(info.data.requestedScope); }
+    if (info.data) {
+      const open = info.data.workspaces.filter((w) => !w.ssoRequired);
+      setOrgId(info.data.activeOrgId && open.some((w) => w.id === info.data!.activeOrgId) ? info.data.activeOrgId : open[0]?.id ?? "");
+      setPreset(info.data.defaultScope === "full" ? "full" : "read");
+    }
   }, [info.data]);
   useEffect(() => {
     if (info.error instanceof ApiError && info.error.status === 401) navigate(`/login?next=${encodeURIComponent(`/oauth/authorize?${qs}`)}`, { replace: true });
   }, [info.error, navigate, qs]);
   const decide = useMutation({
-    mutationFn: (decision: "allow" | "deny") => api.post<{ redirectTo: string }>("/oauth/authorize", { decision, orgId, scope, request }),
+    mutationFn: (decision: "allow" | "deny") => api.post<{ redirectTo: string }>("/oauth/authorize", {
+      decision, orgId, scope: preset === "custom" ? picked : preset, showOnlyUsableTools: preset !== "full" && hideTools, request,
+    }),
     onSuccess: (r) => { window.location.assign(r.redirectTo); },
   });
 
@@ -57,6 +72,20 @@ export function OAuthAuthorizePage() {
   }
   const d = info.data;
   const noWorkspace = !d.workspaces.length;
+  const readOnlyClient = d.requestedScope === "read";
+  const pickedSet = new Set(picked);
+  const toggleArea = (a: ScopeArea, level: "read" | "write" | string, on: boolean) => {
+    const next = new Set(pickedSet);
+    if (level === "write") { if (on && !readOnlyClient) { next.add(a.write); next.add(a.read); } else next.delete(a.write); }
+    else if (level === "read") {
+      if (on) next.add(a.read);
+      else { next.delete(a.read); next.delete(a.write); for (const ex of a.extra ?? []) next.delete(ex.scope); }
+    } else {
+      if (on && !readOnlyClient) { next.add(level); next.add(a.read); } else next.delete(level);
+    }
+    setPicked([...next]);
+  };
+  const customEmpty = preset === "custom" && picked.length === 0;
   return (
     <Card>
       <div className="flex items-center gap-3">
@@ -78,16 +107,40 @@ export function OAuthAuthorizePage() {
           <fieldset>
             <legend className="text-sm font-medium">Access</legend>
             <div className="mt-1.5 grid gap-2">
-              <ScopeOption active={scope === "full"} disabled={d.requestedScope === "read"} onClick={() => setScope("full")} icon={<IconPencilLine className="h-4 w-4" />} title="Read and write" detail="Read mail, tasks, docs and chat; create and update work; send mail as an agent inbox." testId="oauth-scope-full" />
-              <ScopeOption active={scope === "read"} onClick={() => setScope("read")} icon={<IconEye className="h-4 w-4" />} title="Read only" detail="Read and search. Nothing is created, changed or sent." testId="oauth-scope-read" />
+              <ScopeOption active={preset === "read"} onClick={() => { setPreset("read"); setHideTools(true); }} icon={<IconEye className="h-4 w-4" />} title="Read only" detail="Recommended. Read and search. Nothing is created, changed or sent." testId="oauth-scope-read" />
+              <ScopeOption active={preset === "custom"} onClick={() => { setPreset("custom"); setHideTools(true); if (!picked.length) setPicked(["tasks:read"]); }} icon={<IconSliders className="h-4 w-4" />} title="Choose areas" detail="Only the workspace areas you allow below." testId="oauth-scope-custom" />
+              <ScopeOption active={preset === "full"} disabled={readOnlyClient} onClick={() => setPreset("full")} icon={<IconPencilLine className="h-4 w-4" />} title="Read and write" detail="Read mail, tasks, docs and chat; create and update work; send mail as an agent inbox." testId="oauth-scope-full" />
             </div>
+            {preset === "custom" && (d.areas?.length ?? 0) > 0 ? (
+              <div className="mt-3 max-h-60 divide-y divide-line overflow-y-auto rounded-xl border border-line" data-testid="oauth-scope-areas">
+                {d.areas!.map((a) => (
+                  <div key={a.area} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+                    <div className="min-w-0 basis-full"><p className="text-xs font-medium">{a.label}</p><p className="truncate text-[11px] text-subtle">{a.note}</p></div>
+                    <label className="flex min-h-8 items-center gap-1.5 text-xs"><input type="checkbox" className="h-3.5 w-3.5 accent-brand" checked={pickedSet.has(a.read)} onChange={(e) => toggleArea(a, "read", e.target.checked)} aria-label={`${a.label}: read`} />Read</label>
+                    <label className="flex min-h-8 items-center gap-1.5 text-xs"><input type="checkbox" disabled={readOnlyClient} className="h-3.5 w-3.5 accent-brand disabled:opacity-50" checked={pickedSet.has(a.write)} onChange={(e) => toggleArea(a, "write", e.target.checked)} aria-label={`${a.label}: ${a.writeLabel.toLowerCase()}`} />{a.writeLabel}</label>
+                    {(a.extra ?? []).map((ex) => (
+                      <label key={ex.scope} className="flex min-h-8 items-center gap-1.5 text-xs"><input type="checkbox" disabled={readOnlyClient} className="h-3.5 w-3.5 accent-brand disabled:opacity-50" checked={pickedSet.has(ex.scope)} onChange={(e) => toggleArea(a, ex.scope, e.target.checked)} aria-label={`${a.label}: ${ex.label.toLowerCase()}`} />{ex.label}</label>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </fieldset>
+          {preset !== "full" ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line px-3.5 py-2.5" data-testid="oauth-tool-list-toggle">
+              <div className="min-w-0">
+                <p className="text-xs font-medium">Show only the tools this connection can use</p>
+                <p className="text-[11px] text-subtle">Hides tools outside the scopes above so {d.client.name} picks the right one.</p>
+              </div>
+              <Switch checked={hideTools} onChange={setHideTools} label="Show only the tools this connection can use" />
+            </div>
+          ) : null}
         </div>
       )}
       {decide.error && <p role="alert" className="mt-4 rounded-lg border border-bad/25 bg-bad-soft px-3 py-2.5 text-sm text-bad">{decide.error.message}</p>}
       <div className="mt-6 flex gap-3">
         <Button variant="secondary" className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate("deny")} data-testid="oauth-deny">Cancel</Button>
-        <Button className="flex-1" disabled={noWorkspace || !orgId} loading={decide.isPending && decide.variables === "allow"} onClick={() => decide.mutate("allow")} data-testid="oauth-allow">Allow</Button>
+        <Button className="flex-1" disabled={noWorkspace || !orgId || customEmpty} loading={decide.isPending && decide.variables === "allow"} onClick={() => decide.mutate("allow")} data-testid="oauth-allow">Allow</Button>
       </div>
       <p className="mt-5 flex items-start gap-2 text-xs text-subtle"><IconShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />After you allow, you go back to {d.redirectHost}. You can disconnect {d.client.name} any time in Settings, Developers.</p>
     </Card>

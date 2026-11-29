@@ -162,7 +162,7 @@ describe("bulk task changes", () => {
   it("REST and MCP: workspace and agent keys can bulk update, read only keys and guests cannot", async () => {
     const p = await project();
     const ts = [await task(p.id, "A"), await task(p.id, "B")];
-    const wsKey = (await c.post("/api/developer/keys", { name: "Full" })).body.secret;
+    const wsKey = (await c.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret;
     const readKey = (await c.post("/api/developer/keys", { name: "Read", scope: "read" })).body.secret;
     const r = await api(wsKey, "POST", "/tasks/bulk", { ids: ts.map((t) => t.ref), patch: { status: "doing", addLabels: ["api"] } });
     expect(r.status).toBe(200);

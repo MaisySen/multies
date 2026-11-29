@@ -10,7 +10,7 @@ import { parseBody, requireAuth } from "../middleware";
 import { HttpError } from "../lib/errors";
 import { idempotency, idempotentRunKeys, sessionIdempotencyScope } from "../lib/idempotency"; // R40 (MB-201), R53
 import { exportWorkspace } from "../services/privacy";
-import { exportFinished, exportWithholds, getMove, listMoves, openExport, previewMove, runMove, startExport, undoMove } from "../services/data-move/service";
+import { approveExport, exportFinished, exportWithholds, getMove, listMoves, openExport, previewMove, runMove, startExport, undoMove } from "../services/data-move/service";
 import { WorkImportRun } from "./work-imports";
 import { importMboxBatch, MBOX_BATCH, stopMbox } from "../services/data-move/mbox"; // R40 mbox upload
 import { keepMboxPart } from "../services/data-move/kept-file"; // R43 background finish
@@ -55,6 +55,7 @@ export function dataMoveRoutes() {
     .get("/", async (c) => c.json(await listMoves(c.var.deps, c.var.auth)))
     .get("/:id", async (c) => c.json(await getMove(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/exports", async (c) => c.json(await startExport(c.var.deps, c.var.auth)))
+    .post("/exports/:id/approve", async (c) => c.json(await approveExport(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/imports/preview", async (c) => c.json(await previewMove(c.var.deps, c.var.auth, await parseBody(c, DataMoveRun))))
     .post("/imports/run", async (c) => c.json(await runMove(c.var.deps, c.var.auth, await parseBody(c, DataMoveRun), await idempotentRunKeys(c.req.raw)))) // R53: one run on a retry
     .post("/mbox/batch", async (c) => c.json(await importMboxBatch(c.var.deps, c.var.auth, await parseBody(c, MboxBatch))))

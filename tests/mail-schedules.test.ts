@@ -421,7 +421,7 @@ describe("MCP: snooze_thread and schedule_send", () => {
 
   it("a workspace key snoozes a thread; an agent's scheduled send keeps its approval rule when it goes", async () => {
     const m = await mailToHello();
-    const ws = (await c.post("/api/developer/keys", { name: "ws" })).body.secret;
+    const ws = (await c.post("/api/developer/keys", { name: "ws", scope: "full" })).body.secret;
     const mcp = await mcpConnect(ws);
     const snoozed = data(await mcp.callTool({ name: "snooze_thread", arguments: { threadId: m.threadId, preset: "tomorrow" } }));
     expect(snoozed.threadId).toBe(m.threadId);

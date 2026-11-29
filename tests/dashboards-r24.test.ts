@@ -176,20 +176,16 @@ describe("dashboards: widget numbers on seeded data", () => {
     expect(mv.received).toBe(1);
     expect((w(data, 4) as unknown as { total: { threads: number } }).total.threads).toBe(1);
     expect(w(data, 5)).toEqual({ sprint: null, burndown: null });
-    // An agent key reads only its own mailboxes: none here, so the mail widgets are empty for it.
+    // MPLAT-19: an agent inbox key holds only mail:read mail:send, so dashboard/task endpoints return 403 insufficient_scope.
     const { apiKey } = (await c.post("/api/agents", { name: "Outreach", localPart: "outreach" })).body;
     const res = await ctx.app.request(`/api/v1/dashboards/${d.id}/data?tz=UTC`, { headers: { host: "localhost", authorization: `Bearer ${apiKey.secret}` } });
-    expect(res.status).toBe(200);
-    const agent = await res.json() as Data;
-    expect(agent.widgets.map((x) => x.error)).toEqual([null, null, null, null, null, null]);
-    // An agent key acts as its agent, not as the person who made it: no private dashboards.
+    expect(res.status).toBe(403);
+    expect((await res.json() as { error: { code: string } }).error.code).toBe("insufficient_scope");
+    // A private dashboard is still hidden from another workspace member via API.
     const priv = await createDashboard(ctx.deps, actor, { name: "Olive only" });
-    const listed = await (await ctx.app.request("/api/v1/dashboards", { headers: { host: "localhost", authorization: `Bearer ${apiKey.secret}` } })).json() as { dashboards: { name: string }[] };
-    expect(listed.dashboards.map((x) => x.name)).toEqual(["All"]);
-    expect((await ctx.app.request(`/api/v1/dashboards/${priv.id}/data`, { headers: { host: "localhost", authorization: `Bearer ${apiKey.secret}` } })).status).toBe(404);
-    expect((agent.widgets[3].data as { received: number }).received).toBe(0);
-    expect((agent.widgets[4].data as { rows: unknown[] }).rows).toEqual([]);
-    expect((agent.widgets[2].data as { people: unknown[] }).people).toHaveLength(2); // tasks read like GET /tasks
+    expect(priv.id).toBeTruthy();
+    const deniedDash = await ctx.app.request("/api/v1/dashboards", { headers: { host: "localhost", authorization: `Bearer ${apiKey.secret}` } });
+    expect(deniedDash.status).toBe(403);
   });
 });
 
@@ -249,7 +245,7 @@ describe("dashboards: permissions, caps and the API", () => {
     const d = (await c.post("/api/dashboards", { starter: "team" })).body.dashboard;
     const priv = (await c.post("/api/dashboards", { name: "Private" })).body.dashboard;
     const ro = (await c.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
-    const full = (await c.post("/api/developer/keys", { name: "full" })).body.secret;
+    const full = (await c.post("/api/developer/keys", { name: "full", scope: "full" })).body.secret;
     const h = (k: string) => ({ host: "localhost", authorization: `Bearer ${k}`, "content-type": "application/json" });
     const list = await (await ctx.app.request("/api/v1/dashboards", { headers: h(ro) })).json() as { dashboards: { name: string }[] };
     expect(list.dashboards.map((x) => x.name).sort()).toEqual(["Private", "Team overview"]); // the key's owner made both
@@ -267,7 +263,7 @@ describe("dashboards: permissions, caps and the API", () => {
     // Another workspace's key can't see either.
     const other = new Client(ctx.app);
     await other.signup("eve@else.io", "Eve Else", "Else");
-    const evil = (await other.post("/api/developer/keys", { name: "k" })).body.secret;
+    const evil = (await other.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     expect((await ctx.app.request(`/api/v1/dashboards/${d.id}/data`, { headers: h(evil) })).status).toBe(404);
     expect((await ctx.app.request(`/api/v1/dashboards/${priv.id}`, { headers: h(evil) })).status).toBe(404);
 

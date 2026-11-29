@@ -29,7 +29,7 @@ async function api(key: string, method: string, path: string, body?: unknown) {
   return { status: res.status, body: await res.json().catch(() => null) as Record<string, unknown> };
 }
 const keys = async () => ({
-  full: (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string,
+  full: (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string,
   ro: (await c.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret as string,
 });
 
@@ -69,7 +69,7 @@ describe("REST: search everything and My Work", () => {
     await c.post("/api/tasks", { title: "Zebracorn roadmap" });
     const stranger = new Client(ctx.app);
     await stranger.signup("eve@else.io", "Eve Else");
-    const theirs = (await stranger.post("/api/developer/keys", { name: "Theirs" })).body.secret as string;
+    const theirs = (await stranger.post("/api/developer/keys", { name: "Theirs", scope: "full" })).body.secret as string;
     const r = await api(theirs, "GET", "/search/everything?q=zebracorn");
     expect(r.status).toBe(200);
     expect((r.body.groups as { items: unknown[] }[]).flatMap((x) => x.items)).toEqual([]);

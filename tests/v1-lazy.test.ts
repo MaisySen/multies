@@ -28,7 +28,7 @@ describe("lazily built public API", () => {
     await c.signup("dev@acme.io");
     // AIS1: a key's task waits in Triage when the project uses it (new projects do); this first project has it off.
     await c.post("/api/projects", { name: "Work", triage: false });
-    const key = (await c.post("/api/developer/keys", { name: "QA", scopes: ["read", "write"] })).body;
+    const key = (await c.post("/api/developer/keys", { name: "QA", scopes: ["read", "write"], scope: "full" })).body;
     const token = key.key ?? key.token ?? key.secret;
     expect(typeof token).toBe("string");
     const res = await app.request("/api/v1/tasks", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ title: "From the API" }) });

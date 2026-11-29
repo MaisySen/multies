@@ -16,6 +16,9 @@ import {
 import { writeBudget } from "../services/write-budget";
 import { HttpError } from "../lib/errors";
 import { ssoBlocks } from "../auth/session";
+import { ALL_SCOPES, SCOPE_AREAS, normalizeScopes } from "../lib/api-scopes";
+
+const oauthScopeInput = z.union([z.enum(["full", "read"]), z.array(z.string().max(32)).min(1, "Pick at least one scope.").max(ALL_SCOPES.length * 2)]);
 
 /** Every `scope` value, so `scope=mcp:read&scope=mcp:write` is not collapsed to one word. */
 function authorizeQuery(c: Context<AppEnv>): AuthorizeRequest {
@@ -109,7 +112,7 @@ export function oauthRoutes() {
         .map((w) => ({ id: w.id, name: w.name, role: w.role, ssoRequired: ssoBlocks(w.requireSso, w.role, c.var.auth.loginMethod) }));
       let redirectHost = req.redirectUri;
       try { const u = new URL(req.redirectUri); redirectHost = u.host || `${u.protocol}//`; } catch { /* checked already */ }
-      return c.json({ client: { name: req.client.name, uri: req.client.clientUri }, redirectHost, requestedScope: req.requestedScope, workspaces, activeOrgId: c.var.auth.orgId, user: { name: c.var.auth.name, email: c.var.auth.email } });
+      return c.json({ client: { name: req.client.name, uri: req.client.clientUri }, redirectHost, requestedScope: req.requestedScope, defaultScope: "read" as const, areas: SCOPE_AREAS, workspaces, activeOrgId: c.var.auth.orgId, user: { name: c.var.auth.name, email: c.var.auth.email } });
     } catch (e) {
       if (e instanceof OAuthError) return c.json({ error: { code: e.error, message: e.description } }, 400);
       throw e;
@@ -118,14 +121,18 @@ export function oauthRoutes() {
 
   r.post("/authorize", requireAuth, async (c) => {
     const input = await parseBody(c, z.object({
-      decision: z.enum(["allow", "deny"]), orgId: z.string().max(64).optional(), scope: z.enum(["read", "full"]).default("full"),
+      decision: z.enum(["allow", "deny"]), orgId: z.string().max(64).optional(), scope: oauthScopeInput.default("read"),
+      showOnlyUsableTools: z.boolean().optional(),
       request: z.record(z.string(), z.string().max(4000)),
     }));
     const { deps, auth } = c.var;
     try {
       if (input.decision === "deny") return c.json(await deny(deps, input.request));
-      const out = await approve(deps, auth, input.request, { orgId: input.orgId ?? auth.orgId, scope: input.scope }, origin(c));
-      await audit(deps.db, { orgId: out.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "oauth.connected", targetType: "oauth_grant", targetId: out.grantId, metadata: { scope: out.scope }, ip: c.var.ip });
+      const norm = normalizeScopes(input.scope);
+      if (!norm.ok) throw new HttpError(422, "invalid_scope", `Unknown scope: ${norm.unknown.join(", ")}.`);
+      const showOnlyUsableTools = norm.value === "full" ? false : input.showOnlyUsableTools ?? true;
+      const out = await approve(deps, auth, input.request, { orgId: input.orgId ?? auth.orgId, scope: norm.value, showOnlyUsableTools }, origin(c));
+      await audit(deps.db, { orgId: out.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "oauth.connected", targetType: "oauth_grant", targetId: out.grantId, metadata: { scope: out.scope, showOnlyUsableTools: out.showOnlyUsableTools }, ip: c.var.ip });
       return c.json({ redirectTo: out.redirectTo });
     } catch (e) {
       if (e instanceof OAuthError) throw new HttpError(400, e.error, e.description);

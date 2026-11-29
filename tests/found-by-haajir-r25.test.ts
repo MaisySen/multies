@@ -37,7 +37,7 @@ beforeEach(async () => {
   await owner.signup("owner@acme.io", "Olive Owner");
   orgId = (await owner.get("/api/account/me")).body.organization.id;
   await ctx.db.update(organizations).set({ timezone: "Australia/Sydney" }).where(eq(organizations.id, orgId));
-  key = (await owner.post("/api/developer/keys", { name: "rw" })).body.secret;
+  key = (await owner.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
 });
 
 describe("sprint dates (pure)", () => {
@@ -105,7 +105,7 @@ describe("MB-52 and MB-56: task lists and epic items", () => {
 
     const stranger = new Client(ctx.app);
     await stranger.signup("x@other.io", "Xena Other");
-    const theirKey = (await stranger.post("/api/developer/keys", { name: "k" })).body.secret;
+    const theirKey = (await stranger.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret;
     const theirs = await api(theirKey, "GET", `/projects/${projectId}/tasks`);
     expect(theirs.status).toBe(404);
   });

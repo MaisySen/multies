@@ -74,22 +74,11 @@ describe("long lines cannot stall the markdown parser", () => {
   describe("through the public API with a workspace key and MCP with an agent key", () => {
     let ctx: Awaited<ReturnType<typeof makeTestApp>>;
     let key = "";
-    let agentKey = "";
     beforeEach(async () => {
       ctx = await makeTestApp();
       const c = new Client(ctx.app);
       await c.signup("owner@acme.io");
-      key = (await c.post("/api/developer/keys", { name: "Docs" })).body.secret;
-      // An agent needs a verified domain (as in tests/auth-hook-settings-r27.test.ts).
-      const d = (await c.post("/api/domains", { name: "acme.io" })).body.domain;
-      for (const r of (await c.get(`/api/domains/${d.id}`)).body.domain.records) {
-        if (r.id === "mx") ctx.dns.records.mx = { ...ctx.dns.records.mx, [r.fqdn]: r.values.map((v: { value: string; priority: number }) => ({ exchange: v.value, priority: v.priority })) };
-        else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
-      }
-      await c.post(`/api/domains/${d.id}/verify`);
-      const made = await c.post("/api/agents", { name: "Bot", localPart: "bot" });
-      expect(made.status).toBe(201);
-      agentKey = made.body.apiKey.secret;
+      key = (await c.post("/api/developer/keys", { name: "Docs", scope: "full" })).body.secret;
     });
     const call = (k: string, method: string, path: string, body: unknown) => ctx.app.request(`/api/v1${path}`, {
       method, headers: { authorization: `Bearer ${k}`, host: "localhost", "content-type": "application/json" }, body: JSON.stringify(body),
@@ -121,9 +110,9 @@ describe("long lines cannot stall the markdown parser", () => {
       expect(ms).toBeLessThan(2000);
     });
 
-    it("MCP docs_append with an agent key and a link target of spaces", async () => {
+    it("MCP docs_append with a workspace key and a link target of spaces", async () => {
       const id = await newDoc();
-      const mcp = await mcpAs(agentKey);
+      const mcp = await mcpAs(key);
       const t = performance.now();
       const r = await mcp.callTool({ name: "docs_append", arguments: { id, markdown: LINK_SPACES } });
       const ms = performance.now() - t;
@@ -132,9 +121,9 @@ describe("long lines cannot stall the markdown parser", () => {
       await mcp.close();
     });
 
-    it("MCP docs_add_block with an agent key and callout text that holds a link target of spaces", async () => {
+    it("MCP docs_add_block with a workspace key and callout text that holds a link target of spaces", async () => {
       const id = await newDoc();
-      const mcp = await mcpAs(agentKey);
+      const mcp = await mcpAs(key);
       const t = performance.now();
       const r = await mcp.callTool({ name: "docs_add_block", arguments: { id, type: "callout", variant: "info", text: "[a](" + spaces(49_990) + "x" } });
       const ms = performance.now() - t;

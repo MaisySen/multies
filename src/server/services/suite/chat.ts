@@ -475,7 +475,7 @@ async function storeFiles(deps: Deps, orgId: string, channelId: string, messageI
 }
 
 /** The one write path for a new message, shared by people, agents and guests. */
-async function writeMessage(deps: Deps, a: SuiteActor, c: ChannelRow, author: Author, input: { body: string; parentId?: string | null; files?: Upload[]; id?: string | null; clientMsgId?: string; topicId?: string | null }) {
+async function writeMessage(deps: Deps, a: SuiteActor, c: ChannelRow, author: Author, input: { body: string; parentId?: string | null; files?: Upload[]; id?: string | null; clientMsgId?: string; topicId?: string | null; untrusted?: boolean }) {
   const body = (input.body ?? "").trim();
   const files = input.files ?? [];
   if (!body && !files.length) throw new HttpError(422, "validation_failed", "Write a message or attach a file.");
@@ -494,11 +494,16 @@ async function writeMessage(deps: Deps, a: SuiteActor, c: ChannelRow, author: Au
     const { topicForPost } = await import("./chat-plus");
     topicId = await topicForPost(deps, c.orgId, c.id, input.topicId);
   }
-  const parsed = parseMarkup(body);
-  const people = await peopleOf(deps, c.orgId);
-  const mentions: Mention[] = parsed.mentions.map((m) => people.get(`${m.type}:${m.id}`)).filter(Boolean).map((p) => ({ type: p!.type, id: p!.id.split(":")[1], name: p!.name }));
-  if (parsed.everyone) mentions.push({ type: "channel", id: c.id, name: "channel" });
-  const links = await resolveLinks(deps, a, parsed.links);
+  // MPLAT-56: external form/webhook content never triggers @channel, @member, @agent mentions or reference linking.
+  let mentions: Mention[] = [];
+  let links: ReturnType<typeof resolveLinks> extends Promise<infer R> ? R : never = [];
+  if (!input.untrusted) {
+    const parsed = parseMarkup(body);
+    const people = await peopleOf(deps, c.orgId);
+    mentions = parsed.mentions.map((m) => people.get(`${m.type}:${m.id}`)).filter(Boolean).map((p) => ({ type: p!.type, id: p!.id.split(":")[1], name: p!.name }));
+    if (parsed.everyone) mentions.push({ type: "channel", id: c.id, name: "channel" });
+    links = await resolveLinks(deps, a, parsed.links);
+  }
   const now = deps.now();
   // R33: a send with a client id gets the id worked out from it (chat-ack-r33.ts), so a retry finds it.
   const id = input.id ?? sortableId("chm", now.getTime());
@@ -507,7 +512,9 @@ async function writeMessage(deps: Deps, a: SuiteActor, c: ChannelRow, author: Au
     body, mentions: JSON.stringify(mentions), mentionKeys: mentions.map((m) => (m.type === "channel" ? "channel" : `${m.type}:${m.id}`)).join(" "),
     links: JSON.stringify(links), topicId, createdAt: now, updatedAt: now,
   });
-  await (await import("../mentions-td5")).syncRefs(deps, { orgId: c.orgId, userId: author.type === "member" ? author.id : null }, { type: "chat", id, parentType: "channel", parentId: c.id }, body); // TD5
+  if (!input.untrusted) {
+    await (await import("../mentions-td5")).syncRefs(deps, { orgId: c.orgId, userId: author.type === "member" ? author.id : null }, { type: "chat", id, parentType: "channel", parentId: c.id }, body); // TD5
+  }
   if (topicId) await deps.db.update(chatTopics).set({ lastMessageAt: now }).where(eq(chatTopics.id, topicId));
   if (files.length) await storeFiles(deps, c.orgId, c.id, id, files);
   if (parent) await deps.db.update(chatMessages).set({ replyCount: sql`${chatMessages.replyCount} + 1`, lastReplyAt: now, updatedAt: now }).where(eq(chatMessages.id, parent.id));
@@ -552,7 +559,7 @@ async function afterPost(deps: Deps, c: ChannelRow, m: ChatMessage, parent: Mess
   if (agentMentions.length) await emitEvent(deps, c.orgId, "chat.mention", { message: m, channel, agents: agentMentions.map((x) => ({ id: x.id, name: x.name })) });
 }
 
-export async function postMessage(deps: Deps, a: SuiteActor, channelId: string, input: { body: string; parentId?: string | null; files?: Upload[]; clientMsgId?: string; topicId?: string | null }, opts: { id?: string; retry?: boolean } = {}) {
+export async function postMessage(deps: Deps, a: SuiteActor, channelId: string, input: { body: string; parentId?: string | null; files?: Upload[]; clientMsgId?: string; topicId?: string | null; untrusted?: boolean }, opts: { id?: string; retry?: boolean } = {}) {
   return (await postMessageAcked(deps, a, channelId, input, opts)).message;
 }
 
@@ -561,7 +568,7 @@ export async function postMessage(deps: Deps, a: SuiteActor, channelId: string, 
  * server has already written (the same author, the same workspace) returns that message and
  * writes nothing: no second row, no second notification, no second live event.
  */
-export async function postMessageAcked(deps: Deps, a: SuiteActor, channelId: string, input: { body: string; parentId?: string | null; files?: Upload[]; clientMsgId?: string; topicId?: string | null }, opts: { id?: string; retry?: boolean } = {}): Promise<{ message: ChatMessage; deduped: boolean }> {
+export async function postMessageAcked(deps: Deps, a: SuiteActor, channelId: string, input: { body: string; parentId?: string | null; files?: Upload[]; clientMsgId?: string; topicId?: string | null; untrusted?: boolean }, opts: { id?: string; retry?: boolean } = {}): Promise<{ message: ChatMessage; deduped: boolean }> {
   assertWritable(a);
   const c = await visibleChannel(deps, a, channelId);
   await assertCanPostInDm(deps, c, isKey(a) ? null : a.userId); // R35: a DM with someone who blocked the sender: 403 blocked

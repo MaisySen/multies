@@ -176,7 +176,7 @@ describe("docs API and MCP (R32)", () => {
   });
 
   it("docs_add_block adds a table, a callout and an image over MCP", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Docs" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Docs", scope: "full" })).body.secret;
     const d = (await c.post("/api/docs", { title: "MCP", text: "Intro" })).body.doc;
     const mcp = new McpClient({ name: "t", version: "1" });
     const fetchViaApp = ((url: string | URL, init?: RequestInit) => ctx.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;

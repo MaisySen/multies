@@ -194,7 +194,7 @@ describe("SSE1: the agent event stream stops when its key is revoked", () => {
       else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
     }
     await c.post(`/api/domains/${domainId}/verify`);
-    const made = await c.post("/api/developer/keys", { name: "W" });
+    const made = await c.post("/api/developer/keys", { name: "W", scope: "full" });
     const key = made.body.secret as string;
     const keyId = (made.body.apiKey?.id ?? made.body.key?.id ?? made.body.id) as string;
     const res0 = await ctx.app.request("/api/v1/agents", { method: "POST", headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: JSON.stringify({ name: "S" }) });

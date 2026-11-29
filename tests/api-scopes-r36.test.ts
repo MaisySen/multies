@@ -98,7 +98,7 @@ describe("scoped keys", () => {
   });
 
   it("keeps preset keys exactly as before", async () => {
-    const full = (await c.post("/api/developer/keys", { name: "Full" })).body;
+    const full = (await c.post("/api/developer/keys", { name: "Full", scope: "full" })).body;
     expect(full.apiKey.scope).toBe("full");
     expect((await v1(full.secret, "GET", "/domains")).status).toBe(200);
     const ro = (await c.post("/api/developer/keys", { name: "RO", scope: "read" })).body;

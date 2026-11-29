@@ -49,7 +49,7 @@ async function setup() {
   const t = await makeTestApp();
   const c = new Client(t.app);
   await c.signup("owner.mcp53@acme.io", "Olive Owner");
-  const secret = (await c.post("/api/developer/keys", { name: "mcp" })).body.secret as string;
+  const secret = (await c.post("/api/developer/keys", { name: "mcp", scope: "full" })).body.secret as string;
   const headers = (extra: Record<string, string>) => ({ host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream", ...extra });
   const post = async (body: unknown, extra: Record<string, string> = {}) => {
     const r = await t.app.request("/api/v1/mcp", { method: "POST", headers: headers(extra), body: JSON.stringify(body) });

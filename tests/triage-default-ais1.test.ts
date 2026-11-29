@@ -34,7 +34,7 @@ async function mcpWith(token: string) {
   return client;
 }
 const data = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0].text);
-const key = async (name = "Bot") => (await c.post("/api/developer/keys", { name })).body.secret as string;
+const key = async (name = "Bot") => (await c.post("/api/developer/keys", { name, scope: "full" })).body.secret as string;
 
 /** A verified acme.io with a shared mailbox, so inbound mail lands (the pattern from tests/triage-r21.test.ts). */
 async function mailbox() {

@@ -94,6 +94,39 @@ export async function pruneRateLimits(db: DB, now = Date.now()): Promise<boolean
 const body = { error: { code: "rate_limited", message: "Too many requests. Slow down and try again shortly." } };
 
 /**
+ * Direct rate-limit check helper (used after API auth resolution or for missing/invalid credentials)
+ * sharing the exact Cloudflare rate-limiting binding or DB fixed-window store.
+ */
+export async function checkRateLimit(c: Context<AppEnv>, scope: RateLimitScope, key: string, opts: { countReads?: boolean } = {}): Promise<Response | null> {
+  const deps = c.var.deps;
+  const bound = deps.rateLimiters?.[scope];
+  const fullKey = `${scope}:${key}`;
+  const limit = RATE_LIMITS[scope];
+  c.header("ratelimit-limit", String(limit));
+  c.header("ratelimit-policy", `${limit};w=60`);
+  if (bound) {
+    const { success } = await bound.limit({ key: fullKey });
+    if (!success) {
+      c.header("retry-after", "60");
+      c.var.log?.warn("rate_limited", { scope });
+      return c.json(body, 429);
+    }
+    return null;
+  }
+  if (!opts.countReads && (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS")) return null;
+  const store = new DbRateLimitStore(() => deps.db);
+  const { totalHits, resetTime } = await store.increment(fullKey);
+  c.header("ratelimit-remaining", String(Math.max(0, limit - totalHits)));
+  c.header("ratelimit-reset", String(Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))));
+  if (totalHits > limit) {
+    c.header("retry-after", "60");
+    c.var.log?.warn("rate_limited", { scope });
+    return c.json(body, 429);
+  }
+  return null;
+}
+
+/**
  * Rate limiting by scope, through hono-rate-limiter. A Cloudflare rate limiting
  * binding is used when the deployment declares one (RL_AUTH, RL_API, RL_WEBHOOKS,
  * RL_APP in wrangler.toml); otherwise the shared database counter above.

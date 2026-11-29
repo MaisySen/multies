@@ -45,7 +45,7 @@ async function typeAndSave(page: Page, patches: string[]) {
 
 test("an appended doc opens without Unsaved changes in a live session; typing still saves", async ({ browser }) => {
   const { ctx, page, headers, doc } = await setup(browser);
-  const key = (await (await page.request.post("/api/developer/keys", { data: { name: "Agent" }, headers })).json()).secret as string;
+  const key = (await (await page.request.post("/api/developer/keys", { data: { name: "Agent", scope: "full" }, headers })).json()).secret as string;
   const md = ["## Week 2", "", "Call the **Kathmandu** school. See [the runbook](https://multies.si/docs).", "", "1. Import the roster", "2. Print parent codes", "", "- [x] Demo school set up", "- [ ] First real register", "", "```sh", "npm run school:setup", "```"].join("\n");
   const res = await page.request.post(`/api/v1/docs/${doc.id}/append`, { data: { markdown: md, ifVersion: doc.version }, headers: { authorization: `Bearer ${key}` } });
   expect(res.status()).toBe(200);

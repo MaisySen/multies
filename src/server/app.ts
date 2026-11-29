@@ -20,7 +20,6 @@ import { clientIp, csrfGuard, requireAuth } from "./middleware";
 import { jsonLogger, requestIdFrom } from "./lib/logger";
 import { runWithRequestCaller } from "./lib/request-caller";
 import { rateLimit } from "./lib/rate-limit";
-import { createHash } from "./lib/hash";
 import { accountRoutes } from "./routes/account";
 import { contactFormRoutes } from "./routes/contact";
 import { adminRoutes } from "./routes/admin";
@@ -349,7 +348,11 @@ export function createApp(deps: Deps) {
   // OAuth for MCP (round 20): registration and token calls come from AI apps, not from a session.
   const isOAuthPublic = (p: string) => p === "/api/oauth/register" || p === "/api/oauth/token" || p === "/api/oauth/revoke";
   app.use("/api/oauth/*", async (c, next) => (isOAuthPublic(c.req.path) && c.req.method === "POST" ? oauthLimiter(c, next) : next()));
-  app.use("/api/v1/*", rateLimit("api", (c) => createHash(c.req.header("authorization") ?? c.var.ip), { countReads: true }));
+  // Public /api/v1/* endpoints (app-config, openapi, reference) limit per IP; authenticated /api/v1/* routes limit
+  // per validated key (600/min) or tight per-IP auth bucket (30/min) on missing/invalid keys inside v1.ts (MPLAT-54).
+  const isV1Public = (p: string) => p === "/api/v1/openapi.json" || p === "/api/v1/reference" || p === "/api/v1/reference.js" || p === "/api/v1/app-config";
+  const v1PublicLimiter = rateLimit("api", ipKey);
+  app.use("/api/v1/*", async (c, next) => (isV1Public(c.req.path) ? v1PublicLimiter(c, next) : next()));
   const appLimiter = rateLimit("app", (c) => c.req.header("cookie")?.match(/mymail\.session_token=([^;.]+)/)?.[1]?.slice(0, 24) ?? c.var.ip);
   app.use("/api/*", async (c, next) => {
     const p = c.req.path;

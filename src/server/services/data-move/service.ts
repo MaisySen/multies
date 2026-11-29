@@ -26,7 +26,8 @@ import { enqueue, registerJob } from "../jobs";
 import { sendSystemEmail } from "../system-mail";
 import { assertWritable, createdBy, sortableId, type SuiteActor } from "../suite/common";
 import { hash36 } from "../suite/chat-ack-r33"; // R53 (MB-239): stable item ids under an Idempotency-Key
-import { isPersonSession, type CallerLike } from "../../lib/actor-kind";
+import { isPersonSession, requirePerson, type CallerLike } from "../../lib/actor-kind";
+import { hasScope } from "../../lib/api-scopes";
 import { createDoc } from "../suite/docs";
 import { markdownToDoc } from "../suite/markdown-doc";
 import { invalidateStatuses } from "../suite/read-cache";
@@ -45,7 +46,13 @@ const STEP_MS = 15_000;
 export type MoveKind = "tasks" | "calendar" | "contacts" | "docs" | "workspace";
 type Created = { tasks?: string[]; statuses?: string[]; projects?: string[]; projectCreated?: boolean; meetings?: string[]; contacts?: string[]; docs?: string[]; messages?: string[]; mailboxId?: string;
   /** AIS1 (row 32): an export a person started in the app; any other (a key, a connected app) withholds Multies' own mail. */
-  byPerson?: boolean };
+  byPerson?: boolean;
+  /** MPLAT-49: non-person exports wait for a workspace admin to approve before a download link is issued. */
+  awaitingApproval?: boolean;
+  approvedBy?: string };
+
+export const isHeldExport = (m: Pick<typeof dataMoves.$inferSelect, "kind" | "tokenHash" | "created">) =>
+  m.kind === "export" && !m.tokenHash && parseJson<Created>(m.created, {}).awaitingApproval === true;
 
 const parseJson = <T>(s: string | null | undefined, fallback: T): T => { try { return s ? JSON.parse(s) as T : fallback; } catch { return fallback; } };
 
@@ -94,6 +101,7 @@ export function presentMove(m: typeof dataMoves.$inferSelect) {
     id: m.id, kind: m.kind, source: m.source, fileName: m.fileName, status: m.status, projectId: m.projectId,
     total: m.total, done: m.done, counts, created: made,
     canUndo: m.kind === "import" && m.status !== "undone" && made > 0,
+    awaitingApproval: isHeldExport(m),
     expiresAt: m.expiresAt?.toISOString() ?? null, error: m.error, by: isAddress(m.createdByEmail) ? m.createdByEmail : null, // R44: never a key label
     createdAt: m.createdAt.toISOString(), finishedAt: m.finishedAt?.toISOString() ?? null, undoneAt: m.undoneAt?.toISOString() ?? null,
     // R43: the upload is kept, so the scheduled pass finishes the run if its page closes.
@@ -135,6 +143,10 @@ async function exportCounts(deps: Deps, orgId: string) {
  */
 export async function startExport(deps: Deps, actor: SuiteActor) {
   requireAdmin(actor);
+  const actorScope = (actor as { scope?: string }).scope;
+  if (actorScope && !hasScope(actorScope, "admin:export")) {
+    throw new HttpError(403, "insufficient_scope", "Exporting the workspace requires the admin:export scope.");
+  }
   const last = await deps.db.select({ createdAt: dataMoves.createdAt }).from(dataMoves)
     .where(and(eq(dataMoves.orgId, actor.orgId), eq(dataMoves.kind, "export"))).orderBy(desc(dataMoves.createdAt)).limit(1).get();
   const now = deps.now();
@@ -143,19 +155,54 @@ export async function startExport(deps: Deps, actor: SuiteActor) {
     throw new HttpError(429, "rate_limited", `An export was started a moment ago. Use its link below, or start a new one in ${wait} minute${wait === 1 ? "" : "s"}.`);
   }
   const counts = await exportCounts(deps, actor.orgId);
-  const token = randomToken(32).replace(/[^A-Za-z0-9]/g, "");
   const id = newId("mov");
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const byPerson = isPersonSession(actor as CallerLike);
+  if (!byPerson) {
+    // MPLAT-49: API keys and connected AI apps cannot mint a live download link without human approval.
+    await deps.db.insert(dataMoves).values({
+      id, orgId: actor.orgId, kind: "export", source: "workspace", status: "stopped", total, done: 0, counts: JSON.stringify(counts),
+      created: JSON.stringify({ awaitingApproval: true } satisfies Created),
+      tokenHash: null, expiresAt: null,
+      createdByUserId: actor.userId || null, createdByEmail: await starterEmail(deps, actor), createdAt: now, updatedAt: now,
+    });
+    await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email || null, action: "workspace.export_requested", targetType: "data_move", targetId: id, metadata: { awaitingApproval: true } });
+    const row = await moveRow(deps, actor.orgId, id);
+    return { ...presentMove(row), awaitingApproval: true, downloadPath: null as string | null };
+  }
+  const token = randomToken(32).replace(/[^A-Za-z0-9]/g, "");
   // Essential write: one row for the run.
   await deps.db.insert(dataMoves).values({
     id, orgId: actor.orgId, kind: "export", source: "workspace", status: "ready", total, done: 0, counts: JSON.stringify(counts),
-    ...(isPersonSession(actor as CallerLike) ? { created: JSON.stringify({ byPerson: true } satisfies Created) } : {}),
+    created: JSON.stringify({ byPerson: true } satisfies Created),
     tokenHash: await sha256Hex(token), expiresAt: new Date(now.getTime() + EXPORT_LINK_HOURS * 3600_000),
     createdByUserId: actor.userId || null, createdByEmail: await starterEmail(deps, actor), createdAt: now, updatedAt: now,
   });
   await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email || null, action: "workspace.export_requested", targetType: "data_move", targetId: id });
   const row = await moveRow(deps, actor.orgId, id);
-  return { ...presentMove(row), downloadPath: `/api/data-moves/exports/${id}/download?token=${token}` };
+  return { ...presentMove(row), awaitingApproval: false, downloadPath: `/api/data-moves/exports/${id}/download?token=${token}` as string | null };
+}
+
+/** MPLAT-49: a signed-in workspace admin approves an API-requested export and mints its 24h download link. */
+export async function approveExport(deps: Deps, actor: SuiteActor, id: string) {
+  requirePerson(actor as CallerLike, "Approving a workspace export");
+  requireAdmin(actor);
+  const m = await moveRow(deps, actor.orgId, id);
+  if (m.kind !== "export") throw notFound("Export");
+  if (!isHeldExport(m)) throw new HttpError(409, "already_approved", "This export has already been approved.");
+  const token = randomToken(32).replace(/[^A-Za-z0-9]/g, "");
+  const now = deps.now();
+  await deps.db.update(dataMoves).set({
+    status: "ready",
+    tokenHash: await sha256Hex(token),
+    expiresAt: new Date(now.getTime() + EXPORT_LINK_HOURS * 3600_000),
+    // Keep byPerson: false so Multies platform mail remains withheld on API-initiated exports (AIS1 row 32).
+    created: JSON.stringify({ byPerson: false, approvedBy: actor.userId } satisfies Created),
+    updatedAt: now,
+  }).where(and(eq(dataMoves.id, m.id), eq(dataMoves.orgId, actor.orgId)));
+  await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email || null, action: "workspace.export_approved", targetType: "data_move", targetId: m.id });
+  const row = await moveRow(deps, actor.orgId, m.id);
+  return { ...presentMove(row), awaitingApproval: false, downloadPath: `/api/data-moves/exports/${m.id}/download?token=${token}` };
 }
 
 /** AIS1 (row 32): whether this export's ZIP withholds Multies' own mail (it does unless a person started it). */

@@ -29,12 +29,11 @@ export function developerRoutes() {
     // R36: the scope list and presets the create and edit sheets show.
     .get("/scopes", (c) => c.json({ areas: SCOPE_AREAS, presets: SCOPE_PRESETS }))
     .post("/keys", async (c) => {
-      const input = await parseBody(c, z.object({ name: z.string().trim().min(1, "Name the key after what uses it.").max(60), scope: scopeInput.default("full"), showOnlyUsableTools: z.boolean().optional() }));
+      const input = await parseBody(c, z.object({ name: z.string().trim().min(1, "Name the key after what uses it.").max(60), scope: scopeInput.default("read"), showOnlyUsableTools: z.boolean().optional() }));
       const { auth, deps } = c.var;
       const scope = toStoredScope(input.scope);
-      // R37: a new key with picked areas hides the tools it can't use unless the admin turns it off. The two
-      // presets keep their pre-R37 behaviour (Full never hides; Read only hides only when asked).
-      const showOnlyUsableTools = scope === "full" ? false : scope === "read" ? input.showOnlyUsableTools ?? false : input.showOnlyUsableTools ?? true;
+      // AIS1 (row 2) + R37: any non-full key hides the tools it can't use by default unless the admin turns it off.
+      const showOnlyUsableTools = scope === "full" ? false : input.showOnlyUsableTools ?? true;
       const out = await createApiKey(deps, auth, { name: input.name, scope, showOnlyUsableTools });
       await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "api_key.created", targetType: "api_key", targetId: out.apiKey.id, metadata: { name: input.name, prefix: out.apiKey.prefix, scope, showOnlyUsableTools }, ip: c.var.ip });
       return c.json(out, 201);

@@ -146,7 +146,7 @@ describe("free addresses", () => {
     const ctx = await makeTestApp(FREE);
     const c = new Client(ctx.app);
     await verifiedUser(ctx, c);
-    const key = (await c.post("/api/developer/keys", { name: "ops" })).body;
+    const key = (await c.post("/api/developer/keys", { name: "ops", scope: "full" })).body;
     const secret = key.secret ?? key.key?.secret;
     const r = await ctx.app.request("/api/v1/free-address", { method: "POST", headers: { authorization: `Bearer ${secret}`, "content-type": "application/json", host: "localhost" }, body: JSON.stringify({ localPart: "desk.acme" }) });
     expect(r.status).toBe(201);

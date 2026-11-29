@@ -233,7 +233,7 @@ describe("P40: a demo workspace can't add or remove domains or send as an unprov
 
 describe("P70: v1 POST /domains uses the app's name rules", () => {
   async function keyFor(c: Client) {
-    const made = await c.post("/api/developer/keys", { name: "CI" });
+    const made = await c.post("/api/developer/keys", { name: "CI", scope: "full" });
     return made.body.secret as string;
   }
   async function bearer(ctx: Ctx, key: string, body: unknown) {

@@ -72,7 +72,7 @@ async function verifiedDomain() {
 }
 
 async function newKey(name: string) {
-  const made = await c.post("/api/developer/keys", { name });
+  const made = await c.post("/api/developer/keys", { name, scope: "full" });
   expect(made.status).toBe(201);
   return { secret: made.body.secret as string, id: made.body.apiKey.id as string, prefix: made.body.apiKey.prefix as string };
 }

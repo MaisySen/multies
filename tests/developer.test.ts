@@ -37,7 +37,7 @@ describe("API keys and the v1 REST API", () => {
   });
 
   it("refuses keys of a suspended workspace, and checks the key once per request", async () => {
-    const made = await c.post("/api/developer/keys", { name: "CI" });
+    const made = await c.post("/api/developer/keys", { name: "CI", scope: "full" });
     const orgId = (await c.get("/api/account/me")).body.organization.id;
     const select = ctx.deps.db.select.bind(ctx.deps.db);
     const callers: string[] = [];
@@ -56,7 +56,7 @@ describe("API keys and the v1 REST API", () => {
   });
 
   it("creates a key shown once, and the key works on /api/v1", async () => {
-    const made = await c.post("/api/developer/keys", { name: "CI" });
+    const made = await c.post("/api/developer/keys", { name: "CI", scope: "full" });
     expect(made.status).toBe(201);
     expect(made.body.secret).toMatch(/^mm_live_/);
     const list = await c.get("/api/developer/keys");
@@ -88,14 +88,14 @@ describe("API keys and the v1 REST API", () => {
   });
 
   it("validates bodies with the same schemas the docs describe", async () => {
-    const k = (await c.post("/api/developer/keys", { name: "x" })).body.secret;
+    const k = (await c.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     const bad = await bearer(ctx, k, "POST", "/api/v1/messages", { mailboxId: "mbx_1", to: [] });
     expect(bad.status).toBe(422);
     expect(bad.body.error.code).toBe("validation_failed");
   });
 
   it("keeps another workspace's data out of reach", async () => {
-    const k = (await c.post("/api/developer/keys", { name: "x" })).body.secret;
+    const k = (await c.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     const other = new Client(ctx.app);
     await other.signup();
     const theirs = (await other.post("/api/domains", { name: "theirs.io" })).body.domain.id;

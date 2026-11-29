@@ -32,7 +32,7 @@ type Group = "todo" | "doing" | "done";
 type Mapping = Record<string, string | null>;
 interface Move {
   id: string; kind: "import" | "export"; source: string; fileName: string | null; status: "running" | "stopped" | "done" | "undone" | "failed" | "ready" | "expired";
-  projectId: string | null; total: number; done: number; counts: Record<string, number>; created: number; canUndo: boolean; expiresAt: string | null; by: string | null; createdAt: string; finishedAt: string | null;
+  projectId: string | null; total: number; done: number; counts: Record<string, number>; created: number; canUndo: boolean; awaitingApproval?: boolean; expiresAt: string | null; by: string | null; createdAt: string; finishedAt: string | null;
   /** R43: the upload is kept, so the run finishes on the server if this page closes. */
   background?: boolean;
 }
@@ -507,11 +507,18 @@ const STATUS: Record<Move["status"], { label: string; tone: "neutral" | "brand" 
 };
 
 function HistoryRow({ m }: { m: Move }) {
+  const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
+  const [approvedPath, setApprovedPath] = useState<string | null>(null);
   const undo = useUndo(m.id, () => setConfirm(false));
+  const approve = useMutation({
+    mutationFn: () => api.create<{ downloadPath: string }>(`/data-moves/exports/${m.id}/approve`, {}),
+    onSuccess: (res) => { setApprovedPath(res.downloadPath); void qc.invalidateQueries({ queryKey: ["data-moves"] }); toast.success("Export approved and download link ready"); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not approve export"),
+  });
   const [kind, src] = m.source.split(":");
   const label = m.kind === "export" ? "Workspace export" : kind === "mail" ? "Mail archive import" : `${KIND_LABEL[kind] ?? "Import"}${src && src !== kind ? ` from ${SOURCES.find((s) => s.id === src)?.label ?? (src === "multies" ? "an export" : src.toUpperCase())}` : ""}`;
-  const st = STATUS[m.status];
+  const st = m.awaitingApproval ? { label: "Waiting for approval", tone: "neutral" as const } : STATUS[m.status];
   const noun = kind === "mail" ? "message" : "item"; // R41: a mail archive import counts messages
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-2.5" data-testid="move-history-row">
@@ -521,6 +528,8 @@ function HistoryRow({ m }: { m: Move }) {
         <p className="text-[12px] text-muted">{timeAgo(m.createdAt)}{m.by ? ` by ${m.by}` : ""}{m.kind === "import" ? ` · ${plural(m.created, noun)} ${noun === "message" ? "brought in" : "made"}${m.total && m.done < m.total ? `, ${m.done} of ${m.total} read` : ""}${m.status === "stopped" ? ". Choose the same file again to carry on" : ""}` : ` · ${plural(m.total, "item")}`}</p>
       </div>
       <Badge tone={st.tone}>{st.label}</Badge>
+      {m.awaitingApproval && !approvedPath && <Button size="sm" onClick={() => approve.mutate()} loading={approve.isPending} data-testid="move-export-approve">Approve export</Button>}
+      {approvedPath && <a href={approvedPath} download className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-brand-fg hover:bg-brand-press" data-testid="move-download"><IconDownload className="h-3.5 w-3.5" aria-hidden />Download ZIP</a>}
       {m.canUndo && <Button size="sm" variant="ghost" onClick={() => setConfirm(true)} aria-label={`Undo ${label}`}><IconUndo className="h-4 w-4" aria-hidden />Undo</Button>}
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={() => undo.mutate()} busy={undo.isPending} title="Undo this import?"
         description={noun === "message" ? `This deletes the ${plural(m.created, "message")} it brought in, and frees the space they used. Other mail is not touched.` : `This removes the ${m.created} items it made, including any changes made to them since. Nothing else is touched.`} confirmLabel="Undo import" />

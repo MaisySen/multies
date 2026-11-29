@@ -178,7 +178,7 @@ describe("incoming webhooks", () => {
   });
 
   it("works over REST and MCP with an API key", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "Zap" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Zap", scope: "full" })).body.secret;
     expect((await api("mm_bad", "GET", "/integrations/catalogue")).status).toBe(401);
     const cat = await api(key, "GET", "/integrations/catalogue");
     expect(cat.status).toBe(200);
@@ -303,7 +303,7 @@ describe("scheduling", () => {
     await c.put("/api/scheduling/page", { enabled: true });
     await book("2026-11-01T22:00:00.000Z");
 
-    const key = (await c.post("/api/developer/keys", { name: "Cal" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Cal", scope: "full" })).body.secret;
     expect((await api(key, "GET", "/scheduling/availability")).body.page.slug).toBe("olive");
     const listed = await api(key, "GET", "/scheduling/bookings");
     expect(listed.body.bookings).toHaveLength(1);
@@ -318,7 +318,7 @@ describe("scheduling", () => {
     expect((await c.get("/api/scheduling/page")).status).toBe(404);
     expect((await c.get("/api/book/olive")).status).toBe(404);
     expect((await c.get("/api/config")).body.scheduling).toBe(false);
-    const key = (await c.post("/api/developer/keys", { name: "Cal" })).body.secret;
+    const key = (await c.post("/api/developer/keys", { name: "Cal", scope: "full" })).body.secret;
     expect((await api(key, "GET", "/scheduling/bookings")).status).toBe(404);
   });
 });

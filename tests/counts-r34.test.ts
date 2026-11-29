@@ -101,7 +101,7 @@ describe("GET /api/counts", () => {
 
 describe("v1 and MCP", () => {
   it("serves the same shape on /api/v1/counts and get_counts", async () => {
-    const key = (await c.post("/api/developer/keys", { name: "badge" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "badge", scope: "full" })).body.secret as string;
     const res = await req("/api/v1/counts?tz=UTC", { authorization: `Bearer ${key}` });
     expect(res.status).toBe(200);
     const body = await res.json() as Record<string, unknown>;

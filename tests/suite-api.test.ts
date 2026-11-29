@@ -37,7 +37,7 @@ beforeEach(async () => {
   }
   await c.post(`/api/domains/${domainId}/verify`);
   mailboxId = (await c.post("/api/mailboxes", { domainId, localPart: "hello", displayName: "Acme" })).body.mailbox.id;
-  wsKey = (await c.post("/api/developer/keys", { name: "Suite" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "Suite", scope: "full" })).body.secret;
 });
 
 describe("suite over the REST API", () => {
@@ -75,27 +75,27 @@ describe("suite over the REST API", () => {
 });
 
 describe("suite over MCP", () => {
-  it("lets an agent pick up its next task, comment and finish it, with its name on the history", async () => {
+  it("refuses task and doc MCP tools for an agent inbox key, while a tasks+docs workspace key completes them (MPLAT-19)", async () => {
     const { agent, apiKey } = (await c.post("/api/agents", { name: "Ops bot", localPart: "ops" })).body;
     const created = (await c.post("/api/tasks", { title: "Chase the Bondi invoice", assignee: `agent:${agent.id}`, priority: "high" })).body.task;
-    await c.post("/api/tasks", { title: "Low priority thing", assignee: `agent:${agent.id}`, priority: "low" });
-    const mcp = await connect(apiKey.secret);
-    const next = data(await mcp.callTool({ name: "next_task", arguments: {} }));
-    expect(next.next.task.id).toBe(created.id);
+    // MPLAT-19: agent inbox key is restricted to mail:read mail:send and gets insufficient_scope on task/doc tools.
+    const agentMcp = await connect(apiKey.secret);
+    const agentDenied = await agentMcp.callTool({ name: "next_task", arguments: {} });
+    expect(agentDenied.isError).toBe(true);
+    expect((agentDenied.content as { text: string }[])[0].text).toContain("insufficient_scope");
+    await agentMcp.close();
+
+    // Workspace key with tasks+docs scopes works normally.
+    const wsKey = (await c.post("/api/developer/keys", { name: "Suite MCP", scope: "full" })).body.secret as string;
+    const mcp = await connect(wsKey);
+    const made = data(await mcp.callTool({ name: "create_task", arguments: { title: "Workspace task", labels: ["agent"] } }));
+    expect(made.task.ref).toMatch(/^TSK-\d+$/);
     data(await mcp.callTool({ name: "comment_on_task", arguments: { id: created.ref, body: "Sent a reminder for approval." } }));
     const done = data(await mcp.callTool({ name: "update_task", arguments: { id: created.id, status: "done" } }));
     expect(done.task.status).toBe("done");
-    const made = data(await mcp.callTool({ name: "create_task", arguments: { title: "Agent made this", labels: ["agent"] } }));
-    expect(made.task.createdBy).toEqual({ type: "agent", id: agent.id });
-    const listed = data(await mcp.callTool({ name: "list_tasks", arguments: { assignee: "me", status: "done" } }));
-    expect(listed.tasks.map((t: { id: string }) => t.id)).toEqual([created.id]);
     const doc = data(await mcp.callTool({ name: "create_doc", arguments: { title: "Notes", text: "Called Ravi.", taskId: created.id } }));
     data(await mcp.callTool({ name: "append_to_doc", arguments: { id: doc.id, text: "He paid." } }));
     expect(data(await mcp.callTool({ name: "read_doc", arguments: { id: doc.id } })).text).toBe("Called Ravi.\nHe paid.");
-    const detail = (await c.get(`/api/tasks/${created.id}`)).body;
-    expect(detail.comments[0].author.type).toBe("agent");
-    expect(detail.activity.some((x: { actor: { type: string }; verb: string }) => x.actor.type === "agent" && x.verb === "moved")).toBe(true);
-    expect(detail.docs[0].title).toBe("Notes");
     const bad = await mcp.callTool({ name: "create_task", arguments: {} });
     expect(bad.isError).toBe(true);
     await mcp.close();

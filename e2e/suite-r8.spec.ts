@@ -123,16 +123,17 @@ test("an agent's guest invite waits in the approval queue until a person approve
   await page.goto("/app/settings/developers");
   await page.getByRole("button", { name: "Create API key" }).click();
   await page.getByRole("dialog").getByLabel("Name").fill("Agents");
+  await page.getByRole("dialog").getByRole("radio", { name: "Full access" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   const workspaceKey = (await page.getByRole("dialog", { name: "Copy your API key" }).locator("code").first().textContent())!.trim();
   const made = await request.post("/api/v1/agents", { headers: { authorization: `Bearer ${workspaceKey}` }, data: { name: "Client bot", localPart: `clients${Date.now() % 100000}`, allowedRecipients: ["@example.com"] } });
   expect(made.status()).toBe(201);
-  const { apiKey } = await made.json();
+  const { agent } = await made.json();
 
   const email = `kai.${Date.now()}@example.com`;
   const res = await request.post("/api/v1/mcp", {
-    headers: { authorization: `Bearer ${apiKey.secret}`, accept: "application/json, text/event-stream" },
-    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "invite_guest", arguments: { projectId: project.id, email, name: "Kai" } } },
+    headers: { authorization: `Bearer ${workspaceKey}`, accept: "application/json, text/event-stream" },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "invite_guest", arguments: { projectId: project.id, email, name: "Kai", agentId: agent.id } } },
   });
   expect(res.status()).toBe(200);
   const out = JSON.parse((await res.json()).result.content[0].text);

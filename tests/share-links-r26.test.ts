@@ -151,7 +151,7 @@ describe("share links (R26, MB-87)", () => {
     await expect(setShareLinksAllowed(ctx.deps, base, false)).rejects.toMatchObject({ status: 403 });
     // REST: a read only key lists but can't make or revoke; a full key can.
     const ro = (await owner.post("/api/developer/keys", { name: "Reader", scope: "read" })).body.secret as string;
-    const full = (await owner.post("/api/developer/keys", { name: "Full" })).body.secret as string;
+    const full = (await owner.post("/api/developer/keys", { name: "Full", scope: "full" })).body.secret as string;
     const v1 = async (key: string, method: string, path: string, b?: unknown) => {
       const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: b !== undefined ? JSON.stringify(b) : undefined });
       return { status: res.status, body: await res.json() };

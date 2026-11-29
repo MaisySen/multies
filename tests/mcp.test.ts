@@ -27,7 +27,7 @@ beforeEach(async () => {
     else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
   }
   await c.post(`/api/domains/${domainId}/verify`);
-  wsKey = (await c.post("/api/developer/keys", { name: "MCP" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "MCP", scope: "full" })).body.secret;
 });
 
 describe("MCP server", () => {
@@ -247,7 +247,7 @@ describe("MCP server", () => {
 
   it("acts as one agent with an agent key: reads, searches, waits for mail and replies for approval", async () => {
     const { agent, apiKey } = (await c.post("/api/agents", { name: "Signup bot", localPart: "signups", allowedRecipients: null })).body; // AIS1: the reply goes outside the default list
-    await c.post("/api/developer/keys", { name: "spare" });
+    await c.post("/api/developer/keys", { name: "spare", scope: "full" });
     const mcp = await connect(apiKey.secret);
     const tools = (await mcp.listTools()).tools.map((t) => t.name);
     expect(tools).not.toContain("create_agent_inbox");

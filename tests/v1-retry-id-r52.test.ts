@@ -34,7 +34,7 @@ describe("v1 create retried after a 5xx keeps the same id (R52 MB-239)", () => {
     const t = await makeTestApp();
     const c = new Client(t.app);
     await c.signup("owner.r52@acme.io", "Olive Owner");
-    const secret = (await c.post("/api/developer/keys", { name: "rw" })).body.secret as string;
+    const secret = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret as string;
     const v1 = async (method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
       const r = await t.app.request(`/api/v1${path}`, { method, headers: { host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json", ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
       return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> };
@@ -66,7 +66,7 @@ describe("v1 create retried after a 5xx keeps the same id (R52 MB-239)", () => {
     const t = await makeTestApp();
     const c = new Client(t.app);
     await c.signup("owner2.r52@acme.io", "Olive Owner");
-    const secret = (await c.post("/api/developer/keys", { name: "rw" })).body.secret as string;
+    const secret = (await c.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret as string;
     const post = async () => (await t.app.request("/api/v1/goals", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json" }, body: JSON.stringify({ name: "Twice" }) })).json() as Promise<{ goal: { id: string } }>;
     const a = await post(); const b = await post();
     expect(a.goal.id).not.toBe(b.goal.id);

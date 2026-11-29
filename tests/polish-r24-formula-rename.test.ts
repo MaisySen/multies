@@ -77,7 +77,7 @@ describe("MCP create_custom_field takes formula and rollup types", () => {
     };
     type R = { isError?: boolean; content: { text: string }[] };
     const data = (r: unknown) => JSON.parse((r as R).content[0].text);
-    const key = (await u.post("/api/developer/keys", { name: "rw" })).body.secret;
+    const key = (await u.post("/api/developer/keys", { name: "rw", scope: "full" })).body.secret;
     const mcp = await connect(key);
     const f = data(await mcp.callTool({ name: "create_custom_field", arguments: { projectId, name: "Tax", type: "formula", config: { expression: "{Budget} * 0.1" } } }));
     expect(f.field).toMatchObject({ type: "formula", config: { expression: "{Budget} * 0.1" } });
@@ -100,7 +100,7 @@ describe("MCP create_custom_field takes formula and rollup types", () => {
 
     const x = new Client(ctx.app);
     await x.signup("eve@evil.io", "Eve Other");
-    const xKey = (await x.post("/api/developer/keys", { name: "x" })).body.secret;
+    const xKey = (await x.post("/api/developer/keys", { name: "x", scope: "full" })).body.secret;
     const other = await connect(xKey);
     const foreign = (await other.callTool({ name: "create_custom_field", arguments: { projectId, name: "Mine", type: "formula", config: { expression: "1 + 1" } } })) as R;
     expect(foreign.isError).toBe(true);

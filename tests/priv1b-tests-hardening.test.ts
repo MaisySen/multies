@@ -70,7 +70,7 @@ describe("W1: sign-up emails never come from someone's personal mailbox", () => 
 describe("W1 (v1 API): an auth email hook can't be made on or moved to a personal mailbox", () => {
   it("v1 create and PATCH answer 422 for Pat's address; a hook left on one sends nothing; team mailboxes still work", async () => {
     const w = await privacyWorld();
-    const key = (await w.admin.c.post("/api/developer/keys", { name: "w1" })).body.secret as string;
+    const key = (await w.admin.c.post("/api/developer/keys", { name: "w1", scope: "full" })).body.secret as string;
     const v1 = async (method: string, path: string, body: unknown) => {
       const res = await w.ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: JSON.stringify(body) });
       const text = await res.text();

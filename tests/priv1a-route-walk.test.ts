@@ -140,7 +140,7 @@ describe("PRIV1a route walk: someone else's personal mailbox", () => {
     const keys: Record<string, string> = {};
     const walkers: [string, Client][] = [["owner", w.owner], ["admin", w.admin.c], ["outsider", w.outsider], ["dRead", w.dRead.c]];
     for (const [who, c] of walkers) {
-      const k = await c.post("/api/developer/keys", { name: "walk" });
+      const k = await c.post("/api/developer/keys", { name: "walk", scope: "full" });
       if (k.status === 201) keys[who] = k.body.secret;
     }
     // PRIV1b (F30): a v1 walk that silently lost its keys proved nothing.
@@ -268,8 +268,8 @@ describe("PRIV1a route walk: someone else's personal mailbox", () => {
     const { w, ids, words, idMarks, pat } = await walkWorld();
     const markers = [...idMarks, ...words];
     const keys: Record<string, string> = {};
-    keys.owner = (await w.owner.post("/api/developer/keys", { name: "walk" })).body.secret;
-    keys.admin = (await w.admin.c.post("/api/developer/keys", { name: "walk" })).body.secret;
+    keys.owner = (await w.owner.post("/api/developer/keys", { name: "walk", scope: "full" })).body.secret;
+    keys.admin = (await w.admin.c.post("/api/developer/keys", { name: "walk", scope: "full" })).body.secret;
     // PRIV1b: an agent key walks too (an agent on the team mailbox). A member or delegate can't make a key at all
     // (developer keys need an admin), so a read share has no MCP surface to walk.
     const agent = await w.admin.c.post("/api/agents", { name: "Walk bot", localPart: `walkbot${w.n}`, approvalMode: "never", mailboxIds: [w.boxes.team] });

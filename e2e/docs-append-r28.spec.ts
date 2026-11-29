@@ -19,7 +19,7 @@ test("append markdown through the API and see it in the editor", async ({ browse
   expect((await page.request.post("/api/auth/sign-up/email", { data: { name: "Ada Writer", email: `ada-${tag}@example.com`, password: "a-strong-password" }, headers })).status()).toBe(200);
   await page.request.patch("/api/account/preferences", { data: { timezone: "UTC", locale: "en" }, headers });
   const doc = (await (await page.request.post("/api/docs", { data: { title: "Pilot plan", text: "# Goals\nTwo schools on the register by December." }, headers })).json()).doc as { id: string; version: number };
-  const key = (await (await page.request.post("/api/developer/keys", { data: { name: "Agent" }, headers })).json()).secret as string;
+  const key = (await (await page.request.post("/api/developer/keys", { data: { name: "Agent", scope: "full" }, headers })).json()).secret as string;
   const auth = { authorization: `Bearer ${key}` };
 
   const md = [

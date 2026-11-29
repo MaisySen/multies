@@ -64,7 +64,7 @@ beforeEach(async () => {
   ownerId = (await c.get("/api/account/me")).body.user.id;
   domainId = (await c.post("/api/domains", { name: "acme.io" })).body.domain.id;
   await verify();
-  wsKey = (await c.post("/api/developer/keys", { name: "Ops" })).body.secret;
+  wsKey = (await c.post("/api/developer/keys", { name: "Ops", scope: "full" })).body.secret;
 });
 afterEach(() => setSnoozedProvider(null));
 
@@ -331,15 +331,13 @@ describe("My Work", () => {
     if (dayIn(new Date(soon), "UTC") === todayUtc()) expect(meets.map((x: { title: string }) => x.title)).toEqual(["Stand up"]);
   });
 
-  it("gives an agent key its own tasks and approvals and no mentions (MCP my_work)", async () => {
+  it("refuses MCP my_work for an agent inbox key with insufficient_scope (MPLAT-19)", async () => {
     const made = await api(wsKey, "POST", "/agents", { name: "Ops bot", localPart: "ops" });
     const agentKey = made.body.apiKey.secret as string;
-    await c.post("/api/tasks", { title: "Bot job", assignee: `agent:${made.body.agent.id}`, due: todayUtc() });
-    await c.post("/api/tasks", { title: "Person job", assignee: `member:${ownerId}`, due: todayUtc() });
     const mcp = await mcpFor(agentKey);
-    const w = data(await mcp.callTool({ name: "my_work", arguments: { timeZone: "UTC" } }));
-    expect(w.dueToday.map((x: { title: string }) => x.title)).toEqual(["Bot job"]);
-    expect(w.mentions).toEqual([]);
+    const r = await mcp.callTool({ name: "my_work", arguments: { timeZone: "UTC" } });
+    expect(r.isError).toBe(true);
+    expect((r.content as { text: string }[])[0].text).toContain("insufficient_scope");
     await mcp.close();
   });
 

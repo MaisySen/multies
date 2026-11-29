@@ -19,6 +19,7 @@ import { inIds } from "../../lib/sql-chunks";
 import type { ApiKeyAuth, ApiKeyScope } from "./api-keys";
 import { deferrableWrite } from "../write-priority";
 import { ssoBlocks } from "../../auth/session";
+import { READ_SCOPES, grantedScopes, normalizeScopes, scopeChips, splitToolList, withToolList } from "../../lib/api-scopes";
 
 export const ACCESS_TOKEN_TTL_S = 3600;
 export const REFRESH_TOKEN_TTL_MS = 90 * 24 * 3600_000;
@@ -145,10 +146,26 @@ export async function workspacesFor(deps: Deps, userId: string) {
     .where(and(eq(members.userId, userId), eq(members.kind, "human"))).all();
 }
 
-export const scopeWord = (s: ApiKeyScope) => (s === "read" ? "mcp:read" : "mcp:read mcp:write");
+export const scopeWord = (s: ApiKeyScope) => {
+  const plain = splitToolList(s).scope;
+  if (plain === "read") return "mcp:read";
+  if (plain === "full") return "mcp:read mcp:write";
+  const g = grantedScopes(plain);
+  return [...g].every((sc) => (READ_SCOPES as readonly string[]).includes(sc)) ? "mcp:read" : "mcp:read mcp:write";
+};
+
+function clampRequestedScope(requested: ApiKeyScope, chosen: ApiKeyScope): ApiKeyScope {
+  const clean = splitToolList(chosen).scope;
+  if (requested !== "read") return clean;
+  if (clean === "full" || clean === "read") return "read";
+  const onlyReads = [...grantedScopes(clean)].filter((s) => (READ_SCOPES as readonly string[]).includes(s));
+  if (!onlyReads.length) return "read";
+  const norm = normalizeScopes(onlyReads);
+  return norm.ok ? norm.value : "read";
+}
 
 /** The person said yes: a grant row with the code's hash. Returns the URL to send the browser to. */
-export async function approve(deps: Deps, user: Pick<AuthContext, "userId" | "loginMethod">, q: AuthorizeRequest, choice: { orgId: string; scope: ApiKeyScope }, issuer = deps.config.appUrl) {
+export async function approve(deps: Deps, user: Pick<AuthContext, "userId" | "loginMethod">, q: AuthorizeRequest, choice: { orgId: string; scope: ApiKeyScope; showOnlyUsableTools?: boolean }, issuer = deps.config.appUrl) {
   const req = await checkAuthorizeRequest(deps, q);
   const ws = (await workspacesFor(deps, user.userId)).find((w) => w.id === choice.orgId);
   if (!ws) throw new HttpError(403, "forbidden", "You are not a member of that workspace.");
@@ -156,13 +173,15 @@ export async function approve(deps: Deps, user: Pick<AuthContext, "userId" | "lo
   // PRIV1b (P41): the guards' "Require SSO" rule holds for the chosen workspace, not only the session's active one.
   if (ssoBlocks(ws.requireSso, ws.role, user.loginMethod)) throw new HttpError(403, "sso_required", "This workspace requires single sign on. Sign out, then sign in with your company's SSO.");
   // Never more than the app asked for.
-  const scope: "full" | "read" = req.requestedScope === "read" || choice.scope === "read" ? "read" : "full"; // R36: OAuth grants keep the two presets
+  const scope = clampRequestedScope(req.requestedScope, choice.scope);
+  const showOnlyUsableTools = scope === "full" ? false : choice.showOnlyUsableTools ?? true;
+  const storedScope = withToolList(scope, showOnlyUsableTools);
   const id = newId("mcpg");
   const secret = randomToken(24);
   const code = `${id}.${secret}`;
   const now = deps.now();
   await deps.db.insert(oauthGrants).values({
-    id, clientId: req.client.id, orgId: ws.id, userId: user.userId, scope, redirectUri: req.redirectUri,
+    id, clientId: req.client.id, orgId: ws.id, userId: user.userId, scope: storedScope, redirectUri: req.redirectUri,
     codeHash: await sha256Hex(code), codeChallenge: req.codeChallenge, codeExpiresAt: new Date(now.getTime() + CODE_TTL_MS), createdAt: now,
   });
   // Older live grants stay until this code is exchanged. An abandoned reconnect (closed browser, bad PKCE, expired code)
@@ -171,7 +190,7 @@ export async function approve(deps: Deps, user: Pick<AuthContext, "userId" | "lo
   url.searchParams.set("code", code);
   if (req.state) url.searchParams.set("state", req.state);
   url.searchParams.set("iss", issuer);
-  return { redirectTo: url.toString(), grantId: id, scope, orgId: ws.id };
+  return { redirectTo: url.toString(), grantId: id, scope, showOnlyUsableTools, orgId: ws.id };
 }
 
 /** The person said no: the client hears access_denied. */
@@ -333,9 +352,10 @@ export async function resolveOAuthToken(deps: Deps, header: string | undefined):
   if (!row.g.lastUsedAt || now.getTime() - row.g.lastUsedAt.getTime() > GRANT_LAST_USED_EVERY_MS) {
     await deferrableWrite(deps, "last_used", `grant:${row.g.id}`, () => deps.db.update(oauthGrants).set({ lastUsedAt: now }).where(eq(oauthGrants.id, row.g.id))); // R32: deferrable
   }
+  const { scope, scopedList } = splitToolList(row.g.scope);
   return {
     userId: row.g.userId, email: row.email, name: row.name, orgId: row.g.orgId, role: row.role,
-    sessionId: `oauth:${row.g.id}`, apiKeyId: `oauth:${row.g.id}`, scope: row.g.scope, orgSuspended: !!row.suspendedAt, agentId: null,
+    sessionId: `oauth:${row.g.id}`, apiKeyId: `oauth:${row.g.id}`, scope, ...(scopedList ? { toolList: "scoped" as const } : {}), orgSuspended: !!row.suspendedAt, agentId: null,
     oauthGrantId: row.g.id, clientName: row.clientName,
   };
 }
@@ -349,14 +369,15 @@ export async function listGrants(deps: Deps, auth: Pick<AuthContext, "orgId" | "
     .orderBy(desc(oauthGrants.createdAt)).limit(200).all();
   // A code nobody exchanged is not a connection. One row per person and app (name plus redirect host).
   const seen = new Set<string>();
-  const out: { id: string; client: string; scope: "full" | "read"; user: { id: string; name: string; email: string }; createdAt: Date; lastUsedAt: Date | null; mine: boolean }[] = [];
+  const out: { id: string; client: string; scope: ApiKeyScope; scopeChips: string[]; showOnlyUsableTools: boolean; user: { id: string; name: string; email: string }; createdAt: Date; lastUsedAt: Date | null; mine: boolean }[] = [];
   for (const r of rows) {
     if (!r.g.codeUsedAt) continue;
     const key = `${r.g.userId}\n${r.clientName}\n${redirectHostOf(r.g.redirectUri)}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const { scope, scopedList } = splitToolList(r.g.scope);
     out.push({
-      id: r.g.id, client: r.clientName, scope: r.g.scope, user: { id: r.g.userId, name: r.userName, email: r.userEmail },
+      id: r.g.id, client: r.clientName, scope, scopeChips: scopeChips(scope), showOnlyUsableTools: scopedList, user: { id: r.g.userId, name: r.userName, email: r.userEmail },
       createdAt: r.g.createdAt, lastUsedAt: r.g.lastUsedAt, mine: r.g.userId === auth.userId,
     });
   }

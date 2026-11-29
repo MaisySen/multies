@@ -498,7 +498,7 @@ export interface WorkspaceWebhookEndpoint {
   format: "json" | "slack" | "discord" | "teams"; connector: string | null; createdAt: string;
 }
 export interface WorkspaceOauthGrant {
-  id: string; clientId: string; clientName: string | null; userId: string; userEmail: string | null; scope: "full" | "read";
+  id: string; clientId: string; clientName: string | null; userId: string; userEmail: string | null; scope: string;
   lastUsedAt: string | null; revokedAt: string | null; createdAt: string;
 }
 export interface WorkspaceDeveloper {

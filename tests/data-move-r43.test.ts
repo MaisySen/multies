@@ -199,7 +199,7 @@ describe("R43b the run's email goes to a person", () => {
 describe("R44 a run started with an API key names the person, not the key", () => {
   it("records the key owner's email as who started it, in the run and in the history", async () => {
     const { ctx, c } = await setup({});
-    const key = (await c.post("/api/developer/keys", { name: "importer" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "importer", scope: "full" })).body.secret as string;
     const two = ["BEGIN:VCALENDAR", "VERSION:2.0", ...ev(4), ...ev(5), "END:VCALENDAR", ""].join("\r\n");
     const r = await ctx.app.request("/api/v1/data-moves/imports/run", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ kind: "calendar", fileName: "key.ics", content: two }) });
     expect(r.status).toBe(200);

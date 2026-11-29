@@ -24,7 +24,7 @@ async function api(key: string, method: string, path: string, body?: unknown) {
   const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: body !== undefined ? JSON.stringify(body) : undefined });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
-const key = async () => (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+const key = async () => (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
 const row = (id: string) => ctx.deps.db.select().from(tasks).where(eq(tasks.id, id)).get();
 const byTitle = (title: string) => ctx.deps.db.select().from(tasks).where(eq(tasks.title, title)).all();
 const count = async () => (await c.get("/api/triage/count")).body.count as number;

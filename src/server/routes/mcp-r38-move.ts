@@ -21,13 +21,17 @@ export function registerDataMoveTools(server: McpServer, deps: Deps, actor: Scop
   const notAgent = () => { if (a.agentId) throw new HttpError(403, "agent_key_scope", "Agent keys can't export or import the workspace. Use a workspace key."); };
 
   server.registerTool("export_workspace", {
-    title: "Export the whole workspace", annotations: { readOnlyHint: true, openWorldHint: false },
-    description: "Starts a full workspace export and answers downloadUrl, a ZIP link that works for 24 hours: JSON for every table, CSV for tasks, projects, comments, contacts, deals, time and chat, Markdown docs, an .ics calendar, a .vcf address book and mbox mail. Multies' own mail (invites, confirmations, resets) is in it with its subject and sender only. One export every 10 minutes.",
+    title: "Export the whole workspace", annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    description: "Starts a full workspace export (requires admin:export) and answers downloadUrl, a ZIP link that works for 24 hours: JSON for every table, CSV for tasks, projects, comments, contacts, deals, time and chat, Markdown docs, an .ics calendar, a .vcf address book and mbox mail. Multies' own mail (invites, confirmations, resets) is in it with its subject and sender only. One export every 10 minutes.",
     inputSchema: {},
   }, tool(async () => {
     notAgent();
+    writable();
     const r = await startExport(deps, a);
-    return { id: r.id, downloadUrl: `${base}${r.downloadPath}`, expiresAt: r.expiresAt, counts: r.counts };
+    if (!r.downloadPath) {
+      return { id: r.id, awaitingApproval: true, downloadUrl: null, counts: r.counts, message: "Workspace export requested. A workspace admin must approve it in Settings, Import and export before a download link is issued." };
+    }
+    return { id: r.id, awaitingApproval: false, downloadUrl: `${base}${r.downloadPath}`, expiresAt: r.expiresAt, counts: r.counts };
   }) as never);
 
   server.registerTool("list_data_moves", {
