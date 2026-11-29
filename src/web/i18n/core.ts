@@ -26,17 +26,55 @@ export function uiLangOf(tag: string | null | undefined): UiLang {
   return isUiLang(base) ? base : "en";
 }
 
-const pluralCache = new Map<string, Intl.PluralRules>();
-function pluralRules(lang: UiLang): Intl.PluralRules {
+type PluralSelector = { select(n: number): string };
+type NumberFormatter = { format(n: number): string };
+
+function fallbackPlural(lang: UiLang): PluralSelector {
+  return {
+    select: (n) => {
+      const abs = Math.abs(n);
+      if (lang === "hi") return abs === 0 || abs === 1 ? "one" : "other";
+      return abs === 1 ? "one" : "other";
+    },
+  };
+}
+
+const pluralCache = new Map<string, PluralSelector>();
+function pluralRules(lang: UiLang): PluralSelector {
   let r = pluralCache.get(lang);
-  if (!r) { try { r = new Intl.PluralRules(LANG_LOCALE[lang]); } catch { r = new Intl.PluralRules("en"); } pluralCache.set(lang, r); }
+  if (!r) {
+    if (typeof Intl !== "undefined" && typeof Intl.PluralRules === "function") {
+      try { r = new Intl.PluralRules(LANG_LOCALE[lang]); } catch {
+        try { r = new Intl.PluralRules("en"); } catch { r = fallbackPlural(lang); }
+      }
+    } else {
+      r = fallbackPlural(lang);
+    }
+    pluralCache.set(lang, r);
+  }
   return r;
 }
-const numCache = new Map<string, Intl.NumberFormat>();
-function numberFormat(lang: UiLang): Intl.NumberFormat {
+
+const numCache = new Map<string, NumberFormatter>();
+function numberFormat(lang: UiLang): NumberFormatter {
   let f = numCache.get(lang);
-  if (!f) { try { f = new Intl.NumberFormat(LANG_LOCALE[lang]); } catch { f = new Intl.NumberFormat("en"); } numCache.set(lang, f); }
+  if (!f) {
+    if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+      try { f = new Intl.NumberFormat(LANG_LOCALE[lang]); } catch {
+        try { f = new Intl.NumberFormat("en"); } catch { f = { format: (n) => String(n) }; }
+      }
+    } else {
+      f = { format: (n) => String(n) };
+    }
+    numCache.set(lang, f);
+  }
   return f;
+}
+
+/** Tests: clear cached Intl helpers so missing-Intl paths can be exercised. */
+export function resetIntlCachesForTests(): void {
+  pluralCache.clear();
+  numCache.clear();
 }
 
 /** A placeholder value as the language writes it: numbers through Intl in Nepali and Hindi, as given in English. */

@@ -2,7 +2,7 @@
 import fs from "fs";
 import path from "path";
 import { bundles, deviceLang, resolveLang, saveLanguageChoice, savedChoice, setLangForTests, tl, tr } from "@/i18n";
-import { placeholders } from "@/i18n/core";
+import { formatMessage, placeholders, resetIntlCachesForTests } from "@/i18n/core";
 import { resetPrefsForTests } from "@/lib/startup-prefs";
 
 const SRC = path.join(__dirname, "..", "src");
@@ -83,6 +83,29 @@ describe("tr and tl", () => {
     setLangForTests("hi");
     expect(tl("nav", "Plan and billing")).toBe(bundles.hi["nav.plan_and_billing"]);
     expect(tl("nav", "Something new")).toBe("Something new");
+  });
+  it("falls back safely when Intl.PluralRules and Intl.NumberFormat are missing (iOS Hermes)", () => {
+    const intlRec = Intl as unknown as Record<string, unknown>;
+    const origPlural = intlRec.PluralRules;
+    const origNum = intlRec.NumberFormat;
+    try {
+      intlRec.PluralRules = undefined;
+      intlRec.NumberFormat = undefined;
+      resetIntlCachesForTests();
+      expect(tr("m.thread.n_messages", { count: 1 })).toBe("1 message");
+      expect(tr("m.thread.n_messages", { count: 2 })).toBe("2 messages");
+      expect(tr("m.thread.n_messages", { count: 0 })).toBe("0 messages");
+      expect(formatMessage({ one: "{count} item", other: "{count} items" }, { count: 0 }, "hi")).toBe("0 item");
+      expect(formatMessage({ one: "{count} item", other: "{count} items" }, { count: 1 }, "hi")).toBe("1 item");
+      expect(formatMessage({ one: "{count} item", other: "{count} items" }, { count: 2 }, "hi")).toBe("2 items");
+      expect(formatMessage({ one: "{count} item", other: "{count} items" }, { count: 1 }, "ne")).toBe("1 item");
+      expect(formatMessage({ one: "{count} item", other: "{count} items" }, { count: 0 }, "ne")).toBe("0 items");
+      expect(formatMessage({ one: "{count} item", other: "{count} items" }, { count: 2 }, "ne")).toBe("2 items");
+    } finally {
+      intlRec.PluralRules = origPlural;
+      intlRec.NumberFormat = origNum;
+      resetIntlCachesForTests();
+    }
   });
 });
 

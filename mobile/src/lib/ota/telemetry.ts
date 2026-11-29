@@ -51,9 +51,12 @@ export function framesFromStack(stack: string | undefined): { function: string; 
   if (!stack) return [];
   const out: { function: string; filename: string; lineno?: number; colno?: number }[] = [];
   for (const line of stack.split("\n").slice(0, 50)) {
-    // Hermes release builds write "at fn (address at index.bundle:1:2345)"; drop the "address at " part.
-    const m = line.replace(/\(address at /, "(").match(/^\s*(?:at\s+)?([^@(\s]*)\s*[@(]?\s*([^\s()]+?):(\d+):(\d+)\)?\s*$/);
-    if (m) out.push({ function: m[1] || "?", filename: m[2], lineno: Number(m[3]), colno: Number(m[4]) });
+    // Hermes release builds write "at fn (address at .../Application Support/.../index.bundle:1:2345)"; drop "address at ".
+    const clean = line.replace(/\(address at /, "(");
+    const m =
+      clean.match(/^\s*at\s+([^(\s][^()]*?)\s*\(([^()]+?):(\d+):(\d+)\)\s*$/) ||
+      clean.match(/^\s*(?:at\s+)?([^@(\s]*)\s*[@(]?\s*([^\s()]+?):(\d+):(\d+)\)?\s*$/);
+    if (m) out.push({ function: m[1].trim() || "?", filename: m[2].trim(), lineno: Number(m[3]), colno: Number(m[4]) });
   }
   return out.reverse();
 }
@@ -62,6 +65,7 @@ export function framesFromStack(stack: string | undefined): { function: string; 
 export function buildEvent(r: Report, tags: UpdateTags, installId: string, eventId: string) {
   const updateId = r.updateId ?? tags.updateId ?? "embedded";
   const crash = r.event === "crash" || r.event === "launch_crash";
+  const frames = r.error ? framesFromStack(r.error.stack) : [];
   return {
     event_id: eventId,
     timestamp: r.at / 1000,
@@ -88,7 +92,7 @@ export function buildEvent(r: Report, tags: UpdateTags, installId: string, event
     // Lifecycle events group per update so the Issues list reads as a timeline; crashes group by error.
     fingerprint: crash ? ["ota-crash", updateId, r.error?.type ?? r.message] : ["ota", r.event, updateId],
     message: r.error ? undefined : { formatted: r.message },
-    exception: r.error ? { values: [{ type: r.error.type, value: r.error.value, stacktrace: { frames: framesFromStack(r.error.stack) }, mechanism: { type: crash ? "onerror" : "generic", handled: !crash } }] } : undefined,
+    exception: r.error ? { values: [{ type: r.error.type, value: r.error.value, ...(frames.length ? { stacktrace: { frames } } : {}), mechanism: { type: crash ? "onerror" : "generic", handled: !crash } }] } : undefined,
     extra: r.extra,
   };
 }
