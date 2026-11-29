@@ -509,7 +509,7 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   const asset = await env.ASSETS.fetch(request);
   if (asset.status !== 404) {
     const ct = asset.headers.get("content-type") ?? "";
-    const assetHeaders = !ct.startsWith("text/html") && !url.pathname.startsWith("/brand/") ? { csp: API_CSP, hsts: headers.hsts } : headers;
+    const assetHeaders = !ct.startsWith("text/html") && !ct.includes("javascript") && !url.pathname.startsWith("/brand/") ? { csp: API_CSP, hsts: headers.hsts } : headers;
     const res = withSecurityHeaders(asset, assetHeaders);
     // Hashed build files never change; everything else revalidates.
     if (url.pathname.startsWith("/assets/")) res.headers.set("cache-control", "public, max-age=31536000, immutable");

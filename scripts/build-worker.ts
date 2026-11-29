@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import { appCsp, securityHeaders } from "../src/server/lib/security-headers";
+import { API_CSP, appCsp, securityHeaders } from "../src/server/lib/security-headers";
 import { sealWorkerRelease } from "./verify-worker-release.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -177,6 +177,10 @@ writeFileSync(path.join(out, ".assetsignore"), "_worker.js\n_worker.js.map\ntab-
 // Static assets are served by Cloudflare before the Worker runs, so their security
 // headers come from a _headers file built from the same source as the API's.
 const pageHeaders = securityHeaders({ csp: appCsp(), hsts: true });
+const strictAssetCsp = [
+  "  ! content-security-policy",
+  `  content-security-policy: ${API_CSP}`,
+];
 writeFileSync(path.join(out, "_headers"), [
   "/*",
   ...Object.entries(pageHeaders).map(([k, v]) => `  ${k}: ${v}`),
@@ -185,6 +189,13 @@ writeFileSync(path.join(out, "_headers"), [
   // R32: the service worker is always checked for a newer copy, so a deploy reaches every open tab.
   "/sw.js",
   "  cache-control: no-cache",
+  // MPLAT-42: non-HTML, non-worker static metadata and icon assets never run scripts or inline styles.
+  "/favicon.svg",
+  ...strictAssetCsp,
+  "/site.webmanifest",
+  ...strictAssetCsp,
+  "/sitemap.xml",
+  ...strictAssetCsp,
   // Brand images are shown by other sites (the sign in page on the identity provider's
   // domain, mail clients), so they may be loaded cross origin. Everything else stays same origin.
   "/brand/*",
