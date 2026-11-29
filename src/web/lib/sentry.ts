@@ -86,6 +86,7 @@ export function filterEnvelope(envelope: unknown) {
 export const sentryEnabled = () => !!sdk;
 
 type Target = Pick<Window, "addEventListener" | "removeEventListener">;
+let pendingBoot: (() => void) | null = null;
 
 /**
  * R34: errors thrown on the page before the SDK has loaded go into the small queue above and are sent once it
@@ -114,14 +115,39 @@ export function tracksErrors(pathname: string): boolean {
   return /^\/(app|guest)(\/|$)/.test(pathname);
 }
 
+const SENTRY_SETTLE_MS = 2500;
+
 export function scheduleSentry(win: Window & typeof globalThis = window, getConfig?: () => Promise<SentryBootConfig | null>) {
   const stopEarly = queueEarlyErrors(win);
-  const start = () => void startSentry(getConfig).finally(stopEarly);
+  let booted = false;
+  let settleTimer: number | undefined;
+  const boot = () => {
+    if (booted) return;
+    booted = true;
+    pendingBoot = null;
+    if (settleTimer !== undefined) win.clearTimeout(settleTimer);
+    void startSentry(getConfig).finally(stopEarly);
+  };
+  const slow = slowConnection(win.navigator as unknown as Parameters<typeof slowConnection>[0]);
+  const start = () => {
+    // MPLAT-81: defer loading the 428 KB SDK until after first paint + Home settle, unless errors already queued.
+    if (early.length > 0 || slow || typeof win.requestAnimationFrame !== "function") {
+      boot();
+      return;
+    }
+    pendingBoot = boot;
+    win.requestAnimationFrame(() => {
+      win.requestAnimationFrame(() => {
+        if (booted) return;
+        settleTimer = win.setTimeout(boot, SENTRY_SETTLE_MS);
+      });
+    });
+  };
   const ric = (win as { requestIdleCallback?: Window["requestIdleCallback"] }).requestIdleCallback;
   const now = () => (typeof ric === "function" ? ric.call(win, start, { timeout: 4000 }) : win.setTimeout(start, 1500));
   // R40 (MB-203): on a slow phone network the SDK (about 145 KB) waits 20 s more, so the opened page's data and
   // images come first. Errors in the meantime are queued above and sent once it starts.
-  const idle = () => (slowConnection(win.navigator as unknown as Parameters<typeof slowConnection>[0]) ? win.setTimeout(now, 20_000) : now());
+  const idle = () => (slow ? win.setTimeout(now, 20_000) : now());
   if (win.document.readyState === "complete") idle();
   else win.addEventListener("load", idle, { once: true });
 }
@@ -129,13 +155,19 @@ export function scheduleSentry(win: Window & typeof globalThis = window, getConf
 /** Reports an error; errors raised before the SDK loads are queued (up to 10). */
 export function captureError(err: unknown) {
   if (sdk) sdk.captureException(err);
-  else if (early.length < 10) early.push({ err });
+  else {
+    if (early.length < 10) early.push({ err });
+    pendingBoot?.();
+  }
 }
 
 /** R73: reports something the app handled (a page that could not load) at warning level. */
 export function captureWarning(err: unknown, tags?: Record<string, string>) {
   if (sdk) sdk.captureException(err, { level: "warning", tags });
-  else if (early.length < 10) early.push({ err, warning: { tags } });
+  else {
+    if (early.length < 10) early.push({ err, warning: { tags } });
+    pendingBoot?.();
+  }
 }
 
 /** Sends one test event and waits for it to leave the browser. Returns the event id. */

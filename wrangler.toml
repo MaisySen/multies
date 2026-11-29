@@ -459,13 +459,14 @@ APP_MODE = "production"
 APP_URL = "https://preview.multies.si"
 NOINDEX = "true"
 DEMO_DAILY_LIMIT = "2"
-# Staging spends production's daily D1 budget (same account). Strict: from 60% of the budget its API
-# answers writes with the read only message, so tests here can never take production read only.
+# MPLAT-53: Staging enforces a dedicated low daily write cap across its three D1 databases plus a 50% warn
+# threshold, so staging tests and demos shed before touching production's headroom.
 CF_ACCOUNT_ID = "84058c44c33b60521d2bb03c36dc0881"
-# R61a: Workers Paid budgets, the same as production (one account).
 D1_DAILY_WRITE_BUDGET = "1666666"
-WRITE_BUDGET_WARN_PCT = "90"
-WRITE_BUDGET_SHED_PCT = "95"
+WRITE_BUDGET_WARN_PCT = "50"
+WRITE_BUDGET_SHED_PCT = "60"
+WRITE_BUDGET_SELF_DB_IDS = "72494627-4880-4fb9-9586-e2175f16e8d3,08d976da-d092-4982-a49b-b5e79b9e1f0d,9df45db2-9c1b-409e-bc15-454035e1b30d"
+WRITE_BUDGET_SELF_DAILY = "150000"
 D1_DAILY_READ_BUDGET = "833333333"
 READ_BUDGET_WARN_PCT = "60"
 MAIL_SYNC_BACKFILL_READ_CEILING = "200000000"

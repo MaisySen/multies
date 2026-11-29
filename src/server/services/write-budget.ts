@@ -20,10 +20,14 @@
 import type { Deps } from "../context";
 import { appSettings } from "../db/schema";
 
-/** R32: the two D1 databases on the account (wrangler.toml), so the meter can say production or staging. */
+/** R32 + MPLAT-53: all production and staging D1 databases on the account (wrangler.toml), so the meter breaks down both environments accurately. */
 export const DATABASE_LABELS: Record<string, string> = {
   "e467919b-f7d8-4961-86b9-9cd861708efc": "production",
+  "d30b4e9f-12ad-400d-8655-8a1ac0d2f4ef": "production",
+  "a7ff31dd-ccef-449d-acf3-43191545ad0b": "production",
   "72494627-4880-4fb9-9586-e2175f16e8d3": "staging",
+  "08d976da-d092-4982-a49b-b5e79b9e1f0d": "staging",
+  "9df45db2-9c1b-409e-bc15-454035e1b30d": "staging",
 };
 
 /** The reading as /api/health shows it: counts by environment, never database ids. */
@@ -36,6 +40,7 @@ export function healthView(r: WriteBudgetReading, cfg: Pick<Deps["config"]["writ
     pct: Math.round((r.rowsWritten / r.budget) * 1000) / 10,
     warnAt: Math.round(cfg.warnAt * 100), shedAt: Math.round(cfg.shedAt * 100),
     resetAt: next.toISOString(), byEnvironment,
+    ...(r.selfBudget != null ? { selfToday: r.selfRowsWritten ?? 0, selfBudget: r.selfBudget } : {}),
   };
 }
 
@@ -62,6 +67,9 @@ export interface WriteBudgetReading {
   byDatabase: Record<string, number>;
   /** When the count was read (ISO). */
   at: string;
+  /** Rows written today (UTC) by this environment's own D1 databases when selfDaily is configured. */
+  selfRowsWritten?: number;
+  selfBudget?: number;
   /** R39: rows read today (UTC) across the account. The free plan blocks every read past 5 million a day. */
   rowsRead?: number;
 }
@@ -95,10 +103,16 @@ export function secondsUntilReset(now: Date) {
   return Math.max(0, Math.round((next - now.getTime()) / 1000));
 }
 
-export function levelFor(rowsWritten: number, cfg: Deps["config"]["writeBudget"]): WriteBudgetLevel {
+const LEVEL_RANK: Record<WriteBudgetLevel, number> = { off: 0, ok: 1, warn: 2, shed: 3 };
+
+export function levelFor(rowsWritten: number, cfg: Pick<Deps["config"]["writeBudget"], "daily" | "warnAt" | "shedAt">): WriteBudgetLevel {
   if (rowsWritten >= cfg.daily * cfg.shedAt) return "shed";
   if (rowsWritten >= cfg.daily * cfg.warnAt) return "warn";
   return "ok";
+}
+
+function combinedLevel(accountLevel: WriteBudgetLevel, selfLevel: WriteBudgetLevel): WriteBudgetLevel {
+  return LEVEL_RANK[selfLevel] > LEVEL_RANK[accountLevel] ? selfLevel : accountLevel;
 }
 
 // The date is a dimension and an exact filter: grouped only by database with date_geq, the analytics API
@@ -125,7 +139,16 @@ async function fetchReading(deps: Deps): Promise<WriteBudgetReading> {
   for (const g of groups) byDatabase[g.dimensions.databaseId] = (byDatabase[g.dimensions.databaseId] ?? 0) + (g.sum.rowsWritten ?? 0);
   const rowsWritten = Object.values(byDatabase).reduce((a, n) => a + n, 0);
   const rowsRead = groups.reduce((a, g) => a + (g.sum.rowsRead ?? 0), 0);
-  return { level: levelFor(rowsWritten, cfg), rowsWritten, budget: cfg.daily, byDatabase, at: now.toISOString(), rowsRead };
+  const acctLevel = levelFor(rowsWritten, cfg);
+  let selfRowsWritten: number | undefined;
+  let selfBudget: number | undefined;
+  let level = acctLevel;
+  if (cfg.selfDbIds?.length && cfg.selfDaily) {
+    selfRowsWritten = cfg.selfDbIds.reduce((sum, id) => sum + (byDatabase[id] ?? 0), 0);
+    selfBudget = cfg.selfDaily;
+    level = combinedLevel(acctLevel, levelFor(selfRowsWritten, { daily: cfg.selfDaily, warnAt: cfg.warnAt, shedAt: cfg.shedAt }));
+  }
+  return { level, rowsWritten, budget: cfg.daily, byDatabase, at: now.toISOString(), rowsRead, ...(selfBudget != null ? { selfRowsWritten, selfBudget } : {}) };
 }
 
 /**
@@ -144,7 +167,7 @@ async function readWriteBudget(deps: Deps, opts: { fresh?: boolean }): Promise<W
   const cfg = deps.config.writeBudget;
   const off: WriteBudgetReading = { level: "off", rowsWritten: 0, budget: cfg.daily, byDatabase: {}, at: deps.now().toISOString() };
   if (!cfg.token || !cfg.accountId) return off;
-  const key = `${cfg.accountId}:${deps.now().toISOString().slice(0, 10)}`;
+  const key = `${cfg.accountId}:${cfg.selfDaily ?? ""}:${deps.now().toISOString().slice(0, 10)}`;
   if (!opts.fresh && cached && cached.key === key && deps.now().getTime() - cached.at < CACHE_MS) return cached.reading;
   if (!inflight) {
     inflight = fetchReading(deps).finally(() => { inflight = null; });

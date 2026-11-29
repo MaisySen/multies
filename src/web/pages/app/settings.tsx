@@ -7,16 +7,14 @@ import { ReadStatusSection } from "./mail/splits"; // R31
 import { AttachmentIndexSection } from "./attachment-index-settings"; // Tools P2 (17)
 import { ShareLinksSetting } from "./work/share-sheet"; // R26 (MB-87)
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { isNavP2 } from "@/web/layouts/shell-nav"; // R121
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconFlag } from "@/web/components/ui/icons"; // R130
 import { navTourId } from "@/shared/tours-r130"; // R130
-import { IconArchive, IconActivity, IconShield, IconBack, IconBell, IconCalendar, IconCheck, IconChevronRight, IconCode, IconCreditCard, IconDownload, IconKey, IconMail, IconMailCheck, IconPlugZap, IconPlus, IconSearch, IconSend, IconShieldCheck, IconChats, IconSliders, IconSmartphone, IconSparkle, IconMoon, IconTeam, IconGlobe, IconTrash, IconWarning } from "@/web/components/ui/icon";
+import { IconBack, IconCheck, IconChevronRight, IconDownload, IconKey, IconPlus, IconSend, IconTrash, IconWarning } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
 import { api, ApiError } from "@/web/lib/api";
 import { authClient, unwrap } from "@/web/lib/auth-client";
-import { useConfig, useMe, useOrg, qk } from "@/web/lib/queries";
+import { useConfig, useDomains, useMe, useOrg, qk } from "@/web/lib/queries";
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { TranslateSettingsLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { Card, CopyButton, Kbd, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
@@ -30,106 +28,15 @@ import { cn } from "@/web/lib/cn";
 import { SendRulesSettings } from "./tools-automation/rules-section"; // Tools P2
 import { COUNTRIES, DEFAULT_COUNTRY, DEFAULT_TIMEZONE, LANGUAGES, LOCALE, cleanLocale } from "@/shared/locale";
 import { tr, tl } from "@/web/i18n"; // R104
+import { groupsNow, matchPanes, paneFor, panesFor, SETTINGS_GROUPS, SETTINGS_GROUPS_P2, SettingsNavRail, SettingsSearch, type Pane } from "./settings-nav";
+export { SETTINGS_GROUPS, SETTINGS_GROUPS_P2, matchPanes, paneFor, panesFor, type Pane };
 
-/**
- * R38 premium pass 3: settings as a grouped rail (desktop) and a grouped list hub (phone), the way native settings
- * apps do it, instead of 12 tabs in one overflowing row. Every URL is unchanged. The large title names the pane you
- * are on, "Settings" sits above it as the eyebrow, and a search box filters panes by name and by what is inside them.
- * rea: files/teardowns/rea/linear/settings-nav-r38.md.
- */
-type Pane = { to: string; label: string; end?: boolean; icon: React.ComponentType<{ className?: string }>; tint: string; keywords: string; hint?: string };
-export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
-  { label: "Workspace", items: [
-    { to: "/app/settings", label: "General", end: true, icon: IconSliders, tint: "#8E8E93", keywords: "time zone language country workspace name logo share links agents keys tools documents export delete workspace", hint: "Workspace defaults, time zone, AI toggle, share links and exports" },
-    { to: "/app/settings/branding", label: "Branding", icon: IconSparkle, tint: "#FF2D55", keywords: "brand theme logo colours colors company font corners dark light preset accent sidebar", hint: "Logo, colours, typography and workspace theme" }, // R77
-    { to: "/app/settings/team", label: "Team", icon: IconTeam, tint: "#0071E3", keywords: "members invite roles admin agents guests remove", hint: "Invite people, assign admin roles and manage seats" },
-    { to: "/app/settings/team-ai", label: "Team AI", icon: IconSparkle, tint: "#AF52DE", keywords: "ai assistant memory remember instructions prompts routines schedule automation chat answers key", hint: "Shared memory, instructions and Team AI routines" }, // TD8
-    { to: "/app/settings/channels", label: "Chat channels", icon: IconChats, tint: "#25D366", keywords: "whatsapp messenger instagram facebook meta chat channels connect number customers", hint: "Connect WhatsApp, Messenger and Instagram channels" }, // C1
-    { to: "/app/settings/apps", label: "Connections", icon: IconPlugZap, tint: "#5E5CE6", keywords: "apps integrations social media post schedule facebook instagram linkedin pinterest reddit youtube slack notion hubspot connect connected accounts mailbox imap smtp gmail outlook webhooks zapier", hint: "External mail accounts (Gmail, Outlook, IMAP), social and webhooks" }, // R80C; R82F (MB-279): mail accounts and webhooks live here too
-    { to: "/app/settings/billing", label: "Billing", icon: IconCreditCard, tint: "#34C759", keywords: "plan invoices card upgrade receipts tax", hint: "Plan, add-ons, payment method and invoices" },
-    { to: "/app/settings/tours", label: "Tours", icon: IconFlag, tint: "#FF9500", keywords: "tours onboarding get started checklist guide walk through new people help", hint: "Onboarding checklists and walkthrough guides" }, // R130
-  ] },
-  { label: "You", items: [
-    { to: "/app/settings/account", label: "Account and security", icon: IconShieldCheck, tint: "#FF9500", keywords: "password two factor passkey sessions devices sign out delete account blocked people", hint: "Profile, password, passkeys, 2FA and active sessions" },
-    { to: "/app/settings/appearance", label: "Appearance", icon: IconMoon, tint: "#5E5CE6", keywords: "theme dark light system accent colour color personal", hint: "Personal light/dark mode and accent preference" }, // R77
-    { to: "/app/settings/notifications", label: "Notifications", icon: IconBell, tint: "#FF3B30", keywords: "push email digest quiet hours sounds badges", hint: "Push, digest timing and quiet hours" },
-    { to: "/app/settings/calendar", label: "Calendar", icon: IconCalendar, tint: "#FF2D55", keywords: "sync working hours booking events time zone", hint: "Working hours, booking links and calendar sync" },
-  ] },
-  { label: "Mail", items: [
-    { to: "/app/settings/mail", label: "Mail routing", icon: IconMail, tint: "#0A84FF", keywords: "inbound outbound forwarding undo send saved replies read status dns", hint: "Undo send, saved replies, forwarding and read receipts" },
-    { to: "/app/settings/mail-apps", label: "Mail apps", icon: IconSmartphone, tint: "#32ADE6", keywords: "imap phone desktop app password apple mail", hint: "App passwords and IMAP/SMTP details for desktop and mobile apps" },
-    { to: "/app/settings/mail-archive", label: "Archive and retention", icon: IconArchive, tint: "#8E8E93", keywords: "retention keep delete years legal hold ediscovery search export case mbox compliance archive", hint: "Retention policies, legal holds and eDiscovery exports" }, // R111
-    { to: "/app/settings/sign-up-emails", label: "Sign-up emails", icon: IconMailCheck, tint: "#AF52DE", keywords: "auth emails branded confirm reset hook secret", hint: "Branded auth emails and custom SMTP/webhook delivery" },
-    { to: "/app/settings/import", label: "Import and export", icon: IconDownload, tint: "#636366", keywords: "import export move data backup download zip csv calendar contacts mail tasks from another app undo", hint: "Move mail, contacts, tasks and calendars into or out of Multies" },
-  ] },
-  { label: "Build", items: [
-    { to: "/app/settings/developers", label: "Developers", icon: IconCode, tint: "#1C1C1E", keywords: "api keys scopes mcp webhooks oauth apps tokens", hint: "API keys, MCP endpoints and OAuth apps" },
-  ] },
-  // P1 layout: one sidebar. The pages the old Workspace sidebar listed beside Settings are here now.
-  { label: "Admin", items: [
-    { to: "/app/activity", label: "Activity", icon: IconActivity, tint: "#8E8E93", keywords: "log audit history changes messages who did what", hint: "Workspace audit log and recent changes" },
-    { to: "/app/settings/data-requests", label: "Data requests", icon: IconShieldCheck, tint: "#30B0C7", keywords: "privacy export delete my data erasure access request personal information", hint: "Privacy access and erasure requests" }, // R112
-    { to: "/console", label: "Operator", icon: IconShield, tint: "#1C1C1E", keywords: "operator platform admin moderation reports console", hint: "Platform operator console and moderation tools" }, // OPS1
-  ] },
-];
-const ALL_PANES = SETTINGS_GROUPS.flatMap((g) => g.items);
-
-/**
- * R121 (layout plan P2, NAV_P2_R121): Mail setup. Mailboxes, Domains and Deliverability leave the Mail sidebar for the one
- * Settings sidebar, next to Routing (was Mail routing), Mail apps, Archive and Sign-up emails. Import and export, which
- * covers more than mail, joins Workspace. Every other group is unchanged.
- */
-const MAIL_SETUP_PANES: Pane[] = [
-  { to: "/app/settings/mailboxes", label: "Mailboxes", icon: IconTeam, tint: "#0071E3", keywords: "mailbox inbox address alias forward role sales support catch all", hint: "Step 2: create team mailboxes and aliases (add your domain first)" },
-  { to: "/app/settings/domains", label: "Domains", icon: IconGlobe, tint: "#30B0C7", keywords: "domain dns records mx spf dkim dmarc verify own name", hint: "Step 1: add your custom domain and verify MX, SPF and DKIM" },
-  { to: "/app/settings/deliverability", label: "Deliverability", icon: IconShieldCheck, tint: "#34C759", keywords: "spam inbox placement health score bounces suppression dmarc reports", hint: "Step 3: monitor DNS health, DMARC reports and bounce suppression" },
-];
-export const SETTINGS_GROUPS_P2: { label: string; items: Pane[] }[] = SETTINGS_GROUPS.map((g) => {
-  const importPane = SETTINGS_GROUPS.flatMap((x) => x.items).find((p) => p.to === "/app/settings/import");
-  if (g.label === "Workspace") return { ...g, items: importPane ? [...g.items, importPane] : g.items };
-  if (g.label === "Mail") return { label: "Mail setup", items: [...MAIL_SETUP_PANES, ...g.items.filter((p) => p.to !== "/app/settings/import").map((p) => (p.to === "/app/settings/mail" ? { ...p, label: "Routing" } : p))] };
-  return g;
-});
-const ALL_PANES_P2 = SETTINGS_GROUPS_P2.flatMap((g) => g.items);
-const groupsNow = () => (isNavP2() ? SETTINGS_GROUPS_P2 : SETTINGS_GROUPS);
-const panesNow = () => (isNavP2() ? ALL_PANES_P2 : ALL_PANES);
-
-export function paneFor(path: string): Pane {
-  const clean = path.replace(/\/+$/, "") || "/app/settings";
-  const all = panesNow();
-  return all.find((p) => p.to !== "/app/settings" && (clean === p.to || clean.startsWith(p.to + "/"))) ?? all[0];
-}
-/** R59: panes tied to a server switch (chat channels, CHAT_CHANNELS) are listed only while it is on. */
-export function panesFor(config: { chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
-  return (p) => (p.to !== "/app/settings/tours" || (!!config?.toursR130 && (role === "owner" || role === "admin"))) && (p.to !== "/app/settings/channels" || !!config?.chatChannels) && (p.to !== "/app/settings/mail-archive" || !!config?.mailArchive) && (p.to !== "/app/settings/data-requests" || !!config?.reporting) && (p.to !== "/app/settings/team-ai" || !!config?.teamaiTd8);
-}
-export function matchPanes(q: string): Pane[] {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const all = panesNow();
-  if (!words.length) return all;
-  return all.filter((p) => { const hay = `${tl("nav", p.label)} ${p.label} ${p.keywords}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
-}
-
-function Tile({ pane, size = "md" }: { pane: Pane; size?: "sm" | "md" }) {
+function MonoTile({ pane }: { pane: Pane }) {
   const I = pane.icon;
   return (
-    <span className={cn("grid shrink-0 place-items-center text-white shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.18),0_1px_1px_rgb(0_0_0/0.12)]", size === "sm" ? "h-[22px] w-[22px] rounded-[6px] [&_svg]:h-[13px] [&_svg]:w-[13px]" : "h-[29px] w-[29px] rounded-[7px] [&_svg]:h-4 [&_svg]:w-4")} style={{ background: pane.tint }} aria-hidden>
+    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-fill text-fg [&_svg]:h-4 [&_svg]:w-4" aria-hidden>
       <I />
     </span>
-  );
-}
-
-function SettingsSearch({ value, onChange, onEnter }: { value: string; onChange: (v: string) => void; onEnter: () => void }) {
-  return (
-    <label className="relative block">
-      <span className="sr-only">{tr("settings.search_settings")}</span>
-      <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-      <input
-        type="search" value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } if (e.key === "Escape") onChange(""); }}
-        placeholder={tr("settings.search_settings")} data-testid="settings-search"
-        className="h-8 w-full rounded-lg border border-line bg-fill/60 pl-8 pr-2 text-[13px] outline-none transition-[box-shadow,border-color] duration-150 placeholder:text-subtle focus:border-brand focus:bg-surface focus:shadow-[0_0_0_3px_rgb(0_113_227/0.18)] max-md:h-11 max-md:rounded-xl max-md:text-[16px]"
-      />
-    </label>
   );
 }
 
@@ -138,6 +45,7 @@ export function SettingsLayout() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const desktopPane = useMediaQuery("(min-width: 768px)");
+  const desktopShell = useMediaQuery("(min-width: 1024px)");
   useEffect(() => { if (loc.hash) setTimeout(() => document.getElementById(loc.hash.slice(1))?.scrollIntoView({ behavior: "smooth" }), 100); }, [loc.hash]);
   const pane = paneFor(loc.pathname);
   const atHub = (loc.pathname.replace(/\/+$/, "") === "/app/settings") && !loc.hash;
@@ -148,34 +56,15 @@ export function SettingsLayout() {
   const groups = groupsNow().map((g) => ({ ...g, items: g.items.filter((i) => shown.includes(i)) })).filter((g) => g.items.length);
   const go = () => { if (shown[0]) { navigate(shown[0].to); setQ(""); } };
   return (
-    <div className="md:grid md:grid-cols-[236px_minmax(0,1fr)] md:gap-8 lg:gap-10">
-      {/* Desktop: a sticky grouped rail. */}
-      <aside className="max-md:hidden">
-        <div className="sticky top-4 space-y-4">
-          <SettingsSearch value={q} onChange={setQ} onEnter={go} />
-          <nav aria-label={tr("common.settings")} className="space-y-4" data-testid="settings-rail">
-            {groups.map((g) => (
-              <div key={tl("nav", g.label)}>
-                <p className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-subtle">{tl("nav", g.label)}</p>
-                <ul className="space-y-px">
-                  {g.items.map((t) => (
-                    <li key={t.to}>
-                      <NavLink to={t.to} end={t.end} data-tour={navTourId(t.to, "pane")} onClick={() => setQ("")} aria-current={pane.to === t.to ? "page" : undefined} className={() => cn(
-                        "group flex h-8 items-center gap-2.5 rounded-lg px-2 text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60",
-                        pane.to === t.to ? "bg-brand-soft font-medium text-fg shadow-[inset_0_0_0_0.5px_rgb(0_113_227/0.25)]" : "text-muted hover:bg-hover hover:text-fg",
-                      )}>
-                        <Tile pane={t} size="sm" />
-                        <span className="truncate">{tl("nav", t.label)}</span>
-                      </NavLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            {!groups.length && <p className="px-2 text-[13px] text-muted">No setting matches “{q}”.</p>}
-          </nav>
-        </div>
-      </aside>
+    <div className={cn(!desktopShell && "md:grid md:grid-cols-[236px_minmax(0,1fr)] md:gap-8")}>
+      {/* Tablet (768..1023px): ContextSidebar is not mounted, so show the Settings rail beside the pane. Desktop (>=1024px) renders it in ContextSidebar. */}
+      {desktopPane && !desktopShell && (
+        <aside>
+          <div className="sticky top-4">
+            <SettingsNavRail />
+          </div>
+        </aside>
+      )}
 
       <div className="min-w-0">
         {/* Phone: the hub is a grouped list; every pane gets a back row. */}
@@ -191,7 +80,7 @@ export function SettingsLayout() {
                     {g.items.map((t, i) => (
                       <li key={t.to}>
                         <NavLink to={t.to === "/app/settings" ? "/app/settings/general" : t.to} data-tour={navTourId(t.to, "pane")} className="flex min-h-[48px] items-center gap-3 pl-4 pr-3 transition-colors duration-150 active:bg-hover">
-                          <Tile pane={t} />
+                          <MonoTile pane={t} />
                           <span className={cn("flex min-h-[48px] flex-1 items-center justify-between gap-2 py-2 text-[16px]", i > 0 && "border-t border-line")}>
                             <span className="min-w-0">
                               <span className="block truncate">{tl("nav", t.label)}</span>
@@ -215,7 +104,7 @@ export function SettingsLayout() {
         )}
         <div className={cn(atHub && "max-md:hidden")}>
           <div className="mb-6 flex items-center gap-3 max-md:mb-4">
-            <span className="max-md:hidden"><Tile pane={pane} /></span>
+            <span className="max-md:hidden"><MonoTile pane={pane} /></span>
             <div className="min-w-0">
               <p className="text-[13px] font-semibold text-brand-hover max-md:hidden">{tr("common.settings")}</p>
               <h1 className="large-title" data-testid="settings-title">{tl("nav", pane.label)}</h1>
@@ -473,6 +362,8 @@ interface InboundKey { id: string; createdAt: string; lastUsedAt: string | null 
 
 function InboundSection() {
   const qc = useQueryClient();
+  const domains = useDomains();
+  const hasAutoMx = domains.data?.some((d) => d.records.some((r) => r.type === "MX" && !/\.mx\.cloudflare\.net\.?$/i.test(r.value)));
   const keys = useQuery({ queryKey: ["inbound-keys"], queryFn: async () => (await api.get<{ keys: InboundKey[] }>("/inbound-keys")).keys });
   const [created, setCreated] = useState<{ id: string; secret: string; webhookUrl: string } | null>(null);
   const create = useMutation({
@@ -488,8 +379,14 @@ function InboundSection() {
   const webhook = `${window.location.origin}/api/inbound/cloudflare`;
   return (
     <Section id="inbound" title={tr("settings.inbound_mail")} description={<>{tr("settings.cloudflare_email_routing_receives_your_mail_and")}</>}>
+      {hasAutoMx && (
+        <div className="mb-4 rounded-xl border border-brand/20 bg-brand/5 px-3.5 py-2.5 text-[13px] text-fg" data-testid="inbound-auto-mx-note">
+          <p className="font-medium">Automatic inbound mail is active</p>
+          <p className="mt-0.5 text-muted">Hosted domains configured with Multies receiving MX records receive mail automatically without deploying a Cloudflare Email Worker.</p>
+        </div>
+      )}
       <ol className="space-y-4 text-sm">
-        <Step n={1} title={tr("settings.point_your_domain_at_cloudflare_email_routing")}>Add the domain to Cloudflare and enable <b className="font-medium">Email → Email Routing</b>. Your domain page will show the MX and SPF checks turn green.</Step>
+        <Step n={1} title={tr("settings.point_your_domain_at_cloudflare_email_routing")}>Add the domain on the Domains page and verify MX and SPF. For custom Cloudflare zones without hosted MX, enable <b className="font-medium">Email → Email Routing</b> in Cloudflare.</Step>
         <Step n={2} title={tr("settings.create_a_signing_key")}>
           <div className="mt-2 space-y-2">
             {keys.isPending ? <Skeleton className="h-12" /> : keys.data?.map((k) => (
@@ -505,7 +402,7 @@ function InboundSection() {
           </div>
         </Step>
         <Step n={3} title={tr("settings.deploy_the_email_worker")}>
-          <p>Route your domain catch-all to the Multies inbound email handler so incoming messages arrive in your mailboxes.</p>
+          <p>Only needed for custom Cloudflare Email Routing zones or self-hosted deployments.</p>
           <details className="mt-2 rounded-lg border border-line bg-elevated/40 px-3 py-2 text-xs">
             <summary className="cursor-pointer font-medium text-fg">Self-hosted and operator worker setup</summary>
             <p className="mt-2 text-muted">From the <code className="font-mono text-[12px]">email-worker/</code> folder, set the webhook URL and key, then route your catch-all to the worker.</p>

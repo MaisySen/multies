@@ -16,7 +16,7 @@ import { ClashBadge } from "./schedule-r38"; // R38: date clash badge
 import { CardQuickEdits, CardTitle, MoveHandle } from "./board-card-edit"; // R36
 import { tone } from "@/web/components/app-bits";
 import { TypeIcon } from "./task-type";
-import { TagChips } from "./tasks-r84"; // R84: coloured workspace tags
+import { AvatarStack, TagChips } from "./tasks-r84"; // R84: coloured workspace tags & assignee stacks
 import { LimitChip, LimitMenu, overLimitToast } from "./board-lanes"; // R34 (MB-186)
 import { limitState, wouldExceed, type BoardLimits, type ColumnLimit } from "@/shared/board-lanes";
 import { tl, tr } from "@/web/i18n"; // POL4 (HQ MB-356)
@@ -40,9 +40,11 @@ export function TaskCard({ t, onOpen, dragging, handle, project }: { t: Task; on
         {t.commentCount > 0 && <span className="inline-flex items-center gap-0.5"><IconChat className="h-3 w-3" />{t.commentCount}</span>}
         <span className="ml-auto flex min-w-0 items-center gap-1.5">
           {project && <CardQuickEdits t={t} project={project} />}
-          {!project && t.assignee && (isAgentLike(t.assignee)
-            ? <span className="grid h-5 w-5 place-items-center rounded-full bg-brand-soft text-brand-hover" title={`${t.assignee.name} (agent)`}><IconAgent className="h-3 w-3" /></span>
-            : <span title={t.assignee.name}><Avatar label={initials(t.assignee.name)} className="h-5 w-5 text-[9px]" /></span>)}
+          {!project && ((t.assignees?.length ?? 0) > 1
+            ? <AvatarStack people={t.assignees!} max={3} size="sm" />
+            : t.assignee && (isAgentLike(t.assignee)
+              ? <span className="grid h-5 w-5 place-items-center rounded-full bg-brand-soft text-brand-hover" title={`${t.assignee.name} (agent)`}><IconAgent className="h-3 w-3" /></span>
+              : <span title={t.assignee.name}><Avatar label={initials(t.assignee.name)} className="h-5 w-5 text-[9px]" /></span>))}
           {handle}
         </span>
       </div>

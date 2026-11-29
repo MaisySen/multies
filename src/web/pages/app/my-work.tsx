@@ -2,7 +2,7 @@
 import { formatDateIn } from "@/web/i18n/intl"; // R104
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toastSuccess } from "@/web/lib/toast-lazy";
 import { formatCount } from "@/web/lib/format-count";
 import { api } from "@/web/lib/api";
 import { lazyPage } from "@/web/components/lazy-page";
@@ -115,9 +115,9 @@ export function MyWorkPage() {
       try { await api.post("/my-day", { day: new Date().toLocaleDateString("en-CA"), taskId: task.id, start: null, minutes: 30 }); } catch { /* the task stands; it just is not on the day */ }
       await qc.invalidateQueries({ queryKey: ["my-day"] });
       setMadeTask(task.id);
-      toast.success(`Added ${task.ref} to today`);
+      toastSuccess(`Added ${task.ref} to today`);
     } else {
-      toast.success(`Added ${task.ref}`, { action: { label: "Open", onClick: () => navigate(`/app/tasks?task=${task.id}`) } });
+      toastSuccess(`Added ${task.ref}`, { action: { label: "Open", onClick: () => navigate(`/app/tasks?task=${task.id}`) } });
     }
   };
   const w = q.data;

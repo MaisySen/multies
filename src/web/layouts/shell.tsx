@@ -21,8 +21,9 @@ import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { Kbd } from "@/web/components/ui/misc";
 import { api } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
-import { openPalette } from "@/web/lib/shortcuts";
+import { openPalette } from "@/web/lib/shortcut-events";
 import { isFavourite, ownsSidebar, resetLayout, setLayout, sidebarHiddenOn, toggleFavourite, toggleSidebar, useLayout, type Favourite } from "@/web/lib/layout-prefs";
+import { SettingsNavRail } from "@/web/pages/app/settings-nav";
 import { breadcrumbs, createItems, isNavP2, pageFor, SOCIAL_NEW, type CreateKind, type IconKey, type NavFlags, type Section, type SectionId } from "./shell-nav";
 import { sectionBadge, withoutHidden } from "@/shared/nav-menu"; // R121
 import { openCustomiseMenu } from "@/web/lib/customise-menu"; // R121
@@ -150,7 +151,10 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
             className={buttonClass("primary", "sm", "w-full justify-start")}><IconCompose className="h-4 w-4" aria-hidden />{tr("shell.new_post")}</Link>
         </div>
       )}
-      <nav aria-label={tl("nav", section.label)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+      {section.id === "workspace" ? (
+        <SettingsNavRail className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 pt-1" />
+      ) : (
+        <nav aria-label={tl("nav", section.label)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         <div className="space-y-px">
           {section.pages.map((p) => {
             const Icon = NAV_ICONS[p.icon];
@@ -215,6 +219,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
           </div>}
         </>}
       </nav>
+      )}
       {footer}
     </div>
   );

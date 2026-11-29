@@ -7,13 +7,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCalendar, IconCheck, IconFileEdit, IconFlag, IconUser } from "@/web/components/ui/icon";
+import { IconAgent, IconCalendar, IconCheck, IconFileEdit, IconFlag, IconUser } from "@/web/components/ui/icon";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Avatar } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
 import { initials, initialsLabel } from "@/web/lib/format";
 import { cleanTitle, dueInputValue, editTask } from "@/web/lib/inline-task-edit";
-import { PRIORITY_COLOR, PRIORITY_LABEL, dueLabel, isOverdue, useAssignees, useProjects, type Priority, type Project, type Task } from "./data";
+import { isAgentLike, PRIORITY_COLOR, PRIORITY_LABEL, dueLabel, isOverdue, useAssignees, useProjects, type Priority, type Project, type Task } from "./data";
 
 const keep = { onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(), onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
 const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low", "none"];
@@ -61,7 +61,37 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
   const qc = useQueryClient();
   const people = useAssignees();
   const [dueOpen, setDueOpen] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const assignRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!assignOpen) return;
+    const onDown = (e: MouseEvent) => { if (!assignRef.current?.contains(e.target as Node)) setAssignOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setAssignOpen(false); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [assignOpen]);
+  const currentAssignees = t.assignees?.length ? t.assignees : (t.assignee ? [t.assignee] : []);
+  const currentKeys = currentAssignees.map((a) => `${a.type}:${a.id}`);
+  const visInitials = currentAssignees.slice(0, 3).map((a) => initials(a.name)).join(" ") + (currentAssignees.length > 3 ? ` +${currentAssignees.length - 3}` : "");
+  const assignLabel = currentAssignees.length === 0
+    ? "Assign"
+    : currentAssignees.length === 1
+      ? initialsLabel("Assignee", currentAssignees[0]!.name)
+      : `Assignees ${visInitials}: ${currentAssignees.map((a) => a.name).join(", ")}`;
   const save = (patch: Record<string, unknown>, display: (x: Task) => Task, doneMsg?: string) => void editTask(qc, t, patch, display, doneMsg);
+  const togglePerson = (p: NonNullable<typeof people.data>[number]) => {
+    const nextKeys = currentKeys.includes(p.id)
+      ? currentKeys.filter((k) => k !== p.id)
+      : [...currentKeys, p.id].slice(0, 10);
+    const byKey = new Map<string, Task["assignees"] extends (infer A)[] | undefined ? A : never>();
+    for (const a of currentAssignees) byKey.set(`${a.type}:${a.id}`, a);
+    if (!byKey.has(p.id)) {
+      byKey.set(p.id, { type: p.type, id: p.id.split(":")[1] ?? p.id, name: p.name, email: p.email });
+    }
+    const nextList = nextKeys.map((k) => byKey.get(k)!).filter(Boolean);
+    save({ assignees: nextKeys }, (x) => ({ ...x, assignees: nextList, assignee: nextList[0] ?? null, assigneeId: nextKeys[0] ?? null }));
+  };
   return (
     <span {...keep} className="flex items-center gap-0.5" data-testid="card-quick-edits">
       {/* The column already says the status, so its chip shows on hover or keyboard focus only (no extra ink at rest). */}
@@ -102,18 +132,48 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
       {/* R44: the avatar's initials are visible text (axe reads on screen text, aria-hidden or not), so the name must contain
           them as a whole word (WCAG 2.5.3). Not in brackets: axe drops parenthetical text before it compares, which is why
           R43's "Assignee: Ann Brown (AB)" still failed. */}
-      <Menu align="end" label={t.assignee ? initialsLabel("Assignee", t.assignee.name) : "Assign"} trigger={
-        <button type="button" className={chip} data-testid="card-assignee">
-          {t.assignee ? <Avatar label={initials(t.assignee.name)} className="h-5 w-5 text-[9px]" /> : <IconUser className="h-3.5 w-3.5" />}
-        </button>}>
-        <MenuItem onSelect={() => t.assigneeId && save({ assignee: null }, (x) => ({ ...x, assigneeId: null, assignee: null }))} icon={<IconUser className="h-3.5 w-3.5" />}>No one</MenuItem>
-        {(people.data ?? []).slice(0, 12).map((p) => (
-          <MenuItem key={p.id} onSelect={() => p.id !== t.assigneeId && save({ assignee: p.id }, (x) => ({ ...x, assigneeId: p.id, assignee: { type: p.type, id: p.id.split(":")[1], name: p.name, email: p.email } }))}
-            icon={<Avatar label={initials(p.name)} className="h-5 w-5 text-[9px]" />}>
-            <span className="flex-1 truncate">{p.name}</span>{p.id === t.assigneeId && <IconCheck className="h-3.5 w-3.5 text-brand" />}
-          </MenuItem>
-        ))}
-      </Menu>
+      <span ref={assignRef} className="relative">
+        <button type="button" className={chip} aria-label={assignLabel} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
+          {currentAssignees.length > 1 ? (
+            <span className="inline-flex items-center">
+              {currentAssignees.slice(0, 3).map((a, i) => (
+                <Avatar key={`${a.type}:${a.id}`} label={initials(a.name)} className={cn("h-5 w-5 text-[9px] ring-2 ring-surface", i > 0 && "-ml-1.5")} />
+              ))}
+              {currentAssignees.length > 3 && (
+                <span className="-ml-1.5 grid h-5 w-5 place-items-center rounded-full bg-fill text-[9px] font-semibold text-muted ring-2 ring-surface">+{currentAssignees.length - 3}</span>
+              )}
+            </span>
+          ) : currentAssignees.length === 1 ? (
+            isAgentLike(currentAssignees[0]!)
+              ? <span className="grid h-5 w-5 place-items-center rounded-full bg-brand-soft text-brand-hover"><IconAgent className="h-3 w-3" /></span>
+              : <Avatar label={initials(currentAssignees[0]!.name)} className="h-5 w-5 text-[9px]" />
+          ) : (
+            <IconUser className="h-3.5 w-3.5" />
+          )}
+        </button>
+        {assignOpen && (
+          <div role="listbox" aria-label="Assignees" aria-multiselectable="true"
+            className="absolute right-0 z-50 mt-1.5 min-w-52 animate-pop-in rounded-[var(--radius-r14)] border border-line bg-elevated p-1 shadow-pop">
+            <button type="button" role="option" aria-selected={currentKeys.length === 0}
+              onClick={() => { if (currentKeys.length > 0) save({ assignees: [] }, (x) => ({ ...x, assignees: [], assigneeId: null, assignee: null })); }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-fg/90 outline-none transition-colors hover:bg-hover focus-visible:bg-hover">
+              <IconUser className="h-3.5 w-3.5 shrink-0" />
+              <span className="flex-1">No one</span>
+            </button>
+            {(people.data ?? []).slice(0, 12).map((p) => {
+              const selected = currentKeys.includes(p.id);
+              return (
+                <button key={p.id} type="button" role="option" aria-selected={selected} onClick={() => togglePerson(p)}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-fg/90 outline-none transition-colors hover:bg-hover focus-visible:bg-hover">
+                  <Avatar label={initials(p.name)} className="h-5 w-5 shrink-0 text-[9px]" />
+                  <span className="flex-1 truncate">{p.name}</span>
+                  {selected && <IconCheck className="h-3.5 w-3.5 shrink-0 text-brand" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </span>
     </span>
   );
 }

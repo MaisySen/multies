@@ -10,24 +10,31 @@ import { queryRetry } from "./lib/load-errors-t1g"; // T1G
 import { configQueryOptions, qk } from "./lib/queries";
 import type { PublicConfig } from "./lib/types";
 import { captureWarning, scheduleSentry, tracksErrors } from "./lib/sentry";
+import { useAfterFirstPaint } from "./lib/after-first-paint";
 import { ErrorBoundary } from "./components/error-boundary";
 import { lazyPage } from "./components/lazy-page";
 import { applyMeta } from "./components/seo";
 
 const ThemedToaster = lazyPage(() => import("./components/toaster-lazy"), "ThemedToaster", { quiet: true });
+const ProductAnalytics = lazyPage(() => import("./components/product-analytics"), "ProductAnalytics", { quiet: true });
 function ToasterMount() {
-  const [on, setOn] = useState(() => window.location.pathname.startsWith("/app"));
+  const painted = useAfterFirstPaint();
+  const [on, setOn] = useState(false);
   useEffect(() => {
     if (on) return;
+    if (painted && window.location.pathname.startsWith("/app")) { setOn(true); return; }
     const enable = () => setOn(true);
     window.addEventListener("pointerdown", enable, { once: true, passive: true });
     window.addEventListener("keydown", enable, { once: true, passive: true });
     const stop = router.subscribe((s) => { if (s.location.pathname.startsWith("/app")) { stop(); setOn(true); } });
     return () => { window.removeEventListener("pointerdown", enable); window.removeEventListener("keydown", enable); stop(); };
-  }, [on]);
+  }, [on, painted]);
   return on ? <Suspense fallback={null}><ThemedToaster /></Suspense> : null;
 }
-import { ProductAnalytics } from "./components/product-analytics";
+function AnalyticsMount({ subscribe }: { subscribe: (fn: (path: string) => void) => () => void }) {
+  const painted = useAfterFirstPaint();
+  return painted ? <Suspense fallback={null}><ProductAnalytics subscribe={subscribe} /></Suspense> : null;
+}
 import "./index.css";
 import { prefetchOnIntent, prefetchRoute } from "./lib/prefetch";
 import { authProvidersQuery, isAuthLayoutPath } from "./lib/auth-providers";
@@ -142,7 +149,7 @@ const render = () => { if (prerenderedAuth) delete rootEl.dataset.prerendered; c
         <LanguageRoot><RouterProvider router={router} /></LanguageRoot>
       </ErrorBoundary>
       <ToasterMount />
-      {!privatePage && <ProductAnalytics subscribe={beaconRoutes} />}
+      {!privatePage && <AnalyticsMount subscribe={beaconRoutes} />}
     </QueryClientProvider>
   </StrictMode>,
 ); };
@@ -167,7 +174,7 @@ const hydrate = () => {
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <ToasterMount />
-        {!privatePage && <ProductAnalytics subscribe={beaconRoutes} />}
+        {!privatePage && <AnalyticsMount subscribe={beaconRoutes} />}
       </QueryClientProvider>
     </StrictMode>,
   );

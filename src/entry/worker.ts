@@ -47,7 +47,7 @@ import { loadBody, syncConnection } from "../server/services/connect/sync";
 import { LiveBudget, LiveMail, type LiveTouch } from "../server/services/connect/live";
 import { withReadRetry } from "../server/lib/d1-busy";
 import { withWriteMeter } from "../server/services/workspace-budget";
-import { BRAND_CACHE, htmlCacheControl, AUTH_CARD_PATH, loginHtmlFor, originHintsFor, publicHtmlFor, shellFor, withOriginHints, type LoginPrerender } from "../shared/prerender-shell";
+import { BRAND_CACHE, htmlCacheControl, AUTH_CARD_PATH, loginHtmlFor, publicHtmlFor, shellFor, withOriginHints, type LoginPrerender } from "../shared/prerender-shell";
 import { loginVariant, type LoginVariantOf } from "../server/auth/config";
 import { authFor } from "../server/auth";
 import { endWarmup, replayD1, warmHotRoutes, WARM_SECRET, type WarmFixture, type WarmReport } from "./warmup";
@@ -508,7 +508,9 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   if (embedForm) headers = { ...formPageHeaders, csp: frameableCsp(formPageHeaders.csp) };
   const asset = await env.ASSETS.fetch(request);
   if (asset.status !== 404) {
-    const res = withSecurityHeaders(asset, headers);
+    const ct = asset.headers.get("content-type") ?? "";
+    const assetHeaders = !ct.startsWith("text/html") && !url.pathname.startsWith("/brand/") ? { csp: API_CSP, hsts: headers.hsts } : headers;
+    const res = withSecurityHeaders(asset, assetHeaders);
     // Hashed build files never change; everything else revalidates.
     if (url.pathname.startsWith("/assets/")) res.headers.set("cache-control", "public, max-age=31536000, immutable");
     // R34: brand marks (the provider logos on sign in) are kept a year, revalidated in the background after that.
@@ -527,7 +529,7 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   }
   // Every app route renders the app shell, which routes client-side.
   const shell = typeof __MYMAIL_SHELL_HTML__ === "string"
-    ? new Response(withOriginHints((AUTH_CARD_PATH.test(url.pathname) && typeof __MYMAIL_LOGIN_PRERENDER__ === "object" ? loginHtmlFor(url.pathname, url.search, __MYMAIL_LOGIN_PRERENDER__, loginCardFor(env)) : null) ?? shellFor(url.pathname, __MYMAIL_SHELL_HTML__, typeof __MYMAIL_LANDING_HTML__ === "string" ? __MYMAIL_LANDING_HTML__ : null, typeof __MYMAIL_AUTH_HTML__ === "string" ? __MYMAIL_AUTH_HTML__ : null, typeof __MYMAIL_PUBLIC_HTML__ === "object" ? __MYMAIL_PUBLIC_HTML__ : null), originHintsFor(envVar(env, "SENTRY_DSN_WEB"))), { headers: { "content-type": "text/html; charset=utf-8" } })
+    ? new Response(withOriginHints((AUTH_CARD_PATH.test(url.pathname) && typeof __MYMAIL_LOGIN_PRERENDER__ === "object" ? loginHtmlFor(url.pathname, url.search, __MYMAIL_LOGIN_PRERENDER__, loginCardFor(env)) : null) ?? shellFor(url.pathname, __MYMAIL_SHELL_HTML__, typeof __MYMAIL_LANDING_HTML__ === "string" ? __MYMAIL_LANDING_HTML__ : null, typeof __MYMAIL_AUTH_HTML__ === "string" ? __MYMAIL_AUTH_HTML__ : null, typeof __MYMAIL_PUBLIC_HTML__ === "object" ? __MYMAIL_PUBLIC_HTML__ : null), ""), { headers: { "content-type": "text/html; charset=utf-8" } })
     : await env.ASSETS.fetch(new Request(new URL("/", url), { headers: request.headers }));
   // Unknown pages still get the app (it shows page-not-found) but with a real 404 status.
   const res = withSecurityHeaders(new Response(request.method === "HEAD" ? null : shell.body, { status: isKnownPage(url.pathname) ? 200 : 404, headers: shell.headers }), headers);
