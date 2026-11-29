@@ -131,6 +131,24 @@ describe("Wave D verification (MPLAT-81, 34, 40, 42, 53, 63, 104)", () => {
     );
     expect(brandRes.status).toBe(200);
     expect(brandRes.headers.get("content-security-policy")).not.toBe(API_CSP);
+
+    const swRes = await worker.fetch(
+      new Request("https://multies.si/sw.js"),
+      {
+        ASSETS: {
+          fetch: async () => new Response("// sw", { status: 200, headers: { "content-type": "application/javascript" } }),
+        },
+      } as unknown as Parameters<typeof worker.fetch>[1],
+      { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as Parameters<typeof worker.fetch>[2],
+    );
+    expect(swRes.status).toBe(200);
+    expect(swRes.headers.get("content-security-policy")).not.toBe(API_CSP);
+
+    const buildWorkerSrc = readFileSync(join(__dirname, "..", "scripts/build-worker.ts"), "utf8");
+    expect(buildWorkerSrc).toContain('"/favicon.svg"');
+    expect(buildWorkerSrc).toContain('"/site.webmanifest"');
+    expect(buildWorkerSrc).toContain('"/sitemap.xml"');
+    expect(buildWorkerSrc).toContain("content-security-policy: ${API_CSP}");
   });
 
   it("MPLAT-34, MPLAT-40, MPLAT-63: boot bundle deferrals, unified Settings shell, wider Settings column, and inbound auto-MX note", () => {
