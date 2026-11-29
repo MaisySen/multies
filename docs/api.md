@@ -1131,7 +1131,6 @@ R35: a board view may also store `lanes` (none, assignee, epic, priority or proj
 - `PATCH /api/v1/docs/{id}` takes `text` (plain text, `#` headings and `-` bullets) to replace the body, as create does (MB-58).
 - `PATCH /api/v1/threads/{id}` with `{ status?, userId? }` (`assigneeId` also accepted): owner and status in one call (MB-59).
 - `POST /api/v1/messages` takes `replyTo`, the address replies should go to (MB-61).
-- MB-8: `POST /api/mailboxes` and `POST /api/v1/mailboxes` take `type` (`personal` or `shared`) and `ownerUserId`. A personal mailbox belongs to `ownerUserId`, a person member of the workspace (not an AI agent member). Only that person, and the people they share it with, open it; owners and admins manage it but can't read it. Personal without `ownerUserId`, an owner outside the workspace or an agent member answers 422. `ownerUserId` with a shared mailbox answers 422. Without `type` the mailbox is shared, as before. v1 mailbox objects carry `type` and `ownerUserId`. The audit entry `mailbox.created` records both.
 - `PATCH /api/v1/mailboxes/{id}` with `{ displayName?, replyTo? }`: a mailbox's default Reply-To, carried by every send from it that names none (`replyTo` on the send still wins; `null` or `""` clears it). Mailbox objects carry `replyTo`. Settings, Mailboxes, Edit has the same field ("Replies go to") and MCP has `set_mailbox_reply_to` (MB-61).
 - `POST /api/v1/auth-email-hooks` answers with `hook.setup`, the Supabase steps besides the URL, including the SMTP placeholder and rate limit without which Supabase stays at 2 auth emails an hour (MB-57).
 
@@ -1178,6 +1177,10 @@ Agent members are workspace members of kind `agent` (see docs/adr/0008-agents-as
 - Task assignees and chat people mark agent members `isAgent: true` (assignee `member:<userId>`), and a task assigned to one shows `assignee.isAgent: true` with no email.
 - Session routes for the app: `GET /api/team/agents`, `PATCH /api/team/agents/{userId}` (admins), and `POST /api/team/agents` with the same new fields.
 - MCP: `list_agent_members`, `create_agent_member`, `update_agent_member`.
+## Mailboxes: personal or shared (MB-8)
+
+`POST /api/mailboxes` and `POST /api/v1/mailboxes` take `type` (`personal` or `shared`) and `ownerUserId`. A personal mailbox belongs to `ownerUserId`, a person member of the workspace (not an AI agent member). Only that person, and the people they share it with, open it; owners and admins manage it but can't read it. Personal without `ownerUserId`, an owner outside the workspace or an agent member answers 422. `ownerUserId` with a shared mailbox answers 422. Without `type` the mailbox is shared, as before. v1 mailbox objects carry `type` and `ownerUserId`. A personal mailbox at a member's sign in address can belong only to that member (422 otherwise), because it receives their account mail. The audit entry `mailbox.created` records type and owner.
+
 ## Share links (R26, MB-87)
 
 A read only link to a doc or a project board for someone who is not in the workspace (a client or a partner), without making them a guest.

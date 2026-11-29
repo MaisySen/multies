@@ -111,6 +111,44 @@ describe("MB-8: create a personal or a shared address on a linked domain", () =>
     expect((await ctx.db.select({ id: mailboxes.id }).from(mailboxes).where(eq(mailboxes.orgId, orgId))).length).toBe(0);
   });
 
+  it("refuses a personal address at a member's sign in address for anyone but that member (review R1)", async () => {
+    const pat = await join("pat@acme.io", "Pat Person", "member");
+    const max = await join("max@acme.io", "Max Member", "member");
+    const key = (await owner.post("/api/developer/keys", { name: "Setup" })).body.secret as string;
+    const wrong = await owner.post("/api/mailboxes", { domainId, localPart: "pat", displayName: "Pat", type: "personal", ownerUserId: max.id });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body.error.details.fields.ownerUserId).toContain("sign in address of another member");
+    expect((await v1(key, "POST", "/mailboxes", { domainId, localPart: "pat", displayName: "Pat", type: "personal", ownerUserId: max.id })).status).toBe(422);
+    expect(await ctx.db.select({ id: mailboxes.id }).from(mailboxes).where(eq(mailboxes.address, "pat@acme.io")).get()).toBeUndefined();
+    // The member who signs in with the address may own it. The P37 notice and audit entry still come.
+    const right = await owner.post("/api/mailboxes", { domainId, localPart: "pat", displayName: "Pat", type: "personal", ownerUserId: pat.id });
+    expect(right.status).toBe(201);
+    expect(right.body.mailbox).toMatchObject({ personal: true, ownerUserId: pat.id });
+    const p37 = await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.action, "mailbox.created_at_member_login"), eq(auditLogs.targetId, right.body.mailbox.id))).get();
+    expect(p37).toBeDefined();
+  });
+
+  it("keeps a personal address closed to admins on every path: open by id, list, send and app passwords (review R5)", async () => {
+    const ada = await join("ada@acme.io", "Ada Admin", "admin");
+    const pat = await join("pat@acme.io", "Pat Person", "member");
+    const id = (await ada.c.post("/api/mailboxes", { domainId, localPart: "pat.lee", displayName: "Pat Lee", type: "personal", ownerUserId: pat.id })).body.mailbox.id as string;
+    await deliverInbound(ctx.deps, inboundMail("pat.lee@acme.io", "friend@example.com", "PRIVATE-R5", "only for pat"));
+    const msgId = ((await pat.c.get(`/api/mail/messages?folder=inbox&mailbox=${id}&limit=20`)).body.messages as { id: string }[])[0]!.id;
+    expect((await pat.c.get(`/api/mail/messages/${msgId}`)).status).toBe(200);
+    for (const c of [ada.c, owner]) {
+      expect([403, 404]).toContain((await c.get(`/api/mail/messages/${msgId}`)).status);
+      const byBox = await c.get(`/api/mail/messages?folder=inbox&mailbox=${id}&limit=20`);
+      expect(JSON.stringify(byBox.body)).not.toContain("PRIVATE-R5");
+      expect([403, 404]).toContain((await c.post("/api/mail/send", { mailboxId: id, to: ["x@example.com"], subject: "s", text: "t" })).status);
+      expect([403, 404]).toContain((await c.post(`/api/mail-access/mailboxes/${id}/app-passwords`, { name: "Phone" })).status);
+    }
+    // The owner sends, and gets past the access check for an app password (this test server has no mail server: 409).
+    expect((await pat.c.post("/api/mail/send", { mailboxId: id, to: ["x@example.com"], subject: "s", text: "t" })).status).toBeLessThan(300);
+    const apw = await pat.c.post(`/api/mail-access/mailboxes/${id}/app-passwords`, { name: "Phone" });
+    expect(apw.status).toBe(409);
+    expect(apw.body.error.code).toBe("mail_server_not_connected");
+  }, 60_000);
+
   it("does not let a member create an address of any type", async () => {
     const max = await join("max@acme.io", "Max Member", "member");
     const r = await max.c.post("/api/mailboxes", { domainId, localPart: "max", displayName: "Max", type: "personal", ownerUserId: max.id });

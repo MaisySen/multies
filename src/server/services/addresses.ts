@@ -73,7 +73,16 @@ export async function createMailbox(db: DB, orgId: string, input: CreateMailboxI
   await assertAddressFree(db, address);
   // MB-8: a personal address belongs to 1 person member of this workspace. Not an agent member, not someone outside.
   const personal = input.type === "personal";
-  if (personal) await assertPersonalOwner(db, orgId, input.ownerUserId);
+  if (personal) {
+    await assertPersonalOwner(db, orgId, input.ownerUserId);
+    // MB-8 (review R1): a personal address at a member's sign in address receives that member's account mail
+    // (password resets). It can belong only to that member, never to someone else.
+    const signer = await memberSigningInAs(db, orgId, address);
+    if (signer && signer.userId !== input.ownerUserId) {
+      const message = `${address} is the sign in address of another member. A personal address there can belong only to that member.`;
+      throw new HttpError(422, "validation_failed", message, { fields: { ownerUserId: message } });
+    }
+  }
   const id = newId("mbx");
   await db.insert(mailboxes).values({ id, orgId, domainId: d.id, localPart: input.localPart, address, displayName: input.displayName, quotaMb, personal, ownerUserId: personal ? input.ownerUserId! : null });
   // PRIV1b (P37): a mailbox at a colleague's sign in address receives their account mail (password resets).

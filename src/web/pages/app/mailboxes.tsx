@@ -229,7 +229,7 @@ function CreateMailboxDialog({ open, onClose, domains }: { open: boolean; onClos
           {errors.type && <p className="text-xs text-bad">{errors.type}</p>}
         </fieldset>
         {type === "personal" && (
-          <Field label="Belongs to" hint={roleHint ? `${localPart}@ is usually a team address. Pick Shared if more than one person reads it.` : "This person can also sign in to Outlook or other mail apps with an app password."} error={errors.ownerUserId}>
+          <Field label="Belongs to" hint={roleHint ? `${localPart}@ is usually a team address. Pick Shared if more than one person reads it.` : "Only this person, and the people they share it with, can read it."} error={errors.ownerUserId}>
             {(p) => (
               <Select {...p} value={effectiveOwner} onChange={(e) => setOwnerUserId(e.target.value)}>
                 {people.map((person) => <option key={person.userId} value={person.userId}>{person.name}{person.email ? ` (${person.email})` : ""}</option>)}
