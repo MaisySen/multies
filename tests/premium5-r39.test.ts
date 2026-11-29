@@ -2,32 +2,30 @@ import { describe, expect, it } from "vitest";
 import { connectionStatus, factorStatus, isRoleLocalPart, mailboxKind, ROLE_LOCAL_PARTS, PLAIN_STATUS_LABELS, teamHeadline } from "@/web/lib/premium5-r39";
 
 describe("R39 premium pass 5 rules", () => {
-  const box = { id: "b1", localPart: "ana" };
-  it("reads a mailbox kind from who can open it", () => {
-    expect(mailboxKind(box, [])).toBe("personal");
-    expect(mailboxKind(box, [{ kind: "human", mailboxIds: ["b1"] }])).toBe("personal");
-    expect(mailboxKind(box, [{ kind: "human", mailboxIds: ["b1"] }, { kind: "human", mailboxIds: ["b1", "b2"] }])).toBe("shared");
-    expect(mailboxKind(box, [{ kind: "human", mailboxIds: ["b1"] }, { kind: "agent", mailboxIds: ["b1"] }])).toBe("agent");
-    // owners and admins (a null list) are not counted
-    expect(mailboxKind(box, [{ kind: "human", mailboxIds: null }, { kind: "human", mailboxIds: null }])).toBe("personal");
+  // MB-8: the kind comes from the stored type (personal), not from the address or the number of grants.
+  it("reads a mailbox kind from the stored type", () => {
+    expect(mailboxKind({ id: "b1", personal: true }, [])).toBe("personal");
+    expect(mailboxKind({ id: "b1", personal: true }, [{ kind: "human", mailboxIds: ["b1"] }, { kind: "human", mailboxIds: ["b1", "b2"] }])).toBe("personal");
+    expect(mailboxKind({ id: "b1" }, [])).toBe("shared");
+    expect(mailboxKind({ id: "b1", personal: false }, [{ kind: "human", mailboxIds: ["b1"] }])).toBe("shared");
+    expect(mailboxKind({ id: "b1", personal: false }, [{ kind: "human", mailboxIds: ["b1"] }, { kind: "agent", mailboxIds: ["b1"] }])).toBe("agent");
+    // owners and admins (a null list) change nothing
+    expect(mailboxKind({ id: "b1", personal: false }, [{ kind: "human", mailboxIds: null }])).toBe("shared");
   });
-  it("treats role addresses as shared", () => {
-    expect(mailboxKind({ id: "x", localPart: "Support" }, [])).toBe("shared");
-    expect(mailboxKind({ id: "x", localPart: "sales" }, [])).toBe("shared");
+  it("does not guess from role addresses any more (MB-8)", () => {
+    expect(mailboxKind({ id: "x", personal: true }, [])).toBe("personal");
+    expect(mailboxKind({ id: "x", personal: false }, [])).toBe("shared");
   });
-  it("R40: founders@ and the other common shared names read as Shared, from one list", () => {
+  it("R40: keeps one list of common shared role names", () => {
     for (const name of ["founders", "team", "info", "contact", "sales", "office", "accounts", "finance", "careers", "jobs", "press", "media", "partners", "marketing", "orders"]) {
       expect(ROLE_LOCAL_PARTS.has(name)).toBe(true);
-      expect(mailboxKind({ id: "x", localPart: name }, [{ kind: "human", mailboxIds: ["x"] }])).toBe("shared");
+      expect(isRoleLocalPart(name)).toBe(true);
     }
-    expect(mailboxKind({ id: "x", localPart: "Founders" }, [])).toBe("shared");
+    expect(isRoleLocalPart("Founders")).toBe(true);
     expect(isRoleLocalPart("sales+eu")).toBe(true);
     expect(isRoleLocalPart("info.nz")).toBe(true);
     expect(isRoleLocalPart("ana")).toBe(false);
     expect(isRoleLocalPart("alex.rivera")).toBe(false);
-    // personal still wins for a named person with one opener, and agents still win over role names
-    expect(mailboxKind({ id: "x", localPart: "ana" }, [{ kind: "human", mailboxIds: ["x"] }])).toBe("personal");
-    expect(mailboxKind({ id: "x", localPart: "support" }, [{ kind: "agent", mailboxIds: ["x"] }])).toBe("agent");
     // the list stays lower case with no duplicates
     const all = [...ROLE_LOCAL_PARTS];
     expect(all.every((n) => n === n.toLowerCase())).toBe(true);

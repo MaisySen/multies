@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconArrowRight, IconClose, IconEdit, IconInbox, IconMention, IconMore, IconPause, IconPlay, IconPlus, IconTeam, IconTrash } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
-import { useAliases, useDomains, useMailboxes, useOrg, useTeam, qk } from "@/web/lib/queries";
+import { useAliases, useDomains, useMailboxes, useMe, useOrg, useTeam, qk } from "@/web/lib/queries";
 import { api, ApiError } from "@/web/lib/api";
 import type { Alias, Domain, Mailbox } from "@/web/lib/types";
 import { Button, ButtonLink } from "@/web/components/ui/button";
@@ -18,7 +18,7 @@ import { cn } from "@/web/lib/cn";
 import { LOCALE } from "@/shared/locale";
 import { MailFolderArt } from "@/web/components/illustrations";
 import { AvatarTile, MailboxKindPill, StorageRing } from "@/web/components/premium5-r39";
-import { mailboxKind } from "@/web/lib/premium5-r39";
+import { isRoleLocalPart, mailboxKind } from "@/web/lib/premium5-r39";
 import { FreeAddressCard, useFreeAddress } from "@/web/components/free-address";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { t } from "@/web/i18n"; // PRIV1b (P66)
@@ -107,13 +107,13 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="min-w-0 truncate text-[15px] font-semibold">{m.address}</span>
                   {/* PRIV1b (P23, P66): someone's personal mailbox comes as a reduced row: no Open, no storage, no Edit. */}
-                  <MailboxKindPill kind={locked ? "personal" : mailboxKind(m, team.data?.members ?? [])} />
+                  <MailboxKindPill kind={locked ? "personal" : mailboxKind(m, team.data?.members ?? [])} />{/* MB-8: the stored type */}
                   {locked && <Badge tone="neutral">{t("priv1a.private")}</Badge>}
                   {m.status === "suspended" && <Badge tone="warn">Suspended</Badge>}
                   {freeDomain && m.address.endsWith(`@${freeDomain}`) ? <Badge tone="neutral">Free address</Badge>
                     : !locked && domainStatus.has(m.domainId) && domainStatus.get(m.domainId) !== "verified" && <Badge tone="neutral">Domain pending</Badge>}
                 </div>
-                <div className="mt-0.5 truncate text-[13px] text-muted">{m.displayName}{m.replyTo ? ` · replies to ${m.replyTo}` : ""}</div>
+                <div className="mt-0.5 truncate text-[13px] text-muted">{m.displayName}{m.personal ? ` · ${ownerLabel(m.ownerUserId, team.data?.members ?? [])}` : ""}{m.replyTo ? ` · replies to ${m.replyTo}` : ""}</div>
               </div>
               {/* R40: the ring shows on phones too, compact (the figures are in its label and on the mailbox page). */}
               {!locked && <div className="shrink-0 max-sm:[&_[data-ring-text]]:hidden"><StorageRing used={m.usedBytes} max={Math.min(m.quotaMb, org.data?.plan.limits.storageMb ?? m.quotaMb) * 1024 * 1024} label={`Storage for ${m.address}`} show={formatBytes} /></div>}
@@ -134,6 +134,12 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
       <ConfirmDelete open={!!deleting} onClose={() => setDeleting(null)} what={deleting?.address ?? ""} path={`/mailboxes/${deleting?.id}`} body="Its stored mail is deleted too. Mail sent to this address will bounce." />
     </>
   );
+}
+
+/** MB-8: who a personal mailbox belongs to, for the list row. */
+function ownerLabel(ownerUserId: string | null | undefined, members: { userId: string; name: string }[]) {
+  const who = members.find((p) => p.userId === ownerUserId);
+  return who ? `personal address of ${who.name}` : "personal address";
 }
 
 function ConfirmDelete({ open, onClose, what, path, body }: { open: boolean; onClose: () => void; what: string; path: string; body: string }) {
@@ -169,26 +175,69 @@ function AddressInput({ domains, domainId, setDomainId, localPart, setLocalPart,
   );
 }
 
+type MailboxType = "personal" | "shared";
+const TYPE_COPY: Record<MailboxType, { label: string; line: string }> = {
+  personal: { label: "Personal", line: "For one person. Only they, and the people they share it with, can read it. Admins manage it but can't read it." },
+  shared: { label: "Shared", line: "A team inbox, like sales@ or support@. Admins open it, and members open it when you give them access." },
+};
+
+/**
+ * MB-8: the admin picks the type of the new address. There is no default: a wrong guess either opens private mail to
+ * admins or hides a team inbox, so the admin must choose. A personal address needs its owner (default: the admin).
+ */
 function CreateMailboxDialog({ open, onClose, domains }: { open: boolean; onClose: () => void; domains: Domain[] }) {
   const [domainId, setDomainId] = useState("");
   const [localPart, setLocalPart] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [type, setType] = useState<MailboxType | null>(null);
+  const [ownerUserId, setOwnerUserId] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const invalidate = useInvalidate();
+  const me = useMe();
+  const team = useTeam();
+  const people = (team.data?.members ?? []).filter((p) => p.kind === "human" && !p.agentInbox);
   const effectiveDomain = domainId || domains[0]?.id || "";
+  const effectiveOwner = ownerUserId || me.data?.user.id || "";
+  const reset = () => { setLocalPart(""); setDisplayName(""); setType(null); setOwnerUserId(""); setErrors({}); };
   const m = useMutation({
-    mutationFn: () => api.post<{ mailbox: Mailbox }>("/mailboxes", { domainId: effectiveDomain, localPart, displayName }),
-    onSuccess: ({ mailbox }) => { invalidate(); toast.success(`${mailbox.address} created`); onClose(); setLocalPart(""); setDisplayName(""); setErrors({}); },
+    mutationFn: () => api.post<{ mailbox: Mailbox }>("/mailboxes", { domainId: effectiveDomain, localPart, displayName, type, ...(type === "personal" ? { ownerUserId: effectiveOwner } : {}) }),
+    onSuccess: ({ mailbox }) => { invalidate(); toast.success(`${mailbox.address} created`); onClose(); reset(); },
     onError: (e) => setErrors(e instanceof ApiError ? e.fields ?? { _: e.message } : { _: "Something went wrong." }),
   });
   const submit = (e: FormEvent) => { e.preventDefault(); setErrors({}); m.mutate(); };
+  const roleHint = type === "personal" && localPart && isRoleLocalPart(localPart);
   return (
     <Dialog open={open} onClose={onClose} title="New mailbox" description="A full inbox that can receive, send and store mail."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="new-mailbox" loading={m.isPending} disabled={!localPart || !displayName}>Create mailbox</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="new-mailbox" loading={m.isPending} disabled={!localPart || !displayName || !type || (type === "personal" && !effectiveOwner)}>Create mailbox</Button></>}>
       <form id="new-mailbox" onSubmit={submit} className="space-y-4">
         {errors._ && <p role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{errors._}</p>}
         <AddressInput domains={domains} domainId={effectiveDomain} setDomainId={setDomainId} localPart={localPart} setLocalPart={setLocalPart} error={errors.localPart} />
         <Field label="Display name" hint="Shown to recipients, e.g. “Ada at Acme”." error={errors.displayName}>{(p) => <Input {...p} value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Ada Lovelace" />}</Field>
+        <fieldset className="space-y-1.5" data-testid="mailbox-type">
+          <legend className="mb-1.5 text-[13px] font-medium text-fg/90">Type</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(["personal", "shared"] as const).map((k) => (
+              <label key={k} className={cn("flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[12px] border p-3 transition-colors duration-150 motion-reduce:transition-none focus-within:ring-2 focus-within:ring-brand",
+                type === k ? "border-brand bg-brand-soft" : "border-line hover:bg-hover")}>
+                <input type="radio" name="mailbox-type" value={k} checked={type === k} onChange={() => setType(k)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold">{TYPE_COPY[k].label}</span>
+                  <span className="mt-0.5 block text-xs leading-snug text-muted">{TYPE_COPY[k].line}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {errors.type && <p className="text-xs text-bad">{errors.type}</p>}
+        </fieldset>
+        {type === "personal" && (
+          <Field label="Belongs to" hint={roleHint ? `${localPart}@ is usually a team address. Pick Shared if more than one person reads it.` : "Only this person, and the people they share it with, can read it."} error={errors.ownerUserId}>
+            {(p) => (
+              <Select {...p} value={effectiveOwner} onChange={(e) => setOwnerUserId(e.target.value)}>
+                {people.map((person) => <option key={person.userId} value={person.userId}>{person.name}{person.email ? ` (${person.email})` : ""}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
       </form>
     </Dialog>
   );
