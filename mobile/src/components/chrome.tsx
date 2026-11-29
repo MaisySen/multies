@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LayoutAnimation, Platform, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Platform, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { colors, scheme } from "@/theme";
 import { nativeBlur } from "@/lib/native-modules";
 
@@ -56,7 +56,6 @@ export function useCollapse() {
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const next = collapsed(e.nativeEvent.contentOffset.y);
     if (next === isCollapsed) return;
-    if (Platform.OS !== "web") LayoutAnimation.configureNext(LayoutAnimation.create(180, "easeInEaseOut", "opacity"));
     setCollapsed(next);
   };
   return { collapsed: isCollapsed, scrollProps: { onScroll, scrollEventThrottle: 16 } };

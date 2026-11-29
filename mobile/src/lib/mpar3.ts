@@ -277,8 +277,12 @@ const NE_NARROW = ["आ", "सो", "मं", "बु", "बि", "शु", "श
  * and print "M11" or English; then the Nepali names are put together here. Phones carry them, so this is a fallback.
  */
 export function calFmt(d: Date, o: Intl.DateTimeFormatOptions): string {
+  if (!d || Number.isNaN(d.getTime())) return "";
   const named = !!o.weekday || (!!o.month && o.month !== "numeric" && o.month !== "2-digit");
-  const out = o.hour ? d.toLocaleString(currentLocale(), o) : d.toLocaleDateString(currentLocale(), o);
+  let out = "";
+  try { out = o.hour ? d.toLocaleString(currentLocale(), o) : d.toLocaleDateString(currentLocale(), o); } catch {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
   if (currentLang() !== "ne" || !named || (/[\u0900-\u097F]/.test(out) && !/\bM\d/.test(out))) return out;
   const parts: string[] = [];
   if (o.weekday) parts.push((o.weekday === "long" ? NE_DAYS : o.weekday === "short" ? NE_SHORT : NE_NARROW)[d.getDay()]);
@@ -287,6 +291,8 @@ export function calFmt(d: Date, o: Intl.DateTimeFormatOptions): string {
   if (o.month) md.push(NE_MONTHS[d.getMonth()]);
   if (o.year) md.push(String(d.getFullYear()));
   if (md.length) parts.push(md.join(" "));
-  if (o.hour) parts.push(d.toLocaleTimeString(currentLocale(), { hour: o.hour, minute: o.minute }));
+  if (o.hour) {
+    try { parts.push(d.toLocaleTimeString(currentLocale(), { hour: o.hour, minute: o.minute })); } catch { /* ignore */ }
+  }
   return parts.join(", ");
 }

@@ -3,6 +3,10 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.18 (OTA, runs on Android versionCode 16 and iOS build 20), 29 Nov 2026
+
+- Mail stability: fixed crashes when opening Inbox or reading email threads on iPhone by hardening navigation headers, scroll chrome, partial/offline cache parsing, and adding automatic crash recovery.
+
 ## 1.10.17 (OTA, runs on Android versionCode 16 and iOS build 20), 29 Nov 2026
 
 - Mail reading: invalid numeric character codes in email bodies no longer break message rendering.

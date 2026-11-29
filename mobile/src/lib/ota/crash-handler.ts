@@ -31,6 +31,24 @@ export function installCrashHandler(t: Telemetry, o: { errorUtils?: ErrorUtilsLi
     report.then(go, go);
     setTimeout(go, o.waitMs ?? 600);
   });
+  // React 19 Fabric on uncaught render errors calls globalThis.reportError instead of ErrorUtils directly.
+  if (!o.errorUtils) {
+    const g = globalThis as unknown as { reportError?: (error: unknown) => void };
+    if (typeof g.reportError === "function") {
+      const prevReport = g.reportError;
+      g.reportError = (error: unknown) => {
+        const e = error as { name?: string; message?: string; stack?: string } | undefined;
+        void t.record({
+          event: "crash",
+          updateId: o.updateId(),
+          message: e?.message ?? String(error),
+          error: { type: e?.name ?? "Error", value: String(e?.message ?? error).slice(0, 500), stack: e?.stack },
+          extra: { fatal: false, via: "reportError" },
+        });
+        prevReport(error);
+      };
+    }
+  }
   return true;
 }
 

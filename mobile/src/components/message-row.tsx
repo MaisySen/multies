@@ -16,10 +16,11 @@ export const MessageRow = memo(function MessageRow({ m, agents, onPress, onLongP
   checked?: boolean;
 }) {
   const agent = m.sentByAgentId ? agents?.find((a) => a.id === m.sentByAgentId) : undefined;
-  const who = showRecipient ? tr("m.inbox.to_displayname", { displayName: m.to.map(displayName).join(", ") }) : agent?.name ?? displayName(m.from);
-  const labels = m.labels ?? [];
+  const toList = Array.isArray(m.to) ? m.to : [];
+  const who = showRecipient ? tr("m.inbox.to_displayname", { displayName: toList.map(displayName).join(", ") }) : agent?.name ?? displayName(m.from);
+  const labels = Array.isArray(m.labels) ? m.labels : [];
   // MB-361: the name starts with what the row shows first (who), so voice control finds it by the visible words.
-  const label = [who, m.subject || tr("m.inbox.no_subject_plain"), m.isRead ? "" : tr("m.inbox.unread"), m.snippet, shortDate(m.date), agent ? tr("m.inbox.written_by_agent", { name: agent.name }) : "", labels.length ? tr("m.inbox.labels_list", { labels: labels.join(", ") }) : "", note ?? ""].filter(Boolean).join(". ");
+  const label = [who, m.subject || tr("m.inbox.no_subject_plain"), m.isRead ? "" : tr("m.inbox.unread"), m.snippet ?? "", shortDate(m.date), agent ? tr("m.inbox.written_by_agent", { name: agent.name }) : "", labels.length ? tr("m.inbox.labels_list", { labels: labels.join(", ") }) : "", note ?? ""].filter(Boolean).join(". ");
   const row = (
     <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} {...(checked !== undefined ? { role: "checkbox" as const, "aria-checked": checked, accessibilityRole: "checkbox" as const, accessibilityState: { checked } }
       : { accessibilityRole: "button" as const, accessibilityHint: onLongPress ? tr("m.inbox.opens_the_conversation_long_press_for_more_actio") : tr("m.inbox.opens_the_conversation") })} accessibilityLabel={label}

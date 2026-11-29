@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { shouldRetry } from "@/lib/retry";
 import { Platform, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack, router, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
@@ -20,7 +20,8 @@ import { Appearance } from "react-native";
 if (themeMode !== "system") { try { Appearance.setColorScheme?.(scheme); } catch { /* older runtime */ } }
 import { useReduceMotion } from "@/lib/motion";
 import { HeldSendBar } from "@/components/held-send-bar";
-import { OtaProvider } from "@/lib/ota/provider";
+import { OtaProvider, recordOtaScreen } from "@/lib/ota/provider";
+import { AppErrorBoundary } from "@/components/error-boundary";
 import { nativeGestureHandler } from "@/lib/native-modules";
 import { LockScreen, PrivacyCover } from "@/components/lock-screen";
 import { LockOffer } from "@/components/lock-offer";
@@ -44,7 +45,9 @@ export default function RootLayout() {
         <SessionProvider initialMode={SAMPLE_ONLY && process.env.EXPO_PUBLIC_AUTO_SAMPLE === "1" ? "sample" : undefined}>
           <StatusBar style={scheme === "light" ? "dark" : "light"} />
           <OtaProvider>
-            <Navigator client={client} />
+            <AppErrorBoundary>
+              <Navigator client={client} />
+            </AppErrorBoundary>
           </OtaProvider>
         </SessionProvider>
       </QueryClientProvider>
@@ -53,12 +56,16 @@ export default function RootLayout() {
   );
 }
 
+const useSafePathname = typeof usePathname === "function" ? usePathname : () => "";
+
 function Navigator({ client }: { client: QueryClient }) {
   const { status, mode } = useSession();
+  const pathname = useSafePathname();
   const reduceMotion = useReduceMotion();
   // M4: Lock Multies (Face ID, fingerprint or PIN), set in Settings > Security.
   const lock = useAppLock(status === "signedIn");
 
+  useEffect(() => { if (pathname) recordOtaScreen(pathname); }, [pathname]);
   useEffect(() => { if (status !== "loading") SplashScreen.hideAsync().catch(() => {}); }, [status]);
   // Never show one account's mail to another session.
   useEffect(() => { client.clear(); }, [mode, status === "signedOut", client]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,7 +101,7 @@ function Navigator({ client }: { client: QueryClient }) {
       </Stack.Protected>
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="thread/[id]" options={{ title: "" }} />
+        <Stack.Screen name="thread/[id]" options={{ headerShown: false, title: "" }} />
         <Stack.Screen name="compose" options={{ presentation: "modal", title: "New message" }} />
         <Stack.Screen name="search" options={{ title: "Search" }} />
         <Stack.Screen name="approval/[id]" options={{ title: "Review message" }} />
