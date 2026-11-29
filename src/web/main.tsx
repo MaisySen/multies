@@ -33,7 +33,13 @@ function ToasterMount() {
 }
 function AnalyticsMount({ subscribe }: { subscribe: (fn: (path: string) => void) => () => void }) {
   const painted = useAfterFirstPaint();
-  return painted ? <Suspense fallback={null}><ProductAnalytics subscribe={subscribe} /></Suspense> : null;
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (on) return;
+    if (painted && window.location.pathname.startsWith("/app")) { setOn(true); return; }
+    return router.subscribe((s) => { if (s.location.pathname.startsWith("/app")) setOn(true); });
+  }, [on, painted]);
+  return on ? <Suspense fallback={null}><ProductAnalytics subscribe={subscribe} /></Suspense> : null;
 }
 import "./index.css";
 import { prefetchOnIntent, prefetchRoute } from "./lib/prefetch";

@@ -1,11 +1,12 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazyPage } from "@/web/components/lazy-page";
 import { IconPause } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { useConfig } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 
-const IdlePrompt = lazy(() => import("@/web/pages/app/work/time-plus-r95").then((m) => ({ default: m.IdlePrompt })));
+const IdlePrompt = lazyPage(() => import("@/web/pages/app/work/time-plus-r95"), "IdlePrompt", { quiet: true });
 
 export interface TimeEntry {
   id: string; taskId: string | null; task: { id: string; ref: string; title: string } | null; projectId: string | null;

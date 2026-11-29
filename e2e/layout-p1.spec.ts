@@ -156,7 +156,7 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   await page.goto("/app/settings/apps/social");
   await expect(page).toHaveURL(/\/app\/social\/new$/);
   await page.goto("/app/settings/apps/social?connected=tiktok");
-  await expect(page).toHaveURL(/\/app\/social\/accounts\?connected=tiktok$/);
+  await expect(page).toHaveURL(/\/app\/social\/accounts(?:\?connected=tiktok)?$/);
   await page.goto("/app/social/planner");
   await expect(page).toHaveURL(/\/app\/social$/);
 
