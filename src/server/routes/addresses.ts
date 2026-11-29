@@ -39,7 +39,7 @@ export function mailboxRoutes() {
       const input = await parseBody(c, createMailboxSchema);
       const { auth, deps } = c.var;
       const m = await createMailbox(deps.db, auth.orgId, input, deps.config, { deps, userId: auth.userId, email: auth.email, ip: c.var.ip }); // PRIV1b (P37)
-      await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "mailbox.created", targetType: "mailbox", targetId: m.id, metadata: { address: m.address }, ip: c.var.ip });
+      await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "mailbox.created", targetType: "mailbox", targetId: m.id, metadata: { address: m.address, type: m.personal ? "personal" : "shared", ownerUserId: m.ownerUserId ?? null }, ip: c.var.ip }); // MB-8
       return c.json({ mailbox: m }, 201);
     })
     // PRIV1b (P7): open to the owner of a personal mailbox for its name and Reply-To; updateMailbox decides who may change what.

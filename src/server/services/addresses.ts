@@ -2,6 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "../db";
 import type { Deps } from "../context";
 import { aliases, domains, mailboxes, members, users } from "../db/schema";
+import { HttpError } from "../lib/errors";
 import { audit } from "./audit";
 import { newId } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
@@ -30,6 +31,15 @@ export async function memberSigningInAs(db: DB, orgId: string, address: string) 
   return db.select({ userId: users.id, email: users.email }).from(users)
     .innerJoin(members, and(eq(members.userId, users.id), eq(members.organizationId, orgId), eq(members.kind, "human")))
     .where(eq(users.email, address.toLowerCase())).get();
+}
+
+/** MB-8: the owner of a new personal address must be a person member (kind human) of this workspace. 422 otherwise. */
+async function assertPersonalOwner(db: DB, orgId: string, ownerUserId: string | undefined) {
+  const invalid = (message: string) => new HttpError(422, "validation_failed", message, { fields: { ownerUserId: message } });
+  if (!ownerUserId) throw invalid("Pick the person this address belongs to");
+  const m = await db.select({ kind: members.kind }).from(members).where(and(eq(members.organizationId, orgId), eq(members.userId, ownerUserId))).get();
+  if (!m) throw invalid("The owner must be a member of this workspace");
+  if (m.kind !== "human") throw invalid("A personal address belongs to a person, not an AI agent");
 }
 
 // ---------------------------------------------------------------- mailboxes
@@ -61,8 +71,11 @@ export async function createMailbox(db: DB, orgId: string, input: CreateMailboxI
   }
   const address = `${input.localPart}@${d.name}`;
   await assertAddressFree(db, address);
+  // MB-8: a personal address belongs to 1 person member of this workspace. Not an agent member, not someone outside.
+  const personal = input.type === "personal";
+  if (personal) await assertPersonalOwner(db, orgId, input.ownerUserId);
   const id = newId("mbx");
-  await db.insert(mailboxes).values({ id, orgId, domainId: d.id, localPart: input.localPart, address, displayName: input.displayName, quotaMb });
+  await db.insert(mailboxes).values({ id, orgId, domainId: d.id, localPart: input.localPart, address, displayName: input.displayName, quotaMb, personal, ownerUserId: personal ? input.ownerUserId! : null });
   // PRIV1b (P37): a mailbox at a colleague's sign in address receives their account mail (password resets).
   // Allowed (that is how an admin sets up Pat's mailbox), but Pat is told and the audit log says who did it.
   if (who) {
