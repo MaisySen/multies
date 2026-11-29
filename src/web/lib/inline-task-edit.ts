@@ -32,7 +32,7 @@ export async function editTask(qc: QueryClient, t: Task, patch: Record<string, u
   try {
     await api.patch(`/tasks/${t.id}`, patch);
     if (done) toast.success(done, { duration: 1600 });
-    void qc.invalidateQueries({ queryKey: ["task", t.id] });
+    void qc.invalidateQueries({ queryKey: ["task"] });
     return true;
   } catch (e) {
     for (const [key, list] of before) qc.setQueryData(key, list);

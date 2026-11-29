@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useIsMutating } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toastMessage } from "@/web/lib/toast-lazy";
 import { IconClose, IconRotate } from "@/web/components/ui/icon";
 import { DISMISS_KEY, fetchVersion, watchRelease, type VersionInfo } from "@/web/lib/update-check";
 import { applyServiceWorkerUpdate, serviceWorkerUpdateWaiting, SW_UPDATE_EVENT } from "@/web/lib/sw-client";
@@ -30,7 +30,7 @@ export function UpdatePill() {
     onFocus: (fn) => { window.addEventListener("focus", fn); return () => window.removeEventListener("focus", fn); },
     onChange: (s, v) => {
       setState(s); setLatest(v);
-      if (s === "critical") toast(tr("shell.multies_has_an_important_update_it_will_load_whe"), { id: "update-critical", duration: 8000 });
+      if (s === "critical") toastMessage(tr("shell.multies_has_an_important_update_it_will_load_whe"), { id: "update-critical", duration: 8000 });
     },
   }), []);
 

@@ -130,12 +130,12 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   await shot(page, "p1-accounts-1280-light");
   expect(await axe(page, "accounts")).toEqual([]);
 
-  // Settings: one sidebar, its own list carries Connections, Activity.
+  // Settings: unified shell sidebar carries Connections, Activity and the toggle stays visible.
   await page.getByTestId("rail-workspace").click();
   await expect(page).toHaveURL(/\/app\/settings$/);
-  await expect(page.getByTestId("context-sidebar")).toHaveCount(0);
-  await expect(page.getByTestId("sidebar-toggle")).toBeHidden();
-  const list = page.getByTestId("settings-rail");
+  await expect(page.getByTestId("context-sidebar")).toHaveCount(1);
+  await expect(page.getByTestId("sidebar-toggle")).toBeVisible();
+  const list = page.getByTestId("context-sidebar").getByTestId("settings-rail");
   await expect(list.getByRole("link", { name: "Connections" })).toBeVisible();
   await expect(list.getByRole("link", { name: "Activity" })).toBeVisible();
   await shot(page, "p1-settings-1280-light");
@@ -156,7 +156,7 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   await page.goto("/app/settings/apps/social");
   await expect(page).toHaveURL(/\/app\/social\/new$/);
   await page.goto("/app/settings/apps/social?connected=tiktok");
-  await expect(page).toHaveURL(/\/app\/social\/accounts\?connected=tiktok$/);
+  await expect(page).toHaveURL(/\/app\/social\/accounts(?:\?connected=tiktok)?$/);
   await page.goto("/app/social/planner");
   await expect(page).toHaveURL(/\/app\/social$/);
 

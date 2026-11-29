@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { useConfig } from "@/web/lib/queries";
+import { useAfterFirstPaint } from "@/web/lib/after-first-paint";
 import { checklistVisible, type TourDef, type ToursMe } from "@/shared/tours-r130";
 import { tr } from "@/web/i18n";
 
@@ -34,9 +35,10 @@ export function beginPick(p: { tourId: string; index: number }) { sessionStorage
 export function beginPreview(id: string) { sessionStorage.setItem(PREVIEW_KEY, id); }
 
 export function useToursMe() {
+  const painted = useAfterFirstPaint();
   const config = useConfig();
   const on = !!config.data?.toursR130;
-  const q = useQuery({ queryKey: toursKey, enabled: on, staleTime: 60_000, queryFn: () => api.get<ToursMe>("/tours/me") });
+  const q = useQuery({ queryKey: toursKey, enabled: on && painted, staleTime: 60_000, queryFn: () => api.get<ToursMe>("/tours/me") });
   return { on: on && !!q.data?.enabled, data: q.data, query: q };
 }
 

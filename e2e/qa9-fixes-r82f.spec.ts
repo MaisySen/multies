@@ -53,11 +53,11 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     if (label === "desktop") {
       await expect(page).toHaveTitle(/Connections · Multies$/);
-      // P1 layout: Settings has one sidebar, its own list.
-      await expect(page.getByTestId("context-sidebar")).toHaveCount(0);
-      await expect(page.getByTestId("settings-rail").getByRole("link", { name: "Integrations" })).toHaveCount(0);
-      await expect(page.getByTestId("settings-rail").getByRole("link", { name: "Connected accounts" })).toHaveCount(0);
-      await expect(page.getByTestId("settings-rail").getByRole("link", { name: "Connections" })).toHaveCount(1);
+      // MPLAT-40: Settings shares the unified shell sidebar with the Settings list inside it.
+      await expect(page.getByTestId("context-sidebar")).toHaveCount(1);
+      await expect(page.getByTestId("context-sidebar").getByTestId("settings-rail").getByRole("link", { name: "Integrations" })).toHaveCount(0);
+      await expect(page.getByTestId("context-sidebar").getByTestId("settings-rail").getByRole("link", { name: "Connected accounts" })).toHaveCount(0);
+      await expect(page.getByTestId("context-sidebar").getByTestId("settings-rail").getByRole("link", { name: "Connections" })).toHaveCount(1);
     }
   });
 }

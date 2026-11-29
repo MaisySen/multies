@@ -47,11 +47,12 @@ describe("P1 rail", () => {
 });
 
 describe("P1 Settings", () => {
-  it("has one sidebar: the shell's folds away on every settings page and cannot be toggled back", () => {
+  it("uses the unified shell sidebar across Settings pages", () => {
     const prefs = { sidebarCollapsed: false, sidebarOnMail: true } as Parameters<typeof sidebarHiddenOn>[0];
-    expect(ownsSidebar("/app/settings")).toBe(true);
-    expect(ownsSidebar("/app/settings/apps/mail")).toBe(true);
-    expect(sidebarHiddenOn(prefs, "/app/settings/team")).toBe(true);
+    expect(ownsSidebar("/app/settings")).toBe(false);
+    expect(ownsSidebar("/app/settings/apps/mail")).toBe(false);
+    expect(sidebarHiddenOn(prefs, "/app/settings/team")).toBe(false);
+    expect(sidebarHiddenOn({ ...prefs, sidebarCollapsed: true }, "/app/settings/team")).toBe(true);
     expect(sidebarHiddenOn(prefs, "/app/activity")).toBe(false);
     expect(sidebarHiddenOn(prefs, "/app/social")).toBe(false);
   });

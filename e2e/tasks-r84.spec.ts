@@ -121,7 +121,7 @@ test.describe("R84 tasks", () => {
     await page.getByLabel("Find a person").press("ArrowDown");
     await page.getByLabel("Find a person").press("Enter");
     await page.keyboard.press("Escape");
-    await expect(view.getByRole("button", { name: "Assignees" })).toContainText(/and \d+ more|\w/);
+    await expect(view.getByRole("button", { name: "Assignees" })).toContainText(/and 1 more/);
     await view.getByTestId("edit-description").click();
     const box = view.getByLabel("Description");
     await box.fill("Ship the checklist");
@@ -178,5 +178,30 @@ test.describe("R84 tasks", () => {
     await page.getByTestId("open-task-page").click();
     await expect(page.getByTestId("task-page")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
+
+  test("board cards show and edit several assignees via card-assignee", async ({ page }) => {
+    await demo(page);
+    const projects = (await (await page.request.get("/api/projects")).json()).projects as { id: string }[];
+    expect(projects.length).toBeGreaterThan(0);
+    await page.goto(`/app/tasks?view=board&project=${projects[0]!.id}`);
+    const card = page.getByTestId("board-card").first();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    const trigger = card.getByTestId("card-assignee");
+    await trigger.click();
+    const listbox = page.getByRole("listbox", { name: "Assignees" });
+    await expect(listbox).toBeVisible();
+    const options = listbox.getByRole("option");
+    const count = await options.count();
+    expect(count).toBeGreaterThan(2);
+    // Toggle the first two concrete people (index 0 is "No one") so 2 assignees are saved.
+    const selectedNow = async (i: number) => (await options.nth(i).getAttribute("aria-selected")) === "true";
+    if (!(await selectedNow(1))) await options.nth(1).click();
+    if (!(await selectedNow(2))) await options.nth(2).click();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-label", /^Assignees /);
+    await page.reload();
+    const reloadedTrigger = page.getByTestId("board-card").first().getByTestId("card-assignee");
+    await expect(reloadedTrigger).toHaveAttribute("aria-label", /^Assignees /);
   });
 });

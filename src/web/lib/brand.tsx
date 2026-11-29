@@ -3,9 +3,10 @@
  * per workspace is kept in local storage so the inline boot script in index.html paints it before React runs
  * (no flash of the default look), then the live brand replaces it once /api/branding answers.
  */
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
+import { useAfterFirstPaint } from "@/web/lib/after-first-paint";
 import { THEME_KEY, useAppearance } from "@/web/components/theme";
 import { cn } from "@/web/lib/cn";
 import { logoUrl, logoScheme, pickLogo, type Appearance, type Brand, type ContrastCheck, type Personal } from "@/shared/branding-logo";
@@ -68,9 +69,15 @@ export function paintCachedBrand(orgId: string) {
   } catch { /* ignore */ }
 }
 
+function hasCachedBrand(): boolean {
+  try { return !!localStorage.getItem(BRAND_KEY); } catch { return false; }
+}
+
 /** Mounted once in the app frame: keeps the live brand applied while the app is open. */
 export function BrandTokens({ orgId }: { orgId: string | undefined }) {
-  const q = useBranding(!!orgId);
+  const painted = useAfterFirstPaint();
+  const [hadCache] = useState(hasCachedBrand);
+  const q = useBranding(!!orgId && (!hadCache || painted));
   useEffect(() => { if (orgId && q.data && q.data.orgId !== orgId) paintCachedBrand(orgId); }, [orgId, q.data]);
   useEffect(() => { if (q.data) applyBrand(q.data); }, [q.data]);
   useEffect(() => () => removeBrand(), []);

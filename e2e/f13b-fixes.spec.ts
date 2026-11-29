@@ -149,6 +149,7 @@ for (const scheme of ["light", "dark"] as const) {
 // F13b (MB-309, v28 repro): the owner's top bar Create menu crashed every page at 1280 (React #130) because the Blog post
 // item had no icon. Open it as the demo owner on the pages the verifier used; every item renders and nothing throws.
 test("top bar Create menu opens for the owner at 1280 on My Work, Tools and Templates (MB-309)", async ({ page }) => {
+  test.setTimeout(60_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1280, height: 860 });

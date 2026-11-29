@@ -16,14 +16,15 @@ import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu it
 import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
 const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
 import { OPEN_CUSTOMISE_MENU_EVENT } from "@/web/lib/customise-menu";
-import { ShortcutsHost } from "@/web/components/shortcuts-sheet"; // R30
-import { openPalette, openShortcutsSheet } from "@/web/lib/shortcuts";
+import { OPEN_SHORTCUTS_EVENT, openPalette, openShortcutsSheet } from "@/web/lib/shortcut-events";
+import { useAfterFirstPaint } from "@/web/lib/after-first-paint";
+const ShortcutsHost = lazyPage(() => import("@/web/components/shortcuts-sheet"), "ShortcutsHost", { quiet: true }); // R30
 import { PhoneTabBar } from "@/web/components/phone-tab-bar"; // R46 mobile web
 import { watchKeyboardInset } from "@/web/lib/keyboard-inset"; // R49 mobile web
 // R31 / R40: the call dock, timer chip, menu customisation, desktop resizable panels and onboarding load on demand.
 const CallDockHost = lazyPage(() => import("@/web/pages/app/work/call-r23"), "CallDockHost", { quiet: true });
 const Onboarding = lazyPage(() => import("@/web/pages/app/onboarding"), "Onboarding");
-const TimerChip = lazyPage(() => import("@/web/pages/app/work/time"), "TimerChip", { quiet: true });
+const TimerChip = lazyPage(() => import("@/web/components/timer-chip"), "TimerChip", { quiet: true });
 const CustomiseMenuHost = lazyPage(() => import("@/web/components/nav-p2-r121"), "CustomiseMenuHost", { quiet: true });
 const MoreSheet = lazyPage(() => import("@/web/components/nav-p2-r121"), "MoreSheet", { quiet: true });
 const DesktopShellPanels = lazyPage(() => import("./desktop-shell-r79"), "DesktopShellPanels", { quiet: true });
@@ -149,6 +150,8 @@ export function AppLayout() {
   const qc = useQueryClient();
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
+  const painted = useAfterFirstPaint();
+  const [shortcutsTriggered, setShortcutsTriggered] = useState(false);
   const tourStore = useTourStore();
   const hasMe = !!me.data;
   useEffect(() => {
@@ -156,6 +159,16 @@ export function AppLayout() {
     window.addEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
     return () => { window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise); };
   }, []);
+  useEffect(() => {
+    if (shortcutsTriggered || painted) return;
+    const arm = () => setShortcutsTriggered(true);
+    window.addEventListener("keydown", arm, { once: true, capture: true });
+    window.addEventListener(OPEN_SHORTCUTS_EVENT, arm, { once: true });
+    return () => {
+      window.removeEventListener("keydown", arm, { capture: true });
+      window.removeEventListener(OPEN_SHORTCUTS_EVENT, arm);
+    };
+  }, [painted, shortcutsTriggered]);
   useEffect(() => {
     if (!hasMe) return;
     let idle: number | undefined;
@@ -221,8 +234,8 @@ export function AppLayout() {
   const mailUnread = mailBadgeCount(counts.data);
   useTitleCount(badgeTotal(counts.data));
   useEffect(() => setDrawer(false), [loc.pathname]);
-  // R25: the likely next pages load once the browser is idle (links warm their own page on hover, see main.tsx).
-  useEffect(() => prefetchWhenIdle(), []);
+  // R25: the likely next pages load once the shell is settled and the browser is idle (links warm on hover, see main.tsx).
+  useEffect(() => { if (hostsReady) return prefetchWhenIdle(); }, [hostsReady]);
   // R82F (MB-283): every app page names itself in the browser tab ("Tasks · Multies"); the unread count keeps its "(n) ".
   useEffect(() => { document.title = pageTitle(loc.pathname, loc.search); }, [loc.pathname, loc.search]);
   // Assigned during render so the first paint already uses the person's zone: their own, their browser's, else the workspace's.
@@ -419,7 +432,7 @@ export function AppLayout() {
         <PaletteHost onSignOut={signOut} />
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
-        <ShortcutsHost />
+        {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
         {config.data?.navP2 && customiseMounted && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
         {hostsReady && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
         {hostsReady && <Suspense fallback={null}><CallDockHost /></Suspense>}

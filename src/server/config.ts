@@ -254,6 +254,8 @@ export interface AppConfig {
   workspaceBudget: { daily: number; nearAt: number };
   writeBudget: {
     token?: string; accountId?: string; daily: number; warnAt: number; shedAt: number; strict: boolean; alertTo?: string;
+    /** MPLAT-53: optional per-environment database IDs and daily cap enforced alongside the account total. */
+    selfDbIds?: string[]; selfDaily?: number | null;
     /** R61a: the account's daily D1 rows read budget for /api/health (D1_DAILY_READ_BUDGET; the Free plan's hard 5M by default, about 833M a day on Workers Paid) and its warn level (READ_BUDGET_WARN_PCT, 60). */
     readsDaily: number; readsWarnAt: number;
   };
@@ -617,6 +619,8 @@ const EnvSchema = z.object({
   WRITE_BUDGET_WARN_PCT: z.string().optional(),
   WRITE_BUDGET_SHED_PCT: z.string().optional(),
   WRITE_BUDGET_GUARD: z.string().optional(),
+  WRITE_BUDGET_SELF_DB_IDS: z.string().optional(),
+  WRITE_BUDGET_SELF_DAILY: z.string().regex(/^\d+$/).optional(),
   D1_DAILY_READ_BUDGET: z.string().regex(/^\d+$/).optional(),
   READ_BUDGET_WARN_PCT: z.string().optional(),
   MAIL_SPLIT_COUNTS: z.string().optional(),
@@ -971,6 +975,8 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
       warnAt: pct(env.WRITE_BUDGET_WARN_PCT, 60),
       shedAt: pct(env.WRITE_BUDGET_SHED_PCT, 85),
       strict: env.WRITE_BUDGET_GUARD === "strict",
+      selfDbIds: (env.WRITE_BUDGET_SELF_DB_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      selfDaily: env.WRITE_BUDGET_SELF_DAILY ? Math.max(1000, Number.parseInt(env.WRITE_BUDGET_SELF_DAILY, 10) || 100_000) : null,
       readsDaily: Math.max(1_000_000, Number.parseInt(env.D1_DAILY_READ_BUDGET ?? "5000000", 10) || 5_000_000),
       readsWarnAt: pct(env.READ_BUDGET_WARN_PCT, 60),
       alertTo: env.OPS_ALERT_EMAIL?.trim() === "off" ? undefined : env.OPS_ALERT_EMAIL?.trim() || `security@${(env.SUPPORT_EMAIL?.trim() || "support@multies.si").split("@")[1]}`,

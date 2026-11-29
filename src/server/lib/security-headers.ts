@@ -78,6 +78,8 @@ export function appCsp(opts: CspOptions = {}): string {
     // R78: 'wasm-unsafe-eval' lets the Tools Convert hub compile its own WebAssembly encoders (AVIF, WEBP) from our own
     // origin. It allows WebAssembly compilation only; eval and inline script stay blocked.
     "script-src": ["'self'", THEME_SCRIPT_HASH, "'wasm-unsafe-eval'"],
+    // MPLAT-42: SPA routes retain 'unsafe-inline' for dynamic JSX style attrs, BrandTokens, sonner, and embedded
+    // canvas/editor libs, while API routes and non-HTML static assets enforce API_CSP (default-src 'none').
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:", "https:"],
     "font-src": ["'self'", "data:"],

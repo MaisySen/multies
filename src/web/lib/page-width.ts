@@ -12,7 +12,6 @@ const FULL = [
   /^\/app\/?$/,
 ];
 const READING = [
-  /^\/app\/settings(\/|$)/,
   /^\/app\/(docs|contacts|meetings|domains|agents)\/[^/]+$/,
   /^\/app\/social\/(new|posts|accounts)$/, // P1 layout: the composer, the posts list and accounts read best at a line length
   /^\/app\/(integrations|deliverability|notifications|activity|approvals|admin|scheduling|mailboxes|domains|agents)(\/|$)/,
