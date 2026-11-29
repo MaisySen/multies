@@ -60,7 +60,7 @@ import { AppSkeleton } from "./app-skeleton";
 import { PLAN_NAMES } from "@/shared/plan-names";
 import { prefetchWhenIdle } from "@/web/lib/prefetch";
 import { useCollapsingTitle } from "@/web/lib/large-title";
-import { badgeTotal, useCounts, useTitleCount } from "@/web/lib/counts"; // R34: one counts query for every badge
+import { badgeTotal, mailBadgeCount, useCounts, useTitleCount } from "@/web/lib/counts"; // R34: one counts query for every badge
 import { useOpenReportCount } from "@/web/lib/open-report-count"; // R35 (R45: its own module, not the moderation page)
 import { lazyPage } from "@/web/components/lazy-page";
 import { setLayoutUser, sidebarHiddenOn, useLayout } from "@/web/lib/layout-prefs"; // R79
@@ -216,7 +216,7 @@ export function AppLayout() {
   const triageCount = { data: counts.data?.triage };
   const openReports = useOpenReportCount(!!me.data?.user.platformAdmin); // R35: moderation queue badge
   const chatUnread = { data: counts.data ? { total: counts.data.chat.unread, mentions: counts.data.chat.mentions } : undefined };
-  const mailUnread = counts.data?.mail.inbox ?? 0;
+  const mailUnread = mailBadgeCount(counts.data);
   useTitleCount(badgeTotal(counts.data));
   useEffect(() => setDrawer(false), [loc.pathname]);
   // R25: the likely next pages load once the browser is idle (links warm their own page on hover, see main.tsx).

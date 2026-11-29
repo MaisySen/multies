@@ -47,7 +47,7 @@ interface RecordingList { recordings: Recording[]; setup: RecordingSetup }
 
 export const SETUP_TEXT = "Add your OpenAI or Groq key in Settings > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.";
 /** POL1: what the meeting page says while recording is not set up (admins can act, members are told who can). */
-export const SETUP_ADMIN_TEXT = "Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > AI. Multies doesn't charge for this.";
+export const SETUP_ADMIN_TEXT = "Recording and transcripts need an OpenAI or Groq key in Settings > AI. Multies doesn't charge for this.";
 export const SETUP_MEMBER_TEXT = "Recording isn't set up for this workspace yet. An admin can turn it on in Settings > AI.";
 /** PAR1: the workspace AI switch is off, so nothing is transcribed (the server answers the same words). */
 export const SETUP_AI_OFF_TEXT = "AI is off for this workspace, so calls are not transcribed. An admin can turn it on in Settings > AI.";

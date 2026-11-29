@@ -27,12 +27,13 @@ export type AboutKind = (typeof ABOUT_KINDS)[number];
 export const isAboutKind = (x: unknown): x is AboutKind => typeof x === "string" && (ABOUT_KINDS as readonly string[]).includes(x);
 
 /** What an answer read, so it can say plainly what it could not see. */
-export interface AskCoverage { matched: number; read: number; trimmed: number; meaning: "words" | "widened" | "ranked"; about: boolean }
+export interface AskCoverage { matched: number; read: number; trimmed: number; meaning: "words" | "widened" | "ranked"; about: boolean; filter?: string | null }
 
 /** The plain line under an answer: what it read and what it could not see. */
 export function coverageLine(c: AskCoverage | null | undefined): string {
   if (!c) return "";
   const parts: string[] = [];
+  if (c.filter) parts.push(`Filtered by ${c.filter}.`);
   if (c.about) parts.push("Answered from this item first, then related items you can open.");
   if (c.read === 0) parts.push("Nothing you can open matched.");
   else parts.push(`Read ${c.read} of ${c.matched} ${c.matched === 1 ? "match" : "matches"} you can open.`);

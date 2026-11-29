@@ -26,10 +26,16 @@ function tz() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
 }
 
-/** Badge total for the tab title and the app icon: unread chat, unread notifications and Inbox mail. */
+/** Unread mail for badges: Important / Primary only (excludes Other / Updates / Promotions noise), falling back to inbox when split counts are disabled. */
+export function mailBadgeCount(c: Counts | undefined): number {
+  if (!c) return 0;
+  return c.mail.important === 0 && c.mail.other === 0 ? c.mail.inbox : c.mail.important;
+}
+
+/** Badge total for the tab title and the app icon: unread chat, unread notifications and non-noise Inbox mail. */
 export function badgeTotal(c: Counts | undefined): number {
   if (!c) return 0;
-  return c.chat.unread + c.notifications.unread + c.mail.inbox;
+  return c.chat.unread + c.notifications.unread + mailBadgeCount(c);
 }
 
 /** "(3) Mail · Multies" from "Mail · Multies" and 3; a 0 drops the prefix. */

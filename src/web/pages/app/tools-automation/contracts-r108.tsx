@@ -20,13 +20,13 @@ import { Badge, Card, EmptyState, Skeleton, Switch } from "@/web/components/ui/m
 import { cn } from "@/web/lib/cn";
 import type { ToolJob } from "@/shared/tools";
 import {
-  CONTRACT_NOTE, CONTRACT_NOTE_LONG, buildContract, checkAnswers, plannedReminders, startingAnswers, visibleQuestions,
+  CONTRACT_JURISDICTION, CONTRACT_NOTE, CONTRACT_NOTE_LONG, CONTRACT_REVIEW_NOTE, buildContract, checkAnswers, plannedReminders, startingAnswers, visibleQuestions,
   type Answers, type BuiltContract, type ClauseText, type ContractTemplateDef, type FillContext, type Question,
 } from "@/shared/contracts-r108";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { useToolsFocus } from "@/web/components/tools/tools-focus"; // F13b
 
-interface TemplateSummary { id: string; name: string; description: string; category: string; questionCount: number; clauseCount: number; builtIn: boolean; retired: boolean; baseId: string }
+interface TemplateSummary { id: string; name: string; description: string; category: string; jurisdiction?: string; questionCount: number; clauseCount: number; builtIn: boolean; retired: boolean; baseId: string }
 interface Recent { id: string; title: string; docId: string | null; templateId: string; reminders: number; createdAt: string }
 interface ListInfo { templates: TemplateSummary[]; canManage: boolean; note: string; recent: Recent[] }
 interface Detail { template: ContractTemplateDef & { builtIn: boolean; retired: boolean; baseId: string }; clauses: (ClauseText & { when: string | null })[]; skipped: string[]; context: FillContext; canManage: boolean }
@@ -36,9 +36,10 @@ const dateText = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { da
 const shortDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
 /** The note every template and generated document carries. */
-function LegalNote({ className }: { className?: string }) {
+function LegalNote({ className, jurisdiction = CONTRACT_JURISDICTION }: { className?: string; jurisdiction?: string }) {
   return (
     <div role="note" data-testid="contract-note" className={cn("rounded-lg border border-line bg-fill/60 px-3 py-2 text-[13px] text-muted", className)}>
+      <span className="mr-2 inline-flex items-center rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] font-medium text-fg">{jurisdiction} law</span>
       <strong className="text-fg">{CONTRACT_NOTE}</strong> {CONTRACT_NOTE_LONG.slice(CONTRACT_NOTE.length).trim()}
     </div>
   );
@@ -72,7 +73,7 @@ function TemplateGallery({ onOpen, onLibrary }: { onOpen: (id: string) => void; 
     <Card key={t.id} data-testid={`contract-template-${t.id}`} className={cn("flex flex-col gap-2 p-4", t.retired && "border-dashed bg-fill/40")}>
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-[15px] font-semibold leading-snug">{t.name}</h3>
-        <div className="flex shrink-0 gap-1">{t.retired ? <Badge tone="warn">Retired</Badge> : !t.builtIn ? <Badge tone="brand">Your version</Badge> : <Badge>{t.category}</Badge>}</div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-1"><Badge>{t.jurisdiction ?? CONTRACT_JURISDICTION}</Badge>{t.retired ? <Badge tone="warn">Retired</Badge> : !t.builtIn ? <Badge tone="brand">Your version</Badge> : <Badge>{t.category}</Badge>}</div>
       </div>
       <p className="text-[13px] leading-relaxed text-muted">{t.description || "No description yet."}</p>
       <p className="text-xs text-subtle">{t.questionCount} questions, {t.clauseCount} clauses</p>
@@ -312,12 +313,16 @@ function Interview({ id, onBack }: { id: string; onBack: () => void }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <Button variant="ghost" size="sm" onClick={onBack}>Back to templates</Button>
-          <h2 ref={headRef} tabIndex={-1} className="mt-1 text-lg font-semibold focus:outline-none">{def.name}</h2>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h2 ref={headRef} tabIndex={-1} className="text-lg font-semibold focus:outline-none">{def.name}</h2>
+            <Badge>{def.jurisdiction ?? CONTRACT_JURISDICTION} law</Badge>
+          </div>
         </div>
         <div className="flex rounded-lg border border-line p-0.5 xl:hidden" role="tablist" aria-label="Questions or preview">
           {(["questions", "preview"] as const).map((p) => <button key={p} role="tab" aria-selected={pane === p} onClick={() => setPane(p)} className={cn("min-h-[36px] rounded-md px-3 text-[13px]", pane === p ? "bg-fill font-medium text-fg" : "text-muted")}>{p === "questions" ? "Questions" : "Preview"}</button>)}
         </div>
       </div>
+      <LegalNote className="xl:hidden" jurisdiction={def.jurisdiction ?? CONTRACT_JURISDICTION} />
       {q.data!.skipped.length > 0 && <p className="text-xs text-subtle">{q.data!.skipped.length} retired clause{q.data!.skipped.length === 1 ? " is" : "s are"} left out.</p>}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <Card className={cn("space-y-4 p-4", pane !== "questions" && "hidden xl:block")}>
@@ -358,6 +363,7 @@ function Interview({ id, onBack }: { id: string; onBack: () => void }) {
                 )}
               </div>
               {!allOk && <p role="alert" className="text-[13px] text-bad">Some answers need another look before you can make the contract.</p>}
+              <p role="note" data-testid="contract-review-note" className="rounded-lg border border-line bg-fill/50 px-3 py-2 text-[12.5px] text-muted">{CONTRACT_REVIEW_NOTE}</p>
               {made ? (
                 <div data-testid="contract-made" className="space-y-2 rounded-lg border border-ok/40 bg-ok/5 p-3 text-[13px]">
                   <p className="font-medium">Saved as a Doc: {made.doc.title}</p>
@@ -409,6 +415,7 @@ function ClauseLibrary({ onBack }: { onBack: () => void }) {
         <div><Button variant="ghost" size="sm" onClick={onBack}>Back to templates</Button><h2 className="mt-1 text-lg font-semibold">Clause library</h2></div>
         {canManage && <Button size="sm" onClick={() => { setSel(null); setDraft({ title: "", body: "" }); }}>New clause</Button>}
       </div>
+      <LegalNote />
       <p className="text-[13px] text-muted">Every template is built from these clauses. {canManage ? "Editing a clause saves a new version; contracts already made keep the version they used." : "Only workspace admins can change clauses."}</p>
       <div className="grid gap-4 lg:grid-cols-[minmax(200px,2fr)_minmax(0,3fr)]">
         <Card className="space-y-2 p-3">

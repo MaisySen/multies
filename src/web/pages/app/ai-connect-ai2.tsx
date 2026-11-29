@@ -80,6 +80,9 @@ export function AiConnectPanel({ status, isAdmin }: { status: AiStatus; isAdmin:
                 )}
               </div>
             )}
+            {status.connected && status.provider !== "openai" && status.provider !== "groq" && !status.problem && (
+              <p className="text-xs text-muted">Chat and summaries are ready. Call recording transcripts need an OpenAI or Groq key.</p>
+            )}
             {status.connected && status.problem && (
               <div role="status" data-testid="ai2-key-problem" className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">
                 <p>{status.problemMessage}{status.problemAt ? ` Since ${new Date(status.problemAt).toLocaleString()}.` : ""}</p>
@@ -167,7 +170,7 @@ function ConnectForm({ cards, onConnected }: { cards: Ai2ProviderCard[]; onConne
       <a href="/api/ai/oauth/openrouter/start" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-strong bg-bg/40 p-4 transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="ai2-openrouter">
         <span>
           <span className="block font-medium">Connect with OpenRouter</span>
-          <span className="block text-xs text-muted">Sign in and approve. No key to copy, and every major model works through it.</span>
+          <span className="block text-xs text-muted">Sign in and approve. No key to copy, and every major chat model works through it. Call recording transcripts need OpenAI or Groq.</span>
         </span>
         <span className="inline-flex h-9 items-center rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg max-sm:min-h-11">Connect</span>
       </a>
@@ -217,7 +220,10 @@ function ProviderCard({ card, selected, onSelect }: { card: Ai2ProviderCard; sel
       <button type="button" role="radio" aria-checked={selected} onClick={onSelect} className="flex items-start gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-md max-sm:min-h-11" data-testid={`ai2-card-${card.id}`}>
         <span aria-hidden className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${selected ? "border-brand bg-brand text-brand-fg" : "border-line-strong"}`}>{selected && <IconCheck className="h-3 w-3" />}</span>
         <span>
-          <span className="block text-sm font-medium">{card.name}</span>
+          <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+            {card.name}
+            {card.supportsSpeech && <Badge tone="ok">Supports call transcripts</Badge>}
+          </span>
           <span className="block text-xs text-muted">{card.blurb}</span>
         </span>
       </button>

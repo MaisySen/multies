@@ -134,7 +134,7 @@ export async function getTemplateDef(deps: Deps, auth: AuthContext, id: string):
 export async function listContractTemplates(deps: Deps, auth: AuthContext) {
   const manager = canManageContracts(auth);
   const ws = (await wsRows(deps, auth.orgId)).filter((r) => manager || !r.retiredAt);
-  const summary = (d: ContractTemplateDef, extra: { builtIn: boolean; retired: boolean; baseId: string; updatedAt?: string }) => ({ id: d.id, name: d.name, description: d.description, category: d.category, questionCount: d.questions.length, clauseCount: d.clauses.length, ...extra });
+  const summary = (d: ContractTemplateDef, extra: { builtIn: boolean; retired: boolean; baseId: string; updatedAt?: string }) => ({ id: d.id, name: d.name, description: d.description, category: d.category, jurisdiction: d.jurisdiction, questionCount: d.questions.length, clauseCount: d.clauses.length, ...extra });
   return {
     templates: [
       ...ws.map((r) => { const d = fromWorkspace(r); return d ? summary(d, { builtIn: false, retired: !!r.retiredAt, baseId: r.baseId, updatedAt: r.updatedAt.toISOString() }) : null; }).filter((x) => x != null),

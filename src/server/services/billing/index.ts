@@ -163,7 +163,12 @@ export async function billingOverview(deps: Deps, orgId: string) {
     hasCustomer: !!org.stripeCustomerId,
     dunning: org.pastDueSince ? { pastDueSince: org.pastDueSince, graceEndsAt: org.graceEndsAt, sendingPaused: sendingPausedForPayment(org, deps.now()) } : null,
     usage: { ...used, sendsToday: sends },
-    limits: effectiveLimits(plan, addons, org),
+    limits: (() => {
+      const baseLimits = effectiveLimits(plan, addons, org);
+      return org.sendCapDaily !== null && org.sendCapDaily !== undefined
+        ? { ...baseLimits, dailySends: org.sendCapDaily }
+        : baseLimits;
+    })(),
   };
 }
 

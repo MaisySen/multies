@@ -12,7 +12,6 @@ import { IconClose, IconMaximize, IconNotes, IconPhoneOff, IconExternalLink, Ico
 import { api } from "@/web/lib/api";
 import { closeCallDock, useCallDock } from "./call-r23";
 import { PreJoin, type JoinPrefs } from "./prejoin-r31";
-import { useCallNotesDoc } from "./call-panel-r31";
 import { DockSoFar, LobbyRequests } from "./lobby-r32";
 import { DOCK_SIZE, dockSize, setCallView, sessionFor, useCallSession } from "@/web/lib/call-session-meet";
 import { beginCall, CallStage, leaveCall, reportLeft } from "./call-session-room";
@@ -91,7 +90,7 @@ export function CallDock() {
   // A chat card asking for a call this tab is already in shows that call (no second join).
   const joining = ask && !sessionFor(ask.meetingId) ? ask : null;
   const call = docked ?? joining;
-  const docId = useCallNotesDoc(docked ? docked.meetingId : undefined, true);
+  const [openingNotes, setOpeningNotes] = useState(false);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const drag = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   // Round 32: the token is asked for after pre-join, so a name changed for this call reaches the room.
@@ -117,6 +116,16 @@ export function CallDock() {
     if (!d) return;
     setSize({ w: Math.min(Math.max(320, d.w + d.x - e.clientX), window.innerWidth - 32), h: Math.min(Math.max(220, d.h + d.y - e.clientY), window.innerHeight - 32) });
   };
+  const openNotes = async () => {
+    if (!docked || openingNotes) return;
+    setOpeningNotes(true);
+    try {
+      const r = await api.post<{ docId: string }>(`/meeting-live/${docked.meetingId}/call-notes`, {});
+      navigate(`/app/docs/${r.docId}`);
+    } finally {
+      setOpeningNotes(false);
+    }
+  };
   const shown = dockSize(size, screen);
   return (
     <section ref={setRoot} aria-label={tr("meetings.call_title", { title: call.title })} className="fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-2 z-40 flex flex-col overflow-hidden rounded-2xl border border-line bg-elevated shadow-pop sm:right-4" style={{ width: shown.w, height: shown.h }} data-testid="call-dock" data-meeting-id={call.meetingId}>
@@ -126,7 +135,7 @@ export function CallDock() {
         <h2 className="min-w-[4rem] flex-1 truncate text-[13px] font-semibold">{call.title}</h2>
         {docked && <DockSoFar meetingId={docked.meetingId} />}
         {docked && <PopOut root={root} />}
-        {docId && <button type="button" onClick={() => navigate(`/app/docs/${docId}`)} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg" data-testid="call-dock-notes"><IconNotes className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.notes")}</span></button>}
+        {docked && <button type="button" disabled={openingNotes} onClick={() => void openNotes()} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50" data-testid="call-dock-notes"><IconNotes className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.notes")}</span></button>}
         <button type="button" onClick={expand} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg" aria-label={tr("meetings.expand")} data-testid="call-dock-expand"><IconMaximize className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.expand")}</span></button>
         <button type="button" onClick={leave} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-danger/10 px-2 text-[12.5px] font-medium text-danger hover:bg-danger/15" data-testid="call-dock-leave"><IconPhoneOff className="h-3.5 w-3.5" aria-hidden />{tr("meetings.leave")}</button>
       </header>

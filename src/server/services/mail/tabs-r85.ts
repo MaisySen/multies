@@ -8,7 +8,7 @@ import type { Deps } from "../../context";
 import { mailPrefs, messages } from "../../db/schema";
 import { badRequest, HttpError, notFound } from "../../lib/errors";
 import { addPin, defaultTabOf, parsePins, PIN_SENDERS_MAX, PIN_THREADS_MAX, type TabPins, type TabStyle } from "@/shared/mail-rules-r85";
-import { listSplits, tabIdsOf, tabsState, type SplitActor } from "./splits";
+import { forgetCountsSplitsCache, listSplits, tabIdsOf, tabsState, type SplitActor } from "./splits";
 
 function person(a: SplitActor) {
   if (!a.userId || a.agentId) throw new HttpError(403, "person_only", "Inbox tabs belong to a person. Sign in to change them.");
@@ -31,6 +31,7 @@ export async function tabSettings(deps: Deps, a: SplitActor) {
 export async function setTabStyle(deps: Deps, a: SplitActor, style: TabStyle) {
   const userId = person(a);
   await writePrefs(deps, { orgId: a.orgId, userId }, { inboxTabs: style });
+  forgetCountsSplitsCache(a.orgId, userId);
   return tabSettings(deps, a);
 }
 
@@ -50,6 +51,7 @@ export async function teachTab(deps: Deps, a: SplitActor, scope: string[] | null
     s: input.sender === false ? st.pins.s : addPin(st.pins.s, sender, input.tab, PIN_SENDERS_MAX),
   };
   await writePrefs(deps, { orgId: a.orgId, userId }, { tabPins: JSON.stringify(pins) });
+  forgetCountsSplitsCache(a.orgId, userId);
   return { tab: input.tab, threadId: m.threadId, sender: input.sender === false ? null : sender, previous };
 }
 
@@ -68,6 +70,7 @@ export async function restorePins(deps: Deps, a: SplitActor, input: { threadId?:
     else delete pins.s[s];
   }
   await writePrefs(deps, { orgId: a.orgId, userId }, { tabPins: JSON.stringify(pins) });
+  forgetCountsSplitsCache(a.orgId, userId);
   return tabSettings(deps, a);
 }
 

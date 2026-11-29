@@ -29,7 +29,7 @@ import { meetingPageClosed, meetingPageOpened, useCallSession, type CallSession 
 import { OtherWorkspace, useAccountKept } from "./meeting-account-meet"; // MEET fixes
 import { PreJoin, type JoinPrefs } from "./prejoin-r31";
 import { askToJoin, GuestLobby, GuestsWaitSetting, LobbyRequests } from "./lobby-r32";
-import { CallSidePanel, CallToolbar, useCallNotesDoc, useCallPanel } from "./call-panel-r31";
+import { CallSidePanel, CallToolbar, useCallPanel } from "./call-panel-r31";
 import { loadPrefs, roomMedia } from "@/web/lib/prejoin-prefs";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
@@ -115,7 +115,6 @@ function Room({ join, onLeave, prefs, member, guestToken, title, session }: { jo
   /** MEET fixes: a member's call is the tab's call session, so leaving this page keeps it (in the floating window). */
   session?: CallSession }) {
   const meetingId = session?.meetingId ?? join.meeting?.id;
-  useCallNotesDoc(meetingId, member);
   const panel = useCallPanel(meetingId, member);
   const connected = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);

@@ -71,21 +71,25 @@ function HealthSection() {
             <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-line" role="img" aria-label={`Health score ${h.score} out of 100`}>
               <div className={cn("h-full rounded-full", h.grade === "healthy" ? "bg-ok" : h.grade === "attention" ? "bg-warn" : "bg-bad")} style={{ width: `${h.score}%` }} />
             </div>
-            {/* R39 premium pass 5: each factor a tile with a plain word pill (Good, Check this, Not set up). */}
+            {/* R39 premium pass 5: each factor a tile with a plain word pill (Good, Check this, Not set up, No data yet). */}
             <ul className="grid gap-2 sm:grid-cols-2" data-testid="health-factors">
-              {h.factors.map((f) => (
-                <li key={f.id} className="min-w-0 rounded-[12px] border border-line bg-elevated/40 p-3 text-sm" data-testid="health-factor">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate font-medium">{f.label}</span>
-                    <PlainStatusPill status={factorStatus(f.status)} />
-                  </div>
-                  <div className="mt-1 text-[13px] leading-snug text-muted">{f.detail}</div>
-                  <div className="mt-1.5 font-mono text-[11px] tabular-nums text-subtle">{f.points} of {f.max} points</div>
-                </li>
-              ))}
+              {h.factors.map((f) => {
+                const awaiting = f.status === "unknown" && (f.id === "bounces" || f.id === "complaints" || (f.id === "dmarc_pass" && h.factors.find((x) => x.id === "dmarc")?.status === "good"));
+                return (
+                  <li key={f.id} className="min-w-0 rounded-[12px] border border-line bg-elevated/40 p-3 text-sm" data-testid="health-factor">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-medium">{f.label}</span>
+                      {awaiting ? <Badge tone="neutral">No data yet</Badge> : <PlainStatusPill status={factorStatus(f.status)} />}
+                    </div>
+                    <div className="mt-1 text-[13px] leading-snug text-muted">{f.detail}</div>
+                    <div className="mt-1.5 font-mono text-[11px] tabular-nums text-subtle">{awaiting ? "Excluded until data arrives" : `${f.points} of ${f.max} points`}</div>
+                  </li>
+                );
+              })}
             </ul>
             {(() => {
-              const next = h.factors.find((f) => f.status !== "good");
+              const awaiting = (f: Factor) => f.status === "unknown" && (f.id === "bounces" || f.id === "complaints" || (f.id === "dmarc_pass" && h.factors.find((x) => x.id === "dmarc")?.status === "good"));
+              const next = h.factors.find((f) => f.status === "bad" || f.status === "warn") ?? h.factors.find((f) => f.status === "unknown" && !awaiting(f));
               return next ? (
                 <Link to={appHref(`/app/domains/${h.domainId}`)} className="mt-3 flex min-h-11 items-center gap-2 rounded-[12px] bg-brand-soft px-3 text-[13px] text-fg transition-colors hover:bg-brand-soft/70" data-testid="health-next">
                   <span className="min-w-0 flex-1"><span className="font-semibold text-brand-hover">Next step: </span>{next.label}. Open the domain to fix it.</span>

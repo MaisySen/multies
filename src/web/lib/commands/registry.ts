@@ -65,8 +65,8 @@ export type KeyResult =
  * The global key reducer, pure so it is tested without a browser. A key that completes a command
  * runs it (most specific scope wins), a key that starts a sequence waits up to SEQUENCE_MS for the next.
  */
-export function readKeys(state: KeyState, e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean }, now: number, scopes: CommandScope[], list: Command[] = COMMANDS): { state: KeyState; result: KeyResult } {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return { state: idleKeys(), result: { kind: "none" } };
+export function readKeys(state: KeyState, e: { key?: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean }, now: number, scopes: CommandScope[], list: Command[] = COMMANDS): { state: KeyState; result: KeyResult } {
+  if (!e.key || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return { state: idleKeys(), result: { kind: "none" } };
   const k = e.shiftKey && /^[A-Za-z]$/.test(e.key) ? `Shift+${e.key.toUpperCase()}` : norm(e.key);
   const usable = list.filter((c) => isPlainKeys(c) && scopes.includes(c.scope));
   const rank = (c: Command) => scopes.indexOf(c.scope);

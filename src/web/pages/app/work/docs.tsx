@@ -36,7 +36,7 @@ import { pageBoardExport } from "./docs-visual/whiteboard-view";
 import type { PMNode } from "@/web/lib/mindmap-tree";
 import { DocCommentsButton, DocCommentsPanel } from "./doc-comments-r103"; // R103
 import { CourseDoc, NewCourseDialog, useCoursesOn } from "./courses-r129"; // R129
-import { TrashDialog, usePolishOn } from "@/web/components/trash-pol1"; // POL1
+import { TrashDialog, restoreDoc, usePolishOn } from "@/web/components/trash-pol1"; // POL1
 import { SpellButton } from "@/web/components/spell-check-r103";
 import { SpellAttrs, fixInEditor } from "./doc-spell-r103";
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
@@ -91,7 +91,7 @@ export function DocsPage() {
       <div className="min-w-0 flex-1">
       {newCourse && <NewCourseDialog open onClose={() => setNewCourse(false)} />}
       {trashOpen && <TrashDialog open onClose={() => setTrashOpen(false)} />}
-      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap gap-2 sm:max-w-[30rem] sm:justify-end">{polishOn && (tablesOn || coursesOn) && <Button variant="ghost" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-9 items-center rounded-lg px-3 text-[14px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="secondary" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="secondary" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="secondary" onClick={() => void create("whiteboard")} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button onClick={() => void create()}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
+      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap gap-2 sm:max-w-[30rem] sm:justify-end">{polishOn && <Button variant="ghost" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-9 items-center rounded-lg px-3 text-[14px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="secondary" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="secondary" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="secondary" onClick={() => void create("whiteboard")} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button onClick={() => void create()}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
       <Input aria-label={tr("docs.search_docs")} placeholder={tr("docs.search_docs")} value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
       {docs.isError && !docs.data ? <LoadError onRetry={() => docs.refetch()} /> : docs.isPending ? <Skeleton className="h-40" /> : !docs.data?.length ? (
         <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body="Write a brief or notes and link it to the work it belongs to." action={!q && <Button onClick={() => void create()}>{tr("mywork.new_doc")}</Button>} />
@@ -259,9 +259,20 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
     if (state === "unsaved") { clearTimeout(timer.current); await save(); }
     try { await api.post("/templates", { kind: "doc", fromDocId: id, name: title.trim() || undefined }); toast.success(tr("docs.saved_as_a_doc_template")); } catch (err) { showError(err as Error); }
   };
+  const polishOn = usePolishOn();
   const deleteDoc = async () => {
     if (!(await confirm({ ...deleteDocConfirm(tree.data?.tree, id, title), confirmLabel: tr("docs.delete_doc") }))) return;
-    await api.del(`/docs/${id}`); void qc.invalidateQueries({ queryKey: ["doc-tree"] }); navigate("/app/docs");
+    await api.del(`/docs/${id}`);
+    void qc.invalidateQueries({ queryKey: ["docs"] });
+    void qc.invalidateQueries({ queryKey: ["doc-tree"] });
+    void qc.invalidateQueries({ queryKey: ["doc-trash"] });
+    navigate("/app/docs");
+    if (polishOn) {
+      toast.success(`${isBoard ? "Whiteboard" : "Doc"} moved to the trash`, {
+        duration: 10_000,
+        action: { label: "Undo", onClick: () => void restoreDoc(qc, id).then((ok) => { if (ok) { toast.success("Restored"); navigate(`/app/docs/${id}`); } }) },
+      });
+    }
   };
   const status = state === "saving" ? "Saving" : state === "unsaved" ? "Unsaved changes" : state === "conflict" ? "Changed elsewhere. Reload to see the latest." : "Saved";
   return (

@@ -33,7 +33,9 @@ export async function domainHealth(deps: Deps, orgId: string, d: typeof domains.
   dnsFactor("dmarc", "DMARC record", 10, "A DMARC policy is published.");
 
   const dmarcTxt = rec("dmarc")?.found?.find((v) => /v=DMARC1/i.test(v)) ?? "";
-  const p = dmarcTxt.match(/\bp=(\w+)/i)?.[1]?.toLowerCase();
+  const compactDmarc = dmarcTxt.replace(/\s+/g, "");
+  const p = compactDmarc.match(/(?:^|;)p=(\w+)/i)?.[1]?.toLowerCase();
+  const hasRua = /(?:^|;)rua=mailto:[^;]+/i.test(compactDmarc);
   factors.push(p === "reject"
     ? { id: "dmarc_policy", label: "DMARC policy", max: 10, points: 10, status: "good", detail: "p=reject: spoofed mail is refused." }
     : p === "quarantine"
@@ -45,7 +47,7 @@ export async function domainHealth(deps: Deps, orgId: string, d: typeof domains.
   const reported = Number(agg?.messages ?? 0);
   const passRate = pct(Number(agg?.passed ?? 0), reported);
   factors.push(!reported
-    ? { id: "dmarc_pass", label: "DMARC pass rate", max: 15, points: 10, status: "unknown", detail: `No DMARC reports in the last ${days} days. They arrive daily once your DMARC record has a rua address.` }
+    ? { id: "dmarc_pass", label: "DMARC pass rate", max: 15, points: 0, status: "unknown", detail: hasRua ? `No DMARC reports in the last ${days} days yet. Daily reports arrive once mail flows.` : `No DMARC reports in the last ${days} days. Add a rua= address to your DMARC record so providers send daily reports.` }
     : { id: "dmarc_pass", label: "DMARC pass rate", max: 15, points: passRate >= 98 ? 15 : passRate >= 90 ? 10 : passRate >= 75 ? 5 : 0, status: passRate >= 98 ? "good" : passRate >= 90 ? "warn" : "bad", detail: `${fmt(passRate)} of ${reported.toLocaleString(LOCALE)} reported messages passed.` });
 
   const suffix = `@${d.name}`; // LK1: ends with, no 50 byte LIKE pattern limit
@@ -58,13 +60,17 @@ export async function domainHealth(deps: Deps, orgId: string, d: typeof domains.
   const bounceRate = pct(Number(sent?.bounced ?? 0), total);
   const complaintRate = pct(Number(sent?.complained ?? 0), total);
   factors.push(!total
-    ? { id: "bounces", label: "Bounce rate", max: 10, points: 10, status: "unknown", detail: `Nothing sent to outside addresses in the last ${days} days.` }
+    ? { id: "bounces", label: "Bounce rate", max: 10, points: 0, status: "unknown", detail: `Nothing sent to outside addresses in the last ${days} days.` }
     : { id: "bounces", label: "Bounce rate", max: 10, points: bounceRate < 2 ? 10 : bounceRate < 5 ? 5 : 0, status: bounceRate < 2 ? "good" : bounceRate < 5 ? "warn" : "bad", detail: `${fmt(bounceRate)} of ${total.toLocaleString(LOCALE)} messages bounced.` });
   factors.push(!total
-    ? { id: "complaints", label: "Spam complaints", max: 5, points: 5, status: "unknown", detail: "No complaint data yet." }
+    ? { id: "complaints", label: "Spam complaints", max: 5, points: 0, status: "unknown", detail: "No complaint data yet." }
     : { id: "complaints", label: "Spam complaints", max: 5, points: complaintRate < 0.1 ? 5 : complaintRate < 0.3 ? 2 : 0, status: complaintRate < 0.1 ? "good" : complaintRate < 0.3 ? "warn" : "bad", detail: `${fmt(complaintRate)} complaint rate. Gmail and Yahoo start filtering above 0.3%.` });
 
-  const score = factors.reduce((n, f) => n + f.points, 0);
+  const unmeasured = (f: HealthFactor) =>
+    f.status === "unknown" && (f.id === "bounces" || f.id === "complaints" || (f.id === "dmarc_pass" && hasRua));
+  const measuredMax = factors.filter((f) => !unmeasured(f)).reduce((n, f) => n + f.max, 0);
+  const earned = factors.reduce((n, f) => n + f.points, 0);
+  const score = measuredMax > 0 ? Math.round((earned / measuredMax) * 100) : 0;
   return {
     domainId: d.id, domain: d.name, score,
     grade: score >= 90 ? "healthy" as const : score >= 70 ? "attention" as const : "at_risk" as const,

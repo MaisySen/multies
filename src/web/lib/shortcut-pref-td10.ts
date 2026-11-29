@@ -15,8 +15,8 @@ export function setSingleKeysOff(v: boolean) { if (off !== v) { off = v; listene
 export function subscribeSingleKeys(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 
 /** A printable key with no Ctrl, Cmd or Alt (Shift allowed: "?" and Shift+E are single keys too). Space is not a shortcut key. */
-export function isSingleKey(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean }) {
-  return !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== " ";
+export function isSingleKey(e: { key?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean }) {
+  return typeof e.key === "string" && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== " ";
 }
 
 /** Widgets that use letters for their own typeahead: a key there is never blocked. */

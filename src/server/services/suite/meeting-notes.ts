@@ -82,6 +82,24 @@ export async function ensureNotesDocOnce(deps: Deps, actor: SuiteActor, meetingI
   return { id: after.docId, created: false };
 }
 
+/** MPLAT-37: removes an empty untouched notes doc created earlier when a one-off call ends. */
+export async function pruneUntouchedNotesDoc(deps: Deps, m: { id: string; orgId: string; docId: string | null; recurrence?: string | null }): Promise<boolean> {
+  if (!m.docId || m.recurrence) return false;
+  const d = await liveDoc(deps, m.orgId, m.docId);
+  if (!d) return false;
+  const tpl = notesTemplate();
+  if (d.content !== JSON.stringify(tpl) && d.plainText !== plainTextOf(tpl as never)) return false;
+  const action = await deps.db.select({ itemKey: meetingActionItems.itemKey }).from(meetingActionItems)
+    .where(and(eq(meetingActionItems.orgId, m.orgId), eq(meetingActionItems.meetingId, m.id))).limit(1).get();
+  if (action) return false;
+  await runBatch(deps.db, [
+    deps.db.update(meetings).set({ docId: null }).where(and(eq(meetings.orgId, m.orgId), eq(meetings.id, m.id), eq(meetings.docId, d.id))),
+    deps.db.delete(docs).where(and(eq(docs.orgId, m.orgId), eq(docs.id, d.id))),
+  ]);
+  m.docId = null;
+  return true;
+}
+
 export interface NotesActionItem {
   key: string; text: string; title: string;
   assignee: { type: "member" | "agent"; id: string; name: string } | null;

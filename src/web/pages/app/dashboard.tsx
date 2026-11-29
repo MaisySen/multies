@@ -77,7 +77,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
                   ))}
                 </ul>
               )}
-              <div className="mt-auto pt-4 text-xs text-subtle">Storage used: {formatBytes(data.storageBytes)}</div>
+              <div className="mt-auto pt-4 text-xs text-subtle">Storage used: {formatBytes(data.storageBytes)} of {formatBytes(data.plan.limits.storageMb * 1024 * 1024)} shared across workspace</div>
             </Card>
           </div>
           <Card className="p-5">

@@ -80,6 +80,7 @@ function ListSkeleton() {
 
 function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onCreate: () => void; freeDomain?: string }) {
   const { data, isPending, isError, refetch } = useMailboxes();
+  const org = useOrg();
   const team = useTeam();
   const navigate = useNavigate();
   const [editing, setEditing] = useState<Mailbox | null>(null);
@@ -115,7 +116,7 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
                 <div className="mt-0.5 truncate text-[13px] text-muted">{m.displayName}{m.replyTo ? ` · replies to ${m.replyTo}` : ""}</div>
               </div>
               {/* R40: the ring shows on phones too, compact (the figures are in its label and on the mailbox page). */}
-              {!locked && <div className="shrink-0 max-sm:[&_[data-ring-text]]:hidden"><StorageRing used={m.usedBytes} max={m.quotaMb * 1024 * 1024} label={`Storage for ${m.address}`} show={formatBytes} /></div>}
+              {!locked && <div className="shrink-0 max-sm:[&_[data-ring-text]]:hidden"><StorageRing used={m.usedBytes} max={Math.min(m.quotaMb, org.data?.plan.limits.storageMb ?? m.quotaMb) * 1024 * 1024} label={`Storage for ${m.address}`} show={formatBytes} /></div>}
               {!locked && <Link to={`/app/mail?mailbox=${m.id}`} className="hidden rounded-full p-2 text-muted transition-colors hover:bg-hover hover:text-fg sm:block" aria-label={`Open ${m.address} in mail`}><IconInbox className="h-4 w-4" /></Link>}
               <Menu label={`Actions for ${m.address}`} trigger={<button className="grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg sm:h-9 sm:w-9" aria-label={`Actions for ${m.address}`}><IconMore className="h-4 w-4" /></button>}>
                 {!locked && <MenuItem icon={<IconInbox />} onSelect={() => navigate(`/app/mail?mailbox=${m.id}`)}>Open in mail</MenuItem>}
@@ -198,7 +199,7 @@ function EditMailboxDialog({ mailbox, onClose }: { mailbox: Mailbox; onClose: ()
   const [quota, setQuota] = useState(String(mailbox.quotaMb / 1024));
   const [replyTo, setReplyTo] = useState(mailbox.replyTo ?? "");
   const org = useOrg();
-  const maxGb = (org.data?.plan.limits.storagePerMailboxMb ?? 1024) / 1024;
+  const maxGb = (org.data?.plan.limits.storagePerMailboxMb ?? 3072) / 1024;
   const invalidate = useInvalidate();
   const m = useMutation({
     mutationFn: () => api.patch(`/mailboxes/${mailbox.id}`, { displayName, quotaMb: Math.round(Number(quota) * 1024), replyTo: replyTo.trim() || null }),
