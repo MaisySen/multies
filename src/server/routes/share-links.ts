@@ -16,7 +16,7 @@ import type { AppEnv } from "../context";
 import { parseBody, requireAuth } from "../middleware";
 import { RateLimiter } from "../lib/rate-limit";
 import { tooMany } from "../lib/errors";
-import { createShareLink, listShareLinks, publicShare, revokeShareLink, setShareLinksAllowed, shareLinksAllowed, type PublicShare } from "../services/suite/share-links";
+import { approveShareLink, createShareLink, listShareLinks, publicShare, revokeShareLink, setShareLinksAllowed, shareLinksAllowed, type PublicShare } from "../services/suite/share-links";
 
 export const ShareCreateBody = z.object({
   kind: z.enum(["doc", "project_board"]),
@@ -44,6 +44,7 @@ export function shareLinkRoutes() {
       const { link } = await createShareLink(c.var.deps, c.var.auth, input);
       return c.json({ link }, 201);
     })
+    .post("/:id/approve", async (c) => c.json(await approveShareLink(c.var.deps, c.var.auth, c.req.param("id"))))
     .delete("/:id", async (c) => c.json(await revokeShareLink(c.var.deps, c.var.auth, c.req.param("id"))));
 }
 

@@ -57,6 +57,8 @@ export function agentMessage(m: Row, atts: Att[], origin: string, info?: SenderI
     mailboxId: m.mailboxId,
     folder: m.folder,
     direction: m.folder === "sent" || m.folder === "drafts" ? "outbound" as const : "inbound" as const,
+    provenance: m.folder === "sent" || m.folder === "drafts" ? "workspace" as const : "external" as const,
+    untrusted: m.folder !== "sent" && m.folder !== "drafts",
     from: { address: m.fromAddress, name: m.fromName || undefined },
     to: parseAddressList(m.to), // Wave 3 (M4)
     cc: parseAddressList(m.cc),

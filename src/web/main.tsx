@@ -7,7 +7,7 @@ import { RouterProvider } from "react-router";
 import { preloadAuthPages, preloadLanding, preloadMarketing, router } from "./router";
 import { api } from "./lib/api";
 import { queryRetry } from "./lib/load-errors-t1g"; // T1G
-import { qk } from "./lib/queries";
+import { configQueryOptions, qk } from "./lib/queries";
 import type { PublicConfig } from "./lib/types";
 import { captureWarning, scheduleSentry, tracksErrors } from "./lib/sentry";
 import { ErrorBoundary } from "./components/error-boundary";
@@ -59,14 +59,25 @@ if (window.location.pathname.startsWith("/app")) void import("./layouts/app").ca
 // so nothing about the person's browser leaves the page (the server sends a policy that blocks those hosts too).
 const privatePage = /^\/(report|data-request)(\/|$)/.test(window.location.pathname);
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      refetchOnWindowFocus: true,
+      retry: queryRetry, // T1G (T1-8): a failed read shows its error in seconds, not after ten
+    },
+  },
+});
+
 // R34: after the page has loaded and gone idle, so error tracking never delays it; earlier errors are queued.
 // POL2 (HQ MB-343): only inside the signed in app. Public pages (home, pricing, sign in, public forms, portals,
 // booking) start no error tracking at all, so they send nothing to the tracker host; the policy is unchanged.
 // Signing in moves to /app in this same page, so tracking starts on the first visit there.
 if (!privatePage) {
-  if (tracksErrors(window.location.pathname)) scheduleSentry();
+  const getSentryConfig = () => queryClient.fetchQuery(configQueryOptions);
+  if (tracksErrors(window.location.pathname)) scheduleSentry(window, getSentryConfig);
   else {
-    const stop = router.subscribe((state) => { if (tracksErrors(state.location.pathname)) { stop(); scheduleSentry(); } });
+    const stop = router.subscribe((state) => { if (tracksErrors(state.location.pathname)) { stop(); scheduleSentry(window, getSentryConfig); } });
   }
 }
 
@@ -79,16 +90,6 @@ router.subscribe((s) => applyMeta(s.location.pathname));
 
 // R34: the analytics beacon follows navigation (it stays off on the sign in pages).
 const beaconRoutes = (fn: (path: string) => void) => router.subscribe((s) => fn(s.location.pathname));
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 15_000,
-      refetchOnWindowFocus: true,
-      retry: queryRetry, // T1G (T1-8): a failed read shows its error in seconds, not after ten
-    },
-  },
-});
 
 // R33: the worker skipped a notification because this page is open; refresh what is on screen instead.
 window.addEventListener(PUSH_ON_PAGE_EVENT, () => void queryClient.invalidateQueries({ type: "active" }));

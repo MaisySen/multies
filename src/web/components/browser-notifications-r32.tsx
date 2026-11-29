@@ -4,15 +4,14 @@
  * "push") decide which events arrive; a notification names what happened and opens it, never message text.
  */
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { IconDevices } from "@/web/components/ui/icon";
-import { api } from "@/web/lib/api";
+import { useConfig } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { Card, Switch } from "@/web/components/ui/misc";
 import { browserPushState, browserPushSupported, disableBrowserPush, enableBrowserPush, type BrowserPushState } from "@/web/lib/sw-client";
 
 export function BrowserNotifications() {
-  const config = useQuery({ queryKey: ["config"], queryFn: () => api.get<{ vapidPublicKey?: string | null }>("/config"), staleTime: 300_000 });
+  const config = useConfig();
   const key = config.data?.vapidPublicKey ?? null;
   const [state, setState] = useState<BrowserPushState | null>(null);
   const [busy, setBusy] = useState(false);

@@ -83,26 +83,26 @@ export function IconRail({ sections, active, counts, footer }: { sections: Secti
     const n = badge.n;
     return (
       <Link key={s.id} to={s.to} aria-current={on ? "page" : undefined} data-testid={`rail-${s.id}`}
-        className={cn("group relative flex w-16 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium tracking-[-0.01em] transition-colors duration-150 motion-reduce:transition-none",
+        className={cn("group relative flex w-[76px] flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] leading-tight font-medium tracking-[-0.01em] transition-colors duration-150 motion-reduce:transition-none",
           on ? "text-fg" : "text-muted hover:text-fg")}>
         <span className={cn("grid h-8 w-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none",
           on ? "bg-brand-soft text-fg" : "group-hover:bg-hover")}>
           <Icon filled={on} className="h-[19px] w-[19px]" aria-hidden />
         </span>
-        <span className="max-w-full truncate px-0.5">{tl("nav", s.label)}</span>
-        {n > 0 && <span className={cn("absolute right-1.5 top-0.5 min-w-[16px] rounded-full px-1 text-center text-[10px] font-semibold leading-4", badge.alert ? "bg-brand text-brand-fg" : "bg-fill text-muted")} aria-label={badge.alert ? `${n} need you` : `${n} unread`}>{badgeCount(n)}</span>}
+        <span className="max-w-full truncate">{tl("nav", s.label)}</span>
+        {n > 0 && <span className={cn("absolute right-1.5 top-0.5 min-w-[16px] rounded-full px-1 text-center text-[11px] font-semibold leading-4", badge.alert ? "bg-brand text-brand-fg" : "bg-fill text-muted")} aria-label={badge.alert ? `${n} need you` : `${n} unread`}>{badgeCount(n)}</span>}
       </Link>
     );
   };
   return (
-    <nav aria-label={tr("shell.sections")} className="glass-sidebar hairline-r flex h-full w-[72px] shrink-0 flex-col items-center gap-1 py-2" data-testid="icon-rail">
+    <nav aria-label={tr("shell.sections")} className="glass-sidebar hairline-r flex h-full w-[84px] shrink-0 flex-col items-center gap-1 py-2" data-testid="icon-rail">
       <button type="button" onClick={() => toggleSidebar(loc.pathname)} aria-pressed={!hidden} data-testid="sidebar-toggle"
         title={`${hidden ? tr("shell.show_sidebar") : tr("shell.hide_sidebar")} (${MOD} \\)`} aria-label={hidden ? tr("shell.show_sidebar") : tr("shell.hide_sidebar")} hidden={ownsSidebar(loc.pathname)}
         className="mb-1 grid h-9 w-9 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg">
         <IconSidebar className="h-[18px] w-[18px]" aria-hidden />
       </button>
       <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto [scrollbar-width:none]">{main.map(item)}</div>
-      <div className="hairline-t mt-1 flex w-14 flex-col items-center gap-0.5 pt-1.5" data-testid="rail-bottom">{ag && item(ag)}{ws && item(ws)}</div>
+      <div className="hairline-t mt-1 flex w-[76px] flex-col items-center gap-0.5 pt-1.5" data-testid="rail-bottom">{ag && item(ag)}{ws && item(ws)}</div>
       <div className="mt-1">{footer}</div>
     </nav>
   );

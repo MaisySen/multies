@@ -55,6 +55,7 @@ export async function calculation(c: Ctx, w: Widget) {
   } else {
     const at = metric === "created" ? tasks.createdAt : tasks.completedAt;
     const conds = [...taskConds(c, w), gte(at, new Date(prevFrom)), lt(at, new Date(to))];
+    if (metric === "created" || metric === "done" || metric === "points") conds.push(isNull(tasks.importKey));
     if (metric !== "created") conds.push(eq(tasks.status, "done"));
     const amount = metric === "points" ? sql`coalesce(${tasks.points}, 0)` : sql`1`;
     const r = await db.select({
@@ -133,8 +134,8 @@ export async function createdCompleted(c: Ctx, w: Widget) {
   const idx = (col: SQL) => sql<number>`cast((${col} - ${from}) / ${b.stepMs} as integer)`;
   const base = taskConds(c, w);
   const [made, done] = await Promise.all([
-    c.deps.db.select({ b: idx(sql`${tasks.createdAt}`), n: sql<number>`count(*)` }).from(tasks).where(and(...base, gte(tasks.createdAt, new Date(from)), lt(tasks.createdAt, new Date(to)))).groupBy(sql`1`),
-    c.deps.db.select({ b: idx(sql`${tasks.completedAt}`), n: sql<number>`count(*)` }).from(tasks).where(and(...base, eq(tasks.status, "done"), gte(tasks.completedAt, new Date(from)), lt(tasks.completedAt, new Date(to)))).groupBy(sql`1`),
+    c.deps.db.select({ b: idx(sql`${tasks.createdAt}`), n: sql<number>`count(*)` }).from(tasks).where(and(...base, isNull(tasks.importKey), gte(tasks.createdAt, new Date(from)), lt(tasks.createdAt, new Date(to)))).groupBy(sql`1`),
+    c.deps.db.select({ b: idx(sql`${tasks.completedAt}`), n: sql<number>`count(*)` }).from(tasks).where(and(...base, isNull(tasks.importKey), eq(tasks.status, "done"), gte(tasks.completedAt, new Date(from)), lt(tasks.completedAt, new Date(to)))).groupBy(sql`1`),
   ]);
   const mm = new Map(made.map((r) => [Number(r.b), Number(r.n)])), dm = new Map(done.map((r) => [Number(r.b), Number(r.n)]));
   const points = b.starts.map((s, i) => ({ start: dayKey(s, c.tz), created: mm.get(i) ?? 0, completed: dm.get(i) ?? 0 }));

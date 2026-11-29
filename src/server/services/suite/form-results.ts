@@ -47,7 +47,7 @@ function where(formId: string, q: ResponsesQuery): SQL {
 }
 
 function present(s: typeof formSubmissions.$inferSelect) {
-  return { id: s.id, answers: JSON.parse(s.data) as Record<string, string>, entityType: s.entityType, entityId: s.entityId, createdAt: s.createdAt.toISOString() };
+  return { id: s.id, answers: JSON.parse(s.data) as Record<string, string>, entityType: s.entityType, entityId: s.entityId, provenance: "external" as const, untrusted: true, createdAt: s.createdAt.toISOString() };
 }
 
 /** One page of responses, newest first unless sorted by a question (sort: "createdAt" or a field id). */

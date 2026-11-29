@@ -73,11 +73,16 @@ export const useMe = () => useQuery(meQueryOptions);
  * read from the query cache without starting a request, so signed out pages (no /me) are untouched. A copy painted
  * from the saved me (initialData, updatedAt 0) is not used: it can belong to another workspace or be old.
  */
+const meFlagsCache = new WeakMap<Me, Record<string, boolean> | undefined>();
+
 export function meFlagsFrom(qc: QueryClient): Record<string, boolean> | undefined {
   const state = qc.getQueryState<Me>(qk.me);
   if (!state?.dataUpdatedAt || !state.data) return undefined;
-  const flags = state.data.flags;
-  return flags && Object.keys(flags).length ? flags : undefined;
+  if (meFlagsCache.has(state.data)) return meFlagsCache.get(state.data);
+  const merged = { ...(state.data.workspaceFlags ?? {}), ...(state.data.flags ?? {}) };
+  const out = Object.keys(merged).length ? merged : undefined;
+  meFlagsCache.set(state.data, out);
+  return out;
 }
 
 /** The public config with the workspace's flag differences on top (the same object when there are none). */
@@ -97,7 +102,7 @@ function useMeFlags(): Record<string, boolean> | undefined {
 const ME_HASH = JSON.stringify(qk.me);
 
 /** The public config: fetched once, then again every 5 minutes while the tab is visible (OPS1 announcements). */
-export const configQueryOptions = queryOptions({ queryKey: qk.config, queryFn: () => api.get<PublicConfig>("/config"), staleTime: Infinity, refetchInterval: CONFIG_POLL_MS });
+export const configQueryOptions = queryOptions({ queryKey: qk.config, queryFn: () => api.get<PublicConfig>("/config"), staleTime: Infinity, refetchInterval: CONFIG_POLL_MS, refetchOnWindowFocus: false });
 
 /**
  * OPS1 announcements: which one the banner shows. /me (read on load and on refocus) carries "admins" ones, which the
@@ -133,4 +138,10 @@ export const useMailOverview = () => useQuery({ queryKey: qk.overview, queryFn: 
 export const useAliases = () => useQuery({ queryKey: qk.aliases, queryFn: async () => (await api.get<{ aliases: Alias[] }>("/aliases")).aliases });
 export const useOrg = () => useQuery({ queryKey: qk.org, queryFn: () => api.get<OrgInfo>("/org") });
 export const useTeam = () => useQuery({ queryKey: qk.team, queryFn: () => api.get<TeamInfo>("/team") });
-export const useWorkspaces = () => useQuery({ queryKey: qk.workspaces, queryFn: () => api.get<{ workspaces: Workspace[]; currentId: string }>("/account/workspaces") });
+export const useWorkspaces = (enabled = true) => useQuery({
+  queryKey: qk.workspaces,
+  enabled,
+  staleTime: 5 * 60_000,
+  refetchOnWindowFocus: false,
+  queryFn: () => api.get<{ workspaces: Workspace[]; currentId: string }>("/account/workspaces"),
+});

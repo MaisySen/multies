@@ -9,6 +9,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { incomingHooks, members, users, webhookEndpoints } from "../../db/schema";
 import { hmacSha256Hex, randomToken, sha256Hex as sha256 } from "../../lib/crypto";
+import { isPersonSession } from "../../lib/actor-kind";
 import { HttpError, notFound } from "../../lib/errors";
 import { WEBHOOK_EVENTS, createEndpoint, emitEvent, presentEndpoint, type EndpointFormat } from "../developer/webhooks";
 import { assertWritable, sortableId, type SuiteActor } from "./common";
@@ -98,12 +99,13 @@ export async function listIntegrations(deps: Deps, orgId: string) {
 
 export async function connectIntegration(deps: Deps, actor: SuiteActor, input: { connector: string; url: string; events?: string[]; name?: string }, opts: { id?: string; retry?: boolean } = {}) {
   assertWritable(actor);
+  if (actor.agentId) throw new HttpError(403, "agent_key_scope", "Agent API keys cannot connect integrations.");
   const c = connector(input.connector);
   const events = (input.events?.length ? input.events : c.events).filter((e) => (WEBHOOK_EVENTS as readonly string[]).includes(e) || e === "*");
   if (!events.length) throw new HttpError(422, "validation_failed", "Choose at least one event.");
-  const r = await createEndpoint(deps, actor.orgId, { url: input.url, events, description: input.name?.trim() || c.name, format: c.format, connector: c.id }, opts); // R55 (MB-239): same endpoint and secret on a retry
+  const r = await createEndpoint(deps, actor.orgId, { url: input.url, events, description: input.name?.trim() || c.name, format: c.format, connector: c.id }, { ...opts, awaitingApproval: !isPersonSession(actor) }); // R55 (MB-239): same endpoint and secret on a retry
   // Chat apps do not verify signatures, so the secret is only worth showing for JSON targets.
-  return { connection: r.endpoint, secret: c.format === "json" ? r.secret : undefined };
+  return { connection: r.endpoint, awaitingApproval: r.endpoint.awaitingApproval, secret: c.format === "json" ? r.secret : undefined };
 }
 
 // ---------------------------------------------------------------- incoming
@@ -151,10 +153,11 @@ export function mapFields(action: HookAction, payload: Record<string, unknown>, 
 type HookRow = typeof incomingHooks.$inferSelect;
 
 function presentHook(h: HookRow, appUrl: string) {
+  const recent = (JSON.parse(h.recent) as HookCall[]).map((c) => ({ ...c, provenance: "external" as const, untrusted: true }));
   return {
     id: h.id, name: h.name, action: h.action, config: JSON.parse(h.config) as HookConfig, enabled: h.enabled,
     url: `${appUrl}/api/hooks/in/${h.tokenHint}...`, tokenHint: h.tokenHint, callCount: h.callCount,
-    lastCalledAt: h.lastCalledAt ? h.lastCalledAt.toISOString() : null, recent: JSON.parse(h.recent) as HookCall[], createdAt: h.createdAt.toISOString(),
+    lastCalledAt: h.lastCalledAt ? h.lastCalledAt.toISOString() : null, recent, createdAt: h.createdAt.toISOString(),
   };
 }
 export type IncomingHook = ReturnType<typeof presentHook>;
@@ -266,7 +269,7 @@ async function runAction(deps: Deps, h: HookRow, payload: Record<string, unknown
   if (h.action === "chat") {
     if (!f.text) throw new HttpError(422, "validation_failed", "No message found. Send text or message, or map a field to the text.");
     const { postMessage } = await import("./chat");
-    const m = await postMessage(deps, { ...actor, apiKeyId: `hook:${h.id}` }, config.channelId!, { body: f.text.slice(0, 20_000) });
+    const m = await postMessage(deps, { ...actor, apiKeyId: `hook:${h.id}` }, config.channelId!, { body: f.text.slice(0, 20_000), untrusted: true });
     return { type: "chat_message", id: m.id };
   }
   if (!f.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) throw new HttpError(422, "validation_failed", "No valid email found. Send email, or map a field to the email.");

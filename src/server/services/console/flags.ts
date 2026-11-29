@@ -271,6 +271,32 @@ export function clientFlags(deps: FlagDeps, orgId?: string | null): Record<strin
   return out;
 }
 
+/** Subset of client flags exposed on unauthenticated GET /api/config (boot, sign-in, public pages). */
+export function publicClientFlags(deps: FlagDeps): Record<string, boolean> {
+  const flags = effectiveFlags(deps);
+  const out: Record<string, boolean> = {};
+  for (const def of FEATURE_FLAGS as readonly FlagDef[]) {
+    if (!def.clientKey || !def.publicConfig) continue;
+    out[def.clientKey] = flags[def.key as FlagKey]
+      && (def.requires ?? []).every((k) => flags[k as FlagKey])
+      && (def.needsConfig ?? []).every((p) => !!readPath(deps.config, p));
+  }
+  return out;
+}
+
+/** Workspace-scoped client flags delivered on authenticated /api/account/me instead of public /api/config. */
+export function workspaceClientFlags(deps: FlagDeps, orgId: string): Record<string, boolean> {
+  const flags = effectiveFlags(deps, orgId);
+  const out: Record<string, boolean> = {};
+  for (const def of FEATURE_FLAGS as readonly FlagDef[]) {
+    if (!def.clientKey || def.publicConfig) continue;
+    out[def.clientKey] = flags[def.key as FlagKey]
+      && (def.requires ?? []).every((k) => flags[k as FlagKey])
+      && (def.needsConfig ?? []).every((p) => !!readPath(deps.config, p));
+  }
+  return out;
+}
+
 /** The client named flags whose workspace value differs from the global /api/config value. */
 export function clientFlagDiff(deps: FlagDeps, orgId: string): Record<string, boolean> {
   if (!currentMemo(deps.db)) return {};

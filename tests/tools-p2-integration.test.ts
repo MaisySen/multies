@@ -155,7 +155,10 @@ describe("Wiring", () => {
     const on = await setup("share,esign");
     expect((await on.c.get("/api/config")).body.toolFeatures).toEqual(["share", "esign"]);
     const off = await makeTestApp({ TOOLS_FEATURES: "share" });
-    expect((await new Client(off.app).get("/api/config")).body.toolFeatures).toEqual([]);
+    expect((await new Client(off.app).get("/api/config")).body.toolFeatures).toBeUndefined();
+    const offClient = new Client(off.app);
+    await offClient.signup("p2-off@example.com", "Off");
+    expect((await offClient.get("/api/config")).body.toolFeatures).toEqual([]);
   });
 
   it("command menu entries follow each feature, not only the Tools switch", () => {

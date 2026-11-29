@@ -20,9 +20,10 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { agents, docs, organizations, projectStatuses, projects, shareLinks, tasks, users } from "../../db/schema";
 import { newId, randomToken, sha256Hex } from "../../lib/crypto";
-import { HttpError, notFound } from "../../lib/errors";
+import { HttpError, conflict, notFound } from "../../lib/errors";
 import { inChunks } from "../../lib/sql-chunks";
-import { requirePerson } from "../../lib/actor-kind";
+import { isPersonSession, requirePerson } from "../../lib/actor-kind";
+import { audit } from "../audit";
 import type { SuiteActor } from "./common";
 
 export type ShareKind = "doc" | "project_board";
@@ -95,27 +96,55 @@ const present = (r: Row) => ({
   id: r.id, kind: r.kind, targetId: r.targetId, showWorkspaceName: r.showWorkspace, createdBy: r.createdBy,
   createdAt: r.createdAt.toISOString(), expiresAt: r.expiresAt ? r.expiresAt.toISOString() : null,
   comments: r.comments ?? "off", // R103
+  awaitingApproval: r.tokenHash.startsWith("pending:"),
 });
 
 /** expiresInDays: 7 or 30; left out means SHARE_DEFAULT_EXPIRY_DAYS; null means never (a person signed in only). */
 export interface CreateShareInput { kind: ShareKind; targetId: string; expiresInDays?: 7 | 30 | null; showWorkspaceName?: boolean }
 
-/** Makes a link. Writes one share_links row (plus its token index). The token is returned once and never stored. */
+/** Makes a link. Writes one share_links row. Non-person callers (API keys, AI apps) wait for a signed-in person to approve. */
 export async function createShareLink(deps: Deps, actor: Actor, input: CreateShareInput) {
   assertCanWrite(actor);
   const days = input.expiresInDays === undefined ? SHARE_DEFAULT_EXPIRY_DAYS : input.expiresInDays;
   if (days === null) requirePerson(actor, "A share link that never expires");
   await targetTitle(deps, actor.orgId, input.kind, input.targetId);
   if (!(await shareLinksAllowed(deps, actor.orgId))) throw new HttpError(403, "share_links_off", "An admin turned share links off for this workspace.");
-  const token = randomToken(32);
   const now = deps.now();
+  const id = newId("shl");
+  const expiresAt = days ? new Date(now.getTime() + days * 86_400_000) : null;
+  if (!isPersonSession(actor)) {
+    const row: Row = {
+      id, orgId: actor.orgId, kind: input.kind, targetId: input.targetId, tokenHash: `pending:${id}`, comments: "off",
+      showWorkspace: input.showWorkspaceName ?? true, createdBy: actor.userId || actor.email || "unknown", createdAt: now,
+      expiresAt, revokedAt: null,
+    };
+    await deps.db.insert(shareLinks).values(row);
+    await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email || null, action: "share_link.requested", targetType: "share_link", targetId: id, metadata: { kind: input.kind, targetId: input.targetId, awaitingApproval: true } });
+    return { link: { ...present(row), url: null as string | null }, awaitingApproval: true, token: null as string | null };
+  }
+  const token = randomToken(32);
   const row: Row = {
-    id: newId("shl"), orgId: actor.orgId, kind: input.kind, targetId: input.targetId, tokenHash: await sha256Hex(token), comments: "off",
+    id, orgId: actor.orgId, kind: input.kind, targetId: input.targetId, tokenHash: await sha256Hex(token), comments: "off",
     showWorkspace: input.showWorkspaceName ?? true, createdBy: actor.userId || actor.email || "unknown", createdAt: now,
-    expiresAt: days ? new Date(now.getTime() + days * 86_400_000) : null, revokedAt: null,
+    expiresAt, revokedAt: null,
   };
   await deps.db.insert(shareLinks).values(row);
-  return { link: { ...present(row), url: shareUrl(deps, token) }, token };
+  return { link: { ...present(row), url: shareUrl(deps, token) as string | null }, awaitingApproval: false, token: token as string | null };
+}
+
+/** MPLAT-21: a signed-in person approves an API/AI-requested share link and mints its token once. */
+export async function approveShareLink(deps: Deps, actor: Actor, id: string) {
+  requirePerson(actor, "Approving a share link");
+  assertCanWrite(actor);
+  const row = await deps.db.select().from(shareLinks).where(and(eq(shareLinks.orgId, actor.orgId), eq(shareLinks.id, id))).get();
+  if (!row || row.revokedAt) throw notFound("Share link");
+  if (!row.tokenHash.startsWith("pending:")) throw conflict("This share link has already been approved.");
+  const token = randomToken(32);
+  const tokenHash = await sha256Hex(token);
+  await deps.db.update(shareLinks).set({ tokenHash }).where(and(eq(shareLinks.orgId, actor.orgId), eq(shareLinks.id, id)));
+  await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email || null, action: "share_link.approved", targetType: "share_link", targetId: id, metadata: { kind: row.kind, targetId: row.targetId } });
+  const updated = { ...row, tokenHash };
+  return { link: { ...present(updated), url: shareUrl(deps, token) }, awaitingApproval: false, token };
 }
 
 /** Active links (not revoked, not expired), newest first; for one target when given. Reads only. */

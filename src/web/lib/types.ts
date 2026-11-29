@@ -21,6 +21,8 @@ export interface Me {
   pendingInvites?: { token: string; organization: { name: string }; role: "admin" | "member"; invitedBy: string | null }[];
   /** OPS1 feature flags: the /api/config flag booleans whose value differs for this workspace (useConfig merges them). */
   flags?: Record<string, boolean>;
+  /** MPLAT-78: workspace feature flags delivered to signed-in sessions rather than unauthenticated /api/config. */
+  workspaceFlags?: Record<string, boolean>;
   /** OPS1 announcements: the active one for this person (an "admins" one only for owners and admins), or null. */
   announcement?: PublicAnnouncement | null;
 }
@@ -90,7 +92,7 @@ export interface PublicConfig {
   /** R118: the staging only test network is allowed here. */
   socialTestNetwork?: boolean;
   supportEmail?: string;
-  outboundDriver: string;
+  outboundDriver?: string;
   billingEnabled: boolean;
   /** Booking pages (SCHEDULING_ENABLED). */
   scheduling?: boolean;
@@ -142,11 +144,12 @@ export interface PublicConfig {
   billTd4?: boolean;
   /** R129: courses doc type. */
   coursesR129?: boolean;
-  mxHosts: { host: string; priority: number }[];
+  mxHosts?: { host: string; priority: number }[];
   plans: Plan[];
   sentry: { dsn: string; environment: string; release?: string; tracesSampleRate?: number } | null;
   /** OPS1 announcements: the active audience "all" announcement (null when none). */
   announcement?: PublicAnnouncement | null;
+  vapidPublicKey?: string | null;
 }
 
 export interface Domain {

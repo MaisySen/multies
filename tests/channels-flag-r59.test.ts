@@ -54,7 +54,8 @@ describe("CHAT_CHANNELS switch", () => {
     const post = await ctx.app.request("/api/webhooks/meta", { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": "sha256=00" }, body: JSON.stringify({ object: "whatsapp_business_account", entry: [] }) });
     expect(post.status).toBe(404);
     expect((await ctx.app.request("/api/config")).status).toBe(200);
-    expect((await (await ctx.app.request("/api/config")).json()).chatChannels).toBe(false);
+    expect((await (await ctx.app.request("/api/config")).json()).chatChannels).toBeUndefined();
+    expect((await owner.get("/api/config")).body.chatChannels).toBe(false);
   });
 
   it("off: no MCP chat tools are listed", async () => {
@@ -71,7 +72,8 @@ describe("CHAT_CHANNELS switch", () => {
     const { ctx, owner } = await setup({ CHAT_CHANNELS: "on", CHANNELS_MOCK: "on" });
     expect((await owner.get("/api/channels/status")).status).toBe(200);
     expect((await ctx.app.request("/api/channels/status")).status).toBe(401);
-    expect((await (await ctx.app.request("/api/config")).json()).chatChannels).toBe(true);
+    expect((await (await ctx.app.request("/api/config")).json()).chatChannels).toBeUndefined();
+    expect((await owner.get("/api/config")).body.chatChannels).toBe(true);
     const tools = await mcpTools(ctx, owner);
     expect(CHAT_TOOLS.filter((t) => !tools.includes(t))).toEqual([]);
     const catalog = (await (await ctx.app.request("/api/mcp-tools")).json()).tools.map((t: { name: string }) => t.name);

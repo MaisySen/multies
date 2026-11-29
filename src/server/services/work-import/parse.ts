@@ -17,13 +17,13 @@ export const SOURCE_LABELS: Record<WorkSource, string> = {
 };
 
 /** Task fields a column can feed. `id` keeps re-runs from making copies; `completed` marks done rows. */
-export const MAP_FIELDS = ["id", "title", "status", "statusGroup", "completed", "assignee", "due", "start", "priority", "labels", "parent", "description", "comments", "checklist"] as const;
+export const MAP_FIELDS = ["id", "title", "status", "statusGroup", "completed", "assignee", "due", "start", "created", "priority", "labels", "sprint", "parent", "description", "comments", "checklist"] as const;
 export type MapField = (typeof MAP_FIELDS)[number];
 export type Mapping = Partial<Record<MapField, string | null>>;
 
 export const FIELD_LABELS: Record<MapField, string> = {
   id: "Source id", title: "Title", status: "Status", statusGroup: "Status group", completed: "Completed", assignee: "Assignee", due: "Due date",
-  start: "Start date", priority: "Priority", labels: "Labels", parent: "Parent", description: "Description", comments: "Comments", checklist: "Checklist",
+  start: "Start date", created: "Created date", priority: "Priority", labels: "Labels", sprint: "Sprint", parent: "Parent", description: "Description", comments: "Comments", checklist: "Checklist",
 };
 
 export interface Table { source: WorkSource; headers: string[]; rows: string[][]; scope: string; name: string | null }
@@ -36,8 +36,11 @@ export interface ImportRow {
   assignees: string[];
   due: Date | null;
   start: Date | null;
+  createdAt: Date | null;
+  completedAt: Date | null;
   priority: Priority;
   labels: string[];
+  sprint: string | null;
   parent: string | null;
   description: string;
   comments: string[];
@@ -333,14 +336,14 @@ export function detectSource(headers: string[]): WorkSource {
 
 const DEFAULTS: Record<WorkSource, Partial<Record<MapField, string[]>>> = {
   trello: { id: ["Card ID"], title: ["Card Name"], status: ["List"], assignee: ["Members"], due: ["Due Date"], start: ["Start Date"], labels: ["Labels"], parent: ["Parent Card"], description: ["Description"], comments: ["Comment"] },
-  asana: { id: ["Task ID"], title: ["Name"], status: ["Section/Column"], completed: ["Completed At"], assignee: ["Assignee Email", "Assignee"], due: ["Due Date"], start: ["Start Date"], priority: ["Priority"], labels: ["Tags"], parent: ["Parent task"], description: ["Notes"], comments: ["Comments"] },
-  clickup: { id: ["Task ID"], title: ["Task Name"], status: ["Status"], assignee: ["Assignees", "Assignee"], due: ["Due Date"], start: ["Start Date"], priority: ["Priority"], labels: ["Tags"], parent: ["Parent ID", "Parent"], description: ["Task Content", "Description"], comments: ["Comments"], checklist: ["Checklists", "Checklist"] },
+  asana: { id: ["Task ID"], title: ["Name"], status: ["Section/Column"], completed: ["Completed At"], assignee: ["Assignee Email", "Assignee"], due: ["Due Date"], start: ["Start Date"], created: ["Created At"], priority: ["Priority"], labels: ["Tags"], parent: ["Parent task"], description: ["Notes"], comments: ["Comments"] },
+  clickup: { id: ["Task ID"], title: ["Task Name"], status: ["Status"], completed: ["Date Closed", "Date Done"], assignee: ["Assignees", "Assignee"], due: ["Due Date"], start: ["Start Date"], created: ["Date Created"], priority: ["Priority"], labels: ["Tags"], sprint: ["Sprint", "List Name", "List"], parent: ["Parent ID", "Parent"], description: ["Task Content", "Description"], comments: ["Comments"], checklist: ["Checklists", "Checklist"] },
   monday: { id: ["Item ID"], title: ["Name"], status: ["Status"], assignee: ["Person", "Owner", "People"], due: ["Date", "Due date", "Due Date", "Deadline"], start: ["Start date", "Start Date"], priority: ["Priority"], labels: ["Tags", "Labels", "Group"], parent: ["Parent item", "Parent Item ID"], description: ["Notes", "Description", "Text"], comments: ["Updates", "Comments"] },
-  jira: { id: ["Issue id"], title: ["Summary"], status: ["Status"], statusGroup: ["Status Category"], assignee: ["Assignee"], due: ["Due date", "Due Date"], start: ["Start date", "Start Date"], priority: ["Priority"], labels: ["Labels"], parent: ["Parent id", "Parent"], description: ["Description"], comments: ["Comment"] },
-  linear: { id: ["ID"], title: ["Title"], status: ["Status"], completed: ["Completed"], assignee: ["Assignee"], due: ["Due Date", "Due date"], priority: ["Priority"], labels: ["Labels"], parent: ["Parent issue"], description: ["Description"] },
+  jira: { id: ["Issue id"], title: ["Summary"], status: ["Status"], statusGroup: ["Status Category"], completed: ["Resolved"], assignee: ["Assignee"], due: ["Due date", "Due Date"], start: ["Start date", "Start Date"], created: ["Created"], priority: ["Priority"], labels: ["Labels"], sprint: ["Sprint"], parent: ["Parent id", "Parent"], description: ["Description"], comments: ["Comment"] },
+  linear: { id: ["ID"], title: ["Title"], status: ["Status"], completed: ["Completed"], assignee: ["Assignee"], due: ["Due Date", "Due date"], created: ["Created"], priority: ["Priority"], labels: ["Labels"], sprint: ["Cycle Name", "Cycle"], parent: ["Parent issue"], description: ["Description"] },
   todoist: { id: ["Task ID"], title: ["Content"], status: ["Section"], assignee: ["Responsible"], due: ["Deadline", "Date"], priority: ["Priority"], labels: ["Labels"], parent: ["Parent ID"], description: ["Description"], comments: ["Comments"] },
-  notion: { title: ["Name", "Task name", "Title"], status: ["Status"], assignee: ["Assign", "Assignee", "Assignees", "Person"], due: ["Due", "Due date", "Date", "Deadline"], start: ["Start", "Start date"], priority: ["Priority"], labels: ["Tags", "Labels"], parent: ["Parent item", "Parent task", "Parent"], description: ["Page", "Description", "Notes"], comments: ["Comments"] },
-  csv: { id: ["ID", "Id", "Key", "Task ID"], title: ["Title", "Name", "Task", "Summary", "Task Name"], status: ["Status", "State", "Stage", "List", "Column"], completed: ["Completed", "Done", "Completed At"], assignee: ["Assignee Email", "Assignee", "Owner", "Assigned to", "Person"], due: ["Due", "Due date", "Due Date", "Deadline"], start: ["Start", "Start date", "Start Date"], priority: ["Priority"], labels: ["Labels", "Tags"], parent: ["Parent", "Parent ID", "Parent task"], description: ["Description", "Notes", "Details"], comments: ["Comments", "Comment"], checklist: ["Checklist", "Checklists"] },
+  notion: { title: ["Name", "Task name", "Title"], status: ["Status"], assignee: ["Assign", "Assignee", "Assignees", "Person"], due: ["Due", "Due date", "Date", "Deadline"], start: ["Start", "Start date"], created: ["Created time"], priority: ["Priority"], labels: ["Tags", "Labels"], parent: ["Parent item", "Parent task", "Parent"], description: ["Page", "Description", "Notes"], comments: ["Comments"] },
+  csv: { id: ["ID", "Id", "Key", "Task ID"], title: ["Title", "Name", "Task", "Summary", "Task Name"], status: ["Status", "State", "Stage", "List", "Column"], completed: ["Completed", "Done", "Completed At", "Date Closed"], assignee: ["Assignee Email", "Assignee", "Owner", "Assigned to", "Person"], due: ["Due", "Due date", "Due Date", "Deadline"], start: ["Start", "Start date", "Start Date"], created: ["Created", "Created At", "Date Created"], priority: ["Priority"], labels: ["Labels", "Tags"], sprint: ["Sprint", "Cycle", "List Name"], parent: ["Parent", "Parent ID", "Parent task"], description: ["Description", "Notes", "Details"], comments: ["Comments", "Comment"], checklist: ["Checklist", "Checklists"] },
 };
 
 /** The preselected mapping: the first header present from each field's candidates. */
@@ -506,16 +509,28 @@ export function mapRows(t: Table, mapping: Mapping): { rows: ImportRow[]; skippe
     if (k) externalId = `${externalId}#${k + 1}`;
     void n;
     const status = first(r, "status") || null;
-    const done = cols.completed.length ? truthy(first(r, "completed")) : false;
+    const completedRaw = first(r, "completed");
+    const completedAt = parseLooseDate(completedRaw);
+    const done = cols.completed.length ? (!!completedAt || truthy(completedRaw)) : false;
     const group = groupOf(first(r, "statusGroup"));
+    let labels = [...new Set(all(r, "labels").flatMap(splitList))].slice(0, 20);
+    let sprint = first(r, "sprint").slice(0, 80) || null;
+    if (t.source === "clickup" && !sprint) {
+      const tag = labels.find((l) => /^sprint[\s_-]*\d+$/i.test(l.trim()));
+      if (tag) sprint = tag.trim();
+    }
+    if (sprint) labels = labels.filter((l) => l.trim().toLowerCase() !== sprint!.trim().toLowerCase());
     out.push({
       externalId, title, status,
       category: done ? "done" : group ?? (status ? categoryOf(status) : null),
       assignees: all(r, "assignee").flatMap(splitList),
       due: parseLooseDate(first(r, "due")),
       start: parseLooseDate(first(r, "start")),
+      createdAt: parseLooseDate(first(r, "created")),
+      completedAt,
       priority: priorityOf(first(r, "priority")),
-      labels: [...new Set(all(r, "labels").flatMap(splitList))].slice(0, 20),
+      labels,
+      sprint,
       parent: first(r, "parent") || null,
       description: all(r, "description").join("\n\n").slice(0, 50_000),
       comments: all(r, "comments").flatMap(commentList).filter(Boolean).map((c) => c.slice(0, 10_000)),

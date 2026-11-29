@@ -22,11 +22,14 @@ export function downgradePageLoadFailures<E extends { level?: string; exception?
   return event;
 }
 
-export async function startSentry() {
+type SentryBootConfig = { sentry: { dsn: string; environment: string; release?: string; tracesSampleRate?: number } | null };
+
+export async function startSentry(getConfig?: () => Promise<SentryBootConfig | null>) {
   try {
-    const res = await fetch("/api/config", { credentials: "same-origin" });
-    const config = (await res.json()) as { sentry: { dsn: string; environment: string; release?: string; tracesSampleRate?: number } | null };
-    if (!config.sentry || sdk) return;
+    const config = getConfig
+      ? await getConfig()
+      : (await (await fetch("/api/config", { credentials: "same-origin" })).json()) as SentryBootConfig;
+    if (!config?.sentry || sdk) return;
     const [mod, { envelopeItemAllowed, sentryPrivacy }] = await Promise.all([import("@sentry/react"), import("../../shared/sentry-scrub")]);
     scrubAllowed = envelopeItemAllowed;
     mod.init({
@@ -111,9 +114,9 @@ export function tracksErrors(pathname: string): boolean {
   return /^\/(app|guest)(\/|$)/.test(pathname);
 }
 
-export function scheduleSentry(win: Window & typeof globalThis = window) {
+export function scheduleSentry(win: Window & typeof globalThis = window, getConfig?: () => Promise<SentryBootConfig | null>) {
   const stopEarly = queueEarlyErrors(win);
-  const start = () => void startSentry().finally(stopEarly);
+  const start = () => void startSentry(getConfig).finally(stopEarly);
   const ric = (win as { requestIdleCallback?: Window["requestIdleCallback"] }).requestIdleCallback;
   const now = () => (typeof ric === "function" ? ric.call(win, start, { timeout: 4000 }) : win.setTimeout(start, 1500));
   // R40 (MB-203): on a slow phone network the SDK (about 145 KB) waits 20 s more, so the opened page's data and

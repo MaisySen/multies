@@ -9,8 +9,10 @@ import { mailboxes, members, users, webhookDeliveries, webhookEndpoints } from "
 import { sendSystemEmail } from "../system-mail";
 import { decryptSecret, encryptSecret, newId, randomBytes, sha256Hex, toB64 } from "../../lib/crypto";
 import { isPublicHost } from "../../lib/ssrf";
-import { badRequest, conflict, notFound } from "../../lib/errors";
+import { requirePerson, type CallerLike } from "../../lib/actor-kind";
+import { badRequest, conflict, HttpError, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
+import { audit } from "../audit";
 
 /**
  * OPS1 security: a webhook URL's path and query are often the secret (Slack, Discord and Teams URLs). Replaces every
@@ -124,7 +126,11 @@ export function validateEndpointUrl(deps: Deps, raw: string): string {
 }
 
 export function presentEndpoint(e: typeof webhookEndpoints.$inferSelect) {
-  return { id: e.id, url: e.url, description: e.description, events: JSON.parse(e.events) as string[], enabled: e.enabled, disabledReason: e.disabledReason, format: e.format ?? "json", connector: e.connector ?? null, createdAt: e.createdAt };
+  return {
+    id: e.id, url: e.url, description: e.description, events: JSON.parse(e.events) as string[],
+    enabled: e.enabled, disabledReason: e.disabledReason, awaitingApproval: !e.enabled && e.disabledReason === "awaiting_approval",
+    format: e.format ?? "json", connector: e.connector ?? null, createdAt: e.createdAt,
+  };
 }
 
 export async function listEndpoints(deps: Deps, orgId: string) {
@@ -139,7 +145,7 @@ async function endpointInOrg(deps: Deps, orgId: string, id: string) {
 
 export type EndpointFormat = "json" | "slack" | "discord" | "teams";
 
-export async function createEndpoint(deps: Deps, orgId: string, input: { url: string; events: string[]; description?: string; format?: EndpointFormat; connector?: string }, opts: { id?: string; retry?: boolean } = {}) {
+export async function createEndpoint(deps: Deps, orgId: string, input: { url: string; events: string[]; description?: string; format?: EndpointFormat; connector?: string }, opts: { id?: string; retry?: boolean; awaitingApproval?: boolean } = {}) {
   if (opts.id && opts.retry) {
     // R53 (MB-239): a retry under the same Idempotency-Key whose first attempt committed gets that endpoint back with
     // the secret it was made with (the first answer, which would have shown it once, never arrived). No second
@@ -152,12 +158,24 @@ export async function createEndpoint(deps: Deps, orgId: string, input: { url: st
   const url = validateEndpointUrl(deps, input.url);
   const secret = `whsec_${toB64(randomBytes(24))}`;
   const id = opts.id ?? newId("whe");
+  const hold = !!opts.awaitingApproval;
   await deps.db.insert(webhookEndpoints).values({
     id, orgId, url, description: input.description ?? null, events: JSON.stringify(input.events),
+    enabled: !hold, disabledReason: hold ? "awaiting_approval" : null,
     format: input.format ?? "json", connector: input.connector ?? null,
     secretEnc: await encryptSecret(deps.config.appSecret, secret),
   });
   return { endpoint: presentEndpoint(await endpointInOrg(deps, orgId, id)), secret };
+}
+
+export async function approveEndpoint(deps: Deps, actor: CallerLike & { orgId: string; userId?: string; email?: string; role?: string }, id: string) {
+  requirePerson(actor, "Approving a webhook endpoint");
+  if (actor.role !== "owner" && actor.role !== "admin") throw new HttpError(403, "forbidden", "Only workspace admins can do that.");
+  const e = await endpointInOrg(deps, actor.orgId, id);
+  if (e.disabledReason !== "awaiting_approval") throw conflict("This webhook endpoint has already been approved.");
+  await deps.db.update(webhookEndpoints).set({ enabled: true, disabledReason: null }).where(eq(webhookEndpoints.id, e.id));
+  await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId ?? null, actorEmail: actor.email ?? null, action: "webhook.approved", targetType: "webhook", targetId: e.id, metadata: { url: e.url } });
+  return presentEndpoint(await endpointInOrg(deps, actor.orgId, id));
 }
 
 export async function updateEndpoint(deps: Deps, orgId: string, id: string, patch: { url?: string; events?: string[]; enabled?: boolean; description?: string | null }) {
@@ -165,7 +183,7 @@ export async function updateEndpoint(deps: Deps, orgId: string, id: string, patc
   await deps.db.update(webhookEndpoints).set({
     ...(patch.url !== undefined ? { url: validateEndpointUrl(deps, patch.url) } : {}),
     ...(patch.events !== undefined ? { events: JSON.stringify(patch.events) } : {}),
-    ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+    ...(patch.enabled !== undefined ? { enabled: patch.enabled, ...(patch.enabled ? { disabledReason: null } : {}) } : {}),
     ...(patch.description !== undefined ? { description: patch.description } : {}),
   }).where(eq(webhookEndpoints.id, e.id));
   return presentEndpoint(await endpointInOrg(deps, orgId, id));

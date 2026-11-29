@@ -204,6 +204,8 @@ function toMessage(m: MsgRow, names: Map<string, string>): ChatMessage {
       ? { id: null, name: (m.sentByUserId && names.get(m.sentByUserId)) || "AI agent" }
       : { id: m.sentByAgentId, name: names.get(`agent:${m.sentByAgentId}`) ?? "AI agent" }) : null,
     templateName: m.templateName,
+    provenance: m.direction === "in" ? "external" : "workspace",
+    untrusted: m.direction === "in",
   };
 }
 

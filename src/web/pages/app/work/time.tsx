@@ -29,7 +29,14 @@ export const hoursText = (s: number) => { if (!s) return "0m"; const h = Math.fl
 const today = () => new Date().toLocaleDateString("en-CA");
 
 export function useRunningTimer() {
-  return useQuery({ queryKey: ["time-running"], queryFn: async () => (await api.get<{ entry: TimeEntry | null }>("/time/running")).entry, refetchInterval: 60_000, staleTime: 10_000 });
+  return useQuery({
+    queryKey: ["time-running"],
+    queryFn: async () => (await api.get<{ entry: TimeEntry | null }>("/time/running")).entry,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    refetchIntervalInBackground: false,
+    refetchInterval: (q) => (q.state.data ? 60_000 : false),
+  });
 }
 
 /** Seconds on a running entry, ticking every second. */

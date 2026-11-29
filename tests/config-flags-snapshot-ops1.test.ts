@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeTestApp } from "./helpers";
+import { Client, makeTestApp } from "./helpers";
 import { featureFlagOverrides } from "@/server/db/schema";
 import { envDefault, invalidateFlagOverrides } from "@/server/services/console/flags";
 import { FEATURE_FLAGS, type FlagDef, type FlagKey } from "@/shared/feature-flags";
@@ -34,7 +34,7 @@ async function body(env: Record<string, string>) {
 }
 
 describe("/api/config with the flag engine", () => {
-  it("is byte for byte the recorded response with no override rows", async () => {
+  it("is byte for byte the recorded unauthenticated response with no override rows", async () => {
     const got: Record<string, string> = {};
     for (const [name, env] of Object.entries(SNAPSHOT_ENVS)) got[name] = (await body(env)).text;
     if (process.env.RECORD_CONFIG_SNAPSHOT === "1") writeFileSync(FIXTURE, `${JSON.stringify(got, null, 2)}\n`);
@@ -42,11 +42,13 @@ describe("/api/config with the flag engine", () => {
     for (const name of Object.keys(SNAPSHOT_ENVS)) expect(got[name], name).toBe(want[name]);
   }, 120_000);
 
-  it("a global override flips exactly its own key", async () => {
+  it("a global override flips exactly its own key on signed-in /api/config", async () => {
     const defs = (FEATURE_FLAGS as readonly FlagDef[]).filter((d) => d.runtime && d.clientKey);
     for (const [name, env] of Object.entries(SNAPSHOT_ENVS)) {
-      const { app, db, text, deps } = await body(env);
-      const base = JSON.parse(text) as Record<string, unknown>;
+      const { app, db, deps } = await makeTestApp(env);
+      const c = new Client(app);
+      await c.signup(`snap-${name}@example.com`, "Ada");
+      const base = (await c.get("/api/config")).body as Record<string, unknown>;
       for (const def of defs) {
         // Turn it the other way globally; the client value of a flag also needs its requirements, so pick a flag
         // whose requirements hold here, or whose value is on (turning it off always shows).
@@ -54,7 +56,7 @@ describe("/api/config with the flag engine", () => {
         const value = !(base[ck] as boolean);
         await db.insert(featureFlagOverrides).values({ key: def.key, scopeId: "", value: value ? "on" : "off", locked: false, updatedAt: new Date() });
         invalidateFlagOverrides();
-        const next = JSON.parse(await (await app.request("/api/config")).text()) as Record<string, unknown>;
+        const next = (await c.get("/api/config")).body as Record<string, unknown>;
         const changed = Object.keys(base).filter((k) => JSON.stringify(base[k]) !== JSON.stringify(next[k]));
         const reqsMet = (def.requires ?? []).every((r) => envDefault(deps.config, r as FlagKey))
           && (def.needsConfig ?? []).every((p) => p !== "meetings" || base.meetings === true);

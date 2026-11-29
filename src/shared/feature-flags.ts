@@ -52,6 +52,8 @@ export interface FlagDef {
   /** Why the flag is set at deploy (runtime false). */
   bootReason?: string;
   clientKey?: string;
+  /** True when /api/config must expose this switch to signed-out visitors (login, public forms, sites, booking). */
+  publicConfig?: boolean;
   requires?: string[];
   needsConfig?: string[];
 }
@@ -72,7 +74,7 @@ export const FEATURE_FLAGS = [
   // Chat and meetings
   { key: "chatChannels", env: "CHAT_CHANNELS", configPath: "channels.enabled", label: "WhatsApp, Messenger and Instagram chats", description: "Chat channels in the shared inbox. Off hides the settings and chat rows and the webhook answers not found.", group: "Chat and meetings", scope: "global", runtime: true, clientKey: "chatChannels" },
   { key: "chatPlus", env: "CHAT_PLUS", configPath: "chatPlus", onWhenUnset: true, label: "Chat extras", description: "Topics, announcements, decision votes, polls and live questions in chat.", group: "Chat and meetings", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT },
-  { key: "webinar", env: "WEBINAR_R114", configPath: "webinar", label: "Webinar mode", description: "Run a meeting as a webinar with hosts and an audience.", group: "Chat and meetings", scope: "global", runtime: true, clientKey: "webinar" },
+  { key: "webinar", env: "WEBINAR_R114", configPath: "webinar", label: "Webinar mode", description: "Run a meeting as a webinar with hosts and an audience.", group: "Chat and meetings", scope: "global", runtime: true, clientKey: "webinar", publicConfig: true },
   { key: "meetTd3", env: "MEET_TD3", configPath: "meetTd3", label: "Meetings to tasks", description: "Suggested action items after a meeting, and a follow up email draft.", group: "Chat and meetings", scope: "global", runtime: true, clientKey: "meetTd3" },
   { key: "videoRecVid1", env: "VIDEO_REC_VID1", configPath: "videoRecVid1", label: "Record calls", description: "Owners and admins save a video of a call on their own device. Nothing is uploaded.", group: "Chat and meetings", scope: "workspace", runtime: true, clientKey: "videoRecVid1", needsConfig: ["meetings"] },
   { key: "videoRecVid2", env: "VIDEO_REC_VID2", features: true, configPath: "videoRecVid2", label: "Better call recording", description: "Pause and resume, speaker or gallery view, quality choice, and chat and transcript saved with the video.", group: "Chat and meetings", scope: "workspace", runtime: true, clientKey: "videoRecVid2", requires: ["videoRecVid1"], needsConfig: ["meetings"] },
@@ -107,10 +109,10 @@ export const FEATURE_FLAGS = [
   { key: "contractsR108", env: "CONTRACTS_R108", configPath: "contractsR108", label: "Contracts", description: "Contract templates, a guided interview, a clause library and reminders.", group: "Contacts and CRM", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "contractsR108" },
 
   // Forms
-  { key: "formsPlus", env: "FORMS_PLUS_R93", configPath: "formsPlus", label: "Forms extras", description: "Chat style forms, webhooks, embed bubble, feedback boards, calls for submissions, NPS and CSAT.", group: "Forms", scope: "workspace", runtime: true, clientKey: "formsPlus" },
-  { key: "formsTd2", env: "FORMS_TD2", configPath: "formsTd2", label: "Forms pro", description: "More field types, layout blocks, file upload, signature, stronger logic, pages and one question at a time.", group: "Forms", scope: "workspace", runtime: true, clientKey: "formsTd2" },
-  { key: "formsTd7", env: "FORMS_TD7", configPath: "formsTd7", label: "Forms pro extras", description: "Brand kit, close date, response cap, password, save and resume, analytics, AI draft and import.", group: "Forms", scope: "workspace", runtime: false, bootReason: "Off would open password protected, closed and capped forms, an access control, so it is set at deploy.", clientKey: "formsTd7" },
-  { key: "reporting", env: "REPORTING_R112", configPath: "reporting", label: "Anonymous reports and data requests", description: "An anonymous reporting channel in Forms and data requests in Settings.", group: "Forms", scope: "global", runtime: false, bootReason: "Off would close the anonymous reporting channel and data requests, a compliance duty, so it is set at deploy.", clientKey: "reporting" },
+  { key: "formsPlus", env: "FORMS_PLUS_R93", configPath: "formsPlus", label: "Forms extras", description: "Chat style forms, webhooks, embed bubble, feedback boards, calls for submissions, NPS and CSAT.", group: "Forms", scope: "workspace", runtime: true, clientKey: "formsPlus", publicConfig: true },
+  { key: "formsTd2", env: "FORMS_TD2", configPath: "formsTd2", label: "Forms pro", description: "More field types, layout blocks, file upload, signature, stronger logic, pages and one question at a time.", group: "Forms", scope: "workspace", runtime: true, clientKey: "formsTd2", publicConfig: true },
+  { key: "formsTd7", env: "FORMS_TD7", configPath: "formsTd7", label: "Forms pro extras", description: "Brand kit, close date, response cap, password, save and resume, analytics, AI draft and import.", group: "Forms", scope: "workspace", runtime: false, bootReason: "Off would open password protected, closed and capped forms, an access control, so it is set at deploy.", clientKey: "formsTd7", publicConfig: true },
+  { key: "reporting", env: "REPORTING_R112", configPath: "reporting", label: "Anonymous reports and data requests", description: "An anonymous reporting channel in Forms and data requests in Settings.", group: "Forms", scope: "global", runtime: false, bootReason: "Off would close the anonymous reporting channel and data requests, a compliance duty, so it is set at deploy.", clientKey: "reporting", publicConfig: true },
 
   // Social
   { key: "socialP2", env: "SOCIAL_P2", configPath: "socialP2", onWhenUnset: true, label: "Social planner", description: "The social composer, planner views and slots, drafts and approvals, library and evergreen posts.", group: "Social", scope: "workspace", runtime: true, clientKey: "socialP2" },
@@ -128,8 +130,8 @@ export const FEATURE_FLAGS = [
   { key: "teamaiTd8", env: "TEAMAI_TD8", configPath: "teamaiTd8", label: "Team AI", description: "Workspace AI memory, instruction sets, routines and the assistant in chat.", group: "AI", scope: "workspace", runtime: true, clientKey: "teamaiTd8" },
 
   // Calendar and booking
-  { key: "schedulingEnabled", env: "SCHEDULING_ENABLED", configPath: "schedulingEnabled", label: "Booking pages", description: "Public booking pages and the scheduling API.", group: "Calendar and booking", scope: "global", runtime: true, clientKey: "scheduling" },
-  { key: "bookingPlus", env: "BOOKING_PLUS", configPath: "bookingPlus", label: "Booking extras", description: "Bookable resources, time polls and free events with QR tickets. Needs booking pages.", group: "Calendar and booking", scope: "global", runtime: true, clientKey: "bookingPlus", requires: ["schedulingEnabled"] },
+  { key: "schedulingEnabled", env: "SCHEDULING_ENABLED", configPath: "schedulingEnabled", label: "Booking pages", description: "Public booking pages and the scheduling API.", group: "Calendar and booking", scope: "global", runtime: true, clientKey: "scheduling", publicConfig: true },
+  { key: "bookingPlus", env: "BOOKING_PLUS", configPath: "bookingPlus", label: "Booking extras", description: "Bookable resources, time polls and free events with QR tickets. Needs booking pages.", group: "Calendar and booking", scope: "global", runtime: true, clientKey: "bookingPlus", publicConfig: true, requires: ["schedulingEnabled"] },
   { key: "davSync", env: "DAV_SYNC_R99", configPath: "davSync", label: "Calendar and contacts sync", description: "Sync calendars and contacts with other apps using app passwords.", group: "Calendar and booking", scope: "global", runtime: true, clientKey: "davSync" },
 
   // Money
@@ -139,9 +141,9 @@ export const FEATURE_FLAGS = [
 
   // Sites and help
   { key: "helpdesk", env: "HELPDESK", configPath: "helpdesk", onWhenUnset: true, label: "Helpdesk and website chat", description: "Helpdesk mode on the shared inbox, the website chat widget and the one tap survey.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT },
-  { key: "helpCenter", env: "HELP_CENTER", configPath: "helpCenter", label: "Help center", description: "A help center in Docs with public help pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "helpCenter" },
-  { key: "sites", env: "SITES_R123", configPath: "sites", label: "Sites", description: "Websites built in Docs, with public pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "sites" },
-  { key: "blogR124", env: "BLOG_R124", configPath: "blogR124", label: "Blog", description: "A blog inside Sites with a subscribe box and email to subscribers. Needs Sites.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "blog", requires: ["sites"] },
+  { key: "helpCenter", env: "HELP_CENTER", configPath: "helpCenter", label: "Help center", description: "A help center in Docs with public help pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "helpCenter", publicConfig: true },
+  { key: "sites", env: "SITES_R123", configPath: "sites", label: "Sites", description: "Websites built in Docs, with public pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "sites", publicConfig: true },
+  { key: "blogR124", env: "BLOG_R124", configPath: "blogR124", label: "Blog", description: "A blog inside Sites with a subscribe box and email to subscribers. Needs Sites.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "blog", publicConfig: true, requires: ["sites"] },
 
   // Tools
   { key: "vaultR128", env: "VAULT_R128", configPath: "vaultR128", label: "Password vault", description: "A shared team password vault in Tools.", group: "Tools", scope: "workspace", runtime: true, clientKey: "vaultR128" },
@@ -149,13 +151,13 @@ export const FEATURE_FLAGS = [
 
   // Look and navigation
   { key: "navP2R121", env: "NAV_P2_R121", configPath: "navP2R121", label: "New navigation", description: "The newer menu layout: a Contacts section, Mail setup in Settings and Files inside Docs.", group: "Look and navigation", scope: "global", runtime: true, clientKey: "navP2" },
-  { key: "designDes1", env: "DESIGN_DES1", configPath: "designDes1", label: "Refreshed design", description: "The refined web app look: depth, sidebar, headers, rows and controls.", group: "Look and navigation", scope: "workspace", runtime: true, clientKey: "designDes1" },
-  { key: "langR104", env: "LANG_R104", features: true, configPath: "langR104", label: "Nepali and Hindi", description: "The app in Nepali and Hindi, with a language picker.", group: "Look and navigation", scope: "workspace", runtime: true, clientKey: "langR104" },
+  { key: "designDes1", env: "DESIGN_DES1", configPath: "designDes1", label: "Refreshed design", description: "The refined web app look: depth, sidebar, headers, rows and controls.", group: "Look and navigation", scope: "workspace", runtime: true, clientKey: "designDes1", publicConfig: true },
+  { key: "langR104", env: "LANG_R104", features: true, configPath: "langR104", label: "Nepali and Hindi", description: "The app in Nepali and Hindi, with a language picker.", group: "Look and navigation", scope: "workspace", runtime: true, clientKey: "langR104", publicConfig: true },
   { key: "toursR130", env: "TOURS_R130", configPath: "toursR130", label: "Get started checklist and tours", description: "A Get started checklist, product tours and the tour builder.", group: "Look and navigation", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "toursR130" },
 
   // Sign in and accounts
-  { key: "demoEnabled", env: "DEMO_MODE", configPath: "demoEnabled", label: "Demo workspaces", description: "Visitors can open a sample workspace filled with demo data.", group: "Sign in and accounts", scope: "global", runtime: false, bootReason: "The sign in page and its demo button are built when the server starts, so a change needs a deploy.", clientKey: "demoEnabled" },
-  { key: "passkeyDes1", env: "PASSKEY_DES1", configPath: "passkeyDes1", label: "Passkeys", description: "Add, sign in with, rename and remove passkeys.", group: "Sign in and accounts", scope: "global", runtime: true, clientKey: "passkeyDes1" },
+  { key: "demoEnabled", env: "DEMO_MODE", configPath: "demoEnabled", label: "Demo workspaces", description: "Visitors can open a sample workspace filled with demo data.", group: "Sign in and accounts", scope: "global", runtime: false, bootReason: "The sign in page and its demo button are built when the server starts, so a change needs a deploy.", clientKey: "demoEnabled", publicConfig: true },
+  { key: "passkeyDes1", env: "PASSKEY_DES1", configPath: "passkeyDes1", label: "Passkeys", description: "Add, sign in with, rename and remove passkeys.", group: "Sign in and accounts", scope: "global", runtime: true, clientKey: "passkeyDes1", publicConfig: true },
   { key: "mobileWebLink", env: "MOBILE_WEB_LINK", configPath: "mobileWebLink", label: "Open the web app from the phone app", description: "The phone app can sign people in to the web app without typing a password.", group: "Sign in and accounts", scope: "global", runtime: false, bootReason: "Its switch is read in the sign in code, which this console cannot change yet, so a change needs a deploy." },
 ] as const satisfies readonly FlagDef[];
 

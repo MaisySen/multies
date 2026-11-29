@@ -95,7 +95,7 @@ export function MyWorkPage() {
   const q = useMyWork();
   const plus = !!useConfig().data?.tasksPlus; // R95: My Day
   const me = useMe();
-  const counts = useCounts(true);
+  const counts = useCounts(!!me.data?.organization);
   const first = displayFirstName(me.data?.user.name, me.data?.user.email); // R41 (MB-224)
   // F13b (MB-306): a new task made here stays here. With My Day on it goes on today's list and gets focus; otherwise a
   // toast says it was added with Open.

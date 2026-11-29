@@ -18,7 +18,7 @@ async function setup(events: string[] | null) {
     const r = await t.app.request(`/api/v1${path}`, { method, headers: { host: "localhost", authorization: `Bearer ${secret}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json().catch(() => null)) as Record<string, { id: string }> & { id?: string; deleted?: boolean } };
   };
-  if (events) expect((await v1("POST", "/webhooks", { url: "https://example.com/hooks/r52", events })).status).toBeLessThan(300);
+  if (events) expect((await c.post("/api/developer/webhooks", { url: "https://example.com/hooks/r52", events })).status).toBeLessThan(300);
   // Statement counter: every prepared statement the app runs (reads and writes), with its SQL.
   const client = (t.db as unknown as { $client: { prepare: (q: string) => Record<string, (...a: unknown[]) => unknown> } }).$client;
   const prepare = client.prepare.bind(client);
