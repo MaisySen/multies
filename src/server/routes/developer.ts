@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
 import { audit } from "../services/audit";
-import { createApiKey, deleteApiKey, listApiKeys, updateApiKeyScope } from "../services/developer/api-keys";
+import { MAX_KEY_EXPIRY_DAYS, createApiKey, deleteApiKey, listApiKeys, updateApiKeyScope } from "../services/developer/api-keys";
 import { ALL_SCOPES, SCOPE_AREAS, SCOPE_PRESETS, normalizeScopes } from "../lib/api-scopes";
 import { HttpError } from "../lib/errors";
 
@@ -29,13 +29,15 @@ export function developerRoutes() {
     // R36: the scope list and presets the create and edit sheets show.
     .get("/scopes", (c) => c.json({ areas: SCOPE_AREAS, presets: SCOPE_PRESETS }))
     .post("/keys", async (c) => {
-      const input = await parseBody(c, z.object({ name: z.string().trim().min(1, "Name the key after what uses it.").max(60), scope: scopeInput.default("read"), showOnlyUsableTools: z.boolean().optional() }));
+      const input = await parseBody(c, z.object({ name: z.string().trim().min(1, "Name the key after what uses it.").max(60), scope: scopeInput.default("read"), showOnlyUsableTools: z.boolean().optional(),
+        // Round 2: optional end date, in whole days from now. Left out or null: the key never ends.
+        expiresInDays: z.number().int("Pick a whole number of days.").min(1, "A key lasts at least 1 day.").max(MAX_KEY_EXPIRY_DAYS, `A key can last at most ${MAX_KEY_EXPIRY_DAYS} days.`).nullable().optional() }));
       const { auth, deps } = c.var;
       const scope = toStoredScope(input.scope);
       // AIS1 (row 2) + R37: any non-full key hides the tools it can't use by default unless the admin turns it off.
       const showOnlyUsableTools = scope === "full" ? false : input.showOnlyUsableTools ?? true;
-      const out = await createApiKey(deps, auth, { name: input.name, scope, showOnlyUsableTools });
-      await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "api_key.created", targetType: "api_key", targetId: out.apiKey.id, metadata: { name: input.name, prefix: out.apiKey.prefix, scope, showOnlyUsableTools }, ip: c.var.ip });
+      const out = await createApiKey(deps, auth, { name: input.name, scope, showOnlyUsableTools, expiresInDays: input.expiresInDays ?? null });
+      await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "api_key.created", targetType: "api_key", targetId: out.apiKey.id, metadata: { name: input.name, prefix: out.apiKey.prefix, scope, showOnlyUsableTools, expiresAt: out.apiKey.expiresAt?.toISOString() ?? null }, ip: c.var.ip });
       return c.json(out, 201);
     })
     // R36: edit a key's scopes. Essential write (one row on an admin's click).
