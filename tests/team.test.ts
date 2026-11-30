@@ -144,8 +144,11 @@ describe("team invitations", () => {
     await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, "verified-joiner@acme.io"));
     const token = tokenOf(inv.body.link);
     expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(200);
-    // Replaying an accepted link still fails with 410.
-    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(410);
+    // W4 E1: re-opening an accepted link as the member it made opens the workspace (200); non-members still get 410.
+    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(200);
+    const outsider = new Client(ctx.app);
+    await outsider.signup("outsider-replay@acme.io");
+    expect((await outsider.post(`/api/invites/${token}/accept`)).status).toBe(410);
   });
 });
 
