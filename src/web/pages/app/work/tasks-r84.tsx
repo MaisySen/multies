@@ -79,6 +79,35 @@ function useListKeys(count: number, onPick: (i: number) => void) {
   return { active, setActive, onKeyDown };
 }
 
+/** Keeps rapid multi-select toggles local while sequential saves are in flight, preventing stale props from clobbering earlier picks. */
+function useOptimisticList(value: string[]) {
+  const [local, setLocal] = useState(value);
+  const latestRef = useRef(value);
+  latestRef.current = value;
+  const pending = useRef<{ target: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const sig = value.join("\n");
+  useEffect(() => {
+    if (pending.current) {
+      if (sig === pending.current.target) {
+        clearTimeout(pending.current.timer);
+        pending.current = null;
+        setLocal(value);
+      }
+      return;
+    }
+    setLocal(value);
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (pending.current) clearTimeout(pending.current.timer); }, []);
+  const commit = (next: string[], send: (items: string[]) => void) => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    const timer = setTimeout(() => { pending.current = null; setLocal(latestRef.current); }, 3000);
+    pending.current = { target: next.join("\n"), timer };
+    setLocal(next);
+    send(next);
+  };
+  return [local, commit] as const;
+}
+
 /** A small panel under a trigger, closed by Esc or a click outside (focus goes back to the trigger). */
 function Pop({ label, trigger, children, open, setOpen, align = "start", testId, className }: {
   label: string; trigger: ReactNode; children: ReactNode; open: boolean; setOpen: (o: boolean) => void; align?: "start" | "end"; testId?: string; className?: string;
@@ -117,26 +146,27 @@ export function TagPicker({ value, onChange, label = "Tags" }: { value: string[]
   const colour = useTagColour();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const [picked, commitPicked] = useOptimisticList(value);
   const all = tags.data ?? [];
-  const lower = new Set(value.map((v) => v.toLowerCase()));
+  const lower = new Set(picked.map((v) => v.toLowerCase()));
   const shown = all.filter((t) => t.name.toLowerCase().includes(q.trim().toLowerCase()));
   const canCreate = !!q.trim() && !all.some((t) => t.name.toLowerCase() === q.trim().toLowerCase());
   const rows = shown.length + (canCreate ? 1 : 0);
-  const toggle = (name: string) => onChange(lower.has(name.toLowerCase()) ? value.filter((v) => v.toLowerCase() !== name.toLowerCase()) : [...value, name]);
+  const toggle = (name: string) => commitPicked(lower.has(name.toLowerCase()) ? picked.filter((v) => v.toLowerCase() !== name.toLowerCase()) : [...picked, name], onChange);
   const create = async () => {
     const name = q.trim();
     if (!name) return;
     try {
       const r = await api.post<{ tag: Tag }>("/tasks/tags", { name });
       void qc.invalidateQueries({ queryKey: ["task-tags"] });
-      onChange([...value, r.tag.name]);
+      commitPicked([...picked, r.tag.name], onChange);
       setQ("");
     } catch (e) { showError(e as Error); }
   };
   const keys = useListKeys(rows, (i) => (i < shown.length ? toggle(shown[i]!.name) : void create()));
   return (
     <Pop label={label} open={open} setOpen={(o) => { setOpen(o); if (!o) setQ(""); }} testId="tag-picker"
-      trigger={value.length ? <span className="flex min-w-0 flex-wrap gap-1 py-1">{value.map((l) => <TagChip key={l} name={l} color={colour(l)} />)}</span> : <span className="text-[13px] text-subtle">Add tags</span>}>
+      trigger={picked.length ? <span className="flex min-w-0 flex-wrap gap-1 py-1">{picked.map((l) => <TagChip key={l} name={l} color={colour(l)} />)}</span> : <span className="text-[13px] text-subtle">Add tags</span>}>
       <Input autoFocus aria-label="Find or create a tag" placeholder="Find or create a tag" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={keys.onKeyDown} className="h-8 text-[13px] max-sm:h-11 max-sm:text-base" />
       <ul role="listbox" aria-label="Tags" aria-multiselectable className="mt-1.5 max-h-64 overflow-y-auto">
         {tags.isLoading && <li className="p-2"><Skeleton className="h-5" /></li>}
@@ -316,10 +346,11 @@ export function AvatarStack({ people, max = 3, size = "sm" }: { people: { id: st
 export function AssigneePicker({ value, people, onChange, label = "Assignees" }: { value: string[]; people: AssigneeOption[]; onChange: (next: string[]) => void; label?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const [current, commitCurrent] = useOptimisticList(value);
   const key = (p: AssigneeOption) => (p.id.includes(":") ? p.id : `${p.type}:${p.id}`); // the options carry "member:<id>" already
-  const picked = value.map((k) => people.find((p) => key(p) === k)).filter(Boolean) as AssigneeOption[];
+  const picked = current.map((k) => people.find((p) => key(p) === k)).filter(Boolean) as AssigneeOption[];
   const shown = people.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()) || (p.email ?? "").toLowerCase().includes(q.trim().toLowerCase()));
-  const toggle = (p: AssigneeOption) => onChange(value.includes(key(p)) ? value.filter((k) => k !== key(p)) : [...value, key(p)].slice(0, 10));
+  const toggle = (p: AssigneeOption) => commitCurrent(current.includes(key(p)) ? current.filter((k) => k !== key(p)) : [...current, key(p)].slice(0, 10), onChange);
   const keys = useListKeys(shown.length, (i) => toggle(shown[i]!));
   return (
     <Pop label={label} open={open} setOpen={(o) => { setOpen(o); if (!o) setQ(""); }} testId="assignee-picker"
@@ -329,23 +360,23 @@ export function AssigneePicker({ value, people, onChange, label = "Assignees" }:
       <Input autoFocus aria-label="Find a person" placeholder="Find a person or agent" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={keys.onKeyDown} className="h-8 text-[13px] max-sm:h-11 max-sm:text-base" />
       <ul role="listbox" aria-label="People" aria-multiselectable className="mt-1.5 max-h-72 overflow-y-auto">
         {shown.map((p, i) => {
-          const at = value.indexOf(key(p));
+          const at = current.indexOf(key(p));
           return (
             <li key={key(p)} role="option" aria-selected={at >= 0} onMouseEnter={() => keys.setActive(i)} onClick={() => toggle(p)}
               className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] max-sm:py-2.5", keys.active === i && "bg-hover")}>
               <Avatar label={initials(p.name)} className="h-6 w-6 text-[10px]" />
               <span className="min-w-0 flex-1 truncate">{p.name}{isAgentLike(p) && <span className="text-subtle"> (agent)</span>}</span>
-              {at === 0 && value.length > 1 && <span className="text-[11px] text-subtle">Main</span>}
+              {at === 0 && current.length > 1 && <span className="text-[11px] text-subtle">Main</span>}
               {at >= 0 && <IconCheck className="h-3.5 w-3.5 text-brand-hover" aria-hidden />}
             </li>
           );
         })}
         {!shown.length && <li className="px-2 py-2 text-[12.5px] text-muted">Nobody matches “{q}”.</li>}
       </ul>
-      {value.length > 0 && (
+      {current.length > 0 && (
         <div className="mt-1.5 flex items-center justify-between border-t border-line pt-1.5">
-          <span className="text-[11.5px] text-subtle">{value.length} on this task</span>
-          <Button size="sm" variant="ghost" onClick={() => onChange([])}>Clear</Button>
+          <span className="text-[11.5px] text-subtle">{current.length} on this task</span>
+          <Button size="sm" variant="ghost" onClick={() => commitCurrent([], onChange)}>Clear</Button>
         </div>
       )}
     </Pop>

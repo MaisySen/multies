@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 
 
@@ -118,7 +120,10 @@ test("the portfolio shows every project with progress and health", async ({ page
   await expect.poll(async () => ((await (await page.request.get("/api/portfolio")).json()).projects as { name: string; health: string }[]).find((p) => p.name === "Blue Harbor move")?.health).toBe("on_track");
 });
 
-test("an agent's guest invite waits in the approval queue until a person approves it", async ({ page, request, browser }) => {
+// Wave R2B (dec77b715, intended): an agent's guest invite no longer goes out as mail from its inbox through the
+// approval queue (the agent held a working link). It waits in the project's Guests, unsent and with no link, until
+// a person presses Send invite, which mails a fresh link from Multies' own account mail.
+test("an agent's guest invite waits in Guests until a person sends it", async ({ page, request, browser }) => {
   const project = await demo(page);
   await page.goto("/app/settings/developers");
   await page.getByRole("button", { name: "Create API key" }).click();
@@ -137,34 +142,37 @@ test("an agent's guest invite waits in the approval queue until a person approve
   });
   expect(res.status()).toBe(200);
   const out = JSON.parse((await res.json()).result.content[0].text);
-  expect(out.delivery.status).toBe("pending_approval");
+  expect(out.delivery.status).toBe("awaiting_confirmation");
   expect(out.inviteUrl).toBeUndefined();
 
   await page.goto(`/app/tasks?project=${project.id}&view=list`);
   await page.getByTestId("project-actions").click();
-  await page.getByRole("menuitem", { name: "Guests" }).click();
+  await page.getByRole("menuitem", { name: "Guests", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /Guests on/ });
-  await expect(dialog.getByRole("listitem").filter({ hasText: email })).toContainText("Waiting for approval");
+  const row = dialog.getByRole("listitem").filter({ hasText: email });
+  await expect(row).toContainText("Needs you");
+  // Nothing was sent, and nothing the agent holds opens the project.
+  expect(findInvite(email)).toBeUndefined();
+  await row.getByRole("button", { name: `Send the invite to ${email}` }).click();
+  await expect(row).toContainText("Invited");
   await page.keyboard.press("Escape");
 
-  await page.goto("/app/approvals");
-  const card = page.getByRole("article", { name: /You're invited to Blue Harbor move/ }).filter({ hasText: email });
-  await expect(card).toBeVisible();
-  // The link is in the email the agent wrote. Before a person approves it, it opens nothing.
-  const link = (await card.textContent())!.match(/\/g\/[A-Za-z0-9_-]{20,100}/)![0];
+  if (process.env.E2E_BASE_URL) return; // the invite link is read from the local outbox
+  await expect.poll(() => !!findInvite(email), { timeout: 15_000 }).toBe(true);
+  const link = new URL(findInvite(email)!.text.match(/https?:\/\/\S+\/g\/[A-Za-z0-9_-]{20,100}/)![0]).pathname;
   const guestCtx = await browser.newContext();
   const guest = await guestCtx.newPage();
-  expect((await guest.request.post("/api/guest/accept", { data: { token: link.slice(3) } })).status()).toBe(404);
-
-  await card.getByRole("button", { name: "Approve and send" }).click();
-  await expect(page.getByText("Approved and sent").first()).toBeVisible();
-
-  await page.goto(`/app/tasks?project=${project.id}&view=list`);
-  await page.getByTestId("project-actions").click();
-  await page.getByRole("menuitem", { name: "Guests" }).click();
-  await expect(page.getByRole("dialog", { name: /Guests on/ }).getByRole("listitem").filter({ hasText: email })).toContainText("Invited");
-
   await guest.goto(link);
   await expect(guest.getByTestId("guest-project")).toHaveText("Blue Harbor move");
   await guestCtx.close();
 });
+
+/** The guest invite in the local outbox (OUTBOX_DIR, .data/e2e-outbox), if it went out. */
+function findInvite(address: string, outbox = ".data/e2e-outbox") {
+  if (!existsSync(outbox)) return undefined;
+  for (const f of readdirSync(outbox).sort().reverse()) {
+    const m = JSON.parse(readFileSync(join(outbox, f), "utf8")) as { to: string[]; subject: string; text: string };
+    if (m.to.includes(address) && /invited/i.test(m.subject)) return m;
+  }
+  return undefined;
+}
