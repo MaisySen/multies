@@ -25,6 +25,20 @@ A workspace key has **Full access**, **Read only**, or scopes per area that you 
 
 A write scope includes its read scope. Every `/api/v1` route and every MCP tool needs one scope (GET needs the read scope, other methods the write scope); the MCP tools page at https://multies.si/developers/mcp shows each tool's. A call without it answers 403 `{"error":{"code":"insufficient_scope","message":"...","required":"tasks:write"}}` (on MCP, a tool error starting `insufficient_scope:`). Full access and Read only keys behave exactly as before. Session endpoints: `GET /api/developer/scopes` (areas and presets), `POST /api/developer/keys` with `scope` as `"full"`, `"read"` or a list, `PATCH /api/developer/keys/{id}` with `{ scope }`.
 
+A key may end on a date (round 2): `POST /api/developer/keys` takes `expiresInDays` (a whole number from 1 to 3650;
+left out or null, the default, the key never ends), and Settings, Developers offers Never, 30 days, 90 days or a year.
+Keys list `expiresAt` (ISO time or null). From that moment every call with the key answers 401
+`{"error":{"code":"api_key_expired","message":"..."}}`, an open agent event stream ends, and a send it scheduled is not
+sent. Make a new key and delete the old one.
+
+A workspace key acts for the workspace, not for the person who made it. It acts with its maker's current role, at
+most admin: a key made by the owner is an admin key, and once its maker is changed to a member it is a member's key
+(403 `agent_member_key_scope` on mail, agents and integrations). A key whose maker left the workspace (removed, or
+the account deleted) keeps working, as a member's key, and Settings, Developers marks it "Maker left" (`makerLeft: true`
+in `GET /api/developer/keys`) so an admin revokes or replaces it. It opens team mailboxes only: never its maker's personal mailboxes (a connected Gmail or IMAP inbox,
+a claimed free address) or the ones shared with her, to read, send or change. A connected AI app signed in by that
+person (OAuth, MCP) acts for her and keeps her access.
+
 
 The v1 OpenAPI 3.1 document is generated from the request schemas at `/api/v1/openapi.json`, with an
 interactive reference at `/api/v1/reference`. That document is the source of truth for request and
@@ -758,7 +772,7 @@ The project is the one given, else the meeting's source task's project, else the
 - App API: `GET /api/meeting-notes/:meetingId` (reads only; `doc` is null until made), `POST /api/meeting-notes/:meetingId` (makes the doc if missing, answers the same), `POST /api/meeting-notes/:meetingId/action-items` `{ projectId?, items?: [{ key?, title?, assignee?, due? }] }`, `GET /api/meeting-notes/by-doc/:docId` (the meeting a doc is the notes of, or null).
 - Public API: `GET /api/v1/meetings/{id}/notes`, `POST /api/v1/meetings/{id}/notes`, `POST /api/v1/meetings/{id}/action-items`. Read only keys can read the notes but not make the doc or tasks.
 - Round 31: `GET /api/v1/meetings/{id}/summary-so-far` returns the "So far" digest of a live call or meeting (who is here and since when, minutes elapsed, notes headings and to-dos, decisions said in the call's chat). No model call; `transcript` is always null. Call objects (`get_call_status`, `GET /api/v1/calls/...`) and meeting objects carry `docId`, the notes doc made once when the first person joins.
-- Round 32: the waiting room. `GET /api/v1/meetings/{id}/lobby` lists guests from the guest link waiting to be let in (`{ meetingId, guestsWait, waiting: [{ id, name, status, askedAt }] }`), and `POST /api/v1/meetings/{id}/lobby/decide` with `{ lobbyId | all: true, decision: admit | deny }` lets them in or turns them away (audited). Meeting objects carry `guestsWait`. With it on, `POST /api/public/meetings/{token}/join` needs an admitted `lobbyId` (403 `lobby_required`, `lobby_waiting` or `lobby_denied` otherwise).
+- Round 32: the waiting room. `GET /api/v1/meetings/{id}/lobby` lists guests from the guest link waiting to be let in (`{ meetingId, guestsWait, waiting: [{ id, name, status, askedAt }] }`), and `POST /api/v1/meetings/{id}/lobby/decide` with `{ lobbyId | all: true, decision: admit | deny }` lets them in or turns them away (audited). Meeting objects carry `guestsWait`. With it on, `POST /api/public/meetings/{token}/join` needs an admitted `lobbyId` (403 `lobby_required`, `lobby_waiting` or `lobby_denied` otherwise). An admission is for the current meeting only: after a series' call ends, next week's guest asks again. `decision: remove` with a `lobbyId` takes back an admission already given. Each request is its own row: two requests under one name are two guests (one browser asking again sends its earlier `lobbyId`, which replaces it).
 - MCP: `get_meeting_notes`, `create_action_items`.
 - Another workspace's meeting answers 404; project guests and meeting guests have no workspace session (401).
 
@@ -838,8 +852,8 @@ Gmail and Outlook calendars need their own sign in (coming later); add their ICS
   `{ kind: "caldav", connectionId, url? }`, `PATCH|DELETE /api/calendar/sources/:id` `{ enabled?, name?, color? }`.
 - Public API: `GET /api/v1/calendar/events?from&to` (keys see the workspace's meetings and due dates,
   no other calendars), `GET /api/v1/calendar/feed` (status of the key's person's feed: `enabled`,
-  `hint`, `includeTasks`; never the address), `POST /api/v1/calendar/feed/reset` (full keys; answers the
-  new address once).
+  `hint`, `includeTasks`; never the address), `POST /api/v1/calendar/feed/reset` (answers the new address
+  once; since round 2 only for the person themselves, so an API key gets 403 `person_only`: turn the feed on in the app).
 - MCP: `list_calendar_events`.
 
 D1 writes: turning the feed on is 2 rows (the row and its unique token index), a reset 3 at most, off 2;

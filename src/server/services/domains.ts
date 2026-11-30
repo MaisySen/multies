@@ -1,8 +1,9 @@
 import { emitEvent } from "./developer/webhooks";
-import { and, asc, count, eq, like, lt, ne, or, isNull } from "drizzle-orm";
+import { audit } from "./audit";
+import { and, asc, count, eq, isNotNull, like, lt, ne, or, isNull, sql } from "drizzle-orm";
 import type { Deps } from "../context";
-import type { DB } from "../db";
-import { aliases, domains, mailboxes, organizations } from "../db/schema";
+import { runBatch, type DB } from "../db";
+import { agentMailboxAccess, aliases, authEmailHooks, domains, mailboxAccess, mailboxDelegations, mailboxes, mailConnections, mailLegalHolds, mailRules, messages, organizations } from "../db/schema";
 import { encryptSecret, generateDkimKeyPair, newId, randomToken } from "../lib/crypto";
 import { conflict, HttpError, notFound } from "../lib/errors";
 import { assertDomainAllowed, isOperatorDomainRow } from "./suite/operator-inbox";
@@ -28,6 +29,8 @@ export function presentDomain(d: DomainRow, deps: Deps, counts?: { mailboxes: nu
     counts: counts ?? null,
     // Outbound and provider-MX inbound for this domain: null when it was never registered with the provider.
     sending: d.providerStatus ? sendingState(d.providerStatus) : null,
+    // Wave 3 review Y1: released at the 45 day cap while it held mail; the name it held (its mailboxes are suspended).
+    ...(d.releasedAt ? { releasedName: d.releasedName, releasedAt: d.releasedAt } : {}),
   };
 }
 
@@ -93,7 +96,7 @@ export async function createDomain(deps: Deps, orgId: string, name: string, opts
   if (existing) {
     throw conflict(existing.orgId === orgId
       ? `${name} is already in this workspace.`
-      : `${name} is connected to another workspace. If you own it, contact support to claim it.`);
+      : `${name} is connected to another workspace. If it isn't verified there and holds no mail, it is released ${DOMAIN_CLAIM_DAYS} days after it was added once nobody there has checked it for ${DOMAIN_CLAIM_QUIET_DAYS} days, and ${DOMAIN_CLAIM_HARD_DAYS} days after it was added in any case; if you own it, you can also contact support to claim it.`);
   }
   const { publicKeyB64, privateKeyPem } = opts.dkimKey ?? await generateDkimKeyPair();
   const row: typeof domains.$inferInsert = {
@@ -139,9 +142,11 @@ export async function verifyDomain(deps: Deps, d: DomainRow) {
   else if (report.verified) status = "verified";
   else if (!hadLookupErrors) status = d.status === "verified" ? "failed" : "pending";
   const verifiedAt = status === "verified" ? d.verifiedAt ?? now : d.verifiedAt;
-  await deps.db.update(domains)
+  // Review Z6: never written back once released (the row moved to a non-routable name since it was read).
+  const wrote = await deps.db.update(domains)
     .set({ lastCheck: JSON.stringify(report), lastCheckedAt: now, status, verifiedAt })
-    .where(eq(domains.id, d.id));
+    .where(and(eq(domains.id, d.id), eq(domains.name, d.name), isNull(domains.releasedAt))).returning({ id: domains.id });
+  if (!wrote.length) return { report, status: d.status, changed: false };
   const changed = status !== d.status;
   if (changed && (status === "verified" || status === "failed")) {
     await emitEvent(deps, d.orgId, status === "verified" ? "domain.verified" : "domain.failed", { id: d.id, name: d.name, status });
@@ -166,6 +171,8 @@ export async function recheckStaleDomains(deps: Deps, staleMs = 60 * 60_000, lim
       ne(domains.orgId, "org_platform"),
       // R26: nor is the company domain (support@ and security@), held by the operator workspace.
       deps.config.operatorInbox.domain ? ne(domains.name, deps.config.operatorInbox.domain) : undefined,
+      // Review Z5: a released claim sits under a non-routable name; there is nothing to check.
+      isNull(domains.releasedAt),
       or(
         isNull(domains.lastCheckedAt),
         and(ne(domains.status, "verified"), lt(domains.lastCheckedAt, cutoff)),
@@ -218,6 +225,184 @@ export async function deleteDomain(db: DB, orgId: string, id: string, deps?: Dep
     await retryQueuedProviderDomains(deps).catch((err) => deps.reportError?.(err, { where: "domains.retryQueued" }));
   }
   return d;
+}
+
+/** Round 2: a claim never verified is released after this many days when nothing was put on it. */
+export const DOMAIN_CLAIM_DAYS = 14;
+
+/**
+ * Wave 1 review V7: a person asked for a check (Add domain, Verify). One narrow update of the domain row, only on that
+ * person's action (the Verify route is rate limited); the scheduled re-check never sets it.
+ */
+export async function markVerifyAttempt(deps: Deps, id: string) {
+  await deps.db.update(domains).set({ verifyAttemptedAt: deps.now() }).where(eq(domains.id, id));
+}
+
+/** Wave 1 review V7: no person checked the claim's DNS for this long before it is released. */
+export const DOMAIN_CLAIM_QUIET_DAYS = 7;
+
+/**
+ * Wave 2 review X7: a claim never verified is released this many days after it was added however often someone pressed
+ * Verify (each press restarted the quiet period, so a squatter held the name for ever).
+ */
+export const DOMAIN_CLAIM_HARD_DAYS = 45;
+
+/**
+ * Wave 2 review X7: what keeps a claim (a mailbox on it that is in use), and so is never deleted with it: an AI agent's
+ * inbox, received or imported mail (not a draft or anything the workspace wrote itself, which a squatter makes at will),
+ * a connected mailbox, a grant or share, a mail rule, a sign-up email hook, or an AI agent's access. Review Z7: or an
+ * active legal hold, on the mailbox or on a person who owns it or sent mail from it (a grant already keeps it).
+ */
+const mailboxKept = (m: unknown) => sql`(${m}.kind = 'agent'
+  or exists (select 1 from ${messages} x where x.mailbox_id = ${m}.id and x.folder <> 'drafts' and x.sent_by_user_id is null)
+  or exists (select 1 from ${mailConnections} c where c.mailbox_id = ${m}.id)
+  or exists (select 1 from ${mailboxAccess} g where g.mailbox_id = ${m}.id)
+  or exists (select 1 from ${mailboxDelegations} s where s.mailbox_id = ${m}.id)
+  or exists (select 1 from ${mailRules} r where r.mailbox_id = ${m}.id)
+  or exists (select 1 from ${authEmailHooks} h where h.mailbox_id = ${m}.id)
+  or exists (select 1 from ${agentMailboxAccess} a where a.mailbox_id = ${m}.id)
+  or exists (select 1 from ${mailLegalHolds} lh where lh.org_id = ${m}.org_id and lh.released_at is null and (
+    (lh.kind = 'mailbox' and lh.target_id = ${m}.id)
+    or (lh.kind = 'person' and (${m}.owner_user_id = lh.target_id
+      or exists (select 1 from ${messages} lx where lx.mailbox_id = ${m}.id and lx.sent_by_user_id = lh.target_id))))))`;
+const claimKept = (domainId: unknown) => sql`exists (select 1 from ${mailboxes} m where m.domain_id = ${domainId} and ${mailboxKept(sql.raw("m"))})`;
+
+/**
+ * Wave 3 review Y1: the non-routable name a released claim's row (and its kept mailboxes) move to. Review Z2: under
+ * .invalid with an underscore label, so no workspace can add it first (domainNameSchema refuses both), and unique by id.
+ */
+export const releasedDomainName = (id: string) => `${id.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}._released.invalid`;
+
+/**
+ * PRIV1b (pending claims): a domain name is unique across every workspace, so the first workspace to add a name holds
+ * it, and a domain it never verifies holds the name from its real owner. Releases, a few a pass, claims that were never
+ * verified (verified_at is null), are older than DOMAIN_CLAIM_DAYS, had no check asked for by a person in the last
+ * DOMAIN_CLAIM_QUIET_DAYS, and hold no mail. Wave 1 review V7: an empty mailbox or an alias no longer keeps the claim
+ * (createMailbox and createAlias don't need a verified domain, so one of them held the name for ever); a mailbox with
+ * mail in it, an AI agent's inbox, or a connected mailbox still does. The empty mailboxes and the aliases go with the
+ * domain. The platform's shared domain, the operator's company domain and demo workspaces are left alone. Each release
+ * is audited in the workspace that held it. Returns the names released.
+ */
+export async function releaseStaleDomainClaims(deps: Deps, limit = 25): Promise<string[]> {
+  const now = deps.now().getTime();
+  const cutoff = new Date(now - DOMAIN_CLAIM_DAYS * 86_400_000);
+  const quiet = new Date(now - DOMAIN_CLAIM_QUIET_DAYS * 86_400_000);
+  const hard = new Date(now - DOMAIN_CLAIM_HARD_DAYS * 86_400_000);
+  // Not checked by a person lately, or (X7) added more than DOMAIN_CLAIM_HARD_DAYS ago whatever the checks.
+  const quietOrOld = or(isNull(domains.verifyAttemptedAt), lt(domains.verifyAttemptedAt, quiet), lt(domains.createdAt, hard));
+  const releasable = (id?: string) => and(
+    id ? eq(domains.id, id) : undefined,
+    isNull(domains.verifiedAt), ne(domains.status, "verified"), lt(domains.createdAt, cutoff), quietOrOld,
+    sql`not ${claimKept(domains.id)}`,
+  );
+  // Wave 3 review Y1: past DOMAIN_CLAIM_HARD_DAYS a claim never verified goes whatever is on it (a squatter can make
+  // everything claimKept counts on an unverified domain). What holds mail or settings is kept, off the name.
+  const hardReleasable = (id?: string) => and(
+    id ? eq(domains.id, id) : undefined,
+    isNull(domains.verifiedAt), ne(domains.status, "verified"), lt(domains.createdAt, hard), isNull(domains.releasedAt),
+  );
+  const rows = await deps.db.select({ d: domains }).from(domains)
+    .innerJoin(organizations, eq(organizations.id, domains.orgId))
+    .where(and(
+      or(releasable(), hardReleasable()),
+      eq(organizations.isDemo, false), ne(domains.orgId, "org_platform"),
+      deps.config.operatorInbox.domain ? ne(domains.name, deps.config.operatorInbox.domain) : undefined,
+    ))
+    .orderBy(asc(domains.createdAt)).limit(limit).all();
+  await repairReleasedClaims(deps, limit);
+  const released: string[] = [];
+  for (const { d } of rows) {
+    // Review Z2: one claim that fails to release is reported and the pass goes on to the next (it sorted first, so a
+    // throw here used to stop every later pass).
+    try {
+      if (await releaseOneClaim(deps, d, releasable, hardReleasable)) released.push(d.name);
+    } catch (err) {
+      deps.reportError?.(err, { where: "domains.releaseClaim", domainId: d.id });
+    }
+  }
+  if (released.length) {
+    deps.log?.info("domains.claims_released", { count: released.length });
+    if (rows.some((r) => r.d.providerDomainId)) await retryQueuedProviderDomains(deps).catch((err) => deps.reportError?.(err, { where: "domains.retryQueued" }));
+  }
+  return released;
+}
+
+type ClaimCheck = (id?: string) => ReturnType<typeof and>;
+async function releaseOneClaim(deps: Deps, d: DomainRow, releasable: ClaimCheck, hardReleasable: ClaimCheck): Promise<boolean> {
+  if (d.releasedAt === null && !(await deps.db.select({ id: domains.id }).from(domains).where(releasable(d.id)).get())) {
+    return releaseKeptClaim(deps, d, hardReleasable(d.id));
+  }
+  // Wave 2 review X7: checked again right before the mail server accounts go (mail, a check or a grant that came in
+  // since the read keeps the claim and its accounts), and once more in the delete.
+  if (!(await deps.db.select({ id: domains.id }).from(domains).where(releasable(d.id)).get())) return false;
+  const empty = await deps.db.select({ id: mailboxes.id }).from(mailboxes).where(eq(mailboxes.domainId, d.id)).all();
+  // Their mail server accounts go first (the account row cascades with the mailbox, so after the delete it is lost).
+  if (empty.length) {
+    const { deprovisionMailbox } = await import("./mailserver");
+    for (const m of empty) await deprovisionMailbox(deps, d.orgId, m.id).catch((err: unknown) => deps.reportError?.(err, { where: "domains.releaseClaim.mailbox" }));
+  }
+  const gone = await deps.db.delete(domains).where(releasable(d.id)).returning({ id: domains.id });
+  if (!gone.length) return false;
+  if (d.providerDomainId) await removeProviderDomain(deps, d.providerDomainId).catch((err) => deps.reportError?.(err, { where: "domains.releaseClaim" }));
+  await audit(deps.db, { orgId: d.orgId, actorUserId: null, action: "domain.claim_released", targetType: "domain", targetId: d.id, metadata: { name: d.name, days: DOMAIN_CLAIM_DAYS, ...(empty.length ? { emptyMailboxes: empty.length } : {}) } }).catch(() => undefined);
+  return true;
+}
+
+/**
+ * Wave 3 review Y1: releases a claim past the hard cap that something keeps. Empty mailboxes and every alias go; each
+ * mailbox holding mail or settings stays, suspended, its address moved under the row's new non-routable name (the
+ * local part is unchanged; the original name is in released_name), so no mail reaches it and the name and its
+ * addresses can be added by another workspace. Mail server accounts go first. Audited. Returns whether it released.
+ */
+async function releaseKeptClaim(deps: Deps, d: DomainRow, still: ReturnType<typeof and>): Promise<boolean> {
+  // Checked before anything changes: a claim kept and younger than the cap is left alone (it was read as soft releasable).
+  if (!(await deps.db.select({ id: domains.id }).from(domains).where(still).get())) return false;
+  const all = await deps.db.select({ id: mailboxes.id }).from(mailboxes).where(eq(mailboxes.domainId, d.id)).all();
+  const keptIds = new Set((await deps.db.select({ id: sql<string>`m.id` }).from(sql`${mailboxes} m`).where(sql`m.domain_id = ${d.id} and ${mailboxKept(sql.raw("m"))}`).all()).map((r) => r.id));
+  const name = releasedDomainName(d.id);
+  const now = deps.now();
+  // Review Z6: the conditional rename and every mailbox's move off the name are one batch (a transaction on D1): each
+  // move and the alias delete apply only if the rename did, and nothing is half done if the process stops.
+  const renamed = sql`exists (select 1 from ${domains} r where r.id = ${d.id} and r.name = ${name})`;
+  await runBatch(deps.db, [
+    deps.db.update(domains).set({ name, releasedName: d.name, releasedAt: now, catchAllMailboxId: null, providerDomainId: null, providerStatus: null, providerRecords: null }).where(still),
+    deps.db.update(mailboxes).set({ status: "suspended", address: sql`${mailboxes.localPart} || '@' || ${name}` }).where(and(eq(mailboxes.domainId, d.id), renamed)),
+    deps.db.delete(aliases).where(and(eq(aliases.domainId, d.id), renamed)),
+  ]);
+  if ((await deps.db.select({ name: domains.name }).from(domains).where(eq(domains.id, d.id)).get())?.name !== name) return false;
+  // Only now, with nothing left on the name, the mail server accounts go; then the empty mailboxes (kept ones stay, suspended).
+  await deprovisionAll(deps, d.orgId, all.map((m) => m.id));
+  const empty = all.filter((m) => !keptIds.has(m.id));
+  for (const m of empty) await deps.db.delete(mailboxes).where(and(eq(mailboxes.id, m.id), sql`not ${mailboxKept(mailboxes)}`));
+  if (d.providerDomainId) await removeProviderDomain(deps, d.providerDomainId).catch((err) => deps.reportError?.(err, { where: "domains.releaseClaim" }));
+  await audit(deps.db, { orgId: d.orgId, actorUserId: null, action: "domain.claim_released", targetType: "domain", targetId: d.id, metadata: { name: d.name, days: DOMAIN_CLAIM_HARD_DAYS, hardCap: true, keptMailboxes: keptIds.size, emptyMailboxes: empty.length, renamedTo: name } }).catch(() => undefined);
+  return true;
+}
+
+async function deprovisionAll(deps: Deps, orgId: string, ids: string[]) {
+  if (!ids.length) return;
+  const { deprovisionMailbox } = await import("./mailserver");
+  for (const id of ids) await deprovisionMailbox(deps, orgId, id).catch((err: unknown) => deps.reportError?.(err, { where: "domains.releaseClaim.mailbox" }));
+}
+
+/**
+ * Review Z6: a released row whose mailboxes still carry another address (a release cut short before the batch above
+ * existed, or a mailbox added to the row since) has them moved under its released name, suspended, and their mail
+ * server accounts removed. A few rows a pass; nothing to read when there is nothing to repair.
+ */
+async function repairReleasedClaims(deps: Deps, limit: number) {
+  const stray = sql`exists (select 1 from ${mailboxes} m where m.domain_id = ${domains.id} and m.address <> m.local_part || '@' || ${domains.name})`;
+  const rows = await deps.db.select({ id: domains.id, orgId: domains.orgId, name: domains.name }).from(domains).where(and(isNotNull(domains.releasedAt), stray)).limit(limit).all();
+  for (const r of rows) {
+    try {
+      const moved = await deps.db.update(mailboxes).set({ status: "suspended", address: sql`${mailboxes.localPart} || '@' || ${r.name}` })
+        .where(and(eq(mailboxes.domainId, r.id), sql`${mailboxes.address} <> ${mailboxes.localPart} || '@' || ${r.name}`)).returning({ id: mailboxes.id });
+      await deps.db.delete(aliases).where(eq(aliases.domainId, r.id));
+      await deprovisionAll(deps, r.orgId, moved.map((m) => m.id));
+    } catch (err) {
+      deps.reportError?.(err, { where: "domains.repairReleased", domainId: r.id });
+    }
+  }
 }
 
 export async function setCatchAll(db: DB, orgId: string, id: string, mailboxId: string | null) {

@@ -1,8 +1,11 @@
 /**
  * Turns IMAP and SMTP failures into words a person can act on: wrong password, app password
  * needed, IMAP switched off, server not reachable. The provider's own text is matched, never shown
- * raw (it can carry account details), and never logged with the password. G1: a cleaned copy of the
- * provider's reason rides beside the message as `detail`, so the real reason is visible.
+ * raw (it can carry account details). G1: a scrubbed copy of the provider's reason rides beside the
+ * message as `detail` for the person who is connecting (the API answer and the connect form) only.
+ * It is never written to logs: callers log the step and code. The scrub takes out addresses, links,
+ * network addresses, request ids, quoted values and the name after "user", "username", "login" or
+ * "account", but a provider can still word a reply in a way it misses, which is why it stays out of logs.
  */
 import { CONNECT_PRESETS, type ConnectPresetId, type ConnectProblem } from "@/shared/mail-connect";
 import { SocketError } from "./socket";
@@ -13,6 +16,23 @@ function rawText(err: unknown): string {
   return [e?.serverResponseCode, e?.responseText, e?.response, e?.message, e?.code, e?.reply ? `${e.reply.code} ${e.reply.lines.join(" ")}` : ""].filter(Boolean).join(" ");
 }
 
+// A reply line can run to 1 MB from a custom server; the scrub only ever shows 160 characters, so it reads the first
+// 2 KB (cut at a space, so no half address or half network address is left at the edge) and stays linear.
+const RAW_MAX = 2048;
+function capRaw(raw: string): string {
+  if (raw.length <= RAW_MAX) return raw;
+  const cut = raw.lastIndexOf(" ", RAW_MAX);
+  return raw.slice(0, cut > 0 ? cut : RAW_MAX);
+}
+
+// Words left with nothing after them once a value was taken out ("for from see"), taken off word by word.
+const FILLER = new Set(["for", "from", "see", "by", "at", "via"]);
+function dropTrailingFiller(s: string): string {
+  const words = s.split(" ");
+  while (words.length > 1 && FILLER.has(words[words.length - 1].toLowerCase())) words.pop();
+  return words.join(" ");
+}
+
 /**
  * G1: the provider's own reason, safe to show: the server's words only (not our wrapper's "Command failed"), with
  * bracketed IMAP codes, status numbers, links, addresses, network addresses and request ids taken out.
@@ -21,11 +41,15 @@ export function providerDetail(err: unknown): string | undefined {
   const e = err as { responseText?: string; reply?: { code: number; lines: string[] }; message?: string } | null;
   const raw = e?.reply?.lines?.length ? e.reply.lines.join(" ") : e?.responseText ?? (err instanceof Error && !(err instanceof SocketError) ? e?.message : undefined);
   if (!raw) return undefined;
-  const cleaned = raw
+  const cleaned = dropTrailingFiller(capRaw(raw)
     .replace(/<[^>]*>/g, " ")
     .replace(/\bhttps?:\/\/\S+/gi, " ")
     .replace(/\[[A-Z0-9-]+\]/g, " ")
     .replace(/\S+@\S+/g, " ")
+    // Quoted values ('jdoe', "ada") and the name after user, username, login or account (User=jdoe, for user jdoe).
+    .replace(/"[^"]{0,120}"|'[^']{0,120}'/g, " ")
+    .replace(/\b(user(?:name)?|login(?: name)?|account)(\s*[:=]\s*|\s+)(?!(?:and|or|is|was|has|not|does|did|or|password|disabled|locked|blocked|suspended|failed|unknown|not)\b)[\w.+-]+/gi, "$1 ")
+    .replace(/\b(user(?:name)?|login|account)\s*[:=]\s*/gi, "$1 ")
     .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, " ")
     .replace(/\b[0-9a-f]*:[0-9a-f:]{6,}\b/gi, " ")
     .replace(/\b\d\.\d{1,3}\.\d{1,3}\b/g, " ")
@@ -34,7 +58,8 @@ export function providerDetail(err: unknown): string | undefined {
     .replace(/\s-\s*gsmtp\b/gi, " ")
     .replace(/\((Failure|Success)\)/gi, " ")
     .replace(/\s+/g, " ")
-    .trim()
+    .trim())
+    .replace(/(\s+\b(?:for|from|see|by|at|via)\b)+(?=\s+(?:for|from|see|by|at|via)\b)/gi, "")
     .replace(/[\s:;,-]+$/, "");
   if (!cleaned || /^(command failed|error)$/i.test(cleaned) || !/[a-z]{3}/i.test(cleaned)) return undefined;
   return cleaned.length > 160 ? `${cleaned.slice(0, 157).trimEnd()}...` : cleaned;

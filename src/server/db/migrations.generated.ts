@@ -1983,5 +1983,73 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "-- Wave 2 review X11: on a draft, the id of the first copy of this draft (each save stores a new copy and deletes the\r\n-- old one), so a save that lost a race finds the copy that won it, not another draft in the same thread. Null on every\r\n-- existing row; old code never reads or writes it. Adding a nullable column is a metadata change in SQLite.\r\nALTER TABLE `messages` ADD `draft_of` text;"
     ]
+  },
+  {
+    "name": "0185_api_key_expiry",
+    "statements": [
+      "-- Round 2: an API key may end on a date picked when it is made (Settings, Developers). Null, the default and every\r\n-- existing key, means it never ends, so older code that doesn't read the column behaves exactly as before.\r\nALTER TABLE `api_keys` ADD `expires_at` integer;"
+    ]
+  },
+  {
+    "name": "0186_login_mailbox_personal",
+    "statements": [
+      "-- PRIV1b P37 (round 2, owner decision): a mailbox at a human member's sign in address receives that person's account\n-- mail (password resets, sign in links), so it is that person's personal mailbox: only they (and whoever they share it\n-- with) open it, not every admin. New mailboxes get this when they are made (services/addresses.ts createMailbox);\n-- this converts the team mailboxes made before.\n-- The rule: a team mailbox (personal = 0) of kind person whose address equals, ignoring case, the sign in address of a\n-- human member of the same workspace becomes personal, owned by that member. Left as team mailboxes, because the\n-- platform relies on them being open to the team: agent inboxes (kind agent), the platform's free address workspace\n-- (org_platform), a mailbox that sends a workspace's sign-up emails (auth_email_hooks, which refuse a personal mailbox),\n-- a domain's catch-all, and support@ and security@ (the operator inbox addresses on the company domain).\n-- Wave 1 review V12: also left as team mailboxes, those in team use: granted to anyone but that member\n-- (mailbox_access), or worked by an AI agent (agent_mailbox_access). Converting them would quietly take them from the\n-- team. Admins see the ones left in Settings (a team mailbox at a member's sign in address) and decide.\n-- support@ and security@: a migration can't read the operator settings (which domain is the company's), so it leaves\n-- them on every domain; outside the operator's company domain they are listed for admins the same way, and the rule\n-- applies to them when a member joins or changes to that address (services/addresses.ts applyLoginMailboxRule).\n-- A converted mailbox has no grants to anyone else, so nothing is taken from anyone.\n-- Idempotent; old code reads personal and owner_user_id the same way.\nUPDATE `mailboxes` SET `personal` = 1, `owner_user_id` = (\n  SELECT u.`id` FROM `users` u JOIN `members` m ON m.`user_id` = u.`id` AND m.`organization_id` = `mailboxes`.`org_id` AND m.`kind` = 'human'\n  WHERE lower(u.`email`) = lower(`mailboxes`.`address`) LIMIT 1\n)\nWHERE `personal` = 0 AND `kind` = 'person' AND `org_id` <> 'org_platform'\n  AND lower(`local_part`) NOT IN ('support', 'security')\n  AND `id` NOT IN (SELECT `mailbox_id` FROM `auth_email_hooks`)\n  AND `id` NOT IN (SELECT `catch_all_mailbox_id` FROM `domains` WHERE `catch_all_mailbox_id` IS NOT NULL)\n  AND `id` NOT IN (SELECT `mailbox_id` FROM `agent_mailbox_access`)\n  AND NOT EXISTS (\n    SELECT 1 FROM `mailbox_access` g WHERE g.`mailbox_id` = `mailboxes`.`id` AND g.`user_id` NOT IN (\n      SELECT u.`id` FROM `users` u WHERE lower(u.`email`) = lower(`mailboxes`.`address`)\n    )\n  )\n  AND EXISTS (\n    SELECT 1 FROM `users` u JOIN `members` m ON m.`user_id` = u.`id` AND m.`organization_id` = `mailboxes`.`org_id` AND m.`kind` = 'human'\n    WHERE lower(u.`email`) = lower(`mailboxes`.`address`)\n  );"
+    ]
+  },
+  {
+    "name": "0187_agent_key_minted_by",
+    "statements": [
+      "-- Wave 2 review X1: an agent key reaches a personal mailbox only when the person who minted it in their own app session\r\n-- owns that mailbox. This column records that person; null means no person session minted it (a workspace key, a\r\n-- connected AI app, or a key the audit log can't prove), and such a key reaches no personal mailbox. Old code never\r\n-- reads it.\r\nALTER TABLE `api_keys` ADD `minted_by_user_id` text;",
+      "-- Backfill, only where the audit log proves a person session minted the key: the key made together with its agent,\r\n-- when the agent.created row says via \"app\" (no API key or connected app behind the request) and the same person wrote\r\n-- the agent.key_created row for this key within 10 seconds, with no key or connected app stamp on it (AIS1 caller). A key minted later from Agents carries no such proof\r\n-- (its audit row reads the same for a person and a connected AI app), so it stays null and loses personal mailbox\r\n-- access until its maker mints a new one. Idempotent.\r\nUPDATE `api_keys` SET `minted_by_user_id` = (\r\n  SELECT c.`actor_user_id` FROM `audit_logs` c\r\n  JOIN `audit_logs` k ON k.`org_id` = c.`org_id` AND k.`agent_id` = c.`agent_id` AND k.`action` = 'agent.key_created'\r\n    AND k.`target_id` = `api_keys`.`id` AND k.`actor_user_id` = c.`actor_user_id` AND abs(k.`created_at` - c.`created_at`) <= 10000\r\n    AND k.`actor_email` NOT LIKE 'api-key:%' AND coalesce(k.`metadata`, '') NOT LIKE '%\"caller\":%'\r\n  WHERE c.`org_id` = `api_keys`.`org_id` AND c.`agent_id` = `api_keys`.`agent_id` AND c.`action` = 'agent.created'\r\n    AND c.`actor_user_id` IS NOT NULL AND c.`actor_user_id` = `api_keys`.`created_by_user_id`\r\n    AND c.`actor_email` NOT LIKE 'api-key:%' AND c.`metadata` LIKE '%\"via\":\"app\"%'\r\n  LIMIT 1\r\n)\r\nWHERE `agent_id` IS NOT NULL AND `minted_by_user_id` IS NULL;",
+      "-- Agents an API key made before Wave 1 review V2 kept the key's maker as their maker, so they reach her personal\r\n-- mailboxes. Their agent_mailbox_access rows to personal mailboxes go, and they have no maker any more (as an agent a\r\n-- key makes today). Idempotent.\r\nDELETE FROM `agent_mailbox_access` WHERE `agent_id` IN (\r\n  SELECT `agent_id` FROM `audit_logs` WHERE `action` = 'agent.created' AND `actor_email` LIKE 'api-key:%' AND `agent_id` IS NOT NULL\r\n) AND `mailbox_id` IN (SELECT `id` FROM `mailboxes` WHERE `personal` = 1);",
+      "UPDATE `agents` SET `created_by_user_id` = NULL WHERE `created_by_user_id` IS NOT NULL AND `id` IN (\r\n  SELECT `agent_id` FROM `audit_logs` WHERE `action` = 'agent.created' AND `actor_email` LIKE 'api-key:%' AND `agent_id` IS NOT NULL\r\n);"
+    ]
+  },
+  {
+    "name": "0188_domain_verify_attempted",
+    "statements": [
+      "-- Wave 1 review V7: when someone in the workspace last asked Multies to check a domain's DNS (Add domain, or Verify).\r\n-- The scheduled re-check does not set it. A claim checked by a person in the last 7 days is not released. Null on\r\n-- existing rows (so the release rule falls back to the claim's age, as before); old code never reads it.\r\nALTER TABLE `domains` ADD `verify_attempted_at` integer;"
+    ]
+  },
+  {
+    "name": "0189_domain_claim_released",
+    "statements": [
+      "-- Wave 3 review Y1: a claim never verified is released 45 days after it was added even when a mailbox on it holds mail\r\n-- or settings. The row stays (its mailboxes need it), renamed to a non-routable name under .invalid; released_name keeps\r\n-- the name it held and released_at when. Null on every existing row; old code never reads them.\r\nALTER TABLE `domains` ADD `released_name` text;",
+      "ALTER TABLE `domains` ADD `released_at` integer;"
+    ]
+  },
+  {
+    "name": "0190_connection_verify_p60",
+    "statements": [
+      "-- PRIV1b P60 (round 2, owner decision): a mailbox connected through an unrecognised server (\"Other server\", or a known\r\n-- provider with its servers changed) waits, with status 'verifying', until the person enters a code emailed to the\r\n-- address. These columns hold the code's HMAC, when it ends, wrong tries and when it was sent. All null or 0 on\r\n-- existing rows, which stay as they are; old code never reads them (and never sees the new status, set only by new code).\r\nALTER TABLE `mail_connections` ADD `verify_code_hash` text;",
+      "ALTER TABLE `mail_connections` ADD `verify_expires_at` integer;",
+      "ALTER TABLE `mail_connections` ADD `verify_tries` integer DEFAULT 0 NOT NULL;",
+      "ALTER TABLE `mail_connections` ADD `verify_sent_at` integer;"
+    ]
+  },
+  {
+    "name": "0191_connection_made_mailbox",
+    "statements": [
+      "-- Wave 1 review V4: whether a connection made its own mailbox (1) or took over a kept one (0: a copy kept for a legal\r\n-- hold after its connection was removed). Dropping a connection that never got its emailed code (P60) removes only a\r\n-- mailbox it made. 0 on existing rows, so nothing made before this is ever removed by that path; old code never reads it.\r\nALTER TABLE `mail_connections` ADD `made_mailbox` integer DEFAULT 0 NOT NULL;"
+    ]
+  },
+  {
+    "name": "0192_connection_verify_suspended",
+    "statements": [
+      "-- Wave 2 review X5: whether the wait for a connect code (P60) is what suspended the connection's mailbox, so entering\r\n-- the code turns the mailbox back on only then, never undoing a suspend someone made while the code was pending.\r\n-- Connections already waiting get 1 (their wait suspended the mailbox, as before this column); every other row 0.\r\n-- Old code never reads it.\r\nALTER TABLE `mail_connections` ADD `verify_suspended_mailbox` integer DEFAULT 0 NOT NULL;",
+      "UPDATE `mail_connections` SET `verify_suspended_mailbox` = 1 WHERE `status` = 'verifying';"
+    ]
+  },
+  {
+    "name": "0193_meeting_empty_since",
+    "statements": [
+      "-- Wave 3 review Y4: when the meeting's room first read empty after people were in it. Each Worker isolate kept its own\r\n-- first empty read, so an isolate holding an old one ended a live meeting on one momentary empty read. Kept here, any\r\n-- read that sees people clears it, so the grace always runs from a real empty start. Null on existing rows.\r\nALTER TABLE `meetings` ADD `empty_since` integer;"
+    ]
+  },
+  {
+    "name": "0194_meeting_lobby_room_key",
+    "statements": [
+      "-- Final review F2: a guest let in through the waiting room joined the call as guest-<request id>, and the request id\r\n-- is the secret the guest joins with, shown to everyone in the room. Each request now has its own random room key,\r\n-- and each join's room identity is guest-<room key>-<random>, so Remove finds all of that guest's tabs. Null on\r\n-- existing rows: a request without one gets it on its next join.\r\nALTER TABLE `meeting_lobby` ADD `room_key` text;"
+    ]
   }
 ];

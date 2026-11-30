@@ -208,6 +208,8 @@ export const domains = sqliteTable("domains", {
   /** JSON: last DnsCheckReport. */
   lastCheck: text("last_check"),
   lastCheckedAt: ts("last_checked_at"),
+  /** Wave 1 review V7 (0178): when a person last asked for a check (Add domain, Verify); the scheduled re-check doesn't set it. */
+  verifyAttemptedAt: ts("verify_attempted_at"),
   verifiedAt: ts("verified_at"),
   catchAllMailboxId: text("catch_all_mailbox_id"),
   /** The outbound provider's id for this domain (Resend), once registered for sending and receiving. */
@@ -216,6 +218,9 @@ export const domains = sqliteTable("domains", {
   providerRecords: text("provider_records"),
   /** The provider's last word: its status ("verified", "pending"), or why registering failed. */
   providerStatus: text("provider_status"),
+  /** Wave 3 review Y1 (0183): a claim released at the 45 day cap while it held mail keeps its row under a .invalid name; this is the name it held. */
+  releasedName: text("released_name"),
+  releasedAt: ts("released_at"),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("domains_name_uq").on(t.name), index("domains_org_idx").on(t.orgId)]);
 
@@ -552,6 +557,14 @@ export const apiKeys = sqliteTable("api_keys", {
   /** An agent key acts only as this agent: its own inbox and the mailboxes it was given. */
   agentId: text("agent_id"),
   lastUsedAt: ts("last_used_at"),
+  /** Round 2: the key stops working at this moment (401 api_key_expired). Null: it never ends (the default). */
+  expiresAt: ts("expires_at"),
+  /**
+   * Wave 2 review X1: on an agent key, the person who minted it in their own app session. The key reaches a personal
+   * mailbox only when this person owns it. Null for a key minted by a workspace key, a connected AI app or anything else
+   * that is not a person session (and for older keys the audit log can't prove), so it reaches no personal mailbox.
+   */
+  mintedByUserId: text("minted_by_user_id"),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("api_keys_hash_uq").on(t.keyHash), index("api_keys_org_idx").on(t.orgId)]);
 
@@ -886,9 +899,22 @@ export const mailConnections = sqliteTable("mail_connections", {
   authKind: text("auth_kind", { enum: ["password", "oauth"] }).notNull().default("password"),
   secretEnc: text("secret_enc").notNull(),
   savesSent: integer("saves_sent", { mode: "boolean" }).notNull().default(false),
-  status: text("status", { enum: ["active", "syncing", "auth_failed", "error", "paused"] }).notNull().default("active"),
+  /** PRIV1b (P60): "verifying" waits for the code emailed to the address (an unrecognised server); nothing syncs or sends. */
+  status: text("status", { enum: ["active", "syncing", "auth_failed", "error", "paused", "verifying"] }).notNull().default("active"),
   lastError: text("last_error"),
   lastSyncAt: ts("last_sync_at"),
+  /** PRIV1b (P60, 0175): the emailed code's HMAC, when it ends, wrong tries and when it was sent. Null once verified. */
+  verifyCodeHash: text("verify_code_hash"),
+  verifyExpiresAt: ts("verify_expires_at"),
+  verifyTries: integer("verify_tries").notNull().default(0),
+  verifySentAt: ts("verify_sent_at"),
+  /**
+   * Wave 2 review X5: the wait for the code suspended the mailbox (it was on before), so entering the code turns it back
+   * on. Cleared when someone suspends the mailbox while the code is pending, so the code never undoes their suspend.
+   */
+  verifySuspendedMailbox: integer("verify_suspended_mailbox", { mode: "boolean" }).notNull().default(false),
+  /** Wave 1 review V4 (0177): this connection made its mailbox; false when it took over a kept (legal hold) copy. */
+  madeMailbox: integer("made_mailbox", { mode: "boolean" }).notNull().default(false),
   nextSyncAt: ts("next_sync_at"),
   initialDone: integer("initial_done", { mode: "boolean" }).notNull().default(false),
   /** JSON: per folder UIDVALIDITY and last UID seen, plus the Sent, Archive and Trash paths. */
@@ -1524,6 +1550,8 @@ export const meetings = sqliteTable("meetings", {
   mailboxId: text("mailbox_id"),
   invitesSentAt: ts("invites_sent_at"),
   endedAt: ts("ended_at"),
+  /** Wave 3 review Y4 (0184): when the room first read empty after people were in it; cleared by a read that sees people. */
+  emptySince: ts("empty_since"),
   /** A weekly RRULE without the "RRULE:" prefix (FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;COUNT=10). Occurrences are expanded on read. */
   recurrence: text("recurrence"),
   /** The IANA zone the series keeps its wall clock time in. */
@@ -1548,6 +1576,8 @@ export const meetingLobby = sqliteTable("meeting_lobby", {
   /** The member (or agent) who decided, as "member:<id>" or "agent:<id>". */
   decidedBy: text("decided_by"),
   decidedAt: ts("decided_at"),
+  /** Final review F2 (0185): random, never the id. Each join's room identity is guest-<roomKey>-<random>. */
+  roomKey: text("room_key"),
 }, (t) => [index("meeting_lobby_meeting_idx").on(t.meetingId, t.status)]);
 
 /**

@@ -11,7 +11,7 @@ import { migrationDriver, pendingMigrations } from "../db";
 import { lt } from "drizzle-orm";
 import { agentTriggers, automations, dataMoves, flowDigestItems, flowRuns, flowWatches, jobs, mailboxAccessLog, mailConnections, mailSchedules, organizations, sendApprovals, sessions, socialPosts, verifications, webhookDeliveries } from "../db/schema";
 import { purgeDemoWorkspaces } from "./demo";
-import { recheckStaleDomains } from "./domains";
+import { recheckStaleDomains, releaseStaleDomainClaims } from "./domains";
 import { checkWriteBudget, optionalWritesPaused } from "./write-budget";
 import { randomToken } from "../lib/crypto";
 import { pruneRateLimits } from "../lib/rate-limit";
@@ -79,6 +79,8 @@ export async function runMaintenance(deps: Deps, opts: { rotate?: boolean; probe
     // Reads the account's D1 writes today from analytics (no database write) and alerts past 60%.
     step("write_budget", () => checkWriteBudget(deps)),
   ]);
+  // PRIV1b (P60): connections still waiting for their emailed code after a day go (one indexed read when none).
+  if (inSlot(3) && deps.config.mailConnect.enabled) await step("connect_pending", async () => (await import("./connect")).pruneUnverifiedConnections(deps));
   // Connected mailboxes: each due one is handed to its own invocation (services/connect/sync.ts).
   const mailSync = !has.mailSync ? { dispatched: 0 } : await step("mail_sync", async () => (await import("./connect/sync")).runDueMailSyncs(deps));
   // Round 20: scheduled sends, snoozes and reminders that are due. Reads first; an idle pass writes nothing.
@@ -258,7 +260,8 @@ export async function runMaintenanceIfMigrated(deps: Deps, opts: { rotate?: bool
 async function legacyMaintenance(deps: Deps, housekeeping = true, webhooks = true) {
   const skip = Promise.resolve(undefined);
   const [rechecked, , , purged, webhooksRetried] = await Promise.all([
-    housekeeping ? recheckStaleDomains(deps) : Promise.resolve([]),
+    // Round 2: claims never verified, 14 days old, with nothing on them, are released (one bounded read when none).
+    housekeeping ? recheckStaleDomains(deps).then(async (r) => { await releaseStaleDomainClaims(deps).catch((err) => deps.reportError?.(err, { maintenance: "domain_claims" })); return r; }) : Promise.resolve([]),
     housekeeping ? deps.db.delete(sessions).where(lt(sessions.expiresAt, deps.now())) : skip,
     housekeeping ? deps.db.delete(verifications).where(lt(verifications.expiresAt, deps.now())) : skip,
     housekeeping && deps.config.demoEnabled ? purgeDemoWorkspaces(deps) : Promise.resolve(0),

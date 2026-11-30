@@ -334,6 +334,7 @@ export function authOptions(deps: Deps) {
           if (userId && !(returned instanceof Error)) {
             if (ENDS_APP_GRANTS.has(ctx.path)) await endAppGrants(deps, userId);
             if (ENDS_APP_GRANTS.has(ctx.path)) await (await import("../realtime/publish")).closeUserSockets(deps, userId); // PRIV1b (P65)
+            if (ENDS_APP_GRANTS.has(ctx.path)) await (await import("../services/suite/calls")).disconnectUserFromCalls(deps, userId).catch((err: unknown) => deps.reportError?.(err, { where: "sessions_revoked.calls" })); // Review Z9
             const m = await db.select().from(schema.members).where(eq(schema.members.userId, userId)).get();
             const email = ctx.context.session?.user?.email ?? ctx.context.newSession?.user?.email ?? null;
             if (m) await audit(db, { orgId: m.organizationId, actorUserId: userId, actorEmail: email, action: securityAction }).catch(() => undefined);
@@ -487,6 +488,8 @@ export function authOptions(deps: Deps) {
             await refuseAgentAccount(deps, user.email, "member.join_refused", org.id);
           },
           afterAcceptInvitation: async ({ invitation, member }) => {
+            // Wave 2 review X3 (P37): a team mailbox at the new member's sign in address is not converted on join (an admin
+            // could invite its address to capture it); it is listed for admins and the workspace owner confirms it.
             const ids = JSON.parse((invitation.mailboxIds as string | undefined) ?? "[]") as string[];
             if (member.role !== "member" || !ids.length) return;
             // PRIV1b (ML1): a personal mailbox is opened by sharing, never by an invite's grant.

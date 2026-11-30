@@ -3,9 +3,9 @@
  * notifications. No D1 write per poll: participant lists are cached in memory per isolate for
  * CALL_CACHE_MS, and the only write is marking a call ended, at most once per call.
  */
-import { and, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { chatMembers, meetings } from "../../db/schema";
+import { chatMembers, meetings, members } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import type { SuiteActor } from "./common";
 import { guestChannel, visibleChannel, type GuestViewer } from "./chat";
@@ -16,7 +16,11 @@ import { liveMinutes, meetingMinutes, minutesState, participantMinutes, recordMe
 
 export interface CallParticipant { identity: string; name: string; joinedAt: number | null }
 /** Lists the people connected to a video room. Injectable (Deps.callRooms) so tests fake it. */
-export interface CallRooms { list(room: string): Promise<CallParticipant[]> }
+export interface CallRooms {
+  list(room: string): Promise<CallParticipant[]>;
+  /** Review Z8, Z9: disconnects one person from a room (nothing when they are not in it). */
+  remove?(room: string, identity: string): Promise<void>;
+}
 
 /** How long one room's participant list is reused before asking the video service again. */
 export const CALL_CACHE_MS = 10_000;
@@ -53,6 +57,18 @@ export function livekitRooms(cfg: { url: string; apiKey: string; apiSecret: stri
         throw err;
       }
     },
+    async remove(room, identity) {
+      client ??= import("livekit-server-sdk").then(({ RoomServiceClient }) => new RoomServiceClient(cfg.url.replace(/^ws(s?):\/\//, "http$1://"), cfg.apiKey, cfg.apiSecret));
+      try {
+        // Final review F3: rights first (a token the service refreshes in between carries none), then out of the room.
+        await (await client).updateParticipant(room, identity, { permission: { canSubscribe: false, canPublish: false, canPublishData: false, canPublishSources: [] } })
+          .catch(() => undefined); // best effort: the disconnect below is what must happen
+        await (await client).removeParticipant(room, identity);
+      } catch (err) {
+        if (/not.?found|does not exist/i.test(String((err as Error)?.message ?? err))) return;
+        throw err;
+      }
+    },
   };
 }
 
@@ -62,7 +78,10 @@ export function livekitRooms(cfg: { url: string; apiKey: string; apiSecret: stri
  */
 export const testRooms = (() => {
   const rooms = new Map<string, CallParticipant[]>();
-  return { list: async (room: string) => rooms.get(room) ?? [], set: (room: string, ps: CallParticipant[]) => void rooms.set(room, ps) };
+  return {
+    list: async (room: string) => rooms.get(room) ?? [], set: (room: string, ps: CallParticipant[]) => void rooms.set(room, ps),
+    remove: async (room: string, identity: string) => void rooms.set(room, (rooms.get(room) ?? []).filter((p) => p.identity !== identity)),
+  };
 })();
 
 const livekitByUrl = new Map<string, CallRooms>();
@@ -80,11 +99,9 @@ export function roomsFor(deps: Deps): CallRooms | null {
 // Per isolate: one in flight or recent read per room, and rooms seen with people (to tell "ended" from "not joined yet").
 const cache = new Map<string, { at: number; value: Promise<CallParticipant[]> }>();
 const seen = new Set<string>();
-// Rooms read empty after people were in them, with the first empty read (the grace above starts there).
-const emptySince = new Map<string, number>();
 // R34 (MB-171): per room, each person's first and last sighting, so the call's participant-minutes are known at its end.
 const usageSeen = new Map<string, Map<string, SeenPerson>>();
-export function clearCallCache() { cache.clear(); seen.clear(); usageSeen.clear(); emptySince.clear(); }
+export function clearCallCache() { cache.clear(); seen.clear(); usageSeen.clear(); }
 
 function noteUsage(room: string, ps: CallParticipant[], now: number) {
   let people = usageSeen.get(room);
@@ -155,10 +172,10 @@ async function markEnded(deps: Deps, m: MeetingRow, opts: { recordUsage?: boolea
   // MEET fixes: a weekly series stays scheduled; endedAt closes its link until the next meeting (meeting-open-meet.ts).
   // Still one write per call: a racing isolate finds endedAt already set for this meeting in the series.
   const series = !!m.recurrence;
-  const done = await deps.db.update(meetings).set(series ? { endedAt: now } : { status: "ended", endedAt: now })
+  const done = await deps.db.update(meetings).set(series ? { endedAt: now, emptySince: null } : { status: "ended", endedAt: now, emptySince: null })
     .where(and(eq(meetings.id, m.id), eq(meetings.status, "scheduled"), ...(series ? [or(isNull(meetings.endedAt), lt(meetings.endedAt, new Date(now.getTime() - SERIES_END_DEDUPE_MS)))] : [])))
     .returning({ id: meetings.id });
-  if (done.length) { if (!series) m.status = "ended"; m.endedAt = now; }
+  if (done.length) { if (!series) m.status = "ended"; m.endedAt = now; m.emptySince = null; }
   // R24 polish: recipes listening for meeting_ended hear a call that emptied too. A failed rule never breaks the call status.
   if (done.length) await (await import("./automations-r24-events")).runCallEnded(deps, m).catch(() => 0);
   // MPLAT-37: drop an untouched empty template notes doc when the call ends.
@@ -173,15 +190,26 @@ async function markEnded(deps: Deps, m: MeetingRow, opts: { recordUsage?: boolea
   return done.length > 0;
 }
 
-/** True once a room has read empty for CALL_EMPTY_GRACE_MS; the first empty read starts the wait. */
-export function emptyLongEnough(room: string, now: number) {
-  const since = emptySince.get(room);
-  if (since === undefined) {
-    emptySince.set(room, now);
-    if (emptySince.size > 2000) emptySince.delete(emptySince.keys().next().value!);
-    return CALL_EMPTY_GRACE_MS <= 0;
-  }
-  return now - since >= CALL_EMPTY_GRACE_MS;
+/**
+ * True once a room has read empty for CALL_EMPTY_GRACE_MS; the first empty read starts the wait. Wave 3 review Y4: the
+ * start is the meeting's empty_since in D1, not this isolate's memory (an isolate's own first empty read could be from
+ * long before, with the call live since on other isolates). One conditional write when the wait starts.
+ */
+export async function emptyLongEnough(deps: Deps, m: MeetingRow, now: Date) {
+  if (m.emptySince) return now.getTime() - m.emptySince.getTime() >= CALL_EMPTY_GRACE_MS;
+  const set = await deps.db.update(meetings).set({ emptySince: now }).where(and(eq(meetings.id, m.id), isNull(meetings.emptySince))).returning({ id: meetings.id });
+  if (set.length) { m.emptySince = now; return CALL_EMPTY_GRACE_MS <= 0; }
+  // Another read started the wait a moment ago: its start counts.
+  const row = await deps.db.select({ emptySince: meetings.emptySince }).from(meetings).where(eq(meetings.id, m.id)).get();
+  m.emptySince = row?.emptySince ?? now;
+  return now.getTime() - m.emptySince.getTime() >= CALL_EMPTY_GRACE_MS;
+}
+
+/** Y4: people are in the room: a wait for it to stay empty starts again next time. One write, only when one was running. */
+async function clearEmpty(deps: Deps, m: MeetingRow) {
+  if (!m.emptySince) return;
+  m.emptySince = null;
+  await deps.db.update(meetings).set({ emptySince: null }).where(eq(meetings.id, m.id)).catch(() => undefined);
 }
 
 async function statusOf(deps: Deps, rooms: CallRooms | null, m: MeetingRow, fresh = false): Promise<CallStatus> {
@@ -193,7 +221,7 @@ async function statusOf(deps: Deps, rooms: CallRooms | null, m: MeetingRow, fres
   if (closedReason(m, deps.now()) || !rooms) return closedReason(m, deps.now()) ? ended() : { ...base, state: "waiting", participants: [], count: 0, endedAt: null, durationMin: null };
   const ps = await participants(deps, rooms, m.room, fresh);
   if (ps.length) {
-    emptySince.delete(m.room);
+    await clearEmpty(deps, m);
     const live: CallStatus = { ...base, state: "live", participants: ps.map((p) => ({ name: p.name })), count: ps.length, endedAt: null, durationMin: null };
     // R34 (MB-171): reads only (cached 30 s); the call shows a warning at 80% and when 5 minutes remain.
     const mm = await meetingMinutes(deps, m.orgId).catch(() => null);
@@ -201,7 +229,7 @@ async function statusOf(deps: Deps, rooms: CallRooms | null, m: MeetingRow, fres
     return live;
   }
   // Empty after this isolate saw people in it, and still empty after the grace: the call is over. Write once.
-  if (seen.has(m.room) && emptyLongEnough(m.room, deps.now().getTime()) && (await markEnded(deps, m))) { seen.delete(m.room); emptySince.delete(m.room); return ended(); }
+  if (seen.has(m.room) && (await emptyLongEnough(deps, m, deps.now())) && (await markEnded(deps, m))) { seen.delete(m.room); return ended(); }
   return { ...base, state: "waiting", participants: [], count: 0, endedAt: null, durationMin: null };
 }
 
@@ -239,6 +267,45 @@ export async function visibleMeeting(deps: Deps, a: SuiteActor, meetingId: strin
   return m;
 }
 
+/** Review Z8: disconnects one person from a meeting's room, best effort (a failure is reported, never thrown). */
+export async function removeFromRoom(deps: Deps, room: string, identity: string): Promise<boolean> {
+  const r = roomsFor(deps);
+  if (!r?.remove) return false;
+  try { await r.remove(room, identity); return true; } catch (err) { deps.reportError?.(err, { where: "calls.removeFromRoom" }); return false; }
+}
+
+/**
+ * Final review F2: disconnects everyone in a room whose identity matches (all tabs of one guest). Reads the room fresh
+ * from the video service. Best effort: a failure is reported, never thrown. Returns how many were disconnected.
+ */
+export async function removeFromRoomWhere(deps: Deps, room: string, match: (identity: string) => boolean): Promise<number> {
+  const r = roomsFor(deps);
+  if (!r?.remove) return 0;
+  cache.delete(room);
+  let ps: CallParticipant[];
+  try { ps = await r.list(room); } catch (err) { deps.reportError?.(err, { where: "calls.removeFromRoomWhere" }); return 0; }
+  let n = 0;
+  for (const p of ps) if (match(p.identity) && (await removeFromRoom(deps, room, p.identity))) n++;
+  cache.delete(room);
+  return n;
+}
+
+/**
+ * Review Z9: a member removed from a workspace, or whose sessions were revoked, leaves every call that may be live there
+ * at once (their room token would otherwise last until it expires). Calls that may be live: meetings not ended or
+ * cancelled that started in the last CALL_WINDOW_MS or repeat. Best effort, at most 50 rooms.
+ */
+export async function disconnectFromCalls(deps: Deps, orgId: string, identity: string) {
+  if (!roomsFor(deps)?.remove) return 0;
+  const since = new Date(deps.now().getTime() - CALL_WINDOW_MS);
+  const live = await deps.db.select({ room: meetings.room }).from(meetings)
+    .where(and(eq(meetings.orgId, orgId), isNull(meetings.deletedAt), eq(meetings.status, "scheduled"), or(gte(meetings.startsAt, since), isNotNull(meetings.recurrence)), lt(meetings.startsAt, new Date(deps.now().getTime() + CALL_WINDOW_MS))))
+    .limit(50).all();
+  let n = 0;
+  for (const m of live) if (await removeFromRoom(deps, m.room, identity)) n++;
+  return n;
+}
+
 /** One meeting's live status (any meeting, not only chat calls). */
 export async function meetingCallStatus(deps: Deps, a: SuiteActor, meetingId: string) {
   const m = await visibleMeeting(deps, a, meetingId);
@@ -256,7 +323,7 @@ export async function leftCall(deps: Deps, a: SuiteActor, meetingId: string) {
   const rooms = roomsFor(deps);
   if (!rooms || closedReason(m, deps.now())) return { enabled: !!rooms, ...(await statusOf(deps, rooms, m)) };
   const ps = await participants(deps, rooms, m.room, true);
-  if (!ps.length && (await markEnded(deps, m))) { seen.delete(m.room); emptySince.delete(m.room); }
+  if (!ps.length && (await markEnded(deps, m))) seen.delete(m.room);
   return { enabled: true, ...(await statusOf(deps, rooms, m)) };
 }
 
@@ -278,7 +345,6 @@ export async function sweepAbandonedCalls(deps: Deps, limit = 20): Promise<numbe
     }
     if (await markEnded(deps, m, { recordUsage: usageSeen.has(m.room) })) {
       seen.delete(m.room);
-      emptySince.delete(m.room);
       endedCount++;
     }
   }
@@ -315,4 +381,10 @@ export async function notifyCallStarted(deps: Deps, a: SuiteActor, c: { id: stri
     n++;
   }
   return n;
+}
+
+/** Review Z9: the same for every workspace a person is in (their sessions were revoked). */
+export async function disconnectUserFromCalls(deps: Deps, userId: string) {
+  const orgs = await deps.db.select({ orgId: members.organizationId }).from(members).where(eq(members.userId, userId)).limit(50).all();
+  for (const o of orgs) await disconnectFromCalls(deps, o.orgId, `member-${userId}`).catch((err) => deps.reportError?.(err, { where: "calls.disconnectUser" }));
 }

@@ -1128,6 +1128,76 @@
       "when": 1794300184000,
       "tag": "0184_message_draft_of",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "6",
+      "when": 1794300185000,
+      "tag": "0185_api_key_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "6",
+      "when": 1794300186000,
+      "tag": "0186_login_mailbox_personal",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "6",
+      "when": 1794300187000,
+      "tag": "0187_agent_key_minted_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "6",
+      "when": 1794300188000,
+      "tag": "0188_domain_verify_attempted",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "6",
+      "when": 1794300189000,
+      "tag": "0189_domain_claim_released",
+      "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "6",
+      "when": 1794300190000,
+      "tag": "0190_connection_verify_p60",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "6",
+      "when": 1794300191000,
+      "tag": "0191_connection_made_mailbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "6",
+      "when": 1794300192000,
+      "tag": "0192_connection_verify_suspended",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "6",
+      "when": 1794300193000,
+      "tag": "0193_meeting_empty_since",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "6",
+      "when": 1794300194000,
+      "tag": "0194_meeting_lobby_room_key",
+      "breakpoints": true
     }
   ]
 }

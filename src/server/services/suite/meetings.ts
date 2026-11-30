@@ -7,18 +7,19 @@
  */
 import { and, desc, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../context";
-import { bookings, contacts, entityLinks, mailboxes, meetingActionItems, meetingRecordings, meetings, members, messages, organizations, tasks } from "../../db/schema";
+import { bookings, contacts, entityLinks, mailboxes, meetingActionItems, meetingLobby, meetingRecordings, meetings, members, messages, organizations, tasks } from "../../db/schema";
 import { runBatch } from "../../db";
 import { randomToken, toB64 } from "../../lib/crypto";
-import { HttpError, notFound } from "../../lib/errors";
+import { forbidden, HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, parseDate, recordWrite, scopeOf, sortableId, type SuiteActor } from "./common";
 import { link, resolveTaskId } from "./tasks";
-import { admittedGuest, cleanGuestName } from "./meeting-lobby-r32";
+import { admittedGuest, cleanGuestName, guestJoinIdentity } from "./meeting-lobby-r32";
 import { vtimezone } from "./vtimezone";
 import { closedReason, shownStatus } from "./meeting-open-meet";
 import { assertZone, describeRecurrence, expandWeekly, normaliseRecurrence, parseRrule, toRrule, weekdayIn, type Recurrence, type RecurrenceInput } from "./meeting-recurrence";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
 import { parseAddressList } from "../mail/address-list"; // Wave 3 (M4)
+import { assertMeetingVisible, meetingVisibleTo } from "./meeting-visibility"; // Review Z1
 
 type MeetingRow = typeof meetings.$inferSelect;
 export type MeetingSource = { type: "thread" | "task" | "contact"; id: string };
@@ -39,7 +40,7 @@ function seriesOf(m: MeetingRow): (Recurrence & { rrule: string; timezone: strin
   }
 }
 
-function present(m: MeetingRow, origin: string, enabled: boolean) {
+function present(m: MeetingRow, origin: string, enabled: boolean, rawStatus: MeetingRow["status"] = m.status) {
   return {
     id: m.id, title: m.title, room: m.room, startsAt: m.startsAt.toISOString(), durationMin: m.durationMin,
     endsAt: new Date(m.startsAt.getTime() + m.durationMin * 60_000).toISOString(), status: m.status,
@@ -55,6 +56,8 @@ function present(m: MeetingRow, origin: string, enabled: boolean) {
     docId: m.docId ?? null,
     /** Round 32: guests from the link wait until a member lets them in. */
     guestsWait: m.guestLobby,
+    /** Review Z8: an owner or admin can reopen it (ended or cancelled; a series between its meetings is not). */
+    canReopen: rawStatus === "ended" || rawStatus === "cancelled",
   };
 }
 export type Meeting = ReturnType<typeof present>;
@@ -65,7 +68,7 @@ async function meetingRow(deps: Deps, orgId: string, id: string) {
   return m;
 }
 
-const out = (deps: Deps, m: MeetingRow) => present({ ...m, status: shownStatus(m, deps.now()) }, deps.config.appUrl, meetingsEnabled(deps));
+const out = (deps: Deps, m: MeetingRow) => present({ ...m, status: shownStatus(m, deps.now()) }, deps.config.appUrl, meetingsEnabled(deps), m.status);
 
 /** How far ahead an upcoming list expands a weekly series, and how many of each it shows. */
 export const SERIES_WINDOW_DAYS = 60;
@@ -86,6 +89,8 @@ export async function listMeetings(deps: Deps, actor: SuiteActor, q: { upcoming?
   const cutoff = new Date(deps.now().getTime() - 3 * 3600_000);
   const rows = await deps.db.select().from(meetings).where(and(
     eq(meetings.orgId, actor.orgId), isNull(meetings.deletedAt),
+    // Review Z1: a DM's or private channel's call is listed only for the people in that chat.
+    meetingVisibleTo(deps, actor),
     // A series whose first meeting is past still has upcoming occurrences.
     q.upcoming ? or(gte(meetings.startsAt, cutoff), isNotNull(meetings.recurrence)) : undefined,
     q.sourceType ? eq(meetings.sourceType, q.sourceType as "thread") : undefined, q.sourceId ? eq(meetings.sourceId, q.sourceId) : undefined,
@@ -128,8 +133,9 @@ export async function getMeeting(deps: Deps, actor: SuiteActor, id: string) {
  * a member of that workspace is told; anyone else still gets a plain not found.
  */
 async function meetingHere(deps: Deps, actor: SuiteActor, id: string) {
+  let found;
   try {
-    return await meetingRow(deps, actor.orgId, id);
+    found = await meetingRow(deps, actor.orgId, id);
   } catch (err) {
     if (!actor.userId || actor.agentId || actor.apiKeyId) throw err;
     const other = await deps.db.select({ orgId: meetings.orgId, name: organizations.name }).from(meetings)
@@ -139,6 +145,15 @@ async function meetingHere(deps: Deps, actor: SuiteActor, id: string) {
     if (!other || other.orgId === actor.orgId) throw err;
     throw new HttpError(404, "meeting_in_other_workspace", `This meeting is in your other workspace, ${other.name}. Switch to it to open the meeting.`, { workspace: { id: other.orgId, name: other.name } });
   }
+  await assertMeetingVisible(deps, actor, found);
+  return found;
+}
+
+/** Review Z1: a meeting this actor may see (a DM's or private channel's call only for the people in it), else 404. */
+async function visibleRow(deps: Deps, actor: SuiteActor, id: string) {
+  const m = await meetingRow(deps, actor.orgId, id);
+  await assertMeetingVisible(deps, actor, m);
+  return m;
 }
 
 /** Title, guests and the sending mailbox suggested by what the meeting was started from. */
@@ -206,8 +221,9 @@ export async function createMeeting(deps: Deps, actor: SuiteActor, input: Meetin
 /** Edits apply to the whole series: a series is one row. */
 export async function updateMeeting(deps: Deps, actor: SuiteActor, id: string, patch: { title?: string; startsAt?: string; durationMin?: number; status?: "scheduled" | "ended" | "cancelled"; invitees?: string[]; recurrence?: MeetingRecurrenceInput }) {
   assertWritable(actor);
-  const m = await meetingRow(deps, actor.orgId, id);
+  const m = await visibleRow(deps, actor, id);
   const set: Partial<MeetingRow> = { updatedAt: deps.now(), version: m.version + 1 };
+  let reopened = false;
   if (patch.title !== undefined) set.title = patch.title.trim().slice(0, 200) || m.title;
   if (patch.startsAt !== undefined) {
     // PRIV1b (P64): an empty start is refused, never written into the required column.
@@ -216,7 +232,20 @@ export async function updateMeeting(deps: Deps, actor: SuiteActor, id: string, p
     set.startsAt = d;
   }
   if (patch.durationMin !== undefined) { if (patch.durationMin < 5 || patch.durationMin > 480) throw new HttpError(422, "validation_failed", "A meeting runs between 5 minutes and 8 hours."); set.durationMin = Math.round(patch.durationMin); }
-  if (patch.status !== undefined) { set.status = patch.status; if (patch.status === "ended") set.endedAt = deps.now(); }
+  if (patch.status !== undefined) {
+    // Wave 3 review Y4: an owner or admin can reopen an ended or cancelled meeting (its link works again). Review Z8:
+    // a series between its meetings shows as ended but has nothing to reopen (it opens again before its next meeting).
+    const shown = shownStatus(m, deps.now());
+    if (patch.status === "scheduled" && shown !== "scheduled") {
+      if (!actor.system && actor.role !== "owner" && actor.role !== "admin") throw forbidden("Only an owner or admin can reopen a meeting.");
+      if (m.status === "scheduled") throw new HttpError(409, "nothing_to_reopen", "This series opens again 15 minutes before its next meeting.");
+      set.endedAt = null;
+      set.emptySince = null;
+      reopened = true;
+    }
+    set.status = patch.status;
+    if (patch.status === "ended") set.endedAt = deps.now();
+  }
   if (patch.invitees !== undefined) {
     const list = [...new Set(patch.invitees.map((e) => e.trim().toLowerCase()).filter(Boolean))];
     const bad = list.filter((e) => !EMAIL.test(e));
@@ -236,6 +265,8 @@ export async function updateMeeting(deps: Deps, actor: SuiteActor, id: string, p
     Object.assign(set, await recurrenceColumns(deps, actor.orgId, keep, set.startsAt ?? m.startsAt, m.recurrenceTz));
   }
   await deps.db.update(meetings).set(set).where(eq(meetings.id, id));
+  // Review Z8: admissions given before it ended stay over once it is reopened (the end no longer marks them).
+  if (reopened) await deps.db.update(meetingLobby).set({ status: "denied", decidedBy: "system:reopened", decidedAt: deps.now() }).where(and(eq(meetingLobby.meetingId, id), eq(meetingLobby.status, "admitted")));
   await recordWrite(deps, actor, { entityType: "meeting", entityId: id, op: "update", version: m.version + 1, verb: "meeting.updated", data: { status: patch.status },
     event: "meeting.updated", eventData: { id, status: set.status ?? m.status } });
   // R24.4: meeting_ended rules, once when a meeting is marked ended.
@@ -251,7 +282,7 @@ export async function updateMeeting(deps: Deps, actor: SuiteActor, id: string, p
  */
 export async function deleteMeeting(deps: Deps, actor: SuiteActor, id: string) {
   assertWritable(actor);
-  const m = await meetingRow(deps, actor.orgId, id);
+  const m = await visibleRow(deps, actor, id);
   const { db } = deps;
   await runBatch(db, [
     db.delete(meetingActionItems).where(and(eq(meetingActionItems.orgId, actor.orgId), eq(meetingActionItems.meetingId, m.id))),
@@ -303,7 +334,7 @@ export function buildIcs(m: { id: string; title: string; startsAt: Date; duratio
 
 /** The meeting (or whole series) as an .ics file, for a download link. */
 export async function meetingIcs(deps: Deps, actor: SuiteActor, id: string) {
-  const m = await meetingRow(deps, actor.orgId, id);
+  const m = await visibleRow(deps, actor, id);
   const box = m.mailboxId ? await deps.db.select({ address: mailboxes.address, name: mailboxes.displayName }).from(mailboxes).where(and(eq(mailboxes.orgId, actor.orgId), eq(mailboxes.id, m.mailboxId))).get() : undefined;
   const organizer = box ?? { address: `meetings@${new URL(deps.config.appUrl).hostname}`, name: "Multies" };
   return buildIcs(m, { organizer, invitees: JSON.parse(m.invitees) as string[], guestUrl: `${deps.config.appUrl}/m/${m.guestToken}`, now: deps.now(), sequence: m.version - 1, method: m.status === "cancelled" ? "CANCEL" : "REQUEST" });
@@ -319,7 +350,7 @@ function inviteText(title: string, when: string, guestUrl: string, host: string)
  */
 export async function sendInvites(deps: Deps, actor: SuiteActor, id: string, opts: { mailboxId?: string } = {}) {
   assertWritable(actor);
-  const m = await meetingRow(deps, actor.orgId, id);
+  const m = await visibleRow(deps, actor, id);
   const invitees = JSON.parse(m.invitees) as string[];
   if (!invitees.length) throw new HttpError(422, "no_guests", "Add at least one guest email first.");
   const org = await deps.db.select({ name: organizations.name, timezone: organizations.timezone }).from(organizations).where(eq(organizations.id, actor.orgId)).get();
@@ -367,11 +398,19 @@ async function minutesLeftForRoom(deps: Deps, m: { orgId: string; room: string }
   await assertCanStartCall(deps, m.orgId, async () => (await roomParticipants(deps, m.room)).length > 0);
 }
 
+/**
+ * Final review F3: how long a room token lasts. A token is only used to connect: a removed guest (Z8) or member (Z9)
+ * could otherwise rejoin with a kept token for hours. People already in the call do not drop at expiry: the video
+ * service sends connected clients a fresh token (the signal's refreshToken, "to prevent an active client from using
+ * an expired token"), and livekit-client 2.23 uses it for its own reconnects. A rejoin through us is checked again.
+ */
+export const ROOM_TOKEN_TTL_S = 600;
+
 export async function livekitToken(deps: Deps, room: string, who: { identity: string; name: string; host: boolean; /** R114: false for webinar attendees (watch only). */ publish?: boolean }) {
   const cfg = deps.config.meetings;
   if (!cfg) throw new HttpError(503, "meetings_off", "Video calls aren't switched on for this workspace yet. The guest link and invite still work once they are.");
   const { AccessToken, TrackSource } = await import("livekit-server-sdk");
-  const at = new AccessToken(cfg.apiKey, cfg.apiSecret, { identity: who.identity, name: who.name, ttl: "6h" });
+  const at = new AccessToken(cfg.apiKey, cfg.apiSecret, { identity: who.identity, name: who.name, ttl: ROOM_TOKEN_TTL_S });
   // Round 23: screen share (with its audio) is allowed for everyone in the room, guests included.
   const publish = who.publish !== false;
   at.addGrant({ room, roomJoin: true, canPublish: publish, canSubscribe: true, canPublishData: publish, roomAdmin: who.host, canPublishSources: publish ? [TrackSource.CAMERA, TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] : [] });
@@ -381,6 +420,8 @@ export async function livekitToken(deps: Deps, room: string, who: { identity: st
 /** A workspace member (or agent key) joining: their own name, host rights. */
 export async function joinMeeting(deps: Deps, actor: SuiteActor, id: string, opts: { name?: string } = {}) {
   const m = await meetingHere(deps, actor, id);
+  // Wave 3 review Y8 (f), Z1: a call from a DM or private channel is joined only by people who can open that chat
+  // (meetingHere checks it); anyone else, an agent key included, gets a plain not found.
   if (m.status === "cancelled") throw new HttpError(409, "meeting_cancelled", "This meeting was cancelled.");
   // MEET fixes (12 Nov 2026): an ended meeting stays ended for members too, as it already did for guests (Bidur, 10 Nov).
   if (closedReason(m, deps.now())) throw new HttpError(409, "meeting_ended", "This meeting has ended.");
@@ -411,12 +452,15 @@ export async function guestJoin(deps: Deps, token: string, name: string, lobbyId
   if (closed) throw new HttpError(409, closed === "cancelled" ? "meeting_cancelled" : "meeting_ended", closed === "cancelled" ? "This meeting was cancelled." : "This meeting has ended.");
   // Round 32: with the waiting room on, only an admitted request gets a token, under the name it asked with.
   const admitted = deps.config.meetings ? await admittedGuest(deps, m, lobbyId) : null;
-  const clean = admitted ?? name.trim().slice(0, 60);
+  const clean = admitted?.name ?? name.trim().slice(0, 60);
   if (!clean) throw new HttpError(422, "validation_failed", "Tell the others your name.");
   await minutesLeftForRoom(deps, m);
   // R114: in a webinar a guest from the meeting link watches only.
   const stage = featureOn(deps, "webinar") ? await (await import("./webinar-r114")).stageRole(deps, null, m) : null;
-  return { title: m.title, ...(await livekitToken(deps, m.room, { identity: `guest-${urlToken(6)}`, name: clean, host: false, publish: stage ? stage.publish : true })) };
+  // Review Z8, F2: a guest let in through the waiting room joins under their request's room key (never its id, which
+  // everyone in the call would see) plus a suffix per join, so Remove disconnects every tab of theirs and only theirs.
+  const identity = admitted ? guestJoinIdentity(admitted.roomKey) : `guest-${urlToken(6)}`;
+  return { title: m.title, ...(await livekitToken(deps, m.room, { identity, name: clean, host: false, publish: stage ? stage.publish : true })) };
 }
 
 /** R114: the same minutes check for a webinar attendee joining. */

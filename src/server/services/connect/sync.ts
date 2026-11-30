@@ -75,7 +75,7 @@ export interface SyncState {
 }
 
 export interface SyncResult {
-  skipped?: "not_found" | "paused" | "auth_failed" | "budget" | "daily_cap" | "busy" | "unchanged" | "sample";
+  skipped?: "not_found" | "paused" | "auth_failed" | "budget" | "daily_cap" | "busy" | "unchanged" | "sample" | "unverified";
   stored: number;
   duplicates: number;
   flagsUpdated: number;
@@ -129,8 +129,9 @@ type Box = BoxKey;
 
 /** Largest message copied whole; bigger ones keep their headers and a note. */
 const MAX_SYNC_BYTES = 10 * 1024 * 1024;
-// PRIV1b (P9): end of pass writes leave a paused connection paused.
-const notPaused = ne(mailConnections.status, "paused");
+// PRIV1b (P9): end of pass writes leave a paused connection paused. Wave 2 review X5: and a connection sent back to
+// "verifying" (a Reconnect to servers that don't prove the address) while the pass ran stays waiting for its code.
+const notPaused = and(ne(mailConnections.status, "paused"), ne(mailConnections.status, "verifying"));
 const FLAG_WINDOW = 200;
 
 /**
@@ -194,6 +195,8 @@ export async function syncConnection(deps: Deps, connectionId: string, opts: { f
   const c = await deps.db.select().from(mailConnections).where(eq(mailConnections.id, connectionId)).get();
   if (!c) return { ...empty, skipped: "not_found" };
   if (c.status === "paused") return { ...empty, skipped: "paused" };
+  // PRIV1b (P60): nothing is copied from a server until the address is confirmed with the emailed code.
+  if (c.status === "verifying") return { ...empty, skipped: "unverified" };
   // R40: the demo's sample connection has no password and a .example host: never open a network connection for it.
   if ((await import("../demo")).isSampleConnection(c)) return { ...empty, skipped: "sample" };
   if (c.status === "auth_failed" && !opts.force) return { ...empty, skipped: "auth_failed" };
@@ -228,7 +231,7 @@ export async function syncConnection(deps: Deps, connectionId: string, opts: { f
       // Network trouble: try again at the next interval. A refused password waits for the person.
       nextSyncAt: new Date(now.getTime() + cfg.intervalMinutes * 60_000),
     }).where(and(eq(mailConnections.id, c.id), notPaused)); // PRIV1b (P9): a pause made meanwhile (owner left) stays
-    deps.log?.warn("mail_sync.connect_failed", { connection: c.id, code: problem.code, detail: problem.detail ?? null });
+    deps.log?.warn("mail_sync.connect_failed", { connection: c.id, code: problem.code }); // the code only: provider text can name the account
     return { ...empty, skipped: authProblem ? "auth_failed" : undefined, error: problem.message };
   }
 
@@ -339,7 +342,7 @@ export async function syncConnection(deps: Deps, connectionId: string, opts: { f
         nextSyncAt: new Date(now.getTime() + (result.more ? 30_000 : cfg.intervalMinutes * 60_000)),
         messagesSynced: sql`${mailConnections.messagesSynced} + ${stored.stored}`,
         messagesToday: doneToday + stored.stored, day,
-      }).where(eq(mailConnections.id, c.id)),
+      }).where(and(eq(mailConnections.id, c.id), ne(mailConnections.status, "verifying"))), // Wave 2 review X5
     ]);
   } catch (err) {
     const problem = classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost);

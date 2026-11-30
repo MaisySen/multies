@@ -134,9 +134,11 @@ describe("MB-9: assign existing shared mailbox to a person", () => {
     expect((await owner.post(`/api/mailboxes/${sharedId}/assign-owner`, { ownerUserId: pat.id })).status).toBe(409);
     await ctx.db.delete(hdSettings).where(eq(hdSettings.orgId, orgId));
 
-    // Sign-in address of another member guard.
-    const loginBox = await owner.post("/api/mailboxes", { domainId, localPart: "pat", displayName: "Pat Login" });
+    // Sign-in address of another member guard: create shared mailbox before teammate joins (so X3 leaves it shared),
+    // then confirm assign-owner refuses assigning a login-address mailbox to someone else (422).
+    const loginBox = await owner.post("/api/mailboxes", { domainId, localPart: "pat.later", displayName: "Pat Login" });
     const loginBoxId = loginBox.body.mailbox.id as string;
+    await join("pat.later@acme.io", "Pat Later", "member");
     const wrongOwner = await owner.post(`/api/mailboxes/${loginBoxId}/assign-owner`, { ownerUserId: max.id });
     expect(wrongOwner.status).toBe(422);
 
