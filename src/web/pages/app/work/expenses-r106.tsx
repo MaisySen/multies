@@ -53,7 +53,7 @@ const dmy = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7
 
 const EXP_STATUS_TEXT: Record<ExpenseStatus, () => string> = {
   draft: () => tr("expenses.filter.draft"),
-  submitted: () => tr("expenses.filter.submitted"),
+  submitted: () => tr("expenses.status.submitted"),
   approved: () => tr("expenses.filter.approved"),
   rejected: () => tr("expenses.filter.rejected"),
 };

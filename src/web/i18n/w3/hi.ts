@@ -69,6 +69,7 @@ export const hi: Bundle = {
   "expenses.filter.all": "सभी",
   "expenses.filter.draft": "ड्राफ्ट",
   "expenses.filter.submitted": "प्रतीक्षा में",
+  "expenses.status.submitted": "स्वीकृति की प्रतीक्षा में",
   "expenses.filter.approved": "स्वीकृत",
   "expenses.filter.rejected": "अस्वीकृत",
   "expenses.view.mine": "मेरा",

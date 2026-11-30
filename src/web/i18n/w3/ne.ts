@@ -69,6 +69,7 @@ export const ne: Bundle = {
   "expenses.filter.all": "सबै",
   "expenses.filter.draft": "मस्यौदा",
   "expenses.filter.submitted": "प्रतीक्षामा",
+  "expenses.status.submitted": "स्वीकृतिको प्रतीक्षामा",
   "expenses.filter.approved": "स्वीकृत",
   "expenses.filter.rejected": "अस्वीकृत",
   "expenses.view.mine": "मेरो",

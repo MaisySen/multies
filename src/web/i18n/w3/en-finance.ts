@@ -69,6 +69,7 @@ export const enFinance = {
   "expenses.filter.all": "All",
   "expenses.filter.draft": "Draft",
   "expenses.filter.submitted": "Waiting",
+  "expenses.status.submitted": "Waiting for approval",
   "expenses.filter.approved": "Approved",
   "expenses.filter.rejected": "Rejected",
   "expenses.view.mine": "Mine",
