@@ -74,28 +74,30 @@ export async function createMailbox(db: DB, orgId: string, input: CreateMailboxI
   }
   const address = `${input.localPart}@${d.name}`;
   await assertAddressFree(db, address);
-  // MB-8: a personal address belongs to 1 person member of this workspace. Not an agent member, not someone outside.
-  const personal = input.type === "personal";
-  if (personal) {
+  // PRIV1b (P37, round 2 owner decision): a mailbox at a human member's sign in address receives that person's account
+  // mail (password resets, sign in links), so it is that person's personal mailbox, whoever creates it. The operator's
+  // own addresses (support@, security@ on the company domain) stay team mailboxes. Migration 0186 did the same for
+  // mailboxes made before. Reconciled with MB-8: explicit type="personal" validates ownerUserId and rejects mismatch with 422.
+  const signer = operatorAddress ? undefined : await memberSigningInAs(db, orgId, address);
+  if (input.type === "personal") {
     await assertPersonalOwner(db, orgId, input.ownerUserId);
     // MB-8 (review R1): a personal address at a member's sign in address receives that member's account mail
     // (password resets). It can belong only to that member, never to someone else.
-    const signer = await memberSigningInAs(db, orgId, address);
     if (signer && signer.userId !== input.ownerUserId) {
       const message = `${address} is the sign in address of another member. A personal address there can belong only to that member.`;
       throw new HttpError(422, "validation_failed", message, { fields: { ownerUserId: message } });
     }
   }
+  const personal = input.type === "personal" || !!signer;
+  const ownerUserId = input.type === "personal" ? input.ownerUserId! : (signer ? signer.userId : null);
   const id = newId("mbx");
-  await db.insert(mailboxes).values({ id, orgId, domainId: d.id, localPart: input.localPart, address, displayName: input.displayName, quotaMb, personal, ownerUserId: personal ? input.ownerUserId! : null });
-  // PRIV1b (P37): a mailbox at a colleague's sign in address receives their account mail (password resets).
+  await db.insert(mailboxes).values({ id, orgId, domainId: d.id, localPart: input.localPart, address, displayName: input.displayName, quotaMb, personal, ownerUserId });
   // Allowed (that is how an admin sets up Pat's mailbox), but Pat is told and the audit log says who did it.
   if (who) {
-    const target = await memberSigningInAs(db, orgId, address);
-    if (target && target.userId !== who.userId) {
-      await audit(db, { orgId, actorUserId: who.userId || null, actorEmail: who.email ?? null, action: "mailbox.created_at_member_login", targetType: "mailbox", targetId: id, metadata: { address, memberUserId: target.userId }, ip: who.ip ?? null });
+    if (signer && signer.userId !== who.userId) {
+      await audit(db, { orgId, actorUserId: who.userId || null, actorEmail: who.email ?? null, action: "mailbox.created_at_member_login", targetType: "mailbox", targetId: id, metadata: { address, memberUserId: signer.userId }, ip: who.ip ?? null });
       const { notify } = await import("./suite/notify");
-      await notify(who.deps, orgId, target.userId, { type: "security.mailbox_at_login", entityType: "mailbox", entityId: id, title: `A mailbox was created at your sign in address ${address}. Mail for it, including password resets, now lands there.`, actorName: who.email ?? null });
+      await notify(who.deps, orgId, signer.userId, { type: "security.mailbox_at_login", entityType: "mailbox", entityId: id, title: `A mailbox was created at your sign in address ${address}. It is your personal mailbox: mail for it, including password resets, lands there and only you can open it.`, actorName: who.email ?? null });
     }
   }
   return getMailbox(db, orgId, id);
