@@ -42,6 +42,7 @@ export function publicSplitSets(root: string) {
   const isIgnored = (f: string) =>
     /[\\/]components[\\/]ui[\\/](?:icons[\\/]|icon\.tsx|icon-base\.tsx)$/.test(f)
     || /[\\/]shared[\\/]legal(?:-(?:meta|privacy|terms|aup|dpa))?\.ts$/.test(f)
+    || /[\\/]shared[\\/](?:ai-public-copy|residency-answer)\.ts$/.test(f)
     || /[\\/]shared[\\/]locale\.ts$/.test(f)
     || /[\\/]web[\\/]lib[\\/]auth-client\.ts$/.test(f)
     || !f.startsWith(src);
@@ -77,8 +78,6 @@ export function publicSplitSets(root: string) {
     "src/web/components/plan-cards.tsx",
     "src/web/components/product-shot.tsx",
     "src/shared/offers.ts",
-    "src/shared/ai-public-copy.ts",
-    "src/shared/residency-answer.ts",
   ], stopForMarketing);
   const marketingShared = new Set([...rawMarketing].filter((f) => !stopForMarketing.has(f) && !isIgnored(f)));
 
