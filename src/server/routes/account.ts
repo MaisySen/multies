@@ -265,8 +265,12 @@ export function accountRoutes() {
         },
         session: {
           loginMethod: auth.loginMethod ?? "email", ssoBlocked: !!auth.ssoBlocked,
-          mfaBlocked: !!auth.mfaBlocked, mfaGraceEndsAt: auth.mfaGraceEndsAt ?? null, mfaDaysLeft: auth.mfaDaysLeft ?? null,
           impersonation: imp ? { mode: imp.mode, expiresAt: imp.expiresAt.toISOString(), secondsLeft: Math.max(0, Math.floor((imp.expiresAt.getTime() - c.var.deps.now().getTime()) / 1000)), operatorEmail: imp.operatorEmail } : null,
+        },
+        mfa: {
+          blocked: !!auth.mfaBlocked,
+          graceEndsAt: auth.mfaGraceEndsAt ?? null,
+          daysLeft: auth.mfaDaysLeft ?? null,
         },
         hasPassword: extras.hasPassword,
         pendingInvites: imp ? [] : extras.pendingInvites,

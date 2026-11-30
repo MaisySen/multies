@@ -266,15 +266,15 @@ export function AppLayout() {
       </div>
     );
   }
-  if (me.data.session?.mfaBlocked && !loc.pathname.startsWith("/app/settings/security")) {
+  if (me.data.mfa?.blocked && !loc.pathname.startsWith("/app/settings/security")) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center" data-testid="mfa-required-screen">
         <div className="max-w-md">
           <h1 className="text-lg font-semibold">Two-step verification required</h1>
           <p className="mt-2 text-sm text-muted">Owners and admins in {organization?.name ?? "this workspace"} must turn on an authenticator app or add a passkey to continue.</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Link to="/app/settings/security" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press">Open Security settings</Link>
-            <button className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
+            <Link to="/app/settings/security" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press">Open Security settings</Link>
+            <button className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
               onClick={async () => { await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login"); }}>
               {tr("common.sign_out")}
             </button>
@@ -440,12 +440,12 @@ export function AppLayout() {
         <WorkspaceSwitchedBanner />
         <ReadOnlyBanner />
         <OfflineBanner />
-        {!me.data.session?.mfaBlocked && me.data.session?.mfaGraceEndsAt && !mfaNoticeDismissed && (
-          <div role="status" data-testid="mfa-grace-banner" className="flex flex-wrap items-center justify-between gap-2 border-b border-warn/25 bg-warn-soft px-4 py-2 text-xs text-fg">
-            <span>Turn on two-step verification or add a passkey within {me.data.session.mfaDaysLeft ?? 7} {(me.data.session.mfaDaysLeft ?? 7) === 1 ? "day" : "days"} to keep admin access.</span>
-            <span className="flex items-center gap-3">
-              <Link to="/app/settings/security" className="font-medium text-brand-hover underline underline-offset-2">Security settings</Link>
-              <button type="button" onClick={() => setMfaNoticeDismissed(true)} className="text-muted hover:text-fg" aria-label="Dismiss security reminder">Dismiss</button>
+        {!me.data.mfa?.blocked && me.data.mfa?.graceEndsAt && !mfaNoticeDismissed && (
+          <div role="status" data-testid="mfa-grace-banner" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-warn/25 bg-warn-soft px-4 py-1.5 text-xs text-fg max-sm:py-1">
+            <span>Turn on two-step verification or add a passkey within {me.data.mfa.daysLeft ?? 7} {(me.data.mfa.daysLeft ?? 7) === 1 ? "day" : "days"} to keep admin access.</span>
+            <span className="flex items-center gap-2">
+              <Link to="/app/settings/security" className="inline-flex items-center justify-center rounded font-medium text-fg underline underline-offset-2 hover:text-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 max-sm:min-h-11 max-sm:min-w-11 max-sm:px-2">Security settings</Link>
+              <button type="button" onClick={() => setMfaNoticeDismissed(true)} className="inline-flex items-center justify-center rounded text-fg/85 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 max-sm:min-h-11 max-sm:min-w-11 max-sm:px-2" aria-label="Dismiss security reminder">Dismiss</button>
             </span>
           </div>
         )}

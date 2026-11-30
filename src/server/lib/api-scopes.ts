@@ -127,14 +127,6 @@ const TOOL_SCOPE_OVERRIDES: Partial<Record<string, Scope>> = {
   meeting_lobby_decide: "calendar:host",
 };
 
-export const SEARCH_READ_SCOPES: readonly Scope[] = ["mail:read", "tasks:read", "docs:read", "chat:read", "contacts:read"];
-
-/** True if the key is a preset or grants at least one searchable area read scope. */
-export function hasAnySearchScope(stored: string | null | undefined): boolean {
-  if (isPresetScope(stored)) return true;
-  return SEARCH_READ_SCOPES.some((s) => hasScope(stored, s));
-}
-
 /** Filters search_everything source types to only areas granted by a scoped key (MPLAT-55). */
 export function searchTypesForScope<T extends string>(stored: string | null | undefined, types: readonly T[]): T[] {
   if (isPresetScope(stored)) return [...types];
@@ -258,7 +250,6 @@ export function canUseTool(scope: string | null | undefined, name: string, readO
   const plain = splitToolList(scope).scope;
   if (plain === "full") return true;
   if (plain === "read") return readOnly;
-  if (name === "search_everything") return hasAnySearchScope(plain);
   if (name === "delete_chat_message") return hasScope(plain, "chat:write") || hasScope(plain, "chat:moderate");
   const need = toolScope(name, readOnly);
   return need !== "full" && hasScope(plain, need);

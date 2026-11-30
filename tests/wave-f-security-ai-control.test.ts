@@ -108,19 +108,37 @@ describe("MPLAT-55: granular scopes for share links, search, transcripts, meetin
     void adminUser;
     void chatWriteKey;
 
-    // 4) search_everything only returns groups matching granted read scopes.
-    const tasksOnlyKey = (await owner.post("/api/developer/keys", { name: "TasksOnly", scope: ["tasks:read"] })).body.secret as string;
+    // 4) search_everything requires mail:read and only returns groups matching granted read scopes.
+    const mailOnlyKey = (await owner.post("/api/developer/keys", { name: "MailOnly", scope: ["mail:read"] })).body.secret as string;
+    const mailSearchRes = await ctx.app.request("/api/v1/search/everything?q=heron", {
+      headers: { host: "localhost", authorization: `Bearer ${mailOnlyKey}` },
+    });
+    expect(mailSearchRes.status).toBe(200);
+    const mailSearchBody = (await mailSearchRes.json()) as { groups: { type: string }[] };
+    expect(mailSearchBody.groups.map((g) => g.type)).toEqual([]);
+
+    const mcpMailSearch = await (await mcpFor(ctx.app, mailOnlyKey)).callTool({ name: "search_everything", arguments: { q: "heron" } });
+    expect(mcpMailSearch.isError).toBeFalsy();
+    const mcpMailParsed = JSON.parse(mcpText(mcpMailSearch)) as { groups: { type: string }[] };
+    expect(mcpMailParsed.groups.map((g) => g.type)).toEqual([]);
+
+    const mailTasksKey = (await owner.post("/api/developer/keys", { name: "MailTasks", scope: ["mail:read", "tasks:read"] })).body.secret as string;
     const searchRes = await ctx.app.request("/api/v1/search/everything?q=heron", {
-      headers: { host: "localhost", authorization: `Bearer ${tasksOnlyKey}` },
+      headers: { host: "localhost", authorization: `Bearer ${mailTasksKey}` },
     });
     expect(searchRes.status).toBe(200);
     const searchBody = (await searchRes.json()) as { groups: { type: string }[] };
     expect(searchBody.groups.map((g) => g.type)).toEqual(["tasks"]);
 
-    const mcpSearch = await (await mcpFor(ctx.app, tasksOnlyKey)).callTool({ name: "search_everything", arguments: { q: "heron" } });
+    const mcpSearch = await (await mcpFor(ctx.app, mailTasksKey)).callTool({ name: "search_everything", arguments: { q: "heron" } });
     expect(mcpSearch.isError).toBeFalsy();
     const mcpParsed = JSON.parse(mcpText(mcpSearch)) as { groups: { type: string }[] };
     expect(mcpParsed.groups.map((g) => g.type)).toEqual(["tasks"]);
+
+    const tasksOnlyKey = (await owner.post("/api/developer/keys", { name: "TasksOnly", scope: ["tasks:read"] })).body.secret as string;
+    const tasksOnlyDenied = await (await mcpFor(ctx.app, tasksOnlyKey)).callTool({ name: "search_everything", arguments: { q: "heron" } });
+    expect(tasksOnlyDenied.isError).toBe(true);
+    expect(mcpText(tasksOnlyDenied)).toContain("insufficient_scope");
   });
 });
 
@@ -150,11 +168,11 @@ describe("MPLAT-23: owner and admin 2FA or passkey requirement with 7-day grace 
     const owner = new Client(ctx.app);
     await owner.signup("mfaowner@acme.io", "MFA Owner");
 
-    // Within 7-day grace window: allowed, and /me reports mfaGraceEndsAt.
+    // Within 7-day grace window: allowed, and /me reports mfa.graceEndsAt.
     const meWithin = await owner.get("/api/account/me");
     expect(meWithin.status).toBe(200);
-    expect(meWithin.body.session.mfaBlocked).toBe(false);
-    expect(meWithin.body.session.mfaGraceEndsAt).toBeTruthy();
+    expect(meWithin.body.mfa.blocked).toBe(false);
+    expect(meWithin.body.mfa.graceEndsAt).toBeTruthy();
     expect((await owner.get("/api/tasks")).status).toBe(200);
 
     // Advance past 7 days: /api/tasks blocked with 403 mfa_required; /api/account/me still allowed.
@@ -166,7 +184,7 @@ describe("MPLAT-23: owner and admin 2FA or passkey requirement with 7-day grace 
 
     const meBlocked = await owner.get("/api/account/me");
     expect(meBlocked.status).toBe(200);
-    expect(meBlocked.body.session.mfaBlocked).toBe(true);
+    expect(meBlocked.body.mfa.blocked).toBe(true);
 
     // Register a passkey for owner: immediately unblocked.
     await ctx.db.insert(passkeysDes1).values({

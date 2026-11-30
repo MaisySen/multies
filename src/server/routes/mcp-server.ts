@@ -14,7 +14,7 @@ import { mcpCreate, withMcpCall } from "./mcp-idempotency"; // R53 (MB-239)
 import type { Context } from "hono";
 import type { AppEnv, Deps } from "../context";
 import { HttpError } from "../lib/errors";
-import { canUseTool, hasAnySearchScope, hasScope, isPresetScope, toolScope } from "../lib/api-scopes";
+import { canUseTool, hasScope, isPresetScope, toolScope } from "../lib/api-scopes";
 import { listMailboxes, updateMailbox } from "../services/addresses";
 import type { SuiteActor } from "../services/suite/common";
 import type { SearchType } from "../services/search";
@@ -117,10 +117,6 @@ export function buildMcpServer(deps: Deps, actor: Scoped, origin: string, call?:
     const register = server.registerTool.bind(server) as unknown as (n: string, cfg: unknown, cb: unknown) => unknown;
     (server as unknown as { registerTool: unknown }).registerTool = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (...a: unknown[]) => unknown) =>
       register(name, config, async (...args: unknown[]) => {
-        if (name === "search_everything") {
-          if (!hasAnySearchScope(actor.scope)) return fail("insufficient_scope: This API key needs at least one read scope (mail:read, tasks:read, docs:read, chat:read or contacts:read) to use search_everything.");
-          return cb(...args);
-        }
         if (name === "delete_chat_message") {
           if (!hasScope(actor.scope, "chat:write") && !hasScope(actor.scope, "chat:moderate")) {
             return fail("insufficient_scope: This API key does not have the chat:write or chat:moderate scope that delete_chat_message needs. An admin can add it in Settings, Developers.");
