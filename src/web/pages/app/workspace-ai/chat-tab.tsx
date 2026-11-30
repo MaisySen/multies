@@ -636,7 +636,7 @@ export function WorkspaceAiChatTab({
   );
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_270px]">
+    <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_270px]">
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-3">
@@ -678,7 +678,7 @@ export function WorkspaceAiChatTab({
             size="sm"
             variant="ghost"
             onClick={() => setSheet(true)}
-            className="xl:hidden"
+            className="2xl:hidden"
             data-testid="ask-history-open"
           >
             <IconHistory className="h-4 w-4" aria-hidden />
@@ -846,10 +846,10 @@ export function WorkspaceAiChatTab({
         )}
       </div>
 
-      {!sheet && <aside className="hidden xl:block" aria-label="Conversations">{historySidebar}</aside>}
+      {!sheet && <aside className="hidden 2xl:block" aria-label="Conversations">{historySidebar}</aside>}
 
       {sheet && (
-        <div className="fixed inset-0 z-50 xl:hidden" role="dialog" aria-modal="true" aria-label="Conversations">
+        <div className="fixed inset-0 z-50 2xl:hidden" role="dialog" aria-modal="true" aria-label="Conversations">
           <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close history" onClick={() => { setSheet(false); requestAnimationFrame(() => historyBtn.current?.focus()); }} />
           <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-pop sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[360px] sm:rounded-none sm:rounded-l-2xl">
             <div className="mb-2 flex justify-end">

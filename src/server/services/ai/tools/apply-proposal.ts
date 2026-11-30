@@ -4,10 +4,11 @@
  * Every execution runs under the deciding user's own SuiteActor permissions and writes an
  * `audit_logs` receipt recording both the human decider and `agentIdentity`.
  */
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../../context";
 import { aiActionProposals, mailboxes } from "../../../db/schema";
 import { HttpError, forbidden, notFound } from "../../../lib/errors";
+import { inIds } from "../../../lib/sql-chunks";
 import { audit } from "../../audit";
 import { patchTicket } from "../../helpdesk";
 import { storeMessage } from "../../mail/store";
@@ -82,7 +83,7 @@ export async function listProposalsForMessage(deps: Deps, orgId: string, userId:
 export async function listProposalsForRunIds(deps: Deps, orgId: string, runIds: string[]): Promise<Map<string, PresentedProposal[]>> {
   if (!runIds.length) return new Map();
   const rows = await deps.db.select().from(aiActionProposals)
-    .where(and(eq(aiActionProposals.orgId, orgId), inArray(aiActionProposals.runId, runIds)))
+    .where(and(eq(aiActionProposals.orgId, orgId), inIds(aiActionProposals.runId, runIds)))
     .orderBy(desc(aiActionProposals.createdAt))
     .all();
   const map = new Map<string, PresentedProposal[]>();
