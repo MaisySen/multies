@@ -20,8 +20,8 @@ describe("PRIV1b P59: only the owner suspends, deletes or disconnects a personal
   it("owner and admin can't (app and API); a send-as delegate can't; admins keep quota; the owner can", async () => {
     const w = await privacyWorld({ real: true });
     const r = w.real!;
-    const adaKey = (await w.admin.c.post("/api/developer/keys", { name: "k" })).body.secret as string;
-    const oliveKey = (await w.owner.post("/api/developer/keys", { name: "k" })).body.secret as string;
+    const adaKey = (await w.admin.c.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret as string;
+    const oliveKey = (await w.owner.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret as string;
     for (const c of [w.owner, w.admin.c]) {
       expect((await c.patch(`/api/mailboxes/${w.boxes.personal}`, { status: "suspended" })).status).toBe(404);
       expect((await c.del(`/api/mailboxes/${w.boxes.personal}`)).status).toBe(404);

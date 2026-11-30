@@ -24,7 +24,7 @@ async function v1(w: W, key: string, method: string, path: string, body?: unknow
   return { status: res.status, body: json };
 }
 
-const wsKey = async (c: W["admin"]["c"]) => (await c.post("/api/developer/keys", { name: "ws" })).body.secret as string;
+const wsKey = async (c: W["admin"]["c"]) => (await c.post("/api/developer/keys", { name: "ws", scope: "full" })).body.secret as string;
 
 /** Pat (an admin) makes an agent on the team mailbox only; keys are minted for it; then she adds her personal inbox. */
 async function setup() {

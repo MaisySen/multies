@@ -29,7 +29,7 @@ describe("PRIV1b P37: a mailbox at a member's sign in address is theirs", () => 
     const oliveId = (await w.owner.get("/api/account/me")).body.user.id as string;
     expect(await box(w, olive.body.mailbox.id)).toMatchObject({ personal: true, ownerUserId: oliveId });
     // Through the API with a key.
-    const key = (await w.admin.c.post("/api/developer/keys", { name: "k" })).body.secret as string;
+    const key = (await w.admin.c.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret as string;
     const viaKey = await w.ctx.app.request("/api/v1/mailboxes", { method: "POST", headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: JSON.stringify({ domainId: w.domainId, localPart: `max${w.n}`, displayName: "Max" }) });
     expect(viaKey.status).toBe(201);
     const maxId = ((await viaKey.json()) as { id: string }).id;

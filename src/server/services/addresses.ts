@@ -7,6 +7,7 @@ import { readSettings } from "@/shared/helpdesk";
 import { HttpError } from "../lib/errors";
 import { audit } from "./audit";
 import { newId } from "../lib/crypto";
+import { destroyForeignAppPasswords } from "./mailserver";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { callerWho, canOpen, isPersonalOwner, personalOwnerState } from "./mail-access-priv1a";
 import type { CallerLike } from "../lib/actor-kind";
@@ -73,7 +74,7 @@ export async function convertLoginMailbox(deps: Deps, who: CallerLike & { orgId:
   const grants = await deps.db.delete(mailboxAccess).where(and(eq(mailboxAccess.mailboxId, mb.id), ne(mailboxAccess.userId, listed.userId))).returning({ u: mailboxAccess.userId });
   const agentRows = await deps.db.delete(agentMailboxAccess).where(eq(agentMailboxAccess.mailboxId, mb.id)).returning({ a: agentMailboxAccess.agentId });
   // Wave 3 review Y8 (a): app passwords someone else made while it was a team mailbox go too, as when a share ends.
-  await (await import("./mailserver")).destroyForeignAppPasswords(deps, who.orgId, mb.id).catch((err: unknown) => deps.reportError?.(err, { where: "make_personal.app_passwords" }));
+  await destroyForeignAppPasswords(deps, who.orgId, mb.id).catch((err: unknown) => deps.reportError?.(err, { where: "make_personal.app_passwords" }));
   await audit(deps.db, { orgId: who.orgId, actorUserId: who.userId, actorEmail: who.email ?? null, action: "mailbox.made_personal_by_owner", targetType: "mailbox", targetId: mb.id, ip: ip ?? null,
     metadata: { address: mb.address, memberUserId: listed.userId, grantsEnded: grants.length, agentsEnded: agentRows.length } });
   const { notify } = await import("./suite/notify");
@@ -258,7 +259,7 @@ export async function assignMailboxOwner(
 
   await db.update(mailboxes).set({ personal: true, ownerUserId }).where(eq(mailboxes.id, m.id));
   await db.delete(mailboxAccess).where(and(eq(mailboxAccess.orgId, auth.orgId), eq(mailboxAccess.mailboxId, m.id)));
-  await (await import("./mailserver")).destroyForeignAppPasswords(deps, auth.orgId, m.id).catch((err: unknown) => deps.reportError?.(err, { where: "assign_owner.app_passwords" }));
+  await destroyForeignAppPasswords(deps, auth.orgId, m.id).catch((err: unknown) => deps.reportError?.(err, { where: "assign_owner.app_passwords" }));
   await audit(db, {
     orgId: auth.orgId,
     actorUserId: auth.userId || null,

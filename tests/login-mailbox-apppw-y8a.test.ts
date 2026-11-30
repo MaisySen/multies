@@ -1,21 +1,16 @@
 /**
  * Wave 3 review Y8 (a): when the workspace owner makes a team mailbox at a member's sign in address that member's
- * personal mailbox, the app passwords other people made on it go, as when a share ends (unshare). Otherwise a former
- * grantee kept reading the now personal mailbox over IMAP with an app password made while it was a team mailbox.
+ * personal mailbox (or assigns a shared mailbox to a person via MB-9), app passwords other people made while it was a
+ * team mailbox are destroyed in D1, while app passwords owned by the new owner remain.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
+import { eq } from "drizzle-orm";
 import { privacyWorld } from "./priv1a-world";
-import { mailboxAccess, mailboxes } from "@/server/db/schema";
+import { appPasswords, mailboxAccess, mailboxes, users } from "@/server/db/schema";
 import { Client } from "./helpers";
 
-const destroyed: [string, string][] = [];
-vi.mock("@/server/services/mailserver", async (orig) => ({
-  ...(await orig<typeof import("@/server/services/mailserver")>()),
-  destroyForeignAppPasswords: vi.fn(async (_deps: unknown, orgId: string, mailboxId: string) => { destroyed.push([orgId, mailboxId]); return 1; }),
-}));
-
-describe("Y8 (a): converting a login address mailbox destroys other people's app passwords", () => {
-  it("calls destroyForeignAppPasswords for the mailbox once it is personal", async () => {
+describe("Y8 (a): converting a team mailbox to personal destroys foreign app passwords", () => {
+  it("destroys foreign app passwords and keeps the owner's on POST /api/mailboxes/:id/make-personal", async () => {
     const w = await privacyWorld();
     const id = "mbx_y8aloginbox0001";
     const local = `kim${w.n}`;
@@ -26,9 +21,29 @@ describe("Y8 (a): converting a login address mailbox destroys other people's app
     await c.call("POST", "/api/auth/sign-up/email", { name: "Kim", email: `${local}@acme.io`, password: "a-strong-password" }, { "cf-connecting-ip": `10.79.${w.n % 250}.1` });
     c.email = `${local}@acme.io`;
     await c.call("POST", `/api/invites/${inv.body.link.split("/invite/")[1]}/accept`, {}, { "cf-connecting-ip": `10.79.${w.n % 250}.2` });
-    destroyed.length = 0;
+    const kim = (await w.ctx.db.select({ id: users.id }).from(users).where(eq(users.email, `${local}@acme.io`)).get())!;
+
+    await w.ctx.db.insert(appPasswords).values([
+      { id: "apw_y8aforeign001", orgId: w.orgId, mailboxId: id, createdByUserId: w.member.id, name: "Foreign", serverCredentialId: "cred_f1", hint: "f1" },
+      { id: "apw_y8aowner00001", orgId: w.orgId, mailboxId: id, createdByUserId: kim.id, name: "Owner", serverCredentialId: "cred_o1", hint: "o1" },
+    ]);
+
     const made = await w.owner.post(`/api/mailboxes/${id}/make-personal`, {});
     expect(made.status).toBe(200);
-    expect(destroyed).toEqual([[w.orgId, id]]);
+    const remaining = await w.ctx.db.select({ id: appPasswords.id }).from(appPasswords).where(eq(appPasswords.mailboxId, id)).all();
+    expect(remaining.map((r) => r.id)).toEqual(["apw_y8aowner00001"]);
+  }, 120_000);
+
+  it("destroys foreign app passwords and keeps the new owner's on POST /api/mailboxes/:id/assign-owner (MB-9 + Y8a)", async () => {
+    const w = await privacyWorld();
+    await w.ctx.db.insert(appPasswords).values([
+      { id: "apw_mb9foreign001", orgId: w.orgId, mailboxId: w.boxes.team, createdByUserId: w.member.id, name: "Foreign", serverCredentialId: "cred_f2", hint: "f2" },
+      { id: "apw_mb9owner00001", orgId: w.orgId, mailboxId: w.boxes.team, createdByUserId: w.pat.id, name: "Pat", serverCredentialId: "cred_o2", hint: "o2" },
+    ]);
+
+    const res = await w.owner.post(`/api/mailboxes/${w.boxes.team}/assign-owner`, { ownerUserId: w.pat.id });
+    expect(res.status).toBe(200);
+    const remaining = await w.ctx.db.select({ id: appPasswords.id }).from(appPasswords).where(eq(appPasswords.mailboxId, w.boxes.team)).all();
+    expect(remaining.map((r) => r.id)).toEqual(["apw_mb9owner00001"]);
   }, 120_000);
 });

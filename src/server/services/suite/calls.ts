@@ -345,7 +345,6 @@ export async function sweepAbandonedCalls(deps: Deps, limit = 20): Promise<numbe
     }
     if (await markEnded(deps, m, { recordUsage: usageSeen.has(m.room) })) {
       seen.delete(m.room);
-      emptySince.delete(m.room);
       endedCount++;
     }
   }
