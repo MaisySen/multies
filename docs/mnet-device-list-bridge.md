@@ -36,7 +36,8 @@ ephemeral unprivileged port, never a caller-chosen external origin or path.
 5. `/api/mnet/check` checks a single List operation live and returns evidence
    lasting at most 30 seconds. It refuses enrollment and remote-session actions.
    `/api/mnet/devices` returns the person's own currently eligible records.
-6. `/mnet/devices` lists current approvals and lets their owner revoke them.
+6. In Multies, open Settings, Account and security, then Manage Mnet approvals.
+   `/mnet/devices` lists current approvals and lets their owner revoke them.
    Live account/session/membership checks also remove eligibility after changes.
 
 ## Bounds and concurrency

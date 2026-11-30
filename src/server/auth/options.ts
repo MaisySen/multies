@@ -18,9 +18,13 @@ import { admin } from "better-auth/plugins/admin";
 import { adminAc, defaultAc, userAc } from "better-auth/plugins/admin/access"; // OPS1 impersonation
 import { ALWAYS_BLOCKED_MESSAGE, IMPERSONATION_SECONDS } from "../services/console/impersonation"; // OPS1 impersonation
 import { haveIBeenPwned } from "better-auth/plugins/haveibeenpwned";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from "better-auth/api";
 import { lastLoginMethod } from "better-auth/plugins";
-import { idpPlugins, socialProviders } from "./providers";
+import { IDP_ID, idpPlugins, socialProviders } from "./providers";
+import { readFirstOperatorCommand } from "./first-operator-command";
+import { firstOperatorNotBlocked } from "./first-operator-ledger";
+import { applyFirstOperatorGrant } from "./first-operator-transition";
+import { beginOperatorAccessAudit, finishOperatorAccessAudit, operatorAccessAction, type OperatorAccessAttempt } from "./operator-access-audit";
 import { instanceRateLimitStore, loginMethodFor, resolveLoginMethod, sessionOptions, cookieOptions } from "./session";
 import { accountLinkingOptions, afterAccountLinked } from "./linking";
 import { localPasswordEnabled } from "./config";
@@ -42,6 +46,8 @@ import { isOperatorRole } from "@/shared/operator-permissions"; // OPS1 security
 import { getPlan } from "../services/plans";
 import { inIds } from "../lib/sql-chunks";
 import { CLIENT_IP_HEADER } from "../lib/client-ip-header";
+
+const operatorAccessAttempts = new WeakMap<Headers, OperatorAccessAttempt>();
 
 /** Better Auth endpoints whose success is a security event worth an audit entry. */
 const SECURITY_EVENTS: Record<string, string> = {
@@ -143,6 +149,15 @@ export function authOptions(deps: Deps) {
   const { config, db } = deps;
   const prod = config.mode === "production";
   const localPassword = localPasswordEnabled(config);
+  // This auth object may be built at Worker startup before the request clock is available.
+  let cachedApproval: NonNullable<ReturnType<typeof readFirstOperatorCommand>>["identity"] | undefined;
+  const activeApproval = () => {
+    const now = deps.now().getTime();
+    if (cachedApproval) return now >= cachedApproval.startsAt && now < cachedApproval.expiresAt ? cachedApproval : undefined;
+    const first = readFirstOperatorCommand(config, now);
+    if (first?.mode === "grant") cachedApproval = first.identity;
+    return cachedApproval;
+  };
 
   return {
     appName: config.appName,
@@ -280,6 +295,32 @@ export function authOptions(deps: Deps) {
             }
           }
         }
+        if (ctx.path?.startsWith("/admin/")) {
+          const authenticated = await getAuthoritativeSessionFromCtx(ctx);
+          if (authenticated && ((isOperatorRole(authenticated.user.role) && !await firstOperatorNotBlocked(deps, authenticated.user.id)) ||
+            (authenticated.session.impersonatedBy && !await firstOperatorNotBlocked(deps, String(authenticated.session.impersonatedBy))))) {
+            throw new APIError("FORBIDDEN", { message: "Platform Operator access is unavailable." });
+          }
+        }
+        const operatorAction = operatorAccessAction(ctx.path);
+        if (operatorAction) {
+          const actor = await getAuthoritativeSessionFromCtx(ctx);
+          if (!actor) throw new APIError("UNAUTHORIZED", { message: "Sign in to manage Operator access." });
+          if (!isOperatorRole((actor.user as { role?: string | null }).role)) {
+            throw new APIError("FORBIDDEN", { message: "Only platform operators can do that." });
+          }
+          if (!ctx.headers || typeof ctx.body?.userId !== "string" || !ctx.body.userId) {
+            throw new APIError("BAD_REQUEST", { message: "An app user ID is required." });
+          }
+          const attempt = await beginOperatorAccessAudit(deps, actor.user.id, ctx.body.userId, operatorAction, ctx.body.role)
+            .catch(() => {
+              deps.log?.error("operator.access_audit.intent_unavailable");
+              throw new APIError("SERVICE_UNAVAILABLE", { message: "Operator access changes are unavailable while auditing is offline." });
+            });
+          if (!attempt) throw new APIError("NOT_FOUND", { message: "User not found." });
+          operatorAccessAttempts.set(ctx.headers, attempt);
+          return;
+        }
         if (
           ctx.path === "/sign-in/social" && ctx.request && ctx.body?.provider === "auth0" &&
           !ctx.body.idToken && await noteOperatorMfaSignIn(deps, ctx.body.callbackURL)
@@ -299,6 +340,22 @@ export function authOptions(deps: Deps) {
         }
       }),
       after: createAuthMiddleware(async (ctx) => {
+        if (operatorAccessAction(ctx.path)) {
+          const attempt = ctx.headers && operatorAccessAttempts.get(ctx.headers);
+          if (attempt && ctx.headers) {
+            operatorAccessAttempts.delete(ctx.headers);
+            await finishOperatorAccessAudit(deps, attempt, ctx.context.returned).catch(() => {
+              deps.log?.error("operator.access_audit.outcome_unavailable", { auditId: attempt.id });
+            });
+          }
+          return;
+        }
+        const approval = ctx.path === "/callback/:id" && ctx.params?.id === IDP_ID ? activeApproval() : undefined;
+        if (approval && ctx.path === "/callback/:id" && ctx.method === "GET" && ctx.params?.id === IDP_ID && ctx.context.newSession &&
+            ctx.request && new URL(ctx.request.url).origin === approval.origin) {
+          const outcome = await applyFirstOperatorGrant(deps, approval, ctx.context.newSession, ctx.context.internalAdapter);
+          if (outcome !== "closed") deps.log?.info("operator.first_grant", { outcome });
+        }
         // OPS1 security (M2): a session that proved a second factor is marked for the operator console
         // (auth/two-factor-session.ts). A verify endpoint that hands out a NEW session is either a sign in's second step
         // (no session before it) or the end of an enrolment (signed in; the plugin swaps the session, with a new id,
@@ -524,7 +581,7 @@ export function authOptions(deps: Deps) {
         beforeStoreCookie: () => false,
         customResolveMethod: resolveLoginMethod,
       }),
-      ...idpPlugins(deps),
+      ...idpPlugins(deps, config.firstOperatorCommand ? activeApproval : undefined),
       multiesAuthPlugin(deps),
       ...(config.auth.breachCheck && localPassword ? [haveIBeenPwned({ customPasswordCompromisedMessage: "This password has appeared in a data breach. Please choose a different one." })] : []),
     ],

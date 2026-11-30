@@ -596,6 +596,7 @@ export function createApp(deps: Deps) {
       sites: cf.sites, // R123
       blog: cf.blog, // R124: the blog in Sites
       navP2: cf.navP2, // R121: layout plan P2 navigation
+      mnetDeviceBridge: cf.mnetDeviceBridge,
       davSync: cf.davSync,
       // R103: Docs plus (DOCS_PLUS_R103=on).
       docsPlus: cf.docsPlus,

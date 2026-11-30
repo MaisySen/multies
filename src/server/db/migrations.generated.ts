@@ -758,7 +758,7 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
       "DROP VIEW IF EXISTS `activity_feed`;",
       "CREATE VIEW `activity_feed` AS\r\n  SELECT `id`, `org_id`, `actor_type`, `actor_id`, `actor_name`, `verb`, `entity_type`, `entity_id`, `data`, `created_at` FROM `activity`\r\n  UNION ALL\r\n  SELECT 'chg_' || `seq`, `org_id`, `actor_type`, `actor_id`, `actor_name`, `verb`, `entity_type`, `entity_id`, coalesce(`data`, '{}'), `created_at` FROM `changes` WHERE `verb` IS NOT NULL;",
       "-- 2. The task number claim moves off the projects row. `UPDATE projects SET next_number = next_number + 1` rewrote the\r\n--    wide projects row and its index entries (3 rows written) for every new or moved task. The counter now lives in a\r\n--    narrow table with no secondary index and no rowid (1 row written per claim), filled on first use from\r\n--    projects.next_number. projects.next_number is kept, no longer written, so a rollback still finds a sane value\r\n--    (numbers claimed since are in project_counters; a rollback copies them back, see docs/runbooks/d1-daily-limits.md).\r\nCREATE TABLE `project_counters` (\r\n  `project_id` text PRIMARY KEY NOT NULL REFERENCES `projects`(`id`) ON DELETE CASCADE,\r\n  `next_number` integer NOT NULL\r\n) WITHOUT ROWID;",
-      "INSERT OR IGNORE INTO `project_counters` (`project_id`, `next_number`) SELECT `id`, `next_number` FROM `projects` WHERE `next_number` > 1;;",
+      "INSERT OR IGNORE INTO `project_counters` (`project_id`, `next_number`) SELECT `id`, `next_number` FROM `projects` WHERE `next_number` > 1;",
       "-- 3. Old project keys keep working. When a project's key changes (OPS to OPR), the old key is kept here so OPS-12 still\r\n--    opens the task (1 row written per key edit, WITHOUT ROWID, no other index), and no other project can take it.\r\nCREATE TABLE `project_key_aliases` (\r\n  `org_id` text NOT NULL REFERENCES `organizations`(`id`) ON DELETE CASCADE,\r\n  `key` text NOT NULL,\r\n  `project_id` text NOT NULL REFERENCES `projects`(`id`) ON DELETE CASCADE,\r\n  `created_at` integer NOT NULL,\r\n  PRIMARY KEY (`org_id`, `key`)\r\n) WITHOUT ROWID;"
     ]
   },
@@ -2055,7 +2055,7 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
   {
     "name": "0195_webhook_receipts",
     "statements": [
-      "CREATE TABLE IF NOT EXISTS `webhook_receipts` (\n\t`source` text NOT NULL,\n\t`receipt_id` text NOT NULL,\n\t`at` integer NOT NULL,\n\tPRIMARY KEY(`source`, `receipt_id`)\n) WITHOUT ROWID;"
+      "CREATE TABLE IF NOT EXISTS `webhook_receipts` (\r\n\t`source` text NOT NULL,\r\n\t`receipt_id` text NOT NULL,\r\n\t`at` integer NOT NULL,\r\n\tPRIMARY KEY(`source`, `receipt_id`)\r\n) WITHOUT ROWID;"
     ]
   },
   {
@@ -2067,7 +2067,7 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
   {
     "name": "0197_guest_agent_invites_held",
     "statements": [
-      "UPDATE `send_approvals` SET `status` = 'rejected', `note` = 'Guest invites from an agent now wait for a person in the project''s Guests.', `decided_at` = CAST(strftime('%s', 'now') AS INTEGER) * 1000\nWHERE `status` = 'pending' AND `id` IN (SELECT `approval_id` FROM `project_guests` WHERE `approval_id` IS NOT NULL AND `status` = 'pending');",
+      "UPDATE `send_approvals` SET `status` = 'rejected', `note` = 'Guest invites from an agent now wait for a person in the project''s Guests.', `decided_at` = CAST(strftime('%s', 'now') AS INTEGER) * 1000\r\nWHERE `status` = 'pending' AND `id` IN (SELECT `approval_id` FROM `project_guests` WHERE `approval_id` IS NOT NULL AND `status` = 'pending');",
       "UPDATE `project_guests` SET `invite_hash` = NULL, `approval_id` = NULL WHERE `approval_id` IS NOT NULL AND `status` = 'pending';"
     ]
   }

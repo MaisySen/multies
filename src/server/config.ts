@@ -234,6 +234,8 @@ export interface AppConfig {
   billingGraceDays: number;
   /** User ids or verified emails that get platform admin (operator console) on sign-in. */
   platformAdmins: string[];
+  /** Private release owner binding; parsed strictly by the auth layer, never returned by the API. */
+  firstOperatorCommand?: string;
   /**
    * OPS1: the operator console's sign in rules. requireTwoFactor (OPERATOR_REQUIRE_2FA, on in production unless "off")
    * asks for two-step sign in, or a sign in through one of ssoMethods (OPERATOR_SSO_METHODS, default none). freshMinutes
@@ -616,6 +618,7 @@ const EnvSchema = z.object({
   SENTRY_DSN_WEB: z.string().optional(),
   SENTRY_ENVIRONMENT: z.string().optional(),
   PLATFORM_ADMIN_EMAILS: z.string().optional(),
+  FIRST_OPERATOR_COMMAND: z.string().optional(),
   OPERATOR_REQUIRE_2FA: z.string().optional(), // OPS1
   OPERATOR_SSO_METHODS: z.string().optional(), // OPS1
   OPERATOR_FRESH_MINUTES: z.string().regex(/^\d+$/).optional(), // OPS1
@@ -970,6 +973,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     monitorUrls: csv(env.MONITOR_URLS).filter((u) => /^https?:\/\//.test(u)),
     billingGraceDays: Math.max(0, Math.min(60, Number(env.BILLING_GRACE_DAYS ?? 7) || 7)),
     platformAdmins: csv(env.PLATFORM_ADMIN_EMAILS).map((e) => e.toLowerCase()),
+    firstOperatorCommand: env.FIRST_OPERATOR_COMMAND,
     operator: {
       requireTwoFactor: operatorTwoFactor(env.OPERATOR_REQUIRE_2FA, mode),
       // OPS1 security (M2): default auth0 on the production multies.si host; empty elsewhere unless set.
@@ -1032,7 +1036,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     sitesExclude: env.SITES_EXCLUDE ?? "",
     blogR124: ["on", "true", "1"].includes(String(env.BLOG_R124 ?? "").toLowerCase()) && ["on", "true", "1"].includes(String(env.SITES_R123 ?? "").toLowerCase()), // R124
     navP2R121: ["on", "true", "1"].includes(String(env.NAV_P2_R121 ?? "").toLowerCase()), // R121
-    mnetDeviceBridge: env.MNET_DEVICE_BRIDGE === "on",
+    mnetDeviceBridge: ["on", "true", "1"].includes(String(env.MNET_DEVICE_BRIDGE ?? "").toLowerCase()),
     mobileWebLink: ["on", "true", "1"].includes(String(env.MOBILE_WEB_LINK ?? "").toLowerCase()), // MH1
     davSync: ["on", "true", "1"].includes(String(env.DAV_SYNC_R99 ?? "").toLowerCase()),
     docsPlus: ["on", "true", "1"].includes(String(env.DOCS_PLUS_R103 ?? "").toLowerCase()),
