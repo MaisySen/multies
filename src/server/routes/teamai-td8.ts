@@ -1,7 +1,6 @@
 /**
- * TD8 Team AI (flag TEAMAI_TD8): /api/team-ai. Signed in workspace members only (sessions; API keys, agents, project
- * guests and portal users never reach it); flag off, another workspace or vv8k answers 404. Admin only writes are checked
- * in the service. Never cached. Request and answer bodies are never logged.
+ * TD8 + Module 12 Team AI routes: /api/team-ai. Signed in workspace members only (sessions; API keys, agents,
+ * project guests and portal users never reach it); flag off, another workspace or vv8k answers 404.
  */
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "../context";
@@ -9,8 +8,11 @@ import { requireAuth } from "../middleware";
 import { HttpError } from "../lib/errors";
 import { RateLimiter } from "../lib/rate-limit";
 import {
-  acceptMemory, addMemory, assertTeamAiOpen, createInstruction, createRoutine, deleteInstruction, deleteMemory, deleteRoutine, deleteRun, getRun, listInstructions,
-  listMemory, listRoutines, listRuns, postDraft, runRoutineNow, teamAiState, tryInstruction, updateInstruction, updateMemory, updateRoutine,
+  acceptMemory, addMemory, assertTeamAiOpen, createInstruction, createRoutine, createSkillEval,
+  deleteInstruction, deleteMemory, deleteRoutine, deleteRun, deleteSkillEval, exportSkill,
+  getRun, listInstructions, listMemory, listRoutines, listRuns, listSkillEvals, listSkillVersions,
+  postDraft, reviewRun, runRoutineNow, runSkillEval, teamAiState, tryInstruction,
+  updateInstruction, updateMemory, updateRoutine,
 } from "../services/teamai-td8";
 
 const body = async (c: Context<AppEnv>) => {
@@ -19,8 +21,8 @@ const body = async (c: Context<AppEnv>) => {
 };
 
 export function teamAiRoutes() {
-  const writes = new RateLimiter(200, 15 * 60_000); // per person; plenty for real use, stops a runaway script
-  const runs = new RateLimiter(20, 10 * 60_000); // Run now and Try: each one is a call on the workspace's own key
+  const writes = new RateLimiter(200, 15 * 60_000);
+  const runs = new RateLimiter(20, 10 * 60_000);
   return new Hono<AppEnv>()
     .use("*", requireAuth)
     .use("*", async (c, next) => {
@@ -42,6 +44,12 @@ export function teamAiRoutes() {
     .post("/instructions", async (c) => c.json(await createInstruction(c.var.deps, c.var.auth, await body(c)), 201))
     .patch("/instructions/:id", async (c) => c.json(await updateInstruction(c.var.deps, c.var.auth, c.req.param("id"), await body(c))))
     .delete("/instructions/:id", async (c) => c.json(await deleteInstruction(c.var.deps, c.var.auth, c.req.param("id"))))
+    .get("/instructions/:id/versions", async (c) => c.json({ versions: await listSkillVersions(c.var.deps, c.var.auth, c.req.param("id")) }))
+    .get("/instructions/:id/export", async (c) => c.json(await exportSkill(c.var.deps, c.var.auth, c.req.param("id"))))
+    .get("/instructions/:id/evals", async (c) => c.json({ evals: await listSkillEvals(c.var.deps, c.var.auth, c.req.param("id")) }))
+    .post("/instructions/:id/evals", async (c) => c.json(await createSkillEval(c.var.deps, c.var.auth, c.req.param("id"), await body(c)), 201))
+    .post("/instructions/:id/evals/:evalId/run", async (c) => c.json(await runSkillEval(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("evalId"))))
+    .delete("/instructions/:id/evals/:evalId", async (c) => c.json(await deleteSkillEval(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("evalId"))))
     .post("/instructions/:id/run", async (c) => c.json(await tryInstruction(c.var.deps, c.var.auth, c.req.param("id"))))
     .get("/routines", async (c) => c.json({ routines: await listRoutines(c.var.deps, c.var.auth) }))
     .post("/routines", async (c) => c.json(await createRoutine(c.var.deps, c.var.auth, await body(c)), 201))
@@ -50,6 +58,7 @@ export function teamAiRoutes() {
     .post("/routines/:id/run", async (c) => c.json(await runRoutineNow(c.var.deps, c.var.auth, c.req.param("id"))))
     .get("/runs", async (c) => c.json(await listRuns(c.var.deps, c.var.auth, { before: c.req.query("before"), limit: c.req.query("limit") })))
     .get("/runs/:id", async (c) => c.json(await getRun(c.var.deps, c.var.auth, c.req.param("id"))))
+    .post("/runs/:id/review", async (c) => c.json(await reviewRun(c.var.deps, c.var.auth, c.req.param("id"), await body(c))))
     .delete("/runs/:id", async (c) => c.json(await deleteRun(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/runs/:id/post", async (c) => c.json(await postDraft(c.var.deps, c.var.auth, c.req.param("id"), await body(c))));
 }

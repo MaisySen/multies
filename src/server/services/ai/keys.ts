@@ -105,28 +105,30 @@ export async function recordKeyProblem(deps: Deps, orgId: string, version: Date,
 }
 
 /** The workspace's provider and its key's recorded problem, or null when it has not added a key. */
-export async function keyFor(deps: Deps, orgId: string): Promise<{ provider: AiProvider; providerId: AiProviderId; problem: AiKeyProblem | null } | null> {
+export async function keyFor(deps: Deps, orgId: string): Promise<{ provider: AiProvider; providerId: AiProviderId; model: string; problem: AiKeyProblem | null } | null> {
   const row = await deps.db.select().from(aiKeys).where(eq(aiKeys.orgId, orgId)).get();
   if (!row) return null;
   const inner = byoProvider(row.provider, await decryptSecret(deps.config.appSecret, row.keyEnc), row.model, deps.fetch, row.baseUrl);
   let known: AiKeyProblem | null = row.problem ?? null;
   // QUAL1: every call on the saved key goes through here, so a refusal is noted the moment it happens on any AI path
   // (mail assistant, Tools, Team AI, meeting notes, catch up, forms), and the first call that works clears it.
+  const runWithProblemTracking = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      const out = await fn();
+      if (known) { known = null; await recordKeyProblem(deps, orgId, row.updatedAt, null); }
+      return out;
+    } catch (err) {
+      const problem = keyProblemOf(err);
+      if (problem && problem !== known) { known = problem; await recordKeyProblem(deps, orgId, row.updatedAt, problem); }
+      throw err;
+    }
+  };
   const provider: AiProvider = {
     name: inner.name,
-    async complete(req) {
-      try {
-        const out = await inner.complete(req);
-        if (known) { known = null; await recordKeyProblem(deps, orgId, row.updatedAt, null); }
-        return out;
-      } catch (err) {
-        const problem = keyProblemOf(err);
-        if (problem && problem !== known) { known = problem; await recordKeyProblem(deps, orgId, row.updatedAt, problem); }
-        throw err;
-      }
-    },
+    complete: (req) => runWithProblemTracking(() => inner.complete(req)),
+    completeChat: inner.completeChat ? (req) => runWithProblemTracking(() => inner.completeChat!(req)) : undefined,
   };
-  return { provider, providerId: row.provider, problem: row.problem ?? null };
+  return { provider, providerId: row.provider, model: row.model, problem: row.problem ?? null };
 }
 
 /** The workspace's provider, or null when it has not added a key. */

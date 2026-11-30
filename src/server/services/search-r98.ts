@@ -28,6 +28,7 @@ import {
 } from "./search";
 import { containsAny, containsText } from "../lib/like-search";
 import { safeSnippet, withheldRow, withheldSql } from "./agents/platform-mail"; // AIS1 (row 32): pre-fix previews of the platform's own mail
+import { scrubSensitiveEgress } from "../lib/ai-egress-scrub";
 import { isPersonSession, type CallerLike } from "../lib/actor-kind"; // Wave 2 review X8
 import { featureOn } from "./console/flags"; // OPS1 feature flags
 import { hasScope, isPresetScope, searchTypesForScope } from "../lib/api-scopes"; // MPLAT-55
@@ -236,7 +237,8 @@ async function mailGroup(c: Ctx): Promise<Candidate[]> {
   for (const m of rows) {
     if (seen.has(m.threadId)) continue;
     seen.add(m.threadId);
-    const snippet = hide && withheldRow(m, systemFrom) ? "" : safeSnippet(m.snippet, m.fromAddress, systemFrom);
+    const rawSnippet = hide && withheldRow(m, systemFrom) ? "" : safeSnippet(m.snippet, m.fromAddress, systemFrom);
+    const snippet = c.forAi ? scrubSensitiveEgress(rawSnippet) : rawSnippet;
     out.push({
       title: m.subject || "", body: `${m.fromName} ${m.fromAddress} ${snippet}`, at: m.date ? new Date(m.date).getTime() : 0,
       item: { type: "mail", id: m.id, title: m.subject || "(no subject)", subtitle: m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress, snippet: snippet.slice(0, 160),
@@ -607,12 +609,12 @@ const BODY_CHARS = 1_500;
  * R110: the same groups, scope and ranking as R98 search, at question time, returning each hit's text.
  * Anything the viewer cannot open is never read: the permission scope is inside every group's query.
  */
-export async function retrieveR98(deps: Deps, v: SearchViewer, rawQuery: string, opts: { types?: SearchType[]; limit?: number } = {}): Promise<RetrievedR98[]> {
+export async function retrieveR98(deps: Deps, v: SearchViewer, rawQuery: string, opts: { types?: SearchType[]; limit?: number; forAi?: boolean } = {}): Promise<RetrievedR98[]> {
   const words = queryWords((rawQuery ?? "").slice(0, SEARCH_MAX_CHARS));
   if (!words.length) return [];
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 8), 1), 20);
   const types = allowedTypes(deps, v, opts.types ?? ASK_SOURCE_TYPES).filter((t) => t !== "attachments");
-  const base = { deps, v, words, limit, f: {}, person: null, memo: new Map<string, Promise<unknown>>(), forAi: true };
+  const base = { deps, v, words, limit, f: {}, person: null, memo: new Map<string, Promise<unknown>>(), forAi: opts.forAi ?? true };
   const scored: { x: Candidate; score: number }[] = [];
   await Promise.all(types.map(async (t) => {
     try {
