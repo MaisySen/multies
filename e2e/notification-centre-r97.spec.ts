@@ -81,6 +81,12 @@ test("R97 mail, digest, quiet hours, pause and resume", async ({ page }) => {
   const errors = [await axe(page, "settings 1280 light")];
   await shot(page, "r97-settings-1280-light");
 
+  // Turn quiet hours back off before testing manual Pause/Resume so the test stays deterministic at night in Asia/Tokyo.
+  const quietOff = page.waitForResponse((r) => r.url().includes("/api/notifications/settings") && r.request().method() === "PUT");
+  await sw(page, "Use quiet hours").click();
+  await quietOff;
+  await expect(sw(page, "Use quiet hours")).toHaveAttribute("aria-checked", "false");
+
   // Pause from the Notifications page; the status line says so and Resume brings alerts back.
   await page.goto("/app/notifications");
   await expect(page.getByTestId("alert-status")).toHaveCount(0);
