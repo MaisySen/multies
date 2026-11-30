@@ -85,6 +85,10 @@ export interface AuthContext {
   loginMethod?: string;
   /** The workspace requires SSO and this session did not use it. */
   ssoBlocked?: boolean;
+  /** MPLAT-23: owner/admin MFA enforcement state (7-day grace window, then blocked until 2FA/passkey). */
+  mfaBlocked?: boolean;
+  mfaGraceEndsAt?: string | null;
+  mfaDaysLeft?: number | null;
   /** OPS1: when this session signed in (Better Auth session.createdAt), for the operator console's fresh sign in rule. */
   sessionCreatedAt?: Date;
   /** OPS1: the operator's user id when this session is an impersonation (Better Auth admin plugin), else null. */

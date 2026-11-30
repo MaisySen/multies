@@ -641,7 +641,13 @@ export async function deleteMessage(deps: Deps, a: SuiteActor, id: string) {
   const c = await visibleChannel(deps, a, m.channelId);
   const who = actorOf(a);
   const own = m.authorType === who.type && m.authorId === who.id;
-  if (!own && !(a.role === "owner" || a.role === "admin") ) throw new HttpError(403, "forbidden", "Only the author or an admin can delete a message.");
+  if (!own) {
+    if (!(a.role === "owner" || a.role === "admin")) throw new HttpError(403, "forbidden", "Only the author or an admin can delete a message.");
+    if (a.apiKeyId || a.agentId) {
+      const { hasScope } = await import("../../lib/api-scopes");
+      if (!hasScope(a.scope, "chat:moderate")) throw new HttpError(403, "insufficient_scope", "Deleting other people's messages requires the chat:moderate scope.");
+    }
+  }
   await softDelete(deps, a.orgId, m, c);
   return { ok: true };
 }

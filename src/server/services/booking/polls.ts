@@ -22,6 +22,8 @@ function parseAnswers(raw: string): Record<string, PollAnswer> {
   try { return JSON.parse(raw) as Record<string, PollAnswer>; } catch { return {}; }
 }
 
+import { publicContentBase } from "../../lib/user-content-origin";
+
 async function loadPoll(deps: Deps, poll: PollRow, withEmails: boolean) {
   const options = await deps.db.select().from(timePollOptions).where(eq(timePollOptions.pollId, poll.id)).orderBy(asc(timePollOptions.startsAt)).limit(POLL_MAX_OPTIONS).all();
   const votes = await deps.db.select().from(timePollVotes).where(eq(timePollVotes.pollId, poll.id)).orderBy(asc(timePollVotes.createdAt)).limit(POLL_MAX_VOTES).all();
@@ -30,7 +32,7 @@ async function loadPoll(deps: Deps, poll: PollRow, withEmails: boolean) {
   return {
     id: poll.id, title: poll.title, description: poll.description, location: poll.location, durationMin: poll.durationMin, timezone: poll.timezone, video: poll.video,
     status: poll.status, winnerOptionId: poll.winnerOptionId, meetingId: poll.meetingId, deadlineAt: poll.deadlineAt?.toISOString() ?? null,
-    url: `${deps.config.appUrl}/book/poll/${poll.token}`,
+    url: `${publicContentBase(deps.config)}/book/poll/${poll.token}`,
     options: options.map((o) => ({ id: o.id, startsAt: o.startsAt.toISOString() })), votes: parsed, totals, best: bestOption(totals),
   };
 }
@@ -84,7 +86,7 @@ export async function listPolls(deps: Deps, actor: SuiteActor) {
   assertBookingPlus(deps);
   const rows = await deps.db.select({ p: timePolls, votes: sql<number>`(select count(*) from time_poll_votes v where v.poll_id = ${timePolls.id})`, options: sql<number>`(select count(*) from time_poll_options o where o.poll_id = ${timePolls.id})` })
     .from(timePolls).where(eq(timePolls.orgId, actor.orgId)).orderBy(desc(timePolls.createdAt)).limit(100).all();
-  return rows.map(({ p, votes, options }) => ({ id: p.id, title: p.title, status: p.status, votes: Number(votes), options: Number(options), createdAt: p.createdAt.toISOString(), mine: p.createdBy === actor.userId, url: `${deps.config.appUrl}/book/poll/${p.token}` }));
+  return rows.map(({ p, votes, options }) => ({ id: p.id, title: p.title, status: p.status, votes: Number(votes), options: Number(options), createdAt: p.createdAt.toISOString(), mine: p.createdBy === actor.userId, url: `${publicContentBase(deps.config)}/book/poll/${p.token}` }));
 }
 
 export async function pollDetail(deps: Deps, actor: SuiteActor, id: string) {

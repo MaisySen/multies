@@ -44,7 +44,7 @@ export async function makeTestApp(env: Record<string, string> = {}, opts: { fetc
   const dns = new StaticResolver();
   const outbound = new LogOutbound();
   const fetchImpl = opts.fetch ?? (async () => { throw new Error("network disabled in tests"); });
-  const deps: Deps = { db, indexDb, config: loadConfig({ APP_SECRET: "t".repeat(40), ...env }), dns, outbound, now: () => new Date(), fetch: fetchImpl as typeof fetch, log: nullLogger };
+  const deps: Deps = { db, indexDb, config: loadConfig({ APP_SECRET: "t".repeat(40), ADMIN_MFA_REQUIRED: "off", ...env }), dns, outbound, now: () => new Date(), fetch: fetchImpl as typeof fetch, log: nullLogger };
   const app = createApp(deps);
   appDbs.set(app, db);
   return { app, deps, db, indexDb, dns, outbound };

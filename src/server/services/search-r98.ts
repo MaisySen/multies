@@ -29,6 +29,7 @@ import {
 import { containsAny, containsText } from "../lib/like-search";
 import { safeSnippet } from "./agents/platform-mail"; // AIS1 (row 32): pre-fix previews of the platform's own mail
 import { featureOn } from "./console/flags"; // OPS1 feature flags
+import { hasScope, isPresetScope, searchTypesForScope } from "../lib/api-scopes"; // MPLAT-55
 
 // ---------------------------------------------------------------- words, typos, ranking (pure)
 
@@ -367,13 +368,16 @@ async function fileGroup(c: Ctx): Promise<Candidate[]> {
   const projectId = c.v.kind === "guest" ? c.v.projectId : c.f.project ?? undefined;
   if (c.v.kind === "guest" && c.f.project && c.f.project !== c.v.projectId) return [];
   const n = fetchN(c);
-  const onTasks = c.deps.db.select({ id: taskFiles.id, filename: taskFiles.filename, sizeBytes: taskFiles.sizeBytes, createdAt: taskFiles.createdAt, by: taskFiles.uploadedByName, taskId: tasks.id, taskTitle: tasks.title, projectId: tasks.projectId })
+  const keyScope = c.v.kind === "actor" && (c.v.actor.agentId || c.v.actor.apiKeyId) && !isPresetScope(c.v.actor.scope) ? c.v.actor.scope : null;
+  const allowTasks = !keyScope || hasScope(keyScope, "tasks:read");
+  const allowChat = !keyScope || hasScope(keyScope, "chat:read");
+  const onTasks = allowTasks ? c.deps.db.select({ id: taskFiles.id, filename: taskFiles.filename, sizeBytes: taskFiles.sizeBytes, createdAt: taskFiles.createdAt, by: taskFiles.uploadedByName, taskId: tasks.id, taskTitle: tasks.title, projectId: tasks.projectId })
     .from(taskFiles).innerJoin(tasks, eq(tasks.id, taskFiles.taskId))
     .where(and(eq(taskFiles.orgId, orgId), eq(tasks.orgId, orgId), isNull(tasks.deletedAt), projectId ? isNull(tasks.triageState) : undefined, projectId ? eq(tasks.projectId, projectId) : undefined,
       c.person ? and(eq(taskFiles.uploadedByType, "member"), eq(taskFiles.uploadedById, c.person.id)) : undefined, range(taskFiles.createdAt, c.f), onlyIds(c, taskFiles.id),
       matchAll([sql`${taskFiles.filename}`], c.words, c.fuzzy)))
-    .orderBy(desc(taskFiles.createdAt)).limit(n);
-  const channels = await channelsFor(c);
+    .orderBy(desc(taskFiles.createdAt)).limit(n) : Promise.resolve([]);
+  const channels = allowChat ? await channelsFor(c) : [];
   const byId = new Map(channels.map((ch) => [ch.id, ch]));
   const inChat = channels.length ? c.deps.db.select({ id: chatFiles.id, filename: chatFiles.filename, sizeBytes: chatFiles.sizeBytes, createdAt: chatFiles.createdAt, channelId: chatFiles.channelId, messageId: chatFiles.messageId, authorId: chatMessages.authorId, parentId: chatMessages.parentId, deletedAt: chatMessages.deletedAt })
     .from(chatFiles).innerJoin(chatMessages, eq(chatMessages.id, chatFiles.messageId))
@@ -454,7 +458,7 @@ async function personOf(deps: Deps, orgId: string, id: string | null | undefined
 function allowedTypes(deps: Deps, v: SearchViewer, requested?: SearchType[]): SearchType[] {
   let types: SearchType[] = requested?.length ? SEARCH_TYPES_R98.filter((t) => requested.includes(t)) : [...SEARCH_TYPES_R98];
   if (v.kind === "guest") types = types.filter((t) => t === "tasks" || t === "docs" || t === "chat" || t === "files");
-  else if (isKey(v.actor)) types = types.filter((t) => t !== "notes");
+  else if (isKey(v.actor)) types = v.actor.agentId ? types.filter((t) => t === "mail" || t === "chat" || t === "attachments") : searchTypesForScope(v.actor.scope, types.filter((t) => t !== "notes"));
   const tools = deps.config.tools;
   if (!(tools.enabled && tools.features.includes("index") && deps.indexDb)) types = types.filter((t) => t !== "attachments");
   if (!featureOn(deps, "crmTimeline", orgOf(v))) types = types.filter((t) => t !== "notes"); // OPS1: per workspace flag

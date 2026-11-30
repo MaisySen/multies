@@ -25,6 +25,7 @@ import { toolsCronSteps } from "../server/services/tools/p2-cron"; // Tools P2
 import { claimCronLease, CRON_LEASE_TTL_MS, releaseCronLease, runCronSteps, type CronStep } from "../server/services/cron-steps"; // MPLAT-96
 import type { Deps, RateLimitBinding } from "../server/context";
 import { API_CSP, EMBED_FORM_PATH, PRIVATE_PAGE_PATH, appCsp, frameableCsp, isHttps, withSecurityHeaders } from "../server/lib/security-headers";
+import { userContentHostDecision } from "../server/lib/user-content-origin"; // MPLAT-61
 import { jsonLogger } from "../server/lib/logger";
 import { withAuthRequestState } from "../server/lib/request-state";
 import { S3BodyStore } from "../server/services/storage/body-store";
@@ -454,6 +455,23 @@ async function builtOpenApi(env: WorkerEnv, url: URL): Promise<Response | null> 
  */
 async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  const apiHeaders = { csp: API_CSP, hsts: isHttps(url.origin) };
+  const ucDecision = userContentHostDecision(url, request.method, {
+    appUrl: envVar(env, "APP_URL") ?? url.origin,
+    userContentUrl: envVar(env, "USER_CONTENT_URL") ?? null,
+  });
+  if (ucDecision.action === "redirect") {
+    return new Response(null, { status: 302, headers: { location: ucDecision.location, "cache-control": "no-store" } });
+  }
+  if (ucDecision.action === "block_404") {
+    return withSecurityHeaders(new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } }), apiHeaders);
+  }
+  const stripUserContentCookies = (res: Response): Response => {
+    if (ucDecision.action !== "serve_user_content" || !res.headers.has("set-cookie")) return res;
+    const nextHeaders = new Headers(res.headers);
+    nextHeaders.delete("set-cookie");
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: nextHeaders });
+  };
   if (request.method === "GET" || request.method === "HEAD") {
     const p = cleanPath(url.pathname);
     const consoleTo = p === "/admin" || p === "/app/admin"
@@ -466,7 +484,6 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
     }
   }
   // R30: the two responses served outside the app get the API headers too (a 101 upgrade cannot carry them).
-  const apiHeaders = { csp: API_CSP, hsts: isHttps(url.origin) };
   if (url.pathname === "/api/internal/migrate") return withSecurityHeaders(await deployMigrate(request, env), apiHeaders);
   const collabDoc = collabDocId(url.pathname);
   if (collabDoc) {
@@ -492,7 +509,7 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
       ctx.waitUntil(runMaintenanceIfMigrated(deps).catch((e) => console.error("[maintenance]", e)));
     }
     // The execution context lets a route finish work after its response (c.executionCtx.waitUntil).
-    return app.fetch(request, undefined, ctx as unknown as Parameters<typeof app.fetch>[2]);
+    return stripUserContentCookies(await app.fetch(request, undefined, ctx as unknown as Parameters<typeof app.fetch>[2]));
   }
   // F13: no analytics beacon host (the page policy names only our own scripts).
   const cspBase = { appUrl: envVar(env, "APP_URL") ?? url.origin, livekitUrl: envVar(env, "LIVEKIT_URL") };

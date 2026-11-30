@@ -99,8 +99,10 @@ new Promise(function(r){setTimeout(r,wait)}).then(function(){return ch||get()}).
 
 export const COMMENTS_JS_HEADERS = { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=600" } as const;
 
+import { publicContentBase } from "../lib/user-content-origin";
+
 function linksFor(deps: Deps): RenderLinks {
-  const app = deps.config.appUrl.replace(/\/+$/, "");
+  const app = publicContentBase(deps.config);
   return { formHref: (s) => `${app}/f/${encodeURIComponent(s)}`, bookingHref: (s) => `${app}/book/${encodeURIComponent(s)}` };
 }
 

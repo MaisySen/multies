@@ -1,4 +1,5 @@
 import { mnetRoutes } from "./routes/mnet";
+import { aiControlRoutes } from "./routes/ai-control"; // MPLAT-32
 import { productAnalyticsRoutes } from "./routes/product-analytics";
 import { productAnalyticsActions } from "./services/product-analytics";
 import { docsMarkdown, DOCS_MD_PATHS, llmsFullTxt, llmsTxt, MCP_TOOLS_MD_PATH, versionJson } from "./routes/web-meta-r32";
@@ -605,6 +606,7 @@ export function createApp(deps: Deps) {
       socialConnections: deps.config.auth.socialConnections ?? [],
       // R32: the VAPID public key a browser subscribes with (absent when web push is off).
       vapidPublicKey: deps.config.webPush?.publicKey ?? null,
+      userContentOrigin: deps.config.userContentUrl,
       sentry,
       // OPS1 announcements: the console's in-app banner, only an audience "all" one inside its window (30 s per isolate
       // cache, never a write). An "admins" one is never here; signed in owners and admins get it on /api/account/me.
@@ -615,6 +617,7 @@ export function createApp(deps: Deps) {
   // ANALYTICS-PH: a successful key action (send mail, new task, invite...) is recorded after the response (off unless ANALYTICS_PH).
   app.use("/api/*", productAnalyticsActions);
   app.route("/api/mnet", mnetRoutes());
+  app.route("/api/ai-control", aiControlRoutes()); // MPLAT-32
   app.route("/api/account", accountRoutes());
   app.route("/api/contact", contactFormRoutes());
   // OPS1 security: the older operator API keeps only the reads something still calls (the nav badge's report count,

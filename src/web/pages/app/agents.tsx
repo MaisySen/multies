@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconAgent, IconCheck, IconChevronRight, IconKey, IconPause, IconPlay, IconPlus, IconShieldCheck, IconTrash, IconTrendingUp } from "@/web/components/ui/icon";
+import { IconAgent, IconCheck, IconChevronRight, IconKey, IconPause, IconPlay, IconPlus, IconShieldCheck, IconTrash, IconTrendingUp, IconZap } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { api, ApiError } from "@/web/lib/api";
 import { useDomains, useOpenableMailboxes, useMe, useOrg } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
-import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
+import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { describeTrigger, type AgentTriggerView } from "./agent-triggers";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
@@ -42,7 +43,10 @@ export function AgentsPage() {
   return (
     <>
       <PageHeader title="Agents" description="Inboxes for your AI agents. They read and send through the API or MCP, inside the limits you set, and a person approves what they send unless you say otherwise."
-        actions={canManage ? <Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />New agent inbox</Button> : undefined} />
+        actions={<div className="flex flex-wrap items-center gap-2">
+          <Link to="/app/ai-control" className="inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-fg hover:bg-hover">AI and automation</Link>
+          {canManage ? <Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />New agent inbox</Button> : null}
+        </div>} />
       {agents.isPending ? <Card className="p-5"><Skeleton className="h-10" /><Skeleton className="mt-3 h-10" /></Card>
         : agents.error ? <Card className="p-6 text-sm text-bad">{agents.error.message}</Card>
         : !agents.data.length ? (
@@ -247,6 +251,7 @@ export function AgentDetailPage() {
         <div className="min-w-0 space-y-6">
           <Guardrails a={a} disabled={!canManage} onSave={(p) => update.mutate(p)} saving={update.isPending} />
           {canManage && <Keys agentId={a.id} />}
+          <AgentTriggersCard agentName={a.name} canManage={canManage} />
         </div>
         <div className="min-w-0 space-y-6">
           <Card className="p-5">
@@ -354,6 +359,67 @@ function Keys({ agentId }: { agentId: string }) {
       <Dialog open={!!secret} onClose={() => setSecret(null)} title="Copy the agent key" description="It is shown once." footer={<Button onClick={() => setSecret(null)}><IconCheck className="h-4 w-4" />Done</Button>}>
         {secret && <ConnectSnippets secret={secret} agentId={agentId} />}
       </Dialog>
+    </Card>
+  );
+}
+
+/** MPLAT-32: agent triggers summary on each agent's detail page. */
+function AgentTriggersCard({ agentName, canManage }: { agentName: string; canManage: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["agent-triggers", "all"],
+    enabled: canManage,
+    queryFn: async () => (await api.get<{ triggers: AgentTriggerView[]; limit: number }>("/agent-triggers")).triggers,
+  });
+  const toggle = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.patch(`/agent-triggers/${id}`, { enabled }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["agent-triggers"] }); void qc.invalidateQueries({ queryKey: ["ai-control"] }); },
+    onError: (e) => showError(e),
+  });
+  const matching = (q.data ?? []).filter((t) => t.agent.name.toLowerCase() === agentName.toLowerCase());
+  const list = matching.length ? matching : (q.data ?? []);
+  return (
+    <Card className="p-5" data-testid="agent-triggers-section">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <IconZap className="h-4 w-4 text-brand-hover" aria-hidden />
+          <h2 className="text-sm font-semibold">Triggers</h2>
+        </div>
+        <div className="flex items-center gap-3 text-xs">
+          <Link to="/app/settings/team" className="text-brand-hover hover:underline">Manage in Team</Link>
+          <Link to="/app/ai-control" className="text-muted hover:text-fg hover:underline">Control center</Link>
+        </div>
+      </div>
+      <p className="mt-1 text-xs text-subtle">Schedules and webhooks that queue agent runs automatically.</p>
+      <div className="mt-3">
+        {!canManage ? (
+          <p className="text-sm text-muted">Admins manage agent triggers in Team settings.</p>
+        ) : q.isPending ? <Skeleton className="h-10" /> : !list.length ? (
+          <p className="text-sm text-muted">No agent triggers configured yet. Add an AI agent member in <Link to="/app/settings/team" className="text-brand-hover hover:underline">Team settings</Link> to schedule runs.</p>
+        ) : (
+          <div className="divide-y divide-line">
+            {list.map((t) => (
+              <div key={t.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-medium">{t.name}</span>
+                    {!matching.length && <Badge tone="neutral">{t.agent.name}</Badge>}
+                    {!t.enabled && <Badge tone="warn">Off</Badge>}
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-subtle">
+                    {describeTrigger(t)}
+                    {t.fireCount > 0 ? ` | ${t.fireCount} runs` : ""}
+                    {t.lastFiredAt ? ` | last ${timeAgo(t.lastFiredAt)}` : ""}
+                  </p>
+                </div>
+                {canManage && (
+                  <Switch checked={t.enabled} onChange={(enabled) => toggle.mutate({ id: t.id, enabled })} label={`${t.enabled ? "Pause" : "Resume"} trigger ${t.name}`} />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </Card>
   );
 }

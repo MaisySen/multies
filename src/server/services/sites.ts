@@ -13,6 +13,7 @@ import { HttpError, badRequest, conflict, forbidden, notFound } from "../lib/err
 import { IsolateCache } from "../lib/isolate-cache";
 import { inIds } from "../lib/sql-chunks";
 import { getBrand } from "../routes/branding";
+import { publicContentBase } from "../lib/user-content-origin";
 import {
   BlockError, MAX_COMMENT, MAX_DESCRIPTION, MAX_PAGES, MAX_TITLE, MAX_VERSIONS, cleanBlocks, newBlock, pageSlugProblem, safeImageUrl, siteSlugProblem, slugify, statusOf,
   type Block, type CommentInfo, type CommentStatus, type PageDetail, type PageStatus, type PageSummary, type SiteInfo, type StatsOut, type VersionInfo,
@@ -23,7 +24,7 @@ type PageRow = typeof sitePages.$inferSelect;
 export interface Snapshot { title: string; blocks: Block[]; seoTitle: string; description: string; image: string }
 
 const nowMs = (deps: Deps) => deps.now().getTime();
-const appBase = (deps: Deps) => deps.config.appUrl.replace(/\/+$/, "");
+const appBase = (deps: Deps) => publicContentBase(deps.config);
 export const siteUrl = (deps: Deps, slug: string) => `${appBase(deps)}/site/${slug}`;
 export const pageUrl = (deps: Deps, site: { slug: string; homePageId: string | null }, p: { id: string; slug: string }) =>
   site.homePageId === p.id ? siteUrl(deps, site.slug) : `${siteUrl(deps, site.slug)}/${p.slug}`;
