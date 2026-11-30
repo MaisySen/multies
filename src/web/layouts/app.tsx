@@ -204,6 +204,9 @@ export function AppLayout() {
   const sidebarHidden = sidebarHiddenOn(layout, loc.pathname);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const mainHost = useStableHost("flex h-full min-h-0 min-w-0 flex-1 flex-col");
+  // R40: the desktop sidebar renders into its own host, so the lazy panels arriving after the first render move it
+  // instead of drawing it again (an open workspace menu would close).
+  const sidebarHost = useStableHost("h-full");
   useSidebarShortcut();
   const projectParam = loc.pathname === "/app/tasks" ? new URLSearchParams(loc.search).get("project") : null;
   const projectList = useQuery({ queryKey: ["projects"], enabled: !!projectParam && !!me.data?.organization, staleTime: 30_000,
@@ -466,11 +469,16 @@ export function AppLayout() {
     </div>
   );
 
+  const sidebarSlot = <HostSlot host={sidebarHost} className="h-full" />;
+  const mainSlot = <HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />;
+  const desktopSidebar = <ContextSidebar section={section} counts={navCounts} logo={<Link to="/app" aria-label={`${me.data?.organization?.name || "Multies"} overview`}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>} header={<WorkspaceSwitcher current={organization} />} footer={demoNote} />;
+
   return (
     <div className="app-shell flex h-dvh overflow-hidden">
       {!!me.data.session?.impersonation && <Suspense fallback={null}><ImpersonationBanner /></Suspense>}{/* OPS1 impersonation: fixed at the very top while an operator views as this person */}
       <BrandTokens orgId={organization?.id} />
       {createPortal(content, mainHost)}
+      {desktop && createPortal(desktopSidebar, sidebarHost)}
       {/* R79 (MB-278): the first Tab stop jumps past the navigation to the page. */}
       <a href="#main" data-testid="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.skip_to_content")}</a>
@@ -479,17 +487,20 @@ export function AppLayout() {
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.create_something")}</a>}
       {desktop ? (<>
         <IconRail sections={sections} active={section.id} counts={navCounts} footer={accountButton} />
-        <Suspense fallback={<HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />}>
+        <Suspense fallback={<div className="flex min-w-0 flex-1">
+          {!sidebarHidden && <aside aria-label={tr("common.sidebar")} className="glass-sidebar w-[248px] shrink-0">{sidebarSlot}</aside>}
+          {mainSlot}
+        </div>}>
           <DesktopShellPanels
             userId={me.data?.user?.id}
             sidebarHidden={sidebarHidden}
             mainHost={mainHost}
-            sidebarNode={<ContextSidebar section={section} counts={navCounts} logo={<Link to="/app" aria-label={`${me.data?.organization?.name || "Multies"} overview`}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>} header={<WorkspaceSwitcher current={organization} />} footer={demoNote} />}
+            sidebarNode={sidebarSlot}
           />
         </Suspense>
       </>) : (<>
         <aside aria-label={tr("common.sidebar")} className="glass-sidebar hairline-r hidden w-60 shrink-0 lg:block">{sidebar}</aside>
-        <HostSlot host={mainHost} className="flex h-full min-w-0 flex-1 flex-col" />
+        {mainSlot}
       </>)}
       {drawer && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={tr("common.navigation")}>
