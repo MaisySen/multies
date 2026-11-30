@@ -402,11 +402,11 @@ describe("Wave 2 review X11c: an agent's guest invite made before the fix", () =
     await expect(acceptInvite(ctx.deps, sent.token)).rejects.toMatchObject({ status: 404 });
   });
 
-  it("migration 0182 turns such invites into held ones (no link) and rejects their pending approvals", async () => {
+  it("migration 0197 turns such invites into held ones (no link) and rejects their pending approvals", async () => {
     const { MIGRATIONS } = await import("@/server/db/migrations.generated");
     const { sql } = await import("drizzle-orm");
     const pending = await oldInvite("pending@example.com", "pending");
-    const m = MIGRATIONS.find((x) => x.name.startsWith("0182_"))!;
+    const m = MIGRATIONS.find((x) => x.name.startsWith("0197_"))!;
     for (const st of m.statements) await ctx.db.run(sql.raw(st));
     const g = (await ctx.db.select().from(projectGuests).where(eq(projectGuests.id, pending.guestId)).get())!;
     expect(g.inviteHash).toBeNull();
