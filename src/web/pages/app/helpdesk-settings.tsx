@@ -20,9 +20,11 @@ import {
   type SlaTargets, type WidgetSettings,
 } from "@/shared/helpdesk";
 import { useHelpdeskSettings, type HelpdeskSettingsOut } from "./helpdesk";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-channels";
 
-const TABS = [["general", "General"], ["hours", "Hours and targets"], ["macros", "Macros"], ["chat", "Website chat"], ["survey", "Survey"]] as const;
-type Tab = (typeof TABS)[number][0];
+const TAB_KEYS = ["general", "hours", "macros", "chat", "survey"] as const;
+type Tab = (typeof TAB_KEYS)[number];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const mins = (s: string) => { const [h, m] = s.split(":").map(Number); return (h || 0) * 60 + (m || 0); };
@@ -37,24 +39,29 @@ function useSave() {
 }
 
 export function HelpdeskSettingsPage() {
+  useLang();
   const q = useHelpdeskSettings();
-  const [tab, setTab] = useState<Tab>(() => (TABS.find(([k]) => `#${k}` === window.location.hash)?.[0] ?? "general"));
+  const [tab, setTab] = useState<Tab>(() => (TAB_KEYS.find((k) => `#${k}` === window.location.hash) ?? "general"));
   const pick = (t: Tab) => { setTab(t); history.replaceState(null, "", `#${t}`); };
   const ro = !q.data?.canManage;
+  const tabs: readonly [Tab, string][] = [
+    ["general", tr("helpdesk.tab.general")], ["hours", tr("helpdesk.tab.hours")], ["macros", tr("helpdesk.tab.macros")],
+    ["chat", tr("helpdesk.tab.chat")], ["survey", tr("helpdesk.tab.survey")],
+  ];
   return (
     <>
-      <Link to="/app/inbox" className="mb-2 inline-flex items-center gap-1 text-sm text-muted hover:text-fg max-sm:min-h-11"><IconArrowLeft className="h-3.5 w-3.5" aria-hidden />Shared inbox</Link>
-      <PageHeader title="Helpdesk" description="Turn shared inboxes into tickets with owners and reply times, add a chat to your website and ask customers how it went." />
-      <div role="tablist" aria-label="Helpdesk settings" className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
-        {TABS.map(([k, label]) => (
+      <Link to="/app/inbox" className="mb-2 inline-flex items-center gap-1 text-sm text-muted hover:text-fg max-sm:min-h-11"><IconArrowLeft className="h-3.5 w-3.5" aria-hidden />{tr("helpdesk.back_to_inbox")}</Link>
+      <PageHeader title={tr("helpdesk.settings_title")} description={tr("helpdesk.settings_desc")} />
+      <div role="tablist" aria-label={tr("helpdesk.settings_aria")} className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
+        {tabs.map(([k, label]) => (
           <button key={k} role="tab" type="button" aria-selected={tab === k} id={`hd-tab-${k}`} aria-controls={`hd-panel-${k}`} onClick={() => pick(k)}
             className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors duration-150 max-sm:min-h-11", tab === k ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg")}>{label}</button>
         ))}
       </div>
-      {ro && q.data && <p className="mb-4 rounded-lg bg-fill px-3 py-2 text-sm text-muted">Only workspace admins can change these settings.</p>}
+      {ro && q.data && <p className="mb-4 rounded-lg bg-fill px-3 py-2 text-sm text-muted">{tr("helpdesk.ro_notice")}</p>}
       <div role="tabpanel" id={`hd-panel-${tab}`} aria-labelledby={`hd-tab-${tab}`} className="max-w-[880px] space-y-4">
         {q.isPending ? <Card className="space-y-3 p-5"><Skeleton className="h-5 w-1/3" /><Skeleton className="h-10" /><Skeleton className="h-10" /></Card>
-          : q.error ? <Card className="p-5 text-sm"><p className="text-bad">{errorMessage(q.error)}</p><Button size="sm" variant="secondary" className="mt-3" onClick={() => q.refetch()}>Try again</Button></Card>
+          : q.error ? <Card className="p-5 text-sm"><p className="text-bad">{errorMessage(q.error)}</p><Button size="sm" variant="secondary" className="mt-3" onClick={() => q.refetch()}>{tr("helpdesk.try_again")}</Button></Card>
           : tab === "general" ? <General s={q.data.settings} ro={ro} />
           : tab === "hours" ? <Hours s={q.data.settings} ro={ro} />
           : tab === "macros" ? <Macros ro={ro} />
@@ -66,11 +73,13 @@ export function HelpdeskSettingsPage() {
 }
 
 function SaveBar({ dirty, busy, onSave, ro }: { dirty: boolean; busy: boolean; onSave: () => void; ro: boolean }) {
+  useLang();
   if (ro) return null;
-  return <div className="flex justify-end border-t border-line pt-4"><Button onClick={onSave} loading={busy} disabled={!dirty}>Save changes</Button></div>;
+  return <div className="flex justify-end border-t border-line pt-4"><Button onClick={onSave} loading={busy} disabled={!dirty}>{tr("helpdesk.save_changes")}</Button></div>;
 }
 
 function General({ s, ro }: { s: HelpdeskSettings; ro: boolean }) {
+  useLang();
   const boxes = useOpenableMailboxes(); // PRIV1b (WC5): only mailboxes this person can open
   const [ids, setIds] = useState(s.mailboxIds);
   const [chats, setChats] = useState(s.chats);
@@ -80,11 +89,11 @@ function General({ s, ro }: { s: HelpdeskSettings; ro: boolean }) {
   return (
     <Card className="space-y-4 p-5">
       <div>
-        <h2 className="text-base font-semibold">Inboxes that work as a helpdesk</h2>
-        <p className="mt-1 text-sm text-muted">New mail to these inboxes becomes a ticket with a number, an owner and reply times. Mail that arrived before you turn this on stays as it is.</p>
+        <h2 className="text-base font-semibold">{tr("helpdesk.general_heading")}</h2>
+        <p className="mt-1 text-sm text-muted">{tr("helpdesk.general_desc")}</p>
       </div>
       {boxes.isPending ? <Skeleton className="h-24" /> : !list.length ? (
-        <EmptyState title="No shared inboxes yet" body="Add a mailbox first, then pick it here." action={<Link to="/app/mailboxes" className="text-sm font-medium text-brand hover:underline">Go to mailboxes</Link>} />
+        <EmptyState title={tr("helpdesk.no_shared_inboxes")} body={tr("helpdesk.no_shared_inboxes_body")} action={<Link to="/app/mailboxes" className="text-sm font-medium text-brand hover:underline">{tr("helpdesk.go_to_mailboxes")}</Link>} />
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {list.map((m) => (
@@ -96,7 +105,7 @@ function General({ s, ro }: { s: HelpdeskSettings; ro: boolean }) {
         </ul>
       )}
       <div className="flex items-start justify-between gap-3 rounded-lg border border-line px-4 py-3">
-        <div><p className="text-sm font-medium">Customer chats</p><p className="text-sm text-muted">WhatsApp, Messenger and Instagram chats connected in Chat channels become tickets too.</p></div>
+        <div><p className="text-sm font-medium">{tr("helpdesk.customer_chats")}</p><p className="text-sm text-muted">{tr("helpdesk.customer_chats_desc")}</p></div>
         <Switch label="Customer chats become tickets" checked={chats} disabled={ro} onChange={setChats} />
       </div>
       <SaveBar ro={ro} dirty={dirty} busy={save.isPending} onSave={() => save.mutate({ mailboxIds: ids, chats })} />

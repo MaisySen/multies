@@ -14,15 +14,24 @@ import { FLOW_TEMPLATES, TRIGGER_LABEL, emptyGraph, type FlowTemplate } from "@/
 import { flowKeys, RUN_STATUS, useFlows, type FlowDto, type RunStatus } from "./api";
 import { RunsList } from "./runs";
 import { LoadError } from "@/web/components/load-error-t1g";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-work";
 
 const RulesPageLazy = lazyPage(() => import("../work/automations"), "AutomationsPage");
 const RulesPage = () => <RulesPageLazy embedded />;
 
 type Tab = "flows" | "rules" | "runs";
-const TABS: { key: Tab; label: string }[] = [{ key: "flows", label: "Flows" }, { key: "rules", label: "Rules" }, { key: "runs", label: "Runs" }];
+function hubTabs(): { key: Tab; label: string }[] {
+  return [
+    { key: "flows", label: tr("automations.tab.flows") },
+    { key: "rules", label: tr("automations.tab.rules") },
+    { key: "runs", label: tr("automations.tab.runs") },
+  ];
+}
 
 /** R90: one home for automations (layout plan, under Agents): flows, the simple rules, and every run. */
 export function AutomationsHubPage() {
+  useLang();
   const [params, setParams] = useSearchParams();
   const flows = useFlows();
   const off = flows.error instanceof ApiError && flows.error.status === 404;
@@ -33,14 +42,14 @@ export function AutomationsHubPage() {
   if (off) return <Suspense fallback={<Skeleton className="h-64" />}><RulesPage /></Suspense>;
   return (
     <div>
-      <PageHeader title="Automations" description="Flows, rules and their runs, in one place. They make tasks, notify your team and post in channels."
+      <PageHeader title={tr("automations.title")} description={tr("automations.hub_desc")}
         actions={isAdmin && tab === "flows"
-          ? <Button onClick={() => void create("New flow", emptyGraph("manual")).then((id) => id && nav(`/app/automations/flows/${id}`))}><IconPlus className="h-4 w-4" />New flow</Button>
+          ? <Button onClick={() => void create("New flow", emptyGraph("manual")).then((id) => id && nav(`/app/automations/flows/${id}`))}><IconPlus className="h-4 w-4" />{tr("automations.new_flow")}</Button>
           : tab === "rules"
-            ? <Link to="/app/automations/rules" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-fg hover:bg-hover">Standalone rules<IconChevronRight className="h-3.5 w-3.5 text-subtle" /></Link>
+            ? <Link to="/app/automations/rules" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-fg hover:bg-hover">{tr("automations.standalone_rules")}<IconChevronRight className="h-3.5 w-3.5 text-subtle" /></Link>
             : undefined} />
-      <div role="tablist" aria-label="Automations" className="mb-5 inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-surface p-0.5 text-[13px]">
-        {TABS.map((t) => (
+      <div role="tablist" aria-label={tr("automations.title")} className="mb-5 inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-surface p-0.5 text-[13px]">
+        {hubTabs().map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setParams(t.key === "flows" ? {} : { tab: t.key }, { replace: true })}
             className={`shrink-0 rounded-md px-3 py-1.5 font-medium transition-colors duration-150 max-sm:min-h-11 ${tab === t.key ? "bg-brand text-brand-fg" : "text-muted hover:text-fg"}`}>{t.label}</button>
         ))}
@@ -70,6 +79,7 @@ export function useCreateFlow() {
 }
 
 function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
+  useLang();
   const q = useFlows();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -87,9 +97,9 @@ function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
   const list = q.data.flows;
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-      <section aria-label="Your flows" className="min-w-0">
+      <section aria-label={tr("automations.your_flows_aria")} className="min-w-0">
         {!list.length ? (
-          <Card className="p-2"><EmptyState icon={<IconWorkflow />} title="No flows yet" body={isAdmin ? "A flow is a trigger and the steps that follow, with conditions, waits and approvals. Start from a template below." : "Admins make flows. You can see them here once they do."} /></Card>
+          <Card className="p-2"><EmptyState icon={<IconWorkflow />} title={tr("automations.no_flows_title")} body={isAdmin ? tr("automations.no_flows_admin") : tr("automations.no_flows_member")} /></Card>
         ) : (
           <Card className="divide-y divide-line">
             {list.map((f) => (
@@ -98,7 +108,7 @@ function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
                 <Link to={`/app/automations/flows/${f.id}`} className="min-w-0 flex-1 rounded focus-visible:outline-2 focus-visible:outline-brand">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-[14px] font-medium" title={f.name}>{f.name}</span>
-                    {!f.enabled && <Badge tone="neutral">Off</Badge>}
+                    {!f.enabled && <Badge tone="neutral">{tr("automations.off")}</Badge>}
                   </div>
                   <p className="mt-0.5 truncate text-[13px] text-muted">{TRIGGER_LABEL[f.trigger] ?? "Pick a trigger"}, then {Math.max(0, f.graph.nodes.length - 1)} {f.graph.nodes.length - 1 === 1 ? "step" : "steps"}</p>
                   <p className="mt-1 text-[12px] text-subtle">
@@ -114,7 +124,7 @@ function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
         )}
         {isAdmin && (
           <div className="mt-6">
-            <h2 className="mb-3 text-[13px] font-semibold text-fg">Start from a template</h2>
+            <h2 className="mb-3 text-[13px] font-semibold text-fg">{tr("automations.start_template")}</h2>
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {FLOW_TEMPLATES.map((t) => (
                 <li key={t.key}>

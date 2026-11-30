@@ -20,6 +20,8 @@ import { cn } from "@/web/lib/cn";
 import { abnValid, centsText, money, parseMoney } from "@/shared/invoices";
 import { EVERY, EVERY_LABEL, EXPENSE_CATEGORIES, GST_INVOICE_THRESHOLD_CENTS, RECEIPT_MAX_BYTES, STATUS_LABEL, gstOfTotal, needsTaxInvoice, type Every, type ExpenseStatus } from "@/shared/expenses";
 import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-finance";
 
 export const useExpensesOn = () => !!useConfig().data?.expenses;
 
@@ -37,14 +39,28 @@ interface SubRow { supplier: string; every: Every; amountCents: number; lastOn: 
 
 type View = "mine" | "approve" | "all" | "subs";
 const STATUS_TONE: Record<ExpenseStatus, "neutral" | "ok" | "warn" | "bad" | "brand"> = { draft: "neutral", submitted: "brand", approved: "ok", rejected: "bad" };
-const STATUS_FILTERS: { id: string; label: string }[] = [
-  { id: "", label: "All" }, { id: "draft", label: "Draft" }, { id: "submitted", label: "Waiting" }, { id: "approved", label: "Approved" }, { id: "rejected", label: "Rejected" },
-];
+function statusFilters(): { id: string; label: string }[] {
+  return [
+    { id: "", label: tr("expenses.filter.all") },
+    { id: "draft", label: tr("expenses.filter.draft") },
+    { id: "submitted", label: tr("expenses.filter.submitted") },
+    { id: "approved", label: tr("expenses.filter.approved") },
+    { id: "rejected", label: tr("expenses.filter.rejected") },
+  ];
+}
 const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.pdf,.jpg,.jpeg,.png,.webp,.heic";
 const dmy = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
 
+const EXP_STATUS_TEXT: Record<ExpenseStatus, () => string> = {
+  draft: () => tr("expenses.filter.draft"),
+  submitted: () => tr("expenses.filter.submitted"),
+  approved: () => tr("expenses.filter.approved"),
+  rejected: () => tr("expenses.filter.rejected"),
+};
+
 export function StatusBadge({ status }: { status: ExpenseStatus }) {
-  return <Badge tone={STATUS_TONE[status]} dot>{STATUS_LABEL[status]}</Badge>;
+  useLang();
+  return <Badge tone={STATUS_TONE[status]} dot>{EXP_STATUS_TEXT[status]?.() ?? STATUS_LABEL[status]}</Badge>;
 }
 
 /** Sends one receipt file; returns the new expense. */
@@ -59,6 +75,7 @@ async function uploadReceipt(file: File, source: "upload" | "camera"): Promise<E
 }
 
 export function ExpensesTab() {
+  useLang();
   const qc = useQueryClient();
   const [view, setView] = useState<View>("mine");
   const [status, setStatus] = useState("");
@@ -97,7 +114,7 @@ export function ExpensesTab() {
   const first = view === "mine" && list.data && list.data.expenses.length === 0 && !status && !query;
   const exportHref = `/api/expenses/export.csv?view=${listView === "approve" ? "all" : listView}${status ? `&status=${status}` : ""}${query ? `&q=${encodeURIComponent(query.slice(0, 60))}` : ""}`;
   const views: { id: View; label: string; count?: number }[] = [
-    { id: "mine", label: "Mine" }, ...(canApprove ? [{ id: "approve" as View, label: "To approve", count: list.data?.waiting }, { id: "all" as View, label: "Everyone" }] : []), { id: "subs", label: "Subscriptions" },
+    { id: "mine", label: tr("expenses.view.mine") }, ...(canApprove ? [{ id: "approve" as View, label: tr("expenses.view.approve"), count: list.data?.waiting }, { id: "all" as View, label: tr("expenses.view.all") }] : []), { id: "subs", label: tr("expenses.view.subs") },
   ];
 
   return (
@@ -106,7 +123,7 @@ export function ExpensesTab() {
       <input ref={fileRef} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { void add(e.target.files, "upload"); e.target.value = ""; }} />
       <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { void add(e.target.files, "camera"); e.target.value = ""; }} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="flex gap-0.5 rounded-lg border border-line p-0.5" role="group" aria-label="Show">
+        <div className="flex gap-0.5 rounded-lg border border-line p-0.5" role="group" aria-label={tr("expenses.show_aria")}>
           {views.map((v) => (
             <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => { setView(v.id); setStatus(""); }}
               className={cn("rounded-md px-2.5 py-1 text-[12.5px]", view === v.id ? "bg-fill font-medium text-fg" : "text-muted hover:text-fg")}>
@@ -115,10 +132,10 @@ export function ExpensesTab() {
           ))}
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
-          {settings.data?.canManage && <Button variant="secondary" onClick={() => setSetup(true)} aria-label="Expense settings"><IconSettings className="h-4 w-4" /><span className="max-sm:sr-only">Settings</span></Button>}
-          {view !== "subs" && !first && <a href={exportHref} download className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated"><IconDownload className="h-4 w-4" /><span className="max-sm:sr-only">Export CSV</span></a>}
-          <Button variant="secondary" className="sm:hidden" onClick={() => camRef.current?.click()} disabled={busy > 0}><IconReceipt className="h-4 w-4" />Take photo</Button>
-          <Button onClick={() => fileRef.current?.click()} disabled={busy > 0}><IconPlus className="h-4 w-4" />{busy > 0 ? "Adding" : "Add receipt"}</Button>
+          {settings.data?.canManage && <Button variant="secondary" onClick={() => setSetup(true)} aria-label={tr("expenses.settings_aria")}><IconSettings className="h-4 w-4" /><span className="max-sm:sr-only">{tr("expenses.settings")}</span></Button>}
+          {view !== "subs" && !first && <a href={exportHref} download className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated"><IconDownload className="h-4 w-4" /><span className="max-sm:sr-only">{tr("expenses.export_csv")}</span></a>}
+          <Button variant="secondary" className="sm:hidden" onClick={() => camRef.current?.click()} disabled={busy > 0}><IconReceipt className="h-4 w-4" />{tr("expenses.take_photo")}</Button>
+          <Button onClick={() => fileRef.current?.click()} disabled={busy > 0}><IconPlus className="h-4 w-4" />{busy > 0 ? tr("expenses.adding") : tr("expenses.add_receipt")}</Button>
         </div>
       </div>
       {view === "subs" ? <Subscriptions onOpen={setOpen} /> : (
@@ -126,8 +143,8 @@ export function ExpensesTab() {
           {!first && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {view !== "approve" && (
-                <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by status">
-                  {STATUS_FILTERS.map((f) => (
+                <div className="flex flex-wrap gap-1" role="group" aria-label={tr("expenses.filter_aria")}>
+                  {statusFilters().map((f) => (
                     <button key={f.id} type="button" aria-pressed={status === f.id} onClick={() => setStatus(f.id)}
                       className={cn("rounded-full border px-3 py-1 text-[12.5px]", status === f.id ? "border-transparent bg-fg text-bg" : "border-line text-muted hover:text-fg")}>{f.label}</button>
                   ))}
@@ -135,18 +152,18 @@ export function ExpensesTab() {
               )}
               <div className="relative ml-auto w-full sm:w-64">
                 <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
-                <Input aria-label="Search expenses" placeholder="Search supplier, category or note" maxLength={60} className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
+                <Input aria-label={tr("expenses.search_aria")} placeholder={tr("expenses.search_placeholder")} maxLength={60} className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
             </div>
           )}
           {list.isPending ? <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
             : list.isError ? <Card className="p-6 text-center"><LoadError onRetry={() => list.refetch()} /></Card>
             : first ? (
-              <EmptyState icon={<IconReceipt className="h-6 w-6" />} title="No expenses yet"
+              <EmptyState icon={<IconReceipt className="h-6 w-6" />} title={tr("expenses.empty_title")}
                 body={<>Add a photo or PDF of a receipt and the details are filled in for you. You can also drop files here{settings.data?.receiptsAddress ? <>, or forward receipts to <span className="break-all font-medium text-fg">{settings.data.receiptsAddress}</span> from your sign in address</> : null}.</>}
-                action={<Button onClick={() => fileRef.current?.click()}><IconFilePlus className="h-4 w-4" />Add receipt</Button>} />
+                action={<Button onClick={() => fileRef.current?.click()}><IconFilePlus className="h-4 w-4" />{tr("expenses.add_receipt")}</Button>} />
             )
-            : list.data.expenses.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">{view === "approve" ? "Nothing is waiting for approval." : "Nothing matches. Try another filter or search."}</p>
+            : list.data.expenses.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">{view === "approve" ? tr("expenses.empty_waiting") : tr("expenses.empty_no_matches")}</p>
             : <ExpenseList rows={list.data.expenses} showPerson={view !== "mine"} onOpen={setOpen} />}
         </>
       )}
@@ -157,22 +174,23 @@ export function ExpensesTab() {
 }
 
 function ExpenseList({ rows, showPerson, onOpen }: { rows: Expense[]; showPerson: boolean; onOpen: (id: string) => void }) {
+  useLang();
   const flag = (e: Expense) => e.needsTaxInvoice && <span title="Over $82.50 with no supplier ABN" className="ml-1.5 inline-flex align-middle text-warn"><IconWarning className="h-3.5 w-3.5" aria-label="Needs a tax invoice" /></span>;
   return (
     <>
       <div className={cn(tableStyles.wrap, "max-md:hidden")}>
         <table className={tableStyles.table}>
           <thead className={tableStyles.head}><tr>
-            <th className={tableStyles.th}>Date</th><th className={tableStyles.th}>Supplier</th><th className={tableStyles.th}>Category</th>
-            {showPerson && <th className={tableStyles.th}>Person</th>}<th className={tableStyles.th}>Status</th>
-            <th className={cn(tableStyles.th, "text-right")}>GST</th><th className={cn(tableStyles.th, "text-right")}>Total</th>
+            <th className={tableStyles.th}>{tr("expenses.col.date")}</th><th className={tableStyles.th}>{tr("expenses.col.supplier")}</th><th className={tableStyles.th}>{tr("expenses.col.category")}</th>
+            {showPerson && <th className={tableStyles.th}>{tr("expenses.col.person")}</th>}<th className={tableStyles.th}>{tr("expenses.col.status")}</th>
+            <th className={cn(tableStyles.th, "text-right")}>{tr("expenses.col.gst")}</th><th className={cn(tableStyles.th, "text-right")}>{tr("expenses.col.total")}</th>
           </tr></thead>
           <tbody className={tableStyles.body}>
             {rows.map((e) => (
               <tr key={e.id} className={tableStyles.row}>
                 <td className={cn(tableStyles.td, "whitespace-nowrap tabular-nums")}>{dmy(e.spentOn)}</td>
                 <td className={cn(tableStyles.td, "max-w-[16rem]")}>
-                  <button type="button" onClick={() => onOpen(e.id)} className="max-w-full truncate text-left font-medium text-fg hover:underline" title={e.supplier ?? undefined}>{e.supplier || <span className="text-subtle">{e.readState === "reading" ? "Reading" : "No supplier yet"}</span>}</button>{flag(e)}
+                  <button type="button" onClick={() => onOpen(e.id)} className="max-w-full truncate text-left font-medium text-fg hover:underline" title={e.supplier ?? undefined}>{e.supplier || <span className="text-subtle">{e.readState === "reading" ? tr("expenses.reading") : tr("expenses.no_supplier_yet")}</span>}</button>{flag(e)}
                 </td>
                 <td className={cn(tableStyles.td, "text-muted")}>{e.splits.length ? "Split" : e.category ?? ""}</td>
                 {showPerson && <td className={cn(tableStyles.td, "max-w-[10rem] truncate")} title={e.userName}>{e.userName}</td>}

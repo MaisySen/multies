@@ -24,11 +24,18 @@ import {
   type InboxItemView, type InboxListResponse, type InboxNoteView, type InboxThreadResponse, type SavedReplyView,
 } from "@/shared/social-p2b";
 import { LoadError, SocialSwitcher, useSocialP2b } from "./social";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-channels";
 
 type Tab = "open" | "mine" | "unassigned" | "done";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "open", label: "Open" }, { id: "mine", label: "Mine" }, { id: "unassigned", label: "Unassigned" }, { id: "done", label: "Done" },
-];
+function inboxTabs(): { id: Tab; label: string }[] {
+  return [
+    { id: "open", label: tr("social_inbox.tab.open") },
+    { id: "mine", label: tr("social_inbox.tab.mine") },
+    { id: "unassigned", label: tr("social_inbox.tab.unassigned") },
+    { id: "done", label: tr("social_inbox.tab.done") },
+  ];
+}
 
 export const inboxKeys = { all: ["social-inbox"] as const, list: (q: string) => ["social-inbox", "list", q] as const, item: (id: string) => ["social-inbox", "item", id] as const, saved: ["social-saved-replies"] as const };
 
@@ -68,7 +75,7 @@ function ItemRow({ item, active, onOpen, now }: { item: InboxItemView; active: b
           <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
             <span>{INBOX_KIND_LABEL[item.kind]} on {appName(item.app)}</span>
             {item.assigneeName && <span aria-label={`Assigned to ${item.assigneeName}`}>· {item.assigneeName}</span>}
-            {item.repliedAt && <span>· Replied</span>}
+            {item.repliedAt && <span>· {tr("social_inbox.replied")}</span>}
           </span>
           <span className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-muted">{item.text}</span>
           <span className="mt-1.5 flex"><WindowBadge item={item} now={now} /></span>
@@ -313,7 +320,7 @@ function Conversation({ id, list, onBack, now }: { id: string; list: InboxListRe
             <div className="mt-2 flex items-center justify-between gap-2">
               <span className="text-[12px] text-subtle">Ctrl Enter sends · {[...text].length} of {limit}</span>
               <Button type="submit" size="sm" loading={send.isPending} disabled={!text.trim()} data-testid="inbox-send">
-                {mode === "note" ? <IconNotes className="h-4 w-4" aria-hidden /> : <IconSend className="h-4 w-4" aria-hidden />}{mode === "note" ? "Add note" : "Send reply"}
+                {mode === "note" ? <IconNotes className="h-4 w-4" aria-hidden /> : <IconSend className="h-4 w-4" aria-hidden />}{mode === "note" ? tr("social_inbox.add_note") : tr("social_inbox.send_reply")}
               </Button>
             </div>
           </form>
@@ -327,11 +334,13 @@ function Conversation({ id, list, onBack, now }: { id: string; list: InboxListRe
 /* ---------------------------------------------------------------- page */
 
 export function SocialInboxPage() {
+  useLang();
+  const tabs = inboxTabs();
   const on = useSocialP2b();
   const qc = useQueryClient();
   const now = useNow();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.find((t) => t.id === params.get("tab"))?.id ?? "open") as Tab;
+  const tab = (tabs.find((t) => t.id === params.get("tab"))?.id ?? "open") as Tab;
   const app = params.get("app") ?? "";
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [savedOpen, setSavedOpen] = useState(false);
@@ -362,7 +371,7 @@ export function SocialInboxPage() {
   }, { replace: !("item" in kv) });
   const set = (k: string, v: string | null) => setMany({ [k]: v });
 
-  if (!on) return <div><PageHeader title="Inbox" /><Card className="p-5 text-sm text-muted">The Social inbox isn't switched on for this workspace yet.</Card></div>;
+  if (!on) return <div><PageHeader title={tr("social_inbox.title")} /><Card className="p-5 text-sm text-muted">{tr("social_inbox.disabled")}</Card></div>;
   const data = list.data;
   const apps = [...new Set((data?.sources ?? []).filter((s) => s.state !== "posting_only").map((s) => s.app))];
   const counts = data?.counts;
@@ -371,16 +380,16 @@ export function SocialInboxPage() {
 
   return (
     <div data-testid="social-inbox">
-      <PageHeader title="Inbox" description="Comments, messages and mentions from every account in one place."
+      <PageHeader title={tr("social_inbox.title")} description={tr("social_inbox.subtitle")}
         actions={<div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setSavedOpen(true)} data-testid="inbox-saved"><IconNotes className="h-4 w-4" aria-hidden />Saved replies</Button>
-          <Button variant="outline" size="sm" onClick={() => sync.mutate(true)} loading={sync.isPending} data-testid="inbox-refresh"><IconRefresh className="h-4 w-4" aria-hidden />Refresh</Button>
+          <Button variant="outline" size="sm" onClick={() => setSavedOpen(true)} data-testid="inbox-saved"><IconNotes className="h-4 w-4" aria-hidden />{tr("social_inbox.saved_replies")}</Button>
+          <Button variant="outline" size="sm" onClick={() => sync.mutate(true)} loading={sync.isPending} data-testid="inbox-refresh"><IconRefresh className="h-4 w-4" aria-hidden />{tr("social_inbox.refresh")}</Button>
         </div>} />
       <SocialSwitcher />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Show" className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-fill/50 p-1">
-          {TABS.map((t) => {
+        <div role="tablist" aria-label={tr("social_inbox.show_aria")} className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-fill/50 p-1">
+          {tabs.map((t) => {
             const n = counts ? counts[t.id] : null;
             return (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setMany({ tab: t.id === "open" ? null : t.id, item: null })} data-testid={`inbox-tab-${t.id}`}
@@ -391,14 +400,14 @@ export function SocialInboxPage() {
             );
           })}
         </div>
-        <Select value={app} onChange={(e) => set("app", e.target.value || null)} className="h-9 w-40" aria-label="Network">
-          <option value="">All networks</option>
+        <Select value={app} onChange={(e) => set("app", e.target.value || null)} className="h-9 w-40" aria-label={tr("social_inbox.network_aria")}>
+          <option value="">{tr("social_inbox.all_networks")}</option>
           {apps.map((a) => <option key={a} value={a}>{appName(a)}</option>)}
         </Select>
         <label className="relative min-w-0 flex-1 sm:max-w-xs">
-          <span className="sr-only">Search the inbox</span>
+          <span className="sr-only">{tr("social_inbox.search_aria")}</span>
           <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="h-9 pl-9" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr("social_inbox.search_placeholder")} className="h-9 pl-9" />
         </label>
         {data?.syncedAt && <span className="text-[12px] text-subtle">Checked {timeAgo(data.syncedAt)}</span>}
       </div>
@@ -408,7 +417,7 @@ export function SocialInboxPage() {
           {problems.map((s) => (
             <li key={s.accountId} className={cn("flex items-start gap-2 text-[12.5px]", s.state === "error" ? "text-warn" : "text-muted")}>
               <span className="font-medium">{s.label}:</span><span>{s.text}</span>
-              {s.state === "error" && <Link to="/app/social/accounts" className="font-medium underline underline-offset-2">Check the account</Link>}
+              {s.state === "error" && <Link to="/app/social/accounts" className="font-medium underline underline-offset-2">{tr("social_inbox.check_account")}</Link>}
             </li>
           ))}
         </ul>
@@ -421,24 +430,24 @@ export function SocialInboxPage() {
         </div>
       ) : list.error && !data ? <LoadError error={list.error} retry={() => void list.refetch()} what="the inbox" />
         : noSources ? (
-          <Card data-testid="inbox-empty-accounts"><EmptyState icon={<IconInbox />} title="Connect an account to see replies here"
-            body="Comments and messages from Facebook Pages, Instagram and Reddit land here. LinkedIn, TikTok and X are posting only for now."
-            action={<Link to="/app/social/accounts" className="inline-flex min-h-10 items-center rounded-md bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press">Go to Accounts</Link>} /></Card>
+          <Card data-testid="inbox-empty-accounts"><EmptyState icon={<IconInbox />} title={tr("social_inbox.empty_title")}
+            body={tr("social_inbox.empty_body")}
+            action={<Link to="/app/social/accounts" className="inline-flex min-h-10 items-center rounded-md bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press">{tr("social_inbox.empty_action")}</Link>} /></Card>
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,380px)_1fr]">
             <Card className={cn("overflow-hidden", selected && "max-lg:hidden")} data-testid="inbox-list">
               {!data?.items.length ? (
-                <EmptyState icon={<IconInbox />} title={tab === "done" ? "Nothing done yet" : search || app ? "Nothing matches" : "All caught up"}
-                  body={tab === "done" ? "Conversations you mark done show here." : search || app ? "Try another search or network." : "New comments, messages and mentions land here."} />
+                <EmptyState icon={<IconInbox />} title={tab === "done" ? tr("social_inbox.nothing_done_title") : search || app ? tr("social_inbox.no_match_title") : tr("social_inbox.caught_up_title")}
+                  body={tab === "done" ? tr("social_inbox.nothing_done_body") : search || app ? tr("social_inbox.no_match_body") : tr("social_inbox.caught_up_body")} />
               ) : (
-                <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto" aria-label="Conversations">
+                <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto" aria-label={tr("social_inbox.conversations_aria")}>
                   {data.items.map((it) => <ItemRow key={it.id} item={it} active={it.id === selected} onOpen={() => set("item", it.id)} now={now} />)}
                 </ul>
               )}
             </Card>
             <div className={cn(!selected && "max-lg:hidden")}>
               {selected && data ? <Conversation id={selected} list={data} onBack={() => set("item", null)} now={now} />
-                : <Card className="grid min-h-[28rem] place-items-center p-6 text-center text-[13.5px] text-muted"><p>Pick a conversation to read and reply.</p></Card>}
+                : <Card className="grid min-h-[28rem] place-items-center p-6 text-center text-[13.5px] text-muted"><p>{tr("social_inbox.pick_conversation")}</p></Card>}
             </div>
           </div>
         )}

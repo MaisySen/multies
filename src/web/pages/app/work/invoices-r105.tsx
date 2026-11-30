@@ -28,6 +28,8 @@ import {
 } from "@/shared/invoices";
 import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-finance";
 
 export const useInvoicesOn = () => !!useConfig().data?.invoices;
 const BASE = "/app/contacts/invoices";
@@ -66,18 +68,39 @@ const ALL_TABS = [
 ] as const;
 type TabId = (typeof ALL_TABS)[number]["id"];
 
-const STATE_LABEL: Record<string, string> = { draft: "Draft", unpaid: "Unpaid", part_paid: "Part paid", paid: "Paid", overdue: "Overdue", void: "Void", issued: "Sent", accepted: "Accepted", declined: "Declined" };
 const STATE_TONE: Record<string, "neutral" | "ok" | "warn" | "bad" | "brand"> = { draft: "neutral", unpaid: "brand", part_paid: "warn", paid: "ok", overdue: "bad", void: "neutral", issued: "brand", accepted: "ok", declined: "bad" };
-const FILTERS: Record<string, { id: string; label: string }[]> = {
-  invoice: [{ id: "", label: "All" }, { id: "draft", label: "Drafts" }, { id: "open", label: "Unpaid" }, { id: "overdue", label: "Overdue" }, { id: "paid", label: "Paid" }, { id: "void", label: "Void" }],
-  quote: [{ id: "", label: "All" }, { id: "draft", label: "Drafts" }, { id: "issued", label: "Sent" }, { id: "accepted", label: "Accepted" }, { id: "declined", label: "Declined" }],
-  credit_note: [{ id: "", label: "All" }, { id: "draft", label: "Drafts" }, { id: "issued", label: "Issued" }, { id: "void", label: "Void" }],
-  bill: [{ id: "", label: "All" }, { id: "draft", label: "Drafts" }, { id: "open", label: "Unpaid" }, { id: "overdue", label: "Overdue" }, { id: "paid", label: "Paid" }],
-};
-const KIND_WORD: Record<DocKind, string> = { invoice: "invoice", quote: "quote", credit_note: "credit note", bill: "bill" };
+function stateLabel(state: string): string {
+  switch (state) {
+    case "draft": return tr("invoices.state.draft");
+    case "unpaid": return tr("invoices.state.unpaid");
+    case "part_paid": return tr("invoices.state.part_paid");
+    case "paid": return tr("invoices.state.paid");
+    case "overdue": return tr("invoices.state.overdue");
+    case "void": return tr("invoices.state.void");
+    case "issued": return tr("invoices.state.issued");
+    case "accepted": return tr("invoices.state.accepted");
+    case "declined": return tr("invoices.state.declined");
+    default: return state;
+  }
+}
+function kindWord(kind: DocKind): string {
+  switch (kind) {
+    case "invoice": return tr("invoices.kind.invoice");
+    case "quote": return tr("invoices.kind.quote");
+    case "credit_note": return tr("invoices.kind.credit_note");
+    case "bill": return tr("invoices.kind.bill");
+  }
+}
+function docFilters(kind: DocKind): { id: string; label: string }[] {
+  if (kind === "invoice") return [{ id: "", label: tr("invoices.filter.all") }, { id: "draft", label: tr("invoices.filter.drafts") }, { id: "open", label: tr("invoices.state.unpaid") }, { id: "overdue", label: tr("invoices.state.overdue") }, { id: "paid", label: tr("invoices.state.paid") }, { id: "void", label: tr("invoices.state.void") }];
+  if (kind === "quote") return [{ id: "", label: tr("invoices.filter.all") }, { id: "draft", label: tr("invoices.filter.drafts") }, { id: "issued", label: tr("invoices.state.issued") }, { id: "accepted", label: tr("invoices.state.accepted") }, { id: "declined", label: tr("invoices.state.declined") }];
+  if (kind === "credit_note") return [{ id: "", label: tr("invoices.filter.all") }, { id: "draft", label: tr("invoices.filter.drafts") }, { id: "issued", label: tr("invoices.filter.issued") }, { id: "void", label: tr("invoices.state.void") }];
+  return [{ id: "", label: tr("invoices.filter.all") }, { id: "draft", label: tr("invoices.filter.drafts") }, { id: "open", label: tr("invoices.state.unpaid") }, { id: "overdue", label: tr("invoices.state.overdue") }, { id: "paid", label: tr("invoices.state.paid") }];
+}
 
 export function StateBadge({ state }: { state: string }) {
-  return <Badge tone={STATE_TONE[state] ?? "neutral"} dot>{STATE_LABEL[state] ?? state}</Badge>;
+  useLang();
+  return <Badge tone={STATE_TONE[state] ?? "neutral"} dot>{stateLabel(state)}</Badge>;
 }
 function useSettings() {
   return useQuery({ queryKey: ["invoices", "settings"], queryFn: () => api.get<{ settings: Settings; canManage: boolean }>("/invoices/settings"), staleTime: 60_000 });
@@ -85,6 +108,7 @@ function useSettings() {
 
 // ---------- the area page ----------
 export function InvoicesPage() {
+  useLang();
   const [params, setParams] = useSearchParams();
   const expensesOn = useExpensesOn(); // R106
   const billOn = useBillTimeOn(); // TD4
@@ -105,25 +129,35 @@ export function InvoicesPage() {
       .catch((e: Error) => { showError(e); setParams({}, { replace: true }); });
     return () => { live = false; };
   }, [want]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tabLabels: Record<TabId, string> = {
+    invoices: tr("invoices.tab.invoices"),
+    quotes: tr("invoices.tab.quotes"),
+    credits: tr("invoices.tab.credits"),
+    bills: tr("invoices.tab.bills"),
+    expenses: tr("invoices.tab.expenses"),
+    time: tr("invoices.tab.time"),
+    items: tr("invoices.tab.items"),
+    reports: tr("invoices.tab.reports"),
+  };
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <Link to="/app/contacts" className="mb-2 inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-fg"><IconArrowLeft className="h-3.5 w-3.5" />Contacts</Link>
+      <Link to="/app/contacts" className="mb-2 inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-fg"><IconArrowLeft className="h-3.5 w-3.5" />{tr("invoices.contacts")}</Link>
       <PageHeader
-        title="Invoices and quotes"
-        description="Quote, invoice and get paid. Tax invoices follow the Australian rules."
+        title={tr("invoices.title")}
+        description={tr("invoices.description")}
         actions={<>
-          {canManage && <Button variant="secondary" onClick={() => setSetup(true)}><IconSettings className="h-4 w-4" /><span className="max-sm:sr-only">Settings</span></Button>}
+          {canManage && <Button variant="secondary" onClick={() => setSetup(true)}><IconSettings className="h-4 w-4" /><span className="max-sm:sr-only">{tr("invoices.settings")}</span></Button>}
           {kindTab && <NewDocButton kind={kindTab.kind} />}
         </>}
       />
       {settings.data && !settings.data.settings.ready && tab !== "expenses" && tab !== "time" && (
         <Card className="mb-4 flex flex-wrap items-center gap-3 border-warn/40 p-4" role="status">
           <IconWarning className="h-5 w-5 shrink-0 text-warn" aria-hidden />
-          <p className="min-w-0 flex-1 text-sm">{canManage ? "Add your business name and ABN before you issue your first tax invoice." : "An admin needs to add the business name and ABN before invoices can be issued. You can still make drafts."}</p>
-          {canManage && <Button size="sm" onClick={() => setSetup(true)}>Set up invoicing</Button>}
+          <p className="min-w-0 flex-1 text-sm">{canManage ? tr("invoices.setup_manage") : tr("invoices.setup_view")}</p>
+          {canManage && <Button size="sm" onClick={() => setSetup(true)}>{tr("invoices.setup_btn")}</Button>}
         </Card>
       )}
-      <div role="tablist" aria-label="Invoices and quotes" className="mb-4 flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-fill p-0.5 sm:inline-flex">
+      <div role="tablist" aria-label={tr("invoices.tablist_aria")} className="mb-4 flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-fill p-0.5 sm:inline-flex">
         {TABS.map((t) => (
           <button key={t.id} id={`inv-tab-${t.id}`} role="tab" type="button" aria-selected={tab === t.id} aria-controls={`inv-panel-${t.id}`} tabIndex={tab === t.id ? 0 : -1}
             onKeyDown={(e) => {
@@ -132,7 +166,7 @@ export function InvoicesPage() {
               if (n >= 0) { e.preventDefault(); setParams(n === 0 ? {} : { tab: TABS[n].id }); requestAnimationFrame(() => document.getElementById(`inv-tab-${TABS[n].id}`)?.focus()); }
             }}
             onClick={() => setParams(t.id === "invoices" ? {} : { tab: t.id })}
-            className={cn("shrink-0 rounded-md px-3 py-1.5 text-[13px]", tab === t.id ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg")}>{t.label}</button>
+            className={cn("shrink-0 rounded-md px-3 py-1.5 text-[13px]", tab === t.id ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg")}>{tabLabels[t.id]}</button>
         ))}
       </div>
       <div role="tabpanel" id={`inv-panel-${tab}`} aria-labelledby={`inv-tab-${tab}`}>
@@ -144,6 +178,7 @@ export function InvoicesPage() {
 }
 
 function NewDocButton({ kind, variant = "primary" }: { kind: DocKind; variant?: "primary" | "secondary" }) {
+  useLang();
   const nav = useNavigate();
   const qc = useQueryClient();
   const make = useMutation({
@@ -152,10 +187,11 @@ function NewDocButton({ kind, variant = "primary" }: { kind: DocKind; variant?: 
     onError: showError,
   });
   if (kind === "credit_note") return null; // credit notes start from an issued invoice
-  return <Button variant={variant} onClick={() => make.mutate()} disabled={make.isPending}><IconPlus className="h-4 w-4" />New {KIND_WORD[kind]}</Button>;
+  return <Button variant={variant} onClick={() => make.mutate()} disabled={make.isPending}><IconPlus className="h-4 w-4" />{tr("invoices.new_doc", { kind: kindWord(kind) })}</Button>;
 }
 
 function DocList({ kind }: { kind: DocKind }) {
+  useLang();
   const [state, setState] = useState("");
   const [q, setQ] = useState("");
   const [pages, setPages] = useState(1);
@@ -171,41 +207,41 @@ function DocList({ kind }: { kind: DocKind }) {
     <div>
       {(kind === "invoice" || kind === "bill") && list.data && !first && (
         <div className="mb-4 grid grid-cols-2 gap-3 sm:max-w-md">
-          <Card className="p-3"><p className="text-[12px] text-muted">{kind === "bill" ? "To pay" : "Owed to you"}</p><p className="mt-0.5 text-lg font-semibold tabular-nums">{money(list.data.totals.openCents)}</p></Card>
-          <Card className="p-3"><p className="text-[12px] text-muted">Overdue</p><p className={cn("mt-0.5 text-lg font-semibold tabular-nums", list.data.totals.overdueCents > 0 && "text-bad")}>{money(list.data.totals.overdueCents)}</p></Card>
+          <Card className="p-3"><p className="text-[12px] text-muted">{kind === "bill" ? tr("invoices.to_pay") : tr("invoices.owed_to_you")}</p><p className="mt-0.5 text-lg font-semibold tabular-nums">{money(list.data.totals.openCents)}</p></Card>
+          <Card className="p-3"><p className="text-[12px] text-muted">{tr("invoices.overdue")}</p><p className={cn("mt-0.5 text-lg font-semibold tabular-nums", list.data.totals.overdueCents > 0 && "text-bad")}>{money(list.data.totals.overdueCents)}</p></Card>
         </div>
       )}
       {!first && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by status">
-            {FILTERS[kind].map((f) => (
+          <div className="flex flex-wrap gap-1" role="group" aria-label={tr("invoices.filter_aria")}>
+            {docFilters(kind).map((f) => (
               <button key={f.id} type="button" aria-pressed={state === f.id} onClick={() => { setState(f.id); setPages(1); }}
                 className={cn("rounded-full border px-3 py-1 text-[12.5px]", state === f.id ? "border-transparent bg-fg text-bg" : "border-line text-muted hover:text-fg")}>{f.label}</button>
             ))}
           </div>
           <div className="relative ml-auto w-full sm:w-64">
             <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
-            <Input aria-label={`Search ${KIND_WORD[kind]}s`} placeholder="Search number, name or reference" maxLength={60} className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPages(1); }} />
+            <Input aria-label={tr("invoices.search_aria", { kind: kindWord(kind) })} placeholder={tr("invoices.search_placeholder")} maxLength={60} className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPages(1); }} />
           </div>
         </div>
       )}
       {list.isPending ? <ListSkeleton />
         : list.isError ? <Card className="p-6 text-center"><LoadError onRetry={() => list.refetch()} /></Card>
         : first ? <FirstTime kind={kind} />
-        : list.data.items.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">Nothing matches. Try another filter or search.</p>
+        : list.data.items.length === 0 ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">{tr("invoices.no_matches")}</p>
         : <>
           <div className={cn(tableStyles.wrap, "max-md:hidden")}>
             <table className={tableStyles.table}>
               <thead className={tableStyles.head}><tr>
-                <th className={tableStyles.th}>Number</th><th className={tableStyles.th}>{kind === "bill" ? "Supplier" : "Customer"}</th><th className={tableStyles.th}>Issued</th>
-                <th className={tableStyles.th}>{kind === "quote" ? "Valid until" : "Due"}</th><th className={tableStyles.th}>Status</th>
-                <th className={cn(tableStyles.th, "text-right")}>Total</th>{kind !== "quote" && kind !== "credit_note" && <th className={cn(tableStyles.th, "text-right")}>Owing</th>}
+                <th className={tableStyles.th}>{tr("invoices.col.number")}</th><th className={tableStyles.th}>{kind === "bill" ? tr("invoices.col.supplier") : tr("invoices.col.customer")}</th><th className={tableStyles.th}>{tr("invoices.col.issued")}</th>
+                <th className={tableStyles.th}>{kind === "quote" ? tr("invoices.col.valid_until") : tr("invoices.col.due")}</th><th className={tableStyles.th}>{tr("invoices.col.status")}</th>
+                <th className={cn(tableStyles.th, "text-right")}>{tr("invoices.col.total")}</th>{kind !== "quote" && kind !== "credit_note" && <th className={cn(tableStyles.th, "text-right")}>{tr("invoices.col.owing")}</th>}
               </tr></thead>
               <tbody className={tableStyles.body}>
                 {list.data.items.map((d) => (
                   <tr key={d.id} className={cn(tableStyles.row, "cursor-pointer")}>
-                    <td className={tableStyles.td}><Link to={`${BASE}/${d.id}`} className="font-medium text-fg hover:underline">{d.number ?? "Draft"}</Link></td>
-                    <td className={cn(tableStyles.td, "max-w-[16rem] break-words")}>{d.buyerName || <span className="text-subtle">No name yet</span>}</td>
+                    <td className={tableStyles.td}><Link to={`${BASE}/${d.id}`} className="font-medium text-fg hover:underline">{d.number ?? tr("invoices.state.draft")}</Link></td>
+                    <td className={cn(tableStyles.td, "max-w-[16rem] break-words")}>{d.buyerName || <span className="text-subtle">{tr("invoices.no_name_yet")}</span>}</td>
                     <td className={cn(tableStyles.td, "whitespace-nowrap tabular-nums")}>{d.issueDate ?? ""}</td>
                     <td className={cn(tableStyles.td, "whitespace-nowrap tabular-nums")}>{d.dueDate ?? ""}</td>
                     <td className={tableStyles.td}><StateBadge state={d.state} /></td>
@@ -219,27 +255,34 @@ function DocList({ kind }: { kind: DocKind }) {
           <ul className="space-y-2 md:hidden">
             {list.data.items.map((d) => (
               <li key={d.id}><Link to={`${BASE}/${d.id}`} className="block rounded-xl border border-line bg-surface p-3 hover:bg-hover/50">
-                <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words font-medium">{d.buyerName || "No name yet"}</span><span className="shrink-0 font-semibold tabular-nums">{money(d.totalCents, d.currency)}</span></div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-muted"><span>{d.number ?? "Draft"}</span>{d.dueDate && <span>{kind === "quote" ? "Valid until" : "Due"} {d.dueDate}</span>}<StateBadge state={d.state} /></div>
+                <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words font-medium">{d.buyerName || tr("invoices.no_name_yet")}</span><span className="shrink-0 font-semibold tabular-nums">{money(d.totalCents, d.currency)}</span></div>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-muted"><span>{d.number ?? tr("invoices.state.draft")}</span>{d.dueDate && <span>{kind === "quote" ? tr("invoices.col.valid_until") : tr("invoices.col.due")} {d.dueDate}</span>}<StateBadge state={d.state} /></div>
               </Link></li>
             ))}
           </ul>
-          {list.data.more && <div className="mt-3 text-center"><Button variant="secondary" onClick={() => setPages((p) => p + 1)} disabled={list.isFetching}>Load more</Button></div>}
+          {list.data.more && <div className="mt-3 text-center"><Button variant="secondary" onClick={() => setPages((p) => p + 1)} disabled={list.isFetching}>{tr("invoices.load_more")}</Button></div>}
         </>}
       {kind === "bill" && <SuppliersCard />}
     </div>
   );
 }
-function ListSkeleton() { return <div role="status" className="space-y-2" aria-busy="true" aria-label="Loading">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full rounded-xl" />)}</div>; }
+function ListSkeleton() { return <div role="status" className="space-y-2" aria-busy="true" aria-label={tr("invoices.loading")}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full rounded-xl" />)}</div>; }
 
 function FirstTime({ kind }: { kind: DocKind }) {
+  useLang();
   const body: Record<DocKind, string> = {
-    invoice: "Bill a customer for work or goods. When you are registered for GST it becomes a tax invoice with your ABN and the GST shown, and you can send it with a link to view and download.",
-    quote: "Send a price before the work starts. Your customer can accept or decline it online, and an accepted quote turns into an invoice in one click.",
-    credit_note: "A credit note reduces an invoice you already issued. Open an issued invoice and choose Credit to make one.",
-    bill: "Keep the bills you receive from suppliers, so you know what you owe and the GST you can claim.",
+    invoice: tr("invoices.first_time.invoice"),
+    quote: tr("invoices.first_time.quote"),
+    credit_note: tr("invoices.first_time.credit_note"),
+    bill: tr("invoices.first_time.bill"),
   };
-  return <EmptyState icon={<IconReceipt className="h-6 w-6" />} title={kind === "credit_note" ? "No credit notes yet" : `No ${KIND_WORD[kind]}s yet`} body={body[kind]} action={<NewDocButton kind={kind} />} />;
+  const emptyTitle: Record<DocKind, string> = {
+    invoice: tr("invoices.empty.invoice"),
+    quote: tr("invoices.empty.quote"),
+    credit_note: tr("invoices.empty.credit_note"),
+    bill: tr("invoices.empty.bill"),
+  };
+  return <EmptyState icon={<IconReceipt className="h-6 w-6" />} title={emptyTitle[kind]} body={body[kind]} action={<NewDocButton kind={kind} />} />;
 }
 
 function SuppliersCard() {
@@ -513,7 +556,7 @@ function DraftEditor({ doc }: { doc: DocFull }) {
     window.addEventListener("beforeunload", h);
     return () => window.removeEventListener("beforeunload", h);
   }, [dirty]);
-  const word = KIND_WORD[doc.kind];
+  const word = kindWord(doc.kind);
   const canManage = doc.canManage;
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 sm:px-6 sm:pb-10">

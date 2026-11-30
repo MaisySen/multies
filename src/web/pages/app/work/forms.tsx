@@ -30,6 +30,8 @@ import { ScrollRow } from "@/web/components/ui/scroll-row"; // F13b
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { Td7Shell, Td7SaveResume, td7Access, td7Body } from "./forms-td7/public-td7"; // TD7
 import { Td7FormDialog, Td7Starter } from "./forms-td7/owner-td7"; // TD7
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-work";
 
 type FieldType = FormFieldType;
 type FormField = BuilderField;
@@ -37,7 +39,18 @@ interface Form { id: string; name: string; description: string; slug: string; ur
 
 const BASE_TYPES = { text: "Short text", email: "Email", textarea: "Long text", phone: "Phone", select: "Choice", multiselect: "Several choices", number: "Number", date: "Date", rating: "Rating" } as const;
 /** TD2: with FORMS_TD2 on the type list also offers the new answer types (layout blocks come from Add block). */
-const TYPES: Record<FieldType, string> = { ...BASE_TYPES, ...(TD2_TYPE_LABELS as Record<FieldType, string>) };
+const fieldTypes = (): Record<string, string> => ({
+  text: tr("forms.type.text"),
+  email: tr("forms.type.email"),
+  textarea: tr("forms.type.textarea"),
+  phone: tr("forms.type.phone"),
+  select: tr("forms.type.select"),
+  multiselect: tr("forms.type.multiselect"),
+  number: tr("forms.type.number"),
+  date: tr("forms.type.date"),
+  rating: tr("forms.type.rating"),
+  ...(TD2_TYPE_LABELS as Record<string, string>),
+});
 const typeChoices = (td2: boolean, current: FieldType, plus: boolean): FieldType[] =>
   [...(Object.keys(BASE_TYPES) as FieldType[]), ...(td2 ? TD2_ANSWER_TYPES : [])].filter((t) => (t !== "rating" || plus || td2 || current === "rating")).concat(!td2 && !(current in BASE_TYPES) ? [current] : []);
 const withOptions = (t: FieldType) => t === "select" || t === "multiselect";
@@ -52,22 +65,25 @@ const withIds = (fields: FormField[]) => { const taken = new Set(fields.map((x) 
 
 /* R93 Forms plus: with FORMS_PLUS_R93 on, this page gains tabs (kept in ?tab= so links and Back work). */
 type FormsTab = "forms" | "boards" | "calls" | "review" | "reports";
-const FORMS_TABS: { id: FormsTab; label: string; line: string }[] = [
-  { id: "forms", label: "Forms", line: "A public link anyone can fill in. Each answer becomes a task or a contact, with spam checks built in." },
-  { id: "boards", label: "Feedback boards", line: "Collect ideas, let people vote, and share what is planned on a roadmap." },
-  { id: "calls", label: "Calls for submissions", line: "Take entries, have reviewers score them with a rubric, and build a shortlist." },
-  { id: "review", label: "To review", line: "Entries assigned to you for scoring." },
-  // R112: anonymous reports (REPORTING_R112), shown to owners, admins and the handler of a report.
-  { id: "reports", label: "Reports", line: "Anonymous reports from your people, with a private two way chat, a handler and deadlines." },
-];
+function formsTabs(): { id: FormsTab; label: string; line: string }[] {
+  return [
+    { id: "forms", label: tr("forms.tab.forms"), line: tr("forms.tab.forms_line") },
+    { id: "boards", label: tr("forms.tab.boards"), line: tr("forms.tab.boards_line") },
+    { id: "calls", label: tr("forms.tab.calls"), line: tr("forms.tab.calls_line") },
+    { id: "review", label: tr("forms.tab.review"), line: tr("forms.tab.review_line") },
+    // R112: anonymous reports (REPORTING_R112), shown to owners, admins and the handler of a report.
+    { id: "reports", label: tr("forms.tab.reports"), line: tr("forms.tab.reports_line") },
+  ];
+}
 
 export function FormsPage() {
+  useLang();
   const config = useConfig();
   const [params, setParams] = useSearchParams();
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const reportAccess = useReportAccess(!!config.data?.reporting); // R112
   const showReports = !!config.data?.reporting && !!reportAccess.data?.canSee;
-  const tabs = FORMS_TABS.filter((t) => (t.id === "reports" ? showReports : t.id === "forms" || !!config.data?.formsPlus));
+  const tabs = formsTabs().filter((t) => (t.id === "reports" ? showReports : t.id === "forms" || !!config.data?.formsPlus));
   if (!config.data?.formsPlus && !showReports) return <FormsList />;
   const active: FormsTab = tabs.find((t) => t.id === params.get("tab"))?.id ?? "forms";
   const pick = (id: FormsTab) => setParams((p) => { const n = new URLSearchParams(p); if (id === "forms") n.delete("tab"); else n.set("tab", id); return n; }, { replace: true });
@@ -80,8 +96,8 @@ export function FormsPage() {
   };
   return (
     <div className="space-y-5">
-      <PageHeader title="Forms" description={tabs.find((t) => t.id === active)!.line} />
-      <ScrollRow role="tablist" aria-label="Forms" onKeyDown={onKey} activeKey={active} className="flex gap-1 border-b border-line px-1" data-testid="forms-tabs">
+      <PageHeader title={tr("forms.title")} description={tabs.find((t) => t.id === active)!.line} />
+      <ScrollRow role="tablist" aria-label={tr("forms.title")} onKeyDown={onKey} activeKey={active} className="flex gap-1 border-b border-line px-1" data-testid="forms-tabs">
         {tabs.map((t) => (
           <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} type="button" role="tab" id={`forms-tab-${t.id}`} aria-selected={active === t.id} aria-controls={`forms-panel-${t.id}`} tabIndex={active === t.id ? 0 : -1}
             onClick={() => pick(t.id)}
@@ -96,6 +112,7 @@ export function FormsPage() {
 }
 
 function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "forms" | "calls" }) {
+  useLang();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["forms"], queryFn: () => api.get<{ forms: Form[]; turnstile: boolean }>("/forms") });
   const [editing, setEditing] = useState<Partial<Form> | null>(null);
@@ -120,17 +137,17 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   return (
     <div>
       {!plus ? (
-        <PageHeader title="Forms" description="A public link anyone can fill in. Each answer becomes a task on your board or a contact, with spam checks built in."
-          actions={<Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />New form</Button>} />
+        <PageHeader title={tr("forms.title")} description={tr("forms.description")}
+          actions={<Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button>} />
       ) : (
         <div className="mb-3 flex flex-wrap justify-end gap-2">
-          {calls ? <Button onClick={newCall} data-testid="new-call"><IconPlus className="h-4 w-4" />New call</Button> : (
+          {calls ? <Button onClick={newCall} data-testid="new-call"><IconPlus className="h-4 w-4" />{tr("forms.new_call")}</Button> : (
             <>
-              <Select aria-label="Start from a template" value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
-                <option value="">Start from a template</option>
+              <Select aria-label={tr("forms.template_placeholder")} value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
+                <option value="">{tr("forms.template_placeholder")}</option>
                 {FORM_TEMPLATES.map((t) => <option key={t.kind} value={t.kind}>{t.name}</option>)}
               </Select>
-              <Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />New form</Button>
+              <Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button>
             </>
           )}
         </div>
@@ -139,8 +156,8 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         <Card><LoadError onRetry={() => q.refetch()} compact /></Card>
       ) : !list.length ? (
         calls
-          ? <Card><EmptyState icon={<IconClipboardList />} title="No calls yet" body="Take speaker proposals, grant applications or award entries, then score them with your reviewers." action={<Button onClick={newCall}>Start a call</Button>} /></Card>
-          : <Card><EmptyState icon={<IconClipboardList />} title="No forms yet" body="Make an enquiry form for your website, a support request form or a sign-up list." action={<Button onClick={() => setEditing({ name: "Website enquiry", target: "task" })}>Make an enquiry form</Button>} /></Card>
+          ? <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_calls_title")} body={tr("forms.empty_calls_body")} action={<Button onClick={newCall}>{tr("forms.start_call")}</Button>} /></Card>
+          : <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_forms_title")} body={tr("forms.empty_forms_body")} action={<Button onClick={() => setEditing({ name: "Website enquiry", target: "task" })}>{tr("forms.make_enquiry")}</Button>} /></Card>
       ) : (
         <Card className="divide-y divide-line">
           {list.map((f) => (
@@ -151,17 +168,17 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                 <div className="mt-0.5 text-[12.5px] text-muted">Makes a {f.target} · {f.fields.length} fields · {f.submitCount} {f.submitCount === 1 ? "answer" : "answers"}{f.lastSubmitAt && `, last ${timeAgo(f.lastSubmitAt)}`}</div>
               </button>
               <div className="ds-actions flex items-center gap-2">
-                <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated"><IconExternalLink className="h-3.5 w-3.5" />Open</a>
-                <CopyButton value={f.url} label="Copy link" />
-                {calls ? <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">Entries</Button> : <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>Responses</Button>}
-                {plus && !calls && <Button size="sm" variant="ghost" onClick={() => setPlusFor(f)} data-testid="form-more">More</Button>}
-                {td7 && !calls && <Button size="sm" variant="ghost" onClick={() => setProFor(f)} data-testid="td7-more">Settings</Button>}
+                <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated"><IconExternalLink className="h-3.5 w-3.5" />{tr("forms.open")}</a>
+                <CopyButton value={f.url} label={tr("forms.copy_link")} />
+                {calls ? <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">{tr("forms.entries")}</Button> : <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>{tr("forms.responses")}</Button>}
+                {plus && !calls && <Button size="sm" variant="ghost" onClick={() => setPlusFor(f)} data-testid="form-more">{tr("forms.more")}</Button>}
+                {td7 && !calls && <Button size="sm" variant="ghost" onClick={() => setProFor(f)} data-testid="td7-more">{tr("forms.settings")}</Button>}
               </div>
             </div>
           ))}
         </Card>
       )}
-      {q.data && <p className="mt-3 text-[12px] text-subtle">{q.data.turnstile ? "Spam protection: a human check, a hidden trap field and a limit per sender." : "Spam protection: a hidden trap field, a minimum fill time and a limit per sender."}</p>}
+      {q.data && <p className="mt-3 text-[12px] text-subtle">{q.data.turnstile ? tr("forms.spam_turnstile") : tr("forms.spam_default")}</p>}
       {plusFor && <FormPlusDialog form={plusFor} onClose={() => setPlusFor(null)} />}
       {proFor && <Td7FormDialog form={proFor} onClose={() => setProFor(null)} />}
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}
@@ -172,6 +189,8 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
 }
 
 function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Partial<Form>; onClose: () => void; onSaved: () => void; plus?: boolean }) {
+  useLang();
+  const types = fieldTypes();
   const td2 = !!useConfig().data?.formsTd2; // TD2
   const projects = useProjects();
   const people = useAssignees();
@@ -191,40 +210,40 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
   };
   const remove = async () => { if (!f.id) return; try { await api.del(`/forms/${f.id}`); onSaved(); } catch (e) { showError(e as Error); } };
   return (
-    <Dialog open onClose={onClose} title={f.id ? "Edit form" : "New form"} className="max-w-2xl"
-      footer={<>{f.id && <Button variant="ghost" className="mr-auto text-bad" onClick={() => void remove()}>Delete</Button>}<Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => void save()} loading={busy} disabled={!f.name?.trim() || !!problem}>Save</Button></>}>
+    <Dialog open onClose={onClose} title={f.id ? tr("forms.edit_form") : tr("forms.new_form")} className="max-w-2xl"
+      footer={<>{f.id && <Button variant="ghost" className="mr-auto text-bad" onClick={() => void remove()}>{tr("forms.delete")}</Button>}<Button variant="ghost" onClick={onClose}>{tr("forms.cancel")}</Button><Button onClick={() => void save()} loading={busy} disabled={!f.name?.trim() || !!problem}>{tr("forms.save")}</Button></>}>
       <div className="space-y-3">
-        <Field label="Name">{(fp) => (<Input {...fp} value={f.name ?? ""} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Website enquiry" />)}</Field>
-        <Field label="Intro" hint="Shown at the top of the form.">{(fp) => (<Textarea {...fp} value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} className="min-h-16" />)}</Field>
+        <Field label={tr("forms.name_label")}>{(fp) => (<Input {...fp} value={f.name ?? ""} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr("forms.name_placeholder")} />)}</Field>
+        <Field label={tr("forms.intro_label")} hint={tr("forms.intro_hint")}>{(fp) => (<Textarea {...fp} value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} className="min-h-16" />)}</Field>
         <div className="grid gap-3 sm:grid-cols-3">
-          {f.target !== "review" && <Field label="Each answer makes">{(fp) => (<Select {...fp} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value as "task" | "contact" })}><option value="task">A task</option><option value="contact">A contact</option></Select>)}</Field>}
-          {f.target === "task" && <Field label="In project">{(fp) => (<Select {...fp} value={f.projectId ?? ""} onChange={(e) => setF({ ...f, projectId: e.target.value || null })}><option value="">Default project</option>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>)}</Field>}
-          {f.target === "task" && <Field label="Assign to">{(fp) => (<Select {...fp} value={f.assigneeId ?? ""} onChange={(e) => setF({ ...f, assigneeId: e.target.value || null })}><option value="">Nobody</option>{people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{isAgentLike(p) ? " (agent)" : ""}</option>)}</Select>)}</Field>}
+          {f.target !== "review" && <Field label={tr("forms.each_answer_makes")}>{(fp) => (<Select {...fp} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value as "task" | "contact" })}><option value="task">{tr("forms.target_task")}</option><option value="contact">{tr("forms.target_contact")}</option></Select>)}</Field>}
+          {f.target === "task" && <Field label={tr("forms.in_project")}>{(fp) => (<Select {...fp} value={f.projectId ?? ""} onChange={(e) => setF({ ...f, projectId: e.target.value || null })}><option value="">{tr("forms.default_project")}</option>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>)}</Field>}
+          {f.target === "task" && <Field label={tr("forms.assign_to")}>{(fp) => (<Select {...fp} value={f.assigneeId ?? ""} onChange={(e) => setF({ ...f, assigneeId: e.target.value || null })}><option value="">{tr("forms.nobody")}</option>{people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{isAgentLike(p) ? " (agent)" : ""}</option>)}</Select>)}</Field>}
         </div>
         {td7 && !f.id && <Td7Starter onUse={(d) => setF({ ...f, name: f.name?.trim() ? f.name : d.name ?? f.name, description: f.description?.trim() ? f.description : d.description ?? f.description, fields: withIds(d.fields as FormField[]) })} />}
         <div>
-          <div className="mb-1.5 text-[13px] font-medium">Fields</div>
+          <div className="mb-1.5 text-[13px] font-medium">{tr("forms.fields")}</div>
           <ul className="space-y-2">
             {fields.map((x, i) => (
               <li key={i} className="rounded-lg border border-line p-2.5">
                 <div className={td2 ? "grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_150px_auto]" : "grid grid-cols-[1fr_130px_auto] items-center gap-2"} data-testid={td2 ? `builder-item-${x.type}` : undefined}>
                   <Input aria-label={`Field ${i + 1} label`} value={x.label} onChange={(e) => setField(i, { label: e.target.value })} className="h-8 text-[13px]" />
-                  {td2 && isLayout(x.type) ? <span className="hidden h-8 items-center rounded-md bg-elevated px-2 text-[12.5px] text-muted sm:inline-flex">{TYPES[x.type]}</span> : (
-                  <Select aria-label={`Field ${i + 1} type`} value={x.type} onChange={(e) => setField(i, { type: e.target.value as FieldType, ...(e.target.value === "rating" ? { rules: { min: 0, max: 10 } } : {}) })} className={td2 ? "order-3 col-span-2 h-8 text-[13px] sm:order-none sm:col-span-1" : "h-8 text-[13px]"}>{(td2 ? typeChoices(true, x.type, plus) : (Object.keys(BASE_TYPES) as FieldType[]).filter((t) => t !== "rating" || plus || x.type === "rating")).map((t) => <option key={t} value={t}>{TYPES[t]}</option>)}</Select>
+                  {td2 && isLayout(x.type) ? <span className="hidden h-8 items-center rounded-md bg-elevated px-2 text-[12.5px] text-muted sm:inline-flex">{types[x.type]}</span> : (
+                  <Select aria-label={`Field ${i + 1} type`} value={x.type} onChange={(e) => setField(i, { type: e.target.value as FieldType, ...(e.target.value === "rating" ? { rules: { min: 0, max: 10 } } : {}) })} className={td2 ? "order-3 col-span-2 h-8 text-[13px] sm:order-none sm:col-span-1" : "h-8 text-[13px]"}>{(td2 ? typeChoices(true, x.type, plus) : (Object.keys(BASE_TYPES) as FieldType[]).filter((t) => t !== "rating" || plus || x.type === "rating")).map((t) => <option key={t} value={t}>{types[t]}</option>)}</Select>
                   )}
                   <div className="flex items-center gap-1">
-                    {!(td2 && isLayout(x.type)) && <label className="flex items-center gap-1 text-[12px] text-muted"><input type="checkbox" checked={!!x.required} onChange={(e) => setField(i, { required: e.target.checked })} />Required</label>}
-                    <button disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label="Move up"><IconArrowUp className="h-3.5 w-3.5" /></button>
-                    <button disabled={i === fields.length - 1} onClick={() => move(i, 1)} className="p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label="Move down"><IconArrowDown className="h-3.5 w-3.5" /></button>
-                    <button onClick={() => removeField(i)} className="p-1 text-subtle hover:text-bad" aria-label="Remove field"><IconTrash className="h-3.5 w-3.5" /></button>
+                    {!(td2 && isLayout(x.type)) && <label className="flex items-center gap-1 text-[12px] text-muted"><input type="checkbox" checked={!!x.required} onChange={(e) => setField(i, { required: e.target.checked })} />{tr("forms.required")}</label>}
+                    <button disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label={tr("forms.move_up")}><IconArrowUp className="h-3.5 w-3.5" /></button>
+                    <button disabled={i === fields.length - 1} onClick={() => move(i, 1)} className="p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label={tr("forms.move_down")}><IconArrowDown className="h-3.5 w-3.5" /></button>
+                    <button onClick={() => removeField(i)} className="p-1 text-subtle hover:text-bad" aria-label={tr("forms.remove_field")}><IconTrash className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
-                {withOptions(x.type) && <Input aria-label="Choices" placeholder="Choices, separated by commas" value={(x.options ?? []).join(", ")} onChange={(e) => setField(i, { options: e.target.value.split(",").map((o) => o.trim()).filter(Boolean) })} className="mt-2 h-8 text-[13px]" />}
+                {withOptions(x.type) && <Input aria-label="Choices" placeholder={tr("forms.choices_placeholder")} value={(x.options ?? []).join(", ")} onChange={(e) => setField(i, { options: e.target.value.split(",").map((o) => o.trim()).filter(Boolean) })} className="mt-2 h-8 text-[13px]" />}
                 {x.type === "rating" && (
                   <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                    <Select aria-label="Scale" value={x.rules?.min === 1 ? "1-5" : "0-10"} onChange={(e) => setField(i, { rules: e.target.value === "1-5" ? { min: 1, max: 5 } : { min: 0, max: 10 } })} className="h-8 text-[13px]"><option value="0-10">0 to 10</option><option value="1-5">1 to 5</option></Select>
-                    <Input aria-label="Label at the low end" placeholder="Low end, for example Not likely" value={x.lowLabel ?? ""} maxLength={40} onChange={(e) => setField(i, { lowLabel: e.target.value })} className="h-8 text-[13px]" />
-                    <Input aria-label="Label at the high end" placeholder="High end, for example Very likely" value={x.highLabel ?? ""} maxLength={40} onChange={(e) => setField(i, { highLabel: e.target.value })} className="h-8 text-[13px]" />
+                    <Select aria-label={tr("forms.scale_aria")} value={x.rules?.min === 1 ? "1-5" : "0-10"} onChange={(e) => setField(i, { rules: e.target.value === "1-5" ? { min: 1, max: 5 } : { min: 0, max: 10 } })} className="h-8 text-[13px]"><option value="0-10">{tr("forms.scale_0_10")}</option><option value="1-5">{tr("forms.scale_1_5")}</option></Select>
+                    <Input aria-label="Label at the low end" placeholder={tr("forms.low_label")} value={x.lowLabel ?? ""} maxLength={40} onChange={(e) => setField(i, { lowLabel: e.target.value })} className="h-8 text-[13px]" />
+                    <Input aria-label="Label at the high end" placeholder={tr("forms.high_label")} value={x.highLabel ?? ""} maxLength={40} onChange={(e) => setField(i, { highLabel: e.target.value })} className="h-8 text-[13px]" />
                   </div>
                 )}
                 {td2 && <Td2FieldSettings field={x} onChange={(patch) => setField(i, patch)} />}
