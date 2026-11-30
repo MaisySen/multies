@@ -39,7 +39,8 @@ const VENDOR_GROUPS = [
   { name: "icons-public", test: (id: string) => ICON_BASE.test(id) || (ICON_FILE.test(id) && PUBLIC_ICONS.has(norm(id))), priority: 12, minSize: 0 },
   { name: "icons", test: (id: string) => ICON_FILE.test(id) && CRITICAL_ICONS.has(norm(id)), priority: 11, minSize: 0 },
   { name: "icons-more", test: ICON_FILE, priority: 10, minSize: 0 },
-  { name: "entry-shared", test: (id: string) => SPLIT.entryShared.has(norm(id)) || lib("@tanstack|clsx").test(id), priority: 8, minSize: 0 },
+  { name: "entry-shared", test: (id: string) => SPLIT.entryShared.has(norm(id)) || lib("@tanstack|clsx").test(id), priority: 9, minSize: 0 },
+  { name: "marketing-layout", test: (id: string) => SPLIT.marketingLayout.has(norm(id)), priority: 8, minSize: 0 },
   { name: "marketing-shared", test: (id: string) => SPLIT.marketingShared.has(norm(id)), priority: 7, minSize: 0 },
   { name: "auth-shared", test: (id: string) => SPLIT.authShared.has(norm(id)), priority: 6, minSize: 0 },
 ];

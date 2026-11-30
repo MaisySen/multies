@@ -5,7 +5,7 @@ import { Card, Badge } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
 import { useMe } from "@/web/lib/queries";
 import { PLAN_NAMES } from "@/shared/plan-names";
-import { FEATURE_META, planHasFeature, requiredPlanForFeature, type PlanFeature } from "@/shared/plans";
+import { FEATURE_META, planHasFeature, requiredPlanForFeature, type PlanFeature } from "@/shared/plan-features";
 import { hasWorkspacePermission } from "@/shared/roles";
 
 export interface UpgradeGateProps {

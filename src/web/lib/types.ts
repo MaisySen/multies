@@ -1,4 +1,5 @@
-import type { Plan, PlanFeature, PlanId } from "@/shared/plans";
+import type { Plan, PlanId } from "@/shared/plans";
+import type { PlanFeature } from "@/shared/plan-features";
 import type { DnsCheckReport, ExpectedRecord } from "@/shared/dns";
 import type { Address, AuthResults, Folder } from "@/shared/mail";
 import type { PublicAnnouncement } from "@/shared/announcement";

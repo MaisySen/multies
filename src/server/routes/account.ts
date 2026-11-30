@@ -17,7 +17,7 @@ import { authHeaders } from "../lib/host-cookie";
 import { DbRateLimitStore, RateLimiter } from "../lib/rate-limit";
 import { audit } from "../services/audit";
 import { effectivePlanId, peekOrgCached } from "../services/plans";
-import { featuresForPlan } from "@/shared/plans";
+import { featuresForPlan } from "@/shared/plan-features";
 import { isWorkspaceAdminRole, permissionsForRole, type InvitableRole } from "@/shared/roles";
 import { IsolateCache } from "../lib/isolate-cache";
 import { CHECK_DEMO_DAILY_CAP, CHECK_DEMO_SLUG_PREFIX, createDemoWorkspace, isInternalCheck } from "../services/demo";

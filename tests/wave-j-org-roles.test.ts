@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { makeTestApp, Client } from "./helpers";
 import { verifiedDomain } from "./priv1a-world";
-import { PLANS, planHasFeature } from "@/shared/plans";
+import { PLANS } from "@/shared/plans";
+import { planHasFeature } from "@/shared/plan-features";
 import { WORKSPACE_ROLES, type WorkspaceRole } from "@/shared/roles";
 import { organizations } from "@/server/db/schema";
 import { forgetOrgCache } from "@/server/services/plans";

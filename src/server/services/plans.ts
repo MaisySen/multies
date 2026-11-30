@@ -1,7 +1,8 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import type { DB } from "../db";
 import { aliases, domains, mailboxes, members, orgAddons, organizations, usageCounters } from "../db/schema";
-import { ADDONS, ADDON_ORDER, PLANS, effectiveLimits, isAddonId, isPlanId, planHasFeature, requiredPlanForFeature, type AddonId, type AddonQuantities, type Plan, type PlanFeature, type PlanId } from "@/shared/plans";
+import { ADDONS, ADDON_ORDER, PLANS, effectiveLimits, isAddonId, isPlanId, type AddonId, type AddonQuantities, type Plan, type PlanId } from "@/shared/plans";
+import { planHasFeature, requiredPlanForFeature, type PlanFeature } from "@/shared/plan-features";
 import { HttpError, notFound, planLimit } from "../lib/errors";
 
 export async function getOrg(db: DB, orgId: string) {
