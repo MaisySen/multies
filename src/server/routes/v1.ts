@@ -16,7 +16,7 @@ import { claimFreeAddress } from "../services/free-address";
 import { HttpError, unauthorized } from "../lib/errors";
 import { idempotency, idempotentCreate } from "../lib/idempotency"; // R53: idempotentCreate for webhook endpoints
 import { audit } from "../services/audit";
-import { assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, updateMailbox } from "../services/addresses";
+import { assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, makeMailboxShared, updateMailbox } from "../services/addresses";
 import { checkMailboxOwner, createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
 import { resolveApiKey } from "../services/developer/api-keys";
 import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
@@ -169,6 +169,7 @@ const IdParam = z.object({ id: z.string().min(1).openapi({ param: { name: "id", 
 
 const errors = {
   401: { description: "Missing or invalid API key.", content: { "application/json": { schema: ErrorSchema } } },
+  403: { description: "Forbidden.", content: { "application/json": { schema: ErrorSchema } } },
   404: { description: "Not found.", content: { "application/json": { schema: ErrorSchema } } },
   409: { description: "Conflict.", content: { "application/json": { schema: ErrorSchema } } },
   422: { description: "The request body or query failed validation.", content: { "application/json": { schema: ErrorSchema } } },
@@ -455,6 +456,16 @@ export function v1Routes() {
     const { auth, deps } = c.var;
     const { ownerUserId } = c.req.valid("json");
     const m = await assignMailboxOwner(deps, auth, c.req.valid("param").id, ownerUserId, c.var.ip);
+    return c.json(mailboxOut(m), 200);
+  });
+
+  api.openapi(createRoute({ method: "post", path: "/mailboxes/{id}/make-shared", tags: ["Mailboxes"], summary: "Convert a personal mailbox to shared",
+    description: "MB-9: only the personal mailbox owner can convert their personal mailbox into a shared workspace inbox.",
+    security: secured, request: { params: IdParam },
+    responses: { 200: json(Mailbox, "The updated shared mailbox."), 401: errors[401], 403: errors[403], 404: errors[404], 409: errors[409] } }),
+  async (c) => {
+    const { auth, deps } = c.var;
+    const m = await makeMailboxShared(deps, auth, c.req.valid("param").id, c.var.ip);
     return c.json(mailboxOut(m), 200);
   });
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { Client, makeTestApp } from "./helpers";
 import { inboundMail, verifiedDomain } from "./priv1a-world";
-import { auditLogs, authEmailHooks, domains, hdSettings, mailboxAccess, mailboxes, organizations, users } from "@/server/db/schema";
+import { auditLogs, authEmailHooks, domains, hdSettings, mailboxAccess, mailboxDelegations, mailboxes, organizations, users } from "@/server/db/schema";
 import { deliverInbound } from "@/server/services/mail/delivery";
 import { newId } from "@/server/lib/crypto";
 
@@ -146,6 +146,53 @@ describe("MB-9: assign existing shared mailbox to a person", () => {
     expect(v1Res.status).toBe(200);
     expect(v1Res.body).toMatchObject({ id: sharedId, type: "personal", ownerUserId: pat.id });
   });
+});
+
+describe("MB-9 (criterion 8): only the owner can convert a personal mailbox to shared", () => {
+  it("allows the personal owner (member) to make it shared, clears delegations, and refuses non-owner admins/owner/delegates", async () => {
+    const ada = await join("ada@acme.io", "Ada Admin", "admin");
+    const pat = await join("pat@acme.io", "Pat Person", "member");
+    const sam = await join("sam@acme.io", "Sam Member", "member");
+
+    const created = await owner.post("/api/mailboxes", {
+      domainId,
+      localPart: "pat.personal",
+      displayName: "Pat Personal",
+      type: "personal",
+      ownerUserId: pat.id,
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.mailbox.id as string;
+
+    await deliverInbound(ctx.deps, inboundMail("pat.personal@acme.io", "client@example.com", "PERSONAL-TO-SHARED", "body"));
+    await pat.c.put(`/api/mailboxes/${id}/sharing/${sam.id}`, { level: "read" });
+
+    // Non-owner admin and workspace owner get 404 (cannot open personal mailbox to convert it); read delegate gets 403.
+    expect((await ada.c.post(`/api/mailboxes/${id}/make-shared`, {})).status).toBe(404);
+    expect((await owner.post(`/api/mailboxes/${id}/make-shared`, {})).status).toBe(404);
+    expect((await sam.c.post(`/api/mailboxes/${id}/make-shared`, {})).status).toBe(403);
+
+    // Owner (workspace admin key acting via v1 for someone else's personal box) also refused.
+    const key = (await owner.post("/api/developer/keys", { name: "Admin", scope: "full" })).body.secret as string;
+    expect((await v1(key, "POST", `/mailboxes/${id}/make-shared`, {})).status).toBe(404);
+
+    // Pat (personal owner) converts it to shared.
+    const converted = await pat.c.post(`/api/mailboxes/${id}/make-shared`, {});
+    expect(converted.status).toBe(200);
+    expect(converted.body.mailbox).toMatchObject({ id, personal: false, ownerUserId: null });
+
+    // Delegations cleared; workspace admins/owner can now read its mail.
+    expect(await ctx.db.select().from(mailboxDelegations).where(eq(mailboxDelegations.mailboxId, id))).toEqual([]);
+    const adminMail = await ada.c.get(`/api/mail/messages?folder=inbox&mailbox=${id}&limit=20`);
+    expect(JSON.stringify(adminMail.body)).toContain("PERSONAL-TO-SHARED");
+
+    const auditRow = await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.action, "mailbox.made_shared"), eq(auditLogs.targetId, id))).get();
+    expect(auditRow).toBeDefined();
+    expect(JSON.parse(String(auditRow?.metadata))).toMatchObject({ address: "pat.personal@acme.io", previousOwnerUserId: pat.id });
+
+    // Converting an already shared mailbox answers 409.
+    expect((await pat.c.post(`/api/mailboxes/${id}/make-shared`, {})).status).toBe(409);
+  }, 60_000);
 });
 
 describe("MB-9: create personal mailbox automatically when invited teammate accepts", () => {

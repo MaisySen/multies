@@ -67,6 +67,10 @@ const BODIES: Record<string, (ids: Ids) => unknown> = {
   // PRIV1b (W1): the v1 hook create checks its secret before the sender, so a bad body answered 400 and never reached it.
   "POST /api/v1/auth-email-hooks": (ids) => ({ from: ids.address, secret: `v1,whsec_${"A".repeat(32)}`, supabaseUrl: "https://walk.example.com" }),
   "POST /api/v1/messages": (ids) => ({ mailboxId: ids.mailbox, to: ["walk@example.com"], subject: "walk", text: "walk" }),
+  "POST /api/mailboxes/:id/assign-owner": (ids) => ({ ownerUserId: ids.user }),
+  "POST /api/v1/mailboxes/:id/assign-owner": (ids) => ({ ownerUserId: ids.user }),
+  "POST /api/mailboxes/:id/make-shared": () => ({}),
+  "POST /api/v1/mailboxes/:id/make-shared": () => ({}),
 };
 
 /** The route ran (not missing, not behind an off flag, not stuck in validation): a refusal from the rule counts. */

@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "../db";
 import type { Deps } from "../context";
-import { aliases, authEmailHooks, domains, hdSettings, mailboxAccess, mailboxes, members, users } from "../db/schema";
+import { aliases, authEmailHooks, domains, hdSettings, mailboxAccess, mailboxDelegations, mailboxes, members, users } from "../db/schema";
 import { DEFAULT_TIMEZONE } from "@/shared/locale";
 import { readSettings } from "@/shared/helpdesk";
 import { HttpError } from "../lib/errors";
@@ -186,6 +186,40 @@ export async function assignMailboxOwner(
     entityId: m.id,
     title: `${m.address} is now your personal mailbox. Only you and the people you share it with can read it.`,
     actorName: auth.email ?? null,
+  });
+  return getMailbox(db, auth.orgId, id);
+}
+
+/**
+ * MB-9 (criterion 8): Converts a personal mailbox into a shared workspace inbox.
+ * Only the current personal owner may convert it; workspace admins and delegates are refused.
+ */
+export async function makeMailboxShared(
+  deps: Deps,
+  auth: { userId: string; orgId: string; role?: "owner" | "admin" | "member" | null; email?: string | null },
+  id: string,
+  ip?: string | null,
+) {
+  const { db } = deps;
+  const m = await getMailbox(db, auth.orgId, id);
+  if (m.kind === "agent") throw conflict("An agent inbox cannot be converted to a shared mailbox.");
+  if (!m.personal) throw conflict("This mailbox is already a shared mailbox.");
+  const own = await isPersonalOwner(db, { userId: auth.userId, orgId: auth.orgId, role: auth.role }, m.id);
+  if (!own) {
+    if (!(await canOpen(db, { userId: auth.userId, orgId: auth.orgId, role: auth.role }, m.id, "read"))) throw notFound("Mailbox");
+    throw forbidden("Only the owner of a personal mailbox can convert it to a shared mailbox.");
+  }
+  await db.update(mailboxes).set({ personal: false, ownerUserId: null }).where(eq(mailboxes.id, m.id));
+  await db.delete(mailboxDelegations).where(and(eq(mailboxDelegations.orgId, auth.orgId), eq(mailboxDelegations.mailboxId, m.id)));
+  await audit(db, {
+    orgId: auth.orgId,
+    actorUserId: auth.userId || null,
+    actorEmail: auth.email ?? null,
+    action: "mailbox.made_shared",
+    targetType: "mailbox",
+    targetId: m.id,
+    metadata: { address: m.address, previousOwnerUserId: m.ownerUserId ?? null },
+    ip: ip ?? null,
   });
   return getMailbox(db, auth.orgId, id);
 }

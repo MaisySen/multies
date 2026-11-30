@@ -6,7 +6,7 @@ import { HttpError } from "../lib/errors";
 import { createAliasSchema, createMailboxSchema, updateAliasSchema, updateMailboxSchema } from "@/shared/schemas";
 import { audit } from "../services/audit";
 import {
-  assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, listAliases, listMailboxes, updateAlias, updateMailbox,
+  assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, listAliases, listMailboxes, makeMailboxShared, updateAlias, updateMailbox,
 } from "../services/addresses";
 import { deprovisionMailbox, syncQuota } from "../services/mailserver";
 import { mailboxScope } from "../services/team";
@@ -38,6 +38,10 @@ export function mailboxRoutes() {
     .post("/:id/assign-owner", requireAdmin, async (c) => {
       const { ownerUserId } = await parseBody(c, z.object({ ownerUserId: z.string().trim().min(1, "Pick the person this address belongs to").max(64) }));
       const mailbox = await assignMailboxOwner(c.var.deps, c.var.auth, c.req.param("id"), ownerUserId, c.var.ip);
+      return c.json({ mailbox });
+    })
+    .post("/:id/make-shared", async (c) => {
+      const mailbox = await makeMailboxShared(c.var.deps, c.var.auth, c.req.param("id"), c.var.ip);
       return c.json({ mailbox });
     })
     .post("/", requireAdmin, async (c) => {
