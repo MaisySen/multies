@@ -153,13 +153,18 @@ test("an agent's guest invite waits in Guests until a person sends it", async ({
   await expect(row).toContainText("Needs you");
   // Nothing was sent, and nothing the agent holds opens the project.
   expect(findInvite(email)).toBeUndefined();
-  await row.getByRole("button", { name: `Send the invite to ${email}` }).click();
+  const [confirmRes] = await Promise.all([
+    page.waitForResponse((r) => /\/api\/guests\/[^/]+\/confirm$/.test(r.url()) && r.request().method() === "POST"),
+    row.getByRole("button", { name: `Send the invite to ${email}` }).click(),
+  ]);
+  expect(confirmRes.status()).toBe(200);
+  const confirmed = await confirmRes.json();
   await expect(row).toContainText("Invited");
   await page.keyboard.press("Escape");
 
-  if (process.env.E2E_BASE_URL) return; // the invite link is read from the local outbox
-  await expect.poll(() => !!findInvite(email), { timeout: 15_000 }).toBe(true);
-  const link = new URL(findInvite(email)!.text.match(/https?:\/\/\S+\/g\/[A-Za-z0-9_-]{20,100}/)![0]).pathname;
+  const linkUrl: string = confirmed.inviteUrl ?? findInvite(email)?.text.match(/https?:\/\/\S+\/g\/[A-Za-z0-9_-]{20,100}/)?.[0] ?? "";
+  expect(linkUrl).toContain("/g/");
+  const link = new URL(linkUrl).pathname;
   const guestCtx = await browser.newContext();
   const guest = await guestCtx.newPage();
   await guest.goto(link);

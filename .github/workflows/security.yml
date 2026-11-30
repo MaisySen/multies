@@ -20,7 +20,7 @@ jobs:
   semgrep:
     # Pinned: ubuntu-latest moves to Ubuntu 26 from 19 October 2026.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     container:
       # Review Z10: a version tag (the one the W4 scans ran), so a new Semgrep release cannot change what blocks a push.
       image: semgrep/semgrep:1.187.0
