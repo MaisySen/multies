@@ -12,6 +12,8 @@ import { timeAgo } from "@/web/lib/format";
 import { useAssignees, useProjects, isAgentLike } from "./data";
 import { AssignThreadFields, describeAssign, MailboxField, usePeopleNames } from "./automation-assign";
 import { R24_ACTION_LABEL, R24_TRIGGER_LABEL, R24RuleFields, RecipesTab } from "./automation-recipes";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-work";
 
 type Trigger = "email_received" | "status_changed" | "due_soon" | "task_created" | "assignee_changed" | "due_passed" | "meeting_ended" | "chat_message_posted";
 interface Rule { id: string; name: string; trigger: Trigger; conditions: Record<string, unknown>; action: string; actionConfig: Record<string, unknown>; enabled: boolean; runCount: number; lastRunAt: string | null; lastError: string | null }
@@ -44,6 +46,7 @@ function describeFirst(r: Pick<Rule, "trigger" | "conditions" | "action" | "acti
 }
 
 export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
+  useLang();
   const qc = useQueryClient();
   const names = usePeopleNames();
   const q = useQuery({ queryKey: ["automations"], queryFn: () => api.get<{ automations: Rule[]; recipes: Recipe[]; usage: { used: number; limit: number } }>("/automations") });
@@ -55,19 +58,19 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
   const remove = async (r: Rule) => { try { await api.del(`/automations/${r.id}`); await refresh(); } catch (e) { showError(e as Error); } };
   return (
     <div>
-      {!embedded && <PageHeader title="Automations" description="Simple rules that run inside Multies. They make tasks, notify your team and post in channels; they never email anyone outside the business." actions={<Button onClick={() => setEditing({ trigger: "email_received", action: "create_task", conditions: {}, actionConfig: {} })}><IconPlus className="h-4 w-4" />New rule</Button>} />}
+      {!embedded && <PageHeader title={tr("automations.title")} description={tr("automations.rules_desc")} actions={<Button onClick={() => setEditing({ trigger: "email_received", action: "create_task", conditions: {}, actionConfig: {} })}><IconPlus className="h-4 w-4" />{tr("automations.new_rule")}</Button>} />}
       <div className={embedded ? "mb-4 flex flex-wrap items-center justify-between gap-2" : ""}>
-      <div role="tablist" aria-label={embedded ? "Rules" : "Automations"} className={`${embedded ? "" : "mb-5 "}inline-flex rounded-lg border border-line bg-surface p-0.5 text-[13px]`}>
+      <div role="tablist" aria-label={embedded ? tr("automations.tab.rules") : tr("automations.title")} className={`${embedded ? "" : "mb-5 "}inline-flex rounded-lg border border-line bg-surface p-0.5 text-[13px]`}>
         {(["rules", "recipes"] as const).map((k) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 font-medium ${tab === k ? "bg-brand text-white" : "text-muted hover:text-fg"}`}>{k === "rules" ? "Your rules" : "Recipes"}</button>
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 font-medium ${tab === k ? "bg-brand text-white" : "text-muted hover:text-fg"}`}>{k === "rules" ? tr("automations.your_rules") : tr("automations.recipes")}</button>
         ))}
       </div>
-        {embedded && <Button onClick={() => setEditing({ trigger: "email_received", action: "create_task", conditions: {}, actionConfig: {} })}><IconPlus className="h-4 w-4" />New rule</Button>}
+        {embedded && <Button onClick={() => setEditing({ trigger: "email_received", action: "create_task", conditions: {}, actionConfig: {} })}><IconPlus className="h-4 w-4" />{tr("automations.new_rule")}</Button>}
       </div>
       {tab === "recipes" ? <RecipesTab rules={q.data?.automations ?? []} onEditRule={(r) => setEditing(r as Rule)} /> : q.isPending ? <Skeleton className="h-40" /> : q.isError && !q.data ? <Card><LoadError onRetry={() => q.refetch()} /></Card> : (
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
           <div>
-            {!q.data!.automations.length ? <Card><EmptyState icon={<IconZap />} title="No rules yet" body="Start from a recipe on the right, or write your own." /></Card> : (
+            {!q.data!.automations.length ? <Card><EmptyState icon={<IconZap />} title={tr("automations.empty_rules_title")} body={tr("automations.empty_rules_body")} /></Card> : (
               <Card className="divide-y divide-line">
                 {q.data!.automations.map((r) => (
                   <div key={r.id} className="flex items-start gap-3 p-4">
@@ -83,13 +86,13 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
               </Card>
             )}
           </div>
-          <aside aria-label="Usage and recipes" className="space-y-4">
+          <aside aria-label={tr("automations.usage_recipes_aria")} className="space-y-4">
             <Card className="p-4">
-              <div className="flex items-center justify-between text-[13px]"><span className="font-medium">Runs this month</span><span className="tabular-nums text-muted">{q.data!.usage.used.toLocaleString("en-AU")} of {q.data!.usage.limit.toLocaleString("en-AU")}</span></div>
+              <div className="flex items-center justify-between text-[13px]"><span className="font-medium">{tr("automations.runs_this_month")}</span><span className="tabular-nums text-muted">{q.data!.usage.used.toLocaleString("en-AU")} of {q.data!.usage.limit.toLocaleString("en-AU")}</span></div>
               <Meter className="mt-2" value={q.data!.usage.used} max={q.data!.usage.limit} />
             </Card>
             <div>
-              <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">Recipes</h2>
+              <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("automations.recipes")}</h2>
               <ul className="space-y-2">
                 {q.data!.recipes.map((r) => (
                   <li key={r.key}><button onClick={() => setEditing({ ...r })} className="w-full rounded-lg border border-line bg-surface p-3 text-left text-[13px] hover:border-line-strong">
@@ -102,9 +105,9 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
         </div>
       )}
       {editing && <RuleDialog rule={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
-      <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} title={`Delete ${confirmDelete?.name ?? "rule"}?`}
-        description="This stops the automation rule immediately and cannot be undone."
-        footer={<><Button variant="secondary" onClick={() => setConfirmDelete(null)}>Cancel</Button><Button variant="danger" onClick={() => { const r = confirmDelete; setConfirmDelete(null); if (r) void remove(r); }}>Delete</Button></>}>
+      <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} title={tr("automations.delete_rule_title", { name: confirmDelete?.name ?? tr("automations.rule_fallback") })}
+        description={tr("automations.delete_rule_body")}
+        footer={<><Button variant="secondary" onClick={() => setConfirmDelete(null)}>{tr("automations.cancel")}</Button><Button variant="danger" onClick={() => { const r = confirmDelete; setConfirmDelete(null); if (r) void remove(r); }}>{tr("automations.delete")}</Button></>}>
         <span />
       </Dialog>
     </div>

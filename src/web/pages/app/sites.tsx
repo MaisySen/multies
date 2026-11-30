@@ -26,6 +26,8 @@ import {
   type Block, type BlockType, type CommentInfo, type PageDetail, type PageSummary, type SiteInfo, type StatsOut, type VersionInfo,
 } from "@/shared/sites";
 import { BlogTab, useBlogOn } from "./blog-r124"; // R124
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-channels";
 
 interface SiteOut { site: SiteInfo | null; canStart: boolean; suggestedSlug: string; orgName: string }
 interface Linkables { forms: { slug: string; title: string }[]; booking: { slug: string; title: string }[]; people: { id: string; name: string; role: string }[] }
@@ -50,33 +52,38 @@ function StatusBadge({ p }: { p: Pick<PageSummary, "status" | "publishAt" | "has
 // Sites page
 // ---------------------------------------------------------------------------------------------------------------
 
-const TABS = [["pages", "Pages"], ["blog", "Blog"], ["comments", "Comments"], ["stats", "Stats"], ["settings", "Settings"]] as const; // R124: Blog
-type Tab = (typeof TABS)[number][0];
+type Tab = "pages" | "blog" | "comments" | "stats" | "settings";
+const SITE_TABS: readonly Tab[] = ["pages", "blog", "comments", "stats", "settings"];
 
 export function SitesPage() {
+  useLang();
   const q = useSite();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.find(([k]) => k === params.get("tab"))?.[0] ?? "pages") as Tab;
+  const tab = (SITE_TABS.find((k) => k === params.get("tab")) ?? "pages") as Tab;
   const [newOpen, setNewOpen] = useState(params.get("new") === "1" && params.get("tab") !== "blog");
   const blogOn = useBlogOn(); // R124
   if (q.isLoading) return <div className="space-y-3" aria-busy="true"><Skeleton className="h-8 w-48" /><Skeleton className="h-24 w-full" /><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>;
   if (q.isError || !q.data) return <Card><LoadFailure error={q.error} onRetry={() => q.refetch()} block className="p-6" /></Card>;
   const { site } = q.data;
   if (!site) return <StartSite d={q.data} />;
+  const tabList: readonly [Tab, string][] = [
+    ["pages", tr("sites3.tab.pages")], ["blog", tr("sites3.tab.blog")], ["comments", tr("sites3.tab.comments")],
+    ["stats", tr("sites3.tab.stats")], ["settings", tr("sites3.tab.settings")],
+  ];
   return (
     <div>
-      <PageHeader title="Sites" description="A simple website for your team, with pages, comments and visit counts."
+      <PageHeader title={tr("sites3.title")} description={tr("sites3.description")}
         actions={<>
-          <a className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted hover:text-fg" href={site.url} target="_blank" rel="noopener noreferrer"><IconExternalLink className="h-4 w-4" aria-hidden />View site</a>
-          {site.canEdit && tab !== "blog" && <Button onClick={() => setNewOpen(true)}><IconPlus className="h-4 w-4" aria-hidden /><span className="max-sm:sr-only">New page</span></Button>}
+          <a className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted hover:text-fg" href={site.url} target="_blank" rel="noopener noreferrer"><IconExternalLink className="h-4 w-4" aria-hidden />{tr("sites3.view_site")}</a>
+          {site.canEdit && tab !== "blog" && <Button onClick={() => setNewOpen(true)}><IconPlus className="h-4 w-4" aria-hidden /><span className="max-sm:sr-only">{tr("sites3.new_page")}</span></Button>}
         </>} />
       <Card className="mb-5 flex flex-wrap items-center gap-3 p-4">
         <IconGlobe className="h-5 w-5 text-muted" aria-hidden />
         <div className="min-w-0 flex-1"><p className="truncate font-medium">{site.name}</p><p className="truncate text-sm text-muted">{site.url}</p></div>
-        <CopyButton value={site.url} label="Copy address" />
+        <CopyButton value={site.url} label={tr("sites3.copy_address")} />
       </Card>
-      <div role="tablist" aria-label="Sites" className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
-        {TABS.filter(([k]) => (k === "blog" ? blogOn : site.canEdit || k === "pages")).map(([k, label]) => (
+      <div role="tablist" aria-label={tr("sites3.title")} className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
+        {tabList.filter(([k]) => (k === "blog" ? blogOn : site.canEdit || k === "pages")).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setParams((p) => { p.set("tab", k); return p; }, { replace: true })}
             className={cn("relative -mb-px inline-flex min-h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-medium transition-colors max-sm:min-h-11", tab === k ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg")}>{label}</button>
         ))}
@@ -94,6 +101,7 @@ export function SitesPage() {
 }
 
 function StartSite({ d }: { d: SiteOut }) {
+  useLang();
   const qc = useQueryClient();
   const [name, setName] = useState(d.orgName);
   const [slug, setSlug] = useState(d.suggestedSlug);
@@ -101,17 +109,17 @@ function StartSite({ d }: { d: SiteOut }) {
   const m = useMutation({ mutationFn: () => api.post("/sites", { name, slug }), onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success("Your site is ready to build"); }, onError: (e) => toast.error(errorMessage(e)) });
   return (
     <div>
-      <PageHeader title="Sites" description="A simple website for your team, with pages, comments and visit counts." />
-      <EmptyState icon={<IconGlobe className="h-6 w-6" aria-hidden />} title="Build a simple website for your team"
-        body={d.canStart ? "Add pages from ready blocks, preview them as you go and publish when you are ready. Nothing is public until you publish." : "No site yet. Ask an admin to start one."}
+      <PageHeader title={tr("sites3.title")} description={tr("sites3.description")} />
+      <EmptyState icon={<IconGlobe className="h-6 w-6" aria-hidden />} title={tr("sites3.start_title")}
+        body={d.canStart ? tr("sites3.start_body") : tr("sites3.start_no_site")}
         action={d.canStart ? (
           <form className="mx-auto mt-2 grid w-full max-w-sm gap-3 text-left" onSubmit={(e) => { e.preventDefault(); if (!bad && name.trim()) m.mutate(); }}>
-            <label className="text-sm font-medium" htmlFor="site-name">Site name</label>
+            <label className="text-sm font-medium" htmlFor="site-name">{tr("sites3.site_name")}</label>
             <Input id="site-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} required />
-            <label className="text-sm font-medium" htmlFor="site-slug">Site address</label>
+            <label className="text-sm font-medium" htmlFor="site-slug">{tr("sites3.site_address")}</label>
             <Input id="site-slug" value={slug} maxLength={40} aria-describedby="site-slug-hint" onChange={(e) => setSlug(slugify(e.target.value, "").slice(0, 40))} />
             <p id="site-slug-hint" className={cn("text-xs", bad ? "text-bad" : "text-subtle")}>{bad ?? `Your site will live at /site/${slug || "your-site"}`}</p>
-            <Button type="submit" loading={m.isPending} disabled={!!bad || !name.trim()}>Start a site</Button>
+            <Button type="submit" loading={m.isPending} disabled={!!bad || !name.trim()}>{tr("sites3.start_btn")}</Button>
           </form>
         ) : undefined} />
     </div>
@@ -119,17 +127,18 @@ function StartSite({ d }: { d: SiteOut }) {
 }
 
 function PagesTab({ site, onNew }: { site: SiteInfo; onNew: () => void }) {
+  useLang();
   const q = usePages(true);
   const nav = useNavigate();
   if (q.isLoading) return <div className="space-y-2" aria-busy="true">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>;
   if (q.isError) return <Card><LoadError onRetry={() => q.refetch()} /></Card>;
   const pages = q.data?.pages ?? [];
-  if (!pages.length) return <EmptyState title={site.canEdit ? "No pages yet" : "Nothing to see yet"} body={site.canEdit ? "Add your first page." : "Published pages and drafts shared with members show here."} action={site.canEdit ? <Button onClick={onNew}><IconPlus className="h-4 w-4" aria-hidden />New page</Button> : undefined} />;
+  if (!pages.length) return <EmptyState title={site.canEdit ? tr("sites3.empty_pages_title") : tr("sites3.empty_pages_member")} body={site.canEdit ? tr("sites3.empty_pages_body") : tr("sites3.empty_pages_member_body")} action={site.canEdit ? <Button onClick={onNew}><IconPlus className="h-4 w-4" aria-hidden />{tr("sites3.new_page")}</Button> : undefined} />;
   return (
     <Card className="divide-y divide-line p-0">
       {pages.map((p) => (
         <button key={p.id} type="button" onClick={() => nav(`/app/docs/sites/${p.id}`)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-hover focus-visible:bg-hover max-sm:min-h-14">
-          <span className="min-w-0 flex-1"><span className="block truncate font-medium" title={p.title}>{p.title}{p.isHome && <span className="ml-2 text-xs font-normal text-subtle">Home page</span>}</span><span className="block truncate text-xs text-subtle">/{p.isHome ? "" : p.slug}</span></span>
+          <span className="min-w-0 flex-1"><span className="block truncate font-medium" title={p.title}>{p.title}{p.isHome && <span className="ml-2 text-xs font-normal text-subtle">{tr("sites3.home_page")}</span>}</span><span className="block truncate text-xs text-subtle">/{p.isHome ? "" : p.slug}</span></span>
           <StatusBadge p={p} />
           {p.waitingComments > 0 && <Badge tone="warn">{p.waitingComments} to review</Badge>}
           <span className="w-24 text-right text-xs text-subtle max-sm:w-auto max-sm:text-left">{p.views} views</span>
@@ -140,6 +149,7 @@ function PagesTab({ site, onNew }: { site: SiteInfo; onNew: () => void }) {
 }
 
 function NewPageDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useLang();
   const qc = useQueryClient();
   const nav = useNavigate();
   const [title, setTitle] = useState("");
@@ -149,11 +159,11 @@ function NewPageDialog({ open, onClose }: { open: boolean; onClose: () => void }
     onError: (e) => toast.error(errorMessage(e)),
   });
   return (
-    <Dialog open={open} onClose={onClose} title="New page" description="You can change the title and address later."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => title.trim() && m.mutate()} loading={m.isPending} disabled={!title.trim()}>Create page</Button></>}>
+    <Dialog open={open} onClose={onClose} title={tr("sites3.new_page_title")} description={tr("sites3.new_page_desc")}
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("sites3.cancel")}</Button><Button onClick={() => title.trim() && m.mutate()} loading={m.isPending} disabled={!title.trim()}>{tr("sites3.create_page")}</Button></>}>
       <form onSubmit={(e) => { e.preventDefault(); if (title.trim()) m.mutate(); }}>
-        <label className="text-sm font-medium" htmlFor="np-title">Page title</label>
-        <Input id="np-title" className="mt-1" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="About us" autoFocus />
+        <label className="text-sm font-medium" htmlFor="np-title">{tr("sites3.page_title_label")}</label>
+        <Input id="np-title" className="mt-1" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder={tr("sites3.page_title_placeholder")} autoFocus />
         <p className="mt-1 text-xs text-subtle">Address: /{slugify(title || "page")}</p>
       </form>
     </Dialog>
@@ -161,6 +171,7 @@ function NewPageDialog({ open, onClose }: { open: boolean; onClose: () => void }
 }
 
 function CommentsTab() {
+  useLang();
   const qc = useQueryClient();
   const [status, setStatus] = useState<"pending" | "approved" | "rejected">("pending");
   const q = useQuery({ queryKey: [...KEY, "comments", status], queryFn: () => api.get<{ comments: CommentInfo[]; waiting: number }>(`/sites/comments?status=${status}`) });
@@ -176,12 +187,12 @@ function CommentsTab() {
       <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Show comments">
         {(["pending", "approved", "rejected"] as const).map((s) => (
           <Button key={s} size="sm" variant={status === s ? "secondary" : "ghost"} aria-pressed={status === s} onClick={() => setStatus(s)}>
-            {s === "pending" ? "Waiting" : s === "approved" ? "Approved" : "Rejected"}{s === "pending" && (q.data?.waiting ?? 0) > 0 && <Badge tone="warn">{q.data?.waiting}</Badge>}
+            {s === "pending" ? tr("sites3.comments.waiting") : s === "approved" ? tr("sites3.comments.approved") : tr("sites3.comments.rejected")}{s === "pending" && (q.data?.waiting ?? 0) > 0 && <Badge tone="warn">{q.data?.waiting}</Badge>}
           </Button>
         ))}
       </div>
       {q.isLoading ? <Skeleton className="h-20 w-full" /> : q.isError ? <Card className="p-6"><LoadErrorInline onRetry={() => q.refetch()} /></Card> : !rows.length ? (
-        <EmptyState title={status === "pending" ? "Nothing waiting" : "No comments here"} body={status === "pending" ? "New comments from visitors wait here until you approve them." : "Comments you move here show in this list."} />
+        <EmptyState title={status === "pending" ? tr("sites3.comments.nothing_waiting") : tr("sites3.comments.nothing_here")} body={status === "pending" ? tr("sites3.comments.nothing_waiting_body") : tr("sites3.comments.nothing_here_body")} />
       ) : (
         <Card className="divide-y divide-line p-0">
           {rows.map((c) => (
@@ -189,20 +200,21 @@ function CommentsTab() {
               <div className="flex flex-wrap items-baseline gap-x-2 text-sm"><span className="font-medium">{c.name}</span><span className="text-xs text-subtle">on {c.pageTitle} · {fmt(c.createdAt)}</span></div>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.body}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {c.status !== "approved" && <Button size="sm" variant="outline" onClick={() => m.mutate({ id: c.id, status: "approved" })}><IconCheck className="h-4 w-4" aria-hidden />Approve</Button>}
-                {c.status !== "rejected" && <Button size="sm" variant="ghost" onClick={() => m.mutate({ id: c.id, status: "rejected" })}>Reject</Button>}
-                <Button size="sm" variant="ghost" onClick={() => setDel(c)}><IconTrash className="h-4 w-4" aria-hidden />Delete</Button>
+                {c.status !== "approved" && <Button size="sm" variant="outline" onClick={() => m.mutate({ id: c.id, status: "approved" })}><IconCheck className="h-4 w-4" aria-hidden />{tr("sites3.comments.approve")}</Button>}
+                {c.status !== "rejected" && <Button size="sm" variant="ghost" onClick={() => m.mutate({ id: c.id, status: "rejected" })}>{tr("sites3.comments.reject")}</Button>}
+                <Button size="sm" variant="ghost" onClick={() => setDel(c)}><IconTrash className="h-4 w-4" aria-hidden />{tr("sites3.comments.delete")}</Button>
               </div>
             </div>
           ))}
         </Card>
       )}
-      <ConfirmDialog open={!!del} onClose={() => setDel(null)} onConfirm={() => del && m.mutate({ id: del.id, status: "delete" })} title="Delete this comment?" description="It is removed for good." busy={m.isPending} />
+      <ConfirmDialog open={!!del} onClose={() => setDel(null)} onConfirm={() => del && m.mutate({ id: del.id, status: "delete" })} title={tr("sites3.comments.delete_title")} description={tr("sites3.comments.delete_body")} busy={m.isPending} />
     </div>
   );
 }
 
 function StatsTab() {
+  useLang();
   const [days, setDays] = useState(30);
   const q = useQuery({ queryKey: [...KEY, "stats", days], queryFn: () => api.get<StatsOut>(`/sites/stats?days=${days}`) });
   if (q.isLoading) return <Skeleton className="h-40 w-full" />;
@@ -213,16 +225,16 @@ function StatsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {[7, 30, 90].map((d) => <Button key={d} size="sm" variant={days === d ? "secondary" : "ghost"} aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</Button>)}
-        <p className="ml-auto text-xs text-subtle">Counts only. No addresses, cookies or visitor ids are kept.</p>
+        <p className="ml-auto text-xs text-subtle">{tr("sites3.stats.privacy")}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile label="Views" value={s.total.toLocaleString()} />
-        <StatTile label="Top page" value={s.pages[0]?.title ?? "None yet"} />
-        <StatTile label="Top source" value={s.sources[0]?.source ?? "None yet"} />
+        <StatTile label={tr("sites3.stats.views")} value={s.total.toLocaleString()} />
+        <StatTile label={tr("sites3.stats.top_page")} value={s.pages[0]?.title ?? tr("sites3.stats.none_yet")} />
+        <StatTile label={tr("sites3.stats.top_source")} value={s.sources[0]?.source ?? tr("sites3.stats.none_yet")} />
       </div>
-      {s.total === 0 ? <EmptyState title="No visits yet" body="Views show here once people open your published pages." /> : <>
+      {s.total === 0 ? <EmptyState title={tr("sites3.stats.no_visits")} body={tr("sites3.stats.no_visits_body")} /> : <>
         <Card className="p-4">
-          <p className="mb-3 text-sm font-medium">Views per day</p>
+          <p className="mb-3 text-sm font-medium">{tr("sites3.stats.views_per_day")}</p>
           <div className="flex h-32 items-end gap-0.5" role="img" aria-label={`Views per day for the last ${days} days, ${s.total} in all`}>
             {s.days.map((d) => <div key={d.day} title={`${d.day}: ${d.views}`} className="flex-1 rounded-t bg-brand/70" style={{ height: `${Math.max(2, (d.views / max) * 100)}%` }} />)}
           </div>
@@ -238,6 +250,7 @@ function StatsTab() {
 }
 
 function SettingsTab({ site }: { site: SiteInfo }) {
+  useLang();
   const qc = useQueryClient();
   const l = useLinkables(true);
   const [name, setName] = useState(site.name);
@@ -245,14 +258,14 @@ function SettingsTab({ site }: { site: SiteInfo }) {
   const [editors, setEditors] = useState<string[]>(site.editors);
   const m = useMutation({
     mutationFn: (body: Record<string, unknown>) => api.patch("/sites", body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success("Site settings saved"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success(tr("sites3.settings.saved")); },
     onError: (e) => toast.error(errorMessage(e)),
   });
   const people = (l.data?.people ?? []).filter((p) => p.role === "member");
   return (
     <div className="grid max-w-xl gap-5">
       <Card className="grid gap-3 p-4">
-        <label className="text-sm font-medium" htmlFor="ss-name">Site name</label>
+        <label className="text-sm font-medium" htmlFor="ss-name">{tr("sites3.site_name")}</label>
         <Input id="ss-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         <label className="text-sm font-medium" htmlFor="ss-desc">Description</label>
         <Textarea id="ss-desc" rows={2} value={description} maxLength={MAX_DESCRIPTION} onChange={(e) => setDescription(e.target.value)} aria-describedby="ss-desc-hint" />

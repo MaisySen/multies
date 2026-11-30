@@ -11,9 +11,10 @@ import { en } from "@/web/i18n/en";
 import { ne as ne2 } from "@/web/i18n/w2/ne";
 import { hi as hi2 } from "@/web/i18n/w2/hi";
 import { W2_EN } from "@/web/i18n/w2/all-en";
+import { W3_EN } from "@/web/i18n/w3/all-en";
 import { enableI18n, setLanguage, t } from "@/web/i18n";
 
-const english: Record<string, unknown> = { ...en, ...W2_EN };
+const english: Record<string, unknown> = { ...en, ...W2_EN, ...W3_EN };
 const text = (v: unknown) => (typeof v === "string" ? v : Object.values(v as Record<string, string>).join(" "));
 
 describe("second wave bundles", () => {

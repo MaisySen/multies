@@ -21,6 +21,8 @@ import {
   CSAT_LABEL, KIND_LABEL, PRIORITY_LABEL, STATUS_LABEL, TICKET_PRIORITIES, TICKET_STATUSES, slaLabel, type CsatRating, type HelpdeskSettings, type SlaLevel,
   type SlaPart, type TicketKind, type TicketPriority, type TicketStatus, type TicketView,
 } from "@/shared/helpdesk";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-channels";
 
 export interface Ticket {
   id: string; number: number; kind: TicketKind; refId: string; mailboxId: string | null; subject: string; snippet: string;
@@ -62,6 +64,7 @@ export function SlaChip({ sla, compact }: { sla: Ticket["sla"]; compact?: boolea
 }
 
 export function HelpdeskViewBar({ view, priority, kind, set, counts }: ReturnType<typeof useTicketView> & { counts?: TicketList["counts"] }) {
+  useLang();
   const seg = (v: TicketView, label: string, n?: number) => (
     <button key={v} type="button" onClick={() => set({ view: v })} aria-pressed={view === v}
       className={cn("inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors duration-150 max-sm:h-11", view === v ? "bg-elevated text-fg shadow-sm" : "text-muted hover:text-fg")}>
@@ -70,23 +73,24 @@ export function HelpdeskViewBar({ view, priority, kind, set, counts }: ReturnTyp
   );
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="helpdesk-views">
-      <div role="group" aria-label="Ticket views" className="flex flex-wrap gap-0.5 rounded-lg bg-fill p-0.5">
-        {seg("open", "Open", counts?.open)}{seg("mine", "Mine", counts?.mine)}{seg("unassigned", "Unassigned", counts?.unassigned)}
-        {seg("breaching", "Breaching", counts?.breaching)}{seg("solved", "Solved")}
+      <div role="group" aria-label={tr("helpdesk.views_aria")} className="flex flex-wrap gap-0.5 rounded-lg bg-fill p-0.5">
+        {seg("open", tr("helpdesk.view.open"), counts?.open)}{seg("mine", tr("helpdesk.view.mine"), counts?.mine)}{seg("unassigned", tr("helpdesk.view.unassigned"), counts?.unassigned)}
+        {seg("breaching", tr("helpdesk.view.breaching"), counts?.breaching)}{seg("solved", tr("helpdesk.view.solved"))}
       </div>
-      <div className="w-40 max-sm:min-w-0 max-sm:flex-1"><Select aria-label="Priority" value={priority} onChange={(e) => set({ priority: e.target.value })} className="h-8 w-full text-[13px] max-sm:h-11">
-        <option value="">Any priority</option>
+      <div className="w-40 max-sm:min-w-0 max-sm:flex-1"><Select aria-label={tr("helpdesk.priority")} value={priority} onChange={(e) => set({ priority: e.target.value })} className="h-8 w-full text-[13px] max-sm:h-11">
+        <option value="">{tr("helpdesk.any_priority")}</option>
         {[...TICKET_PRIORITIES].reverse().map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
       </Select></div>
-      <div className="w-40 max-sm:min-w-0 max-sm:flex-1"><Select aria-label="Channel" value={kind} onChange={(e) => set({ kind: e.target.value })} className="h-8 w-full text-[13px] max-sm:h-11">
-        <option value="">All channels</option>
-        <option value="mail">Email</option><option value="chat">Chats</option><option value="web">Website chat</option>
+      <div className="w-40 max-sm:min-w-0 max-sm:flex-1"><Select aria-label={tr("helpdesk.channel_aria")} value={kind} onChange={(e) => set({ kind: e.target.value })} className="h-8 w-full text-[13px] max-sm:h-11">
+        <option value="">{tr("helpdesk.all_channels")}</option>
+        <option value="mail">{tr("helpdesk.ch.mail")}</option><option value="chat">{tr("helpdesk.ch.chat")}</option><option value="web">{tr("helpdesk.ch.web")}</option>
       </Select></div>
     </div>
   );
 }
 
 export function TicketRow({ t, selected, onOpen }: { t: Ticket; selected: boolean; onOpen: () => void }) {
+  useLang();
   const Icon = KIND_ICON[t.kind];
   return (
     <button onClick={onOpen} aria-current={selected} data-testid="ticket-row"
@@ -103,7 +107,7 @@ export function TicketRow({ t, selected, onOpen }: { t: Ticket; selected: boolea
         {t.status !== "open" && <Badge tone={t.status === "solved" ? "ok" : "neutral"}>{STATUS_LABEL[t.status]}</Badge>}
         {(t.priority === "high" || t.priority === "urgent") && <Badge tone={PRIORITY_TONE[t.priority]}>{PRIORITY_LABEL[t.priority]}</Badge>}
         <SlaChip sla={t.sla} compact />
-        {t.assignee ? <Badge><IconUserCheck className="h-3 w-3" aria-hidden />{t.assignee.name}</Badge> : t.status !== "solved" && <span className="text-subtle">Unassigned</span>}
+        {t.assignee ? <Badge><IconUserCheck className="h-3 w-3" aria-hidden />{t.assignee.name}</Badge> : t.status !== "solved" && <span className="text-subtle">{tr("helpdesk.unassigned")}</span>}
         {t.csat && <Badge tone={t.csat.rating === "bad" ? "bad" : t.csat.rating === "great" ? "ok" : "neutral"}>Rated {CSAT_LABEL[t.csat.rating].toLowerCase()}</Badge>}
       </div>
     </button>
@@ -119,8 +123,9 @@ const EMPTY: Record<TicketView, { title: string; body: string }> = {
   all: { title: "No tickets yet", body: "New mail and chats show up here." },
 };
 export function TicketListBody({ list, view, selectedId, onOpen }: { list: ReturnType<typeof useTickets>; view: TicketView; selectedId: string | null; onOpen: (t: Ticket) => void }) {
+  useLang();
   if (list.isPending) return <div className="space-y-3 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14" />)}</div>;
-  if (list.error) return <div className="p-6 text-sm"><p className="text-bad">{errorMessage(list.error)}</p><Button size="sm" variant="secondary" className="mt-3" onClick={() => list.refetch()}>Try again</Button></div>;
+  if (list.error) return <div className="p-6 text-sm"><p className="text-bad">{errorMessage(list.error)}</p><Button size="sm" variant="secondary" className="mt-3" onClick={() => list.refetch()}>{tr("helpdesk.try_again")}</Button></div>;
   const rows = list.data?.tickets ?? [];
   if (!rows.length) return <EmptyState icon={view === "breaching" ? <IconCheckCircle /> : <IconInbox />} title={EMPTY[view].title} body={EMPTY[view].body} />;
   return <ul className="divide-y divide-line">{rows.map((t) => <li key={t.id}><TicketRow t={t} selected={selectedId === t.id} onOpen={() => onOpen(t)} /></li>)}</ul>;
@@ -128,6 +133,7 @@ export function TicketListBody({ list, view, selectedId, onOpen }: { list: Retur
 
 /** Status, priority, owner, clocks, contact and macros over an open thread, chat or website chat. */
 export function TicketPanel({ kind, refId, ticketId, onReplyText }: { kind: TicketKind; refId?: string; ticketId?: string; onReplyText?: (text: string) => void }) {
+  useLang();
   const qc = useQueryClient();
   const key = ["helpdesk", "ticket", kind, refId ?? ticketId];
   const q = useQuery({
@@ -156,7 +162,7 @@ export function TicketPanel({ kind, refId, ticketId, onReplyText }: { kind: Tick
   });
   const contact = useMutation({
     mutationFn: () => api.post<{ contactId: string }>(`/helpdesk/tickets/${q.data!.ticket!.id}/contact`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: key }); toast.success("Added to contacts"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: key }); toast.success(tr("helpdesk.added_to_contacts")); },
     onError: (e) => toast.error(errorMessage(e)),
   });
   if (q.isPending) return <Card className="p-4"><Skeleton className="h-5 w-1/3" /><Skeleton className="mt-3 h-9" /></Card>;
@@ -175,19 +181,19 @@ export function TicketPanel({ kind, refId, ticketId, onReplyText }: { kind: Tick
         {t.csat && <Badge tone={t.csat.rating === "bad" ? "bad" : t.csat.rating === "great" ? "ok" : "neutral"}>Rated {CSAT_LABEL[t.csat.rating].toLowerCase()}</Badge>}
       </div>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="text-xs font-medium text-muted">Status
+        <label className="text-xs font-medium text-muted">{tr("helpdesk.status")}
           <Select value={t.status} disabled={busy} onChange={(e) => patch.mutate({ status: e.target.value as TicketStatus })} className="mt-1 h-9 w-full text-sm max-sm:h-11">
             {TICKET_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </Select>
         </label>
-        <label className="text-xs font-medium text-muted">Priority
+        <label className="text-xs font-medium text-muted">{tr("helpdesk.priority")}
           <Select value={t.priority} disabled={busy} onChange={(e) => patch.mutate({ priority: e.target.value as TicketPriority })} className="mt-1 h-9 w-full text-sm max-sm:h-11">
             {[...TICKET_PRIORITIES].reverse().map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
           </Select>
         </label>
-        <label className="text-xs font-medium text-muted">Owner
+        <label className="text-xs font-medium text-muted">{tr("helpdesk.owner")}
           <Select value={t.assignee?.id ?? ""} disabled={busy} onChange={(e) => patch.mutate({ assigneeUserId: e.target.value || null })} className="mt-1 h-9 w-full text-sm max-sm:h-11">
-            <option value="">Nobody</option>
+            <option value="">{tr("helpdesk.nobody")}</option>
             {people.map((m) => <option key={m.userId} value={m.userId}>{m.name || m.email}</option>)}
             {t.assignee && !people.some((m) => m.userId === t.assignee!.id) && <option value={t.assignee.id}>{t.assignee.name}</option>}
           </Select>
@@ -195,27 +201,27 @@ export function TicketPanel({ kind, refId, ticketId, onReplyText }: { kind: Tick
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-0 truncate text-muted">{t.requester.name}{t.requester.email && t.requester.email !== t.requester.name ? ` · ${t.requester.email}` : ""}</span>
-        {q.data.contact ? <Link to={`/app/contacts?contact=${q.data.contact.id}`} className="text-[13px] font-medium text-brand hover:underline">Open contact</Link>
-          : t.requester.email ? <Button size="sm" variant="ghost" onClick={() => contact.mutate()} loading={contact.isPending}>Add to contacts</Button> : null}
-        {helpCenterOn && t.status === "solved" && (t.kind === "mail" || t.kind === "web") && <Button size="sm" variant="ghost" onClick={() => setPublishOpen(true)}>Publish as answer</Button>}
+        {q.data.contact ? <Link to={`/app/contacts?contact=${q.data.contact.id}`} className="text-[13px] font-medium text-brand hover:underline">{tr("helpdesk.open_contact")}</Link>
+          : t.requester.email ? <Button size="sm" variant="ghost" onClick={() => contact.mutate()} loading={contact.isPending}>{tr("helpdesk.add_to_contacts")}</Button> : null}
+        {helpCenterOn && t.status === "solved" && (t.kind === "mail" || t.kind === "web") && <Button size="sm" variant="ghost" onClick={() => setPublishOpen(true)}>{tr("helpdesk.publish_answer")}</Button>}
         {publishOpen && <PublishAnswerDialog ticketId={t.id} onClose={() => setPublishOpen(false)} />}
         <div className="ml-auto flex items-center gap-2 max-sm:ml-0 max-sm:w-full">
           {(macros.data?.macros.length ?? 0) > 0 && (
-            <Select aria-label="Run a macro" value="" disabled={busy} onChange={(e) => e.target.value && run.mutate(e.target.value)} className="h-8 w-auto text-[13px] max-sm:h-11 max-sm:flex-1">
-              <option value="">Run a macro</option>
+            <Select aria-label={tr("helpdesk.run_macro")} value="" disabled={busy} onChange={(e) => e.target.value && run.mutate(e.target.value)} className="h-8 w-auto text-[13px] max-sm:h-11 max-sm:flex-1">
+              <option value="">{tr("helpdesk.run_macro")}</option>
               {macros.data!.macros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
           )}
-          {t.status !== "solved" && <Button size="sm" onClick={() => patch.mutate({ status: "solved" })} disabled={busy} className="max-sm:flex-1"><IconCheckCircle className="h-4 w-4" aria-hidden />Solve</Button>}
+          {t.status !== "solved" && <Button size="sm" onClick={() => patch.mutate({ status: "solved" })} disabled={busy} className="max-sm:flex-1"><IconCheckCircle className="h-4 w-4" aria-hidden />{tr("helpdesk.solve")}</Button>}
         </div>
       </div>
       {macroReply && (
         <div className="mt-3 rounded-lg border border-line p-3 text-sm">
-          <p className="mb-1 text-xs font-medium text-muted">Reply from the macro</p>
+          <p className="mb-1 text-xs font-medium text-muted">{tr("helpdesk.reply_from_macro")}</p>
           <p className="whitespace-pre-wrap">{macroReply}</p>
           <div className="mt-2 flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => { void navigator.clipboard?.writeText(macroReply); toast.success("Copied. Paste it in the reply box."); }}><IconCopy className="h-4 w-4" aria-hidden />Copy</Button>
-            <Button size="sm" variant="ghost" onClick={() => setMacroReply(null)}>Dismiss</Button>
+            <Button size="sm" variant="secondary" onClick={() => { void navigator.clipboard?.writeText(macroReply); toast.success("Copied. Paste it in the reply box."); }}><IconCopy className="h-4 w-4" aria-hidden />{tr("helpdesk.copy")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setMacroReply(null)}>{tr("helpdesk.dismiss")}</Button>
           </div>
         </div>
       )}
@@ -225,7 +231,7 @@ export function TicketPanel({ kind, refId, ticketId, onReplyText }: { kind: Tick
           <ul className="mt-2 space-y-1">{q.data.history!.map((h) => <li key={h.id} className="flex gap-2 text-[13px]"><span className="font-mono text-subtle">#{h.number}</span><span className="truncate">{h.subject}</span><span className="ml-auto shrink-0 text-subtle">{STATUS_LABEL[h.status]}</span></li>)}</ul>
         </details>
       )}
-      {t.csat?.comment && <p className="mt-3 rounded-lg bg-fill p-3 text-sm"><span className="font-medium">Customer comment: </span>{t.csat.comment}</p>}
+      {t.csat?.comment && <p className="mt-3 rounded-lg bg-fill p-3 text-sm"><span className="font-medium">{tr("helpdesk.customer_comment")}</span>{t.csat.comment}</p>}
     </Card>
   );
 }

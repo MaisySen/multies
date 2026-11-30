@@ -16,27 +16,30 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input } from "@/web/components/ui/input";
 import { DomainStatusBadge } from "@/web/components/app-bits";
 import { timeAgo } from "@/web/lib/format";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-admin";
 
 export function DomainsPage() {
+  useLang();
   const { data, isPending, error } = useDomains();
   const [params, setParams] = useSearchParams();
   const [open, setOpenState] = useState(params.get("add") === "1");
   const setOpen = (v: boolean) => { setOpenState(v); if (!v && params.has("add")) setParams({}, { replace: true }); };
   return (
     <>
-      <PageHeader title="Domains" description="Domains you send and receive mail on. Each one is verified live against DNS." actions={<Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />Add domain</Button>} />
+      <PageHeader title={tr("domains3.title")} description={tr("domains3.description")} actions={<Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />{tr("domains3.add_domain")}</Button>} />
       {error && <Card className="p-6 text-sm text-bad">{error.message}</Card>}
       {isPending ? (
         <Card className="divide-y divide-line">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="flex items-center gap-4 p-5"><Skeleton className="h-9 w-9 rounded-lg" /><Skeleton className="h-4 w-48" /><Skeleton className="ml-auto h-5 w-20 rounded-full" /></div>)}</Card>
       ) : data?.length === 0 ? (
-        <Card><EmptyState icon={<IconGlobe />} art={<GlobeArt />} title="Add your first domain" body="Bring a domain you own. We'll generate its DKIM key and walk you through every DNS record." action={<Button onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />Add domain</Button>} /></Card>
+        <Card><EmptyState icon={<IconGlobe />} art={<GlobeArt />} title={tr("domains3.empty_title")} body={tr("domains3.empty_body")} action={<Button onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />{tr("domains3.add_domain")}</Button>} /></Card>
       ) : (
         <>
           {/* R39 premium pass 4: three headline numbers above the list. */}
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2" data-testid="domain-stats">
-            <StatTile label="Domains" value={data?.length ?? 0} icon={<IconGlobe />} tone="brand" />
-            <StatTile label="Verified" value={data?.filter((d) => d.status === "verified").length ?? 0} icon={<IconCheckCircle />} tone="ok" />
-            <StatTile label="Mailboxes" value={(data ?? []).reduce((s, d) => s + (d.counts?.mailboxes ?? 0), 0)} icon={<IconMails />} />
+            <StatTile label={tr("domains3.stat.domains")} value={data?.length ?? 0} icon={<IconGlobe />} tone="brand" />
+            <StatTile label={tr("domains3.stat.verified")} value={data?.filter((d) => d.status === "verified").length ?? 0} icon={<IconCheckCircle />} tone="ok" />
+            <StatTile label={tr("domains3.stat.mailboxes")} value={(data ?? []).reduce((s, d) => s + (d.counts?.mailboxes ?? 0), 0)} icon={<IconMails />} />
           </div>
           <Card className="divide-y divide-line overflow-hidden">
             {data?.map((d) => <DomainRow key={d.id} d={d} />)}
@@ -77,6 +80,7 @@ function DomainRow({ d }: { d: Domain }) {
 }
 
 export function AddDomainDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useLang();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState("");
@@ -95,10 +99,10 @@ export function AddDomainDialog({ open, onClose }: { open: boolean; onClose: () 
   });
   const submit = (e: FormEvent) => { e.preventDefault(); setErr(null); m.mutate(name); };
   return (
-    <Dialog open={open} onClose={onClose} title="Add a domain" description="Use a domain you control. You'll add a few DNS records next."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="add-domain" loading={m.isPending} disabled={!name.trim()}>Add domain</Button></>}>
+    <Dialog open={open} onClose={onClose} title={tr("domains3.connect_title")} description={tr("domains3.connect_desc")}
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("domains3.cancel")}</Button><Button type="submit" form="add-domain" loading={m.isPending} disabled={!name.trim()}>{tr("domains3.add_domain")}</Button></>}>
       <form id="add-domain" onSubmit={submit}>
-        <Field label="Domain" error={err ?? undefined} hint="Like yourcompany.com, without https:// or www.">
+        <Field label={tr("domains3.domain_label")} error={err ?? undefined} hint={tr("domains3.domain_hint")}>
           {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="yourcompany.com" autoFocus autoComplete="off" spellCheck={false} />}
         </Field>
       </form>

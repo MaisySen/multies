@@ -21,21 +21,25 @@ import { cn } from "@/web/lib/cn";
 import { HeadlineTile } from "@/web/components/premium5-r39";
 import { teamHeadline } from "@/web/lib/premium5-r39";
 import { NoContactsArt } from "@/web/components/illustrations";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-admin";
 
-const ROLE_COPY: Record<Role, string> = {
-  owner: "Owns the workspace and billing. Manages everyone.",
-  admin: "Manages domains, mailboxes, members and settings. Opens every mailbox.",
-  member: "Reads and sends from the mailboxes you choose.",
-};
+function roleCopy(role: Role): string {
+  if (role === "owner") return tr("team3.role_owner_desc");
+  if (role === "admin") return tr("team3.role_admin_desc");
+  return tr("team3.role_member_desc");
+}
 
 function RoleBadge({ role }: { role: Role }) {
-  if (role === "owner") return <Badge tone="brand"><IconCrown className="h-3 w-3" />Owner</Badge>;
-  if (role === "admin") return <Badge tone="ok"><IconShield className="h-3 w-3" />Admin</Badge>;
-  return <Badge>Member</Badge>;
+  useLang();
+  if (role === "owner") return <Badge tone="brand"><IconCrown className="h-3 w-3" />{tr("team3.owner")}</Badge>;
+  if (role === "admin") return <Badge tone="ok"><IconShield className="h-3 w-3" />{tr("team3.admin")}</Badge>;
+  return <Badge>{tr("team3.member")}</Badge>;
 }
 
 /** Business plan: members must sign in through SSO. The owner keeps password access as break glass. */
 function SsoEnforcement({ required }: { required: boolean }) {
+  useLang();
   const qc = useQueryClient();
   const toggle = useMutation({
     mutationFn: (next: boolean) => api.put("/org/sso", { required: next }),
@@ -45,15 +49,16 @@ function SsoEnforcement({ required }: { required: boolean }) {
   return (
     <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h2 className="text-sm font-medium">Require single sign on</h2>
-        <p className="mt-0.5 text-xs text-muted">Members and admins must sign in through your SSO provider. You, the owner, keep password sign in for emergencies.</p>
+        <h2 className="text-sm font-medium">{tr("team3.sso_title")}</h2>
+        <p className="mt-0.5 text-xs text-muted">{tr("team3.sso_desc")}</p>
       </div>
-      <Button size="sm" variant={required ? "secondary" : "primary"} loading={toggle.isPending} onClick={() => toggle.mutate(!required)}>{required ? "Turn off" : "Require SSO"}</Button>
+      <Button size="sm" variant={required ? "secondary" : "primary"} loading={toggle.isPending} onClick={() => toggle.mutate(!required)}>{required ? tr("team3.sso_turn_off") : tr("team3.sso_require")}</Button>
     </Card>
   );
 }
 
 export function TeamSettings() {
+  useLang();
   const team = useTeam();
   const me = useMe();
   // PRIV1b (P24, P66): access is granted on team mailboxes only; someone's personal mailbox is never offered here.
@@ -79,21 +84,21 @@ export function TeamSettings() {
     <div className="space-y-6">
       {/* R39 premium pass 5: three headline numbers before the lists. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2" data-testid="team-headline">
-        <HeadlineTile icon={<IconTeam />} value={head.people} label={head.people === 1 ? "Person" : "People"} />
-        <HeadlineTile icon={<IconClock />} value={head.pending} label="Invites pending" tone={head.pending ? "warn" : "neutral"} />
-        <HeadlineTile icon={<IconUserCheck />} value={head.seatsLeft} label="Seats left" tone={head.seatsLeft ? "ok" : "warn"} />
+        <HeadlineTile icon={<IconTeam />} value={head.people} label={head.people === 1 ? tr("team3.person") : tr("team3.people")} />
+        <HeadlineTile icon={<IconClock />} value={head.pending} label={tr("team3.invites_pending")} tone={head.pending ? "warn" : "neutral"} />
+        <HeadlineTile icon={<IconUserCheck />} value={head.seatsLeft} label={tr("team3.seats_left")} tone={head.seatsLeft ? "ok" : "warn"} />
       </div>
       {peopleOn && myRole !== "member" && (
         <Card className="flex flex-wrap items-center gap-3 p-5" data-testid="team-onboarding">{/* R126 */}
-          <div className="min-w-0 flex-1"><h2 className="text-[15px] font-semibold">Onboarding and offboarding</h2><p className="mt-1 text-sm text-muted">Checklists that turn into tasks when you assign them to someone from their staff profile.</p></div>
-          <Link to="/app/settings/team/onboarding" className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3.5 text-sm hover:bg-hover max-sm:min-h-11">Open checklists</Link>
+          <div className="min-w-0 flex-1"><h2 className="text-[15px] font-semibold">{tr("team3.onboarding_title")}</h2><p className="mt-1 text-sm text-muted">{tr("team3.onboarding_desc")}</p></div>
+          <Link to="/app/settings/team/onboarding" className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3.5 text-sm hover:bg-hover max-sm:min-h-11">{tr("team3.open_checklists")}</Link>
         </Card>
       )}
       <Card>
         <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-[15px] font-semibold">Members</h2>
-            <p className="mt-1 text-sm text-muted">People who can sign in to this workspace. Members only see the mailboxes you give them.</p>
+            <h2 className="text-[15px] font-semibold">{tr("team3.members")}</h2>
+            <p className="mt-1 text-sm text-muted">{tr("team3.members_desc")}</p>
             {/* R82F (MB-277): at the seat limit, say so in words anyone can see (a hover title never shows on a phone). */}
             {!isDemo && canManage && used >= seats.limit && (
               <p id="seats-full" role="status" className="mt-2 inline-flex flex-wrap items-start gap-x-1.5 gap-y-1 rounded-lg bg-warn-soft px-2.5 py-1.5 text-[12.5px] text-fg" data-testid="seats-full">
@@ -105,14 +110,14 @@ export function TeamSettings() {
           </div>
           <div className="flex items-center gap-4">
             <div className="w-36">
-              <div className="mb-1.5 flex justify-between text-xs text-muted"><span>Seats</span><span className="tabular-nums">{used} / {seats.limit}</span></div>
+              <div className="mb-1.5 flex justify-between text-xs text-muted"><span>{tr("team3.seats")}</span><span className="tabular-nums">{used} / {seats.limit}</span></div>
               <Meter value={used} max={seats.limit} />
               <div className="mt-1.5 text-xs text-subtle tabular-nums" data-testid="agent-seats">{agentMembers.length} agent{agentMembers.length === 1 ? "" : "s"}, no seat needed</div>
             </div>
-            {canManage && <Button onClick={() => setInviting(true)} disabled={isDemo || used >= seats.limit} aria-describedby={isDemo ? "demo-invites-off" : used >= seats.limit ? "seats-full" : undefined} title={isDemo ? DEMO_INVITES_OFF_COPY : used >= seats.limit ? "All seats are in use" : undefined} data-testid="team-invite-button"><IconAssign className="h-4 w-4" />Invite</Button>}
+            {canManage && <Button onClick={() => setInviting(true)} disabled={isDemo || used >= seats.limit} aria-describedby={isDemo ? "demo-invites-off" : used >= seats.limit ? "seats-full" : undefined} title={isDemo ? DEMO_INVITES_OFF_COPY : used >= seats.limit ? "All seats are in use" : undefined} data-testid="team-invite-button"><IconAssign className="h-4 w-4" />{tr("team3.invite")}</Button>}
           </div>
         </div>
-        <ul className="divide-y divide-line" aria-label="Members">
+        <ul className="divide-y divide-line" aria-label={tr("team3.members")}>
           {members.map((m) => <MemberRow key={m.userId} m={m} myRole={myRole} myId={me.data?.user.id ?? ""} mailboxes={grantable} />)}
         </ul>
       </Card>
@@ -122,11 +127,11 @@ export function TeamSettings() {
       {canManage && (
         <Card>
           <div className="border-b border-line p-5">
-            <h2 className="text-[15px] font-semibold">Pending invitations</h2>
-            <p className="mt-1 text-sm text-muted">Invitation links work for 7 days and can be used once, only by the invited address.</p>
+            <h2 className="text-[15px] font-semibold">{tr("team3.pending_invitations")}</h2>
+            <p className="mt-1 text-sm text-muted">{tr("team3.pending_invitations_desc")}</p>
           </div>
           {invites.length === 0 ? (
-            <EmptyState className="py-10" icon={<IconMail />} art={<NoContactsArt />} title="No pending invitations" body="Invite a teammate and they'll show up here until they join." />
+            <EmptyState className="py-10" icon={<IconMail />} art={<NoContactsArt />} title={tr("team3.no_pending_title")} body={tr("team3.no_pending_body")} />
           ) : (
             <ul className="divide-y divide-line">
               {invites.map((i) => <InviteRow key={i.id} inv={i} onReissued={(r) => setCreated({ ...r, email: i.email })} />)}
@@ -139,14 +144,14 @@ export function TeamSettings() {
 
       <InviteDialog open={inviting} demo={isDemo} onClose={() => setInviting(false)} myRole={myRole} mailboxes={grantable}
         onCreated={(r) => { setInviting(false); setCreated(r); }} />
-      <Dialog open={!!created} onClose={() => setCreated(null)} title="Invitation ready"
+      <Dialog open={!!created} onClose={() => setCreated(null)} title={tr("team3.invitation_ready")}
         description={created?.emailed ? `We emailed ${created.email}. You can also share the link yourself.` : `We couldn't email this invite. Copy the link instead and send it to ${created?.email} yourself.`}
-        footer={<Button onClick={() => setCreated(null)}>Done</Button>}>
+        footer={<Button onClick={() => setCreated(null)}>{tr("team3.done")}</Button>}>
         {created && (
           <div className="flex items-center gap-2 rounded-lg border border-line bg-surface p-2 pl-3">
             <IconLink className="h-4 w-4 shrink-0 text-subtle" />
             <code className="min-w-0 flex-1 truncate font-mono text-xs" data-testid="invite-link">{created.link}</code>
-            <CopyButton value={created.link} label="Copy link" />
+            <CopyButton value={created.link} label={tr("team3.copy_link")} />
           </div>
         )}
         {created && !created.emailed && created.emailDetail && <p className="mt-2 text-xs text-muted" data-testid="invite-not-emailed">{created.emailDetail}</p>}
@@ -279,8 +284,8 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
                 role === r ? "border-brand bg-brand-soft" : "border-line hover:bg-hover")}>
                 <input type="radio" name="invite-role" value={r} checked={role === r} onChange={() => setRole(r)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]" />
                 <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-sm font-semibold">{r === "admin" ? <IconShield className="h-3.5 w-3.5" aria-hidden /> : <IconMail className="h-3.5 w-3.5" aria-hidden />}{r === "admin" ? "Admin" : "Member"}</span>
-                  <span className="mt-0.5 block text-xs leading-snug text-muted">{ROLE_COPY[r]}</span>
+                  <span className="flex items-center gap-1.5 text-sm font-semibold">{r === "admin" ? <IconShield className="h-3.5 w-3.5" aria-hidden /> : <IconMail className="h-3.5 w-3.5" aria-hidden />}{r === "admin" ? tr("team3.admin") : tr("team3.member")}</span>
+                  <span className="mt-0.5 block text-xs leading-snug text-muted">{roleCopy(r)}</span>
                 </span>
               </label>
             ))}
@@ -427,6 +432,7 @@ type AgentExtra = { userId: string; avatar: { color: string; initials: string };
 
 /** AI agent members: no seat, no mailbox, their own API keys. */
 function AgentsCard({ agents, limit, canManage, myId }: { agents: TeamMember[]; limit: number; canManage: boolean; myId: string }) {
+  useLang();
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<{ name: string; secret: string } | null>(null);
   // R26 (DF-3): avatar colour, paused state and linked inbox per agent member.
@@ -437,34 +443,34 @@ function AgentsCard({ agents, limit, canManage, myId }: { agents: TeamMember[]; 
     <Card>
       <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-[15px] font-semibold">AI agents</h2>
-          <p className="mt-1 text-sm text-muted">Agents post, comment and take tasks with their own API key. They take no seat and need no mailbox.</p>
+          <h2 className="text-[15px] font-semibold">{tr("team3.ai_agents")}</h2>
+          <p className="mt-1 text-sm text-muted">{tr("team3.ai_agents_desc")}</p>
         </div>
         {canManage && (
           <div className="flex items-center gap-4">
             <div className="w-36">
-              <div className="mb-1.5 flex justify-between text-xs text-muted"><span>Agents</span><span className="tabular-nums">{agents.length} / {limit}</span></div>
+              <div className="mb-1.5 flex justify-between text-xs text-muted"><span>{tr("team3.agents_label")}</span><span className="tabular-nums">{agents.length} / {limit}</span></div>
               <Meter value={agents.length} max={limit} />
             </div>
-            <Button onClick={() => setAdding(true)} disabled={agents.length >= limit} title={agents.length >= limit ? "Your plan's agent limit is reached" : undefined}><IconPlus className="h-4 w-4" />Add agent</Button>
+            <Button onClick={() => setAdding(true)} disabled={agents.length >= limit} title={agents.length >= limit ? "Your plan's agent limit is reached" : undefined}><IconPlus className="h-4 w-4" />{tr("team3.add_agent")}</Button>
           </div>
         )}
       </div>
       {agents.length === 0 ? (
-        <EmptyState className="py-10" icon={<IconAgent />} title="No agents yet" body="Add an agent with a title and a short bio, then give its key to the tool that runs it." />
+        <EmptyState className="py-10" icon={<IconAgent />} title={tr("team3.no_agents_title")} body={tr("team3.no_agents_body")} />
       ) : (
-        <ul className="divide-y divide-line" aria-label="AI agents">
+        <ul className="divide-y divide-line" aria-label={tr("team3.ai_agents")}>
           {agents.map((a) => <AgentRow key={a.userId} a={a} extra={extraOf(a.userId)} canManage={canManage} self={a.userId === myId} onKey={(s) => setSecret({ name: a.name, secret: s })} />)}
         </ul>
       )}
       {adding && <AddAgentDialog onClose={() => setAdding(false)} onCreated={(r) => { setAdding(false); setSecret({ name: r.member.name, secret: r.secret }); }} />}
       <Dialog open={!!secret} onClose={() => setSecret(null)} title={`API key for ${secret?.name ?? ""}`} description="Copy it now. For your security it is shown once."
-        footer={<Button onClick={() => setSecret(null)}>Done</Button>}>
+        footer={<Button onClick={() => setSecret(null)}>{tr("team3.done")}</Button>}>
         {secret && (
           <div className="flex items-center gap-2 rounded-lg border border-line bg-surface p-2 pl-3">
             <IconKey className="h-4 w-4 shrink-0 text-subtle" />
             <code className="min-w-0 flex-1 truncate font-mono text-xs" data-testid="agent-key">{secret.secret}</code>
-            <CopyButton value={secret.secret} label="Copy key" />
+            <CopyButton value={secret.secret} label={tr("team3.copy_key")} />
           </div>
         )}
         <p className="mt-3 text-xs text-subtle">Send it as Authorization: Bearer on the REST API or the MCP server. It acts as this agent with the member role.</p>
@@ -474,6 +480,7 @@ function AgentsCard({ agents, limit, canManage, myId }: { agents: TeamMember[]; 
 }
 
 function AgentRow({ a, extra, canManage, self, onKey }: { a: TeamMember; extra?: AgentExtra; canManage: boolean; self: boolean; onKey: (secret: string) => void }) {
+  useLang();
   const qc = useQueryClient();
   const paused = !!extra?.disabled;
   const pause = useMutation({
@@ -502,8 +509,8 @@ function AgentRow({ a, extra, canManage, self, onKey }: { a: TeamMember; extra?:
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
           <span className="truncate">{a.name}</span>
-          <Badge tone="brand"><IconAgent className="h-3 w-3" />AI agent</Badge>
-          {paused && <span data-testid="agent-paused"><Badge>Paused</Badge></span>}
+          <Badge tone="brand"><IconAgent className="h-3 w-3" />{tr("team3.agent_badge")}</Badge>
+          {paused && <span data-testid="agent-paused"><Badge>{tr("team3.agent_paused")}</Badge></span>}
           {extra?.inbox && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted"><IconMail className="h-3 w-3" aria-hidden />{extra.inbox.address}</span>}
         </div>
         {a.title && <div className="truncate text-xs text-fg/80">{a.title}</div>}
@@ -512,17 +519,17 @@ function AgentRow({ a, extra, canManage, self, onKey }: { a: TeamMember; extra?:
       </div>
       {(canManage || self) && (
         <Menu label={`Actions for ${a.name}`} trigger={<button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg" aria-label={`Actions for ${a.name}`}><IconMore className="h-4 w-4" /></button>}>
-          <MenuItem icon={<IconEdit />} onSelect={() => setProfiling(true)}>Edit profile</MenuItem>
-          {canManage && <MenuItem icon={<IconKey />} onSelect={() => newKey.mutate()}>New API key</MenuItem>}
-          {canManage && <MenuItem icon={<IconZap />} onSelect={() => setTriggers(true)}>Triggers</MenuItem>}
-          {canManage && <MenuItem icon={paused ? <IconPlay /> : <IconPause />} onSelect={() => pause.mutate()}>{paused ? "Resume" : "Pause"}</MenuItem>}
-          {canManage && <MenuItem icon={<IconTrash />} danger onSelect={() => setRemoving(true)}>Remove</MenuItem>}
+          <MenuItem icon={<IconEdit />} onSelect={() => setProfiling(true)}>{tr("team3.edit_profile")}</MenuItem>
+          {canManage && <MenuItem icon={<IconKey />} onSelect={() => newKey.mutate()}>{tr("team3.new_api_key")}</MenuItem>}
+          {canManage && <MenuItem icon={<IconZap />} onSelect={() => setTriggers(true)}>{tr("team3.triggers")}</MenuItem>}
+          {canManage && <MenuItem icon={paused ? <IconPlay /> : <IconPause />} onSelect={() => pause.mutate()}>{paused ? tr("team3.resume") : tr("team3.pause")}</MenuItem>}
+          {canManage && <MenuItem icon={<IconTrash />} danger onSelect={() => setRemoving(true)}>{tr("team3.remove")}</MenuItem>}
         </Menu>
       )}
       {profiling && <ProfileDialog onClose={() => setProfiling(false)} member={a} />}
       {triggers && <AgentTriggersDialog agentUserId={a.userId} agentName={a.name} onClose={() => setTriggers(false)} />}
       <Dialog open={removing} onClose={() => setRemoving(false)} title={`Remove ${a.name}?`} description="Its API keys stop working at once. What it posted stays, under its name."
-        footer={<><Button variant="secondary" onClick={() => setRemoving(false)}>Cancel</Button><Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>Remove</Button></>} />
+        footer={<><Button variant="secondary" onClick={() => setRemoving(false)}>{tr("team3.cancel")}</Button><Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>{tr("team3.remove")}</Button></>} />
     </li>
   );
 }

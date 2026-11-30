@@ -11,6 +11,8 @@ import { Select } from "@/web/components/ui/input";
 import { useProjects } from "./data";
 import { hoursText } from "./time";
 import { tone } from "@/web/components/app-bits";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-work";
 
 interface Dashboard {
   range: { days: number };
@@ -45,6 +47,7 @@ function Panel({ title, children, className }: { title: string; children: React.
 }
 
 export function ReportsPage() {
+  useLang();
   const [days, setDays] = useState("30");
   const [projectId, setProjectId] = useState("");
   const config = useConfig();
@@ -54,41 +57,41 @@ export function ReportsPage() {
   const d = q.data;
   return (
     <div data-testid="reports">
-      <PageHeader title="Reports" description="Where the work stands: tasks by status and person, what's overdue, time per project and the deals pipeline. Values in AUD, ex GST."
+      <PageHeader title={tr("reports.title")} description={tr("reports.description")}
         actions={<div className="flex flex-wrap gap-2">
-          {config.data?.crmTd10 && <Link to="/app/analyses" className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-fg hover:bg-hover">Saved analyses</Link>}
-          <Select aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)} className="h-9 w-auto text-[13px]"><option value="">All projects</option>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
-          <Select aria-label="Range" value={days} onChange={(e) => setDays(e.target.value)} className="h-9 w-auto text-[13px]"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></Select>
+          {config.data?.crmTd10 && <Link to="/app/analyses" className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-fg hover:bg-hover">{tr("reports.saved_analyses")}</Link>}
+          <Select aria-label={tr("reports.project_aria")} value={projectId} onChange={(e) => setProjectId(e.target.value)} className="h-9 w-auto text-[13px]"><option value="">{tr("reports.all_projects")}</option>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+          <Select aria-label={tr("reports.range_aria")} value={days} onChange={(e) => setDays(e.target.value)} className="h-9 w-auto text-[13px]"><option value="7">{tr("reports.range.7d")}</option><option value="30">{tr("reports.range.30d")}</option><option value="90">{tr("reports.range.90d")}</option></Select>
         </div>} />
       {q.isError ? <Card className="p-6"><LoadError onRetry={() => q.refetch()} /></Card> : !d ? <div className="grid gap-4 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}</div> : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Kpi icon={<IconCircleDot className="h-4 w-4" />} label="Open tasks" value={String(d.tasks.open)} sub={`${d.tasks.createdInRange} new in ${d.range.days} days`} />
-            <Kpi icon={<IconWarning className="h-4 w-4" />} label="Overdue" value={String(d.tasks.overdue)} tone={d.tasks.overdue ? "text-warn" : ""} sub={d.tasks.overdue ? "Past their due date" : "Nothing late"} />
-            <Kpi icon={<IconCheckCircle className="h-4 w-4" />} label="Done" value={String(d.tasks.completedInRange)} sub={`in the last ${d.range.days} days`} />
-            <Kpi icon={<IconClock className="h-4 w-4" />} label="Time logged" value={hoursText(d.time.totalSeconds)} sub={`in the last ${d.range.days} days`} />
+            <Kpi icon={<IconCircleDot className="h-4 w-4" />} label={tr("reports.kpi.open_tasks")} value={String(d.tasks.open)} sub={tr("reports.kpi.new_in_days", { count: d.tasks.createdInRange, days: d.range.days })} />
+            <Kpi icon={<IconWarning className="h-4 w-4" />} label={tr("reports.kpi.overdue")} value={String(d.tasks.overdue)} tone={d.tasks.overdue ? "text-warn" : ""} sub={d.tasks.overdue ? tr("reports.kpi.past_due") : tr("reports.kpi.nothing_late")} />
+            <Kpi icon={<IconCheckCircle className="h-4 w-4" />} label={tr("reports.kpi.done")} value={String(d.tasks.completedInRange)} sub={tr("reports.kpi.in_last_days", { days: d.range.days })} />
+            <Kpi icon={<IconClock className="h-4 w-4" />} label={tr("reports.kpi.time_logged")} value={hoursText(d.time.totalSeconds)} sub={tr("reports.kpi.in_last_days", { days: d.range.days })} />
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Tasks by status">
+            <Panel title={tr("reports.panel.by_status")}>
               <div className="h-56" data-testid="chart-status"><ResponsiveContainer><BarChart data={d.tasks.byStatus} margin={{ left: -20, right: 8 }}>
                 <CartesianGrid vertical={false} stroke="var(--color-line)" /><XAxis dataKey="name" {...axis} interval={0} /><YAxis {...axis} allowDecimals={false} /><Tooltip {...tip} />
                 <Bar dataKey="count" name="Tasks" radius={[4, 4, 0, 0]}>{d.tasks.byStatus.map((s) => <Cell key={s.name} fill={s.color} />)}</Bar>
               </BarChart></ResponsiveContainer></div>
             </Panel>
-            <Panel title="Open tasks by person">
+            <Panel title={tr("reports.panel.open_by_person")}>
               <div className="h-56" data-testid="chart-assignee"><ResponsiveContainer><BarChart data={d.tasks.byAssignee} layout="vertical" margin={{ left: 10, right: 8 }}>
                 <CartesianGrid horizontal={false} stroke="var(--color-line)" /><XAxis type="number" {...axis} allowDecimals={false} /><YAxis type="category" dataKey="name" {...axis} width={110} /><Tooltip {...tip} /><Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="open" name="Open" stackId="a" fill="var(--color-brand)" /><Bar dataKey="overdue" name="Of which overdue" fill="var(--color-warn)" radius={[0, 4, 4, 0]} />
               </BarChart></ResponsiveContainer></div>
             </Panel>
-            <Panel title="Tasks done per day">
+            <Panel title={tr("reports.panel.done_per_day")}>
               <div className="h-56"><ResponsiveContainer><BarChart data={d.tasks.completedByDay} margin={{ left: -20, right: 8 }}>
                 <CartesianGrid vertical={false} stroke="var(--color-line)" /><XAxis dataKey="day" {...axis} tickFormatter={(v: string) => new Date(`${v}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" })} minTickGap={24} /><YAxis {...axis} allowDecimals={false} /><Tooltip {...tip} />
                 <Bar dataKey="count" name="Done" fill="var(--color-ok)" radius={[3, 3, 0, 0]} />
               </BarChart></ResponsiveContainer></div>
             </Panel>
-            <Panel title="Time per project">
-              {!d.time.byProject.length ? <p className="py-16 text-center text-[13px] text-muted">No time logged in this range.</p> : (
+            <Panel title={tr("reports.panel.time_per_project")}>
+              {!d.time.byProject.length ? <p className="py-16 text-center text-[13px] text-muted">{tr("reports.no_time_logged")}</p> : (
                 <div className="flex h-56 items-center gap-4" data-testid="chart-time">
                   <div className="h-full flex-1"><ResponsiveContainer><PieChart>
                     <Pie data={d.time.byProject} dataKey="seconds" nameKey="name" innerRadius="55%" outerRadius="85%" paddingAngle={2} stroke="none">{d.time.byProject.map((p) => <Cell key={p.name} fill={p.color} />)}</Pie>
@@ -100,22 +103,22 @@ export function ReportsPage() {
             </Panel>
           </div>
           <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
-            <Panel title="Deals pipeline (AUD)">
+            <Panel title={tr("reports.panel.deals_pipeline")}>
               <div className="mb-2 flex gap-6 text-[12.5px] text-muted"><span>Open <b className="text-fg tabular-nums">{aud(d.deals.openValue)}</b> in {d.deals.openCount} deals</span><span>Won <b className="text-ok tabular-nums">{aud(d.deals.wonValue)}</b></span></div>
               <div className="h-52" data-testid="chart-deals"><ResponsiveContainer><BarChart data={d.deals.pipeline} margin={{ left: 0, right: 8 }}>
                 <CartesianGrid vertical={false} stroke="var(--color-line)" /><XAxis dataKey="name" {...axis} /><YAxis {...axis} tickFormatter={(v: number) => (v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${v}`)} /><Tooltip {...tip} formatter={(v) => aud(Number(v))} />
                 <Bar dataKey="value" name="Value" radius={[4, 4, 0, 0]}>{d.deals.pipeline.map((s) => <Cell key={s.stage} fill={STAGE_COLOR[s.stage] ?? "#8e8e93"} />)}</Bar>
               </BarChart></ResponsiveContainer></div>
-              <Link to="/app/deals" className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] text-brand-hover hover:underline"><IconHandshake className="h-3.5 w-3.5" />Open the deals board</Link>
+              <Link to="/app/deals" className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] text-brand-hover hover:underline"><IconHandshake className="h-3.5 w-3.5" />{tr("reports.open_deals_board")}</Link>
             </Panel>
-            <Panel title="Overdue">
-              {!d.tasks.overdueList.length ? <p className="py-10 text-center text-[13px] text-muted">Nothing is overdue.</p> : (
+            <Panel title={tr("reports.panel.overdue")}>
+              {!d.tasks.overdueList.length ? <p className="py-10 text-center text-[13px] text-muted">{tr("reports.nothing_overdue")}</p> : (
                 <ul className="divide-y divide-line text-[13px]">
                   {d.tasks.overdueList.map((t) => (
                     <li key={t.id}><Link to={`/app/tasks?view=list&task=${t.id}`} className="flex items-center gap-2 py-2 hover:text-fg">
                       <span className="font-mono text-[12px] text-subtle">{t.ref}</span><span className="truncate">{t.title}</span>
                       <span className="ml-auto shrink-0 text-[12px] text-warn">{t.due ? new Date(t.due).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }) : ""}</span>
-                      <span className="hidden w-24 shrink-0 truncate text-right text-[12px] text-muted sm:inline">{t.assignee ?? "Nobody"}</span>
+                      <span className="hidden w-24 shrink-0 truncate text-right text-[12px] text-muted sm:inline">{t.assignee ?? tr("reports.nobody")}</span>
                     </Link></li>
                   ))}
                 </ul>

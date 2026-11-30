@@ -13,10 +13,10 @@ const STORE = "multies.lang";
 // R104B: English starts with public/auth strings and grows when app or page chunks load.
 const english: Record<string, Bundle[string]> = { ...enPublic };
 const bundles: Partial<Record<UiLang, Bundle>> = { en: english };
-// R104B: each language is the first wave plus the second (w2), two small chunks fetched together.
+// R104B+R104C: each language loads the core bundle plus w2 and w3 chunks fetched together.
 const loaders: Record<Exclude<UiLang, "en">, () => Promise<Bundle>> = {
-  ne: () => Promise.all([import("./ne"), import("./w2/ne")]).then(([a, b]) => ({ ...a.ne, ...b.ne })),
-  hi: () => Promise.all([import("./hi"), import("./w2/hi")]).then(([a, b]) => ({ ...a.hi, ...b.hi })),
+  ne: () => Promise.all([import("./ne"), import("./w2/ne"), import("./w3/ne")]).then(([a, b, c]) => ({ ...a.ne, ...b.ne, ...c.ne })),
+  hi: () => Promise.all([import("./hi"), import("./w2/hi"), import("./w3/hi")]).then(([a, b, c]) => ({ ...a.hi, ...b.hi, ...c.hi })),
 };
 /** R104B: adds a page area's English (called once by each w2/en-*.ts module when its page loads). */
 export function addEnglish(b: Bundle) { Object.assign(english, b); }

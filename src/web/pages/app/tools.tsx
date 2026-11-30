@@ -38,6 +38,8 @@ import { toast } from "sonner";
 import { forgetFiles, keepFiles, keptFiles } from "@/web/lib/kept-files"; // R74: a picked file survives a reload
 import { useLeaveGuard } from "@/web/components/tools/leave-guard"; // R74: ask before a picked file is lost
 import { RESTORED_LINE } from "./tools-editors/keep-source";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-channels";
 
 // Tools UX: the auto redact flow is only loaded when someone opens it.
 const AutoRedactPanel = lazyPage(() => import("@/web/components/tools/auto-redact"), "AutoRedactPanel");
@@ -126,6 +128,7 @@ function keptOptions(op: string): Record<string, string> | null {
 }
 
 export function ToolsPage() {
+  useLang();
   const config = useConfig();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -510,9 +513,9 @@ export function ToolsPage() {
 
   const searchBox = (compact?: boolean) => (
     <label className={`relative block ${compact ? "" : "max-w-xl"}`}>
-      <span className="sr-only">Search tools</span>
+      <span className="sr-only">{tr("tools3.search_aria")}</span>
       <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
-      <input ref={compact ? undefined : search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={compact ? "Search tools" : "Search, like compress"}
+      <input ref={compact ? undefined : search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={compact ? tr("tools3.search_aria") : tr("tools3.search_placeholder")}
         onKeyDown={(e) => { if (e.key === "Enter") { const first = searchEntries(shownEntries, query)[0]; if (first) pick(first); } if (e.key === "Escape") setQuery(""); }}
         data-testid={compact ? "tools-search-rail" : "tools-search"}
         className={`w-full rounded-xl border border-line bg-surface pl-9 pr-9 text-[14px] placeholder:text-subtle ${ring} ${compact ? "h-9" : "h-11 max-sm:h-12 max-sm:text-[16px]"}`} />
@@ -541,8 +544,8 @@ export function ToolsPage() {
         {leaveGuard}
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h1 className="large-title">Tools</h1>
-            <p className="mt-1 text-sm text-muted">Edit, convert and secure files without leaving Multies.</p>
+            <h1 className="large-title">{tr("tools3.title")}</h1>
+            <p className="mt-1 text-sm text-muted">{tr("tools3.subtitle")}</p>
           </div>
           {usage}
         </div>
@@ -554,7 +557,7 @@ export function ToolsPage() {
               <div className="flex items-center gap-3 rounded-xl border border-brand/30 bg-brand/5 px-3 py-2.5 text-sm" data-testid="tools-hand">
                 <IconFile className="h-4 w-4 shrink-0 text-brand" aria-hidden />
                 <span className="min-w-0 flex-1"><span className="text-muted">{listFiles.length ? "Pick a tool for " : "From your mail: "}</span><span className="font-medium" title={handName}>{middleTruncate(handName, 44)}</span></span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => { setListFiles([]); if (fromMail) dropMail(); }}>Clear</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => { setListFiles([]); if (fromMail) dropMail(); }}>{tr("tools3.clear")}</Button>
               </div>
             ) : (
               <DropAny onFiles={(l) => { setListFiles(l); setQuery(""); }} dragging={dragging} />
@@ -562,19 +565,19 @@ export function ToolsPage() {
           </div>
 
           {info.isLoading ? (
-            <div role="status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading tools">{Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className="h-[62px] rounded-xl" />)}</div>
+            <div role="status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label={tr("tools3.loading_tools")}>{Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className="h-[62px] rounded-xl" />)}</div>
           ) : (
             <>
               {!query && !handName && keptRuns.length > 0 && (
                 <section aria-labelledby="tools-kept" data-testid="tools-kept">
-                  <h2 id="tools-kept" className="mb-2 text-[13px] font-semibold text-muted">Your runs in this tab</h2>
+                  <h2 id="tools-kept" className="mb-2 text-[13px] font-semibold text-muted">{tr("tools3.kept_runs")}</h2>
                   <div className="space-y-2">
                     {keptRuns.map(({ r, e }) => (
                       <button key={r.op} type="button" onClick={() => pick(e)} data-testid={`kept-${r.op}`}
                         className={`flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-left text-[14px] hover:bg-hover max-sm:min-h-11 ${ring}`}>
                         <ToolIcon e={e} size="sm" />
                         <span className="min-w-0 flex-1 truncate"><span className="font-medium">{e.name}</span><span className="text-muted">, <MidName name={r.name} phone={20} desk={44} /></span></span>
-                        <span className="shrink-0 text-[13px] font-medium text-brand">Open</span>
+                        <span className="shrink-0 text-[13px] font-medium text-brand">{tr("tools3.open")}</span>
                       </button>
                     ))}
                   </div>
@@ -582,7 +585,7 @@ export function ToolsPage() {
               )}
               {!query && !handName && recents.length > 0 && (
                 <section aria-labelledby="tools-recent">
-                  <h2 id="tools-recent" className="mb-2 text-[13px] font-semibold text-muted">{recentKeys().length ? "Recent" : "Popular"}</h2>
+                  <h2 id="tools-recent" className="mb-2 text-[13px] font-semibold text-muted">{recentKeys().length ? tr("tools3.recent") : tr("tools3.popular")}</h2>
                   <div className="flex flex-wrap gap-2 pb-1">
                     {recents.map((e) => (
                       <button key={e.key} type="button" onClick={() => pick(e)} data-testid={`recent-${e.key}`}
@@ -811,7 +814,7 @@ export function ToolsPage() {
                         )}
                         {phase.limit && (
                           <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:pl-8">
-                            <Link to="/app/settings/billing" className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-medium hover:bg-hover max-sm:min-h-11">See plans</Link>
+                            <Link to="/app/settings/billing" className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-medium hover:bg-hover max-sm:min-h-11">{tr("tools3.see_plans")}</Link>
                           </div>
                         )}
                       </div>
@@ -825,7 +828,7 @@ export function ToolsPage() {
                           <Button type="button" size="lg" onClick={run} disabled={!ready} data-testid="tools-run" className="max-sm:w-full">{tool.label}</Button>
                           {noneLeft && left ? (
                             <span className="text-[13px] text-muted max-sm:text-center" data-testid="tools-none-left">
-                              {noRunsLine(left, tz())} <Link to="/app/settings/billing" className="font-medium text-brand hover:underline">See plans</Link>
+                              {noRunsLine(left, tz())} <Link to="/app/settings/billing" className="font-medium text-brand hover:underline">{tr("tools3.see_plans")}</Link>
                             </span>
                           ) : hint ? <span className="text-[13px] text-muted max-sm:text-center" data-testid="tools-hint">{hint}</span>
                             : notice ? <span className="text-[13px] text-muted max-sm:text-center" role="status" data-testid="tools-notice">{notice}</span> : null}
@@ -838,7 +841,7 @@ export function ToolsPage() {
               </>
             )}
           </section>
-          <p className="mt-3 px-1 text-[12.5px] text-subtle">Files are processed on our document server in Singapore and deleted within an hour.</p>
+          <p className="mt-3 px-1 text-[12.5px] text-subtle">{tr("tools3.privacy_note")}</p>
         </div>
       </div>
     </div>
@@ -846,9 +849,10 @@ export function ToolsPage() {
 }
 
 function ToolSkeleton() {
+  useLang();
   return (
-    <div role="status" className="w-full lg:grid lg:grid-cols-[236px_minmax(0,1fr)] lg:gap-6" aria-busy="true" aria-label="Loading tool">
-      <h1 className="sr-only">Tools</h1>
+    <div role="status" className="w-full lg:grid lg:grid-cols-[236px_minmax(0,1fr)] lg:gap-6" aria-busy="true" aria-label={tr("tools3.loading_tool")}>
+      <h1 className="sr-only">{tr("tools3.title")}</h1>
       <div className="hidden space-y-2 lg:block">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-7 w-full" />)}</div>
       <div className="space-y-4 rounded-2xl border border-line p-6"><Skeleton className="h-11 w-64" /><Skeleton className="h-40 w-full rounded-2xl" /><Skeleton className="h-11 w-40" /></div>
     </div>
@@ -857,17 +861,18 @@ function ToolSkeleton() {
 
 /** The landing's "drop any file" bar: drop, choose or paste a file and the list shows only what takes it. */
 function DropAny({ onFiles, dragging }: { onFiles: (f: File[]) => void; dragging: boolean }) {
+  useLang();
   const ref = useRef<HTMLInputElement>(null);
   return (
     // R77: a big drop zone (the whole page takes a drop too): the first thing on Tools, in the workspace's colours.
     <div className={`flex items-center gap-3 rounded-2xl border-2 border-dashed px-4 py-3.5 transition-[border-color,background-color] duration-150 sm:flex-col sm:justify-center sm:gap-2 sm:px-6 sm:py-9 sm:text-center ${dragging ? "border-brand bg-brand-soft" : "border-line-strong bg-surface hover:border-brand/50"}`} data-testid="tools-drop-any">
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand sm:h-14 sm:w-14 sm:rounded-2xl [&_svg]:h-5 [&_svg]:w-5 sm:[&_svg]:h-7 sm:[&_svg]:w-7" aria-hidden><IconFileUp /></span>
       <div className="min-w-0 flex-1 sm:flex-none">
-        <p className="text-[14.5px] font-semibold sm:text-[17px]"><span className="max-sm:hidden">Drop any file here</span><span className="sm:hidden">Start with a file</span></p>
-        <p className="text-[13px] text-muted">See only the tools that work on it. PDF, Word, Excel, images and more.</p>
+        <p className="text-[14.5px] font-semibold sm:text-[17px]"><span className="max-sm:hidden">{tr("tools3.drop_here")}</span><span className="sm:hidden">{tr("tools3.start_file")}</span></p>
+        <p className="text-[13px] text-muted">{tr("tools3.drop_hint")}</p>
       </div>
-      <Button type="button" variant="secondary" className="sm:mt-1" onClick={() => ref.current?.click()}>Choose a file</Button>
-      <input ref={ref} type="file" className="sr-only" aria-label="Choose a file to see its tools" data-testid="tools-any-input" onChange={(e) => { if (e.target.files?.length) onFiles([...e.target.files]); e.target.value = ""; }} />
+      <Button type="button" variant="secondary" className="sm:mt-1" onClick={() => ref.current?.click()}>{tr("tools3.choose_file")}</Button>
+      <input ref={ref} type="file" className="sr-only" aria-label={tr("tools3.choose_file_aria")} data-testid="tools-any-input" onChange={(e) => { if (e.target.files?.length) onFiles([...e.target.files]); e.target.value = ""; }} />
     </div>
   );
 }
@@ -880,13 +885,14 @@ function FileBadge({ name, big }: { name: string; big?: boolean }) {
 }
 
 function Progress({ phase, tool, elapsed, waking, onCancel }: { phase: Phase; tool: ToolDef; elapsed: number; waking: boolean; onCancel: () => void }) {
+  useLang();
   const uploading = phase.kind === "uploading";
   const p = phase.kind === "working" ? phase.job.progress : undefined;
   const pct = uploading ? (phase.waking ? null : phase.pct) : p && p.total > 0 ? Math.round((p.done / p.total) * 100) : null;
   const offline = phase.kind === "working" && !!phase.offline;
-  const line = uploading ? (phase.waking ? "Starting up" : phase.pct >= 100 ? "Sending to the document engine" : `Uploading ${phase.pct}%`)
-    : offline ? "You're offline. Waiting to reconnect" : phase.kind === "working" ? waitLine(tool, phase.job, phase.slow) : "";
-  const steps = ["Upload", "Work", "Done"];
+  const line = uploading ? (phase.waking ? tr("tools3.starting_up") : phase.pct >= 100 ? tr("tools3.sending_engine") : `Uploading ${phase.pct}%`)
+    : offline ? tr("tools3.offline") : phase.kind === "working" ? waitLine(tool, phase.job, phase.slow) : "";
+  const steps = [tr("tools3.step.upload"), tr("tools3.step.work"), tr("tools3.step.done")];
   const at = uploading ? 0 : 1;
   return (
     <div className="space-y-2.5" aria-live="polite">

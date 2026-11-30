@@ -10,6 +10,8 @@ import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Input } from "@/web/components/ui/input";
 import { IconAgent, IconPause, IconSearch } from "@/web/components/ui/icon";
 import { LoadFailure } from "@/web/components/load-error-t1g";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-admin";
 
 type Kind = "agent" | "agent_member" | "api_key" | "oauth_app" | "flow" | "rule" | "trigger" | "webhook" | "incoming_hook";
 type Category = "all" | "agents" | "keys" | "automation" | "triggers" | "webhooks";
@@ -43,26 +45,30 @@ interface AiControlResponse {
   canManage: boolean;
 }
 
-const KIND_LABEL: Record<Kind, string> = {
-  agent: "Agent inbox",
-  agent_member: "Agent member",
-  api_key: "API key",
-  oauth_app: "OAuth app",
-  flow: "Flow",
-  rule: "Rule",
-  trigger: "Trigger",
-  webhook: "Webhook",
-  incoming_hook: "Incoming hook",
-};
+function kindLabel(kind: Kind): string {
+  switch (kind) {
+    case "agent": return tr("aicontrol.kind.agent");
+    case "agent_member": return tr("aicontrol.kind.agent_member");
+    case "api_key": return tr("aicontrol.kind.api_key");
+    case "oauth_app": return tr("aicontrol.kind.oauth_app");
+    case "flow": return tr("aicontrol.kind.flow");
+    case "rule": return tr("aicontrol.kind.rule");
+    case "trigger": return tr("aicontrol.kind.trigger");
+    case "webhook": return tr("aicontrol.kind.webhook");
+    case "incoming_hook": return tr("aicontrol.kind.incoming_hook");
+  }
+}
 
-const CATEGORIES: { key: Category; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "agents", label: "Agents" },
-  { key: "keys", label: "Keys and OAuth" },
-  { key: "automation", label: "Flows and rules" },
-  { key: "triggers", label: "Triggers" },
-  { key: "webhooks", label: "Webhooks" },
-];
+function categories(): { key: Category; label: string }[] {
+  return [
+    { key: "all", label: tr("aicontrol.cat.all") },
+    { key: "agents", label: tr("aicontrol.cat.agents") },
+    { key: "keys", label: tr("aicontrol.cat.keys") },
+    { key: "automation", label: tr("aicontrol.cat.automation") },
+    { key: "triggers", label: tr("aicontrol.cat.triggers") },
+    { key: "webhooks", label: tr("aicontrol.cat.webhooks") },
+  ];
+}
 
 function matchesCategory(kind: Kind, category: Category): boolean {
   switch (category) {
@@ -77,6 +83,7 @@ function matchesCategory(kind: Kind, category: Category): boolean {
 
 /** MPLAT-32: unified AI and automation control inventory with per-item switches and Pause all. */
 export function AiControlPage() {
+  useLang();
   const qc = useQueryClient();
   const [category, setCategory] = useState<Category>("all");
   const [query, setQuery] = useState("");
@@ -111,41 +118,41 @@ export function AiControlPage() {
     return list.filter((it) => {
       if (!matchesCategory(it.kind, category)) return false;
       if (!term) return true;
-      return `${it.name} ${it.subtitle} ${it.owner ?? ""} ${it.scope} ${KIND_LABEL[it.kind]}`.toLowerCase().includes(term);
+      return `${it.name} ${it.subtitle} ${it.owner ?? ""} ${it.scope} ${kindLabel(it.kind)}`.toLowerCase().includes(term);
     });
   }, [q.data?.items, category, query]);
 
   return (
     <>
       <PageHeader
-        title="AI and automation"
-        description="Every agent, API key, connected AI app, flow, rule, trigger and webhook in one place."
+        title={tr("aicontrol.title")}
+        description={tr("aicontrol.description")}
         actions={q.data?.canManage ? (
           <ConfirmButton
             size="sm"
             variant="secondary"
-            armedLabel="Confirm pause all"
+            armedLabel={tr("aicontrol.pause_all_armed")}
             disabled={pauseAll.isPending}
             data-testid="ai-control-pause-all"
             onConfirm={() => pauseAll.mutate()}
           >
-            <IconPause className="h-4 w-4" />Pause all
+            <IconPause className="h-4 w-4" />{tr("aicontrol.pause_all")}
           </ConfirmButton>
         ) : undefined}
       />
 
       {q.data && (
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="ai-control-summary">
-          <Card className="p-3"><div className="text-xs text-subtle">Total</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.total}</div></Card>
-          <Card className="p-3"><div className="text-xs text-subtle">Active</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.active}</div></Card>
-          <Card className="p-3"><div className="text-xs text-subtle">Paused</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.paused}</div></Card>
-          <Card className="p-3"><div className="text-xs text-subtle">Keys and OAuth</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.keysAndOauth}</div></Card>
+          <Card className="p-3"><div className="text-xs text-subtle">{tr("aicontrol.stat.total")}</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.total}</div></Card>
+          <Card className="p-3"><div className="text-xs text-subtle">{tr("aicontrol.stat.active")}</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.active}</div></Card>
+          <Card className="p-3"><div className="text-xs text-subtle">{tr("aicontrol.stat.paused")}</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.paused}</div></Card>
+          <Card className="p-3"><div className="text-xs text-subtle">{tr("aicontrol.stat.keys_oauth")}</div><div className="mt-1 text-lg font-semibold tabular-nums">{q.data.counts.keysAndOauth}</div></Card>
         </div>
       )}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="AI and automation categories" className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-surface p-0.5 text-[13px]">
-          {CATEGORIES.map((c) => (
+        <div role="tablist" aria-label={tr("aicontrol.cats_aria")} className="inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-surface p-0.5 text-[13px]">
+          {categories().map((c) => (
             <button
               key={c.key}
               type="button"
@@ -159,9 +166,9 @@ export function AiControlPage() {
           ))}
         </div>
         <label className="relative w-full sm:w-64">
-          <span className="sr-only">Filter AI and automation</span>
+          <span className="sr-only">{tr("aicontrol.search_aria")}</span>
           <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name, owner or scope" className="pl-8" data-testid="ai-control-search" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("aicontrol.search_placeholder")} className="pl-8" data-testid="ai-control-search" />
         </label>
       </div>
 
@@ -170,7 +177,7 @@ export function AiControlPage() {
       ) : q.isError ? (
         <Card className="p-6"><LoadFailure error={q.error} onRetry={() => q.refetch()} /></Card>
       ) : !filtered.length ? (
-        <Card><EmptyState icon={<IconAgent />} title="Nothing matching here" body="No agents, keys, flows, triggers or webhooks match this filter yet." /></Card>
+        <Card><EmptyState icon={<IconAgent />} title={tr("aicontrol.empty_title")} body={tr("aicontrol.empty_body")} /></Card>
       ) : (
         <Card className="divide-y divide-line overflow-hidden" data-testid="ai-control-list">
           {filtered.map((item) => (
@@ -178,8 +185,8 @@ export function AiControlPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link to={item.href} className="truncate font-medium text-fg hover:underline">{item.name}</Link>
-                  <Badge tone="neutral">{KIND_LABEL[item.kind]}</Badge>
-                  {item.active ? <Badge tone="ok" dot>Active</Badge> : <Badge tone="warn" dot>Paused</Badge>}
+                  <Badge tone="neutral">{kindLabel(item.kind)}</Badge>
+                  {item.active ? <Badge tone="ok" dot>{tr("aicontrol.status.active")}</Badge> : <Badge tone="warn" dot>{tr("aicontrol.status.paused")}</Badge>}
                 </div>
                 <p className="mt-0.5 truncate text-xs text-subtle">
                   {item.subtitle}
@@ -200,10 +207,10 @@ export function AiControlPage() {
                     <ConfirmButton
                       size="sm"
                       variant="ghost"
-                      armedLabel="Tap again to revoke"
+                      armedLabel={tr("aicontrol.revoke_armed")}
                       onConfirm={() => toggle.mutate({ kind: item.kind, id: item.id, active: false })}
                     >
-                      Revoke
+                      {tr("aicontrol.revoke")}
                     </ConfirmButton>
                   )}
                 </div>

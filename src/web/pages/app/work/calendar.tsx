@@ -94,11 +94,12 @@ function nepaliMonthHooks(locale: string | null | undefined) {
 /** R48 mobile web: tasks by day, Overdue first, 56 px rows that open the task. */
 function PhoneAgenda({ tasks, onOpen }: { tasks: Task[]; onOpen: (id: string) => void }) {
   const days = useMemo(() => agendaDays(tasks, new Date()), [tasks]);
+  const todayLabel = tr("myday.today");
   return (
     <div className="space-y-5" data-testid="calendar-agenda">
       {days.map((d) => (
         <section key={d.key} aria-label={d.label}>
-          <h2 className={cn("mb-1.5 px-1 text-[13px] font-semibold uppercase tracking-[0.04em]", d.overdue ? "text-bad" : d.label === "Today" ? "text-brand-hover" : "text-subtle")}>
+          <h2 className={cn("mb-1.5 px-1 text-[13px] font-semibold uppercase tracking-[0.04em]", d.overdue ? "text-bad" : (d.label === "Today" || d.label === todayLabel) ? "text-brand-hover" : "text-subtle")}>
             {d.label}{d.items.length > 0 && <span className="ml-1.5 font-normal normal-case tracking-normal text-subtle">{d.items.length}</span>}
           </h2>
           {d.items.length === 0

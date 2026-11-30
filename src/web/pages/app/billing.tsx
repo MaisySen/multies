@@ -19,6 +19,8 @@ import { Section } from "./settings";
 import { LOCALE } from "@/shared/locale";
 import { EXCL_GST, formatCents } from "@/shared/money";
 import { tz } from "@/web/lib/format";
+import { tr, useLang } from "@/web/i18n";
+import "@/web/i18n/w3/en-finance";
 
 interface BillingInfo {
   enabled: boolean;
@@ -46,12 +48,20 @@ interface Invoice { id: string; number: string | null; status: string; total: nu
 
 /** Stripe amounts (invoices, proration previews) carry their currency: "A$3.50" for AUD (src/shared/money.ts). */
 const money = (cents: number, currency: string) => formatCents(cents, currency);
-const STATUS: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
-  active: { label: "Active", tone: "ok" }, trialing: { label: "Trial", tone: "ok" }, past_due: { label: "Payment overdue", tone: "warn" },
-  unpaid: { label: "Unpaid", tone: "bad" }, canceled: { label: "Cancelled", tone: "neutral" }, incomplete: { label: "Incomplete", tone: "warn" },
-};
+function billingStatusLabel(s: string): { label: string; tone: "ok" | "warn" | "bad" | "neutral" } {
+  switch (s) {
+    case "active": return { label: tr("billing3.status.active"), tone: "ok" };
+    case "trialing": return { label: tr("billing3.status.trialing"), tone: "ok" };
+    case "past_due": return { label: tr("billing3.status.past_due"), tone: "warn" };
+    case "unpaid": return { label: tr("billing3.status.unpaid"), tone: "bad" };
+    case "canceled": return { label: tr("billing3.status.canceled"), tone: "neutral" };
+    case "incomplete": return { label: tr("billing3.status.incomplete"), tone: "warn" };
+    default: return { label: s, tone: "neutral" };
+  }
+}
 
 export function BillingSettings() {
+  useLang();
   const qc = useQueryClient();
   const me = useMe();
   const [params, setParams] = useSearchParams();
@@ -105,7 +115,7 @@ export function BillingSettings() {
   if (billing.error) return <Card className="p-0" data-testid="billing-error"><LoadFailure error={billing.error} onRetry={() => billing.refetch()} block /></Card>;
   const b = billing.data;
   const sub = b.subscription;
-  const status = sub?.status ? STATUS[sub.status] ?? { label: sub.status, tone: "neutral" as const } : null;
+  const status = sub?.status ? billingStatusLabel(sub.status) : null;
   const paidFlow = b.enabled && !isDemo;
   const hasLiveSub = !!sub && ["active", "trialing", "past_due"].includes(sub.status ?? "");
   const legacy = !!b.plan.legacy;
@@ -121,14 +131,14 @@ export function BillingSettings() {
 
   const gb = (mb: number) => `${(mb / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
   const meters: { label: string; used: number; max: number; show?: (n: number) => string }[] = [
-    { label: "Domains", used: b.usage.domains, max: b.limits.domains },
-    { label: "Mailboxes", used: b.usage.mailboxes, max: b.limits.mailboxes },
-    { label: "People", used: b.usage.seats, max: b.limits.seats },
-    { label: "Storage", used: b.usage.storageMb, max: b.limits.storageMb, show: gb },
-    { label: "Sent today", used: b.usage.sendsToday, max: b.limits.dailySends },
-    { label: "Agent inboxes", used: b.usage.agentInboxes, max: b.limits.agentInboxes },
-    { label: "Agent messages this month", used: b.usage.agentMessages, max: b.limits.agentMessagesMonthly },
-    { label: "Aliases", used: b.usage.aliases, max: b.limits.aliases },
+    { label: tr("billing3.meter.domains"), used: b.usage.domains, max: b.limits.domains },
+    { label: tr("billing3.meter.mailboxes"), used: b.usage.mailboxes, max: b.limits.mailboxes },
+    { label: tr("billing3.meter.people"), used: b.usage.seats, max: b.limits.seats },
+    { label: tr("billing3.meter.storage"), used: b.usage.storageMb, max: b.limits.storageMb, show: gb },
+    { label: tr("billing3.meter.sent_today"), used: b.usage.sendsToday, max: b.limits.dailySends },
+    { label: tr("billing3.meter.agent_inboxes"), used: b.usage.agentInboxes, max: b.limits.agentInboxes },
+    { label: tr("billing3.meter.agent_messages"), used: b.usage.agentMessages, max: b.limits.agentMessagesMonthly },
+    { label: tr("billing3.meter.aliases"), used: b.usage.aliases, max: b.limits.aliases },
   ];
 
   return (
@@ -148,7 +158,7 @@ export function BillingSettings() {
         <p className="rounded-lg border border-warn/25 bg-warn-soft px-3 py-2 text-sm text-warn" role="status">Stripe test mode. Checkout takes test cards only (4242 4242 4242 4242, any future date, any CVC). Nothing is charged.</p>
       )}
 
-      <Section title="Your plan" description="Free forever, priced per business, never per person. Limits change the moment your add-ons do.">
+      <Section title={tr("billing3.your_plan")} description={tr("billing3.your_plan_desc")}>
         {/* R39 premium pass 4: the plan as a hero card on the accent, with the price, status and a compare sheet. */}
         <div className="relative overflow-hidden rounded-2xl border border-brand/20 bg-gradient-to-br from-brand-soft via-surface to-surface p-5 shadow-card sm:p-6" data-testid="plan-hero">
           <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-brand/10 blur-2xl" aria-hidden />
@@ -157,21 +167,21 @@ export function BillingSettings() {
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand text-white shadow-[0_6px_16px_-6px_rgb(0_113_227/0.6)] [&_svg]:h-6 [&_svg]:w-6" aria-hidden><IconCrown /></span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[26px] font-semibold leading-tight tracking-tight">{legacy ? `${b.plan.name} (legacy plan)` : "Free"}</span>
+                  <span className="text-[26px] font-semibold leading-tight tracking-tight">{legacy ? tr("billing3.legacy_plan", { name: b.plan.name }) : tr("billing3.free")}</span>
                   {status && <Badge tone={status.tone} dot>{status.label}</Badge>}
                 </div>
                 <span className="block whitespace-nowrap text-sm text-muted">
-                  {b.charge.amount === 0 ? "A$0, nothing to pay" : `${formatPlanPrice(b.charge.amount)} a ${b.charge.interval === "year" ? "year" : "month"}`}
+                  {b.charge.amount === 0 ? tr("billing3.zero_to_pay") : b.charge.interval === "year" ? tr("billing3.per_year", { price: formatPlanPrice(b.charge.amount) }) : tr("billing3.per_month", { price: formatPlanPrice(b.charge.amount) })}
                 </span>
               </div>
             </div>
           </div>
-          <ul className="relative mt-4 flex flex-wrap gap-2 text-[12.5px] text-muted" aria-label="What every plan includes">
-            {["Per business, never per person", "No card needed", "Add-ons from A$1 a month"].map((x) => (
+          <ul className="relative mt-4 flex flex-wrap gap-2 text-[12.5px] text-muted" aria-label={tr("billing3.includes_aria")}>
+            {[tr("billing3.per_business"), tr("billing3.no_card_needed"), tr("billing3.addons_from")].map((x) => (
               <li key={x} className="inline-flex items-center gap-1.5 rounded-full bg-surface/80 px-2.5 py-1 ring-1 ring-line"><IconCheck className="h-3 w-3 text-ok" />{x}</li>
             ))}
           </ul>
-          <Button variant="secondary" size="sm" className="relative mt-4" onClick={() => setComparing(true)}><IconSliders className="h-4 w-4" />Compare limits</Button>
+          <Button variant="secondary" size="sm" className="relative mt-4" onClick={() => setComparing(true)}><IconSliders className="h-4 w-4" />{tr("billing3.compare_limits")}</Button>
         </div>
         {legacy && <p className="mt-1 text-sm text-muted">Pro and Business are no longer sold, and your plan keeps working with its limits. You can add add-ons to it, or move to Free and keep only the add-ons you need.</p>}
         {sub?.currentPeriodEnd && (
@@ -190,7 +200,7 @@ export function BillingSettings() {
         {sub?.status === "past_due" && !b.dunning && (
           <p className="mt-3 flex items-center gap-2 rounded-lg border border-warn/25 bg-warn-soft px-3 py-2 text-sm text-warn"><IconWarning className="h-4 w-4" />Your last payment failed. Update your card to keep your plan.</p>
         )}
-        <h3 className="mb-3 mt-6 text-[13px] font-semibold text-muted">Usage and limits</h3>
+        <h3 className="mb-3 mt-6 text-[13px] font-semibold text-muted">{tr("billing3.usage_and_limits")}</h3>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3" data-testid="usage-rings">
           {meters.map((m) => (
             <Card key={m.label} className="p-3.5">
@@ -199,11 +209,11 @@ export function BillingSettings() {
           ))}
         </div>
         {paidFlow && b.hasCustomer && isOwner && (
-          <Button variant="secondary" className="mt-5" loading={portal.isPending} onClick={() => portal.mutate()}><IconCreditCard className="h-4 w-4" />Manage billing<IconExternalLink className="h-3.5 w-3.5 opacity-60" /></Button>
+          <Button variant="secondary" className="mt-5" loading={portal.isPending} onClick={() => portal.mutate()}><IconCreditCard className="h-4 w-4" />{tr("billing3.manage_billing")}<IconExternalLink className="h-3.5 w-3.5 opacity-60" /></Button>
         )}
       </Section>
 
-      <Section title="Add-ons" description={`Add only what you need, from A$1 a month. Everything sits on one subscription and one invoice. Pay yearly and get two months free. When your add-ons come to less than ${formatPlanPrice(YEARLY_BELOW_MONTHLY)} a month, they bill once a year, so card fees don't eat a A$1 charge. Prices are ${EXCL_GST}.`}>
+      <Section title={tr("billing3.addons")} description={`Add only what you need, from A$1 a month. Everything sits on one subscription and one invoice. Pay yearly and get two months free. When your add-ons come to less than ${formatPlanPrice(YEARLY_BELOW_MONTHLY)} a month, they bill once a year, so card fees don't eat a A$1 charge. Prices are ${EXCL_GST}.`}>
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card">
           {ADDON_ORDER.map((id) => {
             const a = ADDONS[id];
@@ -217,30 +227,30 @@ export function BillingSettings() {
                   <p className="text-xs text-subtle">{a.description}</p>
                 </div>
                 {isOwner ? (single ? (
-                  <Button size="sm" variant={qty ? "secondary" : "primary"} aria-pressed={!!qty} onClick={() => setQty(id, qty ? 0 : 1)}>{qty ? "Remove" : "Add"}</Button>
+                  <Button size="sm" variant={qty ? "secondary" : "primary"} aria-pressed={!!qty} onClick={() => setQty(id, qty ? 0 : 1)}>{qty ? tr("billing3.remove") : tr("billing3.add")}</Button>
                 ) : (
                   <div className="flex items-center gap-1" role="group" aria-label={`${a.name} quantity`}>
                     <Button size="sm" variant="secondary" className="max-sm:min-w-11" aria-label={`One less ${a.name.toLowerCase()}`} disabled={!qty} onClick={() => setQty(id, qty - 1)}><IconMinus className="h-3.5 w-3.5" /></Button>
                     <output className="w-8 text-center tabular-nums" aria-live="polite">{qty}</output>
                     <Button size="sm" variant="secondary" className="max-sm:min-w-11" aria-label={`One more ${a.name.toLowerCase()}`} disabled={qty >= a.maxQuantity} onClick={() => setQty(id, qty + 1)}><IconPlus className="h-3.5 w-3.5" /></Button>
                   </div>
-                )) : <span className="text-sm tabular-nums text-muted">{qty ? `x ${qty}` : "Not added"}</span>}
+                )) : <span className="text-sm tabular-nums text-muted">{qty ? `x ${qty}` : tr("billing3.not_added")}</span>}
               </li>
             );
           })}
         </ul>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm">
-            <span className="text-muted">{dirty ? "New total: " : "Total: "}</span>
-            <strong className="tabular-nums">{next.amount === 0 ? "A$0" : `${formatPlanPrice(next.amount)} a ${next.interval === "year" ? "year" : "month"}`}</strong>
+            <span className="text-muted">{dirty ? tr("billing3.new_total") : tr("billing3.total")}</span>
+            <strong className="tabular-nums">{next.amount === 0 ? "A$0" : next.interval === "year" ? tr("billing3.per_year", { price: formatPlanPrice(next.amount) }) : tr("billing3.per_month", { price: formatPlanPrice(next.amount) })}</strong>
             {next.interval === "year" && next.amount > 0 && <span className="text-subtle"> ({YEARLY_MONTHS_CHARGED} months for 12, you save {formatPlanPrice(next.yearlySaving)})</span>}
             {/* R62: monthly or yearly with two months free. Under A$5 a month it is yearly only. */}
             {isOwner && paidFlow && canChooseInterval && (
-              <div className="mt-2 inline-flex rounded-lg bg-fill p-0.5 text-[13px]" role="group" aria-label="Billing interval" data-testid="billing-interval">
+              <div className="mt-2 inline-flex rounded-lg bg-fill p-0.5 text-[13px]" role="group" aria-label={tr("billing3.interval_aria")} data-testid="billing-interval">
                 {(["month", "year"] as const).map((i) => (
                   <button key={i} type="button" aria-pressed={next.interval === i} onClick={() => pickInterval(i)}
                     className={cn("rounded-md px-3 py-1 transition-colors motion-reduce:transition-none", next.interval === i ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg")}>
-                    {i === "month" ? "Monthly" : "Yearly, 2 months free"}
+                    {i === "month" ? tr("billing3.monthly") : tr("billing3.yearly_free")}
                   </button>
                 ))}
               </div>
@@ -254,25 +264,25 @@ export function BillingSettings() {
               {legacy && !b.compPlan && hasLiveSub && (
                 <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={dropLegacy} onChange={(e) => { setDropLegacy(e.target.checked); setDraft(chosen); }} />Move to Free, keep these add-ons</label>
               )}
-              {draft && <Button variant="secondary" size="sm" onClick={() => { setDraft(null); setDropLegacy(false); setIntervalChoice(null); }}>Reset</Button>}
+              {draft && <Button variant="secondary" size="sm" onClick={() => { setDraft(null); setDropLegacy(false); setIntervalChoice(null); }}>{tr("billing3.reset")}</Button>}
               <Button disabled={!dirty} loading={save.isPending && !reviewing} onClick={onSave}>
-                {!paidFlow ? "Apply add-ons" : hasLiveSub ? "Review change" : "Continue to checkout"}
+                {!paidFlow ? tr("billing3.apply_addons") : hasLiveSub ? tr("billing3.review_change") : tr("billing3.continue_checkout")}
               </Button>
             </div>
           )}
         </div>
-        {!isOwner && <p className="mt-3 text-xs text-subtle">Only the workspace owner can change add-ons.</p>}
+        {!isOwner && <p className="mt-3 text-xs text-subtle">{tr("billing3.owner_only")}</p>}
       </Section>
 
       {paidFlow && (isOwner || me.data?.organization?.role === "admin") && <ReferralSection />}
 
-      <Section title="Invoices" description="Receipts for every payment, with PDF downloads.">
+      <Section title={tr("billing3.invoices")} description={tr("billing3.invoices_desc")}>
         {!b.enabled ? (
-          <EmptyState className="py-8" icon={<IconReceipt />} art={<ReceiptArt />} title="No invoices" body="Invoices appear here once billing is connected and you add something paid." />
-        ) : invoices.isPending ? <Card className="p-0"><SkeletonRows rows={3} label="Loading invoices" avatar /></Card> : !invoices.data?.length ? (
-          <EmptyState className="py-8" icon={<IconReceipt />} art={<ReceiptArt />} title="No invoices yet" body="Your first invoice appears here after checkout." />
+          <EmptyState className="py-8" icon={<IconReceipt />} art={<ReceiptArt />} title={tr("billing3.no_invoices_disabled_title")} body={tr("billing3.no_invoices_disabled_body")} />
+        ) : invoices.isPending ? <Card className="p-0"><SkeletonRows rows={3} label={tr("billing3.loading_invoices")} avatar /></Card> : !invoices.data?.length ? (
+          <EmptyState className="py-8" icon={<IconReceipt />} art={<ReceiptArt />} title={tr("billing3.no_invoices_title")} body={tr("billing3.no_invoices_body")} />
         ) : (
-          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card" aria-label="Invoices">
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card" aria-label={tr("billing3.invoices")}>
             {invoices.data.map((i) => (
               <li key={i.id} className="flex items-center gap-3 px-4 py-3">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-fill text-muted [&_svg]:h-[18px] [&_svg]:w-[18px]" aria-hidden><IconReceipt /></span>
@@ -280,26 +290,26 @@ export function BillingSettings() {
                   <div className="flex flex-wrap items-center gap-2"><span className="font-medium tabular-nums">{money(i.total, i.currency)}</span><Badge tone={i.status === "paid" ? "ok" : i.status === "open" ? "warn" : "neutral"}>{i.status}</Badge></div>
                   <div className="truncate text-xs text-subtle">{new Date(i.createdAt).toLocaleDateString(LOCALE, { timeZone: tz(), dateStyle: "medium" })} · <span className="font-mono">{i.number ?? i.id}</span></div>
                 </div>
-                {i.pdfUrl && <a className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-brand-hover hover:bg-brand-soft max-sm:min-h-11" href={i.pdfUrl} target="_blank" rel="noreferrer"><IconDocs className="h-3.5 w-3.5" />PDF</a>}
+                {i.pdfUrl && <a className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-brand-hover hover:bg-brand-soft max-sm:min-h-11" href={i.pdfUrl} target="_blank" rel="noreferrer"><IconDocs className="h-3.5 w-3.5" />{tr("billing3.pdf")}</a>}
               </li>
             ))}
           </ul>
         )}
       </Section>
       <ComparePlans open={comparing} onClose={() => setComparing(false)} limits={b.limits} />
-      <Dialog open={reviewing} onClose={() => setReviewing(false)} title="Confirm your add-ons"
-        description="Stripe prorates the change to the day, so you only pay for what you use."
-        footer={<><Button variant="secondary" onClick={() => setReviewing(false)}>Cancel</Button><Button loading={save.isPending} disabled={preview.isPending || !!preview.error} onClick={() => save.mutate()}>Confirm change</Button></>}>
+      <Dialog open={reviewing} onClose={() => setReviewing(false)} title={tr("billing3.confirm_addons")}
+        description={tr("billing3.confirm_desc")}
+        footer={<><Button variant="secondary" onClick={() => setReviewing(false)}>{tr("billing3.cancel_changes")}</Button><Button loading={save.isPending} disabled={preview.isPending || !!preview.error} onClick={() => save.mutate()}>{tr("billing3.confirm_change")}</Button></>}>
         {preview.isPending ? <Skeleton className="h-5 w-64" /> : preview.error ? <p className="text-sm text-bad">{preview.error.message}</p> : preview.data && (
           <div className="space-y-2 text-sm text-muted">
-            <p>From now on: <strong className="text-fg">{formatPlanPrice(preview.data.charge.amount)} a {preview.data.charge.interval === "year" ? "year" : "month"}</strong>.</p>
+            <p>From now on: <strong className="text-fg">{preview.data.charge.interval === "year" ? tr("billing3.per_year", { price: formatPlanPrice(preview.data.charge.amount) }) : tr("billing3.per_month", { price: formatPlanPrice(preview.data.charge.amount) })}</strong>.</p>
             {preview.data.dropsDiscount && <p>Moving to yearly billing ends your launch discount, which applies to monthly billing only.</p>}
             <p>
               {preview.data.dueNow > 0
                 ? <>You'll be charged <strong className="text-fg">{money(preview.data.dueNow, preview.data.currency)}</strong> now for the rest of this billing period.</>
                 : preview.data.credit > 0
                   ? <>You'll get a <strong className="text-fg">{money(preview.data.credit, preview.data.currency)}</strong> credit on your next invoice for the unused time.</>
-                  : <>Nothing is due today.</>}
+                  : <>{tr("billing3.nothing_due_today")}</>}
             </p>
           </div>
         )}
@@ -310,22 +320,23 @@ export function BillingSettings() {
 
 /** R62: the workspace's referral link. Both sides get a month of the new workspace's add-ons once its first payment stands. */
 function ReferralSection() {
+  useLang();
   const ref = useQuery({ queryKey: ["billing", "referral"], queryFn: () => api.get<ReferralInfo>("/billing/referral"), staleTime: 60_000 });
   const copy = async (link: string) => {
-    try { await navigator.clipboard.writeText(link); toast.success("Referral link copied"); } catch { toast("Copy the link from the box"); }
+    try { await navigator.clipboard.writeText(link); toast.success(tr("billing3.referral_copied")); } catch { toast(tr("billing3.referral_copy_hint")); }
   };
   const r = ref.data;
   return (
-    <Section title="Refer a business" description="When a business signs up with your link and its first payment goes through, you both get a credit worth one month of its add-ons, from A$1 to A$20. Credits come off your next invoices.">
+    <Section title={tr("billing3.referral_title")} description={tr("billing3.referral_desc")}>
       {ref.isPending ? <Skeleton className="h-10 w-full" /> : ref.error ? <p className="text-sm text-bad">{ref.error.message}</p> : r && (
         <div className="space-y-3" data-testid="referral">
           <div className="flex flex-wrap items-center gap-2">
-            <input readOnly value={r.link} aria-label="Your referral link" onFocus={(e) => e.currentTarget.select()}
+            <input readOnly value={r.link} aria-label={tr("billing3.referral_input_aria")} onFocus={(e) => e.currentTarget.select()}
               className="min-w-0 flex-1 rounded-lg border border-line-strong bg-canvas px-3 py-2 font-mono text-[13px]" />
-            <Button variant="secondary" onClick={() => copy(r.link)}>Copy link</Button>
+            <Button variant="secondary" onClick={() => copy(r.link)}>{tr("billing3.copy_link")}</Button>
           </div>
           <p className="text-sm text-muted">
-            {r.signedUp === 0 ? "No sign ups through your link yet." : `${r.signedUp} signed up, ${r.waiting} waiting for a first payment or the ${r.holdDays} day refund window, ${r.credited} credited.`}
+            {r.signedUp === 0 ? tr("billing3.no_signups_yet") : `${r.signedUp} signed up, ${r.waiting} waiting for a first payment or the ${r.holdDays} day refund window, ${r.credited} credited.`}
             {" "}You can earn up to {r.capPerYear} credits a year ({r.creditedThisYear} so far). Referring your own business doesn't count.
           </p>
         </div>
@@ -343,18 +354,19 @@ const ADDON_ICON: Record<AddonId, React.ReactNode> = { domain: <IconGlobe />, ma
 
 /** R39: the plan comparison as a native sheet: what Free includes beside what this workspace has now. */
 function ComparePlans({ open, onClose, limits }: { open: boolean; onClose: () => void; limits: BillingInfo["limits"] }) {
+  useLang();
   const free = PLANS.starter.limits;
   const gb = (mb: number) => `${(mb / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
   const n = (x: number) => x.toLocaleString(LOCALE);
   const rows: [string, number, number, (x: number) => string][] = [
-    ["Custom domains", free.domains, limits.domains, n], ["Mailboxes", free.mailboxes, limits.mailboxes, n], ["People", free.seats, limits.seats, n],
-    ["Storage", free.storageMb, limits.storageMb, gb], ["Sends a day", free.dailySends, limits.dailySends, n], ["Aliases", free.aliases, limits.aliases, n],
-    ["Agent inboxes", free.agentInboxes, limits.agentInboxes, n], ["Agent messages a month", free.agentMessagesMonthly, limits.agentMessagesMonthly, n],
+    [tr("billing3.custom_domains"), free.domains, limits.domains, n], [tr("billing3.meter.mailboxes"), free.mailboxes, limits.mailboxes, n], [tr("billing3.meter.people"), free.seats, limits.seats, n],
+    [tr("billing3.meter.storage"), free.storageMb, limits.storageMb, gb], [tr("billing3.sends_a_day"), free.dailySends, limits.dailySends, n], [tr("billing3.meter.aliases"), free.aliases, limits.aliases, n],
+    [tr("billing3.meter.agent_inboxes"), free.agentInboxes, limits.agentInboxes, n], [tr("billing3.agent_messages_month"), free.agentMessagesMonthly, limits.agentMessagesMonthly, n],
   ];
   return (
-    <Dialog open={open} onClose={onClose} title="Compare limits" description="Free is the same for every business. Add-ons raise a limit the moment you add them.">
+    <Dialog open={open} onClose={onClose} title={tr("billing3.compare_limits")} description={tr("billing3.compare_desc")}>
       <div className="overflow-hidden rounded-xl border border-line" data-testid="compare-plans">
-        <div className="grid grid-cols-[minmax(0,1fr)_72px_72px] bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted"><span>Limit</span><span className="text-right">Free</span><span className="text-right">You</span></div>
+        <div className="grid grid-cols-[minmax(0,1fr)_72px_72px] bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted"><span>{tr("billing3.limit")}</span><span className="text-right">{tr("billing3.free")}</span><span className="text-right">{tr("billing3.you")}</span></div>
         <ul className="divide-y divide-line">
           {rows.map(([label, f, you, fmt]) => (
             <li key={label} className="grid grid-cols-[minmax(0,1fr)_72px_72px] items-center px-3 py-2.5 text-[13.5px]">
