@@ -491,7 +491,7 @@ export function authOptions(deps: Deps) {
             const last = await db.select({ orgId: schema.members.organizationId }).from(schema.sessions)
               .innerJoin(schema.members, and(eq(schema.members.userId, schema.sessions.userId), eq(schema.members.organizationId, schema.sessions.activeOrganizationId)))
               .where(eq(schema.sessions.userId, session.userId)).orderBy(desc(schema.sessions.updatedAt)).limit(1).get();
-            const m = last ? undefined : await db.select().from(schema.members).where(eq(schema.members.userId, session.userId)).get();
+            const m = last ? undefined : await db.select({ organizationId: schema.members.organizationId }).from(schema.members).where(eq(schema.members.userId, session.userId)).get();
             return { data: { ...session, activeOrganizationId: last?.orgId ?? m?.organizationId ?? null, loginMethod: loginMethodFor(ctx?.path, ctx?.params) } };
           },
           after: async (session, ctx) => {

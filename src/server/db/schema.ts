@@ -118,10 +118,10 @@ export const members = sqliteTable("members", {
   organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   role: text("role", { enum: ["owner", "admin", "billing_admin", "security_admin", "team_lead", "member", "guest"] }).notNull().default("member"),
-  /** `agent`: an AI agent member. Its user row has no password or sign-in; it acts only through its own API keys. */
+  /** `agent`: an AI agent member. Its user row has no password or sign-in; it acts only through its own API keys.
+   *  Note: `licence_tier` column is added in migration `0199_wave_j_org_roles_licences.sql` and queried explicitly via SQL
+   *  so pre-0199 migration tests and Better Auth `members` queries stay column-safe. */
   kind: text("kind", { enum: ["human", "agent"] }).notNull().default("human"),
-  /** Seat licence tier for Business and Enterprise per-seat licence management. */
-  licenceTier: text("licence_tier", { enum: ["free", "standard", "business", "enterprise"] }).notNull().default("standard"),
   /** Shown in People and on the member card, e.g. "Head of Product". */
   title: text("title"),
   bio: text("bio"),

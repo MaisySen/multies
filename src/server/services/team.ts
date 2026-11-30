@@ -105,7 +105,7 @@ export async function listMembers(db: DB, orgId: string) {
   // proved, the rule refuseAgentAddress uses. Two indexed reads per member; reads only.
   const rows = await db.select({
     memberId: members.id, userId: users.id, email: users.email, name: users.name, role: members.role, kind: members.kind,
-    licenceTier: members.licenceTier, title: members.title, bio: members.bio, joinedAt: members.createdAt,
+    licenceTier: sql<string>`"members"."licence_tier"`, title: members.title, bio: members.bio, joinedAt: members.createdAt,
     agentInboxId: agentInboxIdAt(users.email),
   }).from(members).innerJoin(users, eq(users.id, members.userId))
     .where(eq(members.organizationId, orgId));
@@ -254,7 +254,9 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
     if (!creator) throw forbidden("This key's creator is no longer in the workspace. Create a new key to invite people.");
     inviterRole = creator.role;
   }
-  if (isPrivilegedRole(input.role) && inviterRole !== "owner") throw forbidden("Only the workspace owner can invite privileged roles.");
+  if (isPrivilegedRole(input.role) && inviterRole !== "owner") {
+    throw forbidden(input.role === "admin" ? "Only the workspace owner can invite admins." : "Only the workspace owner can invite privileged roles.");
+  }
   // R40 deploy 3 (MB-220): an anonymous demo workspace sends no real mail, so it cannot mail invitations to
   // any address from our domain.
   const inOrg = await db.select({ isDemo: organizations.isDemo }).from(organizations).where(eq(organizations.id, auth.orgId)).get();
@@ -478,7 +480,7 @@ export async function acceptInvite(deps: Deps, auth: AuthContext, headers: Heade
 }
 
 async function getMember(db: DB, orgId: string, userId: string) {
-  const m = await db.select({ id: members.id, role: members.role, kind: members.kind, licenceTier: members.licenceTier, email: users.email, name: users.name }).from(members)
+  const m = await db.select({ id: members.id, role: members.role, kind: members.kind, licenceTier: sql<string>`"members"."licence_tier"`, email: users.email, name: users.name }).from(members)
     .innerJoin(users, eq(users.id, members.userId))
     .where(and(eq(members.organizationId, orgId), eq(members.userId, userId))).get();
   if (!m) throw notFound("Member");
@@ -516,14 +518,14 @@ export async function updateMember(deps: Deps, auth: AuthContext, headers: Heade
     const capRow = await db.select({ seatLimit: orgLicences.seatLimit }).from(orgLicences)
       .where(and(eq(orgLicences.orgId, auth.orgId), eq(orgLicences.tier, input.licenceTier))).get();
     if (capRow && capRow.seatLimit > 0) {
-      const usedRow = await db.select({ n: count() }).from(members)
-        .where(and(eq(members.organizationId, auth.orgId), eq(members.kind, "human"), eq(members.licenceTier, input.licenceTier))).get();
+      const usedRow = await db.get<{ n: number }>(
+        sql`select count(*) as n from members where organization_id = ${auth.orgId} and kind = 'human' and licence_tier = ${input.licenceTier}`,
+      );
       if ((usedRow?.n ?? 0) >= capRow.seatLimit) {
         throw planLimit(`All ${capRow.seatLimit} ${LICENCE_TIER_META[input.licenceTier].label} licence seats are already assigned.`);
       }
     }
-    await db.update(members).set({ licenceTier: input.licenceTier })
-      .where(and(eq(members.organizationId, auth.orgId), eq(members.userId, userId)));
+    await db.run(sql`update members set licence_tier = ${input.licenceTier} where id = ${target.id} and organization_id = ${auth.orgId}`);
     nextTier = input.licenceTier;
     await audit(db, {
       orgId: auth.orgId,
@@ -541,9 +543,9 @@ export async function updateMember(deps: Deps, auth: AuthContext, headers: Heade
 export async function getLicences(db: DB, orgId: string) {
   const [caps, assigned] = await Promise.all([
     db.select().from(orgLicences).where(eq(orgLicences.orgId, orgId)),
-    db.select({ tier: members.licenceTier, n: count() }).from(members)
-      .where(and(eq(members.organizationId, orgId), eq(members.kind, "human")))
-      .groupBy(members.licenceTier),
+    db.all<{ tier: string; n: number }>(
+      sql`select licence_tier as tier, count(*) as n from members where organization_id = ${orgId} and kind = 'human' group by licence_tier`,
+    ),
   ]);
   const capMap = new Map(caps.map((c) => [c.tier as LicenceTier, c.seatLimit]));
   const usedMap = new Map(assigned.map((a) => [a.tier as LicenceTier, Number(a.n)]));

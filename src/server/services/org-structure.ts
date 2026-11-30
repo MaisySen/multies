@@ -506,7 +506,7 @@ export async function getOrgChart(db: DB, orgId: string): Promise<{ units: OrgUn
         name: users.name,
         email: users.email,
         role: members.role,
-        licenceTier: members.licenceTier,
+        licenceTier: sql<string>`"members"."licence_tier"`,
         title: members.title,
       })
       .from(members)

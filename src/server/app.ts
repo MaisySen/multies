@@ -482,6 +482,7 @@ export function createApp(deps: Deps) {
   // OPS1 + MPLAT-78: unauthenticated /api/config answers only public boot switches (no internal workspace flags).
   // Signed-in callers receive the full platform-wide flag map and transport details (with Vary: Cookie);
   // workspace overrides arrive on /api/account/me (flags + workspaceFlags), which useConfig merges over this.
+  const CONFIG_PLANS = [PLANS.starter, PLANS.pro, PLANS.business];
   app.get("/api/config", async (c) => {
     const cookie = c.req.header("cookie") ?? "";
     const auth = cookie.includes("session_token=")
@@ -502,7 +503,7 @@ export function createApp(deps: Deps) {
         ...publicClientFlags(deps),
         supportEmail: deps.config.supportEmail,
         billingEnabled: deps.config.billing.enabled,
-        plans: Object.values(PLANS),
+        plans: CONFIG_PLANS,
         meetings: !!deps.config.meetings,
         socialConnections: deps.config.auth.socialConnections ?? [],
         vapidPublicKey: deps.config.webPush?.publicKey ?? null,
@@ -530,7 +531,7 @@ export function createApp(deps: Deps) {
       outboundDriver: deps.outbound.name,
       billingEnabled: deps.config.billing.enabled,
       mxHosts: deps.config.mail.mxHosts,
-      plans: Object.values(PLANS),
+      plans: CONFIG_PLANS,
       meetings: !!deps.config.meetings,
       scheduling: cf.scheduling,
       flows: cf.flows, // R90
