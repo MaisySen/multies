@@ -40,6 +40,8 @@ export interface StoreInput {
   isBulk?: boolean;
   /** AIS1 (row 32): the list preview, when it must not be cut from the text (the platform's own mail, links taken out). */
   snippet?: string;
+  /** Wave 2 review X11: a draft's lineage (the id of its first copy). */
+  draftOf?: string | null;
 }
 
 /** An attachment's bytes, from the database or the body store; null when it wasn't kept. */
@@ -88,6 +90,15 @@ export function estimateSize(i: Pick<StoreInput, "text" | "html" | "subject" | "
   return (i.text?.length ?? 0) + (i.html?.length ?? 0) + i.subject.length + (i.attachments ?? []).reduce((n, a) => n + a.content.byteLength, 0) + 512;
 }
 
+/**
+ * W4: gives a mailbox back the storage of messages deleted outside deleteMessagesPermanently (a draft replaced by its
+ * newer copy, a draft that was sent or scheduled, a copy taken back out). Never below 0. One row update, none for 0.
+ */
+export async function releaseBytes(db: DB, mailboxId: string, rows: { sizeBytes: number | null }[]) {
+  const bytes = rows.reduce((n, r) => n + Math.max(0, r.sizeBytes ?? 0), 0);
+  if (bytes > 0) await db.update(mailboxes).set({ usedBytes: sql`max(0, ${mailboxes.usedBytes} - ${bytes})` }).where(eq(mailboxes.id, mailboxId));
+}
+
 export async function storeMessage(db: DB, i: StoreInput): Promise<string> {
   const id = newId("msg");
   const threadId = i.threadId ?? (await resolveThreadId(db, i.mailboxId, i.inReplyTo, i.references, i.orgId)) ?? newId("thr");
@@ -117,6 +128,7 @@ export async function storeMessage(db: DB, i: StoreInput): Promise<string> {
     authResults: i.authResults ? JSON.stringify(i.authResults) : null,
     sentByAgentId: i.sentByAgentId ?? null,
     sentByUserId: i.sentByUserId ?? null,
+    ...(i.draftOf ? { draftOf: i.draftOf } : {}),
     isBulk: i.isBulk ?? null,
     date: i.date,
   });

@@ -1121,6 +1121,13 @@
       "when": 1794300183000,
       "tag": "0183_invite_new_mailbox_mb9",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "6",
+      "when": 1794300184000,
+      "tag": "0184_message_draft_of",
+      "breakpoints": true
     }
   ]
 }

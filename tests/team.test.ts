@@ -42,8 +42,12 @@ describe("team invitations", () => {
     expect(denied.status).toBe(404);
     expect((await max.post("/api/domains", { name: "nope.io" })).status).toBe(403);
 
-    // Used links can't be replayed.
-    expect((await max.post(`/api/invites/${tokenOf(inv.body.link)}/accept`)).status).toBe(410);
+    // Used links can't be replayed. W4 (intended change): opened again by the member it made, the link opens the
+    // workspace (200) and changes nothing (still two members, same role and grants below); anyone else still gets 410
+    // (tests/invite-accept-member-w4.test.ts).
+    const again = await max.post(`/api/invites/${tokenOf(inv.body.link)}/accept`);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ role: "member" });
     const team = await owner.get("/api/team");
     expect(team.body.members).toHaveLength(2);
     expect(team.body.invites).toHaveLength(0);
@@ -140,8 +144,11 @@ describe("team invitations", () => {
     await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, "verified-joiner@acme.io"));
     const token = tokenOf(inv.body.link);
     expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(200);
-    // Replaying an accepted link still fails with 410.
-    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(410);
+    // W4 E1: re-opening an accepted link as the member it made opens the workspace (200); non-members still get 410.
+    expect((await joiner.post(`/api/invites/${token}/accept`)).status).toBe(200);
+    const outsider = new Client(ctx.app);
+    await outsider.signup("outsider-replay@acme.io");
+    expect((await outsider.post(`/api/invites/${token}/accept`)).status).toBe(410);
   });
 });
 

@@ -211,6 +211,13 @@ export function TasksPage() {
     setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(patch)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
   }, [setParams]);
   const open = useCallback((id: string) => set({ task: id }), [set]);
+  // W4: the sidebar's New project (and "Start one") link here with ?newProject=1; open the New project dialog once.
+  const wantsNewProject = params.get("newProject") === "1";
+  useEffect(() => {
+    if (!wantsNewProject) return;
+    setEditing("new");
+    set({ newProject: null });
+  }, [wantsNewProject, set]);
   // R31: J/K focus on the visible tasks; S, A, P, L and D act on the focused or open task (lib/commands).
   useTaskListFocus(useMemo(() => (tasks.data ?? []).map((t) => t.id), [tasks.data]), openId);
   const activeFilters = FILTER_KEYS.filter((k) => filters[k]);
@@ -323,12 +330,12 @@ export function TasksPage() {
       <div className="-mx-4 mb-4 flex items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
         <TaskQueryBox value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
         <PhoneFilters groups={[
-          { key: "assignee", label: tr("common.assignee"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
+          { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
           { key: "priority", label: tr("common.priority"), value: filters.priority ?? "", onChange: (v) => set({ priority: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...(["urgent", "high", "medium", "low"] as Priority[]).map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))] },
-          { key: "status", label: tr("common.status"), value: filters.status ?? "", onChange: (v) => set({ status: v || null }), options: [{ value: "", label: tr("tasks.any") }, { value: "todo", label: tr("tasks.to_do") }, { value: "doing", label: tr("tasks.doing") }, { value: "done", label: tr("common.done") }] },
+          { key: "status", label: tr("common.status"), ariaLabel: tr("tasks.status_filter"), value: filters.status ?? "", onChange: (v) => set({ status: v || null }), options: [{ value: "", label: tr("tasks.any") }, { value: "todo", label: tr("tasks.to_do") }, { value: "doing", label: tr("tasks.doing") }, { value: "done", label: tr("common.done") }] },
           { key: "type", label: tr("tasks.type"), value: filters.type ?? "", onChange: (v) => set({ type: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...TASK_TYPES.map((k) => ({ value: k, label: TYPE_META[k].label }))] },
           { key: "label", label: tr("tasks.tag"), value: filters.label ?? "", onChange: (v) => set({ label: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...(tagList.data ?? []).map((t) => ({ value: t.name, label: t.name }))] },
-          ...(view === "list" ? [{ key: "group", label: tr("tasks.group"), value: listGroup ?? "", onChange: (v: string) => set({ group: v || null }), options: groupOptions }] : []),
+          ...(view === "list" ? [{ key: "group", label: tr("tasks.group"), ariaLabel: tr("tasks.group_list_by"), value: listGroup ?? "", onChange: (v: string) => set({ group: v || null }), options: groupOptions }] : []),
           // PAR1: on a computer the list sorts from its column headers; a phone has no headers, so Sort sits with the filters.
           ...(view === "list" ? [{ key: "sort", label: tr("tasks.sort"), value: sortValue(listSort), onChange: (v: string) => set(parseSortValue(v)), options: PHONE_SORTS.map((o) => ({ ...o, label: tl("tasksort", o.label) })) }] : []),
         ]} />
@@ -510,7 +517,10 @@ export function NewTaskDialog({ projects, projectId, statusId, onClose, onCreate
       <Button variant="secondary" onClick={onClose}>{keepGoing ? "Done" : "Cancel"}</Button><Button loading={busy} disabled={!title.trim()} onClick={() => void submit()}>{keepGoing ? "Add task" : "Create task"}</Button></>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
-        <Field label={tr("common.title")}>{(f) => <Input {...f} ref={titleRef} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("tasks.what_needs_doing")} />}</Field>
+        <Field label={tr("common.title")}>{(f) => <Input {...f} ref={titleRef} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("tasks.what_needs_doing")}
+          // Enter in the title adds the task: the form has more than one text field since R67 (dates are text fields), so
+          // the browser no longer submits it on Enter by itself.
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} />}</Field>
         <TypePicker value={type} onChange={setType} />
         <div className="grid grid-cols-2 gap-3">
           <Field label={tr("tasks.project")}>{(f) => <Select {...f} value={pid} onChange={(e) => { setPid(e.target.value); setSid(""); }}>{projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}</Field>
