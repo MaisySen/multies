@@ -252,6 +252,7 @@ export async function assignMailboxOwner(
 
   await db.update(mailboxes).set({ personal: true, ownerUserId }).where(eq(mailboxes.id, m.id));
   await db.delete(mailboxAccess).where(and(eq(mailboxAccess.orgId, auth.orgId), eq(mailboxAccess.mailboxId, m.id)));
+  await (await import("./mailserver")).destroyForeignAppPasswords(deps, auth.orgId, m.id).catch((err: unknown) => deps.reportError?.(err, { where: "assign_owner.app_passwords" }));
   await audit(db, {
     orgId: auth.orgId,
     actorUserId: auth.userId || null,
