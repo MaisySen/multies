@@ -1,6 +1,8 @@
 import { genericOAuth, auth0 } from "better-auth/plugins/generic-oauth";
 import type { AppConfig } from "../config";
 import type { Deps } from "../context";
+import { captureFirstOperatorBrowserProof } from "./first-operator-browser-proof";
+import type { FirstOperatorIdentity } from "./first-operator-identity";
 import { providerEmailVerified } from "./social-connections";
 import { captureOperatorIdpMfaProof, usesOperatorIdpMfa } from "./operator-idp-mfa";
 
@@ -34,17 +36,21 @@ export function idpProviderConfig(config: Pick<AppConfig, "auth">) {
   };
 }
 
-export function idpPlugins(deps: Pick<Deps, "config" | "db" | "now">) {
+export function idpPlugins(deps: Pick<Deps, "config" | "db" | "now">, activeApproval?: () => FirstOperatorIdentity | undefined) {
   const c = idpProviderConfig(deps.config);
   if (!c) return [];
-  if (!usesOperatorIdpMfa(deps)) return [genericOAuth({ config: [c] })];
+  const captureMfa = usesOperatorIdpMfa(deps);
+  if (!captureMfa && !activeApproval) return [genericOAuth({ config: [c] })];
   return [
     genericOAuth({
       config: [{
         ...c,
+        // Keep Better Auth's normal account resolution and verified authorization-code exchange.
         accountSubject: async ({ tokens, profile }) => {
           const sub = typeof profile.sub === "string" ? profile.sub : "";
-          await captureOperatorIdpMfaProof(deps, tokens.idToken, sub);
+          if (captureMfa) await captureOperatorIdpMfaProof(deps, tokens.idToken, sub);
+          const approval = activeApproval?.();
+          if (approval) await captureFirstOperatorBrowserProof(approval, tokens.idToken, sub, () => deps.now().getTime()).catch(() => undefined);
           return sub;
         },
       }],

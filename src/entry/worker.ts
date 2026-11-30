@@ -3,6 +3,8 @@
  * for everything else, D1 as the database. Housekeeping runs opportunistically
  * (at most every 10 minutes) and on a cron trigger when one is configured.
  */
+import { attachPrivateConsoleVersion, privateConsoleVersion } from "./private-console-version";
+import { WorkerReadyBindings } from "./worker-ready-bindings";
 import { kvToolFileStore, type AiRunner } from "../server/services/tools/p2-bindings";
 import { movedPath } from "../shared/moved-path"; // R121
 import { WEB_META_PATHS } from "../server/routes/web-meta-r32"; // R32: /version.json, /llms.txt
@@ -105,7 +107,7 @@ function loginCardFor(env: WorkerEnv): LoginVariantOf | null {
   return loginCard;
 }
 
-let ready: Promise<{ app: ReturnType<typeof createApp>; deps: Deps }> | null = null;
+const ready = new WorkerReadyBindings<Awaited<ReturnType<typeof boot>>>();
 let lastMaintenance = 0;
 
 async function boot(env: WorkerEnv) {
@@ -296,9 +298,18 @@ let pageHeaders: { csp: string; hsts: boolean } | null = null;
 let formPageHeaders: { csp: string; hsts: boolean } | null = null;
 let privatePageHeaders: { csp: string; hsts: boolean } | null = null; // R112
 
+/** Binding snapshots are in-memory only; never log a command or use version metadata as authority. */
+function readyStamp(env: WorkerEnv) {
+  const metadata = env.CF_VERSION_METADATA;
+  const version = metadata && typeof metadata === "object" && "id" in metadata && typeof metadata.id === "string"
+    ? metadata.id : undefined;
+  return [version, envVar(env, "PRIVATE_CONSOLE_VERSION"), envVar(env, "FIRST_OPERATOR_COMMAND"), envVar(env, "PRIVATE_CONSOLE_PROOF_ORIGIN"),
+    envVar(env, "APP_URL"), envVar(env, "AUTH0_DOMAIN"), envVar(env, "AUTH0_CLIENT_ID"),
+    envVar(env, "PLATFORM_ADMIN_EMAILS"), envVar(env, "RELEASE"), envVar(env, "SENTRY_RELEASE")];
+}
+
 function getReady(env: WorkerEnv) {
-  ready ??= boot(env).catch((err) => { ready = null; throw err; });
-  return ready;
+  return ready.get(readyStamp(env), () => boot(env));
 }
 
 /*
@@ -311,7 +322,7 @@ function getReady(env: WorkerEnv) {
  */
 export function startupBoot(env: WorkerEnv | undefined): boolean {
   try {
-    if (!env || !env.DB || ready) return false;
+    if (!env || !env.DB || ready.primed) return false;
     const vars = envVars(env);
     if (!vars.APP_SECRET) return false;
     const db = drizzle(withWriteMeter(withReadRetry(env.DB)) as never, { schema }) as unknown as DB;
@@ -326,12 +337,12 @@ export function startupBoot(env: WorkerEnv | undefined): boolean {
     // R45 (MB-199): and the public API (about 150 OpenAPI routes, 12 to 34 ms locally), which the first /api/v1 request
     // of every new isolate used to build. STARTUP_V1=off moves it back to the first request.
     if (vars.STARTUP_V1 !== "off") { try { appPrebuild.get(built.app)?.(); v1BuiltAtStartup = true; } catch { /* built on first use instead */ } }
-    ready = Promise.resolve(built);
+    ready.setBooted(readyStamp(env), built);
     if (vars.STARTUP_BOOT_LOG === "1") console.log("[startup] app built before the first request");
     if (vars.STARTUP_WARM !== "off") startupWarm(env, vars);
     return true;
   } catch (err) {
-    ready = null;
+    ready.clear();
     console.warn("[startup] app build moved to the first request:", err instanceof Error ? err.message : String(err));
     return false;
   }
@@ -502,6 +513,14 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   }
   if (url.pathname.startsWith("/api/") || (url.pathname === "/delete-account" && request.method === "POST") /* R83: Threads uninstall and delete callbacks */ || WEB_META_PATHS.has(url.pathname) || url.pathname === "/health" || url.pathname === "/healthz" || url.pathname.startsWith("/cal/") || url.pathname.startsWith("/s/") || url.pathname.startsWith("/help/") /* R122: public help center */ || url.pathname.startsWith("/site/") || url.pathname.startsWith("/share/snapchat") /* R132: Snapchat share page and its copy script (404 from the app while SOCIAL_P3_R132 is off) */ || url.pathname === "/site-assets/comments.js" /* R123: public sites */ || url.pathname === "/site-assets/blog.js" /* R124: blog subscribe box */ || url.pathname.startsWith("/d/") || url.pathname.startsWith("/u/") || url.pathname.startsWith("/x/") /* R88: file requests and secret links */ || url.pathname.startsWith("/l/") || url.pathname.startsWith("/bio/") /* R87: short links and bio pages */ || url.pathname === "/widget.js" || url.pathname === "/forms-embed.js" /* R93 */ || url.pathname.startsWith("/csat/") /* R119: website chat script and the one tap survey */ || url.pathname === "/dav" || url.pathname.startsWith("/dav/") || url.pathname === "/.well-known/caldav" || url.pathname === "/.well-known/carddav" /* R99: CalDAV and CardDAV */ || url.pathname.startsWith("/p/") /* R120: client portal pages */ || (url.pathname.startsWith("/sign/") && await esignOn(env)) /* Tools P2: share and signing pages (R66: /sign is a plain not found page while e-sign is off) */ || url.pathname === "/.well-known/security.txt" || url.pathname.startsWith("/.well-known/oauth-") || url.pathname === "/.well-known/openid-configuration" || url.pathname === "/auth/mobile/web" /* MH1: app to web sign in handoff (404 while MOBILE_WEB_LINK is off) */) {
     const { app, deps } = await getReady(env);
+    if (deps.config.firstOperatorCommand) {
+      const { completeFirstOperatorRecovery } = await import("../server/auth/first-operator-command");
+      const recoveryUrl = new URL(request.url);
+      const protectedOrigin = envVar(env, "PRIVATE_CONSOLE_PROOF_ORIGIN");
+      const stageProbeOrigin = request.method === "GET" && recoveryUrl.pathname === "/api/account/providers" && !recoveryUrl.search
+        ? protectedOrigin : undefined;
+      await completeFirstOperatorRecovery(deps, recoveryUrl.origin, stageProbeOrigin);
+    }
     // Hosts without a cron trigger (the hosted preview) run maintenance from requests.
     // Production and staging have cron triggers and must not: every new isolate used to
     // start a 20 second maintenance pass whose queries queued ahead of the request's own.
@@ -510,7 +529,8 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
       ctx.waitUntil(runMaintenanceIfMigrated(deps).catch((e) => console.error("[maintenance]", e)));
     }
     // The execution context lets a route finish work after its response (c.executionCtx.waitUntil).
-    return stripUserContentCookies(await app.fetch(request, undefined, ctx as unknown as Parameters<typeof app.fetch>[2]));
+    const response = stripUserContentCookies(await app.fetch(request, undefined, ctx as unknown as Parameters<typeof app.fetch>[2]));
+    return attachPrivateConsoleVersion(response, privateConsoleVersion(env, request, deps.config.appUrl.replace(/\/$/, "")));
   }
   // F13: no analytics beacon host (the page policy names only our own scripts).
   const cspBase = { appUrl: envVar(env, "APP_URL") ?? url.origin, livekitUrl: envVar(env, "LIVEKIT_URL") };
@@ -637,6 +657,12 @@ const handler = {
 
   async scheduled(_event: unknown, env: WorkerEnv, ctx: ExecutionContext) {
     const { deps } = await getReady(env);
+    const authenticatedPeer = env.PEER as Fetcher | undefined;
+    if (deps.config.firstOperatorCommand && typeof authenticatedPeer?.fetch === "function") {
+      ctx.waitUntil(import("../server/auth/first-operator-command")
+        .then(m => m.completeScheduledOwnerRevocation(deps, _event, true))
+        .catch(() => deps.log?.warn("operator.first_recovery_unconfirmed")));
+    }
     // OPS1 feature flags: the background passes follow the platform wide value (a global kill switch stops them too).
     await loadFlagOverridesSafe(deps);
     // W3: run here, not handed to waitUntil, so the invocation lives as long as its passes; a timed out pass is kept alive.
