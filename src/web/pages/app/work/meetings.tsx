@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LiveKitRoom, VideoConference } from "@livekit/components-react";
 import "@livekit/components-styles";
-import { IconCalendarClock, IconDownload, IconEdit, IconMail, IconMegaphone, IconRepeat, IconVideo, IconVideoOff } from "@/web/components/ui/icon";
+import { IconCalendarClock, IconCheck, IconCopy, IconDownload, IconEdit, IconMail, IconMegaphone, IconPhoneOff, IconRepeat, IconVideo, IconVideoOff } from "@/web/components/ui/icon";
 import { LoadFailure } from "@/web/components/load-error-t1g"; // POL1 (MB-312)
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
@@ -107,31 +107,102 @@ interface Join { url: string; token: string; room: string; meeting?: { id: strin
 
 const when = zonedDateTime;
 
+function formatElapsed(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function CallElapsedTimer() {
+  const [sec, setSec] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const id = window.setInterval(() => setSec(Math.max(0, Math.floor((Date.now() - start) / 1000))), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <span data-testid="call-elapsed" className="inline-flex items-center rounded-full bg-white/10 px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-white/85">
+      {formatElapsed(sec)}
+    </span>
+  );
+}
+
 /**
  * The call, with the Round 31 side panel (Notes, So far). A connect that never succeeded shows a
  * message instead of silently leaving; once connected, a disconnect leaves.
  */
-function Room({ join, onLeave, prefs, member, guestToken, title, session }: { join: Join; onLeave: () => void; prefs?: JoinPrefs; member: boolean; guestToken?: string; title?: string;
+function Room({ join, onLeave, prefs, member, guestToken, guestUrl, title, session }: { join: Join; onLeave: () => void; prefs?: JoinPrefs; member: boolean; guestToken?: string; guestUrl?: string; title?: string;
   /** MEET fixes: a member's call is the tab's call session, so leaving this page keeps it (in the floating window). */
   session?: CallSession }) {
   const meetingId = session?.meetingId ?? join.meeting?.id;
   const panel = useCallPanel(meetingId, member);
   const connected = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const media = roomMedia(prefs ?? loadPrefs());
+  const copyInvite = async () => {
+    if (!guestUrl) return;
+    try {
+      await navigator.clipboard?.writeText(guestUrl);
+      setCopiedLink(true);
+      toast.success("Invite link copied");
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch { /* clipboard unavailable in restricted browser context */ }
+  };
   return (
-    // R49 mobile: in the app on a phone the call fills the screen between the top bar and the tab bar, so its
-    // controls dock right above the tabs like a native call screen (desktop and the guest page are unchanged).
-    <div className={cn("space-y-2", member && "max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--tabbar-h,0px)] max-md:top-[calc(3rem+env(safe-area-inset-top))] max-md:z-20 max-md:flex max-md:flex-col max-md:space-y-0 max-md:bg-bg")} data-testid="call-screen">
-      <div className={cn("flex items-center justify-end", member && "max-md:min-h-[52px] max-md:justify-between max-md:gap-2 max-md:pl-4 max-md:pr-2")}>
-        {member && title && <h2 className="min-w-0 truncate text-[16px] font-semibold tracking-[-0.01em] md:hidden">{title}</h2>}
-        <div className="flex min-w-0 items-center gap-2"><span data-rec-slot="" className="contents" /><CallToolbar tab={panel.tab} setTab={panel.setTab} member={member} /></div>
-      </div>
-      <div className={cn("flex flex-col gap-3 md:flex-row", member && "max-md:relative max-md:min-h-0 max-md:flex-1 max-md:gap-0")}>
-        <div data-lk-theme="default" className={cn("relative h-[calc(100dvh-220px)] min-h-[420px] min-w-0 flex-1 overflow-hidden rounded-xl border border-line", member && "max-md:h-auto max-md:min-h-0 max-md:rounded-none max-md:border-x-0 max-md:border-b-0")} data-testid="meeting-room">
+    // MPLAT-97 + R49 mobile: dark Zoom/Teams cinema shell; fills the phone screen edge to edge cleanly.
+    <div
+      className={cn(
+        "flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0f1117] text-white shadow-xl",
+        member
+          ? "max-md:fixed max-md:inset-x-0 max-md:bottom-[var(--tabbar-h,0px)] max-md:top-[calc(3rem+env(safe-area-inset-top))] max-md:z-20 max-md:rounded-none max-md:border-0"
+          : "max-md:fixed max-md:inset-0 max-md:z-30 max-md:rounded-none max-md:border-0",
+      )}
+      data-testid="call-screen"
+    >
+      <header
+        data-testid="call-header-bar"
+        className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#14171f]/95 px-3 py-2 backdrop-blur sm:px-4"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-ok ring-2 ring-ok/25" aria-hidden />
+          <h1 className="min-w-0 truncate text-[14.5px] font-semibold tracking-[-0.01em] text-white sm:text-[15.5px]">{title ?? tr("meetings.video_meeting")}</h1>
+          <CallElapsedTimer />
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          {member && guestUrl && (
+            <button
+              type="button"
+              onClick={() => void copyInvite()}
+              data-testid="call-copy-link"
+              aria-label="Copy invite link"
+              title="Copy invite link"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-[12.5px] font-medium text-white/90 transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 max-sm:min-w-11 max-sm:px-3"
+            >
+              {copiedLink ? <IconCheck className="h-3.5 w-3.5 text-ok" aria-hidden /> : <IconCopy className="h-3.5 w-3.5" aria-hidden />}
+              <span className="max-sm:sr-only">{copiedLink ? "Copied" : "Copy link"}</span>
+            </button>
+          )}
+          <span data-rec-slot="" className="contents" />
+          <CallToolbar tab={panel.tab} setTab={panel.setTab} member={member} cinema />
+          <button
+            type="button"
+            onClick={onLeave}
+            data-testid="meeting-leave"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#dc2626] px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#b91c1c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 max-sm:px-3.5"
+          >
+            <IconPhoneOff className="h-3.5 w-3.5" aria-hidden />
+            <span>{tr("meetings.leave")}</span>
+          </button>
+        </div>
+      </header>
+      <div className={cn("relative flex min-h-0 flex-1 flex-col md:flex-row", "md:h-[calc(100dvh-180px)] md:min-h-[480px]")}>
+        <div data-lk-theme="default" className="relative min-h-[360px] min-w-0 flex-1 overflow-hidden bg-[#0f1117] max-md:min-h-0" data-testid="meeting-room">
           {session ? (
             session.state === "failed" ? (
-              <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 bg-[#1c1c1e] p-6 text-center text-[13px] text-white/85" data-testid="meeting-connect-failed">
+              <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 bg-[#10131a] p-6 text-center text-[13px] text-white/85" data-testid="meeting-connect-failed">
                 <p>{tr("meetings.couldn_t_connect_to_the_call_check_your_connecti")}</p>
                 <Button variant="secondary" onClick={onLeave}>{tr("common.back")}</Button>
               </div>
@@ -143,7 +214,7 @@ function Room({ join, onLeave, prefs, member, guestToken, title, session }: { jo
               </CallStage>
             )
           ) : failed ? (
-            <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 bg-[#1c1c1e] p-6 text-center text-[13px] text-white/85" data-testid="meeting-connect-failed">
+            <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 bg-[#10131a] p-6 text-center text-[13px] text-white/85" data-testid="meeting-connect-failed">
               <p>{tr("meetings.couldn_t_connect_to_the_call_check_your_connecti")}</p>
               <Button variant="secondary" onClick={onLeave}>{tr("common.back")}</Button>
             </div>
@@ -160,7 +231,11 @@ function Room({ join, onLeave, prefs, member, guestToken, title, session }: { jo
           {member && <LobbyRequests meetingId={meetingId} className="absolute right-3 top-3 z-30" />}
           {member && <CallMinutesBanner meetingId={meetingId} className="absolute bottom-20 left-3 z-30" />}
         </div>
-        {panel.tab && <div className={cn("contents", member && "max-md:absolute max-md:inset-x-2 max-md:bottom-[76px] max-md:top-2 max-md:z-40 max-md:flex max-md:[&>aside]:elev-3")}><CallSidePanel meetingId={meetingId} guestToken={guestToken} member={member} tab={panel.tab} onClose={panel.close} so={panel.so} /></div>}
+        {panel.tab && (
+          <div className="flex shrink-0 md:border-l md:border-white/10 max-md:absolute max-md:inset-x-2 max-md:bottom-[76px] max-md:top-2 max-md:z-40 max-md:[&>aside]:elev-3">
+            <CallSidePanel meetingId={meetingId} guestToken={guestToken} member={member} tab={panel.tab} onClose={panel.close} so={panel.so} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -188,7 +263,7 @@ export function MeetingsPage() {
   const past = q.data?.meetings.filter((m) => !upcomingIds.has(m.id) && !(m.recurrence && m.status === "scheduled")) ?? [];
   return (
     <div>
-      <PageHeader title={tr("calendar.meetings")} description={tr("meetings.video_meetings_in_the_browser_started_from_a_thr")} actions={<div className="flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => { setAsWebinar(false); setOpen(true); }} data-testid="meeting-schedule"><IconCalendarClock className="h-4 w-4" />{tr("myday.schedule")}</Button>{webinarOn && <Button variant="secondary" onClick={() => { setAsWebinar(true); setOpen(true); }} data-testid="meeting-new-webinar"><IconMegaphone className="h-4 w-4" />{tr("meetings.webinar")}</Button>}<Button onClick={() => { setStarting(true); void startMeetingNow(navigate).finally(() => setStarting(false)); }} loading={starting} data-testid="meeting-start-now"><IconVideo className="h-4 w-4" />{tr("meetings.start_now")}</Button></div>} />
+      <PageHeader title={tr("calendar.meetings")} description={tr("meetings.video_meetings_in_the_browser_started_from_a_thr")} actions={<div className="flex flex-wrap items-center gap-2"><Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(false); setOpen(true); }} data-testid="meeting-schedule"><IconCalendarClock className="h-4 w-4" />{tr("myday.schedule")}</Button>{webinarOn && <Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(true); setOpen(true); }} data-testid="meeting-new-webinar"><IconMegaphone className="h-4 w-4" />{tr("meetings.webinar")}</Button>}<Button className="max-sm:min-h-11" onClick={() => { setStarting(true); void startMeetingNow(navigate).finally(() => setStarting(false)); }} loading={starting} data-testid="meeting-start-now"><IconVideo className="h-4 w-4" />{tr("meetings.start_now")}</Button></div>} />
       <CallMinutesUsage className="-mt-3 mb-4" />
       {q.data && !q.data.videoEnabled && <Card className="mb-4 flex items-start gap-3 p-4 text-[13px] text-muted" data-testid="meetings-off"><IconVideoOff className="mt-0.5 h-4 w-4 shrink-0" />{videoOff()}</Card>}
       {q.isPending ? <Skeleton className="h-40" /> : q.error || !q.data ? <Card data-testid="meetings-error"><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : !q.data.meetings.length ? (
@@ -301,14 +376,14 @@ export function MeetingPage() {
   };
   const setStatus = async (status: "ended" | "cancelled") => { try { await api.patch(`/meetings/${id}`, { status }); void qc.invalidateQueries({ queryKey: ["meeting", id] }); } catch (e) { showError(e as Error); } };
   if (!m) return q.error ? <Card data-testid="meeting-error"><OtherWorkspace error={q.error} /><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : <Skeleton className="h-40" />; // POL1
-  if (call && call.view === "full") return <div>{accountKept}<PageHeader title={m.title} actions={<Button variant="secondary" onClick={() => leaveCall(call.meetingId)} data-testid="meeting-leave">{tr("meetings.leave")}</Button>} /><Room join={call.join} session={call} prefs={call.prefs ?? prefs} member title={m.title} onLeave={() => leaveCall(call.meetingId)} /></div>;
+  if (call && call.view === "full") return <div>{accountKept}<Room join={call.join} session={call} prefs={call.prefs ?? prefs} member title={m.title} guestUrl={m.guestUrl} onLeave={() => leaveCall(call.meetingId)} /></div>;
   if (prejoin) return <div className="py-2">{accountKept}<PreJoin title={m.title} who={{ mode: "member", name: me.data?.user?.name || me.data?.user?.email || "you", workspace: me.data?.organization?.name }} inCall={inCall.data?.participants.map((p) => p.name)} busy={busy} footnote={PREJOIN_NOTE} onJoin={(p) => void enter(p)} onCancel={() => setPrejoin(false)} /></div>;
   const source = m.source ? (m.source.type === "task" ? { to: `/app/tasks?task=${m.source.id}`, label: tr("meetings.the_task") } : m.source.type === "contact" ? { to: `/app/contacts/${m.source.id}`, label: tr("meetings.the_contact") } : { to: `/app/mail`, label: tr("meetings.the_thread") }) : null;
   return (
     <div data-testid="meeting-page">
       {accountKept}
       <PageHeader title={m.title} description={<>{when(m.startsAt)} · {m.durationMin} {tr("meetings.minutes_2")}{source && <> {tr("meetings.started_from")} <Link className="text-brand-hover hover:underline" to={source.to}>{source.label}</Link></>}</>}
-        actions={askOn ? <div className="flex flex-wrap items-center gap-2"><AskAboutButton kind="meetings" id={m.id} title={m.title} />{m.status === "scheduled" ? <Button onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>}</div> : m.status === "scheduled" ? <Button onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>} />
+        actions={askOn ? <div className="flex flex-wrap items-center gap-2"><AskAboutButton kind="meetings" id={m.id} title={m.title} />{m.status === "scheduled" ? <Button className="max-sm:min-h-11" onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>}</div> : m.status === "scheduled" ? <Button className="max-sm:min-h-11" onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>} />
       {!m.videoEnabled && <Card className="mb-4 flex items-start gap-3 p-4 text-[13px] text-muted" data-testid="meetings-off"><IconVideoOff className="mt-0.5 h-4 w-4 shrink-0" />{videoOff()}</Card>}
       {phonePage && <PhoneSaves className="mb-4" />}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -337,9 +412,9 @@ export function MeetingPage() {
       {cfg?.videoRecVid2 && (me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin") && <RecoverRecording meetingId={m.id} className="mb-4" phone={phonePage} />}
       <RecordingSection meetingId={m.id} title={m.title} />
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={() => setEditing(true)}><IconEdit className="h-4 w-4" />{m.recurrence ? tr("meetings.edit_series") : tr("meetings.edit")}</Button>
-        <a href={`/api/meetings/${m.id}/ics`} download className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg"><IconDownload className="h-4 w-4" />{tr("meetings.calendar_file")}</a>
-        {m.status === "scheduled" && <><Button size="sm" variant="ghost" onClick={() => void setStatus("ended")}>{tr("meetings.mark_as_ended")}</Button><Button size="sm" variant="ghost" onClick={() => void setStatus("cancelled")}>{m.recurrence ? tr("meetings.cancel_series") : tr("meetings.cancel_meeting")}</Button></>}
+        <Button size="sm" variant="secondary" className="max-sm:min-h-11" onClick={() => setEditing(true)}><IconEdit className="h-4 w-4" />{m.recurrence ? tr("meetings.edit_series") : tr("meetings.edit")}</Button>
+        <a href={`/api/meetings/${m.id}/ics`} download className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg max-sm:min-h-11"><IconDownload className="h-4 w-4" />{tr("meetings.calendar_file")}</a>
+        {m.status === "scheduled" && <><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void setStatus("ended")}>{tr("meetings.mark_as_ended")}</Button><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void setStatus("cancelled")}>{m.recurrence ? tr("meetings.cancel_series") : tr("meetings.cancel_meeting")}</Button></>}
       </div>
       <MeetingNotes meetingId={m.id} />
       {meetTd3 && <MeetingSuggestions meetingId={m.id} />}
@@ -419,14 +494,14 @@ export function GuestMeetingPage() {
   };
   const m = q.data;
   return (
-    <main className="min-h-dvh bg-bg px-4 py-6 text-fg">
+    <main className="min-h-dvh bg-bg px-3 py-4 text-fg sm:px-4 sm:py-6">
       <div className="mx-auto max-w-5xl">
-        <div className="mb-6 flex items-center justify-between"><Logo /><span className="text-[12px] text-subtle">{tr("meetings.video_meeting")}</span></div>
+        <div className="mb-5 flex items-center justify-between sm:mb-6"><Logo /><span className="text-[12px] text-subtle">{tr("meetings.video_meeting")}</span></div>
         {q.isPending ? <Skeleton className="h-40" /> : !m ? <Card className="p-8 text-center"><h1 className="text-lg font-semibold">{tr("meetings.this_meeting_link_doesn_t_work")}</h1><p className="mt-1 text-[13px] text-muted">{tr("meetings.ask_whoever_invited_you_for_a_new_link")}</p></Card>
-          : join ? <Room join={join} prefs={prefs} member={false} guestToken={token} onLeave={() => { setJoin(null); setLeft(true); }} />
-          : lobby ? <Card className="mx-auto max-w-3xl p-6"><GuestLobby token={token!} lobbyId={lobby.id} name={lobby.name} prefs={prefs} title={m.title} onAdmitted={() => void go(prefs, lobby.id)} onLeave={() => setLobby(null)} onAskAgain={() => { if (prefs) void ask(prefs); }} /></Card>
+          : join ? <Room join={join} prefs={prefs} member={false} title={m.title} guestToken={token} onLeave={() => { setJoin(null); setLeft(true); }} />
+          : lobby ? <Card className="mx-auto max-w-3xl p-4 sm:p-6"><GuestLobby token={token!} lobbyId={lobby.id} name={lobby.name} prefs={prefs} title={m.title} onAdmitted={() => void go(prefs, lobby.id)} onLeave={() => setLobby(null)} onAskAgain={() => { if (prefs) void ask(prefs); }} /></Card>
           : (
-            <Card className={m.status === "scheduled" && m.videoEnabled ? "mx-auto max-w-3xl p-6" : "mx-auto max-w-md p-6"} data-testid="guest-meeting">
+            <Card className={m.status === "scheduled" && m.videoEnabled ? "mx-auto max-w-3xl p-4 sm:p-6" : "mx-auto max-w-md p-4 sm:p-6"} data-testid="guest-meeting">
               <p className="text-[12.5px] text-muted">{m.host} {tr("meetings.invited_you_to")}</p>
               <h1 className="mt-1 text-xl font-semibold">{m.title}</h1>
               <p className="mt-1 text-[13px] text-muted">{when(m.startsAt)} · {m.durationMin} {tr("meetings.minutes_2")}</p>

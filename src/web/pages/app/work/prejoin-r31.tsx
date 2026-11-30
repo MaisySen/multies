@@ -11,6 +11,7 @@ import { IconMic, IconMicOff, IconTeam, IconVideo, IconVideoOff, IconVolume, typ
 import { Button } from "@/web/components/ui/button";
 import { Input, Select } from "@/web/components/ui/input";
 import { cn } from "@/web/lib/cn";
+import { initials } from "@/web/lib/format";
 import { deviceLabel, levelOf, loadPrefs, pickDevice, savePrefs, type JoinPrefs } from "@/web/lib/prejoin-prefs";
 import { hereText } from "@/shared/meeting-lobby";
 import { tr } from "@/web/i18n"; // R104B
@@ -175,40 +176,47 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
     );
   };
 
+  const displayName = (who.mode === "member" ? (callName || who.name) : name).trim();
+  const avatarText = displayName ? initials(displayName) : "?";
+
   return (
     <form className={cn("mx-auto w-full", compact ? "p-3" : "max-w-3xl")} data-testid="prejoin" aria-label={tr("meetings.get_ready_to_join_title", { title })}
       onSubmit={(e) => { e.preventDefault(); join(); }}>
       {!compact && !bare && <h1 className="mb-1 text-xl font-semibold tracking-tight">{tr("meetings.ready_to_join")}</h1>}
       {!compact && !bare && <p className="mb-4 text-[13px] text-muted">{title}</p>}
       <div className={cn("grid gap-4", compact ? "" : "md:grid-cols-[1.4fr_1fr]")}>
-        <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#1c1c1e]">
+        <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#10131a] ring-1 ring-white/10 shadow-lg">
           <video ref={videoRef} muted playsInline autoPlay aria-label={tr("meetings.your_camera_preview")} data-testid="prejoin-preview"
             className={cn("h-full w-full -scale-x-100 object-cover", (!prefs.cam || blocked) && "invisible")} />
           {(!prefs.cam || blocked) && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80">
-              <IconVideoOff className="h-6 w-6" aria-hidden />
-              <span className="text-[12.5px]">{blocked ? tr("meetings.camera_unavailable") : tr("meetings.camera_is_off")}</span>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-white/85" data-testid="prejoin-avatar-fallback">
+              <span className="grid h-16 w-16 place-items-center rounded-full bg-brand/25 text-lg font-semibold text-white ring-1 ring-white/20">{avatarText}</span>
+              <span className="inline-flex items-center gap-1.5 text-[12.5px] text-white/75"><IconVideoOff className="h-3.5 w-3.5" aria-hidden />{blocked ? tr("meetings.camera_unavailable") : tr("meetings.camera_is_off")}</span>
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-3">
+          <div className="pointer-events-none absolute right-3 top-3 flex items-center gap-1.5">
+            {!prefs.mic && <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur">Mic muted</span>}
+            {!prefs.cam && <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white/90 backdrop-blur">Camera off</span>}
+          </div>
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 bg-gradient-to-t from-black/75 via-black/30 to-transparent pb-3 pt-8">
             {toggle(prefs.mic, "Microphone", IconMic, IconMicOff, () => set({ mic: !prefs.mic }), "prejoin-mic")}
             {toggle(prefs.cam, "Camera", IconVideo, IconVideoOff, () => set({ cam: !prefs.cam }), "prejoin-cam")}
           </div>
           {prefs.mic && !blocked && (
-            <div className="absolute left-3 top-3 flex h-6 items-end gap-0.5 rounded-md bg-black/40 px-1.5 py-1" role="meter" aria-label={tr("meetings.microphone_level")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)} data-testid="prejoin-meter">
+            <div className="absolute left-3 top-3 flex h-6 items-end gap-0.5 rounded-md bg-black/50 px-1.5 py-1 backdrop-blur" role="meter" aria-label={tr("meetings.microphone_level")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)} data-testid="prejoin-meter">
               {[0.1, 0.25, 0.45, 0.65, 0.85].map((t) => <span key={t} className={cn("w-1 rounded-sm transition-[height,background-color] duration-100 motion-reduce:transition-none", level > t ? "bg-ok" : "bg-white/35")} style={{ height: `${6 + t * 12}px` }} />)}
             </div>
           )}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className={cn("flex min-w-0 flex-col gap-3", !compact && "rounded-2xl border border-line bg-surface/80 p-4 sm:p-5")}>
           {unsupported && <p role="alert" className="rounded-xl bg-fill p-3 text-[12.5px] text-muted">{tr("meetings.this_browser_can_t_show_a_camera_preview_you_can")}</p>}
           {blocked && (
             <div role="alert" className="rounded-xl border border-line bg-elevated p-3 text-[12.5px] text-fg" data-testid="prejoin-blocked">
               <p>{BLOCKED_COPY[blocked]}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>{tr("common.try_again")}</Button>
-                <Button size="sm" variant="ghost" onClick={() => join({ cam: false, mic: blocked === "denied" ? false : prefs.mic })} data-testid="prejoin-without-camera">{tr("meetings.join_without_camera")}</Button>
+                <Button size="sm" variant="secondary" className="max-sm:min-h-11" onClick={() => setAttempt((n) => n + 1)}>{tr("common.try_again")}</Button>
+                <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => join({ cam: false, mic: blocked === "denied" ? false : prefs.mic })} data-testid="prejoin-without-camera">{tr("meetings.join_without_camera")}</Button>
               </div>
             </div>
           )}
@@ -227,7 +235,7 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
                 <Select id={`${ids}-spk`} className="min-w-0 flex-1" value={pickDevice(speakers, prefs.speakerDeviceId) ?? ""} onChange={(e) => set({ speakerDeviceId: e.target.value })} disabled={!speakers.length} data-testid="prejoin-speaker-select">
                   {speakers.length ? speakers.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{deviceLabel(d, i)}</option>) : <option value="">{tr("meetings.system_default")}</option>}
                 </Select>
-                <Button variant="secondary" onClick={() => void playTone(prefs.speakerDeviceId)} aria-label={tr("meetings.test_speaker")} data-testid="prejoin-test-speaker"><IconVolume className="h-4 w-4" aria-hidden />{tr("meetings.test")}</Button>
+                <Button variant="secondary" className="max-sm:min-h-11 max-sm:min-w-11" onClick={() => void playTone(prefs.speakerDeviceId)} aria-label={tr("meetings.test_speaker")} data-testid="prejoin-test-speaker"><IconVolume className="h-4 w-4" aria-hidden />{tr("meetings.test")}</Button>
               </div>
             </>
           )}
@@ -256,8 +264,8 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
             </p>
           )}
           <div className={cn("mt-auto flex gap-2", compact && "justify-end")}>
-            {onCancel && <Button variant="ghost" onClick={onCancel}>{tr("common.cancel")}</Button>}
-            <Button type="submit" size={compact ? "md" : "lg"} className={compact ? "" : "flex-1"} loading={busy} disabled={!nameOk} autoFocus={who.mode === "member"} data-testid="prejoin-join">
+            {onCancel && <Button variant="ghost" className="max-sm:min-h-11" onClick={onCancel}>{tr("common.cancel")}</Button>}
+            <Button type="submit" size={compact ? "md" : "lg"} className={cn("max-sm:min-h-11", compact ? "" : "flex-1")} loading={busy} disabled={!nameOk} autoFocus={who.mode === "member"} data-testid="prejoin-join">
               <IconVideo className="h-4 w-4" aria-hidden />{joinLabel}
             </Button>
           </div>

@@ -155,12 +155,17 @@ export function useCallPanel(meetingId: string | undefined, member: boolean) {
   return { tab, setTab, close, so };
 }
 
-export function CallToolbar({ tab, setTab, member }: { tab: CallTab | null; setTab: (t: CallTab | null) => void; member: boolean }) {
+export function CallToolbar({ tab, setTab, member, cinema }: { tab: CallTab | null; setTab: (t: CallTab | null) => void; member: boolean; cinema?: boolean }) {
   const plus = useChatPlus(); // R96
   const btn = (t: CallTab, label: string, icon: ReactNode) => (
     <button type="button" onClick={() => setTab(tab === t ? null : t)} aria-pressed={tab === t} data-testid={`call-tab-${t}`}
-      className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium max-sm:h-11 max-sm:rounded-full max-sm:px-3.5 max-sm:text-[15px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand motion-reduce:transition-none", tab === t ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg")}>
-      {icon}{label}
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium max-sm:min-h-11 max-sm:min-w-11 max-sm:rounded-full max-sm:px-3 max-sm:text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand motion-reduce:transition-none",
+        cinema
+          ? (tab === t ? "bg-white/20 text-white" : "text-white/80 hover:bg-white/10 hover:text-white")
+          : (tab === t ? "bg-brand-soft text-brand" : "text-muted hover:bg-hover hover:text-fg"),
+      )}>
+      {icon}<span className="max-[400px]:sr-only">{label}</span>
     </button>
   );
   return (
@@ -183,10 +188,10 @@ export function CallSidePanel({ meetingId, guestToken, member, tab, onClose, so 
     onSuccess: (r) => setWritten(r.summary),
   });
   return (
-    <aside className="flex w-full shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-elevated md:w-[360px] motion-safe:animate-[fade-in_160ms_ease-out]" aria-label={tab === "notes" ? tr("meetings.call_notes") : tab === "live" ? tr("meetings.live_polls") : tr("meetings.so_far")} data-testid="call-panel">
+    <aside className="flex w-full shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-elevated text-fg md:w-[360px] md:rounded-none md:border-0 motion-safe:animate-[fade-in_160ms_ease-out]" aria-label={tab === "notes" ? tr("meetings.call_notes") : tab === "live" ? tr("meetings.live_polls") : tr("meetings.so_far")} data-testid="call-panel">
       <header className="flex items-center justify-between border-b border-line px-4 py-2.5">
         <h2 className="text-[13px] font-semibold">{tab === "notes" ? tr("meetings.notes") : tab === "live" ? tr("meetings.live") : tr("meetings.so_far")}</h2>
-        <button type="button" onClick={onClose} aria-label={tr("meetings.close_panel")} className="rounded-md p-1 text-subtle hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><IconClose className="h-4 w-4" /></button>
+        <button type="button" onClick={onClose} aria-label={tr("meetings.close_panel")} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:w-11"><IconClose className="h-4 w-4" /></button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === "live" ? (member && meetingId ? <MeetingLivePanel meetingId={meetingId} isAdmin={false} /> : null)

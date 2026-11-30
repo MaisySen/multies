@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
+import { initials } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
 import { Switch } from "@/web/components/ui/misc";
 import { DOCK_SO_FAR_MS, LOBBY_COPY, LOBBY_HOST_POLL_MS, LOBBY_POLL_MS } from "@/shared/meeting-lobby";
@@ -80,24 +81,32 @@ export function GuestLobby({ token, lobbyId, name, prefs, title, onAdmitted, onL
   const body = status === "denied" ? LOBBY_COPY.deniedBody : status === "expired" ? LOBBY_COPY.expiredBody : LOBBY_COPY.pendingBody;
   return (
     <section className="mx-auto grid max-w-3xl gap-5 md:grid-cols-[1.4fr_1fr]" data-testid="guest-lobby" aria-labelledby="lobby-heading">
-      <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#1c1c1e]">
+      <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#10131a] ring-1 ring-white/10 shadow-lg">
         <video ref={videoRef} muted playsInline autoPlay aria-label={tr("meetings.your_camera_preview")} data-testid="lobby-preview" className={cn("h-full w-full -scale-x-100 object-cover", !prefs?.cam && "invisible")} />
-        {!prefs?.cam && <div className="absolute inset-0 flex items-center justify-center text-[12.5px] text-white/80">{tr("meetings.camera_is_off")}</div>}
-        <span className="absolute bottom-3 left-3 rounded-md bg-black/45 px-2 py-0.5 text-[12px] text-white">{name}</span>
+        {!prefs?.cam && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/85">
+            <span className="grid h-16 w-16 place-items-center rounded-full bg-brand/25 text-lg font-semibold text-white ring-1 ring-white/20">{initials(name || "?")}</span>
+            <span className="text-[12.5px] text-white/75">{tr("meetings.camera_is_off")}</span>
+          </div>
+        )}
+        <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-2.5 py-0.5 text-[12px] text-white backdrop-blur">{name}</span>
       </div>
-      <div className="flex flex-col justify-center gap-3" role="status" aria-live="polite">
+      <div className="flex flex-col justify-center gap-3 rounded-2xl border border-line bg-surface/80 p-4 sm:p-5" role="status" aria-live="polite">
         {status === "pending" && (
-          <span className="relative flex h-3 w-3" aria-hidden>
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/50 motion-reduce:animate-none" />
-            <span className="relative inline-flex h-3 w-3 rounded-full bg-brand" />
-          </span>
+          <div className="inline-flex items-center gap-2 text-[12px] font-medium text-brand">
+            <span className="relative flex h-3 w-3" aria-hidden>
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/50 motion-reduce:animate-none" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-brand" />
+            </span>
+            <span>Waiting for host</span>
+          </div>
         )}
         <h2 id="lobby-heading" className="text-lg font-semibold tracking-tight" data-testid="lobby-state" data-state={status}>{heading}</h2>
         <p className="text-[13px] text-muted">{body}</p>
         <p className="text-[12.5px] text-subtle">{title}</p>
         <div className="mt-1 flex gap-2">
-          {status === "expired" && <Button onClick={onAskAgain} data-testid="lobby-ask-again">{tr("meetings.ask_again")}</Button>}
-          <Button variant={status === "pending" ? "ghost" : "secondary"} onClick={onLeave} data-testid="lobby-leave">{status === "pending" ? tr("meetings.leave") : tr("common.back")}</Button>
+          {status === "expired" && <Button className="max-sm:min-h-11" onClick={onAskAgain} data-testid="lobby-ask-again">{tr("meetings.ask_again")}</Button>}
+          <Button className="max-sm:min-h-11" variant={status === "pending" ? "ghost" : "secondary"} onClick={onLeave} data-testid="lobby-leave">{status === "pending" ? tr("meetings.leave") : tr("common.back")}</Button>
         </div>
       </div>
     </section>
@@ -148,11 +157,11 @@ export function LobbyRequests({ meetingId, className }: { meetingId?: string; cl
     if (k === LOBBY_KEYS.deny) { e.preventDefault(); decide.mutate({ lobbyId: id, decision: "deny" }); }
   };
   return (
-    <section aria-label={tr("meetings.waiting_to_join")} className={cn("w-72 rounded-2xl border border-line bg-elevated p-2 text-fg shadow-pop", className)} data-testid="lobby-requests">
+    <section aria-label={tr("meetings.waiting_to_join")} className={cn("w-72 rounded-2xl border border-line bg-elevated p-2 text-fg shadow-pop max-sm:left-2 max-sm:right-2 max-sm:w-auto", className)} data-testid="lobby-requests">
       <header className="flex items-center gap-2 px-2 pb-1 pt-1">
         <IconDoorOpen className="h-4 w-4 text-brand" aria-hidden />
         <h2 className="flex-1 text-[13px] font-semibold">{tr("meetings.waiting_to_join_length", { length: waiting.length })}</h2>
-        {waiting.length > 1 && <Button size="sm" variant="secondary" onClick={() => decide.mutate({ all: true, decision: "admit" })} data-testid="lobby-admit-all">{tr("meetings.admit_all")}</Button>}
+        {waiting.length > 1 && <Button size="sm" variant="secondary" className="max-sm:min-h-11" onClick={() => decide.mutate({ all: true, decision: "admit" })} data-testid="lobby-admit-all">{tr("meetings.admit_all")}</Button>}
       </header>
       <ul className="max-h-60 space-y-0.5 overflow-y-auto" aria-live="polite">
         {waiting.map((w) => (
@@ -160,9 +169,9 @@ export function LobbyRequests({ meetingId, className }: { meetingId?: string; cl
             className="flex items-center gap-2 rounded-xl px-2 py-1.5 outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-brand motion-reduce:transition-none" data-testid="lobby-row">
             <span className="min-w-0 flex-1 truncate text-[13px]"><span className="font-medium">{w.name}</span> <span className="text-muted">{tr("meetings.wants_to_join")}</span></span>
             <button type="button" onClick={() => decide.mutate({ lobbyId: w.id, decision: "deny" })} aria-label={tr("meetings.deny_name", { name: w.name })} title={tr("meetings.deny_d")}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="lobby-deny"><IconUserX className="h-4 w-4" aria-hidden /></button>
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:w-11" data-testid="lobby-deny"><IconUserX className="h-4 w-4" aria-hidden /></button>
             <button type="button" onClick={() => decide.mutate({ lobbyId: w.id, decision: "admit" })} aria-label={tr("meetings.admit_name", { name: w.name })} title={tr("meetings.admit_a")}
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-brand px-2.5 text-[12.5px] font-medium text-white hover:bg-brand-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2" data-testid="lobby-admit"><IconUserCheck className="h-3.5 w-3.5" aria-hidden />{tr("meetings.admit")}</button>
+              className="inline-flex h-7 items-center gap-1 rounded-full bg-brand px-2.5 text-[12.5px] font-medium text-white hover:bg-brand-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 max-sm:h-11 max-sm:min-w-11 max-sm:px-3.5" data-testid="lobby-admit"><IconUserCheck className="h-3.5 w-3.5" aria-hidden />{tr("meetings.admit")}</button>
           </li>
         ))}
       </ul>
@@ -212,7 +221,7 @@ export function DockSoFar({ meetingId }: { meetingId: string }) {
   return (
     <>
       <button ref={btn} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="dock-so-far" aria-haspopup="dialog"
-        aria-label={tr("meetings.so_far")} className={cn("inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand", open && "bg-hover text-fg")} data-testid="call-dock-so-far">
+        aria-label={tr("meetings.so_far")} className={cn("inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:min-w-11 max-sm:justify-center", open && "bg-white/15 text-white")} data-testid="call-dock-so-far">
         <IconClock className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.so_far")}</span>
       </button>
       {open && (
