@@ -337,7 +337,7 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
             {/* R110: ask the typed words as a question; F13: always the last option (Tools feature ask_r110). */}
             {askOn && search.trim().length >= 3 && (
               <Command.Group forceMount heading={<Heading icon={IconSparkle}>Ask AI</Heading>} className={groupClass} data-testid="palette-ask">
-                <Command.Item forceMount value={`${search}|ask-ai`} onSelect={() => ctx.navigate(`/app/tools/ask?q=${encodeURIComponent(search.trim())}`)}
+                <Command.Item forceMount value={`${search}|ask-ai`} onSelect={() => ctx.navigate(`/app/ai?q=${encodeURIComponent(search.trim())}`)}
                   className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2.5 text-[13.5px] text-fg transition-colors duration-150 data-[selected=true]:bg-hover motion-reduce:transition-none max-sm:min-h-[44px]">
                   <IconSparkle className="h-4 w-4 shrink-0 text-brand" aria-hidden />
                   <span className="min-w-0 flex-1 truncate">Ask AI: {search.trim()}</span>

@@ -65,26 +65,43 @@ export const REASON_TEXT: Record<string, string> = {
   key_refused: "Your AI provider refused the workspace's AI key. An admin can fix it in Settings, AI",
   no_credit: "Your AI provider account has no credit left. An admin can fix it in Settings, AI",
   model_unavailable: "The saved AI model is not offered any more. An admin can pick another in Settings, AI",
+  budget_exceeded: "Routine daily unit budget reached",
+  stop_condition: "Routine paused automatically after repeated failures",
 };
 
 export interface MemoryEntry {
   id: string; text: string; status: "active" | "suggested";
+  scope?: "workspace" | "personal"; ownerUserId?: string | null;
+  sourceType?: string | null; sourceId?: string | null; sourceTitle?: string | null;
+  expiresAt?: string | null;
   createdBy: string | null; createdByName: string; createdAt: string;
   updatedBy: string | null; updatedByName: string; updatedAt: string;
   mine: boolean;
 }
 export interface InstructionSet {
   id: string; name: string; body: string; shared: boolean; ownerId: string; ownerName: string; mine: boolean; canEdit: boolean; updatedAt: string;
+  version?: number; description?: string; allowedTools?: string[]; defaultScope?: string | null; requireApproval?: boolean;
 }
 export interface Routine {
   id: string; name: string; instructionId: string; instructionName: string | null; trigger: RoutineTrigger; hour: number; weekday: number;
   formId: string | null; projectId: string | null; output: RoutineOutput; channelId: string | null; channelName: string | null;
   enabled: boolean; createdByName: string; nextRunAt: string | null; lastRunAt: string | null; lastStatus: string | null;
+  ownerUserId?: string | null; budgetDailyUnits?: number; maxToolCalls?: number;
+  stopConditions?: { maxConsecutiveFailures?: number };
+  recipients?: string[]; reviewMode?: "review_queue" | "auto"; allowedTools?: string[];
+  consecutiveFailures?: number; pausedReason?: string | null;
 }
 export interface RunEntry {
   id: string; kind: RunKind; label: string; status: RunStatus; reason: string | null; reasonText: string | null;
   output: "draft" | "chat" | "none"; result: string | null; channelId: string | null; messageId: string | null;
   actorName: string; createdAt: string; finishedAt: string | null; mine: boolean;
+  provider?: string | null; model?: string | null; fallbackReason?: string | null;
+  tokensIn?: number | null; tokensOut?: number | null; units?: number | null;
+  toolTrace?: { tool: string; label: string; matchCount?: number; ms: number; ok: boolean }[];
+  sources?: { n: number; type: string; id: string; title: string; url: string; at?: string | null; sourceSystem?: string; isImported?: boolean }[];
+  reviewStatus?: "not_needed" | "pending_review" | "approved" | "rejected";
+  reviewedBy?: string | null; reviewedAt?: string | null;
+  proposals?: { id: string; toolName: string; impactTier: "standard" | "high"; status: string; title: string; summary: string; targetUrl: string | null; warning: string | null }[];
 }
 export interface TeamAiState {
   isAdmin: boolean;

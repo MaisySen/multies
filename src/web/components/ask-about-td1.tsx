@@ -18,7 +18,7 @@ export function useAskAboutOn(): boolean {
 export function askAboutHref(kind: AboutKind, id: string, title?: string): string {
   const p = new URLSearchParams({ about: `${kind}:${id}` });
   if (title) p.set("title", title.slice(0, 120));
-  return `/app/tools/ask?${p.toString()}`;
+  return `/app/ai?${p.toString()}`;
 }
 
 /** `wrap`: classes for a wrapping div, rendered only when the button shows (so flag off leaves the layout exactly as today). */

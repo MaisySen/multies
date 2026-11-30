@@ -69,8 +69,8 @@ export async function aiTrustState(deps: Deps, orgId: string, role: string): Pro
     ? [{ use: key.problem ? "In their place now, while your key is refused" : "In their place if your provider refuses your key", ...builtin }]
     : [];
   const providers = own
-    ? [...(ask ? [{ use: "Ask", ...builtin }] : []), { use: "Mail, meetings and Tools AI", ...own }, ...standIn]
-    : [{ use: [ask ? "Ask" : null, "Tools AI", featureOn(deps, "aiConnectAi2", orgId) ? "mail" : null].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1"), ...builtin }];
+    ? [{ use: ask ? "Workspace AI, mail, meetings and Tools AI" : "Mail, meetings and Tools AI", ...own }, ...standIn]
+    : [{ use: [ask ? "Workspace AI" : null, "Tools AI", featureOn(deps, "aiConnectAi2", orgId) ? "mail" : null].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1"), ...builtin }];
   return {
     controls: td1, on, source: trust ? "admin" : "default",
     canChange: td1 && (role === "owner" || role === "admin"),

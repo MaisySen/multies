@@ -172,7 +172,7 @@ const NotificationSettings = lazyPage(() => notificationPages(), "NotificationSe
 const TemplatesPage = lazyPage(() => import("./pages/app/work/templates"), "TemplatesPage");
 const ToolsPage = lazyPage(() => import("./pages/app/tools"), "ToolsPage");
 const ToolsAiPage = lazyPage(() => import("./pages/app/tools-ai"), "ToolsAiPage"); // Tools P2: AI documents
-const AskPage = lazyPage(() => import("./pages/app/tools-ask/ask"), "AskPage"); // R110: Ask across the workspace
+const WorkspaceAiPage = lazyPage(() => import("./pages/app/workspace-ai"), "WorkspaceAiPage"); // Module 12: unified Workspace AI
 const VaultPage = lazyPage(() => import("./pages/app/tools-vault/vault"), "VaultPage"); // R128: team password vault
 const ToolsEditorRoute = lazyPage(() => import("./pages/app/tools-editors/route"), "ToolsEditorRoute"); // Tools P2: editors
 const ConvertHubPage = lazyPage(() => import("./pages/app/tools-convert/convert-hub"), "ConvertHubPage");
@@ -220,7 +220,6 @@ const StaffProfilePage = lazyPage(() => peopleR126Profile(), "StaffProfilePage")
 const AssetPage = lazyPage(() => peopleR126Profile(), "AssetPage"); // R126
 const AssetLabelsPage = lazyPage(() => peopleR126Profile(), "AssetLabelsPage"); // R126
 const OnboardingSettingsPage = lazyPage(() => import("./pages/app/people-r126/onboarding-settings"), "OnboardingSettingsPage"); // R126
-const TeamAiPage = lazyPage(() => import("./pages/app/teamai-td8"), "TeamAiPage"); // TD8
 const BillingSettings = lazyPage(() => import("./pages/app/billing"), "BillingSettings");
 const AuthEmailSettings = lazyPage(() => import("./pages/app/auth-email-settings"), "AuthEmailSettings"); // R27
 const ChannelsSettings = lazyPage(() => import("./pages/app/channels-settings"), "ChannelsSettings"); // C1
@@ -393,8 +392,9 @@ export const router = createBrowserRouter([
       { path: "meetings/:id/webinar", element: page(<WebinarHostPage />) }, // R114
       { path: "scheduling", element: page(<SchedulingPage />) },
       { path: "tools", element: page(<ToolsPage />) }, // Tools P1
+      { path: "ai", element: page(<WorkspaceAiPage />) }, // Module 12: Unified Workspace AI
       { path: "tools/vault", element: page(<VaultPage />) }, // R128 (VAULT_R128; the page shows not found while it is off)
-      { path: "tools/ask", element: page(<AskPage />) }, // R110 (ASK_R110; the page shows not found while it is off)
+      { path: "tools/ask", element: <Moved to="/app/ai" /> }, // R110 -> Module 12 Workspace AI
       { path: "tools/ai", element: page(<ToolFeatureGate features={AI_FEATURES} offTo="/app/tools"><ToolsAiPage /></ToolFeatureGate>) }, // Tools P2: AI documents (QUAL1: off here, the address opens Tools)
       { path: "tools/convert", element: page(<ConvertHubPage />) },
       { path: "tools/edit-pdf", element: page(<EditPdfPage />) }, // R86 // R78: Convert hub (before the editors' :editor)
@@ -432,7 +432,7 @@ export const router = createBrowserRouter([
           { path: "appearance", element: page(<AppearanceSettings />) }, // R77
           { path: "team", element: page(<TeamSettings />) },
           { path: "team/onboarding", element: page(<OnboardingSettingsPage />) }, // R126
-          { path: "team-ai", element: page(<SettingsEmbed><TeamAiPage /></SettingsEmbed>) }, // TD8: Team AI (TEAMAI_TD8)
+          { path: "team-ai", element: <Moved to="/app/ai?tab=skills" /> }, // TD8 -> Module 12 Workspace AI
           { path: "channels", element: page(<ChannelsSettings />) }, // C1
           { path: "apps", element: page(<AppsSettings />) }, // R80C: Connections hub
           { path: "apps/social", element: <MovedSocial /> }, // P1 layout: Social posts moved to Social

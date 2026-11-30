@@ -56,10 +56,47 @@ export function chatUrl(provider: Exclude<AiProviderId, "anthropic">, baseUrl?: 
 
 export interface AiCompletion { system: string; user: string; maxTokens?: number }
 
+export interface AiToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  argumentsJson: string;
+}
+
+export type AiChatMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls?: AiToolCall[] }
+  | { role: "tool"; toolCallId: string; name?: string; content: string };
+
+export interface AiChatRequest {
+  system?: string;
+  messages: AiChatMessage[];
+  tools?: AiToolDef[];
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+  onDelta?: (delta: string) => void;
+}
+
+export interface AiChatResponse {
+  text: string;
+  toolCalls: AiToolCall[];
+  finishReason: "stop" | "tool_calls" | "length" | "other";
+  usage?: { promptTokens: number; completionTokens: number };
+  model: string;
+}
+
 export interface AiProvider {
   /** The provider id, shown to the user ("openai", "anthropic", ...). */
   name: string;
   complete(req: AiCompletion): Promise<string | null>;
+  completeChat?(req: AiChatRequest): Promise<AiChatResponse>;
 }
 
 /** The provider refused or failed. `status` is its HTTP status, when it answered. */
@@ -112,6 +149,169 @@ export function byoProvider(provider: AiProviderId, apiKey: string, model: strin
         ? (out.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("")
         : out.choices?.[0]?.message?.content ?? "";
       return text.trim() || null;
+    },
+    async completeChat(req) {
+      const maxTokens = req.maxTokens ?? 1200;
+      const temperature = req.temperature ?? 0.2;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(new Error("AI provider request timed out")), 25_000);
+      const onOuterAbort = () => ctrl.abort(req.signal?.reason);
+      if (req.signal) {
+        if (req.signal.aborted) ctrl.abort(req.signal.reason);
+        else req.signal.addEventListener("abort", onOuterAbort, { once: true });
+      }
+      const parseArgs = (raw: unknown): Record<string, unknown> => {
+        if (raw && typeof raw === "object") return raw as Record<string, unknown>;
+        if (typeof raw === "string") { try { const p = JSON.parse(raw); return p && typeof p === "object" ? p : {}; } catch { return {}; } }
+        return {};
+      };
+
+      try {
+        let res: Response;
+        const stream = false;
+        if (provider === "anthropic") {
+          const systemText = [req.system, ...req.messages.filter((m) => m.role === "system").map((m) => m.content)].filter(Boolean).join("\n\n");
+          const mappedMessages: Record<string, unknown>[] = [];
+          for (const m of req.messages) {
+            if (m.role === "system") continue;
+            if (m.role === "user") mappedMessages.push({ role: "user", content: m.content });
+            else if (m.role === "assistant") {
+              const blocks: Record<string, unknown>[] = [];
+              if (m.content) blocks.push({ type: "text", text: m.content });
+              for (const tc of m.toolCalls ?? []) {
+                blocks.push({ type: "tool_use", id: tc.id, name: tc.name, input: parseArgs(tc.argumentsJson) });
+              }
+              mappedMessages.push({ role: "assistant", content: blocks.length ? blocks : [{ type: "text", text: "" }] });
+            } else if (m.role === "tool") {
+              const block = { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };
+              const prev = mappedMessages[mappedMessages.length - 1];
+              if (prev?.role === "user" && Array.isArray(prev.content)) (prev.content as Record<string, unknown>[]).push(block);
+              else mappedMessages.push({ role: "user", content: [block] });
+            }
+          }
+          try {
+            res = await fetchImpl("https://api.anthropic.com/v1/messages", {
+              method: "POST",
+              signal: ctrl.signal,
+              headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+              body: JSON.stringify({
+                model,
+                max_tokens: maxTokens,
+                temperature,
+                ...(systemText ? { system: systemText } : {}),
+                messages: mappedMessages,
+                ...(req.tools?.length ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
+                stream,
+              }),
+            });
+          } catch (err) {
+            if (err instanceof AiProviderError) throw err;
+            throw new AiProviderError(provider, null, err instanceof Error ? err.message : String(err));
+          }
+        } else {
+          const openMessages: Record<string, unknown>[] = [];
+          if (req.system) openMessages.push({ role: "system", content: req.system });
+          for (const m of req.messages) {
+            if (m.role === "system" || m.role === "user") openMessages.push({ role: m.role, content: m.content });
+            else if (m.role === "assistant") {
+              openMessages.push({
+                role: "assistant",
+                content: m.content || (m.toolCalls?.length ? null : ""),
+                ...(m.toolCalls?.length
+                  ? { tool_calls: m.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.argumentsJson } })) }
+                  : {}),
+              });
+            } else if (m.role === "tool") {
+              openMessages.push({ role: "tool", tool_call_id: m.toolCallId, content: m.content });
+            }
+          }
+          const callOpenAi = (legacy: boolean) => fetchImpl(chatUrl(provider as Exclude<AiProviderId, "anthropic">, baseUrl), {
+            method: "POST",
+            signal: ctrl.signal,
+            ...(provider === "custom" ? { redirect: "manual" as const } : {}),
+            headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+            body: JSON.stringify({
+              model,
+              ...(legacy ? { max_tokens: maxTokens, temperature } : { max_completion_tokens: maxTokens }),
+              messages: openMessages,
+              ...(req.tools?.length ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+              stream,
+            }),
+          });
+          try {
+            res = await callOpenAi(true);
+            if (res.status === 400) {
+              const why = await res.clone().text().catch(() => "");
+              if (/max_tokens|max_completion_tokens|temperature/i.test(why)) res = await callOpenAi(false);
+            }
+          } catch (err) {
+            if (err instanceof AiProviderError) throw err;
+            throw new AiProviderError(provider, null, err instanceof Error ? err.message : String(err));
+          }
+        }
+
+        if (!res.ok) {
+          const body = await res.text().catch(() => "");
+          throw new AiProviderError(provider, res.status, body.slice(0, 300));
+        }
+
+        const out = (await res.json()) as {
+          stop_reason?: string;
+          content?: { type?: string; text?: string; id?: string; name?: string; input?: unknown }[];
+          usage?: { input_tokens?: number; output_tokens?: number; prompt_tokens?: number; completion_tokens?: number };
+          choices?: {
+            finish_reason?: string;
+            message?: {
+              content?: string | null;
+              tool_calls?: { id?: string; type?: string; function?: { name?: string; arguments?: string } }[];
+            };
+          }[];
+        };
+
+        if (provider === "anthropic") {
+          const text = (out.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+          const toolCalls: AiToolCall[] = (out.content ?? [])
+            .filter((c) => c.type === "tool_use" && typeof c.name === "string")
+            .map((c, idx) => ({
+              id: typeof c.id === "string" && c.id ? c.id : `tc_${idx}`,
+              name: String(c.name),
+              argumentsJson: typeof c.input === "string" ? c.input : JSON.stringify(c.input ?? {}),
+            }));
+          if (text && req.onDelta) req.onDelta(text);
+          const finishReason = toolCalls.length ? "tool_calls" : out.stop_reason === "max_tokens" ? "length" : "stop";
+          return {
+            text: text.trim(),
+            toolCalls,
+            finishReason,
+            ...(out.usage ? { usage: { promptTokens: out.usage.input_tokens ?? 0, completionTokens: out.usage.output_tokens ?? 0 } } : {}),
+            model,
+          };
+        }
+
+        const choice = out.choices?.[0];
+        const text = (choice?.message?.content ?? "").trim();
+        const toolCalls: AiToolCall[] = (choice?.message?.tool_calls ?? [])
+          .filter((tc) => typeof tc.function?.name === "string")
+          .map((tc, idx) => ({
+            id: typeof tc.id === "string" && tc.id ? tc.id : `tc_${idx}`,
+            name: String(tc.function!.name),
+            argumentsJson: typeof tc.function?.arguments === "string" ? tc.function.arguments : JSON.stringify(tc.function?.arguments ?? {}),
+          }));
+        if (text && req.onDelta) req.onDelta(text);
+        const finishReason = toolCalls.length
+          ? "tool_calls"
+          : choice?.finish_reason === "length" ? "length" : "stop";
+        return {
+          text,
+          toolCalls,
+          finishReason,
+          ...(out.usage ? { usage: { promptTokens: out.usage.prompt_tokens ?? 0, completionTokens: out.usage.completion_tokens ?? 0 } } : {}),
+          model,
+        };
+      } finally {
+        clearTimeout(timer);
+        if (req.signal) req.signal.removeEventListener("abort", onOuterAbort);
+      }
     },
   };
 }

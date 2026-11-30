@@ -49,9 +49,9 @@ export function detectPromptInjection(text: string): { flagged: boolean; reasons
   return { flagged: reasons.length > 0, reasons };
 }
 
-/** Escapes closing source tags and neutralises spoofed ACTION directives inside source bodies. */
+/** Escapes delimiter spoof tags and neutralises spoofed ACTION directives inside source bodies. */
 export function fenceSourceBody(text: string): string {
   return String(text ?? "")
-    .replace(/<\/?source/gi, (m) => m.replace("<", "&lt;"))
+    .replace(/<\/?(?:source|system|assistant|tool_call|instructions?)\b/gi, (m) => m.replace("<", "&lt;"))
     .replace(/^(\s*[-*]?\s*)ACTION\b/gim, "$1[ACTION]");
 }

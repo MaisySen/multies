@@ -1,59 +1,51 @@
 /**
- * R110 Ask: questions across the workspace, answered by AI from the items the asker can open, with sources.
- *
- * Permission: retrieval runs through R98 search's own groups (retrieveR98) at question time, so an item the asker
- * cannot open is never read, quoted, cited or put in the prompt. A saved answer is re-checked (openableR98) every time
- * it is shown: when a cited item can no longer be opened, the answer text is hidden. History is private to its person.
- *
- * Never bills: Workers AI only (never a workspace's own key, never another provider), behind three caps counted
- * BEFORE the call: questions a day per workspace, an account wide Ask budget (a quarter of the free daily units),
- * and the shared AI meter (each workspace's share and the account's hard stop). Nothing is embedded or indexed.
- * The vv8k client workspace is excluded (Ask off, nothing read).
- *
- * Change cards: the AI may propose a task status, a new task or a deal stage. Nothing is written until the person
- * clicks Apply, which runs the normal task or deal service as that person (their own permissions).
+ * R110 + Module 12 Workspace AI Ask:
+ * Multi-turn Workspace Agent across Tasks/Triage, Mail, Docs, Tables, Chat, Contacts/Deals, Meetings,
+ * and Helpdesk. Routes through the workspace's connected BYOK key first (Claude/OpenAI/Gemini/etc.)
+ * or Workers AI STRONG_CHAT_MODEL inside the free daily meter, enforces actor-scoped ACLs & PRIV1a,
+ * scrubs OTPs/auth links/secrets, fences prompt injections, and persists multi-turn memory &
+ * human-approved Action Preview Cards with audit receipts.
  */
 import { sql } from "drizzle-orm";
 import type { Deps } from "../context";
 import { HttpError } from "../lib/errors";
+import { newId as cryptoId } from "../lib/crypto";
+import { scrubSensitiveEgress } from "../lib/ai-egress-scrub";
+import { detectPromptInjection, fenceSourceBody } from "../lib/prompt-injection";
 import type { SuiteActor } from "./suite/common";
 import { createTask, updateTask } from "./suite/tasks";
 import { DEAL_STAGES, updateDeal, type DealStage } from "./suite/contacts";
 import { createDoc } from "./suite/docs";
 import { openableR98, retrieveR98, retrieveRefsR98, type RetrievedR98, type SourceRef } from "./search-r98";
-import { detectPromptInjection, fenceSourceBody } from "../lib/prompt-injection";
 import { parseStructuredTaskQuery, retrieveStructuredTasks } from "./ask-task-filter";
 import type { SearchType, SearchViewer } from "./search";
-import { adjustRow, CHAT_MODEL, estimateTokens, planOf, reserve, reserveRow, unitsFor } from "./tools/ai-meter";
-import { dayOf } from "./tools/usage";
-import { dayKeyInZone } from "@/shared/teamai-td8";
-import type { PlanId } from "@/shared/plans";
-import { aiAllowed, assertAiAllowed } from "./ai-trust-td1"; // TD1
-import { resolveAbout, retrieveTd1 } from "./ask-td1"; // TD1
-import { AI_OFF_MEMBER, AI_OFF_MESSAGE, type AskCoverage } from "@/shared/ask-td1"; // TD1
-import { featureOn } from "./console/flags"; // OPS1 feature flags
+import { aiAllowed, assertAiAllowed } from "./ai-trust-td1";
+import { resolveAbout, retrieveTd1 } from "./ask-td1";
+import { AI_OFF_MESSAGE, AI_OFF_MEMBER, type AskCoverage } from "@/shared/ask-td1";
+import { featureOn } from "./console/flags";
+import {
+  ASK_DAILY_QUESTIONS, ASK_GLOBAL_DAILY_UNITS, ASK_GLOBAL_ROW, askRow,
+  askUsage, reserveAsk, type AskUsage,
+} from "./ai/ask-meter";
+import { keyFor } from "./ai/keys";
+import type { AiChatMessage } from "./ai/providers";
+import { routeWorkspaceChat, workspaceAiRoutingStatus, type WorkspaceRoutingMeta } from "./ai/router";
+import { runWorkspaceAgent, type AgentLoopStreamEvent } from "./ai/agent-loop";
+import { listProposalsForMessage, type PresentedProposal } from "./ai/tools/apply-proposal";
+import { registerSource, type ToolContext, type ToolTraceEntry } from "./ai/tools/types";
 
-// ---------------------------------------------------------------- caps (the only place these numbers live)
+export { ASK_DAILY_QUESTIONS, ASK_GLOBAL_DAILY_UNITS, ASK_GLOBAL_ROW, askRow, askUsage, reserveAsk, type AskUsage };
 
-/** Questions a workspace may ask a day, by plan. */
-export const ASK_DAILY_QUESTIONS: Record<PlanId, number> = { starter: 15, pro: 40, business: 80 };
-/** Ask's share of the account's free daily AI units (10,000): a quarter. The shared meter's hard stop (9,000) also applies. */
-export const ASK_GLOBAL_DAILY_UNITS = 2_500;
-export const ASK_GLOBAL_ROW = "ask:*";
-export const askRow = (orgId: string) => `ask:${orgId}`;
 export const ASK_MAX_TOKENS = 450;
 export const ASK_QUESTION_MAX = 1_000;
 const SOURCE_CHARS = 1_000;
 const MAX_SOURCES = 6;
 const MAX_CARDS = 3;
-const OVERHEAD_TOKENS = 40;
 
 export const LIMIT_MESSAGE = "Daily limit reached, try again tomorrow.";
 export const NO_SOURCES_MESSAGE = "I could not find anything about that in the items you can open. Try other words, or search for it.";
 export const EXCLUDED_MESSAGE = "Ask is not available in this workspace.";
 export const RESTRICTED_MESSAGE = "This answer used items you can no longer open, so it is hidden.";
-
-// ---------------------------------------------------------------- who may ask
 
 const isKey = (a: SuiteActor) => !!(a.agentId || a.apiKeyId || a.system);
 /** Ask is for people signed in to the workspace (not keys or agents; project guests never reach these routes). */
@@ -68,62 +60,19 @@ export function isAskExcluded(org: { id: string; slug?: string | null; name?: st
   const words = ["vv8k", ...extra.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)];
   return words.some((x) => hay.some((h) => h === x || h.includes(x)));
 }
+
 async function excluded(deps: Deps, orgId: string): Promise<boolean> {
   const [o] = await deps.db.all<{ id: string; slug: string | null; name: string | null }>(sql`select id, slug, name from organizations where id = ${orgId} limit 1`);
   return !o || isAskExcluded(o, deps.config.askExclude ?? "");
 }
 
-// ---------------------------------------------------------------- caps (pure helpers + reservation)
-
-async function orgTimezone(deps: Deps, orgId: string): Promise<string> {
-  const [o] = await deps.db.all<{ timezone: string | null }>(sql`select timezone from organizations where id = ${orgId} limit 1`);
-  return o?.timezone || "UTC";
-}
-
-export interface AskUsage { used: number; cap: number; left: number; reached: boolean }
-export async function askUsage(deps: Deps, orgId: string): Promise<AskUsage> {
-  const utcDay = dayOf(deps.now());
-  const [tz, plan] = await Promise.all([orgTimezone(deps, orgId), planOf(deps, orgId)]);
-  const orgDay = dayKeyInZone(deps.now().getTime(), tz);
-  const rows = await deps.db.all<{ org_id: string; units: number }>(
-    sql`select org_id, units from ai_usage_daily where (day = ${orgDay} and org_id = ${askRow(orgId)}) or (day = ${utcDay} and org_id = ${ASK_GLOBAL_ROW})`,
-  );
-  const used = rows.find((r) => r.org_id === askRow(orgId))?.units ?? 0;
-  const global = rows.find((r) => r.org_id === ASK_GLOBAL_ROW)?.units ?? 0;
-  const cap = ASK_DAILY_QUESTIONS[plan];
-  const reached = used >= cap || global >= ASK_GLOBAL_DAILY_UNITS - 60;
-  return { used, cap, left: reached ? 0 : Math.max(0, cap - used), reached };
-}
-
-/** Counts one question and its units against every cap before the call; gives everything back when any cap says no. */
-export async function reserveAsk(deps: Deps, orgId: string, plan: PlanId, units: number, day: string, orgDay = day): Promise<boolean> {
-  if (!(await reserveRow(deps, orgDay, askRow(orgId), 1, ASK_DAILY_QUESTIONS[plan]))) return false;
-  if (!(await reserveRow(deps, day, ASK_GLOBAL_ROW, units, ASK_GLOBAL_DAILY_UNITS))) {
-    await adjustRow(deps, orgDay, askRow(orgId), -1, true);
-    return false;
-  }
-  if (await reserve(deps, orgId, plan, units, day)) {
-    await adjustRow(deps, day, ASK_GLOBAL_ROW, -units, true);
-    await adjustRow(deps, orgDay, askRow(orgId), -1, true);
-    return false;
-  }
-  return true;
-}
-async function settleAsk(deps: Deps, orgId: string, day: string, reserved: number, actual: number) {
-  const delta = Math.min(reserved, actual) - reserved;
-  if (!delta) return;
-  await adjustRow(deps, day, orgId, delta);
-  await adjustRow(deps, day, "*", delta);
-  await adjustRow(deps, day, ASK_GLOBAL_ROW, delta);
-}
-
-// ---------------------------------------------------------------- retrieval and the prompt (pure where possible)
+// ---------------------------------------------------------------- retrieval and the prompt
 
 const STOP = new Set(("a an the and or but if of to in on at for from by with about into over under is are was were be been being do does did "
   + "have has had i me my we our you your he she it its they them their this that these those what which who whom whose when where why how "
   + "can could should would will shall may might must please tell show find give list any all some there here than then so not no yes "
   + "much many more most less also just only very ask know need want get got").split(" "));
-/** The words worth searching for: the question's words without the small ones. */
+
 export function keywordsOf(question: string): string[] {
   const out: string[] = [];
   for (const w of question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) if (!STOP.has(w) && (w.length > 1 || /\d/.test(w)) && !out.includes(w)) out.push(w);
@@ -138,10 +87,10 @@ export async function retrieveForWithFilter(deps: Deps, v: SearchViewer, questio
   const add = (xs: RetrievedR98[]) => { for (const x of xs) { const k = `${x.type}:${x.id}`; const had = seen.get(k); if (!had || had.score < x.score) seen.set(k, x); } };
   add(structured);
   if (words.length) {
-    add(await retrieveR98(deps, v, words.join(" "), { limit: 8 }));
+    add(await retrieveR98(deps, v, words.join(" "), { limit: 8, forAi: true }));
     if (seen.size < 4 && words.length > 1) {
       const strong = [...words].sort((a, b) => b.length - a.length).slice(0, 2);
-      for (const xs of await Promise.all(strong.map((w) => retrieveR98(deps, v, w, { limit: 6 })))) add(xs);
+      for (const xs of await Promise.all(strong.map((w) => retrieveR98(deps, v, w, { limit: 6, forAi: true })))) add(xs);
     }
   }
   const keywordOrdered = [...seen.values()].sort((a, b) => b.score - a.score);
@@ -175,9 +124,12 @@ export function buildPrompt(question: string, sources: RetrievedR98[], previous?
       + "Only propose what the user asked for. Nothing changes until they approve it." : "Do not propose changes.",
   ].join(" ");
   const src = sources.map((s, i) => {
-    const flagged = flaggedIndices ? flaggedIndices.has(i) : detectPromptInjection(`${s.title}\n${s.body}`).flagged;
-    const tag = `source n="${i + 1}" type="${s.type}"${flagged ? ' flagged="contains-ai-instructions"' : ""}`;
-    return `[${i + 1}] ${TYPE_LABEL[s.type] ?? s.type}: ${s.title}${s.subtitle ? ` (${s.subtitle})` : ""}\n<${tag}>\n${fenceSourceBody(s.body.slice(0, SOURCE_CHARS))}\n</source>`;
+    const cleanTitle = scrubSensitiveEgress(s.title);
+    const cleanSub = scrubSensitiveEgress(s.subtitle ?? "");
+    const cleanBody = scrubSensitiveEgress(s.body.slice(0, SOURCE_CHARS));
+    const flagged = flaggedIndices ? flaggedIndices.has(i) : detectPromptInjection(`${cleanTitle}\n${cleanBody}`).flagged;
+    const tag = `source n="${i + 1}" type="${s.type}"${s.at ? ` at="${s.at}"` : ""}${flagged ? ' flagged="contains-ai-instructions"' : ""}`;
+    return `[${i + 1}] ${TYPE_LABEL[s.type] ?? s.type}: ${cleanTitle}${cleanSub ? ` (${cleanSub})` : ""}\n<${tag}>\n${fenceSourceBody(cleanBody)}\n</source>`;
   }).join("\n\n");
   const prev = previous ? `Earlier question: ${previous.question.slice(0, 300)}\nEarlier answer: ${previous.answer.slice(0, 500)}\n\n` : "";
   return { system, user: `Sources:\n${src}\n\n${prev}Question: ${question}` };
@@ -189,7 +141,7 @@ export type Proposal =
   | { kind: "task_create"; title: string };
 
 /** Splits the model's text into the answer (only valid citations kept) and the change cards it proposed. */
-export function parseAnswer(raw: string, sources: { type: SearchType }[], question = ""): { answer: string; cited: number[]; proposals: Proposal[] } {
+export function parseAnswer(raw: string, sources: { type: string }[], question = ""): { answer: string; cited: number[]; proposals: Proposal[] } {
   const proposals: Proposal[] = [];
   const keep: string[] = [];
   const allowChange = CHANGE_WORDS.test(question);
@@ -222,16 +174,28 @@ export function parseAnswer(raw: string, sources: { type: SearchType }[], questi
 
 // ---------------------------------------------------------------- storage and presentation
 
-export interface StoredSource { n: number; type: SearchType; id: string; title: string; subtitle: string; url: string; cited: boolean; flagged?: boolean }
+export interface StoredSource {
+  n: number;
+  type: SearchType | "meetings" | "tables" | "helpdesk";
+  id: string;
+  title: string;
+  subtitle: string;
+  url: string;
+  cited: boolean;
+  flagged?: boolean;
+  at?: string | null;
+  sourceSystem?: "Multies" | "Imported" | "Synced Mail";
+  isImported?: boolean;
+}
 export interface CardOut { id: string; kind: Proposal["kind"]; status: "pending" | "applied" | "dismissed"; label: string; detail: string; targetUrl: string | null; resultId: string | null }
 export interface MessageOut {
-  id: string; question: string; answer: string; status: "answered" | "no_sources" | "limit" | "restricted"; sources: StoredSource[]; cards: CardOut[]; createdAt: string;
-  /** TD1 (ASK_TD1 only): cited sources that are gone or no longer open to the asker (shown as gone, never named or linked). */
+  id: string; question: string; answer: string; status: "answered" | "partial" | "no_sources" | "limit" | "restricted";
+  sources: StoredSource[]; cards: CardOut[]; proposals?: PresentedProposal[]; createdAt: string;
   gone?: number;
-  /** TD1 (ASK_TD1 only): what the answer read and could not see. */
   coverage?: AskCoverage | null;
-  /** TD1 (ASK_TD1 only): the item the question was about, while the asker can still open it. */
   about?: { type: SearchType; id: string; title: string; url: string } | null;
+  routing?: WorkspaceRoutingMeta | null;
+  toolTraces?: ToolTraceEntry[];
 }
 
 const now = (deps: Deps) => deps.now().getTime();
@@ -249,14 +213,13 @@ type MsgRow = { id: string; thread_id: string; question: string; answer: string;
 type CardRow = { id: string; message_id: string; kind: string; target_id: string | null; payload: string; status: string; result_id: string | null };
 
 const parseJson = <T,>(s: string, d: T): T => { try { return JSON.parse(s) as T; } catch { return d; } };
-
-/** PRIV1b (P22): mail the answer read, cited or not; its words may be in the answer, so losing it hides the answer. */
 const mailSource = (s: { type: string }) => s.type === "mail" || s.type === "attachments";
+const isR98SearchType = (t: string): t is SearchType => ["mail", "tasks", "docs", "contacts", "deals", "files", "chat", "notes", "attachments"].includes(t);
 
 async function lostSource(deps: Deps, v: SearchViewer, src: StoredSource[]) {
-  const check = src.filter((s) => s.cited || mailSource(s));
+  const check = src.filter((s) => (s.cited || mailSource(s)) && isR98SearchType(s.type));
   if (!check.length) return false;
-  const ok = await openableR98(deps, v, check.map((s) => ({ type: s.type, id: s.id })));
+  const ok = await openableR98(deps, v, check.map((s) => ({ type: s.type as SearchType, id: s.id })));
   return check.some((s) => !ok.has(`${s.type}:${s.id}`));
 }
 
@@ -264,14 +227,17 @@ async function lostSource(deps: Deps, v: SearchViewer, src: StoredSource[]) {
 export async function present(deps: Deps, actor: SuiteActor, rows: MsgRow[]): Promise<MessageOut[]> {
   const v: SearchViewer = { kind: "actor", actor };
   const all = rows.map((r) => parseJson<StoredSource[]>(r.sources, []));
-  const refs: SourceRef[] = all.flat().map((s) => ({ type: s.type, id: s.id }));
-  const ok = refs.length ? await openableR98(deps, v, refs) : new Set<string>();
+  const r98Refs: SourceRef[] = all.flat().filter((s) => isR98SearchType(s.type)).map((s) => ({ type: s.type as SearchType, id: s.id }));
+  const ok = r98Refs.length ? await openableR98(deps, v, r98Refs) : new Set<string>();
   const ids = rows.map((r) => r.id);
   const cards = ids.length ? await deps.db.all<CardRow>(sql`select id, message_id, kind, target_id, payload, status, result_id from ask_cards where message_id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) order by created_at`) : [];
-  return rows.map((r, i) => {
+  const outList: MessageOut[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
     const src = all[i];
-    const lost = src.some((s) => (s.cited || mailSource(s)) && !ok.has(`${s.type}:${s.id}`));
-    const visible = src.filter((s) => ok.has(`${s.type}:${s.id}`));
+    const isVisible = (s: StoredSource) => !isR98SearchType(s.type) || ok.has(`${s.type}:${s.id}`);
+    const lost = src.some((s) => (s.cited || mailSource(s)) && !isVisible(s));
+    const visible = src.filter(isVisible);
     const myCards = lost ? [] : cards.filter((c) => c.message_id === r.id).flatMap((c): CardOut[] => {
       const p = parseJson<Record<string, unknown>>(c.payload, {});
       if (c.target_id && !ok.has(`${c.kind === "deal_stage" ? "deals" : "tasks"}:${c.target_id}`)) return [];
@@ -279,135 +245,310 @@ export async function present(deps: Deps, actor: SuiteActor, rows: MsgRow[]): Pr
       const targetUrl = c.kind === "task_create" ? (c.result_id ? `/app/tasks?task=${encodeURIComponent(c.result_id)}` : null) : String(p.url ?? "") || null;
       return [{ id: c.id, kind: c.kind as Proposal["kind"], status: c.status as CardOut["status"], ...t, targetUrl, resultId: c.result_id }];
     });
+    const proposals = lost ? [] : await listProposalsForMessage(deps, actor.orgId, actor.userId!, r.id);
+    const meta = parseJson<{
+      coverage?: AskCoverage; about?: boolean; filter?: string | null;
+      routing?: WorkspaceRoutingMeta | null; toolTraces?: ToolTraceEntry[];
+    }>(r.meta ?? "", {});
     const out: MessageOut = {
-      id: r.id, question: r.question, answer: lost ? RESTRICTED_MESSAGE : r.answer, status: lost ? "restricted" : (r.status as MessageOut["status"]),
-      sources: visible, cards: myCards, createdAt: new Date(r.created_at).toISOString(),
+      id: r.id, question: r.question, answer: lost ? RESTRICTED_MESSAGE : r.answer,
+      status: lost ? "restricted" : (r.status as MessageOut["status"]),
+      sources: visible, cards: myCards,
+      ...(proposals.length ? { proposals } : {}),
+      ...(meta.routing ? { routing: meta.routing } : {}),
+      ...(meta.toolTraces?.length ? { toolTraces: meta.toolTraces } : {}),
+      createdAt: new Date(r.created_at).toISOString(),
     };
-    const meta = parseJson<{ coverage?: AskCoverage; about?: boolean; filter?: string | null }>(r.meta ?? "", {});
-    if (featureOn(deps, "askTd1", actor.orgId)) { // OPS1: per workspace flag
-      // TD1: say how many cited sources are gone (never which), what the answer read, and the about item if still open.
-      out.gone = src.filter((s) => s.cited && !ok.has(`${s.type}:${s.id}`)).length;
+    if (featureOn(deps, "askTd1", actor.orgId)) {
+      out.gone = src.filter((s) => s.cited && !isVisible(s)).length;
       out.coverage = meta.coverage ?? null;
       const first = src[0];
-      out.about = meta.about && first && ok.has(`${first.type}:${first.id}`) ? { type: first.type, id: first.id, title: first.title, url: first.url } : null;
+      out.about = meta.about && first && isVisible(first) ? { type: first.type as SearchType, id: first.id, title: first.title, url: first.url } : null;
     } else if (meta.filter) {
       out.coverage = { matched: visible.length, read: visible.length, trimmed: 0, meaning: "words", about: false, filter: meta.filter };
     }
-    return out;
-  });
+    outList.push(out);
+  }
+  return outList;
 }
 
 async function threadOf(deps: Deps, orgId: string, userId: string, id: string) {
-  const [t] = await deps.db.all<{ id: string; title: string; updated_at: number }>(sql`select id, title, updated_at from ask_threads where id = ${id} and org_id = ${orgId} and user_id = ${userId} limit 1`);
+  const [t] = await deps.db.all<{ id: string; title: string; updated_at: number; skill_id: string | null; memory_consent: number | null }>(
+    sql`select id, title, updated_at, skill_id, memory_consent from ask_threads where id = ${id} and org_id = ${orgId} and user_id = ${userId} limit 1`,
+  );
   if (!t) throw new HttpError(404, "not_found", "That conversation was not found.");
   return t;
 }
 
 // ---------------------------------------------------------------- the question
 
-export interface AskResult { thread: { id: string; title: string }; message: MessageOut; usage: AskUsage }
+export interface AskResult { thread: { id: string; title: string; skillId?: string | null; memoryConsent?: boolean }; message: MessageOut; usage: AskUsage }
 
-export async function askQuestion(deps: Deps, actor: SuiteActor, input: { question?: unknown; threadId?: unknown; about?: unknown }): Promise<AskResult> {
+async function loadMultiTurnHistory(deps: Deps, v: SearchViewer, threadId: string): Promise<AiChatMessage[]> {
+  const rows = await deps.db.all<{ role: string; content: string; sources: string }>(
+    sql`select role, content, sources from ai_messages where thread_id = ${threadId} and role in ('user', 'assistant') order by seq desc limit 8`,
+  );
+  if (rows.length) {
+    const kept: AiChatMessage[] = [];
+    for (const r of rows.reverse()) {
+      const srcs = parseJson<StoredSource[]>(r.sources, []);
+      if (srcs.length && await lostSource(deps, v, srcs)) continue;
+      kept.push({ role: r.role as "user" | "assistant", content: r.content });
+    }
+    return kept;
+  }
+  const legacy = await deps.db.all<{ question: string; answer: string; sources: string }>(
+    sql`select question, answer, sources from ask_messages where thread_id = ${threadId} and status in ('answered', 'partial') order by created_at desc limit 4`,
+  );
+  const out: AiChatMessage[] = [];
+  for (const r of legacy.reverse()) {
+    const srcs = parseJson<StoredSource[]>(r.sources, []);
+    if (srcs.length && await lostSource(deps, v, srcs)) continue;
+    out.push({ role: "user", content: r.question }, { role: "assistant", content: r.answer });
+  }
+  return out;
+}
+
+async function loadWorkspaceAndPersonalMemory(deps: Deps, orgId: string, userId: string): Promise<string[]> {
+  const rows = await deps.db.all<{ text: string }>(
+    sql`select text from teamai_memory where org_id = ${orgId} and (status = 'active' or (scope = 'personal' and owner_user_id = ${userId})) and (expires_at is null or expires_at > ${deps.now().getTime()}) order by created_at asc limit 40`,
+  );
+  return rows.map((r) => r.text);
+}
+
+export async function askQuestion(
+  deps: Deps,
+  actor: SuiteActor,
+  input: { question?: unknown; threadId?: unknown; about?: unknown; skillId?: unknown; stream?: unknown },
+  onEvent?: (ev: AgentLoopStreamEvent) => void,
+): Promise<AskResult> {
   const userId = assertPerson(actor);
   const question = String(input.question ?? "").replace(/\s+/g, " ").trim();
   if (question.length < 3) throw new HttpError(422, "validation_failed", "Type a question of at least 3 characters.");
   if (question.length > ASK_QUESTION_MAX) throw new HttpError(422, "validation_failed", `Keep the question under ${ASK_QUESTION_MAX} characters.`);
   if (await excluded(deps, actor.orgId)) throw new HttpError(403, "ask_unavailable", EXCLUDED_MESSAGE);
-  const td1 = featureOn(deps, "askTd1", actor.orgId); // OPS1: per workspace flag
-  await assertAiAllowed(deps, actor.orgId); // TD1: AI off means nothing is read and no provider call (OPS1: aiAllowed decides, whatever the flag)
+  const td1 = featureOn(deps, "askTd1", actor.orgId);
+  await assertAiAllowed(deps, actor.orgId);
+
   const threadId = input.threadId ? String(input.threadId) : null;
   const thread = threadId ? await threadOf(deps, actor.orgId, userId, threadId) : null;
-  const [last] = thread ? await deps.db.all<{ question: string; answer: string; sources: string }>(sql`select question, answer, sources from ask_messages where thread_id = ${thread.id} and status = 'answered' order by created_at desc limit 1`) : [];
+  const memoryConsent = thread ? thread.memory_consent !== 0 : true;
+  const resolvedSkillId = typeof input.skillId === "string" && input.skillId ? input.skillId : thread?.skill_id ?? null;
 
-  const v: SearchViewer = { kind: "actor", actor };
-  // PRIV1b (P22): an earlier answer the asker would now see as hidden (a source lost) never goes back to the model.
-  const previous = last && !(await lostSource(deps, v, parseJson<StoredSource[]>(last.sources, []))) ? last : undefined;
-  // MPLAT-69: carry openable turn-1 sources into follow-ups (cited first), re-checked live via retrieveRefsR98.
-  const prevSources = previous ? parseJson<StoredSource[]>(previous.sources, []) : [];
-  const prevRefs: SourceRef[] = [...prevSources.filter((s) => s.cited), ...prevSources.filter((s) => !s.cited)]
-    .slice(0, MAX_SOURCES).map((s) => ({ type: s.type, id: s.id }));
-  const carried = prevRefs.length ? await retrieveRefsR98(deps, v, prevRefs) : [];
-  // TD1: the about item (re checked now, 404 when it cannot be opened) comes first; meaning search widens the rest.
-  const about = td1 && input.about ? await resolveAbout(deps, actor, input.about) : null;
-  const got = td1 ? await retrieveTd1(deps, v, actor.orgId, question, about, carried) : null;
-  const fallbackRet = got ? null : await retrieveForWithFilter(deps, v, question, carried);
-  const sources = got ? got.sources : fallbackRet!.sources;
-  const filterLabel = got ? got.coverage.filter ?? null : fallbackRet?.filterLabel ?? null;
-  const day = dayOf(deps.now());
-  const orgDay = dayKeyInZone(deps.now().getTime(), await orgTimezone(deps, actor.orgId));
-  const plan = await planOf(deps, actor.orgId);
-
-  const flaggedIndices = new Set(sources.map((s, i) => (detectPromptInjection(`${s.title}\n${s.body}`).flagged ? i : -1)).filter((i) => i >= 0));
-  let answer = NO_SOURCES_MESSAGE, status: MessageOut["status"] = "no_sources", cited: number[] = [], proposals: Proposal[] = [];
-  if (sources.length) {
-    const runner = deps.askAi ?? deps.ai;
-    if (!runner) throw new HttpError(503, "ai_unavailable", "AI is not available right now. Try again later.");
-    const p = buildPrompt(about ? `(This is about source [1], ${about.title}.) ${question}` : question, sources, previous, flaggedIndices); // TD1: about item
-    const est = unitsFor(CHAT_MODEL, estimateTokens(p.system) + estimateTokens(p.user) + OVERHEAD_TOKENS, ASK_MAX_TOKENS);
-    if (!(await reserveAsk(deps, actor.orgId, plan, est, day, orgDay))) {
-      const usage = await askUsage(deps, actor.orgId);
-      return { thread: thread ? { id: thread.id, title: thread.title } : { id: "", title: "" }, usage,
-        message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() } };
-    }
-    let actual = est;
-    try {
-      const out = (await runner.run(CHAT_MODEL, { messages: [{ role: "system", content: p.system }, { role: "user", content: p.user }], max_tokens: ASK_MAX_TOKENS, temperature: 0.2 })) as { response?: unknown; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-      const text = typeof out?.response === "string" ? out.response : "";
-      const pin = out?.usage?.prompt_tokens, pout = out?.usage?.completion_tokens;
-      if (typeof pin === "number" && typeof pout === "number") actual = unitsFor(CHAT_MODEL, pin, pout);
-      ({ answer, cited, proposals } = parseAnswer(text, sources, question));
-      status = "answered";
-    } catch (err) {
-      deps.log?.warn?.("ask.ai_failed", { error: err instanceof Error ? err.message.slice(0, 160) : String(err) });
-      // A failed call may still have used units: the whole reservation stays counted.
-      throw new HttpError(502, "ai_failed", "The answer failed. Try again in a moment.");
-    } finally {
-      await settleAsk(deps, actor.orgId, day, est, actual).catch(() => undefined);
+  let skill: { id: string; name: string; body: string; allowedTools: string[] } | null = null;
+  if (resolvedSkillId) {
+    const [ins] = await deps.db.all<{ id: string; name: string; body: string; allowed_tools: string | null }>(
+      sql`select id, name, body, allowed_tools from teamai_instructions where id = ${resolvedSkillId} and org_id = ${actor.orgId} and (shared = 1 or owner_id = ${userId}) limit 1`,
+    );
+    if (ins) {
+      skill = { id: ins.id, name: ins.name, body: ins.body, allowedTools: parseJson<string[]>(ins.allowed_tools ?? "", ["read", "propose"]) };
     }
   }
+
+  const v: SearchViewer = { kind: "actor", actor };
+  const [last] = thread && memoryConsent
+    ? await deps.db.all<{ question: string; answer: string; sources: string }>(sql`select question, answer, sources from ask_messages where thread_id = ${thread.id} and status in ('answered', 'partial') order by created_at desc limit 1`)
+    : [];
+  const previous = last && !(await lostSource(deps, v, parseJson<StoredSource[]>(last.sources, []))) ? last : undefined;
+  const prevSources = previous ? parseJson<StoredSource[]>(previous.sources, []) : [];
+  const prevRefs: SourceRef[] = [...prevSources.filter((s) => s.cited), ...prevSources.filter((s) => !s.cited)]
+    .filter((s) => isR98SearchType(s.type))
+    .slice(0, MAX_SOURCES).map((s) => ({ type: s.type as SearchType, id: s.id }));
+  const carried = prevRefs.length ? await retrieveRefsR98(deps, v, prevRefs) : [];
+  const about = td1 && input.about ? await resolveAbout(deps, actor, input.about) : null;
+
+  const byok = await keyFor(deps, actor.orgId);
+  const useAgenticMode = !!byok || (!!deps.ai && !deps.askAi);
 
   const t = now(deps);
   const tid = thread?.id ?? newId();
   const title = thread?.title ?? question.slice(0, 80);
-  if (thread) await deps.db.run(sql`update ask_threads set updated_at = ${t} where id = ${tid}`);
-  else await deps.db.run(sql`insert into ask_threads (id, org_id, user_id, title, created_at, updated_at) values (${tid}, ${actor.orgId}, ${userId}, ${title}, ${t}, ${t})`);
-  const stored: StoredSource[] = sources.map((s, i) => ({
-    n: i + 1, type: s.type, id: s.id, title: s.title, subtitle: s.subtitle ?? "", url: s.url, cited: cited.includes(i + 1),
-    ...(flaggedIndices.has(i) ? { flagged: true } : {}),
-  }));
   const mid = newId();
-  const meta = got ? JSON.stringify({ coverage: got.coverage, about: !!about }) : filterLabel ? JSON.stringify({ filter: filterLabel }) : null;
+
+  let answer = NO_SOURCES_MESSAGE;
+  let status: MessageOut["status"] = "no_sources";
+  let cited: number[] = [];
+  let legacyProposals: Proposal[] = [];
+  let storedSources: StoredSource[];
+  let routingMeta: WorkspaceRoutingMeta | null = null;
+  let toolTraces: ToolTraceEntry[] = [];
+  let coverageMeta: AskCoverage | null;
+  let filterLabel: string | null = null;
+
+  if (!useAgenticMode) {
+    // Legacy single-shot path preserving full test stub compatibility (`ctx.deps.askAi`).
+    const got = td1 ? await retrieveTd1(deps, v, actor.orgId, question, about, carried) : null;
+    const fallbackRet = got ? null : await retrieveForWithFilter(deps, v, question, carried);
+    const sources = got ? got.sources : fallbackRet!.sources;
+    filterLabel = got ? got.coverage.filter ?? null : fallbackRet?.filterLabel ?? null;
+    coverageMeta = got?.coverage ?? null;
+    const flaggedIndices = new Set(sources.map((s, i) => (detectPromptInjection(`${s.title}\n${s.body}`).flagged ? i : -1)).filter((i) => i >= 0));
+    if (sources.length) {
+      const p = buildPrompt(about ? `(This is about source [1], ${about.title}.) ${question}` : question, sources, previous, flaggedIndices);
+      try {
+        const routed = await routeWorkspaceChat(
+          deps, actor.orgId,
+          { system: p.system, messages: [{ role: "user", content: p.user }], maxTokens: ASK_MAX_TOKENS, temperature: 0.2 },
+          { meter: "ask", allowAskAiHook: true },
+        );
+        routingMeta = routed.routing;
+        ({ answer, cited, proposals: legacyProposals } = parseAnswer(routed.response.text, sources, question));
+        status = "answered";
+      } catch (err) {
+        if (err instanceof HttpError && err.code === "ask_limit_reached") {
+          return {
+            thread: thread ? { id: thread.id, title: thread.title } : { id: "", title: "" },
+            usage: await askUsage(deps, actor.orgId),
+            message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
+          };
+        }
+        throw err;
+      }
+    }
+    storedSources = sources.map((s, i) => ({
+      n: i + 1, type: s.type, id: s.id, title: scrubSensitiveEgress(s.title), subtitle: scrubSensitiveEgress(s.subtitle ?? ""),
+      url: s.url, cited: cited.includes(i + 1), at: s.at, ...(flaggedIndices.has(i) ? { flagged: true } : {}),
+    }));
+  } else {
+    // Full Workspace Agent mode: BYOK-first or Workers AI STRONG_CHAT_MODEL multi-step tool loop.
+    const [got, history, memoryNotes] = await Promise.all([
+      td1 ? retrieveTd1(deps, v, actor.orgId, question, about, carried) : retrieveForWithFilter(deps, v, question, carried).then((r) => ({ sources: r.sources, coverage: { matched: r.sources.length, read: r.sources.length, trimmed: 0, meaning: "words" as const, about: !!about, filter: r.filterLabel } })),
+      thread && memoryConsent ? loadMultiTurnHistory(deps, v, thread.id) : Promise.resolve([]),
+      loadWorkspaceAndPersonalMemory(deps, actor.orgId, userId),
+    ]);
+
+    const preCtx: ToolContext = {
+      deps, actor, orgId: actor.orgId, userId, threadId: tid, messageId: mid, runId: null,
+      agentIdentity: skill ? `skill:${skill.id}` : "workspace_ai",
+      allowedTools: new Set(["read", "propose"]), collectedSources: [], createdProposals: [], toolTraces: [],
+    };
+    const preBlocks = got.sources.map((s) => registerSource(preCtx, {
+      type: s.type, id: s.id, title: s.title, subtitle: s.subtitle, url: s.url, at: s.at, body: s.body,
+    }).fencedBlock);
+
+    if (thread) await deps.db.run(sql`update ask_threads set skill_id = ${resolvedSkillId}, updated_at = ${t} where id = ${tid}`);
+    else await deps.db.run(sql`insert into ask_threads (id, org_id, user_id, title, skill_id, memory_consent, created_at, updated_at) values (${tid}, ${actor.orgId}, ${userId}, ${title}, ${resolvedSkillId}, ${memoryConsent ? 1 : 0}, ${t}, ${t})`);
+
+    try {
+      const result = await runWorkspaceAgent({
+        deps, actor,
+        question: about ? `(Focus on ${about.title}) ${question}` : question,
+        history,
+        preRetrievedBlocks: preBlocks,
+        preCollectedSources: preCtx.collectedSources,
+        memoryNotes,
+        skill,
+        allowedTools: skill?.allowedTools ?? ["read", "propose"],
+        agentIdentity: skill ? `skill:${skill.id}` : "workspace_ai",
+        threadId: tid,
+        messageId: mid,
+        routerOpts: { meter: "ask", allowAskAiHook: false },
+        onEvent,
+      });
+
+      routingMeta = result.routing;
+      toolTraces = result.toolTraces;
+      status = result.status === "no_sources" && result.sources.length ? "answered" : result.status;
+      answer = result.answer || (result.sources.length ? NO_SOURCES_MESSAGE : NO_SOURCES_MESSAGE);
+      const citedNums = new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+      if (!citedNums.size && result.sources.length) result.sources.forEach((s) => citedNums.add(s.n));
+      storedSources = result.sources.map((s) => ({
+        n: s.n, type: s.type, id: s.id, title: s.title, subtitle: s.subtitle, url: s.url,
+        cited: citedNums.has(s.n), at: s.at, sourceSystem: s.sourceSystem, isImported: s.isImported,
+        ...(s.flagged ? { flagged: true } : {}),
+      }));
+      coverageMeta = {
+        ...got.coverage,
+        matched: Math.max(got.coverage.matched, storedSources.length),
+        read: storedSources.length,
+      };
+    } catch (err) {
+      if (err instanceof HttpError && err.code === "ask_limit_reached") {
+        return {
+          thread: { id: tid, title },
+          usage: await askUsage(deps, actor.orgId),
+          message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
+        };
+      }
+      throw err;
+    }
+  }
+
+  if (useAgenticMode) {
+    await deps.db.run(sql`update ask_threads set last_provider = ${routingMeta?.provider ?? null}, last_model = ${routingMeta?.model ?? null}, updated_at = ${t} where id = ${tid}`);
+  } else {
+    if (thread) await deps.db.run(sql`update ask_threads set last_provider = ${routingMeta?.provider ?? null}, last_model = ${routingMeta?.model ?? null}, updated_at = ${t} where id = ${tid}`);
+    else await deps.db.run(sql`insert into ask_threads (id, org_id, user_id, title, last_provider, last_model, created_at, updated_at) values (${tid}, ${actor.orgId}, ${userId}, ${title}, ${routingMeta?.provider ?? null}, ${routingMeta?.model ?? null}, ${t}, ${t})`);
+  }
+
+  const meta = JSON.stringify({
+    ...(coverageMeta ? { coverage: coverageMeta, about: !!about } : filterLabel ? { filter: filterLabel } : {}),
+    ...(routingMeta ? { routing: routingMeta } : {}),
+    ...(toolTraces.length ? { toolTraces } : {}),
+  });
+
   await deps.db.run(sql`insert into ask_messages (id, thread_id, org_id, user_id, question, answer, sources, status, created_at, meta)
-    values (${mid}, ${tid}, ${actor.orgId}, ${userId}, ${question}, ${answer}, ${JSON.stringify(stored)}, ${status}, ${t}, ${meta})`);
-  for (const pr of proposals) {
-    const src = pr.kind === "task_create" ? null : sources[pr.source - 1];
+    values (${mid}, ${tid}, ${actor.orgId}, ${userId}, ${question}, ${answer}, ${JSON.stringify(storedSources)}, ${status}, ${t}, ${meta})`);
+
+  // Persist structured multi-turn rows in `ai_messages` too when consent allows history.
+  const [{ maxSeq }] = await deps.db.all<{ maxSeq: number | null }>(sql`select max(seq) as maxSeq from ai_messages where thread_id = ${tid}`);
+  const nextSeq = Number(maxSeq ?? 0) + 1;
+  await deps.db.run(sql`insert into ai_messages (id, thread_id, org_id, user_id, seq, role, content, sources, provider, model, fallback, status, created_at)
+    values (${cryptoId("aim")}, ${tid}, ${actor.orgId}, ${userId}, ${nextSeq}, 'user', ${question}, '[]', null, null, null, 'answered', ${t})`);
+  await deps.db.run(sql`insert into ai_messages (id, thread_id, org_id, user_id, seq, role, content, sources, provider, model, fallback, status, created_at)
+    values (${mid}, ${tid}, ${actor.orgId}, ${userId}, ${nextSeq + 1}, 'assistant', ${answer}, ${JSON.stringify(storedSources)}, ${routingMeta?.provider ?? null}, ${routingMeta?.model ?? null}, ${routingMeta?.fallback ? JSON.stringify(routingMeta.fallback) : null}, ${status}, ${t})`);
+
+  for (const pr of legacyProposals) {
+    const src = pr.kind === "task_create" ? null : storedSources[pr.source - 1];
     const payload = pr.kind === "task_create" ? { title: pr.title } : { ...(pr.kind === "task_status" ? { status: pr.status } : { stage: pr.stage }), title: src!.title, url: src!.url };
     await deps.db.run(sql`insert into ask_cards (id, message_id, org_id, user_id, kind, target_id, payload, status, created_at)
       values (${newId()}, ${mid}, ${actor.orgId}, ${userId}, ${pr.kind}, ${src?.id ?? null}, ${JSON.stringify(payload)}, 'pending', ${t})`);
   }
+
   const [row] = await deps.db.all<MsgRow>(sql`select id, thread_id, question, answer, sources, status, created_at, meta from ask_messages where id = ${mid}`);
   const [message] = await present(deps, actor, [row]);
-  return { thread: { id: tid, title }, message, usage: await askUsage(deps, actor.orgId) };
+  return {
+    thread: { id: tid, title, skillId: resolvedSkillId, memoryConsent },
+    message,
+    usage: await askUsage(deps, actor.orgId),
+  };
 }
 
-// ---------------------------------------------------------------- history (private to its person)
+// ---------------------------------------------------------------- history & state
 
 export async function listThreads(deps: Deps, actor: SuiteActor, q?: string) {
   const userId = assertPerson(actor);
   const term = (q ?? "").trim().toLowerCase().slice(0, 100);
   const rows = term
-    ? await deps.db.all<{ id: string; title: string; updated_at: number }>(sql`select t.id, t.title, t.updated_at from ask_threads t where t.org_id = ${actor.orgId} and t.user_id = ${userId}
+    ? await deps.db.all<{ id: string; title: string; updated_at: number; skill_id: string | null; memory_consent: number | null; last_provider: string | null; last_model: string | null }>(
+        sql`select t.id, t.title, t.updated_at, t.skill_id, t.memory_consent, t.last_provider, t.last_model from ask_threads t where t.org_id = ${actor.orgId} and t.user_id = ${userId}
         and (instr(lower(t.title), ${term}) > 0 or exists (select 1 from ask_messages m where m.thread_id = t.id and (instr(lower(m.question), ${term}) > 0 or instr(lower(m.answer), ${term}) > 0)))
-        order by t.updated_at desc limit 50`)
-    : await deps.db.all<{ id: string; title: string; updated_at: number }>(sql`select id, title, updated_at from ask_threads where org_id = ${actor.orgId} and user_id = ${userId} order by updated_at desc limit 50`);
-  return rows.map((r) => ({ id: r.id, title: r.title, updatedAt: new Date(r.updated_at).toISOString() }));
+        order by t.updated_at desc limit 50`,
+      )
+    : await deps.db.all<{ id: string; title: string; updated_at: number; skill_id: string | null; memory_consent: number | null; last_provider: string | null; last_model: string | null }>(
+        sql`select id, title, updated_at, skill_id, memory_consent, last_provider, last_model from ask_threads where org_id = ${actor.orgId} and user_id = ${userId} order by updated_at desc limit 50`,
+      );
+  return rows.map((r) => ({
+    id: r.id, title: r.title, skillId: r.skill_id, memoryConsent: r.memory_consent !== 0,
+    lastProvider: r.last_provider, lastModel: r.last_model, updatedAt: new Date(r.updated_at).toISOString(),
+  }));
 }
 
 export async function getThread(deps: Deps, actor: SuiteActor, id: string) {
   const userId = assertPerson(actor);
   const t = await threadOf(deps, actor.orgId, userId, id);
   const rows = await deps.db.all<MsgRow>(sql`select id, thread_id, question, answer, sources, status, created_at, meta from ask_messages where thread_id = ${t.id} order by created_at limit 50`);
-  return { thread: { id: t.id, title: t.title }, messages: await present(deps, actor, rows) };
+  return { thread: { id: t.id, title: t.title, skillId: t.skill_id, memoryConsent: t.memory_consent !== 0 }, messages: await present(deps, actor, rows) };
+}
+
+export async function updateThreadSettings(deps: Deps, actor: SuiteActor, id: string, input: { memoryConsent?: unknown; skillId?: unknown; title?: unknown }) {
+  const userId = assertPerson(actor);
+  const t = await threadOf(deps, actor.orgId, userId, id);
+  const memoryConsent = typeof input.memoryConsent === "boolean" ? (input.memoryConsent ? 1 : 0) : (t.memory_consent ?? 1);
+  const skillId = input.skillId === null ? null : typeof input.skillId === "string" ? input.skillId : t.skill_id;
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 80) : t.title;
+  await deps.db.run(sql`update ask_threads set memory_consent = ${memoryConsent}, skill_id = ${skillId}, title = ${title} where id = ${t.id} and org_id = ${actor.orgId}`);
+  return { id: t.id, title, skillId, memoryConsent: memoryConsent !== 0 };
 }
 
 export async function deleteThread(deps: Deps, actor: SuiteActor, id: string) {
@@ -425,8 +566,6 @@ async function ownMessage(deps: Deps, actor: SuiteActor, id: string) {
   return m;
 }
 
-// ---------------------------------------------------------------- change cards: nothing changes without the click
-
 export async function decideCard(deps: Deps, actor: SuiteActor, id: string, decision: "apply" | "dismiss", input: { projectId?: unknown } = {}): Promise<CardOut> {
   const userId = assertPerson(actor);
   const [c] = await deps.db.all<CardRow & { message_id: string }>(sql`select id, message_id, kind, target_id, payload, status, result_id from ask_cards where id = ${id} and org_id = ${actor.orgId} and user_id = ${userId} limit 1`);
@@ -435,7 +574,6 @@ export async function decideCard(deps: Deps, actor: SuiteActor, id: string, deci
   const msg = await ownMessage(deps, actor, c.message_id);
   if (msg.status === "restricted" || !msg.cards.some((x) => x.id === c.id)) throw new HttpError(403, "forbidden", "You can no longer open the item this change is for.");
   const t = now(deps);
-  // Claim the card first, so a double click never applies a change twice.
   const claim = await deps.db.run(sql`update ask_cards set status = ${decision === "apply" ? "applied" : "dismissed"}, decided_at = ${t} where id = ${c.id} and status = 'pending'`);
   if (!changed(claim)) throw new HttpError(409, "already_decided", "This change was already decided.");
   if (decision === "apply") {
@@ -466,28 +604,23 @@ const changed = (r: unknown) => {
 
 // ---------------------------------------------------------------- save to a doc
 
-/** Shown before saving an answer that used items some members cannot open (verifier v13 BLOCKER, privacy). */
 export const PRIVATE_SAVE_MESSAGE =
   "Everyone in the workspace can open a saved doc, and this answer uses items that only you (or only some people) can open, such as your own mail or a private channel. Save it anyway?";
 const MAX_MEMBERS_CHECKED = 200;
-/** Types that are private to a person or a group unless proven otherwise (used past MAX_MEMBERS_CHECKED members). */
 const PRIVATE_BY_NATURE = new Set<string>(["mail", "chat", "notes", "attachments"]);
 
-/**
- * The cited sources that some other member of the workspace cannot open. A saved doc is open to every member (docs have
- * no private mode), so a doc built from these would hand their words to people who cannot see them.
- */
 export async function sourcesNotOpenToAll(deps: Deps, actor: SuiteActor, sources: StoredSource[]): Promise<StoredSource[]> {
   if (!sources.length) return [];
   const others = await deps.db.all<{ id: string; email: string; name: string | null; role: "owner" | "admin" | "member" }>(sql`select u.id, u.email, u.name, m.role
     from members m join users u on u.id = m.user_id where m.organization_id = ${actor.orgId} and u.id != ${actor.userId ?? ""} and m.kind = 'human'
     order by m.role = 'member' desc limit ${MAX_MEMBERS_CHECKED + 1}`);
-  const refs: SourceRef[] = sources.map((x) => ({ type: x.type, id: x.id }));
+  const r98Sources = sources.filter((x) => isR98SearchType(x.type));
+  const refs: SourceRef[] = r98Sources.map((x) => ({ type: x.type as SearchType, id: x.id }));
   const hidden = new Set<string>();
   for (const o of others.slice(0, MAX_MEMBERS_CHECKED)) {
     const ok = await openableR98(deps, { kind: "actor", actor: { orgId: actor.orgId, userId: o.id, email: o.email, name: o.name ?? o.email, role: o.role } }, refs);
-    for (const x of sources) if (!ok.has(`${x.type}:${x.id}`)) hidden.add(`${x.type}:${x.id}`);
-    if (hidden.size === sources.length) break;
+    for (const x of r98Sources) if (!ok.has(`${x.type}:${x.id}`)) hidden.add(`${x.type}:${x.id}`);
+    if (hidden.size === r98Sources.length) break;
   }
   if (others.length > MAX_MEMBERS_CHECKED) for (const x of sources) if (PRIVATE_BY_NATURE.has(x.type)) hidden.add(`${x.type}:${x.id}`);
   return sources.filter((x) => hidden.has(`${x.type}:${x.id}`));
@@ -496,9 +629,8 @@ export async function sourcesNotOpenToAll(deps: Deps, actor: SuiteActor, sources
 export async function saveToDoc(deps: Deps, actor: SuiteActor, messageId: string, opts: { share?: unknown } = {}): Promise<{ docId: string }> {
   const m = await ownMessage(deps, actor, messageId);
   if (m.status === "restricted") throw new HttpError(403, "forbidden", RESTRICTED_MESSAGE);
-  if (m.status !== "answered") throw new HttpError(422, "validation_failed", "Only an answer can be saved to a doc.");
+  if (m.status !== "answered" && m.status !== "partial") throw new HttpError(422, "validation_failed", "Only an answer can be saved to a doc.");
   const base = (deps.config.appUrl ?? "").replace(/\/+$/, "");
-  // Every source the answer was built from counts, cited or not: the answer text may carry words from any of them.
   const used = m.sources.filter((s) => s.cited).length ? m.sources.filter((s) => s.cited) : m.sources;
   if (opts.share !== true) {
     const priv = await sourcesNotOpenToAll(deps, actor, m.sources);
@@ -543,10 +675,15 @@ export async function deletePrompt(deps: Deps, actor: SuiteActor, id: string) {
 export async function askState(deps: Deps, actor: SuiteActor) {
   assertPerson(actor);
   if (await excluded(deps, actor.orgId)) return { available: false, reason: EXCLUDED_MESSAGE };
-  if (!(await aiAllowed(deps, actor.orgId))) { // OPS1: a workspace's AI off holds whatever the askTd1 flag says
-    // TD1: an admin turned AI off. Admins get the switch; members get who to ask.
+  if (!(await aiAllowed(deps, actor.orgId))) {
     const admin = actor.role === "owner" || actor.role === "admin";
     return { available: false, reason: admin ? AI_OFF_MESSAGE : AI_OFF_MEMBER, aiOff: true, canEnable: admin };
   }
-  return { available: !!(deps.askAi ?? deps.ai), usage: await askUsage(deps, actor.orgId), prompts: await listPrompts(deps, actor) };
+  const routing = await workspaceAiRoutingStatus(deps, actor.orgId);
+  return {
+    available: !!(routing.allowed && (routing.source || deps.askAi || deps.ai)),
+    routing,
+    usage: await askUsage(deps, actor.orgId),
+    prompts: await listPrompts(deps, actor),
+  };
 }
