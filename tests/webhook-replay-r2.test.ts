@@ -56,7 +56,7 @@ describe("Round 2: webhook replays", () => {
 
   it("Supabase auth hook: the same webhook-id twice sends one email; a failed send can be retried", async () => {
     expect((await c.post("/api/mailboxes", { domainId, localPart: "no-reply", displayName: "Acme" })).status).toBe(201);
-    const key = (await c.post("/api/developer/keys", { name: "k" })).body.secret as string;
+    const key = (await c.post("/api/developer/keys", { name: "k", scope: "full" })).body.secret as string;
     const made = await ctx.app.request("/api/v1/auth-email-hooks", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ from: "no-reply@acme.io", secret: HOOK_SECRET, supabaseUrl: "https://abcd1234.supabase.co", appName: "Acme" }) });
     expect(made.status).toBe(201);
     const path = new URL(((await made.json()) as { hook: { url: string } }).hook.url).pathname;

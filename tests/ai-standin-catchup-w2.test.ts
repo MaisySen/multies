@@ -46,8 +46,8 @@ describe("Round 2: catch up goes through the workspace's AI routing", () => {
     expect(r.body.fallback).toMatchObject({ reason: "key_refused" });
   });
 
-  it("with the stand-in off (the default) a refused key answers 409 ai_key_refused; a working key answers on the key", async () => {
-    const t = await setup({});
+  it("with the stand-in off, a refused key answers 409 ai_key_refused; a working key answers on the key", async () => {
+    const t = await setup({ AI_KEY_FALLBACK: "off" });
     t.ctx.deps.ai = { run: vi.fn(async () => ({ response: "Should not run.", usage: { prompt_tokens: 1, completion_tokens: 1 } })) } as unknown as typeof t.ctx.deps.ai;
     const ok = await t.c.post("/api/catchup/summary", { type: "doc", id: t.doc.id });
     expect(ok.status).toBe(200);

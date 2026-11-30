@@ -20,7 +20,7 @@ async function api(key: string, method: string, path: string, body?: unknown) {
   const res = await ctx.app.request(`/api/v1${path}`, { method, headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: body !== undefined ? JSON.stringify(body) : undefined });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
-const key = async () => (await c.post("/api/developer/keys", { name: "Bot" })).body.secret as string;
+const key = async () => (await c.post("/api/developer/keys", { name: "Bot", scope: "full" })).body.secret as string;
 
 describe("Round 2: a machine's task with no project waits", () => {
   it("v1 POST /tasks with no projectId waits in the oldest project even with Triage off there", async () => {
