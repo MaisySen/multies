@@ -19,7 +19,7 @@ describe("Wave 1 review V2: a workspace key can't route its maker's personal mai
   it("refuses create, update and key minting with the maker's own key; the maker in the app still may", async () => {
     const w = await privacyWorld();
     expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
-    const key = (await w.pat.c.post("/api/developer/keys", { name: "ws" })).body.secret as string;
+    const key = (await w.pat.c.post("/api/developer/keys", { name: "ws", scope: "full" })).body.secret as string;
     // Create with her personal mailbox: refused.
     const made = await v1(w, key, "POST", "/agents", { name: "Key bot", localPart: `keybot${w.n}`, mailboxIds: [w.boxes.personal] });
     expect(made.status).toBe(403);

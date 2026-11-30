@@ -13,11 +13,15 @@ describe("Wave 1 review V1: a key's export carries no personal mailbox", () => {
     const w = await privacyWorld();
     const { ctx, n } = w;
     expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
-    const key = (await w.pat.c.post("/api/developer/keys", { name: "export" })).body.secret as string;
+    const key = (await w.pat.c.post("/api/developer/keys", { name: "export", scope: "full" })).body.secret as string;
     const started = await ctx.app.request("/api/v1/data-moves/exports", { method: "POST", headers: { authorization: `Bearer ${key}`, host: "localhost", "content-type": "application/json" }, body: "{}" });
     expect(started.status).toBeLessThan(300);
-    const url = new URL(((await started.json()) as { downloadUrl: string }).downloadUrl);
-    const dl = await ctx.app.request(`${url.pathname}${url.search}`, { headers: { host: "localhost" } });
+    // AIS1 row 11: key-initiated exports wait for human approval before revealing a download link, and still omit personal mailboxes once approved.
+    const startedBody = (await started.json()) as { id: string; awaitingApproval?: boolean; downloadUrl: string | null };
+    expect(startedBody.downloadUrl).toBeNull();
+    const approved = await w.owner.post(`/api/data-moves/exports/${startedBody.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    const dl = await ctx.app.request(approved.body.downloadPath, { headers: { host: "localhost" } });
     expect(dl.status).toBe(200);
     const files = unzipSync(new Uint8Array(await dl.arrayBuffer()));
     const all = Object.entries(files).map(([name, b]) => `${name}\n${strFromU8(b)}`).join("\n");

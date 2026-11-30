@@ -164,7 +164,9 @@ export async function startExport(deps: Deps, actor: SuiteActor) {
       id, orgId: actor.orgId, kind: "export", source: "workspace", status: "stopped", total, done: 0, counts: JSON.stringify(counts),
       created: JSON.stringify({ awaitingApproval: true } satisfies Created),
       tokenHash: null, expiresAt: null,
-      createdByUserId: actor.userId || null, createdByEmail: await starterEmail(deps, actor), createdAt: now, updatedAt: now,
+      // Wave 1 review V1: the person behind it, never a key's maker. Once approved, openExport rebuilds this auth, and a
+      // workspace key acts for nobody so its export carries team mailboxes only.
+      createdByUserId: personOf(actor as CallerLike) || null, createdByEmail: await starterEmail(deps, actor), createdAt: now, updatedAt: now,
     });
     await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email || null, action: "workspace.export_requested", targetType: "data_move", targetId: id, metadata: { awaitingApproval: true } });
     const row = await moveRow(deps, actor.orgId, id);
