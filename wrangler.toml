@@ -41,7 +41,7 @@ not_found_handling = "none"
 # robots.txt goes through the Worker so a NOINDEX host (the preview) can answer Disallow: /.
 # Tools P2: /d/* (share link pages) and /sign/* (signing pages) are answered by the Worker. Staging inherits this.
 # R87: /l/* (short links) and /bio/* (link in bio pages) too. R119: /csat/* (survey) and /widget.js (website chat). R120: /p/* (client portal pages).
-run_worker_first = ["/api/*", "/auth/mobile/*", "/.well-known/*", "/robots.txt", "/cal/*", "/dav", "/dav/*", "/s/*", "/r/*", "/d/*", "/u/*", "/x/*", "/l/*", "/bio/*", "/p/*", "/sign/*", "/health", "/healthz", "/delete-account", "/csat/*", "/widget.js", "/help/*"]
+run_worker_first = ["/api/*", "/auth/mobile/*", "/.well-known/*", "/robots.txt", "/cal/*", "/dav", "/dav/*", "/s/*", "/r/*", "/d/*", "/u/*", "/x/*", "/l/*", "/bio/*", "/p/*", "/sign/*", "/site/*", "/book/*", "/f/*", "/health", "/healthz", "/delete-account", "/csat/*", "/widget.js", "/help/*"]
 
 # Workers AI (Tools P2): document features (ask, translate, invoice reading) use the workspace's own
 # AI key first and otherwise this binding, only inside the account's free daily allocation: the AI meter
@@ -201,7 +201,7 @@ PASSKEY_DES1 = "on" # DES1: passkey sign in, rpId is the APP_URL host (productio
 SOCIAL_MULTI_SOC1 = "on" # SOC1: several Facebook Pages and LinkedIn accounts per workspace (production after verifier v39 PASS on staging 22e49127a4ef)
 VIDEO_REC_VID1 = "on" # VID1: owners and admins save a video of the whole call on their own device, nothing uploaded (production after verifier v41 PASS WITH BUGS on staging f797c6471ca3)
 # VID2 and R116 switches live in FEATURES: the Worker allows at most 128 text bindings (vars plus secrets) and production was at the limit.
-FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3" # VID2 (production after verifier v42 PASS WITH BUGS on staging 3b206cc09d84); R116 translate and read aloud (production after verifier v43 PASS WITH BUGS on staging 258a08a63150); R104 Nepali and Hindi (production after verifier v44 PASS WITH BUGS on staging 9d2ccd50063a); VID3 recording on phone browsers (production after verifier v46 PASS on staging fa07f216c62b)
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN" # VID2 (production after verifier v42 PASS WITH BUGS on staging 3b206cc09d84); R116 translate and read aloud (production after verifier v43 PASS WITH BUGS on staging 258a08a63150); R104 Nepali and Hindi (production after verifier v44 PASS WITH BUGS on staging 9d2ccd50063a); VID3 recording on phone browsers (production after verifier v46 PASS on staging fa07f216c62b); MPLAT-61 dedicated sites host
 INVOICES_ENABLED = "true" # R105: on in production after verifier v15 PASS WITH BUGS 11:47 UTC
 EXPENSES_R106 = "on" # R106: expenses and receipts (verifier v18 PASS 16:28 UTC Nov 1)
 TABLES_R125 = "on" # R125: tables in Docs, verifier v19 PASS WITH BUGS 17:03 UTC Nov 1
@@ -438,7 +438,7 @@ CLIENT_PORTAL = "on" # R120: client portals (prod after the verifier passes)
 PORTAL_TD9 = "on" # TD9: portal access per area, live project view, private comments (staging only until verifier PASS)
 VIDEO_REC_VID1 = "on" # VID1: owners and admins save a video of the whole call on their own device, nothing uploaded (staging only until verifier PASS)
 # R104: staging switches in one FEATURES list too (keeps total text bindings within the 128 cap): VID2, R116 translate and read aloud, R104 Nepali and Hindi, and VID3 recording on phone browsers.
-FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3"
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN"
 MAIL_ARCHIVE_R111 = "on" # R111: mail archive and retention (prod after the verifier passes; even on, nothing deletes until a workspace admin turns a policy on)
 DOC_ENGINE_URL = "https://doctool.multies.si"
 DOC_ENGINE_KEY_ID = "stg-1"

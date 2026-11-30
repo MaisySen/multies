@@ -2,7 +2,7 @@ import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { appHref } from "@/web/layouts/shell-nav"; // R121: Mail setup lives in Settings when P2 is on
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { IconArrowRight, IconClose, IconEdit, IconInbox, IconMention, IconMore, IconPause, IconPlay, IconPlus, IconTeam, IconTrash } from "@/web/components/ui/icon";
+import { IconArrowRight, IconClose, IconEdit, IconInbox, IconMention, IconMore, IconPause, IconPlay, IconPlus, IconTeam, IconTrash, IconUserCheck } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
 import { useAliases, useDomains, useMailboxes, useMe, useOrg, useTeam, qk } from "@/web/lib/queries";
@@ -82,8 +82,11 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
   const { data, isPending, isError, refetch } = useMailboxes();
   const org = useOrg();
   const team = useTeam();
+  const me = useMe();
   const navigate = useNavigate();
   const [editing, setEditing] = useState<Mailbox | null>(null);
+  const [assigning, setAssigning] = useState<Mailbox | null>(null);
+  const [makingShared, setMakingShared] = useState<Mailbox | null>(null);
   const [deleting, setDeleting] = useState<Mailbox | null>(null);
   const invalidate = useInvalidate();
   const update = useMutation({
@@ -121,6 +124,8 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
               <Menu label={`Actions for ${m.address}`} trigger={<button className="grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg sm:h-9 sm:w-9" aria-label={`Actions for ${m.address}`}><IconMore className="h-4 w-4" /></button>}>
                 {!locked && <MenuItem icon={<IconInbox />} onSelect={() => navigate(`/app/mail?mailbox=${m.id}`)}>Open in mail</MenuItem>}
                 {!locked && <MenuItem icon={<IconEdit />} onSelect={() => setEditing(m)}>Edit</MenuItem>}
+                {!locked && !m.personal && <MenuItem icon={<IconUserCheck />} onSelect={() => setAssigning(m)}>Assign to person</MenuItem>}
+                {!locked && m.personal && m.ownerUserId === me.data?.user.id && <MenuItem icon={<IconTeam />} onSelect={() => setMakingShared(m)}>Make shared</MenuItem>}
                 {m.status === "active"
                   ? <MenuItem icon={<IconPause />} onSelect={() => update.mutate({ id: m.id, status: "suspended" })}>Suspend</MenuItem>
                   : <MenuItem icon={<IconPlay />} onSelect={() => update.mutate({ id: m.id, status: "active" })}>Reactivate</MenuItem>}
@@ -131,6 +136,8 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
         ); })}
       </ul>
       {editing && <EditMailboxDialog mailbox={editing} onClose={() => setEditing(null)} />}
+      {assigning && <AssignOwnerDialog mailbox={assigning} onClose={() => setAssigning(null)} />}
+      {makingShared && <MakeSharedDialog mailbox={makingShared} onClose={() => setMakingShared(null)} />}
       <ConfirmDelete open={!!deleting} onClose={() => setDeleting(null)} what={deleting?.address ?? ""} path={`/mailboxes/${deleting?.id}`} body="Its stored mail is deleted too. Mail sent to this address will bounce." />
     </>
   );
@@ -266,6 +273,81 @@ function EditMailboxDialog({ mailbox, onClose }: { mailbox: Mailbox; onClose: ()
         </Field>
       </div>
     </Dialog>
+  );
+}
+
+/** MB-9: Convert an existing shared mailbox into one member's private personal mailbox. */
+function AssignOwnerDialog({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => void }) {
+  const team = useTeam();
+  const me = useMe();
+  const people = (team.data?.members ?? []).filter((p) => p.kind === "human" && !p.agentInbox);
+  const [ownerUserId, setOwnerUserId] = useState("");
+  const effectiveOwner = ownerUserId || people[0]?.userId || me.data?.user.id || "";
+  const invalidate = useInvalidate();
+  const assign = useMutation({
+    mutationFn: () => api.post<{ mailbox: Mailbox }>(`/mailboxes/${mailbox.id}/assign-owner`, { ownerUserId: effectiveOwner }),
+    onSuccess: () => {
+      invalidate();
+      toast.success(`${mailbox.address} assigned as a personal mailbox`);
+      onClose();
+    },
+    onError: (e) => showError(e),
+  });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Assign ${mailbox.address} to a person`}
+      description="This changes the shared mailbox into a personal mailbox. Only that person and anyone they share it with will be able to open or read it, and existing team grants will be removed."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button loading={assign.isPending} disabled={!effectiveOwner} onClick={() => assign.mutate()}>Assign to person</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Belongs to" hint="Admins keep managing settings and storage quota, without reading personal mail.">
+          {(p) => (
+            <Select {...p} value={effectiveOwner} onChange={(e) => setOwnerUserId(e.target.value)}>
+              {people.map((person) => (
+                <option key={person.userId} value={person.userId}>
+                  {person.name}{person.email ? ` (${person.email})` : ""}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+/** MB-9 (criterion 8): Personal mailbox owner converts their own mailbox to a shared team inbox. */
+function MakeSharedDialog({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => void }) {
+  const invalidate = useInvalidate();
+  const convert = useMutation({
+    mutationFn: () => api.post<{ mailbox: Mailbox }>(`/mailboxes/${mailbox.id}/make-shared`, {}),
+    onSuccess: () => {
+      invalidate();
+      toast.success(`${mailbox.address} is now a shared mailbox`);
+      onClose();
+    },
+    onError: (e) => showError(e),
+  });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Make ${mailbox.address} a shared mailbox?`}
+      description="Once converted to shared, workspace owners and admins (and members granted access) can read all existing and future mail in this inbox."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button loading={convert.isPending} onClick={() => convert.mutate()}>Make shared</Button>
+        </>
+      }
+    />
   );
 }
 

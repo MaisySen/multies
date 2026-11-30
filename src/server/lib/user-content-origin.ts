@@ -6,6 +6,36 @@ export function publicContentBase(config: { appUrl: string; userContentUrl?: str
   return (config.userContentUrl || config.appUrl).replace(/\/+$/, "");
 }
 
+/**
+ * Resolves the optional dedicated user-content origin. Explicit `USER_CONTENT_URL` takes precedence;
+ * otherwise, if `USER_CONTENT_ORIGIN` is present in the `FEATURES` CSV flag, derive `https://sites.<host>`
+ * for non-local domains (keeping Worker text bindings within Cloudflare's 128 binding cap).
+ */
+export function resolveUserContentUrl(appUrl: string, explicit?: string | null, features?: string | null): string | null {
+  const cleanApp = appUrl.trim().replace(/\/+$/, "") || "http://localhost:5173";
+  let appParsed: URL;
+  try {
+    appParsed = new URL(cleanApp);
+  } catch {
+    return null;
+  }
+  const rawExplicit = explicit?.trim().replace(/\/+$/, "");
+  if (rawExplicit) {
+    try {
+      const parsed = new URL(rawExplicit);
+      return parsed.origin === appParsed.origin ? null : rawExplicit;
+    } catch {
+      return null;
+    }
+  }
+  const flagEnabled = (features ?? "").split(",").map((s) => s.trim().toUpperCase()).includes("USER_CONTENT_ORIGIN");
+  if (!flagEnabled) return null;
+  const host = appParsed.hostname.toLowerCase();
+  const isIpOrLocal = host === "localhost" || host.endsWith(".localhost") || host.includes(":") || /^\d+(?:\.\d+)*$/.test(host) || !host.includes(".");
+  if (isIpOrLocal || host.startsWith("sites.")) return null;
+  return `https://sites.${host}`;
+}
+
 const USER_CONTENT_EXACT = new Set(["/widget.js", "/forms-embed.js", "/site-assets/comments.js", "/site-assets/blog.js"]);
 const USER_CONTENT_PREFIXES = ["/site/", "/help/", "/book/", "/s/", "/f/", "/p/", "/l/", "/bio/", "/d/", "/u/", "/x/", "/csat/"];
 const USER_CONTENT_AUX_EXACT = new Set(["/favicon.svg", "/robots.txt", "/site.webmanifest", "/health", "/healthz"]);

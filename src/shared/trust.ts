@@ -6,7 +6,7 @@
  * security contact). Claims that could not be verified are left out, not guessed.
  */
 
-export const TRUST_UPDATED = "3 November 2026";
+export const TRUST_UPDATED = "30 November 2026";
 // One public contact for everything (owner approved review, 30 October 2026). security@multies.si also
 // routes to the team inbox and stays in security.txt as a second contact.
 export const SECURITY_EMAIL = "contact@fintex.au";
@@ -23,10 +23,10 @@ export interface Subprocessor {
   env: string[];
 }
 
-// Source: wrangler.toml ([[d1_databases]] mymail-au, [placement] region aws:ap-southeast-2) and
+// Source: wrangler.toml ([[d1_databases]] mymail-au, multies-files, [placement] region aws:ap-southeast-2) and
 // CREDENTIALS (staging D1 region Oceania). Cloudflare treats a location as a hint, not a country.
 export const DATA_REGION: TrustFact[] = [
-  { label: "Database", value: "Our database, primary placed in our hosting provider's Oceania region, holds all workspace data, including mail synced from connected mailboxes, attachments and files. Our hosting provider treats this as a location hint and does not promise a country." },
+  { label: "Database", value: "Our workspace database and our uploaded files database are both placed in our hosting provider's Oceania region and together hold all workspace data, including mail synced from connected mailboxes, attachments and files. Our hosting provider treats this as a location hint and does not promise a country." },
   { label: "App servers", value: "Our app servers run on our hosting provider, placed in Sydney to sit next to the database. Static pages are served from our hosting provider's network worldwide." },
   { label: "Live docs", value: "Co-editing rooms run on our hosting provider, one per doc. The provider chooses where each one runs." },
 ];
@@ -34,7 +34,7 @@ export const DATA_REGION: TrustFact[] = [
 // Source: src/server/config.ts (env vars per provider), wrangler.toml secrets list, CREDENTIALS
 // (Auth0 tenant multies in the AU region since 25 October 2026; the legacy US tenant still signs in older accounts), CREDENTIALS (Sentry and LiveKit US data regions, Resend us-east-1).
 export const SUBPROCESSORS: Subprocessor[] = [
-  { name: "Our hosting and database provider", purpose: "Hosting, database, live doc rooms, inbound mail routing, DDoS protection; when your workspace uses the AI document helpers, also the AI service that reads document text", data: "All service data", where: "Oceania for the database; edge worldwide; AI service on its network, may be outside Australia", when: "always", env: [] },
+  { name: "Our hosting and database provider", purpose: "Hosting, workspace database, uploaded files database, live doc rooms, inbound mail routing, DDoS protection; when your workspace uses the AI document helpers, also the AI service that reads document text", data: "All service data", where: "Oceania for the workspace and files databases; edge worldwide; AI service on its network, may be outside Australia", when: "always", env: [] },
   { name: "Our sign in provider", purpose: "Sign in and sign up for people", data: "Name, email, sign in method, second factor enrolment", where: "Australia (accounts made before 25 October 2026: United States until moved)", when: "always", env: ["AUTH0_DOMAIN", "AUTH0_CLIENT_ID", "AUTH0_CLIENT_SECRET"] },
   { name: "Our outbound email provider", purpose: "Delivers mail you send to addresses outside Multies", data: "Outbound messages and their recipients", where: "United States", when: "always", env: ["RESEND_API_KEY"] },
   { name: "Our error monitoring provider", purpose: "Error and performance monitoring", data: "Error reports with account ids", where: "United States", when: "always", env: ["SENTRY_DSN_API", "SENTRY_DSN_WEB"] },
@@ -44,6 +44,8 @@ export const SUBPROCESSORS: Subprocessor[] = [
   { name: "A public DNS resolver", purpose: "Second resolver for DNS lookups when our hosting provider's resolver does not answer (domain checks)", data: "Domain names being checked, no personal data", where: "Worldwide", when: "always", env: [] },
   { name: "Our push notification provider", purpose: "Notifications to the Multies phone apps, only when push notifications are turned on", data: "Device push token and message ids, no message text", where: "United States", when: "optional", env: ["PUSH_ENABLED"] },
   { name: "Our document engine host", purpose: "Runs our document engine for Tools, only when you use a tool", data: "Files you run through Tools and their results, deleted within 1 hour", where: "Singapore", when: "optional", env: ["DOC_ENGINE_URL"] },
+  { name: "Our connected apps provider", purpose: "Connects optional third party social accounts and external apps when an admin turns them on", data: "Access tokens granted by the connected network and posts, comments or messages you send or receive through it", where: "United States", when: "optional", env: ["COMPOSIO_API_KEY"] },
+  { name: "Social and messaging networks you connect", purpose: "Direct connections for WhatsApp messaging and social channels when an admin turns them on", data: "Messages, posts, comments and account identifiers exchanged with the network you connect", where: "United States and worldwide", when: "optional", env: ["META_APP_ID", "META_APP_SECRET"] },
   { name: "Your AI provider", purpose: "Only when your workspace adds its own key: the assistant sends the thread you ask about, and the AI document helpers send the document text, to that provider", data: "The email thread you ask the assistant about, or the text of the document you ask about", where: "Set by the provider you choose", when: "optional", env: [] },
 ];
 

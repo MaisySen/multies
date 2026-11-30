@@ -2,7 +2,9 @@
 
 The privacy policy, terms of service, acceptable use policy and data processing agreement live in [src/shared/legal.ts](../../src/shared/legal.ts) and render at `/privacy`, `/terms`, `/acceptable-use` and `/dpa`.
 
-They are final, effective 27 October 2026, issued by Fintex Australia Pty Ltd (ABN 60 688 406 108) and governed by the laws of New South Wales, Australia. The owner and director decided on 27 October 2026 to publish them as final without a draft notice. They are written against the Privacy Act 1988 and the Australian Privacy Principles, the Spam Act 2003, the Australian Consumer Law and GDPR basics.
+They are final, effective 30 October 2026 and updated 30 November 2026, issued by Fintex Australia Pty Ltd (ABN 60 688 406 108) and governed by the laws of New South Wales, Australia. They are written against the Privacy Act 1988 and the Australian Privacy Principles, the Spam Act 2003, the Australian Consumer Law and GDPR basics.
+
+Ready-to-publish APP 8 overseas disclosure and Multies-workspace wording for Fintex Australia (`fintex.au`) and DOKO (`doko` / `DOKO Wallet` / `NepaliPay`) lives in [fintex-doko-privacy-addendum.md](./fintex-doko-privacy-addendum.md).
 
 Keeping them true:
 

@@ -7,7 +7,7 @@ import { AgentTriggersDialog } from "./agent-triggers"; // R28 (DF-3 slice 3)
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
 import { api, ApiError } from "@/web/lib/api";
-import { qk, useMailboxes, useMe, useTeam } from "@/web/lib/queries";
+import { qk, useDomains, useMailboxes, useMe, useTeam } from "@/web/lib/queries";
 import { teamPickable } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P24, P66)
 import type { InviteCreated, Mailbox, PendingInvite, Role, TeamMember } from "@/web/lib/types";
 import { Avatar, Badge, Card, CopyButton, EmptyState, Meter, Skeleton } from "@/web/components/ui/misc";
@@ -258,20 +258,40 @@ function DemoInvitesOff({ onClose }: { onClose: () => void }) {
 
 function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { open: boolean; onClose: () => void; demo?: boolean; myRole: Role; mailboxes: Mailbox[]; onCreated: (r: InviteCreated & { email: string }) => void }) {
   const qc = useQueryClient();
+  const domains = useDomains().data ?? [];
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const [ids, setIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [bio, setBio] = useState("");
+  const [createPersonal, setCreatePersonal] = useState(false);
+  const [domainId, setDomainId] = useState("");
+  const [localPart, setLocalPart] = useState("");
+  const [mailboxName, setMailboxName] = useState("");
+  const effectiveDomainId = domainId || domains[0]?.id || "";
   const invite = useMutation({
-    mutationFn: () => api.create<InviteCreated>("/team/invites", { email, role, mailboxIds: role === "member" ? ids : [], ...(title.trim() ? { title } : {}), ...(bio.trim() ? { bio } : {}) }),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: qk.team }); onCreated({ ...r, email: email.toLowerCase() }); setEmail(""); setIds([]); setRole("member"); setTitle(""); setBio(""); },
+    mutationFn: () => api.create<InviteCreated>("/team/invites", {
+      email,
+      role,
+      mailboxIds: role === "member" ? ids : [],
+      ...(title.trim() ? { title } : {}),
+      ...(bio.trim() ? { bio } : {}),
+      ...(createPersonal && effectiveDomainId && localPart.trim()
+        ? { newMailbox: { domainId: effectiveDomainId, localPart: localPart.trim(), ...(mailboxName.trim() ? { displayName: mailboxName.trim() } : {}) } }
+        : {}),
+    }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: qk.team });
+      onCreated({ ...r, email: email.toLowerCase() });
+      setEmail(""); setIds([]); setRole("member"); setTitle(""); setBio("");
+      setCreatePersonal(false); setLocalPart(""); setMailboxName("");
+    },
   });
   const err = invite.error instanceof ApiError ? invite.error : null;
   if (demo || err?.code === "demo_invites_off") return <Dialog open={open} onClose={onClose} title="Invite a teammate"><DemoInvitesOff onClose={onClose} /></Dialog>;
   return (
     <Dialog open={open} onClose={onClose} title="Invite a teammate" description="They'll get a link to join this workspace."
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={invite.isPending} disabled={!email} onClick={() => invite.mutate()}>Create invitation</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={invite.isPending} disabled={!email || (createPersonal && (!effectiveDomainId || !localPart.trim()))} onClick={() => invite.mutate()}>Create invitation</Button></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}>
         {err && !err.fields?.email && <p className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{err.message}</p>}
         <Field label="Email" error={err?.fields?.email}>{(p) => <Input {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" autoFocus />}</Field>
@@ -291,6 +311,34 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
             ))}
           </div>
         </fieldset>
+        {domains.length > 0 && (
+          <div className="space-y-2 rounded-[12px] border border-line bg-elevated/40 p-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={createPersonal} onChange={(e) => setCreatePersonal(e.target.checked)} className="h-4 w-4 rounded accent-[var(--color-brand)]" />
+              Create a personal mailbox on your domain when they join
+            </label>
+            {createPersonal && (
+              <div className="space-y-2 pt-1">
+                <Field label="Address" error={err?.fields?.["newMailbox.localPart"]}>
+                  {(p) => (
+                    <div className="flex items-stretch overflow-hidden rounded-lg border border-line focus-within:border-brand/70">
+                      <input {...p} value={localPart} onChange={(e) => setLocalPart(e.target.value)} placeholder="pat.lee" autoComplete="off" spellCheck={false}
+                        className="h-10 min-w-0 flex-1 bg-surface px-3 text-sm outline-none placeholder:text-subtle" />
+                      <span className="grid place-items-center border-l border-line bg-elevated px-2 text-sm text-subtle">@</span>
+                      <Select bare aria-label="Domain" value={effectiveDomainId} onChange={(e) => setDomainId(e.target.value)} className="h-10 max-w-[55%] border-l border-line bg-elevated px-2 text-sm outline-none"
+                        phoneClassName="flex h-11 min-w-0 max-w-[55%] items-center truncate border-l border-line bg-elevated px-3 text-left text-base text-fg">
+                        {domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      </Select>
+                    </div>
+                  )}
+                </Field>
+                <Field label="Mailbox display name" hint="Optional. Defaults to their name when they accept.">
+                  {(p) => <Input {...p} value={mailboxName} maxLength={100} onChange={(e) => setMailboxName(e.target.value)} placeholder="Pat Lee" />}
+                </Field>
+              </div>
+            )}
+          </div>
+        )}
         <Field label="Title" hint="Optional. Shown in People once they join.">{(p) => <Input {...p} value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Head of Product" />}</Field>
         <Field label="Bio" hint="Optional. They can change both later.">{(p) => <Textarea {...p} rows={2} value={bio} maxLength={500} onChange={(e) => setBio(e.target.value)} />}</Field>
         {role === "member" && (
@@ -387,7 +435,7 @@ function InviteRow({ inv, onReissued }: { inv: PendingInvite; onReissued: (r: In
         <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-dashed border-line-strong text-subtle"><IconMail className="h-3.5 w-3.5" /></div>
         <div className="min-w-0">
           <div className="truncate text-sm font-medium">{inv.email}{inv.title && <span className="font-normal text-muted"> · {inv.title}</span>}</div>
-          <div className="text-xs text-muted">{held ? "Made by an API key or app. Not sent until you confirm it." : inv.expired ? "Expired" : `Expires ${timeAgo(inv.expiresAt)}`}{inv.invitedByName ? ` · invited by ${inv.invitedByName}` : ""}</div>
+          <div className="text-xs text-muted">{held ? "Made by an API key or app. Not sent until you confirm it." : inv.expired ? "Expired" : `Expires ${timeAgo(inv.expiresAt)}`}{inv.invitedByName ? ` · invited by ${inv.invitedByName}` : ""}{inv.newMailbox ? ` · mailbox ${inv.newMailbox.address}` : ""}</div>
         </div>
       </div>
       <div className="flex items-center gap-2 pl-11 sm:pl-0">

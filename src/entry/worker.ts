@@ -25,7 +25,7 @@ import { toolsCronSteps } from "../server/services/tools/p2-cron"; // Tools P2
 import { claimCronLease, CRON_LEASE_TTL_MS, releaseCronLease, runCronSteps, type CronStep } from "../server/services/cron-steps"; // MPLAT-96
 import type { Deps, RateLimitBinding } from "../server/context";
 import { API_CSP, EMBED_FORM_PATH, PRIVATE_PAGE_PATH, appCsp, frameableCsp, isHttps, withSecurityHeaders } from "../server/lib/security-headers";
-import { userContentHostDecision } from "../server/lib/user-content-origin"; // MPLAT-61
+import { resolveUserContentUrl, userContentHostDecision } from "../server/lib/user-content-origin"; // MPLAT-61
 import { jsonLogger } from "../server/lib/logger";
 import { withAuthRequestState } from "../server/lib/request-state";
 import { S3BodyStore } from "../server/services/storage/body-store";
@@ -456,9 +456,10 @@ async function builtOpenApi(env: WorkerEnv, url: URL): Promise<Response | null> 
 async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const apiHeaders = { csp: API_CSP, hsts: isHttps(url.origin) };
+  const appUrl = envVar(env, "APP_URL") ?? url.origin;
   const ucDecision = userContentHostDecision(url, request.method, {
-    appUrl: envVar(env, "APP_URL") ?? url.origin,
-    userContentUrl: envVar(env, "USER_CONTENT_URL") ?? null,
+    appUrl,
+    userContentUrl: resolveUserContentUrl(appUrl, envVar(env, "USER_CONTENT_URL"), envVar(env, "FEATURES")),
   });
   if (ucDecision.action === "redirect") {
     return new Response(null, { status: 302, headers: { location: ucDecision.location, "cache-control": "no-store" } });

@@ -7,11 +7,13 @@ import { cancelForDeletion } from "./billing";
 import { and, count, desc, eq, inArray, max, ne, or, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
 import type { DB } from "../db";
-import { accounts, invitations, mailboxAccess, mailboxAccessLog, mailboxDelegations, mailboxes, mailConnections, members, organizations, sessions, users } from "../db/schema";
+import { accounts, aliases, domains, invitations, mailboxAccess, mailboxAccessLog, mailboxDelegations, mailboxes, mailConnections, members, organizations, sessions, users } from "../db/schema";
 import { newId, randomToken, verifyPassword } from "../lib/crypto";
 import { badRequest, conflict, forbidden, HttpError, notFound, planLimit } from "../lib/errors";
 import { authFor } from "../auth";
-import { addonHint, getPlan } from "./plans";
+import { addonHint, assertCanCreate, getPlan } from "./plans";
+import { createMailbox, memberSigningInAs } from "./addresses";
+import { audit } from "./audit";
 import { isHosted } from "./mail/delivery";
 import { removeAgentMember } from "./people";
 import { DEFAULT_TIMEZONE } from "@/shared/locale";
@@ -115,6 +117,65 @@ export async function listMembers(db: DB, orgId: string) {
     .sort((a, b) => Number(a.kind === "agent") - Number(b.kind === "agent") || order[a.role] - order[b.role] || a.joinedAt.getTime() - b.joinedAt.getTime());
 }
 
+export interface InviteNewMailboxSpec {
+  domainId: string;
+  localPart: string;
+  displayName?: string;
+}
+
+export interface PendingInviteNewMailbox {
+  domainId: string;
+  localPart: string;
+  displayName: string;
+  address: string;
+}
+
+function parseNewMailbox(raw: string | null | undefined): PendingInviteNewMailbox | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingInviteNewMailbox>;
+    if (parsed && typeof parsed.domainId === "string" && typeof parsed.localPart === "string" && typeof parsed.address === "string") {
+      return {
+        domainId: parsed.domainId,
+        localPart: parsed.localPart,
+        displayName: typeof parsed.displayName === "string" && parsed.displayName ? parsed.displayName : parsed.localPart,
+        address: parsed.address,
+      };
+    }
+  } catch { /* ignore invalid json */ }
+  return null;
+}
+
+async function resolveInviteNewMailboxJson(
+  db: DB,
+  orgId: string,
+  inviteeEmail: string,
+  spec: InviteNewMailboxSpec | null | undefined,
+  reinviteId: string | undefined,
+  now: Date,
+): Promise<string | null> {
+  if (!spec) return null;
+  const d = await db.select().from(domains).where(and(eq(domains.id, spec.domainId), eq(domains.orgId, orgId))).get();
+  if (!d) throw notFound("Domain");
+  await assertCanCreate(db, orgId, "mailboxes");
+  const localPart = spec.localPart.trim().toLowerCase();
+  const address = `${localPart}@${d.name}`.toLowerCase();
+  const [existingMailbox, existingAlias, signer, openInvites] = await Promise.all([
+    db.select({ id: mailboxes.id }).from(mailboxes).where(eq(mailboxes.address, address)).get(),
+    db.select({ id: aliases.id }).from(aliases).where(eq(aliases.address, address)).get(),
+    memberSigningInAs(db, orgId, address),
+    db.select({ id: invitations.id, email: invitations.email, expiresAt: invitations.expiresAt, newMailboxJson: invitations.newMailboxJson })
+      .from(invitations)
+      .where(and(eq(invitations.organizationId, orgId), inArray(invitations.status, [...OPEN_INVITES]))),
+  ]);
+  if (existingMailbox || existingAlias) throw conflict(`${address} is already in use.`);
+  if (signer) throw new HttpError(422, "validation_failed", `${address} is the sign in address of an existing member.`, { fields: { "newMailbox.localPart": `${address} is already another member's sign in address.` } });
+  const clash = openInvites.find((row) => row.id !== reinviteId && row.email !== inviteeEmail && row.expiresAt > now && parseNewMailbox(row.newMailboxJson)?.address === address);
+  if (clash) throw conflict(`${address} is already reserved by a pending invitation.`);
+  const displayName = spec.displayName?.trim() || localPart;
+  return JSON.stringify({ domainId: d.id, localPart, displayName, address } satisfies PendingInviteNewMailbox);
+}
+
 export async function listInvites(db: DB, orgId: string, now: Date) {
   const rows = await db.select({ inv: invitations, inviter: users.name }).from(invitations)
     .innerJoin(users, eq(users.id, invitations.inviterId))
@@ -126,6 +187,7 @@ export async function listInvites(db: DB, orgId: string, now: Date) {
     awaitingApproval: inv.status === INVITE_AWAITING,
     mailboxIds: JSON.parse(inv.mailboxIds ?? "[]") as string[], invitedByName: inviter,
     title: inv.title ?? null, bio: inv.bio ?? null,
+    newMailbox: parseNewMailbox(inv.newMailboxJson),
     createdAt: inv.createdAt, expiresAt: inv.expiresAt, expired: inv.expiresAt <= now,
   }));
 }
@@ -134,7 +196,7 @@ export function inviteLink(deps: Deps, id: string) {
   return `${deps.config.appUrl}/invite/${id}`;
 }
 
-export interface InviteInput { email: string; role: "admin" | "member"; mailboxIds: string[]; title?: string | null; bio?: string | null }
+export interface InviteInput { email: string; role: "admin" | "member"; mailboxIds: string[]; title?: string | null; bio?: string | null; newMailbox?: InviteNewMailboxSpec | null }
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
 /** True for an API key or OAuth caller (AIS1: anything but a person signed in): there is no Better Auth session to act through. */
@@ -193,10 +255,13 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
   const mailboxIds = JSON.stringify(input.role === "member" ? input.mailboxIds : []);
   const title = cleanText(input.title, 80);
   const bio = cleanText(input.bio, 500);
+  const resolvedNewMailbox = input.newMailbox === undefined
+    ? undefined
+    : await resolveInviteNewMailboxJson(db, auth.orgId, email, input.newMailbox, reinvite?.id, deps.now());
   let id: string;
   const held = key && KEY_INVITES_NEED_A_PERSON;
   if (key) {
-    id = await issueInviteDirect(deps, auth, { email, role: input.role, mailboxIds, title, bio }, reinvite, held);
+    id = await issueInviteDirect(deps, auth, { email, role: input.role, mailboxIds, title, bio, newMailboxJson: resolvedNewMailbox }, reinvite, held);
     if (held) return { id, link: inviteLink(deps, id), emailed: false, emailDetail: INVITE_HELD_DETAIL, status: INVITE_AWAITING };
   } else {
     // AIS1: a person inviting an address whose invite a key made confirms it: the held row goes and theirs is sent.
@@ -216,6 +281,9 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
     if (reinvite && (reinvite.mailboxIds ?? "[]") !== mailboxIds) want.mailboxIds = mailboxIds;
     if (title !== undefined && title !== (reinvite?.title ?? null)) want.title = title;
     if (bio !== undefined && bio !== (reinvite?.bio ?? null)) want.bio = bio;
+    if (resolvedNewMailbox !== undefined && resolvedNewMailbox !== (reinvite?.newMailboxJson ?? null)) {
+      want.newMailboxJson = resolvedNewMailbox;
+    }
     if (Object.keys(want).length) await db.update(invitations).set(want).where(eq(invitations.id, id));
   }
   // R41 (MB-228): emailed is what the send answered (a provider that holds or refuses mail to outside addresses
@@ -231,7 +299,7 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
  * waits as awaiting_approval and nothing is sent; a key re-inviting an address holds that invite again with what it
  * asked for, so a key can't change a person's live invite (a role, say) without a person.
  */
-async function issueInviteDirect(deps: Deps, auth: AuthContext, v: { email: string; role: "admin" | "member"; mailboxIds: string; title?: string | null; bio?: string | null }, reinvite: typeof invitations.$inferSelect | undefined, held: boolean) {
+async function issueInviteDirect(deps: Deps, auth: AuthContext, v: { email: string; role: "admin" | "member"; mailboxIds: string; title?: string | null; bio?: string | null; newMailboxJson?: string | null }, reinvite: typeof invitations.$inferSelect | undefined, held: boolean) {
   const { db } = deps;
   const expiresAt = new Date(deps.now().getTime() + INVITE_TTL_MS);
   const status = held ? INVITE_AWAITING : "pending";
@@ -241,12 +309,13 @@ async function issueInviteDirect(deps: Deps, auth: AuthContext, v: { email: stri
     await db.update(invitations).set({
       expiresAt, role: v.role, mailboxIds: v.mailboxIds, status,
       ...(v.title !== undefined ? { title: v.title } : {}), ...(v.bio !== undefined ? { bio: v.bio } : {}),
+      ...(v.newMailboxJson !== undefined ? { newMailboxJson: v.newMailboxJson } : {}),
     }).where(eq(invitations.id, id));
   } else {
     id = randomToken(24);
     await db.insert(invitations).values({
       id, organizationId: auth.orgId, email: v.email, role: v.role, status, expiresAt, inviterId: auth.userId,
-      mailboxIds: v.mailboxIds, title: v.title ?? null, bio: v.bio ?? null, createdAt: deps.now(),
+      mailboxIds: v.mailboxIds, title: v.title ?? null, bio: v.bio ?? null, newMailboxJson: v.newMailboxJson ?? null, createdAt: deps.now(),
     });
   }
   if (!held) await emailInvite(deps, auth.orgId, { id, email: v.email, role: v.role, inviterId: auth.userId, fallbackEmail: auth.email });
@@ -321,6 +390,7 @@ export async function describeInvite(db: DB, id: string, now: Date) {
   return {
     email: row.inv.email, role: row.inv.role ?? "member", state, hasAccount,
     organization: { name: row.org.name }, invitedBy: row.inviter, expiresAt: row.inv.expiresAt,
+    newMailbox: parseNewMailbox(row.inv.newMailboxJson),
   };
 }
 
@@ -337,7 +407,7 @@ export async function acceptInvite(deps: Deps, auth: AuthContext, headers: Heade
   if (inv.email !== auth.email.toLowerCase()) throw forbidden(`This invitation is for ${inv.email}. Sign in with that address to accept it.`);
   // R39 security hotfix: the invite id alone is not proof. The account must own the invited address,
   // so an account made with someone else's address but never confirmed can't take their seat or role.
-  const me = await db.select({ email: users.email, emailVerified: users.emailVerified }).from(users).where(eq(users.id, auth.userId)).get();
+  const me = await db.select({ name: users.name, email: users.email, emailVerified: users.emailVerified }).from(users).where(eq(users.id, auth.userId)).get();
   if (!me || me.email.toLowerCase() !== inv.email.toLowerCase()) throw forbidden(`This invitation is for ${inv.email}. Sign in with that address to accept it.`);
   if (!me.emailVerified) throw new HttpError(403, "email_not_verified", `Confirm your email address ${inv.email} first (look for the confirmation email in that inbox), then open the invite link again.`);
   await authFor(deps).api.acceptInvitation({ headers, body: { invitationId: id } });
@@ -346,8 +416,40 @@ export async function acceptInvite(deps: Deps, auth: AuthContext, headers: Heade
     await db.update(members).set({ title: inv.title, bio: inv.bio }).where(and(eq(members.organizationId, inv.organizationId), eq(members.userId, auth.userId)));
   }
   await db.update(sessions).set({ activeOrganizationId: inv.organizationId, updatedAt: new Date() }).where(eq(sessions.id, auth.sessionId));
+  let createdMailbox: { id: string; address: string } | null = null;
+  let mailboxError: string | undefined;
+  const spec = parseNewMailbox(inv.newMailboxJson);
+  if (spec) {
+    try {
+      const displayName = spec.displayName && spec.displayName !== spec.localPart ? spec.displayName : (me.name || spec.localPart);
+      const created = await createMailbox(db, inv.organizationId, {
+        domainId: spec.domainId,
+        localPart: spec.localPart,
+        displayName,
+        type: "personal",
+        ownerUserId: auth.userId,
+      }, deps.config);
+      createdMailbox = { id: created.id, address: created.address };
+      await audit(db, {
+        orgId: inv.organizationId,
+        actorUserId: auth.userId,
+        actorEmail: auth.email,
+        action: "mailbox.created",
+        targetType: "mailbox",
+        targetId: created.id,
+        metadata: { address: created.address, type: "personal", ownerUserId: auth.userId, via: "invite", invitationId: inv.id },
+      });
+    } catch (e) {
+      mailboxError = e instanceof Error ? e.message : "Could not create personal mailbox.";
+    }
+  }
   const org = (await db.select().from(organizations).where(eq(organizations.id, inv.organizationId)).get())!;
-  return { orgId: org.id, orgName: org.name, role: inv.role ?? "member" };
+  return {
+    orgId: org.id,
+    orgName: org.name,
+    role: inv.role ?? "member",
+    ...(spec ? { createdMailbox, ...(mailboxError ? { mailboxError } : {}) } : {}),
+  };
 }
 
 async function getMember(db: DB, orgId: string, userId: string) {

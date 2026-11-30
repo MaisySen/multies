@@ -1971,5 +1971,11 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "ALTER TABLE mnet_devices ADD COLUMN membership_id text REFERENCES members(id) ON DELETE SET NULL;"
     ]
+  },
+  {
+    "name": "0183_invite_new_mailbox_mb9",
+    "statements": [
+      "ALTER TABLE `invitations` ADD `new_mailbox_json` text;"
+    ]
   }
 ];
