@@ -13,6 +13,7 @@ import { hmacSha256Hex, newId } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound, tooMany } from "../lib/errors";
 import { IsolateCache } from "../lib/isolate-cache";
 import { renderDocHtml } from "./suite/share-links";
+import { publicContentBase } from "../lib/user-content-origin";
 import {
   HC_ANSWER_MAX, HC_AUTHOR_MAX, HC_CATEGORY_MAX, HC_COMMENT_MAX, HC_INTRO_MAX, HC_NAME_MAX, HC_PAGE_SIZE, HC_QUESTION_MAX, HC_SUMMARY_MAX, HC_TITLE_MAX,
   centerSlugProblem, cleanPost, freeSlug, looksLikeSpam, prefixEnd, queryTerms, redactForPublic, slugOk, slugify, stillPrivate, termsOf,
@@ -25,7 +26,7 @@ type QuestionRow = typeof hcQuestions.$inferSelect;
 const isAdmin = (a: Pick<AuthContext, "role">) => a.role === "owner" || a.role === "admin";
 function needAdmin(a: AuthContext) { if (!isAdmin(a)) throw forbidden("Only owners and admins can change the help center."); }
 const now = (deps: Deps) => deps.now().getTime();
-const base = (deps: Deps) => deps.config.appUrl.replace(/\/+$/, "");
+const base = (deps: Deps) => publicContentBase(deps.config);
 export const centerUrl = (deps: Deps, slug: string) => `${base(deps)}/help/${slug}`;
 
 // ---------------------------------------------------------------------------------------------------------------

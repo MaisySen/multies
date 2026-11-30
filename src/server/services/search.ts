@@ -33,6 +33,7 @@ import { notBlockedBy } from "./suite/reports-r35"; // R35
 import { searchAttachmentText } from "./tools/attachment-index"; // Tools P2 (17)
 import { safeSnippet } from "./agents/platform-mail"; // AIS1 (row 32): pre-fix previews of the platform's own mail
 import { featureOn } from "./console/flags"; // OPS1 feature flags
+import { searchTypesForScope } from "../lib/api-scopes"; // MPLAT-55
 
 // Tools P2 (17): "attachments" (text inside mail attachments) is listed only while the deployment has the index feature on.
 export const SEARCH_TYPES = ["mail", "tasks", "docs", "chat", "contacts", "deals", "attachments"] as const;
@@ -262,6 +263,7 @@ export async function searchEverything(deps: Deps, v: SearchViewer, rawQuery: st
   let types = opts.types?.length ? SEARCH_TYPES.filter((t) => opts.types!.includes(t)) : [...SEARCH_TYPES];
   // A guest sees one project's tasks, docs and guest channels. Nothing else.
   if (v.kind === "guest") types = types.filter((t) => t === "tasks" || t === "docs" || t === "chat");
+  else if (isKey(v.actor)) types = v.actor.agentId ? types.filter((t) => t === "mail" || t === "chat" || t === "attachments") : searchTypesForScope(v.actor.scope, types); // MPLAT-55: filter sources by key scopes
   // Tools P2 (17): attachment text only where the index feature is on and the index database is bound (otherwise the type is unknown to callers).
   const tools = deps.config.tools;
   if (!(tools.enabled && tools.features.includes("index") && deps.indexDb)) types = types.filter((t) => t !== "attachments");

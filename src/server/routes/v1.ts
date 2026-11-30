@@ -19,7 +19,7 @@ import { audit } from "../services/audit";
 import { createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, updateMailbox } from "../services/addresses";
 import { checkMailboxOwner, createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
 import { resolveApiKey } from "../services/developer/api-keys";
-import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
+import { hasAnySearchScope, hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
 import { checkRateLimit } from "../lib/rate-limit";
 import { resolveOAuthToken } from "../services/developer/oauth";
 import { noteRequestCaller } from "../lib/request-caller";
@@ -210,8 +210,14 @@ const apiKeyAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   // R36: a key with per area scopes needs the route's scope (preset "full" and "read" keys keep the check above).
   if (!isPresetScope(auth.scope) && !c.req.path.endsWith("/mcp")) {
     const sub = c.req.path.replace(/^.*?\/api\/v1(?=\/|$)/, "") || "/";
-    const required = routeScopeForRequest(c.req.method, sub);
-    if (required !== null && (required === "full" || !hasScope(auth.scope, required))) return c.json(insufficientScopeBody(required), 403);
+    if (c.req.method === "GET" && sub === "/search/everything") {
+      if (!hasAnySearchScope(auth.scope)) return c.json(insufficientScopeBody("mail:read"), 403);
+    } else if (c.req.method === "DELETE" && /^\/chat\/messages\/[^/]+$/.test(sub)) {
+      if (!hasScope(auth.scope, "chat:write") && !hasScope(auth.scope, "chat:moderate")) return c.json(insufficientScopeBody("chat:moderate"), 403);
+    } else {
+      const required = routeScopeForRequest(c.req.method, sub);
+      if (required !== null && (required === "full" || !hasScope(auth.scope, required))) return c.json(insufficientScopeBody(required), 403);
+    }
   }
   if (auth.orgSuspended) throw new HttpError(403, "workspace_suspended", "This workspace is suspended. Contact support to review it.");
   c.set("auth", auth);

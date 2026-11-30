@@ -10,6 +10,7 @@ import { invitations, members, organizations, platformAuditLogs, sessions, users
 import { newId } from "../lib/crypto";
 import { audit } from "../services/audit";
 import { authFor } from "./options";
+import { adminMfaState, isMfaEnrollmentPath, userHasPasskey } from "./admin-mfa";
 import { ssoBlocks } from "./session";
 import { workspaceMark } from "./workspace-mark";
 import { DEFAULT_COUNTRY, DEFAULT_TIMEZONE, isCountry } from "@/shared/locale";
@@ -54,7 +55,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
     : null;
   if (impersonatedBy && !impersonation) return null;
   // The membership and the workspace's SSO rule in one query: on D1 each query is a round trip.
-  const memberWithOrg = (where: ReturnType<typeof and>) => db.select({ member: members, requireSso: organizations.requireSso })
+  const memberWithOrg = (where: ReturnType<typeof and>) => db.select({ member: members, requireSso: organizations.requireSso, isDemo: organizations.isDemo })
     .from(members).innerJoin(organizations, eq(organizations.id, members.organizationId)).where(where).get();
   let found = s.session.activeOrganizationId
     ? await memberWithOrg(and(eq(members.userId, s.user.id), eq(members.organizationId, s.session.activeOrganizationId)))
@@ -62,6 +63,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   found ??= await memberWithOrg(eq(members.userId, s.user.id));
   let member = found?.member;
   let requireSso = found?.requireSso ?? false;
+  let isDemo = found?.isDemo ?? false;
   // R41 (MB-221, MB-202): a brand new person whose confirmed email has a pending invitation joins that
   // workspace on their first sign in, instead of getting a personal workspace and its setup. One indexed
   // lookup by email, only on this first sign in path (never on a signed in read).
@@ -71,6 +73,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
       found = await memberWithOrg(and(eq(members.userId, s.user.id), eq(members.organizationId, joined)));
       member = found?.member;
       requireSso = found?.requireSso ?? false;
+      isDemo = found?.isDemo ?? false;
     }
   }
   // OPS1 impersonation: a person with no workspace left is not set up one while viewed (the session reads as signed out).
@@ -95,7 +98,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
       timezone: DEFAULT_TIMEZONE, country: isCountry(edgeCountry) ? edgeCountry : DEFAULT_COUNTRY,
     });
     const memberId = newId("mem");
-    await db.insert(members).values({ id: memberId, organizationId: orgId, userId: s.user.id, role: "owner" });
+    await db.insert(members).values({ id: memberId, organizationId: orgId, userId: s.user.id, role: "owner", createdAt: deps.now() });
     member = (await db.select().from(members).where(eq(members.id, memberId)).get())!;
     requireSso = false;
     await audit(db, { orgId, actorUserId: s.user.id, actorEmail: s.user.email, action: "account.created" });
@@ -143,8 +146,16 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   // have signed in this session through an SSO provider.
   // OPS1 impersonation: support can open a workspace that requires SSO (the operator signed in to the console instead).
   const ssoBlocked = impersonation ? false : ssoBlocks(requireSso, member.role, loginMethod);
+  const checkMfa = deps.config.adminMfaRequired && !isDemo && !impersonation && (member.role === "owner" || member.role === "admin") && !s.user.twoFactorEnabled;
+  const hasPasskey = checkMfa ? await userHasPasskey(deps, s.user.id) : false;
+  const mfa = adminMfaState({
+    role: member.role, isDemo, impersonating: !!impersonation, twoFactorEnabled: !!s.user.twoFactorEnabled, hasPasskey,
+    memberCreatedAt: member.createdAt instanceof Date ? member.createdAt : new Date(member.createdAt),
+    now: deps.now(), required: deps.config.adminMfaRequired, rolloutAt: deps.config.adminMfaRolloutAt,
+  });
   return {
     ssoBlocked, loginMethod,
+    mfaBlocked: mfa.blocked, mfaGraceEndsAt: mfa.graceEndsAt, mfaDaysLeft: mfa.daysLeft,
     userId: s.user.id, email: s.user.email, name: s.user.name, orgId: member.organizationId, role: member.role,
     sessionId: s.session.id, emailVerified: s.user.emailVerified, twoFactor: !!s.user.twoFactorEnabled,
     platformRole,
@@ -274,7 +285,7 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   const mark = workspaceMark(headers);
   if (read) {
     const hit = authCache.get(key);
-    if (hit && !isOperatorRole(hit.auth.platformRole) && hit.until > now && hit.mark === mark && (!me || (hit.auth.emailVerified && !hit.auth.ssoBlocked))) return hit.auth;
+    if (hit && !isOperatorRole(hit.auth.platformRole) && hit.until > now && hit.mark === mark && (!me || (hit.auth.emailVerified && !hit.auth.ssoBlocked && !hit.auth.mfaBlocked))) return hit.auth;
     // /me that does not use the copy also drops it, as it did when /me always read afresh (it is the app's refresh).
     if (me) authCache.delete(key);
   } else {
@@ -303,6 +314,9 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   // (profile, export, switching workspaces), so the person can still move or leave.
   if (auth.ssoBlocked && !c.req.path.startsWith("/api/account")) {
     throw new HttpError(403, "sso_required", "This workspace requires single sign on. Sign out, then sign in with your company's SSO.");
+  }
+  if (auth.mfaBlocked && !isMfaEnrollmentPath(c.req.path)) {
+    throw new HttpError(403, "mfa_required", "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Security to finish setup.");
   }
   c.set("auth", auth);
   noteRequestCaller(auth); // AIS1: audit entries made in this request carry the IP (lib/request-caller.ts)

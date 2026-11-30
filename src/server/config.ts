@@ -162,6 +162,8 @@ export interface AppConfig {
   /** ANALYTICS-PH: internal product usage analytics (ANALYTICS_PH on plus POSTHOG_KEY and ANALYTICS_HASH_KEY). Null means off. */
   productAnalytics?: ProductAnalyticsConfig | null;
   appUrl: string;
+  /** MPLAT-61: optional dedicated origin for published user content (/site, /help, /book) so it never shares app cookies. */
+  userContentUrl: string | null;
   /** Root secret for at-rest encryption. Must be long and random in production. */
   appSecret: string;
   dnsResolver: DnsResolverKind;
@@ -232,6 +234,9 @@ export interface AppConfig {
    * (OPERATOR_FRESH_MINUTES, default 15) is how recent a sign in must be for the sensitive actions.
    */
   operator: { requireTwoFactor: boolean; ssoMethods: string[]; freshMinutes: number };
+  /** MPLAT-23: require 2FA or a passkey for workspace owners and admins (7-day grace window). */
+  adminMfaRequired: boolean;
+  adminMfaRolloutAt: Date;
   /** Demo workspaces the daily purge keeps (the fixed App Review account). KEEP_DEMO_ORG_IDS. */
   keepDemoOrgIds: string[];
   /** New demo workspaces allowed per rolling 24 hours, platform wide (DEMO_DAILY_LIMIT); 0 means no cap. */
@@ -443,6 +448,7 @@ const EnvSchema = z.object({
   APP_NAME: z.string().optional(),
   SUPPORT_EMAIL: z.string().email().optional(),
   APP_URL: z.string().url().optional(),
+  USER_CONTENT_URL: z.string().url().optional(), // MPLAT-61
   APP_SECRET: z.string().optional(),
   DEMO_MODE: z.string().optional(),
   FLOWS: z.string().optional(),
@@ -606,6 +612,8 @@ const EnvSchema = z.object({
   OPERATOR_REQUIRE_2FA: z.string().optional(), // OPS1
   OPERATOR_SSO_METHODS: z.string().optional(), // OPS1
   OPERATOR_FRESH_MINUTES: z.string().regex(/^\d+$/).optional(), // OPS1
+  ADMIN_MFA_REQUIRED: z.string().optional(), // MPLAT-23
+  ADMIN_MFA_ROLLOUT_AT: z.string().optional(), // MPLAT-23
   KEEP_DEMO_ORG_IDS: z.string().optional(),
   DEMO_DAILY_LIMIT: z.string().optional(),
   DEMO_PER_IP_DAILY: z.string().optional(),
@@ -918,6 +926,16 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     productAnalytics: productAnalyticsConfig(env),
     cfBeaconToken: /^[a-f0-9]{32}$/i.test(env.CF_BEACON_TOKEN?.trim() ?? "") ? env.CF_BEACON_TOKEN!.trim() : null,
     appUrl: (env.APP_URL ?? "http://localhost:5173").replace(/\/$/, ""),
+    userContentUrl: (() => {
+      const appOrigin = (env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
+      const uc = env.USER_CONTENT_URL?.trim().replace(/\/+$/, "") || null;
+      if (!uc) return null;
+      try {
+        return new URL(uc).origin === new URL(appOrigin).origin ? null : uc;
+      } catch {
+        return null;
+      }
+    })(),
     appSecret: secret || "dev-only-insecure-secret-change-me-0000000000",
     dnsResolver: env.DNS_RESOLVER ?? "doh",
     mail: {
@@ -959,6 +977,11 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
       ssoMethods: csv(env.OPERATOR_SSO_METHODS ?? (env.APP_URL === "https://multies.si" ? "auth0" : undefined)).map((m) => m.toLowerCase()),
       freshMinutes: Math.max(1, Math.min(24 * 60, Number.parseInt(env.OPERATOR_FRESH_MINUTES ?? "15", 10) || 15)),
     },
+    adminMfaRequired: !["0", "false", "off"].includes(String(env.ADMIN_MFA_REQUIRED ?? "").toLowerCase()),
+    adminMfaRolloutAt: (() => {
+      const parsed = env.ADMIN_MFA_ROLLOUT_AT ? new Date(env.ADMIN_MFA_ROLLOUT_AT) : null;
+      return parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date("2026-11-30T00:00:00.000Z");
+    })(),
     keepDemoOrgIds: csv(env.KEEP_DEMO_ORG_IDS),
     demoDailyLimit: Math.max(0, Number.parseInt(env.DEMO_DAILY_LIMIT ?? "0", 10) || 0),
     demoPerIpDaily: Math.max(0, Number.parseInt(env.DEMO_PER_IP_DAILY ?? "10", 10) || 0),

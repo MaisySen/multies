@@ -12,16 +12,16 @@ Multies has three ways in, all served by the same Worker:
 
 A workspace key has **Full access**, **Read only**, or scopes per area that you pick when you create it (Settings, Developers; edit them any time with "Edit scopes"):
 
-| Area | Read | Write |
-| --- | --- | --- |
-| Mail | `mail:read` | `mail:send` |
-| Tasks and projects | `tasks:read` | `tasks:write` |
-| Chat | `chat:read` | `chat:write` |
-| Docs and forms | `docs:read` | `docs:write` |
-| Calendar and meetings | `calendar:read` | `calendar:write` |
-| Contacts and deals | `contacts:read` | `contacts:write` |
-| Workspace admin | `admin:read` | `admin:write` |
-| Document tools | `tools:read` | `tools:run` |
+| Area | Read | Write | Extra |
+| --- | --- | --- | --- |
+| Mail | `mail:read` | `mail:send` | `mail:delete` |
+| Tasks and projects | `tasks:read` | `tasks:write` | |
+| Chat | `chat:read` | `chat:write` | `chat:moderate` |
+| Docs and forms | `docs:read` | `docs:write` | `share:public` |
+| Calendar and meetings | `calendar:read` | `calendar:write` | `meetings:transcripts`, `calendar:host` |
+| Contacts and deals | `contacts:read` | `contacts:write` | |
+| Workspace admin | `admin:read` | `admin:write` | `admin:export` |
+| Document tools | `tools:read` | `tools:run` | |
 
 A write scope includes its read scope. Every `/api/v1` route and every MCP tool needs one scope (GET needs the read scope, other methods the write scope); the MCP tools page at https://multies.si/developers/mcp shows each tool's. A call without it answers 403 `{"error":{"code":"insufficient_scope","message":"...","required":"tasks:write"}}` (on MCP, a tool error starting `insufficient_scope:`). Full access and Read only keys behave exactly as before. Session endpoints: `GET /api/developer/scopes` (areas and presets), `POST /api/developer/keys` with `scope` as `"full"`, `"read"` or a list, `PATCH /api/developer/keys/{id}` with `{ scope }`.
 

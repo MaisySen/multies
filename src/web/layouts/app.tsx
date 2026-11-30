@@ -132,6 +132,7 @@ const withScheduling: NavItem[] = nav.flatMap((n) => (n.to === "/app/meetings" ?
 export function AppLayout() {
   const me = useMe();
   const [skipInvite, setSkipInvite] = useState(false); // R41: "Set up my own workspace instead"
+  const [mfaNoticeDismissed, setMfaNoticeDismissed] = useState(false); // MPLAT-23
   // R33: stored list copies are keyed by this person and workspace; set during render so lists started now see it.
   if (me.data) setOfflineScope(scopeOf(me.data));
   const config = useConfig();
@@ -261,6 +262,23 @@ export function AppLayout() {
             onClick={async () => { await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login?sso=required"); }}>
             {tr("shell.sign_out_and_use_sso")}
           </button>
+        </div>
+      </div>
+    );
+  }
+  if (me.data.session?.mfaBlocked && !loc.pathname.startsWith("/app/settings/security")) {
+    return (
+      <div className="grid min-h-dvh place-items-center p-6 text-center" data-testid="mfa-required-screen">
+        <div className="max-w-md">
+          <h1 className="text-lg font-semibold">Two-step verification required</h1>
+          <p className="mt-2 text-sm text-muted">Owners and admins in {organization?.name ?? "this workspace"} must turn on an authenticator app or add a passkey to continue.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Link to="/app/settings/security" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press">Open Security settings</Link>
+            <button className="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
+              onClick={async () => { await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login"); }}>
+              {tr("common.sign_out")}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -422,6 +440,15 @@ export function AppLayout() {
         <WorkspaceSwitchedBanner />
         <ReadOnlyBanner />
         <OfflineBanner />
+        {!me.data.session?.mfaBlocked && me.data.session?.mfaGraceEndsAt && !mfaNoticeDismissed && (
+          <div role="status" data-testid="mfa-grace-banner" className="flex flex-wrap items-center justify-between gap-2 border-b border-warn/25 bg-warn-soft px-4 py-2 text-xs text-fg">
+            <span>Turn on two-step verification or add a passkey within {me.data.session.mfaDaysLeft ?? 7} {(me.data.session.mfaDaysLeft ?? 7) === 1 ? "day" : "days"} to keep admin access.</span>
+            <span className="flex items-center gap-3">
+              <Link to="/app/settings/security" className="font-medium text-brand-hover underline underline-offset-2">Security settings</Link>
+              <button type="button" onClick={() => setMfaNoticeDismissed(true)} className="text-muted hover:text-fg" aria-label="Dismiss security reminder">Dismiss</button>
+            </span>
+          </div>
+        )}
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
         {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}

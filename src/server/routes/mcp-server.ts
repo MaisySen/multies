@@ -14,7 +14,7 @@ import { mcpCreate, withMcpCall } from "./mcp-idempotency"; // R53 (MB-239)
 import type { Context } from "hono";
 import type { AppEnv, Deps } from "../context";
 import { HttpError } from "../lib/errors";
-import { canUseTool, hasScope, isPresetScope, toolScope } from "../lib/api-scopes";
+import { canUseTool, hasAnySearchScope, hasScope, isPresetScope, toolScope } from "../lib/api-scopes";
 import { listMailboxes, updateMailbox } from "../services/addresses";
 import type { SuiteActor } from "../services/suite/common";
 import type { SearchType } from "../services/search";
@@ -117,6 +117,16 @@ export function buildMcpServer(deps: Deps, actor: Scoped, origin: string, call?:
     const register = server.registerTool.bind(server) as unknown as (n: string, cfg: unknown, cb: unknown) => unknown;
     (server as unknown as { registerTool: unknown }).registerTool = (name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (...a: unknown[]) => unknown) =>
       register(name, config, async (...args: unknown[]) => {
+        if (name === "search_everything") {
+          if (!hasAnySearchScope(actor.scope)) return fail("insufficient_scope: This API key needs at least one read scope (mail:read, tasks:read, docs:read, chat:read or contacts:read) to use search_everything.");
+          return cb(...args);
+        }
+        if (name === "delete_chat_message") {
+          if (!hasScope(actor.scope, "chat:write") && !hasScope(actor.scope, "chat:moderate")) {
+            return fail("insufficient_scope: This API key does not have the chat:write or chat:moderate scope that delete_chat_message needs. An admin can add it in Settings, Developers.");
+          }
+          return cb(...args);
+        }
         const need = toolScope(name, !!config.annotations?.readOnlyHint);
         if (need === "full" || !hasScope(actor.scope, need)) return fail(`insufficient_scope: This API key does not have the ${need} scope that ${name} needs. An admin can add it in Settings, Developers.`);
         return cb(...args);
@@ -840,11 +850,38 @@ function registerR11Tools(server: McpServer, deps: Deps, actor: Scoped, writable
 
   server.registerTool("list_integrations", {
     title: "List integrations", annotations: ro,
-    description: "The connector catalogue (Slack, Discord, Teams, Zapier, Make, n8n, Google Sheets, any URL), the connected integrations, and the incoming webhooks with their last calls.",
+    description: "The connector catalogue (Slack, Discord, Teams, Zapier, Make, n8n, Google Sheets, any URL), connected integrations, connected accounts, connected AI apps, and incoming webhooks with their last calls.",
   }, tool(async () => {
     const { listIntegrations, listIncomingHooks } = await import("../services/suite/integrations");
-    const { catalogue, connections } = await listIntegrations(deps, a.orgId);
-    return { catalogue: catalogue.map((c) => ({ id: c.id, name: c.name, format: c.format, events: c.events })), connections, incomingHooks: await listIncomingHooks(deps, a.orgId) };
+    const { listGrants } = await import("../services/developer/oauth");
+    const { mailConnections } = await import("../db/schema");
+    const { eq, desc } = await import("drizzle-orm");
+    const [{ catalogue, connections }, hooks, connectedApps, mailAccts, composioAccounts] = await Promise.all([
+      listIntegrations(deps, a.orgId),
+      listIncomingHooks(deps, a.orgId),
+      listGrants(deps, { orgId: a.orgId, userId: a.userId, role: a.role ?? "admin" }).catch(() => []),
+      deps.db.select({ id: mailConnections.id, provider: mailConnections.provider, email: mailConnections.email, status: mailConnections.status, lastSyncAt: mailConnections.lastSyncAt })
+        .from(mailConnections).where(eq(mailConnections.orgId, a.orgId)).orderBy(desc(mailConnections.createdAt)).limit(50).all(),
+      deps.config.integrations.composio
+        ? import("../services/integrations/service").then((m) => m.listAccounts(deps, { orgId: a.orgId, userId: a.userId, email: a.email, name: a.name, role: a.role ?? "admin", sessionId: "" })).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    return {
+      catalogue: catalogue.map((c) => ({ id: c.id, name: c.name, format: c.format, events: c.events })),
+      connections,
+      incomingHooks: hooks,
+      connectedAccounts: composioAccounts,
+      connectedMailAccounts: mailAccts.map((m) => ({ id: m.id, provider: m.provider, email: m.email, status: m.status, lastSyncAt: m.lastSyncAt ? new Date(m.lastSyncAt).toISOString() : null })),
+      connectedApps: connectedApps.map((g) => ({ id: g.id, client: g.client, scope: g.scope, user: g.user.name || g.user.email, lastUsedAt: g.lastUsedAt ? new Date(g.lastUsedAt).toISOString() : null })),
+      summary: {
+        webhooks: connections.length,
+        incomingHooks: hooks.length,
+        connectedAccounts: composioAccounts.length,
+        connectedMailAccounts: mailAccts.length,
+        connectedApps: connectedApps.length,
+        total: connections.length + hooks.length + composioAccounts.length + mailAccts.length + connectedApps.length,
+      },
+    };
   }));
 
   server.registerTool("create_incoming_hook", {

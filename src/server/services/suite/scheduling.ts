@@ -124,10 +124,12 @@ function presentBooking(b: BookingRow, appUrl: string, guestUrl?: string | null)
 }
 export type Booking = ReturnType<typeof presentBooking>;
 
+import { publicContentBase } from "../../lib/user-content-origin";
+
 export async function getMyPage(deps: Deps, actor: SuiteActor) {
   assertScheduling(deps);
   const p = await deps.db.select().from(schedulingPages).where(and(eq(schedulingPages.orgId, actor.orgId), eq(schedulingPages.userId, actor.userId))).get();
-  return p ? presentPage(p, deps.config.appUrl) : null;
+  return p ? presentPage(p, publicContentBase(deps.config)) : null;
 }
 
 export interface PageInput { slug?: string; title?: string; description?: string; timezone?: string; hours?: WeeklyHours; slotMin?: number; bufferMin?: number; maxDaysAhead?: number; minNoticeMin?: number; video?: boolean; enabled?: boolean }

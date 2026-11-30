@@ -31,6 +31,8 @@ function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "event";
 }
 
+import { publicContentBase } from "../../lib/user-content-origin";
+
 export function presentEvent(e: EventRow, appUrl: string) {
   return {
     id: e.id, slug: e.slug, title: e.title, description: e.description, location: e.location, onlineUrl: e.onlineUrl, startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
@@ -85,7 +87,7 @@ export async function saveEvent(deps: Deps, actor: SuiteActor, input: EventInput
   if (prev) {
     await deps.db.update(bookingEvents).set(values).where(eq(bookingEvents.id, prev.id));
     if (prev.capacity != null && (capacity == null || capacity > prev.capacity)) await promoteWaitlist(deps, prev.id);
-    return { event: presentEvent(await eventRow(deps, actor, prev.id), deps.config.appUrl) };
+    return { event: presentEvent(await eventRow(deps, actor, prev.id), publicContentBase(deps.config)) };
   }
   let slug = input.slug ? input.slug.trim().toLowerCase() : `${slugify(title)}-${Math.random().toString(36).slice(2, 7)}`;
   if (!SLUG.test(slug)) throw new HttpError(422, "validation_failed", "Use 3 to 48 lowercase letters, numbers and hyphens for the link.");
@@ -96,20 +98,20 @@ export async function saveEvent(deps: Deps, actor: SuiteActor, input: EventInput
   }
   const newId = sortableId("evt", now.getTime());
   await deps.db.insert(bookingEvents).values({ id: newId, orgId: actor.orgId, createdBy: actor.userId, slug, createdAt: now, ...values });
-  return { event: presentEvent(await eventRow(deps, actor, newId), deps.config.appUrl) };
+  return { event: presentEvent(await eventRow(deps, actor, newId), publicContentBase(deps.config)) };
 }
 
 export async function listEvents(deps: Deps, actor: SuiteActor) {
   assertBookingPlus(deps);
   const rows = await deps.db.select().from(bookingEvents).where(eq(bookingEvents.orgId, actor.orgId)).orderBy(desc(bookingEvents.startsAt)).limit(200).all();
-  return rows.map((e) => ({ ...presentEvent(e, deps.config.appUrl), mine: e.createdBy === actor.userId }));
+  return rows.map((e) => ({ ...presentEvent(e, publicContentBase(deps.config)), mine: e.createdBy === actor.userId }));
 }
 
 export async function eventDetail(deps: Deps, actor: SuiteActor, id: string) {
   assertBookingPlus(deps);
   const e = await eventRow(deps, actor, id);
   const tickets = await deps.db.select().from(eventTickets).where(eq(eventTickets.eventId, e.id)).orderBy(asc(eventTickets.createdAt)).limit(MAX_TICKETS_LIST).all();
-  return { event: presentEvent(e, deps.config.appUrl), tickets: tickets.map(presentTicket) };
+  return { event: presentEvent(e, publicContentBase(deps.config)), tickets: tickets.map(presentTicket) };
 }
 
 export async function attendeesCsv(deps: Deps, actor: SuiteActor, id: string) {
@@ -124,7 +126,7 @@ export async function cancelEvent(deps: Deps, actor: SuiteActor, id: string) {
   assertBookingPlus(deps);
   const e = await eventRow(deps, actor, id);
   assertOwner(actor, e);
-  if (e.status === "cancelled") return { event: presentEvent(e, deps.config.appUrl), mailed: 0 };
+  if (e.status === "cancelled") return { event: presentEvent(e, publicContentBase(deps.config)), mailed: 0 };
   await deps.db.update(bookingEvents).set({ status: "cancelled", updatedAt: deps.now() }).where(eq(bookingEvents.id, e.id));
   let mailed = 0;
   if (e.status === "published") {
@@ -136,7 +138,7 @@ export async function cancelEvent(deps: Deps, actor: SuiteActor, id: string) {
       if (r?.delivered) mailed++;
     }
   }
-  return { event: presentEvent(await eventRow(deps, actor, id), deps.config.appUrl), mailed };
+  return { event: presentEvent(await eventRow(deps, actor, id), publicContentBase(deps.config)), mailed };
 }
 
 export async function deleteEvent(deps: Deps, actor: SuiteActor, id: string) {
@@ -199,7 +201,7 @@ export function ticketUrl(appUrl: string, ticketId: string, code: string) {
 }
 
 async function mailTicket(deps: Deps, e: EventRow, ticketId: string, to: string, name: string, code: string, why: "new" | "promoted" | "waitlist" | "resent") {
-  const url = ticketUrl(deps.config.appUrl, ticketId, code);
+  const url = ticketUrl(publicContentBase(deps.config), ticketId, code);
   const where = [e.location, e.onlineUrl].filter(Boolean).join("\n");
   const lead = why === "waitlist" ? `You're on the waitlist for ${e.title}. We'll mail your ticket if a place opens up.`
     : why === "promoted" ? `Good news, ${name}: a place opened up and you're going to ${e.title}.`
@@ -228,7 +230,7 @@ async function publicEventRow(deps: Deps, slug: string) {
 }
 
 function publicView(deps: Deps, e: EventRow, org: string) {
-  const { id: _id, going, waiting, checkedIn: _c, ...rest } = presentEvent(e, deps.config.appUrl);
+  const { id: _id, going, waiting, checkedIn: _c, ...rest } = presentEvent(e, publicContentBase(deps.config));
   const full = e.capacity != null && going >= e.capacity;
   return { ...rest, organiser: org, spotsLeft: e.capacity == null ? null : Math.max(0, e.capacity - going), full, waitlistOpen: full && e.waitlist, waiting: full ? waiting : 0, past: e.endsAt.getTime() < deps.now().getTime() };
 }

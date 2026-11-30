@@ -112,6 +112,7 @@ const MailRulesPage = lazyPage(() => import("./pages/app/mail/rules-r85"), "Mail
 const agentPages = () => import("./pages/app/agents");
 const AgentsPage = lazyPage(() => agentPages(), "AgentsPage");
 const AgentDetailPage = lazyPage(() => agentPages(), "AgentDetailPage");
+const AiControlPage = lazyPage(() => import("./pages/app/ai-control"), "AiControlPage"); // MPLAT-32
 const ApprovalsPage = lazyPage(() => import("./pages/app/approvals"), "ApprovalsPage");
 const TeamInboxPage = lazyPage(() => import("./pages/app/inbox"), "TeamInboxPage");
 const HelpdeskSettingsPage = lazyPage(() => import("./pages/app/helpdesk-settings"), "HelpdeskSettingsPage"); // R119
@@ -344,6 +345,7 @@ export const router = createBrowserRouter([
       { path: "social/compose", element: <Moved to="/app/social/new" /> },
       { path: "agents", element: page(<AgentsPage />) },
       { path: "agents/:id", element: page(<AgentDetailPage />) },
+      { path: "ai-control", element: page(<AiControlPage />) }, // MPLAT-32
       { path: "approvals", element: page(<ApprovalsPage />) },
       { path: "activity", element: page(<ActivityPage />) },
       { path: "tasks", element: page(<TasksPage />) },

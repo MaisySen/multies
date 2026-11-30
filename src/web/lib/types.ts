@@ -12,6 +12,7 @@ export interface Me {
   onboarding?: { needed: boolean; workspace: boolean };
   session?: {
     loginMethod: string; ssoBlocked: boolean;
+    mfaBlocked?: boolean; mfaGraceEndsAt?: string | null; mfaDaysLeft?: number | null;
     /** OPS1 impersonation: set while an operator views or acts as this person (the app shows ImpersonationBanner). */
     impersonation?: { mode: "view" | "act"; expiresAt: string; secondsLeft: number; operatorEmail: string | null } | null;
   };

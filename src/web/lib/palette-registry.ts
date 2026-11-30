@@ -106,6 +106,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-domains", label: "Domains", to: "/app/domains", icon: IconGlobe, keywords: ["dns"] },
   { id: "p-deliverability", label: "Deliverability", to: "/app/deliverability", icon: IconShieldCheck, keywords: ["dmarc", "bounces", "suppression", "health"] },
   { id: "p-agents", label: "Agents", to: "/app/agents", icon: IconAgent, keywords: ["assistants", "runs", "triggers"] },
+  { id: "p-ai-control", label: "AI and automation", to: "/app/ai-control", icon: IconAgent, keywords: ["pause all", "control", "keys", "oauth", "flows", "rules", "triggers", "webhooks"] },
   { id: "p-approvals", label: "Approvals", to: "/app/approvals", icon: IconClipboardCheck, keywords: ["review", "pending"] },
   { id: "p-integrations", label: "Webhooks", to: "/app/settings/apps/webhooks", icon: IconPlug, keywords: ["integrations", "apps", "connect", "slack", "github", "zapier"] },
   { id: "p-activity", label: "Activity", to: "/app/activity", icon: IconActivity, keywords: ["log", "audit"] },

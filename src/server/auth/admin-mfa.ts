@@ -1,0 +1,58 @@
+import { eq } from "drizzle-orm";
+import type { Deps } from "../context";
+import { passkeysDes1 } from "../db/schema-des1";
+
+/** Grace window given to workspace owners and admins to enable 2FA or add a passkey. */
+export const ADMIN_MFA_GRACE_DAYS = 7;
+
+/** Start of the 7-day grace period for pre-existing owners and admins. */
+export const DEFAULT_ADMIN_MFA_ROLLOUT_AT = new Date("2026-11-30T00:00:00.000Z");
+
+export interface AdminMfaState {
+  enforced: boolean;
+  satisfied: boolean;
+  blocked: boolean;
+  graceEndsAt: string | null;
+  daysLeft: number | null;
+}
+
+/** Computes whether an owner or admin satisfies MFA, is within the 7-day grace window, or is blocked (MPLAT-23). */
+export function adminMfaState(input: {
+  role: string;
+  isDemo: boolean;
+  impersonating: boolean;
+  twoFactorEnabled: boolean;
+  hasPasskey: boolean;
+  memberCreatedAt: Date;
+  now: Date;
+  required: boolean;
+  rolloutAt: Date;
+}): AdminMfaState {
+  const enforced = input.required && !input.isDemo && !input.impersonating && (input.role === "owner" || input.role === "admin");
+  if (!enforced) return { enforced: false, satisfied: true, blocked: false, graceEndsAt: null, daysLeft: null };
+  const satisfied = input.twoFactorEnabled || input.hasPasskey;
+  if (satisfied) return { enforced: true, satisfied: true, blocked: false, graceEndsAt: null, daysLeft: null };
+  const graceStart = Math.max(input.memberCreatedAt.getTime(), input.rolloutAt.getTime());
+  const graceEndMs = graceStart + ADMIN_MFA_GRACE_DAYS * 86_400_000;
+  const blocked = input.now.getTime() > graceEndMs;
+  const daysLeft = blocked ? 0 : Math.max(1, Math.ceil((graceEndMs - input.now.getTime()) / 86_400_000));
+  return { enforced: true, satisfied: false, blocked, graceEndsAt: new Date(graceEndMs).toISOString(), daysLeft };
+}
+
+/** True when the user has registered at least one WebAuthn passkey. Safe if table is absent. */
+export async function userHasPasskey(deps: Pick<Deps, "db">, userId: string): Promise<boolean> {
+  try {
+    const row = await deps.db.select({ id: passkeysDes1.id }).from(passkeysDes1).where(eq(passkeysDes1.userId, userId)).limit(1).get();
+    return !!row;
+  } catch {
+    return false;
+  }
+}
+
+/** API routes an MFA-blocked owner or admin may still reach to enroll 2FA, add a passkey, or sign out. */
+export function isMfaEnrollmentPath(path: string): boolean {
+  return path.startsWith("/api/account")
+    || path.startsWith("/api/passkeys")
+    || path.startsWith("/api/auth")
+    || path.startsWith("/api/two-factor");
+}
