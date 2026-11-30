@@ -11,9 +11,10 @@ import type { FilterDef } from "../components/filter-bar";
 import { Empty, RelTime, StatusBadge, TwoStepBadge, personHref } from "../components/format";
 import { useConsoleMe, usePermission } from "../guard";
 import { ImpersonateButton } from "../impersonate-button";
+import { ROLE_META, type WorkspaceRole } from "@/shared/roles";
 
 interface Member {
-  id: string; userId: string; email: string; name: string; role: "owner" | "admin" | "member"; kind: "human" | "agent";
+  id: string; userId: string; email: string; name: string; role: WorkspaceRole; kind: "human" | "agent";
   title: string | null; emailVerified: boolean; twoFactorEnabled: boolean; banned: boolean; lastLoginMethod: string | null;
   disabledAt: string | null; joinedAt: string;
 }
@@ -22,7 +23,9 @@ const FILTERS: FilterDef[] = [
   { key: "kind", label: "Kind", initial: "", options: [{ value: "", label: "Everyone" }, { value: "human", label: "People" }, { value: "agent", label: "Agent members" }] },
 ];
 
-const ROLE: Record<Member["role"], string> = { owner: "Owner", admin: "Admin", member: "Member" };
+const ROLE: Record<WorkspaceRole, string> = Object.fromEntries(
+  (Object.keys(ROLE_META) as WorkspaceRole[]).map((k) => [k, ROLE_META[k].label]),
+) as Record<WorkspaceRole, string>;
 
 /** A person's console page, opened from this workspace. */
 const memberHref = (m: Member, orgId: string) => `${personHref(m.userId)}?org=${encodeURIComponent(orgId)}`;

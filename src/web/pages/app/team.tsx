@@ -1,7 +1,7 @@
 import { useConfig } from "@/web/lib/queries"; // R126
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { IconAgent, IconAssign, IconClock, IconTeam, IconUserCheck, IconCrown, IconEdit, IconKey, IconLink, IconLock, IconMail, IconMore, IconPause, IconPlay, IconPlus, IconRefresh, IconShield, IconTrash, IconUserMinus, IconZap } from "@/web/components/ui/icon";
 import { AgentTriggersDialog } from "./agent-triggers"; // R28 (DF-3 slice 3)
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { showError } from "@/web/lib/show-error";
 import { api, ApiError } from "@/web/lib/api";
 import { qk, useDomains, useMailboxes, useMe, useTeam } from "@/web/lib/queries";
 import { teamPickable } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P24, P66)
-import type { InviteCreated, Mailbox, PendingInvite, Role, TeamMember } from "@/web/lib/types";
+import type { InvitableRole, InviteCreated, LicenceTier, Mailbox, PendingInvite, Role, TeamMember } from "@/web/lib/types";
 import { Avatar, Badge, Card, CopyButton, EmptyState, Meter, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
 import { ConfirmButton } from "@/web/components/ui/confirm";
@@ -23,17 +23,38 @@ import { teamHeadline } from "@/web/lib/premium5-r39";
 import { NoContactsArt } from "@/web/components/illustrations";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-admin";
+import {
+  hasWorkspacePermission,
+  INVITABLE_ROLES,
+  isPrivilegedRole,
+  isWorkspaceAdminRole,
+  LICENCE_TIER_META,
+  LICENCE_TIERS,
+  ROLE_META,
+} from "@/shared/roles";
+import { TeamGuestsPanel, TeamLicencesPanel, TeamStructurePanel } from "./team-panels";
 
 function roleCopy(role: Role): string {
   if (role === "owner") return tr("team3.role_owner_desc");
   if (role === "admin") return tr("team3.role_admin_desc");
-  return tr("team3.role_member_desc");
+  if (role === "member") return tr("team3.role_member_desc");
+  return ROLE_META[role].description;
+}
+
+function roleLabel(role: Role): string {
+  if (role === "owner") return tr("team3.owner");
+  if (role === "admin") return tr("team3.admin");
+  if (role === "member") return tr("team3.member");
+  return ROLE_META[role].label;
 }
 
 function RoleBadge({ role }: { role: Role }) {
   useLang();
   if (role === "owner") return <Badge tone="brand"><IconCrown className="h-3 w-3" />{tr("team3.owner")}</Badge>;
   if (role === "admin") return <Badge tone="ok"><IconShield className="h-3 w-3" />{tr("team3.admin")}</Badge>;
+  if (role === "security_admin") return <Badge tone="warn"><IconShield className="h-3 w-3" />{ROLE_META[role].label}</Badge>;
+  if (role === "billing_admin" || role === "team_lead") return <Badge tone="brand">{ROLE_META[role].label}</Badge>;
+  if (role === "guest") return <Badge>{ROLE_META[role].label}</Badge>;
   return <Badge>{tr("team3.member")}</Badge>;
 }
 
@@ -61,16 +82,29 @@ export function TeamSettings() {
   useLang();
   const team = useTeam();
   const me = useMe();
+  const [params, setParams] = useSearchParams();
   // PRIV1b (P24, P66): access is granted on team mailboxes only; someone's personal mailbox is never offered here.
   const mailboxes = useMailboxes();
   const grantable = teamPickable(mailboxes.data);
   const [inviting, setInviting] = useState(false);
   const [created, setCreated] = useState<(InviteCreated & { email: string }) | null>(null);
-  const myRole = me.data?.organization?.role ?? "member";
+  const myRole = (me.data?.organization?.role ?? "member") as Role;
   const peopleOn = !!useConfig().data?.peopleR126; // R126
-  const canManage = myRole !== "member";
+  const canManage = isWorkspaceAdminRole(myRole);
+  const canSeeLicences = hasWorkspacePermission(myRole, "billing.read") || hasWorkspacePermission(myRole, "licences.manage");
+  const canSeeGuests = hasWorkspacePermission(myRole, "guests.manage_workspace");
+  const canManageSso = hasWorkspacePermission(myRole, "security.sso.manage");
   // R41 (MB-220 follow up): the demo can't send invites (the server answers demo_invites_off); say so before anyone tries.
   const isDemo = !!me.data?.organization?.isDemo;
+
+  const tabs: { id: "members" | "structure" | "licences" | "guests"; label: string; shown: boolean }[] = [
+    { id: "members", label: "Members", shown: true },
+    { id: "structure", label: "Structure", shown: true },
+    { id: "licences", label: "Licences", shown: canSeeLicences },
+    { id: "guests", label: "Guests", shown: canSeeGuests },
+  ];
+  const requestedTab = params.get("tab");
+  const activeTab = tabs.find((t) => t.shown && t.id === requestedTab)?.id ?? "members";
 
   if (team.isPending) return <Card className="p-6"><Skeleton className="h-5 w-40" /><Skeleton className="mt-4 h-12" /><Skeleton className="mt-2 h-12" /></Card>;
   if (team.error) return <Card className="p-6 text-sm text-bad">{team.error.message}</Card>;
@@ -82,65 +116,94 @@ export function TeamSettings() {
 
   return (
     <div className="space-y-6">
-      {/* R39 premium pass 5: three headline numbers before the lists. */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2" data-testid="team-headline">
-        <HeadlineTile icon={<IconTeam />} value={head.people} label={head.people === 1 ? tr("team3.person") : tr("team3.people")} />
-        <HeadlineTile icon={<IconClock />} value={head.pending} label={tr("team3.invites_pending")} tone={head.pending ? "warn" : "neutral"} />
-        <HeadlineTile icon={<IconUserCheck />} value={head.seatsLeft} label={tr("team3.seats_left")} tone={head.seatsLeft ? "ok" : "warn"} />
-      </div>
-      {peopleOn && myRole !== "member" && (
-        <Card className="flex flex-wrap items-center gap-3 p-5" data-testid="team-onboarding">{/* R126 */}
-          <div className="min-w-0 flex-1"><h2 className="text-[15px] font-semibold">{tr("team3.onboarding_title")}</h2><p className="mt-1 text-sm text-muted">{tr("team3.onboarding_desc")}</p></div>
-          <Link to="/app/settings/team/onboarding" className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3.5 text-sm hover:bg-hover max-sm:min-h-11">{tr("team3.open_checklists")}</Link>
-        </Card>
-      )}
-      <Card>
-        <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-[15px] font-semibold">{tr("team3.members")}</h2>
-            <p className="mt-1 text-sm text-muted">{tr("team3.members_desc")}</p>
-            {/* R82F (MB-277): at the seat limit, say so in words anyone can see (a hover title never shows on a phone). */}
-            {!isDemo && canManage && used >= seats.limit && (
-              <p id="seats-full" role="status" className="mt-2 inline-flex flex-wrap items-start gap-x-1.5 gap-y-1 rounded-lg bg-warn-soft px-2.5 py-1.5 text-[12.5px] text-fg" data-testid="seats-full">
-                <IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
-                <span>All {seats.limit} seats are in use{seats.pendingInvites ? `, ${seats.pendingInvites} by pending ${seats.pendingInvites === 1 ? "invite" : "invites"}` : ""}. To invite someone, {seats.pendingInvites ? "cancel an invite or remove someone" : "remove someone"}, or <Link to="/app/settings/billing" className="font-medium text-brand-hover underline-offset-2 hover:underline">see plans with more seats</Link>.</span>
-              </p>
+      <div role="tablist" aria-label="Team sections" className="flex w-full overflow-x-auto rounded-lg bg-fill p-0.5 sm:w-fit" data-testid="team-tabs">
+        {tabs.filter((t) => t.shown).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === t.id}
+            onClick={() => setParams(t.id === "members" ? {} : { tab: t.id })}
+            data-testid={`team-tab-${t.id}`}
+            className={cn(
+              "min-h-9 shrink-0 rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
+              activeTab === t.id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg",
             )}
-            {isDemo && canManage && <p id="demo-invites-off" className="mt-2 inline-flex items-start gap-1.5 rounded-lg bg-fill px-2.5 py-1.5 text-[12.5px] text-muted" data-testid="demo-invites-off"><IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{DEMO_INVITES_OFF_COPY}</p>}
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="w-36">
-              <div className="mb-1.5 flex justify-between text-xs text-muted"><span>{tr("team3.seats")}</span><span className="tabular-nums">{used} / {seats.limit}</span></div>
-              <Meter value={used} max={seats.limit} />
-              <div className="mt-1.5 text-xs text-subtle tabular-nums" data-testid="agent-seats">{agentMembers.length} agent{agentMembers.length === 1 ? "" : "s"}, no seat needed</div>
-            </div>
-            {canManage && <Button onClick={() => setInviting(true)} disabled={isDemo || used >= seats.limit} aria-describedby={isDemo ? "demo-invites-off" : used >= seats.limit ? "seats-full" : undefined} title={isDemo ? DEMO_INVITES_OFF_COPY : used >= seats.limit ? "All seats are in use" : undefined} data-testid="team-invite-button"><IconAssign className="h-4 w-4" />{tr("team3.invite")}</Button>}
-          </div>
-        </div>
-        <ul className="divide-y divide-line" aria-label={tr("team3.members")}>
-          {members.map((m) => <MemberRow key={m.userId} m={m} myRole={myRole} myId={me.data?.user.id ?? ""} mailboxes={grantable} />)}
-        </ul>
-      </Card>
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <AgentsCard agents={agentMembers} limit={team.data.agentMembers?.limit ?? 10} canManage={canManage} myId={me.data?.user.id ?? ""} />
-
-      {canManage && (
-        <Card>
-          <div className="border-b border-line p-5">
-            <h2 className="text-[15px] font-semibold">{tr("team3.pending_invitations")}</h2>
-            <p className="mt-1 text-sm text-muted">{tr("team3.pending_invitations_desc")}</p>
+      {activeTab === "structure" ? (
+        <TeamStructurePanel members={members} myRole={myRole} myId={me.data?.user.id ?? ""} />
+      ) : activeTab === "licences" ? (
+        <TeamLicencesPanel members={members} myRole={myRole} />
+      ) : activeTab === "guests" ? (
+        <TeamGuestsPanel myRole={myRole} />
+      ) : (
+        <>
+          {/* R39 premium pass 5: three headline numbers before the lists. */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2" data-testid="team-headline">
+            <HeadlineTile icon={<IconTeam />} value={head.people} label={head.people === 1 ? tr("team3.person") : tr("team3.people")} />
+            <HeadlineTile icon={<IconClock />} value={head.pending} label={tr("team3.invites_pending")} tone={head.pending ? "warn" : "neutral"} />
+            <HeadlineTile icon={<IconUserCheck />} value={head.seatsLeft} label={tr("team3.seats_left")} tone={head.seatsLeft ? "ok" : "warn"} />
           </div>
-          {invites.length === 0 ? (
-            <EmptyState className="py-10" icon={<IconMail />} art={<NoContactsArt />} title={tr("team3.no_pending_title")} body={tr("team3.no_pending_body")} />
-          ) : (
-            <ul className="divide-y divide-line">
-              {invites.map((i) => <InviteRow key={i.id} inv={i} onReissued={(r) => setCreated({ ...r, email: i.email })} />)}
-            </ul>
+          {peopleOn && canManage && (
+            <Card className="flex flex-wrap items-center gap-3 p-5" data-testid="team-onboarding">{/* R126 */}
+              <div className="min-w-0 flex-1"><h2 className="text-[15px] font-semibold">{tr("team3.onboarding_title")}</h2><p className="mt-1 text-sm text-muted">{tr("team3.onboarding_desc")}</p></div>
+              <Link to="/app/settings/team/onboarding" className="inline-flex h-9 items-center rounded-lg border border-line-strong px-3.5 text-sm hover:bg-hover max-sm:min-h-11">{tr("team3.open_checklists")}</Link>
+            </Card>
           )}
-        </Card>
-      )}
+          <Card>
+            <div className="flex flex-col gap-4 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-[15px] font-semibold">{tr("team3.members")}</h2>
+                <p className="mt-1 text-sm text-muted">{tr("team3.members_desc")}</p>
+                {/* R82F (MB-277): at the seat limit, say so in words anyone can see (a hover title never shows on a phone). */}
+                {!isDemo && canManage && used >= seats.limit && (
+                  <p id="seats-full" role="status" className="mt-2 inline-flex flex-wrap items-start gap-x-1.5 gap-y-1 rounded-lg bg-warn-soft px-2.5 py-1.5 text-[12.5px] text-fg" data-testid="seats-full">
+                    <IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
+                    <span>All {seats.limit} seats are in use{seats.pendingInvites ? `, ${seats.pendingInvites} by pending ${seats.pendingInvites === 1 ? "invite" : "invites"}` : ""}. To invite someone, {seats.pendingInvites ? "cancel an invite or remove someone" : "remove someone"}, or <Link to="/app/settings/billing" className="font-medium text-brand-hover underline-offset-2 hover:underline">see plans with more seats</Link>.</span>
+                  </p>
+                )}
+                {isDemo && canManage && <p id="demo-invites-off" className="mt-2 inline-flex items-start gap-1.5 rounded-lg bg-fill px-2.5 py-1.5 text-[12.5px] text-muted" data-testid="demo-invites-off"><IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{DEMO_INVITES_OFF_COPY}</p>}
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="w-36">
+                  <div className="mb-1.5 flex justify-between text-xs text-muted"><span>{tr("team3.seats")}</span><span className="tabular-nums">{used} / {seats.limit}</span></div>
+                  <Meter value={used} max={seats.limit} />
+                  <div className="mt-1.5 text-xs text-subtle tabular-nums" data-testid="agent-seats">{agentMembers.length} agent{agentMembers.length === 1 ? "" : "s"}, no seat needed</div>
+                </div>
+                {canManage && <Button onClick={() => setInviting(true)} disabled={isDemo || used >= seats.limit} aria-describedby={isDemo ? "demo-invites-off" : used >= seats.limit ? "seats-full" : undefined} title={isDemo ? DEMO_INVITES_OFF_COPY : used >= seats.limit ? "All seats are in use" : undefined} data-testid="team-invite-button"><IconAssign className="h-4 w-4" />{tr("team3.invite")}</Button>}
+              </div>
+            </div>
+            <ul className="divide-y divide-line" aria-label={tr("team3.members")}>
+              {members.map((m) => <MemberRow key={m.userId} m={m} myRole={myRole} myId={me.data?.user.id ?? ""} mailboxes={grantable} />)}
+            </ul>
+          </Card>
 
-      {myRole === "owner" && <SsoEnforcement required={!!me.data?.organization?.requireSso} />}
+          <AgentsCard agents={agentMembers} limit={team.data.agentMembers?.limit ?? 10} canManage={canManage} myId={me.data?.user.id ?? ""} />
+
+          {canManage && (
+            <Card>
+              <div className="border-b border-line p-5">
+                <h2 className="text-[15px] font-semibold">{tr("team3.pending_invitations")}</h2>
+                <p className="mt-1 text-sm text-muted">{tr("team3.pending_invitations_desc")}</p>
+              </div>
+              {invites.length === 0 ? (
+                <EmptyState className="py-10" icon={<IconMail />} art={<NoContactsArt />} title={tr("team3.no_pending_title")} body={tr("team3.no_pending_body")} />
+              ) : (
+                <ul className="divide-y divide-line">
+                  {invites.map((i) => <InviteRow key={i.id} inv={i} onReissued={(r) => setCreated({ ...r, email: i.email })} />)}
+                </ul>
+              )}
+            </Card>
+          )}
+
+          {canManageSso && <SsoEnforcement required={!!me.data?.organization?.requireSso} />}
+        </>
+      )}
 
       <InviteDialog open={inviting} demo={isDemo} onClose={() => setInviting(false)} myRole={myRole} mailboxes={grantable}
         onCreated={(r) => { setInviting(false); setCreated(r); }} />
@@ -171,14 +234,17 @@ function accessSummary(m: TeamMember, mailboxes: Mailbox[]) {
 function MemberRow({ m, myRole, myId, mailboxes }: { m: TeamMember; myRole: Role; myId: string; mailboxes: Mailbox[] }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [editingRole, setEditingRole] = useState(false);
+  const [editingLicence, setEditingLicence] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [profiling, setProfiling] = useState(false);
   const self = m.userId === myId;
-  const canProfile = self || (myRole === "owner") || (myRole === "admin" && m.role !== "owner");
-  const canEdit = !self && m.role !== "owner" && (myRole === "owner" || (myRole === "admin" && m.role === "member"));
+  const canProfile = self || myRole === "owner" || (myRole === "admin" && !isPrivilegedRole(m.role));
+  const canEdit = !self && m.role !== "owner" && (myRole === "owner" || (myRole === "admin" && !isPrivilegedRole(m.role)));
+  const canChangeLicence = hasWorkspacePermission(myRole, "licences.manage");
   const setRole = useMutation({
-    mutationFn: (role: "admin" | "member") => api.patch(`/team/members/${m.userId}`, { role }),
+    mutationFn: (role: InvitableRole) => api.patch(`/team/members/${m.userId}`, { role }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: qk.team }); toast.success(`${m.name} updated`); },
     onError: (e) => showError(e),
   });
@@ -188,6 +254,7 @@ function MemberRow({ m, myRole, myId, mailboxes }: { m: TeamMember; myRole: Role
         <Avatar label={initials(m.name)} />
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-medium"><span className="truncate">{m.name}</span>{self && <span className="text-xs font-normal text-subtle">(you)</span>}
+            {m.licenceTier && m.licenceTier !== "standard" && <Badge>{LICENCE_TIER_META[m.licenceTier].label}</Badge>}
             {m.agentInbox && <span title="This member's address is an AI agent's inbox, so an AI joined as a person. Remove them, then add the agent in Agents." data-testid="member-agent-inbox"><Badge tone="warn"><IconAgent className="h-3 w-3" />AI</Badge></span>}</div>
           <div className="truncate text-xs text-muted">{m.title ? <><span className="text-fg/80">{m.title}</span> · </> : null}{m.email}</div>
           {m.bio && <div className="mt-0.5 line-clamp-2 text-xs text-subtle">{m.bio}</div>}
@@ -197,12 +264,14 @@ function MemberRow({ m, myRole, myId, mailboxes }: { m: TeamMember; myRole: Role
       <div className="flex shrink-0 items-center gap-1 sm:gap-4">
         <div className="hidden w-48 truncate text-xs text-muted md:block" title={accessSummary(m, mailboxes)}>{accessSummary(m, mailboxes)}</div>
         <div className="hidden w-24 text-xs text-subtle lg:block">{m.lastActiveAt ? `Active ${timeAgo(m.lastActiveAt)}` : "Not signed in"}</div>
-        <div className="sm:w-24"><RoleBadge role={m.role} /></div>
+        <div className="sm:w-28"><RoleBadge role={m.role} /></div>
         <div className="w-8 max-sm:w-11">
-          {(canEdit || canProfile) && (
+          {(canEdit || canProfile || canChangeLicence) && (
             <Menu label={`Actions for ${m.name}`} trigger={<button className="grid place-items-center rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" aria-label={`Actions for ${m.name}`}><IconMore className="h-4 w-4" /></button>}>
               {canProfile && <MenuItem icon={<IconEdit />} onSelect={() => setProfiling(true)}>Edit title and bio</MenuItem>}
-              {canEdit && m.role === "member" && <MenuItem icon={<IconMail />} onSelect={() => setEditing(true)}>Mailbox access</MenuItem>}
+              {canEdit && !isWorkspaceAdminRole(m.role) && <MenuItem icon={<IconMail />} onSelect={() => setEditing(true)}>Mailbox access</MenuItem>}
+              {canEdit && <MenuItem icon={<IconShield />} onSelect={() => setEditingRole(true)}>Change role</MenuItem>}
+              {canChangeLicence && <MenuItem icon={<IconCrown />} onSelect={() => setEditingLicence(true)}>Licence tier</MenuItem>}
               {canEdit && myRole === "owner" && m.role === "member" && <MenuItem icon={<IconShield />} onSelect={() => setRole.mutate("admin")}>Make admin</MenuItem>}
               {canEdit && myRole === "owner" && m.role === "admin" && <MenuItem icon={<IconUserMinus />} onSelect={() => setRole.mutate("member")}>Make member</MenuItem>}
               {myRole === "owner" && !self && <MenuItem icon={<IconCrown />} onSelect={() => setTransferring(true)}>Transfer ownership</MenuItem>}
@@ -212,10 +281,62 @@ function MemberRow({ m, myRole, myId, mailboxes }: { m: TeamMember; myRole: Role
         </div>
       </div>
       <AccessDialog open={editing} onClose={() => setEditing(false)} member={m} mailboxes={mailboxes} />
+      {editingRole && <RoleDialog onClose={() => setEditingRole(false)} member={m} myRole={myRole} />}
+      {editingLicence && <LicenceDialog onClose={() => setEditingLicence(false)} member={m} />}
       <RemoveDialog open={removing} onClose={() => setRemoving(false)} member={m} self={self} />
       <TransferDialog open={transferring} onClose={() => setTransferring(false)} member={m} />
       {profiling && <ProfileDialog onClose={() => setProfiling(false)} member={m} />}
     </li>
+  );
+}
+
+function RoleDialog({ onClose, member, myRole }: { onClose: () => void; member: TeamMember; myRole: Role }) {
+  const qc = useQueryClient();
+  const choices = INVITABLE_ROLES.filter((r) => myRole === "owner" || !isPrivilegedRole(r));
+  const [role, setRole] = useState<InvitableRole>((choices.includes(member.role as InvitableRole) ? member.role : "member") as InvitableRole);
+  const save = useMutation({
+    mutationFn: () => api.patch(`/team/members/${member.userId}`, { role }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: qk.team }); toast.success(`${member.name} updated`); onClose(); },
+    onError: (e) => showError(e),
+  });
+  return (
+    <Dialog open onClose={onClose} title={`Change role for ${member.name}`} description={roleCopy(role)}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={save.isPending} onClick={() => save.mutate()}>Save role</Button></>}>
+      <div className="space-y-2">
+        {choices.map((r) => (
+          <label key={r} className={cn("flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors", role === r ? "border-brand bg-brand-soft" : "border-line hover:bg-hover")}>
+            <input type="radio" name="member-role" value={r} checked={role === r} onChange={() => setRole(r)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]" />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold">{roleLabel(r)}</span>
+              <span className="mt-0.5 block text-xs text-muted">{roleCopy(r)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+function LicenceDialog({ onClose, member }: { onClose: () => void; member: TeamMember }) {
+  const qc = useQueryClient();
+  const [tier, setTier] = useState<LicenceTier>(member.licenceTier ?? "standard");
+  const save = useMutation({
+    mutationFn: () => api.patch(`/team/members/${member.userId}`, { licenceTier: tier }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.team });
+      qc.invalidateQueries({ queryKey: [...qk.team, "licences"] });
+      toast.success(`${member.name} updated`);
+      onClose();
+    },
+    onError: (e) => showError(e),
+  });
+  return (
+    <Dialog open onClose={onClose} title={`Licence tier for ${member.name}`} description="Assign a seat licence tier to this member."
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={save.isPending} onClick={() => save.mutate()}>Save licence</Button></>}>
+      <Select aria-label="Licence tier" value={tier} onChange={(e) => setTier(e.target.value as LicenceTier)}>
+        {LICENCE_TIERS.map((t) => <option key={t} value={t}>{LICENCE_TIER_META[t].label} - {LICENCE_TIER_META[t].description}</option>)}
+      </Select>
+    </Dialog>
   );
 }
 
@@ -260,7 +381,7 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
   const qc = useQueryClient();
   const domains = useDomains().data ?? [];
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"admin" | "member">("member");
+  const [role, setRole] = useState<InvitableRole>("member");
   const [ids, setIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [bio, setBio] = useState("");
@@ -269,11 +390,12 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
   const [localPart, setLocalPart] = useState("");
   const [mailboxName, setMailboxName] = useState("");
   const effectiveDomainId = domainId || domains[0]?.id || "";
+  const assignableRoles = INVITABLE_ROLES.filter((r) => myRole === "owner" || !isPrivilegedRole(r));
   const invite = useMutation({
     mutationFn: () => api.create<InviteCreated>("/team/invites", {
       email,
       role,
-      mailboxIds: role === "member" ? ids : [],
+      mailboxIds: !isWorkspaceAdminRole(role) ? ids : [],
       ...(title.trim() ? { title } : {}),
       ...(bio.trim() ? { bio } : {}),
       ...(createPersonal && effectiveDomainId && localPart.trim()
@@ -299,12 +421,12 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
         <fieldset className="space-y-1.5" data-testid="invite-role">
           <legend className="mb-1.5 text-[13px] font-medium text-fg/90">Role</legend>
           <div className="grid gap-2 sm:grid-cols-2">
-            {(["member", "admin"] as const).filter((r) => r === "member" || myRole === "owner").map((r) => (
+            {assignableRoles.map((r) => (
               <label key={r} className={cn("flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[12px] border p-3 transition-colors duration-150 motion-reduce:transition-none focus-within:ring-2 focus-within:ring-brand",
                 role === r ? "border-brand bg-brand-soft" : "border-line hover:bg-hover")}>
                 <input type="radio" name="invite-role" value={r} checked={role === r} onChange={() => setRole(r)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]" />
                 <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-sm font-semibold">{r === "admin" ? <IconShield className="h-3.5 w-3.5" aria-hidden /> : <IconMail className="h-3.5 w-3.5" aria-hidden />}{r === "admin" ? tr("team3.admin") : tr("team3.member")}</span>
+                  <span className="flex items-center gap-1.5 text-sm font-semibold">{r === "admin" ? <IconShield className="h-3.5 w-3.5" aria-hidden /> : <IconMail className="h-3.5 w-3.5" aria-hidden />}{roleLabel(r)}</span>
                   <span className="mt-0.5 block text-xs leading-snug text-muted">{roleCopy(r)}</span>
                 </span>
               </label>
@@ -341,7 +463,7 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
         )}
         <Field label="Title" hint="Optional. Shown in People once they join.">{(p) => <Input {...p} value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Head of Product" />}</Field>
         <Field label="Bio" hint="Optional. They can change both later.">{(p) => <Textarea {...p} rows={2} value={bio} maxLength={500} onChange={(e) => setBio(e.target.value)} />}</Field>
-        {role === "member" && (
+        {!isWorkspaceAdminRole(role) && (
           <div className="space-y-1.5">
             <div className="text-[13px] font-medium text-fg/90">Mailbox access</div>
             <MailboxPicker mailboxes={mailboxes} value={ids} onChange={setIds} />

@@ -9,6 +9,7 @@ import { aiActionProposals, chatChannels, deals, mailboxes, projects, tasks } fr
 import { newId } from "../../../lib/crypto";
 import { openableR98 } from "../../search-r98";
 import { boolArg, strArg, type ProposalSummary, type ToolContext, type WorkspaceTool } from "./types";
+import type { WorkspaceRole } from "@/shared/roles";
 
 const PROPOSAL_TTL_MS = 24 * 60 * 60_000;
 
@@ -88,7 +89,7 @@ async function sourcesContainPrivateData(ctx: ToolContext): Promise<boolean> {
     .filter((s) => s.type !== "meetings" && s.type !== "tables" && s.type !== "helpdesk")
     .map((s) => ({ type: s.type as "mail" | "tasks" | "docs" | "contacts" | "deals" | "files" | "chat" | "notes", id: s.id }));
   if (!refs.length) return ctx.collectedSources.some((s) => s.type === "helpdesk");
-  const others = await ctx.deps.db.all<{ id: string; email: string; name: string | null; role: "owner" | "admin" | "member" }>(
+  const others = await ctx.deps.db.all<{ id: string; email: string; name: string | null; role: WorkspaceRole }>(
     sql`select u.id, u.email, u.name, m.role from members m join users u on u.id = m.user_id
         where m.organization_id = ${ctx.orgId} and u.id != ${ctx.userId} and m.kind = 'human' limit 50`,
   );

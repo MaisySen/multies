@@ -9,6 +9,7 @@ import { isNavP2 } from "@/web/layouts/shell-nav";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { cn } from "@/web/lib/cn";
 import { navTourId } from "@/shared/tours-r130";
+import { hasWorkspacePermission, isWorkspaceAdminRole } from "@/shared/roles";
 import { tl, tr } from "@/web/i18n";
 
 export type Pane = { to: string; label: string; end?: boolean; icon: ComponentType<{ className?: string }>; tint: string; keywords: string; hint?: string };
@@ -72,7 +73,12 @@ export function paneFor(path: string): Pane {
 
 /** R59: panes tied to a server switch (chat channels, CHAT_CHANNELS) are listed only while it is on. */
 export function panesFor(config: { chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
-  return (p) => (p.to !== "/app/settings/tours" || (!!config?.toursR130 && (role === "owner" || role === "admin"))) && (p.to !== "/app/settings/channels" || !!config?.chatChannels) && (p.to !== "/app/settings/mail-archive" || !!config?.mailArchive) && (p.to !== "/app/settings/data-requests" || !!config?.reporting) && (p.to !== "/app/settings/team-ai" || !!config?.teamaiTd8);
+  return (p) =>
+    (p.to !== "/app/settings/tours" || (!!config?.toursR130 && isWorkspaceAdminRole(role))) &&
+    (p.to !== "/app/settings/channels" || !!config?.chatChannels) &&
+    (p.to !== "/app/settings/mail-archive" || (!!config?.mailArchive && (!role || hasWorkspacePermission(role, "security.archive.manage") || role === "member"))) &&
+    (p.to !== "/app/settings/data-requests" || !!config?.reporting) &&
+    (p.to !== "/app/settings/team-ai" || !!config?.teamaiTd8);
 }
 
 export function matchPanes(q: string): Pane[] {

@@ -11,6 +11,7 @@ import { badRequest, conflict, forbidden, notFound } from "../../lib/errors";
 import { isPublicHost } from "../../lib/ssrf";
 import { AUTO_CODE_LENGTH, CODE_RE, MAX_BULK, MAX_TAGS, MAX_URL, csvCell, normCode, type LinkStats, type LinkStatus, type ShortLinkInfo, type StatRow } from "@/shared/links";
 import { forgetCode } from "./public";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 type Row = typeof shortLinks.$inferSelect;
 const ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"; // no 0 o 1 l, so a code read aloud is not misheard
@@ -64,7 +65,7 @@ export function statusOf(r: Pick<Row, "enabled" | "expiresAt" | "maxClicks" | "c
   return "active";
 }
 
-const canEdit = (auth: AuthContext, r: Pick<Row, "createdBy">) => auth.role !== "member" || r.createdBy === auth.userId;
+const canEdit = (auth: AuthContext, r: Pick<Row, "createdBy">) => isWorkspaceAdminRole(auth.role) || r.createdBy === auth.userId;
 
 function present(r: Row, base: string, auth: AuthContext, now: Date, names: Map<string, string>): ShortLinkInfo {
   let tags: string[] = [];

@@ -7,6 +7,7 @@ import type { AppEnv } from "../context";
 import { requireAuth } from "../middleware";
 import { HttpError } from "../lib/errors";
 import { RateLimiter } from "../lib/rate-limit";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import {
   addAway, assertPeopleOpen, assetsCsv, assignAsset, assignRun, createAsset, deleteAsset, deleteAway, deleteTemplate, getAsset, getProfile,
   listAssets, listAway, listStaff, listTemplates, removeRun, saveTemplate, updateAsset, updateProfile,
@@ -28,7 +29,7 @@ export function peopleRoutes() {
       c.header("Cache-Control", "private, no-store");
       await next();
     })
-    .get("/staff", async (c) => c.json({ people: await listStaff(c.var.deps, c.var.auth), me: c.var.auth.userId, isAdmin: c.var.auth.role !== "member" }))
+    .get("/staff", async (c) => c.json({ people: await listStaff(c.var.deps, c.var.auth), me: c.var.auth.userId, isAdmin: isWorkspaceAdminRole(c.var.auth.role) }))
     .get("/staff/:userId", async (c) => c.json(await getProfile(c.var.deps, c.var.auth, c.req.param("userId"))))
     .patch("/staff/:userId", async (c) => c.json(await updateProfile(c.var.deps, c.var.auth, c.req.param("userId"), await body(c))))
     .get("/away", async (c) => c.json({ away: await listAway(c.var.deps, c.var.auth, { from: c.req.query("from"), to: c.req.query("to") }) }))

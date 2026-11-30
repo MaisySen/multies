@@ -10,9 +10,10 @@ import { badRequest, conflict, forbidden, notFound } from "../../lib/errors";
 import { GO_NAME_RE, type GoLinkInfo, type GoTargetKind } from "@/shared/links";
 import { checkDestination } from "./core";
 import { containsText } from "../../lib/like-search";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 type Row = typeof goLinks.$inferSelect;
-const canEdit = (auth: AuthContext, r: Pick<Row, "createdBy">) => auth.role !== "member" || r.createdBy === auth.userId;
+const canEdit = (auth: AuthContext, r: Pick<Row, "createdBy">) => isWorkspaceAdminRole(auth.role) || r.createdBy === auth.userId;
 
 function present(r: Row, auth: AuthContext, names: Map<string, string>): GoLinkInfo {
   return {

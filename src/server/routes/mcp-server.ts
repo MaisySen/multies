@@ -14,6 +14,7 @@ import { mcpCreate, withMcpCall } from "./mcp-idempotency"; // R53 (MB-239)
 import type { Context } from "hono";
 import type { AppEnv, Deps } from "../context";
 import { HttpError } from "../lib/errors";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { canUseTool, hasScope, isPresetScope, toolScope } from "../lib/api-scopes";
 import { listMailboxes, updateMailbox } from "../services/addresses";
 import type { SuiteActor } from "../services/suite/common";
@@ -141,7 +142,7 @@ export function buildMcpServer(deps: Deps, actor: Scoped, origin: string, call?:
       });
   }
   const agentFor = async (agentId?: string) => {
-    if (!actor.agentId && actor.role === "member") throw new HttpError(403, "agent_member_key_scope", "An agent member's key can't send mail as an agent inbox. Use that agent's own key.");
+    if (!actor.agentId && !isWorkspaceAdminRole(actor.role)) throw new HttpError(403, "agent_member_key_scope", "An agent member's key can't send mail as an agent inbox. Use that agent's own key.");
     const id = actor.agentId ?? agentId;
     if (!id) throw new HttpError(422, "agent_required", "Pass agentId: sends always go out as an agent inbox. Call list_inboxes to see them.");
     if (actor.agentId && agentId && agentId !== actor.agentId) throw new HttpError(403, "agent_key_scope", "This key belongs to another agent.");
@@ -265,7 +266,7 @@ export function buildMcpServer(deps: Deps, actor: Scoped, origin: string, call?:
     }
   }));
 
-  if (!actor.agentId && actor.role !== "member") {
+  if (!actor.agentId && isWorkspaceAdminRole(actor.role)) {
     server.registerTool("create_agent_inbox", {
       title: "Create an agent inbox", annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       // AIS1 (row 4): MCP callers are keys or connected AI apps, never a person in the app, so the agent starts safe.
@@ -695,7 +696,7 @@ function registerR8Tools(server: McpServer, deps: Deps, actor: Scoped, writable:
     inputSchema: { projectId: z.string(), email: z.string().email(), name: z.string().max(80).optional(), agentId: z.string().optional().describe("Agent inbox to record on the held invite (optional).") },
   }, tool(async (x: { projectId: string; email: string; name?: string; agentId?: string }) => {
     writable();
-    if (!actor.agentId && actor.role === "member") throw new HttpError(403, "agent_member_key_scope", "An agent member's key can't invite guests on another agent's behalf.");
+    if (!actor.agentId && !isWorkspaceAdminRole(actor.role)) throw new HttpError(403, "agent_member_key_scope", "An agent member's key can't invite guests on another agent's behalf.");
     const agId = actor.agentId ?? x.agentId;
     if (actor.agentId && x.agentId && x.agentId !== actor.agentId) throw new HttpError(403, "agent_key_scope", "This key belongs to another agent.");
     if (agId) {

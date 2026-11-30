@@ -11,9 +11,10 @@ import { HttpError, notFound } from "../../lib/errors";
 import { AUTOMATION_RECIPES, fillRecipe, recipeByKey, RECIPE_CATEGORIES } from "@/shared/automation-recipes";
 import { createAutomation, updateAutomation, type Automation } from "./automations";
 import { assertWritable, type SuiteActor } from "./common";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export function canManageAutomations(a: SuiteActor) {
-  return !a.agentId && a.role !== "member";
+  return !a.agentId && isWorkspaceAdminRole(a.role);
 }
 
 /** Every recipe with whether it is on here and the rule ids it made. Reads one table; writes nothing. */

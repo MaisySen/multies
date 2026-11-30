@@ -5,6 +5,7 @@ import { newId, randomToken, sha256Hex } from "../../lib/crypto";
 import { conflict, HttpError, notFound } from "../../lib/errors";
 import { deferrableWrite } from "../write-priority";
 import { grantedScopes, scopeChips, splitToolList, withToolList } from "../../lib/api-scopes";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 /** How often a key's last used time is written (D1 daily write budget). */
 export const LAST_USED_EVERY_MS = 15 * 60_000;
@@ -125,7 +126,7 @@ export async function resolveApiKey(deps: Deps, header: string | undefined): Pro
   // Round 2: a workspace key acts with its maker's current role, never more than admin. An agent key acts as its agent.
   // Wave 1 review V6: a key whose maker left, was removed or deleted their account has no person behind it, so it keeps
   // working with the least role ("member"), never as a full admin; Settings, Developers flags it (makerLeft).
-  const role = agentMember ? "member" : keyKind === "workspace" ? (userId && row.memberRole !== "member" ? "admin" : "member") : "admin";
+  const role = agentMember ? "member" : keyKind === "workspace" ? (userId && isWorkspaceAdminRole(row.memberRole) ? "admin" : "member") : "admin";
   return {
     userId, email: `api-key:${k.prefix}`, name, title: agentMember ? row.memberTitle ?? null : null, orgId: k.orgId, role,
     sessionId: `apikey:${k.id}`, apiKeyId: k.id, ...keyScope(k.scope, k.agentId ?? null), orgSuspended: !!row.suspendedAt, agentId: k.agentId ?? null, keyName: k.name, keyPrefix: k.prefix, keyKind,

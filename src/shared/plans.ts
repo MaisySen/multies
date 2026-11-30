@@ -18,7 +18,7 @@ export const PRICE_CURRENCY = "aud";
 export const formatPlanPrice = (amount: number) => formatMoney(amount, PRICE_CURRENCY);
 export const PRICE_LABEL = "AUD";
 
-export type PlanId = "starter" | "pro" | "business";
+export type PlanId = "starter" | "pro" | "business" | "enterprise" | "owner";
 
 export interface PlanLimits {
   domains: number;
@@ -57,6 +57,8 @@ export interface Plan {
   features: string[];
   /** No longer sold. Existing subscriptions keep working with these limits. */
   legacy?: boolean;
+  /** Internal platform/owner tier, never sold via self-serve checkout. */
+  internal?: boolean;
   highlighted?: boolean;
 }
 
@@ -122,14 +124,137 @@ export const PLANS: Record<PlanId, Plan> = {
     },
     features: ["50 custom domains", "250 mailboxes", "50 GB per mailbox", "20,000 sends a day", "100 people", "Tasks, boards, docs and contacts", "Bring your own AI"],
   },
+  enterprise: {
+    id: "enterprise",
+    name: "Enterprise",
+    tagline: "For large organizations needing compliance, SSO, SCIM, and high scale.",
+    priceMonthly: 149,
+    limits: {
+      domains: 250, mailboxes: 1000, aliases: 20_000, storagePerMailboxMb: 100 * GB, storageMb: 5000 * GB, dailySends: 100_000, seats: 1000,
+      agentInboxes: 250, agentMessagesMonthly: 250_000, agentDailySends: 10_000, automationRunsMonthly: 250_000, agentMembers: 500,
+      toolRunsMonthly: 25_000, toolRunsDaily: 5000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 100,
+    },
+    features: [
+      "Up to 250 domains and 1,000 seats",
+      "Enterprise compliance search, legal holds, and retention rules",
+      "Per-seat licence controls and custom workspace roles",
+      "SSO, SCIM provisioning, and enforced MFA",
+      "Bring your own AI across every workflow",
+    ],
+  },
+  owner: {
+    id: "owner",
+    name: "Owner",
+    tagline: "Internal platform owner tier with all capabilities unlocked.",
+    priceMonthly: 0,
+    internal: true,
+    limits: {
+      domains: 1000, mailboxes: 5000, aliases: 50_000, storagePerMailboxMb: 250 * GB, storageMb: 25_000 * GB, dailySends: 500_000, seats: 5000,
+      agentInboxes: 1000, agentMessagesMonthly: 1_000_000, agentDailySends: 50_000, automationRunsMonthly: 1_000_000, agentMembers: 1000,
+      toolRunsMonthly: 100_000, toolRunsDaily: 20_000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 250,
+    },
+    features: ["All Enterprise capabilities unlocked", "Internal operator-managed capacity"],
+  },
 };
 
-export const PLAN_ORDER: PlanId[] = ["starter", "pro", "business"];
+export const PLAN_ORDER: PlanId[] = ["starter", "pro", "business", "enterprise", "owner"];
 /** Plans a new customer can choose. */
 export const PUBLIC_PLANS: PlanId[] = ["starter"];
 
 export function isPlanId(v: unknown): v is PlanId {
-  return v === "starter" || v === "pro" || v === "business";
+  return v === "starter" || v === "pro" || v === "business" || v === "enterprise" || v === "owner";
+}
+
+export const PLAN_FEATURES = [
+  "org_structure",
+  "per_seat_licences",
+  "custom_roles",
+  "audit_export",
+  "legal_hold",
+  "advanced_retention",
+  "delegation_admin",
+  "compliance_search",
+  "sso",
+  "scim",
+  "enforced_mfa",
+] as const;
+
+export type PlanFeature = (typeof PLAN_FEATURES)[number];
+
+export const FEATURE_MIN_PLAN: Record<PlanFeature, PlanId> = {
+  org_structure: "starter",
+  per_seat_licences: "business",
+  custom_roles: "business",
+  audit_export: "business",
+  legal_hold: "business",
+  advanced_retention: "business",
+  delegation_admin: "business",
+  compliance_search: "enterprise",
+  sso: "enterprise",
+  scim: "enterprise",
+  enforced_mfa: "enterprise",
+};
+
+export const FEATURE_META: Record<PlanFeature, { label: string; summary: string }> = {
+  org_structure: {
+    label: "Company structure",
+    summary: "Organize people into departments, teams, and groups with leads and org charts.",
+  },
+  per_seat_licences: {
+    label: "Per-seat licences",
+    summary: "Assign Free, Standard, Business, and Enterprise seat limits and tiers per member.",
+  },
+  custom_roles: {
+    label: "Granular admin roles",
+    summary: "Delegate billing, security, and team lead roles with least-privilege permissions.",
+  },
+  audit_export: {
+    label: "Audit log export",
+    summary: "Export filtered security and workspace activity trails to CSV or JSON.",
+  },
+  legal_hold: {
+    label: "Legal holds",
+    summary: "Preserve mailboxes and people from deletion or retention purges during review.",
+  },
+  advanced_retention: {
+    label: "Mail retention policies",
+    summary: "Automated archive retention rules with dry-run confirmation and grace windows.",
+  },
+  delegation_admin: {
+    label: "Delegation administration",
+    summary: "Central visibility and orphan reassignment for workspace delegations.",
+  },
+  compliance_search: {
+    label: "Compliance eDiscovery",
+    summary: "Cross-workspace compliance search across mail, tasks, docs, chat, and drive.",
+  },
+  sso: {
+    label: "Enterprise SSO",
+    summary: "OIDC and SAML 2.0 single sign-on configuration and enforcement.",
+  },
+  scim: {
+    label: "SCIM 2.0 provisioning",
+    summary: "Automated user and group provisioning from your identity provider.",
+  },
+  enforced_mfa: {
+    label: "Workspace MFA policy",
+    summary: "Enforce two-factor verification or passkeys across workspace members.",
+  },
+};
+
+export function planHasFeature(planId: PlanId | string | null | undefined, feature: PlanFeature): boolean {
+  const effective: PlanId = isPlanId(planId) ? planId : "starter";
+  return PLAN_ORDER.indexOf(effective) >= PLAN_ORDER.indexOf(FEATURE_MIN_PLAN[feature]);
+}
+
+export function requiredPlanForFeature(feature: PlanFeature): PlanId {
+  return FEATURE_MIN_PLAN[feature];
+}
+
+export function featuresForPlan(planId: PlanId | string | null | undefined): Record<PlanFeature, boolean> {
+  const out = {} as Record<PlanFeature, boolean>;
+  for (const f of PLAN_FEATURES) out[f] = planHasFeature(planId, f);
+  return out;
 }
 
 // ---------------------------------------------------------------- add-ons

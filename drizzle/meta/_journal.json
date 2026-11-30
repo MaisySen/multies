@@ -1226,6 +1226,13 @@
                         "when":  1794300198000,
                         "tag":  "0198_workspace_ai_m12",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  196,
+                        "version":  "6",
+                        "when":  1794300199000,
+                        "tag":  "0199_wave_j_org_roles_licences",
+                        "breakpoints":  true
                     }
                 ]
 }

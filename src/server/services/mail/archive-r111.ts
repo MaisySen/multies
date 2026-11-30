@@ -23,12 +23,13 @@ import {
 } from "@/shared/mail-archive";
 import { containsText } from "../../lib/like-search";
 import { featureOn, flagOrgCond, passWorkspaces } from "../console/flags"; // OPS1 feature flags
+import { hasWorkspacePermission, type WorkspaceRole } from "@/shared/roles";
 
 type Actor = Pick<AuthContext, "orgId" | "userId" | "email" | "role">;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
-const isAdmin = (a: Pick<AuthContext, "role">) => a.role === "owner" || a.role === "admin";
+const isAdmin = (a: Pick<AuthContext, "role">) => hasWorkspacePermission(a.role, "security.archive.manage");
 export function requireArchiveAdmin(a: Pick<AuthContext, "role">) {
-  if (!isAdmin(a)) throw forbidden("Only workspace owners and admins can manage mail archive and retention.");
+  if (!isAdmin(a)) throw forbidden("Only workspace owners, admins, and security admins can manage mail archive and retention.");
 }
 
 async function orgZone(deps: Deps, orgId: string) {
@@ -61,7 +62,7 @@ export async function heldScope(deps: Deps, orgId: string): Promise<HeldScope> {
     for (const o of own) boxes.add(o.id);
     // PRIV1b (P44): every mailbox the held person can open by the one rule (grants, role, shares), so a hold on a
     // delegate or an admin keeps the mail they can open. A person who left holds what they owned (above).
-    const role = new Map(roles.map((r) => [r.userId, r.role as "owner" | "admin" | "member"]));
+    const role = new Map(roles.map((r) => [r.userId, r.role as WorkspaceRole]));
     for (const u of userIds) {
       if (!role.has(u)) continue;
       const scope = await scopeFor(deps.db, { orgId, userId: u, role: role.get(u) });

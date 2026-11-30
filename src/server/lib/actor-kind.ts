@@ -23,6 +23,7 @@
  * those fields, and SuiteActor has no session id at all.
  */
 import { HttpError } from "./errors";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export type CallerKind = "person" | "workspace_key" | "agent_key" | "agent_member_key" | "oauth" | "agent" | "system";
 
@@ -45,11 +46,11 @@ export function callerKind(a: CallerLike): CallerKind {
   if (key.startsWith("oauth:")) return "oauth";
   if (key && a.keyKind === "workspace") return "workspace_key";
   if (key && a.keyKind === "agent_member") return "agent_member_key";
-  if (key) return a.role === "member" ? "agent_member_key" : "workspace_key";
+  if (key) return isWorkspaceAdminRole(a.role) ? "workspace_key" : "agent_member_key";
   // No key fields: fall back to the session id. The MCP route prefixes it with "mcp:".
   const session = (a.sessionId ?? "").replace(/^mcp:/, "");
   if (session.startsWith("oauth:")) return "oauth";
-  if (session.startsWith("apikey:")) return a.role === "member" ? "agent_member_key" : "workspace_key";
+  if (session.startsWith("apikey:")) return isWorkspaceAdminRole(a.role) ? "workspace_key" : "agent_member_key";
   if (session.startsWith("agent:")) return "agent";
   if (!a.userId) return "system";
   return "person";

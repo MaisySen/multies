@@ -7,7 +7,8 @@ import { showError } from "@/web/lib/show-error";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { api } from "@/web/lib/api";
 import { useMe } from "@/web/lib/queries";
-import { ADDON_ORDER, ADDONS, PLANS, YEARLY_BELOW_MONTHLY, YEARLY_MONTHS_CHARGED, chargeFor, yearlyOnly, type Addon, type AddonId, type AddonQuantities, type BillingInterval, type Plan, type PlanId, formatPlanPrice } from "@/shared/plans";
+import { ADDON_ORDER, ADDONS, FEATURE_META, PLAN_FEATURES, PLANS, YEARLY_BELOW_MONTHLY, YEARLY_MONTHS_CHARGED, chargeFor, planHasFeature, yearlyOnly, type Addon, type AddonId, type AddonQuantities, type BillingInterval, type Plan, type PlanId, formatPlanPrice } from "@/shared/plans";
+import { hasWorkspacePermission } from "@/shared/roles";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { SkeletonRows } from "@/web/components/ui/skeleton-rows";
 import { UsageRing } from "@/web/components/premium4-r39"; // R39 premium pass 4
@@ -67,7 +68,7 @@ export function BillingSettings() {
   const [params, setParams] = useSearchParams();
   const billing = useQuery({ queryKey: ["billing"], queryFn: () => api.get<BillingInfo>("/billing") });
   const invoices = useQuery({ queryKey: ["billing", "invoices"], queryFn: async () => (await api.get<{ invoices: Invoice[] }>("/billing/invoices")).invoices, enabled: !!billing.data?.enabled });
-  const isOwner = me.data?.organization?.role === "owner";
+  const isOwner = hasWorkspacePermission(me.data?.organization?.role, "billing.manage");
   const isDemo = !!me.data?.organization?.isDemo;
   const platformAdmin = !!me.data?.user.platformAdmin;
 
@@ -296,7 +297,7 @@ export function BillingSettings() {
           </ul>
         )}
       </Section>
-      <ComparePlans open={comparing} onClose={() => setComparing(false)} limits={b.limits} />
+      <ComparePlans open={comparing} onClose={() => setComparing(false)} limits={b.limits} planId={b.plan.id} />
       <Dialog open={reviewing} onClose={() => setReviewing(false)} title={tr("billing3.confirm_addons")}
         description={tr("billing3.confirm_desc")}
         footer={<><Button variant="secondary" onClick={() => setReviewing(false)}>{tr("billing3.cancel_changes")}</Button><Button loading={save.isPending} disabled={preview.isPending || !!preview.error} onClick={() => save.mutate()}>{tr("billing3.confirm_change")}</Button></>}>
@@ -353,7 +354,7 @@ function clean(a: AddonQuantities) {
 const ADDON_ICON: Record<AddonId, React.ReactNode> = { domain: <IconGlobe />, mailboxes: <IconMails />, storage: <IconDatabase />, send_boost: <IconSend />, agent_inbox: <IconInbox /> };
 
 /** R39: the plan comparison as a native sheet: what Free includes beside what this workspace has now. */
-function ComparePlans({ open, onClose, limits }: { open: boolean; onClose: () => void; limits: BillingInfo["limits"] }) {
+function ComparePlans({ open, onClose, limits, planId }: { open: boolean; onClose: () => void; limits: BillingInfo["limits"]; planId: PlanId }) {
   useLang();
   const free = PLANS.starter.limits;
   const gb = (mb: number) => `${(mb / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
@@ -365,17 +366,38 @@ function ComparePlans({ open, onClose, limits }: { open: boolean; onClose: () =>
   ];
   return (
     <Dialog open={open} onClose={onClose} title={tr("billing3.compare_limits")} description={tr("billing3.compare_desc")}>
-      <div className="overflow-hidden rounded-xl border border-line" data-testid="compare-plans">
-        <div className="grid grid-cols-[minmax(0,1fr)_72px_72px] bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted"><span>{tr("billing3.limit")}</span><span className="text-right">{tr("billing3.free")}</span><span className="text-right">{tr("billing3.you")}</span></div>
-        <ul className="divide-y divide-line">
-          {rows.map(([label, f, you, fmt]) => (
-            <li key={label} className="grid grid-cols-[minmax(0,1fr)_72px_72px] items-center px-3 py-2.5 text-[13.5px]">
-              <span className="flex items-center gap-2"><IconBuilding className="h-3.5 w-3.5 text-subtle" aria-hidden />{label}</span>
-              <span className="text-right tabular-nums text-muted">{fmt(f)}</span>
-              <span className={cn("text-right tabular-nums", you > f ? "font-semibold text-brand-hover" : "")}>{fmt(you)}</span>
-            </li>
-          ))}
-        </ul>
+      <div className="space-y-4">
+        <div className="overflow-hidden rounded-xl border border-line" data-testid="compare-plans">
+          <div className="grid grid-cols-[minmax(0,1fr)_72px_72px] bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted"><span>{tr("billing3.limit")}</span><span className="text-right">{tr("billing3.free")}</span><span className="text-right">{tr("billing3.you")}</span></div>
+          <ul className="divide-y divide-line">
+            {rows.map(([label, f, you, fmt]) => (
+              <li key={label} className="grid grid-cols-[minmax(0,1fr)_72px_72px] items-center px-3 py-2.5 text-[13.5px]">
+                <span className="flex items-center gap-2"><IconBuilding className="h-3.5 w-3.5 text-subtle" aria-hidden />{label}</span>
+                <span className="text-right tabular-nums text-muted">{fmt(f)}</span>
+                <span className={cn("text-right tabular-nums", you > f ? "font-semibold text-brand-hover" : "")}>{fmt(you)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="overflow-hidden rounded-xl border border-line">
+          <div className="grid grid-cols-[minmax(0,1fr)_64px_76px] bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted">
+            <span>Capabilities</span>
+            <span className="text-right">Business</span>
+            <span className="text-right">Enterprise</span>
+          </div>
+          <ul className="divide-y divide-line text-xs">
+            {PLAN_FEATURES.map((f) => (
+              <li key={f} className="grid grid-cols-[minmax(0,1fr)_64px_76px] items-center px-3 py-2">
+                <span className="text-fg">
+                  {FEATURE_META[f].label}
+                  {planHasFeature(planId, f) && <Badge tone="ok" className="ml-2">Included</Badge>}
+                </span>
+                <span className="text-right text-muted">{planHasFeature("business", f) ? "Yes" : "-"}</span>
+                <span className="text-right text-muted">{planHasFeature("enterprise", f) ? "Yes" : "-"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </Dialog>
   );

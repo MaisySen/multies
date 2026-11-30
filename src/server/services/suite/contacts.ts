@@ -247,7 +247,7 @@ async function threadsWith(deps: Deps, orgId: string, email: string, scope: stri
   return [...byThread.values()].slice(0, limit).map((t) => ({ ...t, lastAt: t.lastAt.toISOString(), firstAt: t.firstAt.toISOString() }));
 }
 
-export async function contactDetail(deps: Deps, actor: SuiteActor & { role?: "owner" | "admin" | "member" }, idOrEmail: string) {
+export async function contactDetail(deps: Deps, actor: SuiteActor, idOrEmail: string) {
   const c = await contactRow(deps, actor.orgId, idOrEmail);
   const scope = await scopeOf(deps, actor);
   const { linked, listTasks } = await import("./tasks");

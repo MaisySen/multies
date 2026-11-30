@@ -3,6 +3,7 @@
  * hash kept (the password is random, about 99 bits, so a slow hash adds nothing), named, last used shown,
  * revoked at once by deleting the row. The account password never opens /dav.
  */
+import type { WorkspaceRole } from "@/shared/roles";
 import { and, desc, eq } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { davAppPasswords, members, users } from "../../db/schema";
@@ -85,7 +86,7 @@ export async function revokeAppPassword(deps: Deps, actor: SuiteActor, id: strin
 }
 
 /** Who an app password signs in, checked on every request (a person who left the workspace is refused at once). */
-export interface DavPrincipal { passwordId: string; orgId: string; userId: string; email: string; name: string; role: "owner" | "admin" | "member" }
+export interface DavPrincipal { passwordId: string; orgId: string; userId: string; email: string; name: string; role: WorkspaceRole }
 
 /** Reads "Basic base64(user:password)". Null when the header is missing or not Basic. */
 export function basicCredentials(header: string | undefined | null): { user: string; password: string } | null {

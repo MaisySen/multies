@@ -2074,7 +2074,7 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
   {
     "name": "0198_workspace_ai_m12",
     "statements": [
-      "-- Module 12 Workspace AI, agent skills, grounded retrieval and safe actions (additive only).\nALTER TABLE `ask_threads` ADD COLUMN `skill_id` text;",
+      "-- Module 12 Workspace AI, agent skills, grounded retrieval and safe actions (additive only).\r\nALTER TABLE `ask_threads` ADD COLUMN `skill_id` text;",
       "ALTER TABLE `ask_threads` ADD COLUMN `skill_version` integer;",
       "ALTER TABLE `ask_threads` ADD COLUMN `about_ref` text;",
       "ALTER TABLE `ask_threads` ADD COLUMN `memory_consent` integer DEFAULT 1 NOT NULL;",
@@ -2114,17 +2114,32 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
       "ALTER TABLE `teamai_runs` ADD COLUMN `review_status` text DEFAULT 'not_needed' NOT NULL;",
       "ALTER TABLE `teamai_runs` ADD COLUMN `reviewed_by` text;",
       "ALTER TABLE `teamai_runs` ADD COLUMN `reviewed_at` integer;",
-      "CREATE TABLE IF NOT EXISTS `ai_messages` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`thread_id` text NOT NULL REFERENCES `ask_threads`(`id`) ON DELETE CASCADE,\n\t`org_id` text NOT NULL,\n\t`user_id` text NOT NULL,\n\t`seq` integer NOT NULL,\n\t`role` text NOT NULL,\n\t`content` text DEFAULT '' NOT NULL,\n\t`tool_calls` text,\n\t`tool_call_id` text,\n\t`tool_name` text,\n\t`sources` text DEFAULT '[]' NOT NULL,\n\t`provider` text,\n\t`model` text,\n\t`fallback` text,\n\t`usage` text,\n\t`status` text DEFAULT 'answered' NOT NULL,\n\t`trace_id` text,\n\t`created_at` integer NOT NULL\n);",
+      "CREATE TABLE IF NOT EXISTS `ai_messages` (\r\n\t`id` text PRIMARY KEY NOT NULL,\r\n\t`thread_id` text NOT NULL REFERENCES `ask_threads`(`id`) ON DELETE CASCADE,\r\n\t`org_id` text NOT NULL,\r\n\t`user_id` text NOT NULL,\r\n\t`seq` integer NOT NULL,\r\n\t`role` text NOT NULL,\r\n\t`content` text DEFAULT '' NOT NULL,\r\n\t`tool_calls` text,\r\n\t`tool_call_id` text,\r\n\t`tool_name` text,\r\n\t`sources` text DEFAULT '[]' NOT NULL,\r\n\t`provider` text,\r\n\t`model` text,\r\n\t`fallback` text,\r\n\t`usage` text,\r\n\t`status` text DEFAULT 'answered' NOT NULL,\r\n\t`trace_id` text,\r\n\t`created_at` integer NOT NULL\r\n);",
       "CREATE INDEX IF NOT EXISTS `ai_messages_thread_seq_idx` ON `ai_messages` (`thread_id`,`seq`);",
       "CREATE INDEX IF NOT EXISTS `ai_messages_org_user_idx` ON `ai_messages` (`org_id`,`user_id`,`created_at`);",
-      "CREATE TABLE IF NOT EXISTS `ai_skill_versions` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`org_id` text NOT NULL,\n\t`skill_id` text NOT NULL REFERENCES `teamai_instructions`(`id`) ON DELETE CASCADE,\n\t`version` integer NOT NULL,\n\t`name` text NOT NULL,\n\t`body` text NOT NULL,\n\t`allowed_tools` text DEFAULT '[\"read\"]' NOT NULL,\n\t`changelog` text,\n\t`created_by` text,\n\t`created_at` integer NOT NULL\n);",
+      "CREATE TABLE IF NOT EXISTS `ai_skill_versions` (\r\n\t`id` text PRIMARY KEY NOT NULL,\r\n\t`org_id` text NOT NULL,\r\n\t`skill_id` text NOT NULL REFERENCES `teamai_instructions`(`id`) ON DELETE CASCADE,\r\n\t`version` integer NOT NULL,\r\n\t`name` text NOT NULL,\r\n\t`body` text NOT NULL,\r\n\t`allowed_tools` text DEFAULT '[\"read\"]' NOT NULL,\r\n\t`changelog` text,\r\n\t`created_by` text,\r\n\t`created_at` integer NOT NULL\r\n);",
       "CREATE UNIQUE INDEX IF NOT EXISTS `ai_skill_versions_skill_ver_uq` ON `ai_skill_versions` (`skill_id`,`version`);",
-      "CREATE TABLE IF NOT EXISTS `ai_skill_evals` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`org_id` text NOT NULL,\n\t`skill_id` text NOT NULL REFERENCES `teamai_instructions`(`id`) ON DELETE CASCADE,\n\t`name` text NOT NULL,\n\t`prompt` text NOT NULL,\n\t`assertions` text DEFAULT '{}' NOT NULL,\n\t`last_run_at` integer,\n\t`last_passed` integer,\n\t`last_report` text,\n\t`created_by` text,\n\t`created_at` integer NOT NULL\n);",
+      "CREATE TABLE IF NOT EXISTS `ai_skill_evals` (\r\n\t`id` text PRIMARY KEY NOT NULL,\r\n\t`org_id` text NOT NULL,\r\n\t`skill_id` text NOT NULL REFERENCES `teamai_instructions`(`id`) ON DELETE CASCADE,\r\n\t`name` text NOT NULL,\r\n\t`prompt` text NOT NULL,\r\n\t`assertions` text DEFAULT '{}' NOT NULL,\r\n\t`last_run_at` integer,\r\n\t`last_passed` integer,\r\n\t`last_report` text,\r\n\t`created_by` text,\r\n\t`created_at` integer NOT NULL\r\n);",
       "CREATE INDEX IF NOT EXISTS `ai_skill_evals_org_skill_idx` ON `ai_skill_evals` (`org_id`,`skill_id`);",
-      "CREATE TABLE IF NOT EXISTS `ai_action_proposals` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`org_id` text NOT NULL,\n\t`thread_id` text,\n\t`message_id` text,\n\t`run_id` text,\n\t`actor_user_id` text NOT NULL,\n\t`agent_identity` text NOT NULL,\n\t`tool_name` text NOT NULL,\n\t`impact_tier` text NOT NULL,\n\t`target_type` text,\n\t`target_id` text,\n\t`title` text NOT NULL,\n\t`preview` text NOT NULL,\n\t`payload` text NOT NULL,\n\t`status` text DEFAULT 'pending' NOT NULL,\n\t`decided_by` text,\n\t`decided_at` integer,\n\t`receipt` text,\n\t`audit_log_id` text,\n\t`expires_at` integer,\n\t`created_at` integer NOT NULL\n);",
+      "CREATE TABLE IF NOT EXISTS `ai_action_proposals` (\r\n\t`id` text PRIMARY KEY NOT NULL,\r\n\t`org_id` text NOT NULL,\r\n\t`thread_id` text,\r\n\t`message_id` text,\r\n\t`run_id` text,\r\n\t`actor_user_id` text NOT NULL,\r\n\t`agent_identity` text NOT NULL,\r\n\t`tool_name` text NOT NULL,\r\n\t`impact_tier` text NOT NULL,\r\n\t`target_type` text,\r\n\t`target_id` text,\r\n\t`title` text NOT NULL,\r\n\t`preview` text NOT NULL,\r\n\t`payload` text NOT NULL,\r\n\t`status` text DEFAULT 'pending' NOT NULL,\r\n\t`decided_by` text,\r\n\t`decided_at` integer,\r\n\t`receipt` text,\r\n\t`audit_log_id` text,\r\n\t`expires_at` integer,\r\n\t`created_at` integer NOT NULL\r\n);",
       "CREATE INDEX IF NOT EXISTS `ai_action_proposals_actor_idx` ON `ai_action_proposals` (`org_id`,`actor_user_id`,`status`,`created_at`);",
       "CREATE INDEX IF NOT EXISTS `ai_action_proposals_msg_idx` ON `ai_action_proposals` (`message_id`);",
       "CREATE INDEX IF NOT EXISTS `ai_action_proposals_run_idx` ON `ai_action_proposals` (`run_id`);"
+    ]
+  },
+  {
+    "name": "0199_wave_j_org_roles_licences",
+    "statements": [
+      "-- Wave J: company structure (org_units), per-seat licences, and guest expiry (additive only).\nCREATE TABLE IF NOT EXISTS `org_units` (\n  `id` text PRIMARY KEY NOT NULL,\n  `org_id` text NOT NULL REFERENCES `organizations`(`id`) ON DELETE CASCADE,\n  `kind` text DEFAULT 'team' NOT NULL,\n  `name` text NOT NULL,\n  `slug` text NOT NULL,\n  `description` text DEFAULT '' NOT NULL,\n  `parent_id` text REFERENCES `org_units`(`id`) ON DELETE SET NULL,\n  `lead_user_id` text REFERENCES `users`(`id`) ON DELETE SET NULL,\n  `color` text,\n  `created_at` integer NOT NULL,\n  `updated_at` integer NOT NULL\n);",
+      "CREATE UNIQUE INDEX IF NOT EXISTS `org_units_org_slug_uq` ON `org_units` (`org_id`, `slug`);",
+      "CREATE INDEX IF NOT EXISTS `org_units_org_kind_idx` ON `org_units` (`org_id`, `kind`);",
+      "CREATE INDEX IF NOT EXISTS `org_units_parent_idx` ON `org_units` (`parent_id`);",
+      "CREATE TABLE IF NOT EXISTS `org_unit_members` (\n  `org_id` text NOT NULL REFERENCES `organizations`(`id`) ON DELETE CASCADE,\n  `unit_id` text NOT NULL REFERENCES `org_units`(`id`) ON DELETE CASCADE,\n  `user_id` text NOT NULL REFERENCES `users`(`id`) ON DELETE CASCADE,\n  `role` text DEFAULT 'member' NOT NULL,\n  `joined_at` integer NOT NULL,\n  PRIMARY KEY(`unit_id`, `user_id`)\n);",
+      "CREATE INDEX IF NOT EXISTS `org_unit_members_org_user_idx` ON `org_unit_members` (`org_id`, `user_id`);",
+      "CREATE TABLE IF NOT EXISTS `org_licences` (\n  `org_id` text NOT NULL REFERENCES `organizations`(`id`) ON DELETE CASCADE,\n  `tier` text NOT NULL,\n  `seat_limit` integer DEFAULT 0 NOT NULL,\n  `updated_by` text,\n  `updated_at` integer NOT NULL,\n  PRIMARY KEY(`org_id`, `tier`)\n);",
+      "ALTER TABLE `members` ADD COLUMN `licence_tier` text DEFAULT 'standard' NOT NULL;",
+      "ALTER TABLE `project_guests` ADD COLUMN `expires_at` integer;",
+      "CREATE INDEX IF NOT EXISTS `project_guests_org_expires_idx` ON `project_guests` (`org_id`, `expires_at`);"
     ]
   }
 ];

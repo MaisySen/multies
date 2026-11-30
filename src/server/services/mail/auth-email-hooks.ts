@@ -19,6 +19,7 @@ import { AUTH_EMAIL_TYPES, BrandingInputSchema, mergeBranding, parseBranding, re
 import { deferrableWrite } from "../write-priority";
 import { requirePerson } from "../../lib/actor-kind";
 import { firstReceipt, releaseReceipt } from "../../lib/webhook-receipts";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 type HookRow = typeof authEmailHooks.$inferSelect;
 
@@ -36,7 +37,7 @@ function presentHook(deps: Deps, h: HookRow, from: string) {
 }
 
 function assertManager(a: AuthContext & { agentId?: string | null }) {
-  if (a.role === "member" || a.agentId) throw new HttpError(403, "forbidden", "Only a workspace key or an admin can set up auth email hooks.");
+  if (!isWorkspaceAdminRole(a.role) || a.agentId) throw new HttpError(403, "forbidden", "Only a workspace key or an admin can set up auth email hooks.");
 }
 
 /** Supabase shows the secret as "v1,whsec_<base64>"; Standard Webhooks wants "whsec_<base64>". */

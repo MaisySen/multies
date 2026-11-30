@@ -20,6 +20,7 @@ import { SIGN_MAX_DAYS, SIGN_MAX_SIGNERS, type SignField, type SignPage, type Si
 import { changesOf, dropKeptFiles, keepFile, readKeptFile } from "./kept-files";
 import type { RequestRow, SignerRow, SignerView } from "./esign";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export const CODE_TTL_MS = 10 * 60_000;
 export const CODE_MAX_TRIES = 5;
@@ -229,7 +230,7 @@ function templateInfo(t: TemplateRow, auth: AuthContext, by?: string | null): Si
   return {
     id: t.id, name: t.name, title: t.title, message: t.message, orderMode: t.order_mode, remindDays: t.remind_days, expiresDays: t.expires_days, roles,
     fieldCount: fields.length, pageCount: pages.length, uses: t.uses, createdAt: new Date(t.created_at).toISOString(), updatedAt: new Date(t.updated_at).toISOString(),
-    createdBy: by ?? null, canDelete: auth.role !== "member" || t.created_by === auth.userId,
+    createdBy: by ?? null, canDelete: isWorkspaceAdminRole(auth.role) || t.created_by === auth.userId,
   };
 }
 
@@ -293,7 +294,7 @@ export async function listTemplates(deps: Deps, auth: AuthContext): Promise<Sign
 export async function deleteTemplate(deps: Deps, auth: AuthContext, id: string, ip?: string): Promise<{ ok: true }> {
   const t = await templateRow(deps, auth, id);
   if (!t) throw notFound("Template");
-  if (auth.role === "member" && t.created_by !== auth.userId) throw new HttpError(403, "forbidden", "Only the person who made this template or an admin can delete it.");
+  if (!isWorkspaceAdminRole(auth.role) && t.created_by !== auth.userId) throw new HttpError(403, "forbidden", "Only the person who made this template or an admin can delete it.");
   await deps.db.run(sql`update sign_templates set deleted_at = ${deps.now().getTime()} where id = ${id}`);
   const open = await deps.db.get<{ n: number }>(sql`select count(*) as n from sign_requests where template_id = ${id} and status in ('out', 'finishing')`);
   if (!Number(open?.n ?? 0)) await dropKeptFiles(deps, t.org_id, [t.source_file_id, (JSON.parse(t.pages) as { zip: string | null }).zip]);

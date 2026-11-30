@@ -7,11 +7,11 @@ import { cancelForDeletion } from "./billing";
 import { and, count, desc, eq, inArray, max, ne, or, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
 import type { DB } from "../db";
-import { accounts, aliases, domains, invitations, mailboxAccess, mailboxAccessLog, mailboxDelegations, mailboxes, mailConnections, members, organizations, sessions, users } from "../db/schema";
+import { accounts, aliases, domains, invitations, mailboxAccess, mailboxAccessLog, mailboxDelegations, mailboxes, mailConnections, members, orgLicences, orgUnitMembers, organizations, sessions, users } from "../db/schema";
 import { newId, randomToken, verifyPassword } from "../lib/crypto";
 import { badRequest, conflict, forbidden, HttpError, notFound, planLimit } from "../lib/errors";
 import { authFor } from "../auth";
-import { addonHint, assertCanCreate, getPlan } from "./plans";
+import { addonHint, assertCanCreate, assertPlanFeature, getPlan } from "./plans";
 import { createMailbox, memberSigningInAs } from "./addresses";
 import { audit } from "./audit";
 import { isHosted } from "./mail/delivery";
@@ -22,11 +22,23 @@ import { chunkIds, inIds } from "../lib/sql-chunks";
 import { assertOpen, canOpen, scopeFor, whoCanOpen, type Need } from "./mail-access-priv1a";
 import { agentInboxIdAt, refuseAgentAddress } from "./agents/agent-address";
 import { callerKind, isPersonSession, requirePerson } from "../lib/actor-kind";
+import {
+  hasWorkspacePermission,
+  isInvitableRole,
+  isPrivilegedRole,
+  isWorkspaceAdminRole,
+  LICENCE_TIER_META,
+  LICENCE_TIERS,
+  ROLE_ORDER,
+  type InvitableRole,
+  type LicenceTier,
+  type WorkspaceRole,
+} from "@/shared/roles";
 
 /** MB-220: shown when someone in the demo tries to invite a person. */
 export const DEMO_INVITES_OFF = "Invites are off in the demo. Sign up to invite your team.";
 
-export type Role = "owner" | "admin" | "member";
+export type Role = WorkspaceRole;
 
 /**
  * Mailboxes this user may open: `null` means every mailbox in the workspace; otherwise the exact list.
@@ -92,29 +104,35 @@ export async function listMembers(db: DB, orgId: string) {
   // refused) is flagged, so an admin sees it and removes it. agentInboxIdAt: an agent inbox on a domain its owner
   // proved, the rule refuseAgentAddress uses. Two indexed reads per member; reads only.
   const rows = await db.select({
-    memberId: members.id, userId: users.id, email: users.email, name: users.name, role: members.role, kind: members.kind, title: members.title, bio: members.bio, joinedAt: members.createdAt,
+    memberId: members.id, userId: users.id, email: users.email, name: users.name, role: members.role, kind: members.kind,
+    licenceTier: members.licenceTier, title: members.title, bio: members.bio, joinedAt: members.createdAt,
     agentInboxId: agentInboxIdAt(users.email),
   }).from(members).innerJoin(users, eq(users.id, members.userId))
     .where(eq(members.organizationId, orgId));
   const ids = rows.map((r) => r.userId);
   // PRIV1b (P24): grants on personal mailboxes mean nothing (the owner shares those), and the editor would send them back and get 403.
-  const access = await db.select({ userId: mailboxAccess.userId, mailboxId: mailboxAccess.mailboxId }).from(mailboxAccess)
-    .innerJoin(mailboxes, eq(mailboxes.id, mailboxAccess.mailboxId)).where(and(eq(mailboxAccess.orgId, orgId), eq(mailboxes.personal, false)));
-  const seen = ids.length
-    ? await db.select({ userId: sessions.userId, at: max(sessions.updatedAt) }).from(sessions).where(inIds(sessions.userId, ids)).groupBy(sessions.userId)
-    : [];
-  const order: Record<Role, number> = { owner: 0, admin: 1, member: 2 };
+  const [access, unitRows, seen] = await Promise.all([
+    db.select({ userId: mailboxAccess.userId, mailboxId: mailboxAccess.mailboxId }).from(mailboxAccess)
+      .innerJoin(mailboxes, eq(mailboxes.id, mailboxAccess.mailboxId)).where(and(eq(mailboxAccess.orgId, orgId), eq(mailboxes.personal, false))),
+    db.select({ userId: orgUnitMembers.userId, unitId: orgUnitMembers.unitId }).from(orgUnitMembers)
+      .where(eq(orgUnitMembers.orgId, orgId)),
+    ids.length
+      ? db.select({ userId: sessions.userId, at: max(sessions.updatedAt) }).from(sessions).where(inIds(sessions.userId, ids)).groupBy(sessions.userId)
+      : Promise.resolve([] as { userId: string; at: Date | null }[]),
+  ]);
   return rows
     .map(({ agentInboxId, ...r }) => ({
       ...r,
+      licenceTier: r.licenceTier as LicenceTier,
+      unitIds: unitRows.filter((u) => u.userId === r.userId).map((u) => u.unitId),
       /** AIS1: this person member's address is an AI agent's inbox. Remove the member and add the agent in Agents. */
       agentInbox: !!agentInboxId,
       // An agent member's address is internal and never shown.
       email: r.kind === "agent" ? null : r.email,
-      mailboxIds: r.role === "member" ? access.filter((a) => a.userId === r.userId).map((a) => a.mailboxId) : null,
+      mailboxIds: isWorkspaceAdminRole(r.role) ? null : access.filter((a) => a.userId === r.userId).map((a) => a.mailboxId),
       lastActiveAt: seen.find((s) => s.userId === r.userId)?.at ?? null,
     }))
-    .sort((a, b) => Number(a.kind === "agent") - Number(b.kind === "agent") || order[a.role] - order[b.role] || a.joinedAt.getTime() - b.joinedAt.getTime());
+    .sort((a, b) => Number(a.kind === "agent") - Number(b.kind === "agent") || ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.joinedAt.getTime() - b.joinedAt.getTime());
 }
 
 export interface InviteNewMailboxSpec {
@@ -182,7 +200,7 @@ export async function listInvites(db: DB, orgId: string, now: Date) {
     .where(and(eq(invitations.organizationId, orgId), inArray(invitations.status, [...OPEN_INVITES])))
     .orderBy(desc(invitations.createdAt));
   return rows.map(({ inv, inviter }) => ({
-    id: inv.id, email: inv.email, role: (inv.role ?? "member") as "admin" | "member",
+    id: inv.id, email: inv.email, role: (isInvitableRole(inv.role) ? inv.role : "member") as InvitableRole,
     /** AIS1: made by an API key or a connected app; nothing was emailed and the link works once a person confirms it. */
     awaitingApproval: inv.status === INVITE_AWAITING,
     mailboxIds: JSON.parse(inv.mailboxIds ?? "[]") as string[], invitedByName: inviter,
@@ -196,7 +214,7 @@ export function inviteLink(deps: Deps, id: string) {
   return `${deps.config.appUrl}/invite/${id}`;
 }
 
-export interface InviteInput { email: string; role: "admin" | "member"; mailboxIds: string[]; title?: string | null; bio?: string | null; newMailbox?: InviteNewMailboxSpec | null }
+export interface InviteInput { email: string; role: InvitableRole; mailboxIds: string[]; title?: string | null; bio?: string | null; newMailbox?: InviteNewMailboxSpec | null }
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
 /** True for an API key or OAuth caller (AIS1: anything but a person signed in): there is no Better Auth session to act through. */
@@ -236,7 +254,7 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
     if (!creator) throw forbidden("This key's creator is no longer in the workspace. Create a new key to invite people.");
     inviterRole = creator.role;
   }
-  if (input.role === "admin" && inviterRole !== "owner") throw forbidden("Only the workspace owner can invite admins.");
+  if (isPrivilegedRole(input.role) && inviterRole !== "owner") throw forbidden("Only the workspace owner can invite privileged roles.");
   // R40 deploy 3 (MB-220): an anonymous demo workspace sends no real mail, so it cannot mail invitations to
   // any address from our domain.
   const inOrg = await db.select({ isDemo: organizations.isDemo }).from(organizations).where(eq(organizations.id, auth.orgId)).get();
@@ -244,7 +262,7 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
   const existing = await db.select({ id: users.id }).from(members).innerJoin(users, eq(users.id, members.userId))
     .where(and(eq(members.organizationId, auth.orgId), eq(users.email, email))).get();
   if (existing) throw conflict(`${email} is already in this workspace.`);
-  if (input.role === "member") await validMailboxIds(db, auth.orgId, input.mailboxIds);
+  if (!isWorkspaceAdminRole(input.role)) await validMailboxIds(db, auth.orgId, input.mailboxIds);
   const plan = await getPlan(db, auth.orgId);
   const used = await seatsUsed(db, auth.orgId, deps.now());
   let reinvite = await db.select().from(invitations)
@@ -252,7 +270,7 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
   if (used.members + used.pendingInvites - (reinvite ? 1 : 0) >= plan.limits.seats) {
     throw planLimit(`Your workspace includes ${plan.limits.seats} seats, and they're all taken or invited. ${addonHint("seats")}`);
   }
-  const mailboxIds = JSON.stringify(input.role === "member" ? input.mailboxIds : []);
+  const mailboxIds = JSON.stringify(!isWorkspaceAdminRole(input.role) ? input.mailboxIds : []);
   const title = cleanText(input.title, 80);
   const bio = cleanText(input.bio, 500);
   const resolvedNewMailbox = input.newMailbox === undefined
@@ -299,7 +317,7 @@ export async function createInvite(deps: Deps, auth: AuthContext, headers: Heade
  * waits as awaiting_approval and nothing is sent; a key re-inviting an address holds that invite again with what it
  * asked for, so a key can't change a person's live invite (a role, say) without a person.
  */
-async function issueInviteDirect(deps: Deps, auth: AuthContext, v: { email: string; role: "admin" | "member"; mailboxIds: string; title?: string | null; bio?: string | null; newMailboxJson?: string | null }, reinvite: typeof invitations.$inferSelect | undefined, held: boolean) {
+async function issueInviteDirect(deps: Deps, auth: AuthContext, v: { email: string; role: InvitableRole; mailboxIds: string; title?: string | null; bio?: string | null; newMailboxJson?: string | null }, reinvite: typeof invitations.$inferSelect | undefined, held: boolean) {
   const { db } = deps;
   const expiresAt = new Date(deps.now().getTime() + INVITE_TTL_MS);
   const status = held ? INVITE_AWAITING : "pending";
@@ -339,12 +357,12 @@ async function emailInvite(deps: Deps, orgId: string, v: { id: string; email: st
 export async function confirmInvite(deps: Deps, auth: AuthContext, id: string) {
   requirePerson(auth, "Confirming an invite");
   const { db } = deps;
-  if (auth.role === "member") throw forbidden("Only workspace admins can do that.");
+  if (!isWorkspaceAdminRole(auth.role)) throw forbidden("Only workspace admins can do that.");
   const inv = await db.select().from(invitations)
     .where(and(eq(invitations.id, id), eq(invitations.organizationId, auth.orgId), eq(invitations.status, INVITE_AWAITING))).get();
   if (!inv) throw notFound("Invitation");
-  const role = inv.role === "admin" ? "admin" : "member";
-  if (role === "admin" && auth.role !== "owner") throw forbidden("Only the workspace owner can invite admins.");
+  const role: InvitableRole = isInvitableRole(inv.role) ? inv.role : "member";
+  if (isPrivilegedRole(role) && auth.role !== "owner") throw forbidden("Only the workspace owner can invite privileged roles.");
   await refuseAgentAddress(deps, inv.email, { action: "member.invite_refused", orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, metadata: { invitationId: id, via: "confirm" } });
   const existing = await db.select({ id: users.id }).from(members).innerJoin(users, eq(users.id, members.userId))
     .where(and(eq(members.organizationId, auth.orgId), eq(users.email, inv.email))).get();
@@ -460,33 +478,122 @@ export async function acceptInvite(deps: Deps, auth: AuthContext, headers: Heade
 }
 
 async function getMember(db: DB, orgId: string, userId: string) {
-  const m = await db.select({ id: members.id, role: members.role, kind: members.kind, email: users.email, name: users.name }).from(members)
+  const m = await db.select({ id: members.id, role: members.role, kind: members.kind, licenceTier: members.licenceTier, email: users.email, name: users.name }).from(members)
     .innerJoin(users, eq(users.id, members.userId))
     .where(and(eq(members.organizationId, orgId), eq(members.userId, userId))).get();
   if (!m) throw notFound("Member");
   return m;
 }
 
-/** Role and mailbox-access changes. Owners manage everyone; admins manage members only. */
-export async function updateMember(deps: Deps, auth: AuthContext, headers: Headers, userId: string, input: { role?: "admin" | "member"; mailboxIds?: string[] }) {
+/** Role, mailbox-access, and per-seat licence changes. */
+export async function updateMember(deps: Deps, auth: AuthContext, headers: Headers, userId: string, input: { role?: InvitableRole; mailboxIds?: string[]; licenceTier?: LicenceTier }) {
   const { db } = deps;
   const target = await getMember(db, auth.orgId, userId);
   if (target.kind === "agent") throw forbidden("Agent members keep the member role. Change what they can do with their API key instead.");
-  if (target.role === "owner") throw forbidden("The owner's role can't be changed. Transfer ownership instead.");
-  if (userId === auth.userId) throw forbidden("You can't change your own role.");
-  if (auth.role === "admin" && (target.role === "admin" || input.role === "admin")) throw forbidden("Only the owner can manage admins.");
+  const wantsRoleOrMail = input.role !== undefined || input.mailboxIds !== undefined;
+  if (wantsRoleOrMail && !isWorkspaceAdminRole(auth.role)) throw forbidden("Only workspace admins can do that.");
+  if (input.role && target.role === "owner") throw forbidden("The owner's role can't be changed. Transfer ownership instead.");
+  if (wantsRoleOrMail && userId === auth.userId) throw forbidden("You can't change your own role.");
+  if (wantsRoleOrMail && auth.role === "admin" && (isPrivilegedRole(target.role) || (input.role && isPrivilegedRole(input.role)))) {
+    throw forbidden("Only the owner can manage privileged roles.");
+  }
+  if (input.licenceTier && !hasWorkspacePermission(auth.role, "licences.manage")) {
+    throw forbidden("Only workspace owners, admins, and billing admins can change seat licences.");
+  }
   const role = input.role ?? target.role;
   if (input.role && input.role !== target.role) {
     await authFor(deps).api.updateMemberRole({ headers, body: { memberId: target.id, role: input.role, organizationId: auth.orgId } });
   }
-  if (role === "admin") {
+  if (isWorkspaceAdminRole(role)) {
     await db.delete(mailboxAccess).where(and(eq(mailboxAccess.orgId, auth.orgId), eq(mailboxAccess.userId, userId)));
   } else if (input.mailboxIds) {
     const ids = await validMailboxIds(db, auth.orgId, input.mailboxIds);
     await db.delete(mailboxAccess).where(and(eq(mailboxAccess.orgId, auth.orgId), eq(mailboxAccess.userId, userId)));
     for (const id of ids) await db.insert(mailboxAccess).values({ orgId: auth.orgId, userId, mailboxId: id });
   }
-  return { ...target, role, previousRole: target.role };
+  let nextTier = target.licenceTier as LicenceTier;
+  if (input.licenceTier && input.licenceTier !== target.licenceTier) {
+    const capRow = await db.select({ seatLimit: orgLicences.seatLimit }).from(orgLicences)
+      .where(and(eq(orgLicences.orgId, auth.orgId), eq(orgLicences.tier, input.licenceTier))).get();
+    if (capRow && capRow.seatLimit > 0) {
+      const usedRow = await db.select({ n: count() }).from(members)
+        .where(and(eq(members.organizationId, auth.orgId), eq(members.kind, "human"), eq(members.licenceTier, input.licenceTier))).get();
+      if ((usedRow?.n ?? 0) >= capRow.seatLimit) {
+        throw planLimit(`All ${capRow.seatLimit} ${LICENCE_TIER_META[input.licenceTier].label} licence seats are already assigned.`);
+      }
+    }
+    await db.update(members).set({ licenceTier: input.licenceTier })
+      .where(and(eq(members.organizationId, auth.orgId), eq(members.userId, userId)));
+    nextTier = input.licenceTier;
+    await audit(db, {
+      orgId: auth.orgId,
+      actorUserId: auth.userId,
+      actorEmail: auth.email,
+      action: "member.licence_updated",
+      targetType: "user",
+      targetId: userId,
+      metadata: { from: target.licenceTier, to: nextTier, email: target.email },
+    });
+  }
+  return { ...target, role, previousRole: target.role, licenceTier: nextTier, previousLicenceTier: target.licenceTier };
+}
+
+export async function getLicences(db: DB, orgId: string) {
+  const [caps, assigned] = await Promise.all([
+    db.select().from(orgLicences).where(eq(orgLicences.orgId, orgId)),
+    db.select({ tier: members.licenceTier, n: count() }).from(members)
+      .where(and(eq(members.organizationId, orgId), eq(members.kind, "human")))
+      .groupBy(members.licenceTier),
+  ]);
+  const capMap = new Map(caps.map((c) => [c.tier as LicenceTier, c.seatLimit]));
+  const usedMap = new Map(assigned.map((a) => [a.tier as LicenceTier, Number(a.n)]));
+  return {
+    tiers: LICENCE_TIERS.map((tier) => ({
+      tier,
+      label: LICENCE_TIER_META[tier].label,
+      description: LICENCE_TIER_META[tier].description,
+      used: usedMap.get(tier) ?? 0,
+      limit: capMap.get(tier) ?? 0,
+    })),
+  };
+}
+
+export async function setLicences(db: DB, auth: AuthContext, limits: Partial<Record<LicenceTier, number>>, ip?: string) {
+  if (!hasWorkspacePermission(auth.role, "licences.manage")) {
+    throw forbidden("Only workspace owners, admins, and billing admins can configure per-seat licences.");
+  }
+  await assertPlanFeature(db, auth.orgId, "per_seat_licences");
+  const current = await getLicences(db, auth.orgId);
+  const usedMap = new Map(current.tiers.map((t) => [t.tier, t.used]));
+  const now = new Date();
+  for (const tier of LICENCE_TIERS) {
+    const val = limits[tier];
+    if (val === undefined) continue;
+    if (!Number.isInteger(val) || val < 0 || val > 50_000) throw badRequest("Seat limits must be whole numbers from 0 to 50,000.");
+    const used = usedMap.get(tier) ?? 0;
+    if (val > 0 && val < used) {
+      throw badRequest(`${LICENCE_TIER_META[tier].label} already has ${used} members assigned. Reassign members before lowering the cap below ${used}.`);
+    }
+    await db.insert(orgLicences).values({
+      orgId: auth.orgId,
+      tier,
+      seatLimit: val,
+      updatedBy: auth.userId,
+      updatedAt: now,
+    }).onConflictDoUpdate({
+      target: [orgLicences.orgId, orgLicences.tier],
+      set: { seatLimit: val, updatedBy: auth.userId, updatedAt: now },
+    });
+  }
+  await audit(db, {
+    orgId: auth.orgId,
+    actorUserId: auth.userId,
+    actorEmail: auth.email,
+    action: "licences.updated",
+    metadata: { limits },
+    ip,
+  });
+  return getLicences(db, auth.orgId);
 }
 
 /** Removes someone from the workspace, or lets a non-owner leave. */
@@ -494,15 +601,15 @@ export async function removeMember(deps: Deps, auth: AuthContext, headers: Heade
   const { db } = deps;
   const target = await getMember(db, auth.orgId, userId);
   if (target.kind === "agent") {
-    if (auth.role === "member") throw forbidden("Only workspace admins can do that.");
+    if (!isWorkspaceAdminRole(auth.role)) throw forbidden("Only workspace admins can do that.");
     await removeAgentMember(deps, auth, userId);
     return target;
   }
   const self = userId === auth.userId;
   if (target.role === "owner") throw forbidden(self ? "Transfer ownership before leaving the workspace." : "The owner can't be removed.");
   if (!self) {
-    if (auth.role === "member") throw forbidden("Only workspace admins can do that.");
-    if (auth.role === "admin" && target.role === "admin") throw forbidden("Only the owner can remove admins.");
+    if (!isWorkspaceAdminRole(auth.role)) throw forbidden("Only workspace admins can do that.");
+    if (auth.role === "admin" && isPrivilegedRole(target.role)) throw forbidden("Only the owner can remove privileged members.");
   }
   const api = authFor(deps).api;
   if (self) await api.leaveOrganization({ headers, body: { organizationId: auth.orgId } });

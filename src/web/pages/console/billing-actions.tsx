@@ -9,7 +9,7 @@ import { Button } from "@/web/components/ui/button";
 import { Card } from "@/web/components/ui/misc";
 import { DateInput, Field, Input, Select } from "@/web/components/ui/input";
 import { formatCents } from "@/shared/money";
-import { PLAN_ORDER, PLANS, type PlanId } from "@/shared/plans";
+import { PLANS, type PlanId } from "@/shared/plans";
 import { formatDay, planLabel } from "./components/format";
 import { useOperatorAction } from "./components/reason-dialog";
 import { PermissionGate } from "./guard";
@@ -18,6 +18,7 @@ import { billingApi, dollarsToCents, newRequestKey, type WorkspaceBilling } from
 type Res<K extends keyof typeof billingApi> = Awaited<ReturnType<(typeof billingApi)[K]>>;
 
 const LIVE = ["active", "trialing", "past_due"];
+const STRIPE_PLANS: readonly PlanId[] = ["starter", "pro", "business"];
 
 /** One action: the button, then one line on what it does (or why it is off). No repeated title. */
 function ActionRow({ label, hint, onClick, disabled, disabledWhy, testId, tone = "secondary" }: {
@@ -53,7 +54,7 @@ export function WorkspaceBillingActions({ b }: { b: WorkspaceBilling }) {
       <Field label="New plan" hint={plan === b.plan ? "Pick a plan other than the current one." : `${PLANS[plan].name} limits apply once Stripe confirms.`}>
         {(p) => (
           <Select {...p} value={plan} onChange={(e) => setPlan(e.target.value as PlanId)} data-testid="console-billing-plan-select">
-            {PLAN_ORDER.map((id) => <option key={id} value={id}>{PLANS[id].name}{id === b.plan ? " (current)" : ""}</option>)}
+            {STRIPE_PLANS.map((id) => <option key={id} value={id}>{PLANS[id].name}{id === b.plan ? " (current)" : ""}</option>)}
           </Select>
         )}
       </Field>

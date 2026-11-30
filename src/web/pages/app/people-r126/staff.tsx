@@ -17,6 +17,17 @@ import { IconArrowLeft, IconCalendar, IconChevronDown, IconChevronRight, IconDow
 import { ASSET_KIND_LABEL, ASSET_STATUSES, ASSET_STATUS_LABEL, addDays, orgTree, warrantySoon, type Asset, type AssetStatus, type StaffPerson } from "@/shared/people-r126";
 import { fmtDate, getAssets, getAway, getStaff, pk, todayYmd } from "./model";
 import { AssetFormDialog } from "./asset-dialogs";
+import { api } from "@/web/lib/api";
+
+interface StaffOrgUnit {
+  id: string;
+  kind: "department" | "team" | "group";
+  name: string;
+  parentId: string | null;
+  lead: { userId: string; name: string; email: string } | null;
+  memberIds: string[];
+  memberCount: number;
+}
 
 const VIEWS = [
   { id: "directory", label: "Directory" },
@@ -36,6 +47,13 @@ export function StaffPage() {
   const view = (VIEWS.find((v) => v.id === params.get("view"))?.id ?? "directory") as View;
   const on = !!config.data?.peopleR126;
   const staff = useQuery({ queryKey: pk.staff, queryFn: getStaff, enabled: on, ...quickRetry });
+  const orgUnits = useQuery({
+    queryKey: ["org", "units"],
+    queryFn: async () => (await api.get<{ units: StaffOrgUnit[] }>("/org/units")).units,
+    enabled: on,
+    ...quickRetry,
+  });
+  const units = orgUnits.data ?? [];
   if (config.data && !on) return <PeopleOff />;
   return (
     <div className="mx-auto w-full max-w-6xl" data-testid="staff-page">
@@ -50,21 +68,24 @@ export function StaffPage() {
       </div>
       {view === "assets" ? <AssetsView isAdmin={!!staff.data?.isAdmin} /> : staff.isError && !staff.data ? <LoadError onRetry={() => staff.refetch()} /> : !staff.data ? (
         <div role="status" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading staff">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
-      ) : view === "org" ? <OrgChart people={staff.data.people} /> : view === "away" ? <AwayView people={staff.data.people} /> : <Directory people={staff.data.people} me={staff.data.me} />}
+      ) : view === "org" ? <OrgChart people={staff.data.people} units={units} /> : view === "away" ? <AwayView people={staff.data.people} /> : <Directory people={staff.data.people} me={staff.data.me} units={units} />}
     </div>
   );
 }
 
-function Directory({ people, me }: { people: StaffPerson[]; me: string }) {
+function Directory({ people, me, units }: { people: StaffPerson[]; me: string; units: StaffOrgUnit[] }) {
   const [q, setQ] = useState("");
   const [team, setTeam] = useState("");
+  const [unitId, setUnitId] = useState("");
   const [skill, setSkill] = useState("");
   const teams = useMemo(() => [...new Set(people.map((p) => p.team).filter(Boolean))].sort(), [people]);
   const skills = useMemo(() => [...new Set(people.flatMap((p) => p.skills))].sort((a, b) => a.localeCompare(b)), [people]);
   const byId = useMemo(() => new Map(people.map((p) => [p.userId, p])), [people]);
+  const unitById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const shown = people.filter((p) => {
-    const hay = `${p.name} ${p.email} ${p.title} ${p.team} ${p.location} ${p.skills.join(" ")}`.toLowerCase();
-    return (!q.trim() || hay.includes(q.trim().toLowerCase())) && (!team || p.team === team) && (!skill || p.skills.includes(skill));
+    const unitNames = (p.unitNames ?? []).join(" ");
+    const hay = `${p.name} ${p.email} ${p.title} ${p.team} ${unitNames} ${p.location} ${p.skills.join(" ")}`.toLowerCase();
+    return (!q.trim() || hay.includes(q.trim().toLowerCase())) && (!team || p.team === team) && (!unitId || (p.unitIds ?? []).includes(unitId)) && (!skill || p.skills.includes(skill));
   });
   return (
     <>
@@ -76,6 +97,12 @@ function Directory({ people, me }: { people: StaffPerson[]; me: string }) {
         <Select aria-label="Filter by team" value={team} onChange={(e) => setTeam(e.target.value)} className="w-full sm:w-44" data-testid="staff-team">
           <option value="">All teams</option>{teams.map((t) => <option key={t} value={t}>{t}</option>)}
         </Select>
+        {units.length > 0 && (
+          <Select aria-label="Filter by unit" value={unitId} onChange={(e) => setUnitId(e.target.value)} className="w-full sm:w-48" data-testid="staff-unit">
+            <option value="">All units</option>
+            {units.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.kind})</option>)}
+          </Select>
+        )}
         <Select aria-label="Filter by skill" value={skill} onChange={(e) => setSkill(e.target.value)} className="w-full sm:w-44" data-testid="staff-skill">
           <option value="">All skills</option>{skills.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
@@ -84,7 +111,7 @@ function Directory({ people, me }: { people: StaffPerson[]; me: string }) {
       {!shown.length ? (
         <EmptyState icon={<IconUser className="h-5 w-5" />} title={people.length ? "No one matches" : "No staff yet"}
           body={people.length ? "Try another name, team or skill." : "Invite your team in Settings > Team and they show up here."}
-          action={people.length ? <Button size="sm" variant="secondary" onClick={() => { setQ(""); setTeam(""); setSkill(""); }}>Clear filters</Button> : <Link to="/app/settings/team" className="text-sm font-medium text-brand hover:underline">Open Team settings</Link>} />
+          action={people.length ? <Button size="sm" variant="secondary" onClick={() => { setQ(""); setTeam(""); setUnitId(""); setSkill(""); }}>Clear filters</Button> : <Link to="/app/settings/team" className="text-sm font-medium text-brand hover:underline">Open Team settings</Link>} />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="staff-list">
           {shown.map((p) => (
@@ -96,6 +123,11 @@ function Directory({ people, me }: { people: StaffPerson[]; me: string }) {
                   <span className="block truncate text-[13px] text-muted">{[p.title, p.team].filter(Boolean).join(" · ") || "No title yet"}</span>
                   {p.managerUserId && byId.get(p.managerUserId) && <span className="block truncate text-[12.5px] text-subtle">Reports to {byId.get(p.managerUserId)!.name}</span>}
                   {p.location && <span className="mt-0.5 flex items-center gap-1 truncate text-[12.5px] text-subtle"><IconMapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{p.location}</span>}
+                  {!!(p.unitIds && p.unitIds.length) && (
+                    <span className="mt-1.5 flex flex-wrap gap-1">
+                      {p.unitIds.slice(0, 3).map((id) => unitById.get(id)).filter(Boolean).map((u) => <Badge key={u!.id} tone="brand">{u!.name}</Badge>)}
+                    </span>
+                  )}
                   {!!p.skills.length && <span className="mt-2 flex flex-wrap gap-1">{p.skills.slice(0, 4).map((s) => <Badge key={s}>{s}</Badge>)}{p.skills.length > 4 && <Badge>+{p.skills.length - 4}</Badge>}</span>}
                 </span>
               </Link>
@@ -108,7 +140,7 @@ function Directory({ people, me }: { people: StaffPerson[]; me: string }) {
 }
 
 /** A simple org tree (WAI-ARIA tree): Up and Down move, Right opens or steps in, Left closes or steps out, Enter opens the profile. */
-export function OrgChart({ people }: { people: StaffPerson[] }) {
+export function OrgChart({ people, units = [] }: { people: StaffPerson[]; units?: StaffOrgUnit[] }) {
   const navigate = useNavigate();
   const nodes = useMemo(() => orgTree(people), [people]);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -139,31 +171,55 @@ export function OrgChart({ people }: { people: StaffPerson[] }) {
     } else if (e.key === "Enter") { e.preventDefault(); navigate(`/app/contacts/staff/${encodeURIComponent(id)}`); }
   };
   return (
-    <div className="rounded-xl border border-line bg-surface p-2 sm:p-3">
-      <p id="org-help" className="px-2 pb-2 text-[12.5px] text-subtle">Use arrow keys to move and open branches, Enter to open a profile.</p>
-      <ul role="tree" aria-label="Org chart" aria-describedby="org-help" data-testid="org-tree">
-        {visible.map((i) => {
-          const n = nodes[i]; const id = n.person.userId; const kids = hasKids(i);
-          return (
-            <li key={id} role="treeitem" aria-level={n.depth + 1} aria-expanded={kids ? !closed.has(id) : undefined} aria-selected={focus === id}
-              tabIndex={(focus ?? nodes[0].person.userId) === id ? 0 : -1} ref={(el) => { if (el) refs.current.set(id, el); else refs.current.delete(id); }}
-              onKeyDown={(e) => onKey(e, i)} onFocus={() => setFocus(id)}
-              className="flex min-h-11 items-center gap-2 rounded-lg pr-2 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-brand"
-              style={{ paddingLeft: `${Math.min(n.depth, 8) * 20 + 4}px` }} data-testid="org-node">
-              {kids ? (
-                <button type="button" tabIndex={-1} aria-label={closed.has(id) ? `Open ${n.person.name}'s team` : `Close ${n.person.name}'s team`}
-                  onClick={() => setClosed((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; })}
-                  className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-fill">
-                  {closed.has(id) ? <IconChevronRight className="h-4 w-4" aria-hidden="true" /> : <IconChevronDown className="h-4 w-4" aria-hidden="true" />}
-                </button>
-              ) : <span className="w-7" aria-hidden="true" />}
-              <Avatar label={n.person.name} className="h-7 w-7 shrink-0" />
-              <Link to={`/app/contacts/staff/${encodeURIComponent(id)}`} tabIndex={-1} className="min-w-0 flex-1 truncate text-[14px] text-fg hover:underline">{n.person.name}</Link>
-              <span className="hidden truncate text-[13px] text-muted sm:block">{[n.person.title, n.person.team].filter(Boolean).join(" · ")}</span>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="space-y-4">
+      <div className="rounded-xl border border-line bg-surface p-2 sm:p-3">
+        <p id="org-help" className="px-2 pb-2 text-[12.5px] text-subtle">Use arrow keys to move and open branches, Enter to open a profile.</p>
+        <ul role="tree" aria-label="Org chart" aria-describedby="org-help" data-testid="org-tree">
+          {visible.map((i) => {
+            const n = nodes[i]; const id = n.person.userId; const kids = hasKids(i);
+            return (
+              <li key={id} role="treeitem" aria-level={n.depth + 1} aria-expanded={kids ? !closed.has(id) : undefined} aria-selected={focus === id}
+                tabIndex={(focus ?? nodes[0].person.userId) === id ? 0 : -1} ref={(el) => { if (el) refs.current.set(id, el); else refs.current.delete(id); }}
+                onKeyDown={(e) => onKey(e, i)} onFocus={() => setFocus(id)}
+                className="flex min-h-11 items-center gap-2 rounded-lg pr-2 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-brand"
+                style={{ paddingLeft: `${Math.min(n.depth, 8) * 20 + 4}px` }} data-testid="org-node">
+                {kids ? (
+                  <button type="button" tabIndex={-1} aria-label={closed.has(id) ? `Open ${n.person.name}'s team` : `Close ${n.person.name}'s team`}
+                    onClick={() => setClosed((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; })}
+                    className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-fill">
+                    {closed.has(id) ? <IconChevronRight className="h-4 w-4" aria-hidden="true" /> : <IconChevronDown className="h-4 w-4" aria-hidden="true" />}
+                  </button>
+                ) : <span className="w-7" aria-hidden="true" />}
+                <Avatar label={n.person.name} className="h-7 w-7 shrink-0" />
+                <Link to={`/app/contacts/staff/${encodeURIComponent(id)}`} tabIndex={-1} className="min-w-0 flex-1 truncate text-[14px] text-fg hover:underline">{n.person.name}</Link>
+                <span className="hidden truncate text-[13px] text-muted sm:block">{[n.person.title, n.person.team].filter(Boolean).join(" · ")}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      {units.length > 0 && (
+        <div className="rounded-xl border border-line bg-surface p-4" data-testid="org-structure-summary">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-fg">Departments and teams</h2>
+            <Link to="/app/settings/team?tab=structure" className="text-xs font-medium text-brand-hover hover:underline">Manage in Team settings</Link>
+          </div>
+          <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {units.map((u) => (
+              <li key={u.id} className="rounded-lg border border-line bg-canvas p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm font-medium text-fg">{u.name}</span>
+                  <Badge>{u.kind}</Badge>
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  {u.memberCount} {u.memberCount === 1 ? "member" : "members"}
+                  {u.lead ? `, lead: ${u.lead.name}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

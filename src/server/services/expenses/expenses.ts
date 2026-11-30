@@ -23,7 +23,7 @@ import {
 } from "@/shared/expenses";
 import { featureOn, featureVariesByWorkspace } from "../console/flags"; // OPS1 feature flags
 
-export type Actor = SuiteActor & { role?: "owner" | "admin" | "member" };
+export type Actor = SuiteActor;
 type Row = typeof expenses.$inferSelect;
 const isAdmin = (a: Actor) => a.role === "owner" || a.role === "admin";
 export const DAILY_RECEIPTS = 100; // per person per day, all sources
@@ -373,7 +373,7 @@ export function rebillLine(r: Pick<Row, "supplier" | "spentOn" | "note" | "total
   };
 }
 
-export async function rebillExpense(deps: Deps, a: Actor & { role: "owner" | "admin" | "member" }, id: string, docId: string) {
+export async function rebillExpense(deps: Deps, a: Actor, id: string, docId: string) {
   const { row, approver } = await rowFor(deps, a, id);
   if (row.userId !== a.userId && !approver) throw notFound("Expense");
   if (row.rebillDocId) throw new HttpError(409, "already_rebilled", "This expense is already on an invoice.");

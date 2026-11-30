@@ -23,6 +23,7 @@
  * extra write); a bounded range read, never a scan of the workspace's audit log.
  */
 import { and, asc, count, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import type { Deps } from "../../context";
 import { agentRuns, agentTriggers, auditLogs, members, organizations, projects, tasks, users } from "../../db/schema";
 import { decryptSecret, encryptSecret, hmacSha256Hex, randomToken, safeEqual } from "../../lib/crypto";
@@ -71,7 +72,7 @@ const bad = (message: string) => new HttpError(422, "validation_failed", message
 function assertAdmin(a: SuiteActor) {
   if (a.agentId) throw new HttpError(403, "agent_key_scope", "Agent keys can't manage triggers.");
   if (a.scope === "read") throw new HttpError(403, "read_only_key", "This key is read only.");
-  if (!a.system && (a.role === "member" || !a.role)) throw new HttpError(403, "forbidden", "Only workspace admins can manage agent triggers.");
+  if (!a.system && (!isWorkspaceAdminRole(a.role) || !a.role)) throw new HttpError(403, "forbidden", "Only workspace admins can manage agent triggers.");
 }
 
 // ------------------------------------------------------------------ schedule maths

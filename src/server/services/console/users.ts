@@ -16,6 +16,7 @@ import { effectivePlanId } from "../plans";
 import { iso, keysetPage, pageOut, type PageRequest, type Paged, type SortColumn } from "./workspaces";
 import type { PlanId } from "@/shared/plans";
 import { OPERATOR_ROLES, isOperatorRole } from "@/shared/operator-permissions";
+import type { WorkspaceRole } from "@/shared/roles";
 
 /** The platform operator roles stored in users.role (the shared list in src/shared/operator-permissions.ts). */
 export const CONSOLE_OPERATOR_ROLES = OPERATOR_ROLES;
@@ -97,7 +98,7 @@ export async function listUsers(deps: Pick<Deps, "db">, input: ListUsersInput): 
 
 export interface UserMembership {
   memberId: string; orgId: string; orgName: string; plan: PlanId; effectivePlan: PlanId; isDemo: boolean; suspendedAt: string | null;
-  role: "owner" | "admin" | "member"; kind: "human" | "agent"; joinedAt: string;
+  role: WorkspaceRole; kind: "human" | "agent"; joinedAt: string;
 }
 export interface UserLinkedAccount {
   id: string;

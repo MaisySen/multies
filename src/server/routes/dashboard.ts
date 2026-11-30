@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { AppEnv } from "../context";
+import { hasWorkspacePermission } from "@/shared/roles";
 import { requireAuth } from "../middleware";
 import { deliveries, domains, invitations, mailboxes, members, organizations } from "../db/schema";
 import { getOrgCached, getPlanCached, usage } from "../services/plans";
@@ -52,7 +53,7 @@ export function dashboardRoutes() {
       }).from(deliveries).where(and(eq(deliveries.orgId, orgId), gte(deliveries.createdAt, since)))
         .groupBy(sql`1`, deliveries.direction),
       // R39 security hotfix: members see the recent activity without IPs or the email addresses in it.
-      listAudit(db, orgId, { limit: 8 }).then((rows) => c.var.auth.role === "member" ? rows.map(memberSafeAudit) : rows),
+      listAudit(db, orgId, { limit: 8 }).then((rows) => !hasWorkspacePermission(c.var.auth.role, "security.audit.read") ? rows.map(memberSafeAudit) : rows),
     ]);
     const storage = { used: Number(stats?.storage ?? 0) };
     const today = Number(stats?.sentToday ?? 0);

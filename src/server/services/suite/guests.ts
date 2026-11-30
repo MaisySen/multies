@@ -10,9 +10,10 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { isMimeType, isSafeToken, looksLikeEmail } from "../../lib/input-checks";
 import type { Deps } from "../../context";
-import { docs, organizations, projectGuests, sendApprovals, taskFiles, tasks } from "../../db/schema";
-import { HttpError, notFound } from "../../lib/errors";
+import { docs, organizations, projectGuests, projects, sendApprovals, taskFiles, tasks } from "../../db/schema";
+import { badRequest, HttpError, notFound } from "../../lib/errors";
 import { hmacSha256Hex, randomToken, safeEqual, sha256Hex } from "../../lib/crypto";
+import { inIds } from "../../lib/sql-chunks";
 import { assertWritable, createdBy, iso, recordWrite, sortableId, type SuiteActor } from "./common";
 import { addComment, getProject, listComments, listTasks, resolveTaskId, type Task } from "./tasks";
 import { listFields } from "./fields";
@@ -33,25 +34,65 @@ type ApprovalStatus = (typeof sendApprovals.$inferSelect)["status"];
  * it with confirmGuest (or hands a link with newGuestLink).
  */
 export const isHeldGuest = (g: Pick<GuestRow, "status" | "inviteHash" | "approvalId">) => g.status === "pending" && !g.inviteHash && !g.approvalId;
-export function presentGuest(g: GuestRow, approvalStatus: ApprovalStatus | null = null) {
+export function presentGuest(
+  g: GuestRow,
+  approvalStatus: ApprovalStatus | null = null,
+  project?: { name: string; key: string } | null,
+  now = new Date(),
+) {
   return {
     id: g.id, projectId: g.projectId, email: g.email, name: g.name, status: g.status,
+    ...(project ? { projectName: project.name, projectKey: project.key } : {}),
     invitedBy: { type: g.invitedByType, id: g.invitedById }, approvalId: g.approvalId,
     /** For an agent's invite: where its email stands in the approval queue. */
     approvalStatus: g.approvalId ? approvalStatus : null,
     /** AIS1: made by a key or a connected app; nothing is sent until a person confirms it. */
     awaitingConfirmation: isHeldGuest(g),
-    lastSeenAt: iso(g.lastSeenAt), inviteExpiresAt: iso(g.inviteExpiresAt), createdAt: g.createdAt.toISOString(),
+    lastSeenAt: iso(g.lastSeenAt), inviteExpiresAt: iso(g.inviteExpiresAt),
+    expiresAt: iso(g.expiresAt),
+    expired: !!(g.expiresAt && g.expiresAt <= now),
+    createdAt: g.createdAt.toISOString(),
   };
 }
 export type Guest = ReturnType<typeof presentGuest>;
 
 export async function listGuests(deps: Deps, orgId: string, projectId: string) {
-  await getProject(deps, orgId, projectId); // 404 for another workspace's project
+  const project = await getProject(deps, orgId, projectId); // 404 for another workspace's project
   const rows = await deps.db.select({ g: projectGuests, approval: sendApprovals.status }).from(projectGuests)
     .leftJoin(sendApprovals, eq(sendApprovals.id, projectGuests.approvalId))
     .where(and(eq(projectGuests.orgId, orgId), eq(projectGuests.projectId, projectId))).orderBy(desc(projectGuests.createdAt));
-  return rows.filter((r) => r.g.status !== "revoked").map((r) => presentGuest(r.g, r.approval));
+  const now = deps.now();
+  return rows
+    .filter((r) => r.g.status !== "revoked")
+    .map((r) => presentGuest(r.g, r.approval, { name: project.name, key: project.key }, now));
+}
+
+export async function listWorkspaceGuests(
+  deps: Deps,
+  orgId: string,
+  opts: { status?: "pending" | "active" | "expired" } = {},
+) {
+  const rows = await deps.db
+    .select({
+      g: projectGuests,
+      approval: sendApprovals.status,
+      projectName: projects.name,
+      projectKey: projects.key,
+    })
+    .from(projectGuests)
+    .innerJoin(projects, and(eq(projects.id, projectGuests.projectId), isNull(projects.deletedAt)))
+    .leftJoin(sendApprovals, eq(sendApprovals.id, projectGuests.approvalId))
+    .where(eq(projectGuests.orgId, orgId))
+    .orderBy(desc(projectGuests.createdAt));
+  const now = deps.now();
+  return rows
+    .filter((r) => r.g.status !== "revoked")
+    .map((r) => presentGuest(r.g, r.approval, { name: r.projectName, key: r.projectKey }, now))
+    .filter((g) => {
+      if (!opts.status) return true;
+      if (opts.status === "expired") return g.expired;
+      return g.status === opts.status && !g.expired;
+    });
 }
 
 function inviteText(inviter: string, org: string, project: string) {
@@ -66,7 +107,7 @@ function inviteText(inviter: string, org: string, project: string) {
  * through its approval queue as mail from its inbox, link and all). Wave 2 review X11: such rows made before no longer
  * open (acceptInvite), and migration 0182 holds the ones still waiting for a person to confirm.
  */
-export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: string, input: { email: string; name?: string }) {
+export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: string, input: { email: string; name?: string; expiresAt?: string | null }) {
   assertWritable(actor);
   const project = await getProject(deps, actor.orgId, projectId);
   const email = input.email.trim().toLowerCase();
@@ -84,10 +125,21 @@ export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: stri
   }
   const token = randomToken(32);
   const now = deps.now();
+  let expiresAt: Date | null | undefined = undefined;
+  if (input.expiresAt !== undefined) {
+    if (input.expiresAt === null || input.expiresAt === "") {
+      expiresAt = null;
+    } else {
+      const parsed = new Date(input.expiresAt);
+      if (Number.isNaN(parsed.getTime()) || parsed <= now) throw badRequest("Guest access expiry must be a future date.");
+      expiresAt = parsed;
+    }
+  }
   const by = createdBy(actor);
   const values = {
     name: (input.name ?? existing?.name ?? "").trim().slice(0, 80), status: existing?.status === "active" ? "active" as const : "pending" as const,
     inviteHash: held ? null : await sha256Hex(token), inviteExpiresAt: new Date(now.getTime() + INVITE_DAYS * 86_400_000),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
     ...(held ? { approvalId: null } : {}),
     invitedByType: (by.createdByType === "agent" ? "agent" : "member") as "agent" | "member", invitedById: by.createdById, updatedAt: now,
   };
@@ -174,6 +226,55 @@ export async function revokeGuest(deps: Deps, actor: SuiteActor, guestId: string
   return { ok: true as const };
 }
 
+export async function updateGuestExpiry(deps: Deps, actor: SuiteActor, guestId: string, expiresAt: Date | null) {
+  assertWritable(actor);
+  const g = await deps.db.select().from(projectGuests).where(and(eq(projectGuests.orgId, actor.orgId), eq(projectGuests.id, guestId))).get();
+  if (!g || g.status === "revoked") throw notFound("Guest");
+  const now = deps.now();
+  if (expiresAt && Number.isNaN(expiresAt.getTime())) throw badRequest("Choose a valid expiry date.");
+  await deps.db.update(projectGuests).set({ expiresAt, updatedAt: now }).where(eq(projectGuests.id, g.id));
+  const updated = (await deps.db.select().from(projectGuests).where(eq(projectGuests.id, g.id)).get())!;
+  const project = await getProject(deps, actor.orgId, g.projectId).catch(() => null);
+  await recordWrite(deps, actor, {
+    entityType: "project",
+    entityId: g.projectId,
+    op: "update",
+    verb: "updated_guest_expiry",
+    data: { guestId: g.id, email: g.email, expiresAt: iso(expiresAt) },
+  });
+  return presentGuest(updated, null, project ? { name: project.name, key: project.key } : null, now);
+}
+
+export async function bulkRevokeGuests(deps: Deps, actor: SuiteActor, ids: string[]) {
+  assertWritable(actor);
+  const uniqueIds = [...new Set(ids.map((x) => x.trim()).filter(Boolean))];
+  if (!uniqueIds.length) throw badRequest("Choose at least one guest to revoke.");
+  const rows = await deps.db
+    .select()
+    .from(projectGuests)
+    .where(and(eq(projectGuests.orgId, actor.orgId), inIds(projectGuests.id, uniqueIds)));
+  const activeRows = rows.filter((g) => g.status !== "revoked");
+  if (!activeRows.length) return { ok: true as const, revoked: 0 };
+  const targetIds = activeRows.map((g) => g.id);
+  const now = deps.now();
+  await deps.db
+    .update(projectGuests)
+    .set({ status: "revoked", sessionHash: null, inviteHash: null, updatedAt: now })
+    .where(and(eq(projectGuests.orgId, actor.orgId), inIds(projectGuests.id, targetIds)));
+  for (const g of activeRows) {
+    await recordWrite(deps, actor, {
+      entityType: "project",
+      entityId: g.projectId,
+      op: "update",
+      verb: "removed_guest",
+      data: { guestId: g.id, email: g.email, bulk: true },
+      event: "guest.revoked",
+      eventData: { guest: presentGuest({ ...g, status: "revoked" }, null, null, now) },
+    });
+  }
+  return { ok: true as const, revoked: activeRows.length };
+}
+
 // ---------------------------------------------------------------- the guest's side
 
 /** Trades an invite token for a session. Returns the cookie value. */
@@ -183,6 +284,7 @@ export async function acceptInvite(deps: Deps, token: string) {
   const now = deps.now();
   if (!g || g.status === "revoked") throw new HttpError(404, "invite_not_found", "This invite link is not valid. Ask for a new one.");
   if (!g.inviteExpiresAt || g.inviteExpiresAt < now) throw new HttpError(410, "invite_expired", "This invite link has expired. Ask for a new one.");
+  if (g.expiresAt && g.expiresAt <= now) throw new HttpError(410, "invite_expired", "This guest access has expired. Ask the workspace for renewed access.");
   // AIS1 (row 1): an invite made before the fix to an address that reaches an AI agent never opens.
   await refuseAgentAddress(deps, g.email, { action: "guest.join_refused", orgId: g.orgId, metadata: { guestId: g.id } });
   // Wave 2 review X11: an agent's invite made the old way (its approval mail held the link, so the agent held it too)
@@ -216,9 +318,10 @@ export async function resolveGuest(deps: Deps, cookie: string | undefined): Prom
   if (!id || !secret || !isSafeToken(id)) return null;
   const g = await deps.db.select().from(projectGuests).where(eq(projectGuests.id, id)).get();
   if (!g || g.status !== "active" || !g.sessionHash) return null;
+  const now = deps.now();
+  if (g.expiresAt && g.expiresAt <= now) return null;
   // R41: a later device's session (id.nonce.signature) or the first device's stored one (id.secret).
   if (sig ? !safeEqual(sig, await deviceSig(deps, g.id, secret, g.sessionHash)) : g.sessionHash !== await sha256Hex(secret)) return null;
-  const now = deps.now();
   if (!g.lastSeenAt || now.getTime() - g.lastSeenAt.getTime() > 3_600_000) await deferrableWrite(deps, "last_seen", `guest:${g.id}`, () => deps.db.update(projectGuests).set({ lastSeenAt: now }).where(eq(projectGuests.id, g.id))); // R32: deferrable
   return { guest: g, actor: { orgId: g.orgId, userId: "", email: g.email, name: `${g.name || g.email} (guest)`, role: "member" } };
 }

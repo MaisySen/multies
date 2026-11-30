@@ -37,7 +37,13 @@ import { AI_OFF_MESSAGE } from "@/shared/ask-td1"; // TD1: AI trust gate
  */
 export const globalCap = (deps: Deps) => Math.min(GLOBAL_DAILY_UNITS, deps.config.aiGlobalDailyUnits ?? GLOBAL_DAILY_UNITS);
 /** Each workspace's share of the free daily units, by plan. The only place these numbers live. */
-export const AI_DAILY_UNITS: Record<PlanId, number> = { starter: 500, pro: 2_000, business: 4_000 };
+export const AI_DAILY_UNITS: Record<PlanId, number> = {
+  starter: 500,
+  pro: 2_000,
+  business: 4_000,
+  enterprise: 8_000,
+  owner: 8_000,
+};
 /** One call may reserve at most this much; callers split bigger work (translation batches, chunks). */
 export const MAX_UNITS_PER_CALL = 1_200;
 export const GLOBAL_ROW = "*";

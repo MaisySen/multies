@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Deps } from "../context";
 import { passkeysDes1 } from "../db/schema-des1";
+import { isPrivilegedRole } from "@/shared/roles";
 
 /** Grace window given to workspace owners and admins to enable 2FA or add a passkey. */
 export const ADMIN_MFA_GRACE_DAYS = 7;
@@ -28,7 +29,7 @@ export function adminMfaState(input: {
   required: boolean;
   rolloutAt: Date;
 }): AdminMfaState {
-  const enforced = input.required && !input.isDemo && !input.impersonating && (input.role === "owner" || input.role === "admin");
+  const enforced = input.required && !input.isDemo && !input.impersonating && isPrivilegedRole(input.role);
   if (!enforced) return { enforced: false, satisfied: true, blocked: false, graceEndsAt: null, daysLeft: null };
   const satisfied = input.twoFactorEnabled || input.hasPasskey;
   if (satisfied) return { enforced: true, satisfied: true, blocked: false, graceEndsAt: null, daysLeft: null };

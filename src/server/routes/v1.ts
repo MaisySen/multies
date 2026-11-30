@@ -14,6 +14,7 @@ import type { AppEnv } from "../context";
 import { mailboxes } from "../db/schema";
 import { claimFreeAddress } from "../services/free-address";
 import { HttpError, unauthorized } from "../lib/errors";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { idempotency, idempotentCreate } from "../lib/idempotency"; // R53: idempotentCreate for webhook endpoints
 import { audit } from "../services/audit";
 import { assertMayDeleteMailbox, assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, makeMailboxShared, updateMailbox } from "../services/addresses";
@@ -239,7 +240,7 @@ const workspaceKeyOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
  * (Wave 1 review V6) one whose maker left the workspace.
  */
 const memberKeyCheck = (c: Context<AppEnv>) => {
-  if (c.var.auth.role === "member") throw new HttpError(403, "agent_member_key_scope", "A key with the member role (an agent member's key, or one whose maker is now a member or has left the workspace) works with tasks, projects, docs, chat, meetings, goals and people. Use a key an owner or admin made for this.");
+  if (!isWorkspaceAdminRole(c.var.auth.role)) throw new HttpError(403, "agent_member_key_scope", "A key with the member role (an agent member's key, or one whose maker is now a member or has left the workspace) works with tasks, projects, docs, chat, meetings, goals and people. Use a key an owner or admin made for this.");
 };
 const memberKeyReadOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.req.method !== "GET") memberKeyCheck(c);

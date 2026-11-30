@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import type { AppEnv } from "../context";
 import type { DB } from "../db";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { userThemes, workspaceBrandLogos, workspaceBranding } from "../db/schema";
 import { audit } from "../services/audit";
 import { HttpError, notFound } from "../lib/errors";
@@ -66,7 +67,7 @@ export function brandingRoutes() {
     .get("/", requireAuth, async (c) => {
       const { auth, deps } = c.var;
       const [brand, personal] = await Promise.all([getBrand(deps.db, auth.orgId), personalFor(deps.db, auth.userId, auth.orgId)]);
-      return c.json({ orgId: auth.orgId, brand, personal, canEdit: auth.role !== "member", css: brandCss(brand, personal), checks: checkBrand(brand) });
+      return c.json({ orgId: auth.orgId, brand, personal, canEdit: isWorkspaceAdminRole(auth.role), css: brandCss(brand, personal), checks: checkBrand(brand) });
     })
     .put("/", requireAuth, requireAdmin, async (c) => {
       const patch = await parseBody(c, BrandPatchSchema);

@@ -8,6 +8,7 @@ import { domains, linkHosts } from "../../db/schema";
 import { badRequest, conflict, forbidden, notFound } from "../../lib/errors";
 import type { LinkHostInfo } from "@/shared/links";
 import { forgetHost } from "./public";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export const LINK_HOST_TARGET = "links.multies.si";
 const SUB_RE = /^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/;
@@ -20,12 +21,12 @@ export async function getHost(deps: Deps, auth: AuthContext): Promise<LinkHostIn
   const def = `${deps.config.appUrl.replace(/\/+$/, "")}/l`;
   return {
     host: h?.host ?? null, status: h?.status ?? "none", defaultBase: def, base: h?.status === "live" ? `https://${h.host}` : def,
-    verifiedDomains: verified, canEdit: auth.role !== "member", target: LINK_HOST_TARGET,
+    verifiedDomains: verified, canEdit: isWorkspaceAdminRole(auth.role), target: LINK_HOST_TARGET,
   };
 }
 
 export async function setHost(deps: Deps, auth: AuthContext, input: { domainId: string; sub: string }): Promise<LinkHostInfo> {
-  if (auth.role === "member") throw forbidden("Only admins can change the link domain.");
+  if (!isWorkspaceAdminRole(auth.role)) throw forbidden("Only admins can change the link domain.");
   const sub = String(input.sub ?? "").trim().toLowerCase();
   if (!SUB_RE.test(sub)) throw badRequest("Use letters, numbers or - for the name before your domain (like go).");
   const d = await deps.db.select({ id: domains.id, name: domains.name, status: domains.status }).from(domains).where(and(eq(domains.id, String(input.domainId ?? "")), eq(domains.orgId, auth.orgId))).get();
@@ -46,7 +47,7 @@ export async function setHost(deps: Deps, auth: AuthContext, input: { domainId: 
 
 /** Looks up the CNAME over DNS over HTTPS. DNS right moves the state on; going live needs the certificate on our side. */
 export async function checkHost(deps: Deps, auth: AuthContext): Promise<LinkHostInfo> {
-  if (auth.role === "member") throw forbidden("Only admins can check the link domain.");
+  if (!isWorkspaceAdminRole(auth.role)) throw forbidden("Only admins can check the link domain.");
   const h = await deps.db.select().from(linkHosts).where(eq(linkHosts.orgId, auth.orgId)).get();
   if (!h) throw notFound("Link domain");
   let ok: boolean;
@@ -61,7 +62,7 @@ export async function checkHost(deps: Deps, auth: AuthContext): Promise<LinkHost
 }
 
 export async function removeHost(deps: Deps, auth: AuthContext): Promise<LinkHostInfo> {
-  if (auth.role === "member") throw forbidden("Only admins can change the link domain.");
+  if (!isWorkspaceAdminRole(auth.role)) throw forbidden("Only admins can change the link domain.");
   const h = await deps.db.select().from(linkHosts).where(eq(linkHosts.orgId, auth.orgId)).get();
   if (h) { await deps.db.delete(linkHosts).where(eq(linkHosts.orgId, auth.orgId)); await forgetHost(h.host); }
   return getHost(deps, auth);

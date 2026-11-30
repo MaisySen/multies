@@ -11,6 +11,7 @@ import { getMailPrefs, readStatusOf, setMailPrefs } from "../services/mail/read-
 import { SplitCreate, SplitPatch, SplitPreview } from "@/shared/mail-splits";
 import { MailPrefsPatch, SplitReorder } from "./mail-splits-r31";
 import { idempotentCreate } from "../lib/idempotency"; // R55 (MB-239): same id on a 5xx retry
+import type { WorkspaceRole } from "@/shared/roles";
 
 const ErrorSchema = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }) });
 const err = (description: string) => ({ description, content: { "application/json": { schema: ErrorSchema } } });
@@ -19,7 +20,7 @@ const json = (description: string) => ({ description, content: { "application/js
 const body = (schema: any) => ({ body: { required: true, content: { "application/json": { schema } } } });
 const Id = z.object({ id: z.string().min(1).openapi({ param: { name: "id", in: "path" } }) });
 const MailboxQ = z.object({ mailboxId: z.string().max(64).optional().openapi({ param: { name: "mailboxId", in: "query" } }) });
-const actor = (c: Context<AppEnv>) => c.var.auth as unknown as SplitActor & { role?: "owner" | "admin" | "member" };
+const actor = (c: Context<AppEnv>) => c.var.auth as unknown as SplitActor & { role?: WorkspaceRole };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const send = (c: Context<AppEnv>, data: unknown, status: 200 | 201 = 200) => c.json(data as any, status) as any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

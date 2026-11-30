@@ -17,6 +17,7 @@ import { DEFAULT_COUNTRY, DEFAULT_TIMEZONE, isCountry } from "@/shared/locale";
 import { autoWorkspaceName } from "@/shared/person-name";
 import { REFERRAL_COOKIE } from "@/shared/referral-link";
 import { isOperatorRole } from "@/shared/operator-permissions";
+import { hasWorkspacePermission, isPrivilegedRole, isWorkspaceAdminRole, type WorkspacePermission } from "@/shared/roles";
 import { legacyOwnerAccessAllowed } from "./legacy-owner-access";
 import { activeImpersonationFor, closeImpersonationSockets, ALWAYS_BLOCKED_MESSAGE, impersonationBlock, VIEW_ONLY_MESSAGE } from "../services/console/impersonation"; // OPS1 impersonation
 
@@ -149,7 +150,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   // have signed in this session through an SSO provider.
   // OPS1 impersonation: support can open a workspace that requires SSO (the operator signed in to the console instead).
   const ssoBlocked = impersonation ? false : ssoBlocks(requireSso, member.role, loginMethod);
-  const checkMfa = deps.config.adminMfaRequired && !isDemo && !impersonation && (member.role === "owner" || member.role === "admin") && !s.user.twoFactorEnabled;
+  const checkMfa = deps.config.adminMfaRequired && !isDemo && !impersonation && isPrivilegedRole(member.role) && !s.user.twoFactorEnabled;
   const hasPasskey = checkMfa ? await userHasPasskey(deps, s.user.id) : false;
   const mfa = adminMfaState({
     role: member.role, isDemo, impersonating: !!impersonation, twoFactorEnabled: !!s.user.twoFactorEnabled, hasPasskey,
@@ -382,9 +383,17 @@ export const requirePlatformAdmin: MiddlewareHandler<AppEnv> = async (c, next) =
 
 /** Owners and admins only. */
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.var.auth.role === "member") throw forbidden("Only workspace admins can do that.");
+  if (!isWorkspaceAdminRole(c.var.auth.role)) throw forbidden("Only workspace admins can do that.");
   await next();
 };
+
+/** Enforces a workspace permission from the centralized role matrix. */
+export function requirePermission(perm: WorkspacePermission, message = "You do not have permission to do that."): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (!hasWorkspacePermission(c.var.auth.role, perm)) throw forbidden(message);
+    await next();
+  };
+}
 
 
 /**

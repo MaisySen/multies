@@ -16,7 +16,9 @@ import { verifyPassword } from "../lib/crypto";
 import { authHeaders } from "../lib/host-cookie";
 import { DbRateLimitStore, RateLimiter } from "../lib/rate-limit";
 import { audit } from "../services/audit";
-import { peekOrgCached } from "../services/plans";
+import { effectivePlanId, peekOrgCached } from "../services/plans";
+import { featuresForPlan } from "@/shared/plans";
+import { isWorkspaceAdminRole, permissionsForRole, type InvitableRole } from "@/shared/roles";
 import { IsolateCache } from "../lib/isolate-cache";
 import { CHECK_DEMO_DAILY_CAP, CHECK_DEMO_SLUG_PREFIX, createDemoWorkspace, isInternalCheck } from "../services/demo";
 import { runDueJobs } from "../services/jobs";
@@ -75,7 +77,7 @@ async function myPendingInvites(deps: AppEnv["Variables"]["deps"], auth: AppEnv[
     .limit(5);
   if (!rows.length) return [];
   const mine = new Set((await deps.db.select({ orgId: members.organizationId }).from(members).where(eq(members.userId, auth.userId))).map((m) => m.orgId));
-  return rows.filter((r) => !mine.has(r.orgId)).map((r) => ({ token: r.id, organization: { name: r.orgName }, role: (r.role ?? "member") as "admin" | "member", invitedBy: r.inviter }));
+  return rows.filter((r) => !mine.has(r.orgId)).map((r) => ({ token: r.id, organization: { name: r.orgName }, role: (r.role ?? "member") as InvitableRole, invitedBy: r.inviter }));
 }
 
 /*
@@ -252,16 +254,30 @@ export function accountRoutes() {
       // in it before it was onboarded, is not asked for their name and zone again (for example after
       // a sign in move gives them a new sign in identity). They use the workspace zone until they
       // set their own in Settings.
-      const established = workspaceOnboarded && (auth.role !== "member" || personPredates(prefs?.createdAt, onboardedAt));
+      const established = workspaceOnboarded && (isWorkspaceAdminRole(auth.role) || personPredates(prefs?.createdAt, onboardedAt));
       // OPS1 impersonation: the banner's data; and while viewed, no onboarding or invite prompt (those would write).
       const imp = auth.impersonation ?? null;
+      const effectivePlan = effectivePlanId(org);
       return c.json({
         user: { id: auth.userId, email: auth.email, name: auth.name, emailVerified: !!auth.emailVerified, twoFactor: !!auth.twoFactor, platformAdmin: isOperatorRole(auth.platformRole), timezone: prefs?.timezone ?? (established ? org?.timezone ?? null : null), locale: prefs?.locale ?? null },
-        organization: org ? { id: org.id, name: org.name, plan: org.plan, isDemo: org.isDemo, role: auth.role, timezone: org.timezone, country: org.country, requireSso: org.requireSso, onboarded: workspaceOnboarded } : null,
+        organization: org ? {
+          id: org.id,
+          name: org.name,
+          plan: org.plan,
+          effectivePlan,
+          isDemo: org.isDemo,
+          role: auth.role,
+          permissions: permissionsForRole(auth.role),
+          features: featuresForPlan(effectivePlan),
+          timezone: org.timezone,
+          country: org.country,
+          requireSso: org.requireSso,
+          onboarded: workspaceOnboarded,
+        } : null,
         // A short onboarding once per person (their zone and language), plus the workspace's name, country and zone for its owner or admins.
         onboarding: {
           needed: !imp && !!org && !org.isDemo && !prefs?.timezone && !established,
-          workspace: !imp && !!org && !org.isDemo && !workspaceOnboarded && auth.role !== "member",
+          workspace: !imp && !!org && !org.isDemo && !workspaceOnboarded && isWorkspaceAdminRole(auth.role),
         },
         session: {
           loginMethod: auth.loginMethod ?? "email", ssoBlocked: !!auth.ssoBlocked,
@@ -292,7 +308,7 @@ export function accountRoutes() {
       // made from a raw email before R56) is renamed after the name the person just gave, once.
       const firstOnboarding = !readOrgMeta(org.metadata).onboardedAt;
       const rename = input.company || (firstOnboarding && /'s workspace$/.test(org.name) && org.name !== autoWorkspaceName(input.name) ? autoWorkspaceName(input.name) : null);
-      if (auth.role !== "member" && !org.isDemo && (rename || input.country || input.workspaceTimezone)) {
+      if (isWorkspaceAdminRole(auth.role) && !org.isDemo && (rename || input.country || input.workspaceTimezone)) {
         await deps.db.update(organizations).set({
           ...(rename ? { name: rename } : {}),
           ...(input.country ? { country: input.country } : {}),

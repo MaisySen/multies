@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { sqliteTable, sqliteView, text, integer, real, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, sqliteView, text, integer, real, index, uniqueIndex, primaryKey, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 const ts = (name: string) => integer(name, { mode: "timestamp_ms" });
 const createdAt = () => ts("created_at").notNull().$defaultFn(() => new Date());
@@ -47,7 +47,7 @@ export const organizations = sqliteTable("organizations", {
   slug: text("slug"),
   logo: text("logo"),
   metadata: text("metadata"),
-  plan: text("plan", { enum: ["starter", "pro", "business"] }).notNull().default("starter"),
+  plan: text("plan", { enum: ["starter", "pro", "business", "enterprise", "owner"] }).notNull().default("starter"),
   /** IANA zone used to show dates to the team. */
   // The column default stays as first made (changing it rebuilds the table); every insert sets the zone.
   timezone: text("timezone").notNull().default("Australia/Sydney"),
@@ -117,9 +117,11 @@ export const members = sqliteTable("members", {
   id: text("id").primaryKey(),
   organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  role: text("role", { enum: ["owner", "admin", "member"] }).notNull().default("member"),
+  role: text("role", { enum: ["owner", "admin", "billing_admin", "security_admin", "team_lead", "member", "guest"] }).notNull().default("member"),
   /** `agent`: an AI agent member. Its user row has no password or sign-in; it acts only through its own API keys. */
   kind: text("kind", { enum: ["human", "agent"] }).notNull().default("human"),
+  /** Seat licence tier for Business and Enterprise per-seat licence management. */
+  licenceTier: text("licence_tier", { enum: ["free", "standard", "business", "enterprise"] }).notNull().default("standard"),
   /** Shown in People and on the member card, e.g. "Head of Product". */
   title: text("title"),
   bio: text("bio"),
@@ -1648,6 +1650,7 @@ export const projectGuests = sqliteTable("project_guests", {
   inviteExpiresAt: ts("invite_expires_at"),
   sessionHash: text("session_hash"),
   lastSeenAt: ts("last_seen_at"),
+  expiresAt: ts("expires_at"),
   invitedByType: text("invited_by_type", { enum: ["member", "agent"] }).notNull().default("member"),
   invitedById: text("invited_by_id"),
   /** When an agent invited the guest: the send approval that holds the invite email. */
@@ -1659,6 +1662,7 @@ export const projectGuests = sqliteTable("project_guests", {
   index("project_guests_org_idx").on(t.orgId),
   index("project_guests_invite_idx").on(t.inviteHash),
   index("project_guests_session_idx").on(t.sessionHash),
+  index("project_guests_org_expires_idx").on(t.orgId, t.expiresAt),
 ]);
 
 /** Files on a task, uploaded by members or guests. Small files stay in the database. */
@@ -5272,4 +5276,46 @@ export const aiActionProposals = sqliteTable("ai_action_proposals", {
   index("ai_action_proposals_actor_idx").on(t.orgId, t.actorUserId, t.status, t.createdAt),
   index("ai_action_proposals_msg_idx").on(t.messageId),
   index("ai_action_proposals_run_idx").on(t.runId),
+]);
+
+/** Wave J (MPLAT-5): formal company structure units (departments, teams, groups) with optional hierarchy and lead. */
+export const orgUnits = sqliteTable("org_units", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["department", "team", "group"] }).notNull().default("team"),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  description: text("description").notNull().default(""),
+  parentId: text("parent_id").references((): AnySQLiteColumn => orgUnits.id, { onDelete: "set null" }),
+  leadUserId: text("lead_user_id").references(() => users.id, { onDelete: "set null" }),
+  color: text("color"),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [
+  uniqueIndex("org_units_org_slug_uq").on(t.orgId, t.slug),
+  index("org_units_org_kind_idx").on(t.orgId, t.kind),
+  index("org_units_parent_idx").on(t.parentId),
+]);
+
+/** Wave J (MPLAT-5): membership inside an org unit (departments, teams, groups). */
+export const orgUnitMembers = sqliteTable("org_unit_members", {
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  unitId: text("unit_id").notNull().references(() => orgUnits.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role", { enum: ["lead", "member"] }).notNull().default("member"),
+  joinedAt: ts("joined_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [
+  primaryKey({ columns: [t.unitId, t.userId] }),
+  index("org_unit_members_org_user_idx").on(t.orgId, t.userId),
+]);
+
+/** Wave J (MPLAT-6): workspace per-seat licence allocations by tier. */
+export const orgLicences = sqliteTable("org_licences", {
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  tier: text("tier", { enum: ["free", "standard", "business", "enterprise"] }).notNull(),
+  seatLimit: integer("seat_limit").notNull().default(0),
+  updatedBy: text("updated_by"),
+  updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [
+  primaryKey({ columns: [t.orgId, t.tier] }),
 ]);

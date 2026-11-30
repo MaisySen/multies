@@ -4,7 +4,8 @@
  * Text is plain text everywhere (rendered as text, never as HTML).
  */
 
-export type Role = "owner" | "admin" | "member";
+import type { WorkspaceRole } from "./roles";
+export type Role = WorkspaceRole;
 export const isManagerRole = (r: Role | string | null | undefined) => r === "owner" || r === "admin";
 
 /* ------------------------------------------------------------------ checklist */

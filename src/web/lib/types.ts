@@ -1,13 +1,27 @@
-import type { Plan, PlanId } from "@/shared/plans";
+import type { Plan, PlanFeature, PlanId } from "@/shared/plans";
 import type { DnsCheckReport, ExpectedRecord } from "@/shared/dns";
 import type { Address, AuthResults, Folder } from "@/shared/mail";
 import type { PublicAnnouncement } from "@/shared/announcement";
+import type { InvitableRole, LicenceTier, WorkspacePermission, WorkspaceRole } from "@/shared/roles";
 
-export type { Plan, PlanId, DnsCheckReport, ExpectedRecord, Address, Folder };
+export type { Plan, PlanFeature, PlanId, DnsCheckReport, ExpectedRecord, Address, Folder, InvitableRole, LicenceTier, WorkspacePermission, WorkspaceRole };
 
 export interface Me {
   user: { id: string; email: string; name: string; emailVerified: boolean; twoFactor: boolean; platformAdmin: boolean; timezone?: string | null; locale?: string | null };
-  organization: { id: string; name: string; plan: PlanId; isDemo: boolean; role: "owner" | "admin" | "member"; timezone: string; country: string; requireSso?: boolean; onboarded?: boolean } | null;
+  organization: {
+    id: string;
+    name: string;
+    plan: PlanId;
+    effectivePlan?: PlanId;
+    isDemo: boolean;
+    role: WorkspaceRole;
+    permissions?: WorkspacePermission[];
+    features?: Record<PlanFeature, boolean>;
+    timezone: string;
+    country: string;
+    requireSso?: boolean;
+    onboarded?: boolean;
+  } | null;
   /** A short one time onboarding: the person's zone and language, and the workspace's name, country and zone for its admins. */
   onboarding?: { needed: boolean; workspace: boolean };
   session?: {
@@ -19,7 +33,7 @@ export interface Me {
   /** The person has a Multies password (an email and password account); Auth0-only people do not. */
   hasPassword?: boolean;
   /** R39 (MB-202): invitations for this person's confirmed address, in workspaces they haven't joined yet. */
-  pendingInvites?: { token: string; organization: { name: string }; role: "admin" | "member"; invitedBy: string | null }[];
+  pendingInvites?: { token: string; organization: { name: string }; role: InvitableRole; invitedBy: string | null }[];
   /** OPS1 feature flags: the /api/config flag booleans whose value differs for this workspace (useConfig merges them). */
   flags?: Record<string, boolean>;
   /** MPLAT-78: workspace feature flags delivered to signed-in sessions rather than unauthenticated /api/config. */
@@ -296,7 +310,7 @@ export interface OrgInfo {
   usage: { domains: number; mailboxes: number; aliases: number };
 }
 
-export type Role = "owner" | "admin" | "member";
+export type Role = WorkspaceRole;
 
 export interface TeamMember {
   userId: string;
@@ -305,6 +319,8 @@ export interface TeamMember {
   name: string;
   role: Role;
   kind: "human" | "agent";
+  licenceTier?: LicenceTier;
+  unitIds?: string[];
   /** AIS1: a person member whose address is an AI agent's inbox (joined before that was refused). */
   agentInbox?: boolean;
   title: string | null;
@@ -318,7 +334,7 @@ export interface TeamMember {
 export interface PendingInvite {
   id: string;
   email: string;
-  role: "admin" | "member";
+  role: InvitableRole;
   mailboxIds: string[];
   invitedByName: string | null;
   /** R25 (DF-4): the title and bio the invite carries, copied to the member on accept. */

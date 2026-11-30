@@ -10,6 +10,7 @@ import { readStatusOf } from "../services/mail/read-status";
 import { scopeOf } from "../services/suite/common";
 import { SPLIT_FIELDS, SPLIT_NAME_MAX, SPLIT_RULES_MAX, SPLIT_VALUE_MAX } from "@/shared/mail-splits";
 import type { Scoped } from "./mcp-server";
+import type { WorkspaceRole } from "@/shared/roles";
 import { mcpCreate } from "./mcp-idempotency"; // R53 (MB-239)
 
 type Tool = <A>(fn: (args: A) => Promise<unknown>) => (args: A) => Promise<unknown>;
@@ -17,7 +18,7 @@ const Rule = z.object({ field: z.enum(SPLIT_FIELDS), value: z.string().max(SPLIT
 const RULES_HELP = "Rules: fromContains, fromDomain (example.com), to (an address or a mailbox id), subjectContains, calendarInvite and fromTeammate (no value). match all (default) or any. leavesImportant (default true) takes matching mail out of Important and Other.";
 
 export function registerMailR31Tools(server: McpServer, deps: Deps, actor: Scoped, writable: () => void, tool: Tool) {
-  const a = actor as unknown as SplitActor & { role?: "owner" | "admin" | "member" };
+  const a = actor as unknown as SplitActor & { role?: WorkspaceRole };
   // PRIV1a: agents get their own mailboxes through the shared rule (never null: that was every mailbox).
   const scope = () => scopeOf(deps, a as unknown as Parameters<typeof scopeOf>[1]);
   const norm = (rules: { field: (typeof SPLIT_FIELDS)[number]; value?: string }[]) => rules.map((r) => ({ field: r.field, value: r.value ?? "" }));

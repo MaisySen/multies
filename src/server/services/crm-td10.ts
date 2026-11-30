@@ -16,7 +16,7 @@ import { assertWritable, sortableId, type SuiteActor } from "./suite/common";
 import { readableMailboxes, zoneOffset } from "./suite/dashboards";
 import { ANALYSIS_PERIODS, TEMPLATE_INFO, digitsOf, findNextStep, nextStepTitle, parseSignature, type AnalysisFilters, type AnalysisTemplate, ANALYSIS_TEMPLATES } from "../../shared/crm-td10";
 
-type Actor = SuiteActor & { role?: "owner" | "admin" | "member" };
+type Actor = SuiteActor;
 const DAY = 86_400_000;
 export const SCAN_DAYS = 14;
 export const SCAN_MAX = 150;

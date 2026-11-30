@@ -1,3 +1,5 @@
+import type { WorkspaceRole } from "./roles";
+
 /**
  * R126 People (flag PEOPLE_R126): shared shapes and the pure rules the server and the web both use. Staff profiles never
  * hold salary, tax or ID numbers; every field is on a fixed allow list with a length cap.
@@ -18,9 +20,10 @@ export const MAX_ITEMS = 40;
 export const MAX_SKILLS = 20;
 
 export interface StaffPerson {
-  userId: string; name: string; email: string; image: string | null; role: "owner" | "admin" | "member";
+  userId: string; name: string; email: string; image: string | null; role: WorkspaceRole;
   title: string; team: string; managerUserId: string | null; skills: string[]; startDate: string | null;
   location: string; phone: string; daysOff: number[];
+  unitIds?: string[]; unitNames?: string[];
 }
 export interface AwayEntry { id: string; userId: string; startDate: string; endDate: string; note: string }
 export interface TemplateItem { id: string; title: string; offsetDays: number; owner: ItemOwner }

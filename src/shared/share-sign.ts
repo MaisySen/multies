@@ -7,7 +7,13 @@ import type { PlanId } from "./plans";
 const MB = 1024 * 1024;
 
 /** Live bytes of share and signing files a workspace may keep at once, by plan. */
-export const KEPT_FILE_CAP: Record<PlanId, number> = { starter: 100 * MB, pro: 1024 * MB, business: 5 * 1024 * MB };
+export const KEPT_FILE_CAP: Record<PlanId, number> = {
+  starter: 100 * MB,
+  pro: 1024 * MB,
+  business: 5 * 1024 * MB,
+  enterprise: 10 * 1024 * MB,
+  owner: 20 * 1024 * MB,
+};
 /** Every workspace together, so the account stays inside the KV storage its plan includes. */
 export const KEPT_FILE_GLOBAL_CAP = 800 * MB;
 /** One KV value holds at most 25 MiB. */

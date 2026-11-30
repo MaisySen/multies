@@ -13,7 +13,7 @@ import { actorOf, assertWritable, createdBy, iso, parseDate, recordWrite, scopeO
 import { dealProbability, ensureCompany, isFreeMail, listContacts, presentContact, type ContactSegmentFilters, type DealStage } from "./contacts";
 import type { CsvContact } from "../../../shared/crm-csv";
 
-type Actor = SuiteActor & { role?: "owner" | "admin" | "member" };
+type Actor = SuiteActor;
 const isAdmin = (a: Actor) => !!a.system || a.role === "owner" || a.role === "admin";
 
 export const TIMELINE_KINDS = ["mail", "note", "call", "meeting", "task", "deal", "form", "booking"] as const;

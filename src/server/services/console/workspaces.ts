@@ -22,6 +22,7 @@ import { effectivePlanId, getOrg, getPlan, periodOf, usage } from "../plans";
 import { workspaceUsage, type WorkspaceBudgetLevel } from "../workspace-budget";
 import { scrubEndpointUrl } from "../developer/webhooks";
 import type { AddonQuantities, PlanId, PlanLimits } from "@/shared/plans";
+import type { WorkspaceRole } from "@/shared/roles";
 
 // ---- paging (shared with users.ts) ------------------------------------------------------------------------------
 
@@ -277,7 +278,7 @@ export interface WorkspaceMember {
   userId: string;
   email: string;
   name: string;
-  role: "owner" | "admin" | "member";
+  role: WorkspaceRole;
   kind: "human" | "agent";
   title: string | null;
   emailVerified: boolean;
