@@ -13,7 +13,14 @@ import {
 import { RateLimiter } from "../lib/rate-limit";
 import { tooMany } from "../lib/errors";
 import { createAgentMemberKey, listAgentMemberKeys, listPeople, revokeAgentMemberKey, updateProfile } from "../services/people";
+import { localPartSchema } from "@/shared/schemas";
 import { createAgentMemberR26, listAgentMembers, updateAgentMember } from "../services/suite/agent-members-r26";
+
+export const InviteNewMailbox = z.object({
+  domainId: z.string().trim().min(1),
+  localPart: localPartSchema,
+  displayName: z.string().trim().min(1).max(100).optional(),
+});
 
 export const InviteBody = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email address."),
@@ -22,6 +29,8 @@ export const InviteBody = z.object({
   /** R25 (DF-4): the title and bio the new member starts with. */
   title: z.string().max(80).nullable().optional(),
   bio: z.string().max(500).nullable().optional(),
+  /** MB-9: optional personal mailbox on a workspace domain created once the invitee joins. */
+  newMailbox: InviteNewMailbox.nullable().optional(),
 });
 const inviteSchema = InviteBody;
 export const ProfileBody = z.object({
@@ -92,7 +101,16 @@ export function teamRoutes() {
       const { auth, deps } = c.var;
       const inv = await getInvite(deps.db, auth.orgId, c.req.param("id"));
       const role = inv.role === "admin" ? "admin" : "member";
-      const res = await createInvite(deps, auth, c.req.raw.headers, { email: inv.email, role, mailboxIds: JSON.parse(inv.mailboxIds ?? "[]") });
+      let newMailbox: z.infer<typeof InviteNewMailbox> | undefined;
+      if (inv.newMailboxJson) {
+        try {
+          const parsed = JSON.parse(inv.newMailboxJson) as { domainId?: string; localPart?: string; displayName?: string };
+          if (parsed.domainId && parsed.localPart) {
+            newMailbox = { domainId: parsed.domainId, localPart: parsed.localPart, ...(parsed.displayName ? { displayName: parsed.displayName } : {}) };
+          }
+        } catch { /* ignore */ }
+      }
+      const res = await createInvite(deps, auth, c.req.raw.headers, { email: inv.email, role, mailboxIds: JSON.parse(inv.mailboxIds ?? "[]"), ...(newMailbox ? { newMailbox } : {}) });
       await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "member.invite_resent", metadata: { email: inv.email }, ip: c.var.ip });
       return c.json(res, 201);
     })

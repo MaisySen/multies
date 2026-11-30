@@ -322,6 +322,7 @@ export interface PendingInvite {
   /** R25 (DF-4): the title and bio the invite carries, copied to the member on accept. */
   title?: string | null;
   bio?: string | null;
+  newMailbox?: { domainId: string; localPart: string; displayName: string; address: string } | null;
   expiresAt: string;
   createdAt: string;
   expired: boolean;

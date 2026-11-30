@@ -1,7 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DB } from "../db";
 import type { Deps } from "../context";
-import { aliases, domains, mailboxes, members, users } from "../db/schema";
+import { aliases, authEmailHooks, domains, hdSettings, mailboxAccess, mailboxes, members, users } from "../db/schema";
+import { DEFAULT_TIMEZONE } from "@/shared/locale";
+import { readSettings } from "@/shared/helpdesk";
 import { HttpError } from "../lib/errors";
 import { audit } from "./audit";
 import { newId } from "../lib/crypto";
@@ -125,6 +127,67 @@ export async function deleteMailbox(db: DB, orgId: string, id: string) {
   await db.update(domains).set({ catchAllMailboxId: null }).where(eq(domains.catchAllMailboxId, m.id));
   await db.delete(mailboxes).where(eq(mailboxes.id, m.id));
   return m;
+}
+
+/**
+ * MB-9: Converts an existing shared person mailbox into a personal mailbox belonging to one human member.
+ * Refuses catch-all, auth-email-hook, helpdesk, agent, or already-personal mailboxes, removes stale shared
+ * mailbox_access grants, writes an audit record, and notifies the new mailbox owner.
+ */
+export async function assignMailboxOwner(
+  deps: Deps,
+  auth: { userId: string; orgId: string; email?: string | null },
+  id: string,
+  ownerUserId: string,
+  ip?: string | null,
+) {
+  const { db } = deps;
+  const m = await getMailbox(db, auth.orgId, id);
+  if (m.kind === "agent") throw conflict("An agent inbox cannot be assigned to a person.");
+  if (m.personal) throw conflict("This mailbox is already a personal address.");
+  await assertPersonalOwner(db, auth.orgId, ownerUserId);
+
+  const signer = await memberSigningInAs(db, auth.orgId, m.address);
+  if (signer && signer.userId !== ownerUserId) {
+    const message = `${m.address} is the sign in address of another member. A personal address there can belong only to that member.`;
+    throw new HttpError(422, "validation_failed", message, { fields: { ownerUserId: message } });
+  }
+
+  const [catchAll, authHook, hd] = await Promise.all([
+    db.select({ id: domains.id }).from(domains).where(and(eq(domains.orgId, auth.orgId), eq(domains.catchAllMailboxId, m.id))).get(),
+    db.select({ id: authEmailHooks.id }).from(authEmailHooks).where(and(eq(authEmailHooks.orgId, auth.orgId), eq(authEmailHooks.mailboxId, m.id))).get(),
+    db.select({ settings: hdSettings.settings }).from(hdSettings).where(eq(hdSettings.orgId, auth.orgId)).get(),
+  ]);
+  if (catchAll) throw conflict("Remove this mailbox as the domain catch-all before assigning it to one person.");
+  if (authHook) throw conflict("Disconnect sign-up email hooks from this mailbox before assigning it to one person.");
+  if (hd) {
+    const parsedHd = readSettings(hd.settings, DEFAULT_TIMEZONE);
+    if (parsedHd.mailboxIds.includes(m.id) || parsedHd.widget.mailboxId === m.id) {
+      throw conflict("Remove this mailbox from Helpdesk before assigning it to one person.");
+    }
+  }
+
+  await db.update(mailboxes).set({ personal: true, ownerUserId }).where(eq(mailboxes.id, m.id));
+  await db.delete(mailboxAccess).where(and(eq(mailboxAccess.orgId, auth.orgId), eq(mailboxAccess.mailboxId, m.id)));
+  await audit(db, {
+    orgId: auth.orgId,
+    actorUserId: auth.userId || null,
+    actorEmail: auth.email ?? null,
+    action: "mailbox.assigned_personal",
+    targetType: "mailbox",
+    targetId: m.id,
+    metadata: { address: m.address, ownerUserId },
+    ip: ip ?? null,
+  });
+  const { notify } = await import("./suite/notify");
+  await notify(deps, auth.orgId, ownerUserId, {
+    type: "security.mailbox_assigned_personal",
+    entityType: "mailbox",
+    entityId: m.id,
+    title: `${m.address} is now your personal mailbox. Only you and the people you share it with can read it.`,
+    actorName: auth.email ?? null,
+  });
+  return getMailbox(db, auth.orgId, id);
 }
 
 // ---------------------------------------------------------------- aliases

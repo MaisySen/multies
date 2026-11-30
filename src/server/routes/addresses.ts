@@ -6,7 +6,7 @@ import { HttpError } from "../lib/errors";
 import { createAliasSchema, createMailboxSchema, updateAliasSchema, updateMailboxSchema } from "@/shared/schemas";
 import { audit } from "../services/audit";
 import {
-  createAlias, createMailbox, deleteAlias, deleteMailbox, listAliases, listMailboxes, updateAlias, updateMailbox,
+  assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, listAliases, listMailboxes, updateAlias, updateMailbox,
 } from "../services/addresses";
 import { deprovisionMailbox, syncQuota } from "../services/mailserver";
 import { mailboxScope } from "../services/team";
@@ -35,6 +35,11 @@ export function mailboxRoutes() {
       return c.json(await shareMailbox(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("userId"), level));
     })
     .delete("/:id/sharing/:userId", async (c) => c.json(await unshareMailbox(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("userId"))))
+    .post("/:id/assign-owner", requireAdmin, async (c) => {
+      const { ownerUserId } = await parseBody(c, z.object({ ownerUserId: z.string().trim().min(1, "Pick the person this address belongs to").max(64) }));
+      const mailbox = await assignMailboxOwner(c.var.deps, c.var.auth, c.req.param("id"), ownerUserId, c.var.ip);
+      return c.json({ mailbox });
+    })
     .post("/", requireAdmin, async (c) => {
       const input = await parseBody(c, createMailboxSchema);
       const { auth, deps } = c.var;

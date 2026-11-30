@@ -19,7 +19,8 @@ export const PRIVACY: LegalDoc = {
       { list: [
         "Account: name, email address, sign in method, two factor settings, passkeys you add (the public key and the device name only; your face or fingerprint never leaves your device) and profile details you choose to add.",
         "Workspace: domains, mailboxes, aliases, members and roles, settings, API keys (stored hashed), webhook endpoints.",
-        "Content: mail you send and receive with its attachments, folders and flags, delivery records (sender, recipient, time, result), and the tasks, comments, chat messages, docs, calendar events and files you create.",
+        "Content: mail you send and receive with its attachments, folders and flags, delivery records (sender, recipient, time, result), and the tasks, comments, chat messages, docs, tables, calendar events, forms, bookings, helpdesk tickets, expenses, public sites and uploaded files you create.",
+        "Team vault and people directory: encrypted credentials stored in your workspace password vault, staff profiles and leave or equipment records your workspace adds.",
         "Connected mailboxes: the address, the provider's server names, and the app password or sign in you give us, stored encrypted. We also keep a copy of the synced mail (see Connected mailboxes below).",
         "Free addresses: the name you choose on mail.multies.si, and, to stop abuse, a record of each claim with the network and a random device id from your browser.",
         "Billing: your add ons, invoices and the payments provider customer id. Card details go straight to our payments provider and never reach our servers.",
@@ -69,7 +70,7 @@ export const PRIVACY: LegalDoc = {
       { table: [["Data", "Where", "Notes"], ...WHERE_DATA_LIVES.map((r) => [r.data, r.where, r.detail])] },
     ] },
     { id: "overseas", title: "Overseas disclosure (APP 8)", body: [
-      "Multies does not offer Australia only storage. Our primary database, which holds your workspace data including mail synced from connected mailboxes, is placed in our hosting provider's Oceania region, our app servers run in Sydney, and requests first reach the edge location nearest you. Our sign in provider holds accounts in Australia. Files you run through Tools are processed on our document engine in Singapore and deleted within 1 hour. When your workspace uses the AI document helpers, document text may be processed by our infrastructure provider's AI service outside Australia. Some providers listed above process data in the United States, and our encrypted backup copies are kept in the United States. Our Trust page (multies.si/trust) lists where each kind of data lives. We take reasonable steps, including contractual commitments and, for European data, Standard Contractual Clauses, so they handle it consistently with the APPs and the GDPR.",
+      "Multies does not offer Australia only storage. Our workspace and files databases are placed in our hosting provider's Oceania region, our app servers run in Sydney, and requests first reach the edge location nearest you. Our sign in provider holds accounts in Australia. Files you run through Tools are processed on our document engine in Singapore and deleted within 1 hour. When your workspace uses built in AI features or AI document helpers, query or document text may be processed on our infrastructure provider's AI service outside Australia. Product usage analytics runs in the European Union. Outbound mail delivery, error monitoring, optional video meetings, push notifications, optional connected third party apps, and our encrypted backup copies operate in the United States. Our Trust page (multies.si/trust) lists where each kind of data lives. We take reasonable steps, including contractual commitments and, for European data, Standard Contractual Clauses, so they handle it consistently with the APPs and the GDPR.",
     ] },
     { id: "cookies", title: "Cookies", body: [
       "We use only cookies that are strictly necessary: a session cookie that keeps you signed in and a short lived cookie that protects sign in. If you open a referral link from another Multies customer, a first party cookie keeps its referral code for up to 30 days so that customer can be credited when you sign up; it holds nothing else and is not shared with anyone. There are no advertising or analytics cookies. Product usage analytics sets no cookies and stores nothing on your device, and if your browser sends Do Not Track or Global Privacy Control we send nothing. If we turn on visitor analytics, it is cookieless and stores nothing on your device. Error monitoring does not set cookies. We show a short notice about this once; closing it saves a small note in your browser's local storage so it stays closed.",
@@ -85,7 +86,11 @@ export const PRIVACY: LegalDoc = {
         "Request logs: no more than 30 days. Audit logs: for the life of the workspace. Invoices: 7 years, as Australian tax law requires.",
       ] },
     ] },
-    // Tools P2: each line applies only when a workspace uses the feature (all off on production until they ship).
+    // Privacy controls for personal mailboxes: admins manage configuration without reading private mail.
+    { id: "mailbox-privacy", title: "Personal and shared mailboxes", body: [
+      "Workspaces can mark addresses as shared team inboxes or personal mailboxes assigned to a specific member. Only the mailbox owner and teammates they explicitly delegate access to can open or read a personal mailbox; workspace owners and admins see the address metadata for administration without reading personal mail content.",
+    ] },
+    // Document tools that keep data: applies whenever a workspace uses the feature.
     { id: "tools-p2", title: "Document tools that keep data", body: [
       { list: [
         "AI document helpers (ask a document, translate, invoices and receipts, expense reports, contract dates): when your workspace uses them, the document text goes to our infrastructure provider's AI service, or to your workspace's own AI provider when an admin adds a key. It is used only to produce the answer, is not used to train AI models, and is not kept after the answer. We keep a daily count of AI use per workspace (a number, no content) for 2 days.",

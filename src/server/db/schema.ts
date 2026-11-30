@@ -428,6 +428,8 @@ export const invitations = sqliteTable("invitations", {
   /** R25 (DF-4): the title and bio the new member starts with; copied to their member row on accept. */
   title: text("title"),
   bio: text("bio"),
+  /** MB-9: optional personal mailbox spec ({ domainId, localPart, displayName, address }) created when the invite is accepted. */
+  newMailboxJson: text("new_mailbox_json"),
   createdAt: createdAt(),
 }, (t) => [index("invitations_org_idx").on(t.organizationId), index("invitations_email_idx").on(t.email)]);
 

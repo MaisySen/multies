@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { Client, makeTestApp } from "./helpers";
 import { clearAuthCache } from "@/server/auth/guards";
 import { adminMfaState } from "@/server/auth/admin-mfa";
-import { userContentHostDecision, publicContentBase } from "@/server/lib/user-content-origin";
+import { publicContentBase, resolveUserContentUrl, userContentHostDecision } from "@/server/lib/user-content-origin";
 import { siteUrl } from "@/server/services/sites";
 import { centerUrl } from "@/server/services/help-center";
 import { agents, agentTriggers, automations, flows, mailConnections, members, oauthClients, oauthGrants, users, webhookEndpoints } from "@/server/db/schema";
@@ -317,5 +317,20 @@ describe("MPLAT-61: separate user content origin isolation and URL builders", ()
     const pageRes = await owner.put("/api/scheduling/page", { slug: "uc-meet", title: "Book UC" });
     expect(pageRes.status).toBe(200);
     expect(pageRes.body.page.url).toBe("https://sites.multies.example/book/uc-meet");
+  });
+
+  it("derives dedicated user-content host from FEATURES=USER_CONTENT_ORIGIN when explicit USER_CONTENT_URL is unset", async () => {
+    expect(resolveUserContentUrl("https://multies.si", undefined, "VIDEO_REC_VID2,USER_CONTENT_ORIGIN")).toBe("https://sites.multies.si");
+    expect(resolveUserContentUrl("https://preview.multies.si", null, "USER_CONTENT_ORIGIN")).toBe("https://sites.preview.multies.si");
+    expect(resolveUserContentUrl("http://localhost:5173", null, "USER_CONTENT_ORIGIN")).toBeNull();
+    expect(resolveUserContentUrl("https://multies.si", "https://custom.example", "USER_CONTENT_ORIGIN")).toBe("https://custom.example");
+
+    const ctx = await makeTestApp({ APP_URL: "https://multies.si", FEATURES: "USER_CONTENT_ORIGIN" });
+    const c = new Client(ctx.app);
+    await c.signup("uc-features@acme.io", "UC Features Owner");
+    const cfgRes = await c.get("/api/config");
+    expect(cfgRes.status).toBe(200);
+    expect(cfgRes.body.userContentOrigin).toBe("https://sites.multies.si");
+    expect(siteUrl(ctx.deps, "acme")).toBe("https://sites.multies.si/site/acme");
   });
 });

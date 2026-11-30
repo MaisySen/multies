@@ -16,7 +16,7 @@ import { claimFreeAddress } from "../services/free-address";
 import { HttpError, unauthorized } from "../lib/errors";
 import { idempotency, idempotentCreate } from "../lib/idempotency"; // R53: idempotentCreate for webhook endpoints
 import { audit } from "../services/audit";
-import { createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, updateMailbox } from "../services/addresses";
+import { assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, updateMailbox } from "../services/addresses";
 import { checkMailboxOwner, createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
 import { resolveApiKey } from "../services/developer/api-keys";
 import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
@@ -170,6 +170,7 @@ const IdParam = z.object({ id: z.string().min(1).openapi({ param: { name: "id", 
 const errors = {
   401: { description: "Missing or invalid API key.", content: { "application/json": { schema: ErrorSchema } } },
   404: { description: "Not found.", content: { "application/json": { schema: ErrorSchema } } },
+  409: { description: "Conflict.", content: { "application/json": { schema: ErrorSchema } } },
   422: { description: "The request body or query failed validation.", content: { "application/json": { schema: ErrorSchema } } },
 } as const;
 const json = <T extends z.ZodTypeAny>(schema: T, description: string) => ({ description, content: { "application/json": { schema } } });
@@ -443,6 +444,17 @@ export function v1Routes() {
     if (patch.displayName === undefined && patch.replyTo === undefined) throw new HttpError(422, "validation_failed", "Send displayName or replyTo.");
     const m = await updateMailbox(deps.db, auth.orgId, c.req.valid("param").id, patch, auth); // PRIV1b (P7)
     await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId || null, actorEmail: auth.email, action: "mailbox.updated", targetType: "mailbox", targetId: m.id, metadata: { address: m.address, ...patch, via: "api" }, ip: c.var.ip });
+    return c.json(mailboxOut(m), 200);
+  });
+
+  api.openapi(createRoute({ method: "post", path: "/mailboxes/{id}/assign-owner", tags: ["Mailboxes"], summary: "Assign a shared mailbox to a person",
+    description: "MB-9: converts a shared mailbox into a personal mailbox for one workspace member and removes prior team grants.",
+    security: secured, request: { params: IdParam, ...body(z.object({ ownerUserId: z.string().trim().min(1).max(64) })) },
+    responses: { 200: json(Mailbox, "The updated personal mailbox."), 401: errors[401], 404: errors[404], 409: errors[409], 422: errors[422] } }),
+  async (c) => {
+    const { auth, deps } = c.var;
+    const { ownerUserId } = c.req.valid("json");
+    const m = await assignMailboxOwner(deps, auth, c.req.valid("param").id, ownerUserId, c.var.ip);
     return c.json(mailboxOut(m), 200);
   });
 

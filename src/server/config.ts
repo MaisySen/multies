@@ -3,6 +3,7 @@ import { testNetworkAllowed } from "@/shared/social-p2b";
 import { parseToolFeatures, type ToolFeature } from "@/shared/tool-features";
 import { z } from "zod";
 import { parseSocialConnections, type SocialConnection } from "./auth/social-connections";
+import { resolveUserContentUrl } from "./lib/user-content-origin";
 
 /** Where a DNS lookup goes. `doh` works everywhere (incl. Workers); `node` uses the OS resolver. */
 export type DnsResolverKind = "doh" | "node";
@@ -926,16 +927,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     productAnalytics: productAnalyticsConfig(env),
     cfBeaconToken: /^[a-f0-9]{32}$/i.test(env.CF_BEACON_TOKEN?.trim() ?? "") ? env.CF_BEACON_TOKEN!.trim() : null,
     appUrl: (env.APP_URL ?? "http://localhost:5173").replace(/\/$/, ""),
-    userContentUrl: (() => {
-      const appOrigin = (env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
-      const uc = env.USER_CONTENT_URL?.trim().replace(/\/+$/, "") || null;
-      if (!uc) return null;
-      try {
-        return new URL(uc).origin === new URL(appOrigin).origin ? null : uc;
-      } catch {
-        return null;
-      }
-    })(),
+    userContentUrl: resolveUserContentUrl(env.APP_URL ?? "http://localhost:5173", env.USER_CONTENT_URL, env.FEATURES),
     appSecret: secret || "dev-only-insecure-secret-change-me-0000000000",
     dnsResolver: env.DNS_RESOLVER ?? "doh",
     mail: {

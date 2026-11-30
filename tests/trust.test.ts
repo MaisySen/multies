@@ -23,7 +23,7 @@ const NOT_LISTED: Record<string, string> = {
   CF_BEACON_TOKEN: "Cloudflare Web Analytics is Cloudflare, already listed",
   PASSWORD_BREACH_CHECK: "the local password form is off in production; people sign in through Auth0",
 };
-const PROVIDER_KEYS = ["RESEND_API_KEY", "AUTH0_DOMAIN", "SENTRY_DSN_API", "STRIPE_SECRET_KEY", "LIVEKIT_URL", ...Object.keys(NOT_LISTED)];
+const PROVIDER_KEYS = ["RESEND_API_KEY", "AUTH0_DOMAIN", "SENTRY_DSN_API", "STRIPE_SECRET_KEY", "LIVEKIT_URL", "COMPOSIO_API_KEY", "META_APP_ID", ...Object.keys(NOT_LISTED)];
 
 describe("trust page facts", () => {
   it("every provider setting in config.ts is on the page or explained", () => {

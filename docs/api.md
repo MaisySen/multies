@@ -1177,9 +1177,12 @@ Agent members are workspace members of kind `agent` (see docs/adr/0008-agents-as
 - Task assignees and chat people mark agent members `isAgent: true` (assignee `member:<userId>`), and a task assigned to one shows `assignee.isAgent: true` with no email.
 - Session routes for the app: `GET /api/team/agents`, `PATCH /api/team/agents/{userId}` (admins), and `POST /api/team/agents` with the same new fields.
 - MCP: `list_agent_members`, `create_agent_member`, `update_agent_member`.
-## Mailboxes: personal or shared (MB-8)
+## Mailboxes: personal or shared (MB-8, MB-9)
 
 `POST /api/mailboxes` and `POST /api/v1/mailboxes` take `type` (`personal` or `shared`) and `ownerUserId`. A personal mailbox belongs to `ownerUserId`, a person member of the workspace (not an AI agent member). Only that person, and the people they share it with, open it; owners and admins manage it but can't read it. Personal without `ownerUserId`, an owner outside the workspace or an agent member answers 422. `ownerUserId` with a shared mailbox answers 422. Without `type` the mailbox is shared, as before. v1 mailbox objects carry `type` and `ownerUserId`. A personal mailbox at a member's sign in address can belong only to that member (422 otherwise), because it receives their account mail. The audit entry `mailbox.created` records type and owner.
+
+- `POST /api/mailboxes/{id}/assign-owner` and `POST /api/v1/mailboxes/{id}/assign-owner` with `{ ownerUserId }` convert an existing shared mailbox into a personal mailbox for that member, clear prior `mailbox_access` team grants, write `mailbox.assigned_personal` to the audit log, and notify the new owner. Catch-all, Helpdesk, sign-up email hook, agent, and already-personal mailboxes return 409.
+- `POST /api/team/invites` and `POST /api/v1/invites` accept optional `newMailbox: { domainId, localPart, displayName? }`, which reserves an address on a workspace domain and provisions it as the invitee's personal mailbox automatically when they accept.
 
 ## Share links (R26, MB-87)
 

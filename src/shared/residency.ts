@@ -4,24 +4,23 @@
  * that script-less readers get on those pages, and /llms.txt plus /trust.md. AI assistants read these
  * pages to advise people, so every line is a checked fact, stated plainly.
  *
- * Checked 30 October 2026 (task 5eee4602), store by store:
- * - Database mymail-au: the provider's API answers running_in_region "OC", read replication off
+ * Checked 30 November 2026, store by store:
+ * - Database mymail-au and FILES_DB multies-files: the provider's API answers running_in_region "OC", read replication off
  *   (wrangler.toml [[d1_databases]]). No country guarantee: the provider offers location hints only.
  * - App servers: wrangler.toml [placement] region aws:ap-southeast-2 (Sydney).
- * - Attachments and files: stored inline in the same database (no BODY_STORE_* secret on production).
+ * - Attachments stored with messages in mymail-au; Drive files stored in multies-files (FILES_DB, Oceania region).
  * - Live doc rooms: Durable Objects, location chosen by the provider; storage deleted when the room is idle.
  * - Import uploads: Workers KV IMPORT_FILES (replicated by the provider, no region), 7 days at most.
- * - Sign in: tenant region Australia since 25 October 2026 (CREDENTIALS, Auth0 tenant multies); the earlier
- *   United States tenant is still accepted for accounts made before then (AUTH0_LEGACY_DOMAIN secret).
- * - Outbound mail: provider region us-east-1 (provider API, domains list). Error reports: ingest.us host.
- * - Video meetings: provider data region United States. Payments: Australian account.
- * - Encrypted release exports: kept on our operations machine in the United States (Oregon).
- * - The first production database (region WNAM) still exists, idle, until it is deleted.
- * - Not live on production, so not listed: Google sign in for mailbox connection and the accounting connector (no secrets set).
+ * - Sign in: tenant region Australia since 25 October 2026 (CREDENTIALS, Auth0 tenant multies); earlier accounts still accepted on legacy tenant until moved.
+ * - Outbound mail: provider region us-east-1. Error reports: ingest.us host. Product analytics: European Union.
+ * - Video meetings: provider data region United States. Payments: Australia and United States.
+ * - Document tools engine: Singapore (1 hour retention). Built-in AI: hosting provider network (may run outside Australia).
+ * - Optional social and connected apps integrations: United States and connected network regions.
+ * - Encrypted release exports: kept on our operations machine in the United States.
  * Change this file in the same commit as any of the above; tests/residency-r60.test.ts holds it to the config.
  */
 
-export const RESIDENCY_CHECKED = "30 October 2026";
+export const RESIDENCY_CHECKED = "30 November 2026";
 
 export interface ResidencyRow {
   /** What is stored or processed. */
@@ -37,22 +36,22 @@ import { RESIDENCY_ANSWER } from "./residency-answer";
 export { RESIDENCY_ANSWER };
 
 export const WHERE_DATA_LIVES: ResidencyRow[] = [
-  { data: "Workspace data: mail (including synced copies of connected mailboxes), attachments, tasks, contacts, docs, chat and uploaded files", where: "Oceania region (Australia and New Zealand)", region: "au", detail: "One primary database, placed in our hosting provider's Oceania region, with no read copies elsewhere. Attachments and files are stored in the same database. The provider treats a region as a location hint and does not promise a country." },
+  { data: "Workspace data: mail (including synced copies of connected mailboxes), attachments, tasks, contacts, docs, chat, helpdesk, password vault items and uploaded files", where: "Oceania region (Australia and New Zealand)", region: "au", detail: "Our workspace database and uploaded files database are placed in our hosting provider's Oceania region, with no read copies elsewhere. The provider treats a region as a location hint and does not promise a country." },
   { data: "App servers that handle your requests", where: "Sydney", region: "au", detail: "Requests are processed next to the database. Static pages, and the first hop of each connection, are served from the nearest edge location worldwide." },
   { data: "Sign in accounts: name, email, sign in method, second factor", where: "Australia", region: "au", detail: "Our sign in provider's Australian region, for accounts made from 25 October 2026. Accounts made before then can still sign in through the provider's United States region until they are moved." },
   { data: "Live doc editing rooms", where: "Chosen by our hosting provider", region: "mixed", detail: "Short lived. A room holds edits while people are in the doc, then its storage is deleted. The saved doc lives in the database." },
   { data: "Files you upload to import mail or work", where: "Not pinned to a region", region: "mixed", detail: "Held in our hosting provider's key value store until the import finishes, 7 days at most, then deleted." },
   { data: "Mail you send to addresses outside Multies (your domain or a free address)", where: "United States", region: "outside", detail: "Passes through our outbound email provider. Mail sent from a connected mailbox goes out through that mailbox's own provider instead." },
   { data: "Error reports", where: "United States", region: "outside", detail: "Account ids and technical details, no message content." },
+  { data: "Product usage analytics", where: "European Union", region: "outside", detail: "Pseudonymous ids, plan tier and area names only; never message content, names or email addresses. Disabled by Do Not Track." },
   { data: "Payments and invoices", where: "Australia and United States", region: "outside", detail: "Only for paid add ons. Card details are held by our payments provider, never by Multies." },
   { data: "Video meetings", where: "United States", region: "outside", detail: "Only while a meeting is running." },
   { data: "Phone app push notifications", where: "United States", region: "outside", detail: "Only when turned on. A device token and message ids, no message text." },
   { data: "Encrypted database backups", where: "United States", region: "outside", detail: "Taken before releases that change the database, encrypted, and deleted after 30 days. Our provider's own point in time restore stays with the database." },
-  { data: "An earlier copy of the database (data up to 24 October 2026)", where: "United States (North America region)", region: "outside", detail: "Kept idle while the move to the Oceania region settles, then deleted. Nothing new is written to it." },
+  { data: "Connected social accounts and messaging apps", where: "United States and connected networks", region: "outside", detail: "Only when your workspace connects an optional social or messaging channel. Exchanged messages, posts and tokens flow through our connected apps provider or the connected network." },
   { data: "Files you run through Tools (compress, merge, convert and the other document tools)", where: "Singapore", region: "outside", detail: "Processed on our document engine in Singapore. Each input file is deleted right after its job, and everything is deleted within 1 hour." },
   { data: "Your own AI provider, if you add a key", where: "Set by the provider you choose", region: "mixed", detail: "Off unless your workspace adds its own key. Only the thread you ask the assistant about, or the document text an AI document helper reads, is sent." },
-  // Tools P2: these rows apply only when a workspace uses the feature (each is off on production until it ships).
-  { data: "Document text read by the AI document helpers (ask a document, translate, invoices, expense reports, contract dates)", where: "Our hosting provider's network, may be outside Australia", region: "mixed", detail: "Only when your workspace uses these helpers. The text goes to our infrastructure provider's AI service, or to your workspace's own AI provider when an admin adds a key. It is not used for training and is not kept after the answer." },
+  { data: "Document text and workspace queries handled by built in AI helpers", where: "Our hosting provider's network, may be outside Australia", region: "mixed", detail: "Only when your workspace uses built in AI helpers (ask, translate, invoices, expense receipts, contract dates). The text goes to our infrastructure provider's AI service, or to your workspace's own AI provider when an admin adds a key. It is not used for training and is not kept after the answer." },
   { data: "Text from attachments (search index for search inside attachments and smart folders)", where: "Our hosting provider's database, separate from mail", region: "mixed", detail: "Only when your workspace uses search inside attachments. Kept in a separate search index until the message is deleted or search inside attachments is turned off. Not included in backups; it can be rebuilt from your mail." },
   { data: "Share link files, files waiting for signatures, and mail merge PDFs", where: "Not pinned to a region", region: "mixed", detail: "Only when your workspace uses these features. Held in our hosting provider's key value store with their own expiry: share and signing files up to 30 days, mail merge PDFs up to 3 days, then deleted." },
 ];
