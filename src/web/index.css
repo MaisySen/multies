@@ -477,12 +477,120 @@
   select, textarea { font-size: 16px !important; }
 }
 
-/* R49 mobile: the call's control bar on a phone. One row of 44 px round controls that sits on the tab bar. */
+/* MPLAT-97: Zoom and Teams grade call stage styling with 375 px phone ergonomics. */
+[data-testid=call-screen] [data-lk-theme=default],
+[data-testid=call-dock] [data-lk-theme=default] {
+  --lk-bg: #0f1117;
+  --lk-bg2: #171b24;
+  --lk-bg3: #232836;
+  --lk-fg: #f5f7fb;
+  --lk-fg2: #c9d1df;
+  --lk-border-color: rgba(255, 255, 255, 0.1);
+  --lk-accent-bg: var(--color-brand);
+  --lk-control-bg: rgba(255, 255, 255, 0.1);
+  --lk-control-hover-bg: rgba(255, 255, 255, 0.18);
+  --lk-control-active-bg: rgba(255, 255, 255, 0.22);
+}
+[data-testid=call-screen] .lk-video-conference,
+[data-testid=call-dock] .lk-video-conference {
+  background: var(--lk-bg);
+}
+[data-testid=call-screen] .lk-grid-layout-wrapper,
+[data-testid=call-screen] .lk-focus-layout-wrapper {
+  padding: 0.75rem;
+}
+[data-testid=call-screen] .lk-participant-tile,
+[data-testid=call-dock] .lk-participant-tile {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #171b24;
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+[data-testid=call-screen] .lk-participant-tile[data-lk-speaking="true"],
+[data-testid=call-dock] .lk-participant-tile[data-lk-speaking="true"] {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 2px var(--color-brand), 0 0 18px color-mix(in srgb, var(--color-brand) 32%, transparent);
+}
+[data-testid=call-screen] .lk-participant-metadata-item,
+[data-testid=call-dock] .lk-participant-metadata-item {
+  background: rgba(15, 17, 23, 0.76);
+  backdrop-filter: blur(8px);
+  border-radius: 9999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: #f5f7fb;
+}
+[data-testid=call-screen] .lk-control-bar {
+  margin: 0 auto 12px;
+  max-width: calc(100% - 16px);
+  border-radius: 9999px;
+  background: rgba(20, 23, 31, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 6px 10px;
+  gap: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+[data-testid=call-screen] .lk-control-bar .lk-button {
+  border-radius: 9999px;
+  min-height: 40px;
+  color: #f5f7fb;
+}
+[data-testid=call-screen] .lk-control-bar .lk-disconnect-button {
+  border-radius: 9999px;
+  min-height: 40px;
+  background: #dc2626;
+  color: #ffffff;
+  border-color: transparent;
+}
+[data-testid=call-screen] .lk-control-bar .lk-disconnect-button:hover {
+  background: #b91c1c;
+}
+
+/* R49 mobile + MPLAT-97: one row of 44 px pill controls anchored cleanly above the mobile tab bar. */
 @media (max-width: 767.98px) {
-  [data-testid=call-screen] .lk-control-bar { gap: 0.375rem; padding: 0.5rem 0.75rem; border-top: 0; justify-content: space-evenly; flex-wrap: nowrap; }
+  [data-testid=call-screen] .lk-grid-layout-wrapper,
+  [data-testid=call-screen] .lk-focus-layout-wrapper {
+    padding: 0.5rem;
+  }
+  [data-testid=call-screen] .lk-control-bar {
+    width: calc(100% - 16px);
+    margin: 0 8px 8px;
+    padding: 6px;
+    gap: 6px;
+    justify-content: space-evenly;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  [data-testid=call-screen] .lk-control-bar::-webkit-scrollbar { display: none; }
   [data-testid=call-screen] .lk-control-bar .lk-button,
-  [data-testid=call-screen] .lk-control-bar .lk-disconnect-button { min-height: 44px; min-width: 44px; border-radius: 9999px; }
+  [data-testid=call-screen] .lk-control-bar .lk-disconnect-button {
+    min-height: 44px;
+    min-width: 44px;
+    border-radius: 9999px;
+  }
   [data-testid=call-screen] .lk-control-bar .lk-button-group { flex-wrap: nowrap; }
+}
+@media (max-width: 639.98px) {
+  [data-testid=call-screen] .lk-control-bar .lk-button,
+  [data-testid=call-screen] .lk-control-bar .lk-disconnect-button {
+    padding: 0 10px;
+    font-size: 0;
+    gap: 0;
+  }
+  [data-testid=call-screen] .lk-control-bar .lk-button svg,
+  [data-testid=call-screen] .lk-control-bar .lk-disconnect-button svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  [data-testid=call-screen] .lk-control-bar .lk-button-group-menu {
+    min-width: 32px;
+    min-height: 44px;
+    padding: 0 4px;
+  }
 }
 
 /* R49 mobile: while the on screen keyboard is open (lib/keyboard-inset.ts) the shell fits the visible area and the

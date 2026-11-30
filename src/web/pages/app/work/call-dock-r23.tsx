@@ -10,6 +10,7 @@ import "@livekit/components-styles";
 import { RoomEvent } from "livekit-client";
 import { IconClose, IconMaximize, IconNotes, IconPhoneOff, IconExternalLink, IconScreenShare } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
+import { cn } from "@/web/lib/cn";
 import { closeCallDock, useCallDock } from "./call-r23";
 import { PreJoin, type JoinPrefs } from "./prejoin-r31";
 import { DockSoFar, LobbyRequests } from "./lobby-r32";
@@ -59,7 +60,7 @@ function PopOut({ root }: { root: HTMLElement | null }) {
       else if (pick) await pick.requestPictureInPicture();
     } catch { /* the browser said no (no video playing yet): nothing to do */ }
   };
-  return <button type="button" onClick={() => void pop()} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg" aria-label={tr("meetings.pop_out")} title={tr("meetings.pop_out")} data-testid="call-dock-popout"><IconExternalLink className="h-3.5 w-3.5" aria-hidden /></button>;
+  return <button type="button" onClick={() => void pop()} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12.5px] text-white/80 hover:bg-white/10 hover:text-white max-sm:h-11 max-sm:min-w-11 max-sm:justify-center" aria-label={tr("meetings.pop_out")} title={tr("meetings.pop_out")} data-testid="call-dock-popout"><IconExternalLink className="h-3.5 w-3.5" aria-hidden /></button>;
 }
 
 /**
@@ -128,18 +129,18 @@ export function CallDock() {
   };
   const shown = dockSize(size, screen);
   return (
-    <section ref={setRoot} aria-label={tr("meetings.call_title", { title: call.title })} className="fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-2 z-40 flex flex-col overflow-hidden rounded-2xl border border-line bg-elevated shadow-pop sm:right-4" style={{ width: shown.w, height: shown.h }} data-testid="call-dock" data-meeting-id={call.meetingId}>
+    <section ref={setRoot} aria-label={tr("meetings.call_title", { title: call.title })} className="fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-2 z-40 flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0f1117] text-white shadow-2xl sm:right-4" style={{ width: shown.w, height: shown.h }} data-testid="call-dock" data-meeting-id={call.meetingId}>
       <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} className="absolute left-0 top-0 z-10 h-4 w-4 cursor-nwse-resize max-sm:hidden" aria-hidden title={tr("meetings.resize")} />
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2">
+      <header className="flex items-center gap-1.5 border-b border-white/10 bg-[#14171f] px-3 py-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-ok" aria-hidden />
-        <h2 className="min-w-[4rem] flex-1 truncate text-[13px] font-semibold">{call.title}</h2>
+        <h2 className="min-w-[4rem] flex-1 truncate text-[13px] font-semibold text-white">{call.title}</h2>
         {docked && <DockSoFar meetingId={docked.meetingId} />}
         {docked && <PopOut root={root} />}
-        {docked && <button type="button" disabled={openingNotes} onClick={() => void openNotes()} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50" data-testid="call-dock-notes"><IconNotes className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.notes")}</span></button>}
-        <button type="button" onClick={expand} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg" aria-label={tr("meetings.expand")} data-testid="call-dock-expand"><IconMaximize className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.expand")}</span></button>
-        <button type="button" onClick={leave} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-danger/10 px-2 text-[12.5px] font-medium text-danger hover:bg-danger/15" data-testid="call-dock-leave"><IconPhoneOff className="h-3.5 w-3.5" aria-hidden />{tr("meetings.leave")}</button>
+        {docked && <button type="button" disabled={openingNotes} onClick={() => void openNotes()} aria-label={tr("meetings.notes")} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-50 max-sm:h-11 max-sm:min-w-11 max-sm:justify-center" data-testid="call-dock-notes"><IconNotes className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.notes")}</span></button>}
+        <button type="button" onClick={expand} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-white/80 hover:bg-white/10 hover:text-white max-sm:h-11 max-sm:min-w-11 max-sm:justify-center" aria-label={tr("meetings.expand")} data-testid="call-dock-expand"><IconMaximize className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.expand")}</span></button>
+        <button type="button" onClick={leave} className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#dc2626] px-2.5 text-[12.5px] font-semibold text-white hover:bg-[#b91c1c] max-sm:h-11 max-sm:px-3" data-testid="call-dock-leave"><IconPhoneOff className="h-3.5 w-3.5" aria-hidden />{tr("meetings.leave")}</button>
       </header>
-      <div className="relative min-h-0 flex-1" data-lk-theme="default">
+      <div className={cn("relative min-h-0 flex-1", !docked && "bg-surface text-fg")} data-lk-theme="default">
         {docked ? (
           docked.state === "failed" ? (
             <p className="p-4 text-[13px] text-muted" data-testid="call-dock-failed">{tr("meetings.couldn_t_connect_to_the_call_check_your_connecti")}</p>
