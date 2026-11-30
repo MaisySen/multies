@@ -29,6 +29,7 @@ import {
 } from "./parse";
 import { inIds } from "../../lib/sql-chunks";
 import { claimNumbers } from "../suite/project-counter";
+import { machineTriageAlways } from "../suite/triage-settings";
 
 export const DAILY_TASK_CAP = 2_000;
 export const BATCH_SIZE = 50;
@@ -220,7 +221,10 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
   // AIS1 review (row 35): an API key's or a connected AI app's import into a project with Triage on (a new project
   // the import makes starts with it on) waits there for a person, subtasks too, like the key's own tasks. A person's
   // import goes straight to the board. Nothing extra is read or written: the rows carry the flag.
-  const wait = project.triage ? machineTriage(actor) : null;
+  // Round 2 (PR 24): with "AI and API tasks always wait in Triage" on, it waits in a project with Triage off too (one
+  // read of the workspace row, only for a machine's import into such a project).
+  const machine = machineTriage(actor);
+  const wait = machine && (project.triage || await machineTriageAlways(deps, actor.orgId)) ? machine : null;
 
   // K1: a file status the person left on its default lands in the column that means the same ("Complete" in
   // "Done"), so an import from another tool does not grow the board a second done column. A status sent as null
@@ -351,6 +355,7 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
   const by = byActor.id ? `${byActor.type}:${byActor.id}` : byActor.type;
   let stopped: StopReason | null = null;
   const createdTaskIds: string[] = [];
+  const waiting: { id: string; title: string }[] = []; // Round 2 (PR 24): for the triage.created events
   const author = `${label} import`;
 
   // R55: on D1 a batch is one transaction, so comments and checklist items can go in before their task with the
@@ -424,6 +429,7 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
       .onConflictDoUpdate({ target: [usageCounters.orgId, usageCounters.period, usageCounters.metric], set: { count: sql`${usageCounters.count} + ${part.length}` } }));
     await runBatch(deps.db, stmts);
     createdTaskIds.push(...part.map(({ r }) => idOf.get(r.externalId)!));
+    if (wait) waiting.push(...part.map(({ r }) => ({ id: idOf.get(r.externalId)!, title: r.title })));
     created += part.length;
     room -= part.length;
   }
@@ -437,6 +443,15 @@ export async function runImport(deps: Deps, actor: SuiteActor, input: RunInput, 
       // R33: one change row carries the timeline entry (was an activity row plus a change row).
       deps.db.insert(changes).values(changeRow(actor.orgId, who, now, { entityType: "project", entityId: projectId, op: "update", version: project.version, verb: "tasks.imported", data })),
     ]);
+  }
+  // Round 2 (PR 24): one triage.created per task that waits, all in one write (none when nobody listens), at most
+  // EMIT_MANY_MAX a step, marked import: true so a receiver can tell them from tasks made one by one.
+  if (wait && waiting.length) {
+    const wh = await import("../developer/webhooks");
+    const who = actorOf(actor);
+    await wh.emitEventMany(deps, actor.orgId, "triage.created", waiting.slice(0, wh.EMIT_MANY_MAX).map((t) => ({
+      task: { id: t.id, title: t.title, projectId }, source: wait.source, actor: { type: who.type, id: who.id, name: who.name }, import: true,
+    })));
   }
   return {
     projectId, projectName: project.name, continued, source: table.source, sourceLabel: label,

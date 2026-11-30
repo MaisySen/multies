@@ -1,6 +1,9 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { z, type ZodType } from "zod";
-import type { AppEnv } from "./context";
+import { getConnInfo } from "@hono/node-server/conninfo";
+export { CLIENT_IP_HEADER } from "./lib/client-ip-header";
+import { CLIENT_IP_HEADER as CLIENT_IP_HEADER_NAME } from "./lib/client-ip-header";
+import type { AppEnv, Deps } from "./context";
 import { HttpError, zodToHttp } from "./lib/errors";
 
 // The guards live in the auth module; re-exported here for the existing imports.
@@ -72,6 +75,44 @@ export const pageQuery = z.object({
   before: z.iso.datetime({ offset: true }).optional().transform((v) => (v ? new Date(v) : undefined)),
 });
 
+/**
+ * The client's address. Round 2: on Workers only CF-Connecting-IP, which Cloudflare sets and a client can't. On Node
+ * (self host, local) the forwarded headers are believed only with TRUST_PROXY (a proxy the operator runs sets them);
+ * otherwise the socket's address, so a client can't name its own address to dodge per address limits or plant one in
+ * the audit log. "unknown" when there is none (app.request in tests has no socket). Requests reuse the value the app
+ * worked out first (c.var.ip), so every route agrees.
+ */
+/**
+ * Wave 1 review V10: drops any client-sent x-multies-client-ip before anything else runs. Only the /api/auth handler
+ * sets it (to clientIp), but in-process Better Auth calls (getSession in guards, sign out and delete in account.ts,
+ * team.ts) pass the request's own headers, and Better Auth reads the client address from that header.
+ */
+export const stripClientIpHeader: MiddlewareHandler = async (c, next) => {
+  if (c.req.raw.headers.has(CLIENT_IP_HEADER_NAME)) {
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete(CLIENT_IP_HEADER_NAME);
+    c.req.raw = new Request(c.req.raw, { headers });
+  }
+  await next();
+};
+
 export function clientIp(c: Context): string {
-  return c.req.header("cf-connecting-ip") ?? c.req.header("x-real-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const v = c.var as { ip?: string; deps?: Pick<Deps, "runtime" | "config"> };
+  if (v.ip && !v.ip.startsWith("unknown")) return v.ip;
+  const cf = c.req.header("cf-connecting-ip")?.trim() || undefined;
+  if (v.deps?.runtime === "workers") return cf ?? "unknown";
+  // Wave 1 review V9: only the one header the trusted proxy sets (TRUST_PROXY_HEADER), so a client can't pick another.
+  // X-Forwarded-For: the rightmost entry, which the trusted proxy appended; entries to its left came from the client.
+  if (v.deps?.config.auth.trustProxy) {
+    const name = v.deps.config.auth.trustProxyHeader || "x-forwarded-for";
+    const raw = c.req.header(name);
+    const picked = name === "x-forwarded-for" ? raw?.split(",").map((x) => x.trim()).filter(Boolean).pop() : raw?.trim();
+    return picked || socketAddress(c) || "unknown";
+  }
+  return socketAddress(c) ?? "unknown";
+}
+
+/** The Node socket's remote address (@hono/node-server). Undefined on Workers and in app.request. */
+function socketAddress(c: Context): string | undefined {
+  try { return getConnInfo(c).remote.address || undefined; } catch { return undefined; }
 }

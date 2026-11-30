@@ -241,7 +241,7 @@ describe("MPLAT-32: unified AI and automation control center + list_integrations
     });
     await ctx.db.insert(oauthClients).values({ id: "mcpc_1", name: "Claude Desktop", redirectUris: "[\"https://claude.ai/cb\"]", createdAt: new Date() });
     await ctx.db.insert(oauthGrants).values({
-      id: "mcpg_1", clientId: "mcpc_1", orgId, userId, scope: "full", redirectUri: "https://claude.ai/cb", codeUsedAt: new Date(), createdAt: new Date(),
+      id: "mcpg_1", clientId: "mcpc_1", orgId, userId, scope: "full", redirectUri: "https://claude.ai/cb", codeUsedAt: new Date(), refreshExpiresAt: new Date(Date.now() + 86_400_000), createdAt: new Date(),
     });
 
     const listRes = await owner.get("/api/ai-control");

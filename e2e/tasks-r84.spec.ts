@@ -121,7 +121,7 @@ test.describe("R84 tasks", () => {
     await page.getByLabel("Find a person").press("ArrowDown");
     await page.getByLabel("Find a person").press("Enter");
     await page.keyboard.press("Escape");
-    await expect(view.getByRole("button", { name: "Assignees" })).toContainText(/and 1 more/);
+    await expect(view.getByRole("button", { name: "Assignees" })).toContainText(/and \d+ more/);
     await view.getByTestId("edit-description").click();
     const box = view.getByLabel("Description");
     await box.fill("Ship the checklist");

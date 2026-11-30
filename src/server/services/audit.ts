@@ -76,12 +76,68 @@ export function redactAuditRow<T extends { targetType?: string | null; targetId?
 }
 
 // MB-367: "address", "destinations", "recipients" and "replyTo" carried mailbox addresses (a personal Gmail someone
-// connected, a personal mailbox's Reply-To) into a member's recent activity; those keys are private too.
-const PRIVATE_KEYS = /email|address|destination|recipient|replyTo|reply_to|^ip$|ipAddress|userAgent|invit|token|^subject$/i;
-const ADDRESS = /[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+/;
-/** AIS1 review: a value that is, or lists, a mail address (an agent send's to, cc, bcc or from). */
-/** MB-367: an address anywhere inside a value counts too (a nested object or list), whatever its key. */
-const holdsAddress = (v: unknown): boolean => (typeof v === "string" ? ADDRESS.test(v) : v !== null && typeof v === "object" && ADDRESS.test(JSON.stringify(v) ?? ""));
+// connected, a personal mailbox's Reply-To) into a member's recent activity; those keys are private too. Under them
+// text, lists and objects go, while a number or a yes/no stays (a send's `recipients: 3` count).
+const ADDRESS_KEYS = /email|address|destination|recipient|replyTo|reply_to|^subject$/i;
+// W5 (round 2): under a secret key every value goes, numbers included (an IP stored as a number, a numeric token).
+const SECRET_KEYS = /^ip$|ipAddress|userAgent|invit|token/i;
+// W5: a display name beside an address in the same object is that address's person.
+const NAME_KEYS = /^(name|displayName|display_name|fromName|toName|senderName)$/i;
+// W5: the domain ends in an alphabetic label, so a version like pkg@1.2.3 is not an address; quoted local parts count.
+// Wave 1 review V13: the label's letters are any script's (x@primer.рф, a .भारत address), with its combining marks.
+// Wave 2 review X9: the whole pattern, /(?:"[^"]*"|[^\s@<>"]+)@(?:[^\s@<>"]+\.)+\p{L}[\p{L}\p{M}]+/u, backtracked
+// exponentially on a domain of many labels (labels could hold dots) and quadratically on a long run with no address
+// (tried from every start). The same rule now runs from each @ only: the character before it closes a local part (an
+// allowed character, or the closing quote of a quoted one), and a sticky domain pattern whose labels hold no dot reads
+// forward from it once. Linear in the text.
+const DOMAIN_AT = /(?:[^\s@<>".]+\.)+\p{L}[\p{L}\p{M}]+/uy;
+const NOT_LOCAL = /[\s@<>"]/;
+function hasAddress(s: string): boolean {
+  for (let at = s.indexOf("@"); at > -1; at = s.indexOf("@", at + 1)) {
+    if (at === 0) continue;
+    const before = s[at - 1];
+    if (before === '"' ? s.lastIndexOf('"', at - 2) < 0 : NOT_LOCAL.test(before)) continue;
+    DOMAIN_AT.lastIndex = at + 1;
+    if (DOMAIN_AT.test(s)) return true;
+  }
+  return false;
+}
+const DROP = Symbol("drop");
+
+/** W5: an address in any spelling: fullwidth ＠ (NFKC), percent encoded (%40), quoted local part. Prefers hiding. */
+function holdsAddress(s: string): boolean {
+  const n = s.normalize("NFKC");
+  if (hasAddress(n)) return true;
+  let decoded: string;
+  try { decoded = decodeURIComponent(n); } catch { decoded = n.replace(/%40/gi, "@"); }
+  return decoded !== n && hasAddress(decoded.normalize("NFKC"));
+}
+
+/**
+ * AIS1 review and MB-367: what a member may see of one metadata value. A string that holds a mail address goes, under
+ * any key and at any depth; so does any text, list or object under an address key. F7: numbers and booleans under an
+ * address key stay (they cannot hold an address), and in a nested object or list only the parts that hold an address
+ * go, not the whole value; a list or object left with nothing in it goes. W5: under a secret key everything goes, and
+ * in an object that holds an address, a name beside it goes too.
+ */
+function memberValue(v: unknown, key: "plain" | "address" | "secret"): unknown {
+  if (key === "secret") return v === null || v === undefined ? v : DROP;
+  if (typeof v === "number" || typeof v === "boolean" || v === null || v === undefined) return v;
+  if (key === "address") return DROP;
+  if (typeof v === "string") return holdsAddress(v) ? DROP : v;
+  if (Array.isArray(v)) {
+    const kept = v.map((x) => memberValue(x, "plain")).filter((x) => x !== DROP);
+    return v.length && !kept.length ? DROP : kept;
+  }
+  if (typeof v === "object") {
+    const entries = Object.entries(v as Record<string, unknown>);
+    const kindOf = (k: string) => (SECRET_KEYS.test(k) ? "secret" : ADDRESS_KEYS.test(k) ? "address" : "plain") as "plain" | "address" | "secret";
+    const hasAddress = entries.some(([k, x]) => (kindOf(k) === "address" && typeof x === "string") || (typeof x === "string" && holdsAddress(x)));
+    const kept = entries.map(([k, x]) => [k, hasAddress && NAME_KEYS.test(k) ? DROP : memberValue(x, kindOf(k))] as const).filter(([, x]) => x !== DROP);
+    return entries.length && !kept.length ? DROP : Object.fromEntries(kept);
+  }
+  return DROP;
+}
 /**
  * What a plain member may see of an audit row: no IP, no addresses or invite details in its metadata. AIS1: and no mail
  * subject (an agent's read or send names its thread, which may be in a mailbox the member can't open), and no field
@@ -89,8 +145,9 @@ const holdsAddress = (v: unknown): boolean => (typeof v === "string" ? ADDRESS.t
  * from and to stay readable. Used by the dashboard and, since AIS1, by an agent's audit log (app and v1).
  */
 export function memberSafeAudit<T extends { ip?: string | null; actorEmail?: string | null; metadata?: Record<string, unknown> | null }>(row: T): T {
-  const metadata = row.metadata ? Object.fromEntries(Object.entries(row.metadata).filter(([k, v]) => !PRIVATE_KEYS.test(k) && !holdsAddress(v))) : row.metadata;
-  return { ...row, ip: null, metadata };
+  if (!row.metadata) return { ...row, ip: null };
+  const kept = memberValue(row.metadata, "plain");
+  return { ...row, ip: null, metadata: kept === DROP ? {} : kept as Record<string, unknown> };
 }
 
 /** R111: Audit log filters (Activity > Audit log, flag MAIL_ARCHIVE_R111): action prefixes, who did it, a date range. */

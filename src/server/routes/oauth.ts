@@ -10,7 +10,7 @@ import type { AppEnv } from "../context";
 import { parseBody, requireAuth } from "../middleware";
 import { audit } from "../services/audit";
 import {
-  OAuthError, approve, authorizationServerMetadata, checkAuthorizeRequest, deny, listGrants, protectedResourceMetadata, registerClient, revokeGrant, revokeToken, token, workspacesFor,
+  OAuthError, approve, authorizationServerMetadata, checkAuthorizeRequest, deny, listGrants, parseAuthorizeQuery, protectedResourceMetadata, registerClient, revokeGrant, revokeToken, token, workspacesFor,
   type AuthorizeRequest,
 } from "../services/developer/oauth";
 import { writeBudget } from "../services/write-budget";
@@ -20,12 +20,12 @@ import { ALL_SCOPES, SCOPE_AREAS, normalizeScopes } from "../lib/api-scopes";
 
 const oauthScopeInput = z.union([z.enum(["full", "read"]), z.array(z.string().max(32)).min(1, "Pick at least one scope.").max(ALL_SCOPES.length * 2)]);
 
-/** Every `scope` value, so `scope=mcp:read&scope=mcp:write` is not collapsed to one word. */
+/** The raw link, read the same way on GET and POST (parseAuthorizeQuery refuses repeated keys and joins `scope`). */
+/** R7: the longest sign in link (its query) both the consent screen and Allow take. */
+const AUTHORIZE_QUERY_MAX = 8000;
+
 function authorizeQuery(c: Context<AppEnv>): AuthorizeRequest {
-  const q = { ...c.req.query() } as AuthorizeRequest;
-  const scopes = c.req.queries("scope");
-  if (scopes?.length) q.scope = scopes.join(" ");
-  return q;
+  return parseAuthorizeQuery(new URL(c.req.url).searchParams);
 }
 
 const origin = (c: Context<AppEnv>) => {
@@ -104,9 +104,11 @@ export function oauthRoutes() {
 
   // Consent: what the sign in page shows.
   r.get("/authorize", requireAuth, async (c) => {
-    const q = authorizeQuery(c);
     try {
-      const req = await checkAuthorizeRequest(c.var.deps, q);
+      // R7: Allow sends this same link back (POST, query), which takes at most AUTHORIZE_QUERY_MAX characters; a longer
+      // one is refused here, before the consent screen, not after the person clicks Allow.
+      if (new URL(c.req.url).search.slice(1).length > AUTHORIZE_QUERY_MAX) throw new OAuthError(400, "invalid_request", "This sign in link is too long. Start again from the app you are connecting.");
+      const req = await checkAuthorizeRequest(c.var.deps, authorizeQuery(c));
       const workspaces = (await workspacesFor(c.var.deps, c.var.auth.userId)).filter((w) => !w.suspendedAt)
         // PRIV1b (P41): say up front which workspaces this sign in can't connect, instead of a 403 after Allow.
         .map((w) => ({ id: w.id, name: w.name, role: w.role, ssoRequired: ssoBlocks(w.requireSso, w.role, c.var.auth.loginMethod) }));
@@ -123,15 +125,19 @@ export function oauthRoutes() {
     const input = await parseBody(c, z.object({
       decision: z.enum(["allow", "deny"]), orgId: z.string().max(64).optional(), scope: oauthScopeInput.default("read"),
       showOnlyUsableTools: z.boolean().optional(),
-      request: z.record(z.string(), z.string().max(4000)),
-    }));
+      // The consent page sends the raw link (`query`), which the server reads exactly as GET did. `request` (one value per key) is kept for older pages and API callers.
+      query: z.string().max(AUTHORIZE_QUERY_MAX).optional(),
+      request: z.record(z.string(), z.string().max(4000)).optional(),
+    }).refine((b) => b.query !== undefined || b.request !== undefined, { message: "Send the sign in request." }));
     const { deps, auth } = c.var;
     try {
-      if (input.decision === "deny") return c.json(await deny(deps, input.request));
+      // Both paths go back through checkAuthorizeRequest inside approve() and deny().
+      const request: AuthorizeRequest = input.query !== undefined ? parseAuthorizeQuery(new URLSearchParams(input.query)) : input.request!;
+      if (input.decision === "deny") return c.json(await deny(deps, request));
       const norm = normalizeScopes(input.scope);
       if (!norm.ok) throw new HttpError(422, "invalid_scope", `Unknown scope: ${norm.unknown.join(", ")}.`);
       const showOnlyUsableTools = norm.value === "full" ? false : input.showOnlyUsableTools ?? true;
-      const out = await approve(deps, auth, input.request, { orgId: input.orgId ?? auth.orgId, scope: norm.value, showOnlyUsableTools }, origin(c));
+      const out = await approve(deps, auth, request, { orgId: input.orgId ?? auth.orgId, scope: norm.value, showOnlyUsableTools }, origin(c));
       await audit(deps.db, { orgId: out.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "oauth.connected", targetType: "oauth_grant", targetId: out.grantId, metadata: { scope: out.scope, showOnlyUsableTools: out.showOnlyUsableTools }, ip: c.var.ip });
       return c.json({ redirectTo: out.redirectTo });
     } catch (e) {
@@ -145,7 +151,10 @@ export function oauthRoutes() {
   r.delete("/grants/:id", requireAuth, async (c) => {
     const { deps, auth } = c.var;
     const g = await revokeGrant(deps, auth, c.req.param("id"));
-    await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "oauth.disconnected", targetType: "oauth_grant", targetId: g.id, ip: c.var.ip });
+    // The Settings row can hold more than one grant of the same app (display grouping); each one ended is audited.
+    for (const id of [g.id, ...g.alsoRevoked]) {
+      await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "oauth.disconnected", targetType: "oauth_grant", targetId: id, ...(id === g.id ? {} : { metadata: { row: g.id } }), ip: c.var.ip });
+    }
     return c.json({ ok: true });
   });
   return r;

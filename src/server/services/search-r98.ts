@@ -27,7 +27,8 @@ import {
   type SearchItem, type SearchResult, type SearchType, type SearchViewer,
 } from "./search";
 import { containsAny, containsText } from "../lib/like-search";
-import { safeSnippet } from "./agents/platform-mail"; // AIS1 (row 32): pre-fix previews of the platform's own mail
+import { safeSnippet, withheldRow, withheldSql } from "./agents/platform-mail"; // AIS1 (row 32): pre-fix previews of the platform's own mail
+import { isPersonSession, type CallerLike } from "../lib/actor-kind"; // Wave 2 review X8
 import { featureOn } from "./console/flags"; // OPS1 feature flags
 import { hasScope, isPresetScope, searchTypesForScope } from "../lib/api-scopes"; // MPLAT-55
 
@@ -191,6 +192,8 @@ interface Ctx {
   ids?: string[];
   /** T1F: lookups every group of one search shares (the readable channels, the mailbox scope), read once per search. */
   memo?: Map<string, Promise<unknown>>;
+  /** Wave 3 review Y8 (e): the text goes to an AI model (Ask, Ask about this, Team AI): Multies' own mail is withheld. */
+  forAi?: boolean;
 }
 /** T1F: runs a per search lookup once and shares it between groups and the typo pass (no memo: runs it as before). */
 function once<T>(c: Ctx, key: string, fn: () => Promise<T>): Promise<T> {
@@ -211,24 +214,32 @@ const userOf = (v: SearchViewer) => (v.kind === "actor" && !isKey(v.actor) && v.
 
 async function mailGroup(c: Ctx): Promise<Candidate[]> {
   if (c.v.kind !== "actor") return [];
-  const scope = await once(c, "scope", () => scopeOf(c.deps, (c.v as Extract<SearchViewer, { kind: "actor" }>).actor));
+  const actor = (c.v as Extract<SearchViewer, { kind: "actor" }>).actor;
+  const scope = await once(c, "scope", () => scopeOf(c.deps, actor));
   if (scope && !scope.length) return [];
+  // Wave 2 review X8 (as search.ts, Round 2 B4): for a key, an agent or a connected app, Multies' own mail is matched by
+  // its subject and sender only, never its preview (a match is an oracle on a reset link or code), and none is shown.
+  // Wave 3 review Y8 (e): and for a person too when the text goes to an AI model.
+  const hide = !isPersonSession(actor as CallerLike) || !!c.forAi;
+  const systemFrom = c.deps.config.systemFrom.address;
+  const snippetCol = hide ? sql`case when ${withheldSql(systemFrom)} then '' else ${messages.snippet} end` : sql`${messages.snippet}`;
   const rows = await c.deps.db.select({
     id: messages.id, threadId: messages.threadId, mailboxId: messages.mailboxId, folder: messages.folder, subject: messages.subject,
-    fromName: messages.fromName, fromAddress: messages.fromAddress, snippet: messages.snippet, date: messages.date,
+    fromName: messages.fromName, fromAddress: messages.fromAddress, snippet: messages.snippet, date: messages.date, authResults: messages.authResults,
   }).from(messages)
     .where(and(eq(messages.orgId, c.v.actor.orgId), scope ? inIds(messages.mailboxId, scope) : undefined, sql`${messages.folder} <> 'trash'`,
       c.person ? sql`lower(${messages.fromAddress}) = ${c.person.email.toLowerCase()}` : undefined, range(messages.date, c.f), onlyIds(c, messages.id),
-      matchAll([sql`${messages.subject}`, sql`${messages.fromName}`, sql`${messages.fromAddress}`, sql`${messages.snippet}`], c.words, c.fuzzy)))
+      matchAll([sql`${messages.subject}`, sql`${messages.fromName}`, sql`${messages.fromAddress}`, snippetCol], c.words, c.fuzzy)))
     .orderBy(desc(messages.date)).limit(fetchN(c));
   const seen = new Set<string>();
   const out: Candidate[] = [];
   for (const m of rows) {
     if (seen.has(m.threadId)) continue;
     seen.add(m.threadId);
+    const snippet = hide && withheldRow(m, systemFrom) ? "" : safeSnippet(m.snippet, m.fromAddress, systemFrom);
     out.push({
-      title: m.subject || "", body: `${m.fromName} ${m.fromAddress} ${m.snippet}`, at: m.date ? new Date(m.date).getTime() : 0,
-      item: { type: "mail", id: m.id, title: m.subject || "(no subject)", subtitle: m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress, snippet: safeSnippet(m.snippet, m.fromAddress, c.deps.config.systemFrom.address).slice(0, 160),
+      title: m.subject || "", body: `${m.fromName} ${m.fromAddress} ${snippet}`, at: m.date ? new Date(m.date).getTime() : 0,
+      item: { type: "mail", id: m.id, title: m.subject || "(no subject)", subtitle: m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress, snippet: snippet.slice(0, 160),
         url: `/app/mail?mailbox=${encodeURIComponent(m.mailboxId)}&folder=${encodeURIComponent(m.folder)}&m=${encodeURIComponent(m.id)}`, at: iso(m.date) },
     });
   }
@@ -601,7 +612,7 @@ export async function retrieveR98(deps: Deps, v: SearchViewer, rawQuery: string,
   if (!words.length) return [];
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 8), 1), 20);
   const types = allowedTypes(deps, v, opts.types ?? ASK_SOURCE_TYPES).filter((t) => t !== "attachments");
-  const base = { deps, v, words, limit, f: {}, person: null, memo: new Map<string, Promise<unknown>>() };
+  const base = { deps, v, words, limit, f: {}, person: null, memo: new Map<string, Promise<unknown>>(), forAi: true };
   const scored: { x: Candidate; score: number }[] = [];
   await Promise.all(types.map(async (t) => {
     try {
@@ -645,7 +656,7 @@ export async function retrieveRefsR98(deps: Deps, v: SearchViewer, refs: SourceR
   const out: RetrievedR98[] = [];
   for (const r of refs.slice(0, 6)) {
     if (!allowed.has(r.type) || r.type === "attachments") continue;
-    const c: Ctx = { deps, v, words: [], fuzzy: false, limit: 20, f: {}, person: null, ids: [r.id] };
+    const c: Ctx = { deps, v, words: [], fuzzy: false, limit: 20, f: {}, person: null, ids: [r.id], forAi: true };
     const hit = (await GROUPS[r.type](c)).find((x) => x.item.id === r.id);
     if (hit) out.push({ ...hit.item, body: `${hit.title ? `${hit.title}\n` : ""}${hit.body}`.replace(/\s+/g, " ").trim().slice(0, BODY_CHARS), score: 1000 });
   }

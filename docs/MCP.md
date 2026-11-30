@@ -32,6 +32,9 @@ The app finds the sign in page on its own, you sign in to Multies, pick a worksp
 - Sends still go out as an agent inbox (pass `agentId`), so approval rules and caps apply.
 - See and disconnect connected apps in Settings, Developers, Connected AI apps. A disconnect takes
   effect on the app's next request. Admins see every connection in the workspace; members see their own.
+- Signing in the same app on another device keeps the first one signed in. Settings shows them as one
+  row (with how many sign ins it holds), and Disconnect on it ends them all. Each person keeps at most
+  10 sign ins of one app in one workspace; an 11th ends the oldest.
 - Standards: OAuth 2.1 authorisation code with PKCE (S256 only), dynamic client registration
   (RFC 7591), protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource`,
   authorisation server metadata (RFC 8414) at `/.well-known/oauth-authorization-server`, token
@@ -116,7 +119,7 @@ A key with limited scopes can hide the tools it can't use, so an agent's tool li
 | `set_project_schedule` | A project's rules for dependency dates: `workingDaysOnly` (with `daysOff`) and `strict` moves (R38, `tasks:write`) |
 | `export_workspace` | Starts a full workspace export and answers `downloadUrl` (a ZIP that works for 24 hours) and `counts` (R38, `admin:read`, owners and admins). AIS1: Multies' own mail (invites, confirmations, resets) is in it with its subject and sender only |
 | `list_data_moves` | The last 50 imports and exports with status, progress and whether each can be undone (R38, `admin:read`) |
-| `import_file` | Brings in a file: `kind` tasks, calendar, contacts, docs or workspace, one step of about 15 seconds; call again with `moveId` while it says stopped. Tasks it brings into a project with Triage on wait there for a person (R38, `admin:write`) |
+| `import_file` | Brings in a file: `kind` tasks, calendar, contacts, docs or workspace, one step of about 15 seconds; call again with `moveId` while it says stopped. Tasks it brings into a project with Triage on wait there for a person, and `move.triage` is `true` (R38, `admin:write`) |
 | `undo_import` | Removes exactly what one import made (R38, `admin:write`) |
 | `set_task_repeat` | Make a task repeat |
 | `list_custom_fields` | List a project's custom fields |
@@ -127,7 +130,7 @@ A key with limited scopes can hide the tools it can't use, so an agent's tool li
 | `set_project_health` | Set a project's health |
 | `update_project` | Rename a project or change its key (a key used by another project, any case, is refused with key_taken; R33) |
 | `list_guests` | List a project's guests |
-| `invite_guest` | Invite a guest to a project. AIS1: the invite email always waits for a person to approve it, and an AI agent's address is refused (`agent_address`) |
+| `invite_guest` | Invite a guest to a project. Nothing is sent until a person confirms it in the project's Guests (`delivery.status: "awaiting_confirmation"`); the agent never gets the guest link. An AI agent's address is refused (`agent_address`) |
 | `list_epics` | List epics with progress: done of total, percent, points when tasks carry points (round 21, registered in src/server/routes/mcp-r21-types.ts) |
 | `get_epic` | One epic with its items and progress (round 21) |
 | `add_to_epic` | Put tasks, stories or bugs in an epic, or take them out with `remove: true` (round 21) |

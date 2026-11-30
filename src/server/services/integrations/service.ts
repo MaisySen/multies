@@ -92,10 +92,14 @@ export async function listAccounts(deps: Deps, auth: AuthContext): Promise<Conne
   // SA1: names and pictures for social accounts, and one row per network account (older duplicates fold in).
   let profiles = new Map<string, { name: string | null; avatarUrl: string | null }>();
   let merged = new Set<string>();
-  if (mine.some((a) => canPostTo(a.toolkit?.slug ?? ""))) {
+  let stuck = new Set<string>();
+  // W6: every app can be folded (confirmConnect settles each one), so waiting connections are hidden and their removal
+  // retried whatever the apps; profiles are only read (settled) for social ones. A member's listing still only reads.
+  if (mine.length) {
     try {
       const { backfillProfiles } = await import("./account-profiles");
-      ({ profiles, merged } = await backfillProfiles(deps, cp, auth.orgId, userId, mine, canPostTo));
+      // R4: settling can fold and remove a connection on the platform, so only an owner or admin's listing does it.
+      ({ profiles, merged, stuck } = await backfillProfiles(deps, cp, auth.orgId, userId, mine, canPostTo, { settle: isAdmin(auth) }));
     } catch (err) { deps.log?.warn("social.profiles_failed", { error: err instanceof Error ? err.message.slice(0, 200) : String(err) }); }
   }
   // SOC1: whether LinkedIn granted organization access (company Pages), read from the login's granted scope.
@@ -103,7 +107,7 @@ export async function listAccounts(deps: Deps, auth: AuthContext): Promise<Conne
   const orgScope = (a: CpAccount) => { const v = (a as unknown as { state?: { val?: { scope?: unknown; scopes?: unknown } } }).state?.val; const sc = v?.scope ?? v?.scopes; return /w_organization_social/.test(typeof sc === "string" ? sc : Array.isArray(sc) ? sc.join(",") : ""); };
   return mine
     .filter((a) => !merged.has(a.id))
-    .map((a) => { const v = withProfile(viewOf(a), profiles.get(a.id)); return soc1 && v.app === "linkedin" ? { ...v, companyPages: orgScope(a) } : v; })
+    .map((a) => { const v0 = withProfile(viewOf(a), profiles.get(a.id)); const v = stuck.has(a.id) ? { ...v0, removalStuck: true } : v0; return soc1 && v.app === "linkedin" ? { ...v, companyPages: orgScope(a) } : v; })
     .filter((v) => !(v.status === "pending" && Date.parse(v.createdAt) < staleBefore))
     .sort((a, b) => a.appName.localeCompare(b.appName) || a.createdAt.localeCompare(b.createdAt));
 }
@@ -167,27 +171,33 @@ export async function startConnect(deps: Deps, auth: AuthContext, app: string, i
 
 /** The person came back from the connect page: read the account and record it. */
 export async function confirmConnect(deps: Deps, auth: AuthContext, accountId: string, ip?: string | null): Promise<ConnectedAccountView> {
+  // Confirming can fold an older connection into this one (and remove it), so it is an admin action like connect.
+  if (!isAdmin(auth)) throw forbidden("Only owners and admins can connect apps.");
   const cp = platformForId(deps);
   limitWrite(auth.orgId);
   const a = await ownAccount(cp, auth.orgId, accountId);
   let view = viewOf(a);
   if (view.status === "active") {
     // The same outside account connected again refreshes the one row, for every app, not only social ones.
-    // Never roll back by deleting `a` after settleAccount may have migrated pointers or removed an older
-    // account: that can erase the only usable connection. A failed settle leaves the new row; listing
-    // folds duplicates again, and the person can disconnect a leftover if needed.
+    // settleAccount writes its database changes as one unit and removes an older connection only after that, so a
+    // failure leaves both connections as they were. The new one is live either way: it is reported connected, with a
+    // note that it may show twice. For social apps the accounts list tries the fold again; for other apps a duplicate
+    // stays until the same account is connected again or one is disconnected.
     try {
       const { settleAccount } = await import("./account-profiles");
       const r = await settleAccount(deps, cp, auth.orgId, platformUserId(cp, auth.orgId), a, { userId: auth.userId, email: auth.email, ip: ip ?? null });
       view = { ...withProfile(view, r.profile), refreshed: r.merged.length > 0 };
     } catch (err) {
       deps.log?.warn("integration.settle_failed", { app: view.app, error: err instanceof Error ? err.message.slice(0, 200) : String(err) });
-      throw new HttpError(409, "connection_not_saved", "That account could not be saved as one connection. Disconnect any duplicate, then connect it again.");
+      view = { ...view, refreshed: false, warning: SETTLE_WARNING };
     }
-    await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "integration.connected", targetType: "integration", targetId: a.id, metadata: { app: view.app, refreshed: view.refreshed === true }, ip: ip ?? null });
+    await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "integration.connected", targetType: "integration", targetId: a.id, metadata: { app: view.app, refreshed: view.refreshed === true, ...(view.warning ? { checked: false } : {}) }, ip: ip ?? null });
   }
   return view;
 }
+
+/** Said when a live connection could not be checked against the workspace's other connections. */
+export const SETTLE_WARNING = "Connected. We could not check whether this account was already connected, so it may show twice. If it does, disconnect the older one.";
 
 export async function reconnect(deps: Deps, auth: AuthContext, accountId: string, ip?: string | null): Promise<{ redirectUrl: string }> {
   if (!isAdmin(auth)) throw forbidden("Only owners and admins can reconnect apps.");

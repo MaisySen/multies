@@ -4,10 +4,10 @@ import { unzipSync, strFromU8 } from "fflate";
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { makeTestApp, Client } from "./helpers";
-import { aliases, deliveries, domains, messages } from "@/server/db/schema";
+import { aliases, deliveries, domains, mailboxes, messages } from "@/server/db/schema";
 import { ACCOUNT_MAIL_NOT_SENT_TO_AGENT, sendSystemEmail } from "@/server/services/system-mail";
 import { deliverInbound } from "@/server/services/mail/delivery";
-import { NOT_FORWARDED_TO_AGENT } from "@/server/services/agents/platform-mail";
+import { NOT_FORWARDED_TO_AGENT, NOT_FORWARDED_TO_OTHER_WORKSPACE } from "@/server/services/agents/platform-mail";
 import { recordEvent } from "@/server/services/agents";
 import { makeSnippet } from "@/server/services/mail/mime";
 
@@ -229,6 +229,73 @@ describe("AIS1 row 32 (review): a forward never hands the platform's own mail to
     expect(JSON.stringify((await owner.get(`/api/mail/messages/${inTeam.id}`)).body)).toContain(SECRET);
   });
 
+  it("Round 2 (PR 23): a person's Forward from Compose keeps the mark and is refused to an AI agent", async () => {
+    const hello = (await owner.post("/api/mailboxes", { domainId, localPart: "hello", displayName: "Hello" })).body.mailbox.id as string;
+    const team = (await owner.post("/api/mailboxes", { domainId, localPart: "team", displayName: "Team" })).body.mailbox.id as string;
+    await resetMail("hello@acme.io");
+    const src = (await ctx.db.select().from(messages).where(eq(messages.mailboxId, hello)).all()).find((m) => /password/i.test(m.subject))!;
+    const body = (to: string[]) => ({ mailboxId: hello, to, subject: `Fwd: ${src.subject}`, text: `---------- Forwarded message ----------\n${src.text}`, forwardOfId: src.id });
+    const refused = await owner.post("/api/mail/send", body(["agent@acme.io"]));
+    expect(refused.status).toBe(422);
+    expect(refused.body.error.code).toBe("platform_mail_to_agent");
+    expect(await ctx.db.select().from(messages).where(eq(messages.subject, `Fwd: ${src.subject}`))).toEqual([]);
+    expect((await owner.post("/api/mail/send", body(["team@acme.io"]))).status).toBe(201);
+    const copies = await ctx.db.select().from(messages).where(eq(messages.subject, `Fwd: ${src.subject}`));
+    expect(copies.map((m) => m.mailboxId).sort()).toEqual([hello, team].sort());
+    for (const m of copies) {
+      expect(JSON.parse(m.authResults!)).toMatchObject({ platform: "system" });
+      const read = await api(wsKey, "GET", `/messages/${m.id}`);
+      expect(read.body.withheld).toBe("platform_mail");
+      expect(JSON.stringify(read.body)).not.toContain(SECRET);
+    }
+    // An ordinary message's forward is ordinary mail.
+    await outside("hello@acme.io", "friend@example.com", "Lunch", "Friday?");
+    const lunch = (await ctx.db.select().from(messages).where(eq(messages.subject, "Lunch")).get())!;
+    expect((await owner.post("/api/mail/send", { mailboxId: hello, to: ["agent@acme.io"], subject: "Fwd: Lunch", text: "Friday?", forwardOfId: lunch.id })).status).toBe(201);
+  });
+
+  it("Round 2 (PR 23): search everything and contact_timeline never match or show its preview for a key", async () => {
+    const hello = (await owner.post("/api/mailboxes", { domainId, localPart: "hello", displayName: "Hello" })).body.mailbox.id as string;
+    await resetMail("hello@acme.io");
+    const row = (await ctx.db.select().from(messages).where(eq(messages.mailboxId, hello)).all()).find((m) => /password/i.test(m.subject))!;
+    // A preview stored before the AIS1 fix still holds the link.
+    await ctx.db.update(messages).set({ snippet: `Someone asked to reset it: http://localhost/reset-password/${SECRET}` }).where(eq(messages.id, row.id));
+    const viaKey = await api(wsKey, "GET", `/search/everything?q=${encodeURIComponent("asked to reset")}&types=mail`);
+    expect(viaKey.status).toBe(200);
+    expect(JSON.stringify(viaKey.body)).not.toContain(row.id);
+    const bySubject = await api(wsKey, "GET", `/search/everything?q=${encodeURIComponent("Reset your Multies")}&types=mail`);
+    expect(JSON.stringify(bySubject.body)).toContain(row.id);
+    expect(JSON.stringify(bySubject.body)).not.toContain(SECRET);
+    // A person still finds it by its text.
+    expect(JSON.stringify((await owner.get(`/api/search?q=${encodeURIComponent("asked to reset")}&types=mail`)).body)).toContain(row.id);
+    // contact_timeline over MCP: the thread is there, its preview has no link.
+    expect((await api(wsKey, "POST", "/contacts", { email: "hello@acme.io", name: "Hello" })).status).toBeLessThan(300);
+    const mcp = await mcpFor(wsKey);
+    const tl = JSON.stringify(data(await mcp.callTool({ name: "contact_timeline", arguments: { id: "hello@acme.io" } })));
+    await mcp.close();
+    expect(tl).toContain(row.threadId);
+    expect(tl).not.toContain(SECRET);
+  });
+
+  it("Wave 2 review X8: with SEARCH_R98 on, search everything doesn't match or show its preview for a key either", async () => {
+    (ctx.deps.config as { searchR98?: boolean }).searchR98 = true;
+    const hello = (await owner.post("/api/mailboxes", { domainId, localPart: "hello", displayName: "Hello" })).body.mailbox.id as string;
+    await resetMail("hello@acme.io");
+    const row = (await ctx.db.select().from(messages).where(eq(messages.mailboxId, hello)).all()).find((m) => /password/i.test(m.subject))!;
+    await ctx.db.update(messages).set({ snippet: `Someone asked to reset it: http://localhost/reset-password/${SECRET}` }).where(eq(messages.id, row.id));
+    for (const key of [wsKey, agentKey]) {
+      const viaKey = await api(key, "GET", `/search/everything?q=${encodeURIComponent("asked to reset")}&types=mail`);
+      expect(viaKey.status).toBe(200);
+      expect(JSON.stringify(viaKey.body)).not.toContain(row.id);
+    }
+    const bySubject = await api(wsKey, "GET", `/search/everything?q=${encodeURIComponent("Reset your Multies")}&types=mail`);
+    expect(JSON.stringify(bySubject.body)).toContain(row.id);
+    expect(JSON.stringify(bySubject.body)).not.toContain(SECRET);
+    expect(JSON.stringify(bySubject.body)).not.toContain("asked to reset");
+    // A person in the app still finds it by its text.
+    expect(JSON.stringify((await owner.get(`/api/search?q=${encodeURIComponent("asked to reset")}&types=mail`)).body)).toContain(row.id);
+  });
+
   it("an alias never forwards it out to another workspace's agent; a plain outside address still gets it", async () => {
     const other = new Client(ctx.app);
     await other.signup("boss@beta.test", "Beta Boss");
@@ -255,6 +322,55 @@ describe("AIS1 row 32 (review): a forward never hands the platform's own mail to
     // Outside senders' mail through the same alias still reaches the agent.
     await outside("fwd@acme.io", "noreply@service.example", "Your code", `Your code is ${CODE}`);
     expect(ctx.outbound.sent.filter((m) => m.to.includes("bot@beta.test")).map((m) => m.subject)).toEqual(["Your code"]);
+  });
+
+  it("Round 2 (PR 23): an alias never forwards it to a person's address another workspace hosts", async () => {
+    const other = new Client(ctx.app);
+    await other.signup("boss@gamma.test", "Gamma Boss");
+    const gDomain = (await other.post("/api/domains", { name: "gamma.test" })).body.domain.id as string;
+    const { body } = await other.get(`/api/domains/${gDomain}`);
+    for (const r of body.domain.records) {
+      if (r.id === "mx") ctx.dns.records.mx = { ...ctx.dns.records.mx, [r.fqdn]: r.values.map((v: { value: string; priority: number }) => ({ exchange: v.value, priority: v.priority })) };
+      else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
+    }
+    expect((await other.post(`/api/domains/${gDomain}/verify`)).body.domain.status).toBe("verified");
+    expect((await other.post("/api/mailboxes", { domainId: gDomain, localPart: "inbox", displayName: "Inbox" })).status).toBe(201);
+    await ctx.db.insert(aliases).values({ id: "als_fwd2", orgId, domainId, localPart: "fwd2", address: "fwd2@acme.io", destinations: JSON.stringify(["inbox@gamma.test", "me@home.example"]) });
+    const sys = ctx.deps.config.systemFrom.address;
+    const r = await deliverInbound(ctx.deps, {
+      envelopeFrom: sys, rcptTo: "fwd2@acme.io", sizeBytes: 300, via: "test",
+      email: { messageId: "<sys.fwd2@localhost>", from: { address: sys, name: "Multies" }, to: [{ address: "fwd2@acme.io" }], cc: [], subject: "Reset your Multies password", text: `Choose a new password: http://localhost/reset-password/${SECRET}`, date: new Date(), attachments: [], authResults: { spf: "pass", dkim: "pass", dmarc: "pass" }, headers: {} },
+    });
+    expect(r.forwardedTo).toEqual(["me@home.example"]);
+    expect(ctx.outbound.sent.filter((m) => m.to.includes("inbox@gamma.test"))).toEqual([]);
+    const log = await ctx.db.select().from(deliveries).where(eq(deliveries.toAddress, "inbox@gamma.test"));
+    expect(log.map((d) => [d.status, d.detail])).toEqual([["rejected", NOT_FORWARDED_TO_OTHER_WORKSPACE]]);
+    // Outside senders' mail through the same alias still goes there.
+    await outside("fwd2@acme.io", "noreply@service.example", "Your code", `Your code is ${CODE}`);
+    expect(ctx.outbound.sent.filter((m) => m.to.includes("inbox@gamma.test")).map((m) => m.subject)).toEqual(["Your code"]);
+  });
+
+  it("Wave 2 review X10: nor to an address connected as a mailbox in another workspace", async () => {
+    const other = new Client(ctx.app);
+    await other.signup("boss@delta.test", "Delta Boss");
+    const otherOrg = (await other.get("/api/account/me")).body.organization.id as string;
+    const { ensurePlatformDomain } = await import("@/server/services/free-address");
+    const { CONNECTED_DOMAIN } = await import("@/server/services/connect");
+    const connected = await ensurePlatformDomain(ctx.deps, CONNECTED_DOMAIN);
+    // A Gmail address another workspace connected: its mail is copied there, readable by that workspace's keys.
+    await ctx.db.insert(mailboxes).values({ id: "mbx_x10conn", orgId: otherOrg, domainId: connected.id, localPart: "delta.boss", address: "delta.boss@gmail.example", displayName: "Delta", quotaMb: 100, personal: true });
+    await ctx.db.insert(aliases).values({ id: "als_fwd3", orgId, domainId, localPart: "fwd3", address: "fwd3@acme.io", destinations: JSON.stringify(["delta.boss@gmail.example", "me@home.example"]) });
+    const sys = ctx.deps.config.systemFrom.address;
+    const r = await deliverInbound(ctx.deps, {
+      envelopeFrom: sys, rcptTo: "fwd3@acme.io", sizeBytes: 300, via: "test",
+      email: { messageId: "<sys.fwd3@localhost>", from: { address: sys, name: "Multies" }, to: [{ address: "fwd3@acme.io" }], cc: [], subject: "Reset your Multies password", text: `Choose a new password: http://localhost/reset-password/${SECRET}`, date: new Date(), attachments: [], authResults: { spf: "pass", dkim: "pass", dmarc: "pass" }, headers: {} },
+    });
+    expect(r.forwardedTo).toEqual(["me@home.example"]);
+    const log = await ctx.db.select().from(deliveries).where(eq(deliveries.toAddress, "delta.boss@gmail.example"));
+    expect(log.map((d) => [d.status, d.detail])).toEqual([["rejected", NOT_FORWARDED_TO_OTHER_WORKSPACE]]);
+    // Outside senders' mail through the same alias still goes there.
+    await outside("fwd3@acme.io", "noreply@service.example", "Your code", `Your code is ${CODE}`);
+    expect(ctx.outbound.sent.filter((m) => m.to.includes("delta.boss@gmail.example")).map((m) => m.subject)).toEqual(["Your code"]);
   });
 
   it("a person whose own sign in alias also copies their agent still gets a password reset; the agent's copy is withheld", async () => {

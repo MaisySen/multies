@@ -7,10 +7,13 @@
  * - The authorisation code and the refresh token carry the grant id and are kept only as hashes.
  * - Access tokens are signed with a key derived from APP_SECRET and never stored (0 writes). Each use
  *   reads the grant, so a revoke in Settings takes effect on the next request.
- * - D1 writes: registration 1 row; sign in 1 (grant row); code exchange 2 plus any older grants replaced;
+ * - Round 2: one person may sign in the same client on several devices; each sign in is its own grant and they live
+ *   side by side, up to MAX_GRANTS_PER_CLIENT per person, workspace and client id (the oldest beyond ends, audited
+ *   as oauth.disconnected with reason "limit"). Settings shows them as one row; Disconnect on it ends them all.
+ * - D1 writes: registration 1 row; sign in 1 (grant row); code exchange 2 plus any grant ended by the cap;
  *   refresh 2; revoke 2; last used at most once an hour per grant (2). API keys keep working unchanged.
  */
-import { and, desc, eq, isNull, ne, notInArray } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, ne, notInArray } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../context";
 import { members, oauthClients, oauthGrants, organizations, users } from "../../db/schema";
 import { hmacSha256Hex, newId, randomToken, safeEqual, sha256Hex, tryFromB64 } from "../../lib/crypto";
@@ -20,6 +23,7 @@ import type { ApiKeyAuth, ApiKeyScope } from "./api-keys";
 import { deferrableWrite } from "../write-priority";
 import { ssoBlocks } from "../../auth/session";
 import { READ_SCOPES, grantedScopes, normalizeScopes, scopeChips, splitToolList, withToolList } from "../../lib/api-scopes";
+import { audit } from "../audit";
 
 export const ACCESS_TOKEN_TTL_S = 3600;
 export const REFRESH_TOKEN_TTL_MS = 90 * 24 * 3600_000;
@@ -27,6 +31,8 @@ export const CODE_TTL_MS = 60_000;
 /** last_used_at is written at most this often per grant (D1 daily write budget). */
 export const GRANT_LAST_USED_EVERY_MS = 60 * 60_000;
 export const OAUTH_SCOPES = ["mcp:read", "mcp:write"] as const;
+/** Round 2: live sign ins one person may keep of one client in one workspace (devices); the oldest beyond ends. */
+export const MAX_GRANTS_PER_CLIENT = 10;
 /** Words MCP clients add from OpenID that are not a Multies scope. They are ignored, not a failed sign-in. */
 const IGNORED_OAUTH_SCOPES = new Set(["openid", "profile", "email", "offline_access"]);
 const MAX_REDIRECT_URIS = 10;
@@ -102,6 +108,28 @@ export async function getClient(deps: Deps, clientId: string) {
 }
 
 export interface AuthorizeRequest { client_id?: string; redirect_uri?: string; response_type?: string; code_challenge?: string; code_challenge_method?: string; scope?: string; state?: string; resource?: string }
+
+/** Keys that must appear once. RFC 6749 section 3.1: request parameters must not be included more than once. */
+const SINGLE_AUTHORIZE_KEYS = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource"] as const;
+
+/**
+ * Reads an authorisation request from its query string. The consent screen (GET) and Allow or Cancel (POST)
+ * both read the raw link with this, so what is approved is exactly what was shown: a repeated client_id,
+ * redirect_uri or code_challenge is refused instead of one side reading the first value and the other the last.
+ * A repeated `scope` is joined.
+ */
+export function parseAuthorizeQuery(params: URLSearchParams): AuthorizeRequest {
+  const q: Record<string, string> = {};
+  for (const key of new Set(params.keys())) {
+    const all = params.getAll(key);
+    if (key === "scope") { q.scope = all.join(" "); continue; }
+    if (all.length > 1 && (SINGLE_AUTHORIZE_KEYS as readonly string[]).includes(key)) {
+      throw new OAuthError(400, "invalid_request", `This sign in link repeats ${key}. Start again from the app you are connecting.`);
+    }
+    q[key] = all[0] ?? "";
+  }
+  return q as AuthorizeRequest;
+}
 
 /**
  * Checks an authorisation request. Errors that make the redirect URI untrustworthy are shown to the
@@ -251,12 +279,10 @@ export async function token(deps: Deps, r: TokenRequest) {
       await deps.db.update(oauthGrants).set({ revokedAt: now, refreshHash: null }).where(eq(oauthGrants.id, grant.id));
       throw new OAuthError(400, "invalid_grant", "That code was already used.");
     }
-    // Only once the new grant is usable: a retry, or a new client id for the same app, replaces older live grants.
-    const client = await getClient(deps, grant.clientId);
-    await replaceOlderGrants(deps, {
-      id: grant.id, userId: grant.userId, orgId: grant.orgId, clientId: grant.clientId,
-      clientName: client?.name ?? "", redirectUri: grant.redirectUri,
-    });
+    // Round 2: a sign in on another device keeps the others; only the cap ends the oldest. Best effort: the tokens are
+    // already issued, and a 500 here would make the client retry with a code that is now used, which ends the new grant too.
+    try { await capGrants(deps, grant); }
+    catch (err) { deps.log?.warn("oauth.cap_failed", { error: err instanceof Error ? err.message.slice(0, 200) : String(err) }); }
     return tokenBody(t, grant.scope);
   }
   if (r.grant_type === "refresh_token") {
@@ -365,23 +391,40 @@ export async function listGrants(deps: Deps, auth: Pick<AuthContext, "orgId" | "
   const admin = auth.role === "owner" || auth.role === "admin";
   const rows = await deps.db.select({ g: oauthGrants, clientName: oauthClients.name, userName: users.name, userEmail: users.email })
     .from(oauthGrants).innerJoin(oauthClients, eq(oauthClients.id, oauthGrants.clientId)).innerJoin(users, eq(users.id, oauthGrants.userId))
-    .where(and(eq(oauthGrants.orgId, auth.orgId), admin ? undefined : eq(oauthGrants.userId, auth.userId), isNull(oauthGrants.revokedAt)))
+    // A code nobody exchanged, a revoked grant and one whose refresh token expired are not connections. Filtered here,
+    // before the limit, so they never crowd live grants out of the 200 rows.
+    .where(and(eq(oauthGrants.orgId, auth.orgId), admin ? undefined : eq(oauthGrants.userId, auth.userId), isNull(oauthGrants.revokedAt),
+      isNotNull(oauthGrants.codeUsedAt), gt(oauthGrants.refreshExpiresAt, deps.now())))
     .orderBy(desc(oauthGrants.createdAt)).limit(200).all();
-  // A code nobody exchanged is not a connection. One row per person and app (name plus redirect host).
-  const seen = new Set<string>();
-  const out: { id: string; client: string; scope: ApiKeyScope; scopeChips: string[]; showOnlyUsableTools: boolean; user: { id: string; name: string; email: string }; createdAt: Date; lastUsedAt: Date | null; mine: boolean }[] = [];
+  // One row per person and app (name plus redirect host), for display
+  // only: Disconnect on the row ends every grant in it (revokeSameApp), and nothing else groups grants by name.
+  // R5: the row stands for every live grant in its group, so it shows the widest scope among them, the latest use and
+  // how many there are (an older, wider grant stays live beside a newer read only one until Disconnect).
+  type Row = { id: string; client: string; scope: ApiKeyScope; scopeChips: string[]; showOnlyUsableTools: boolean; user: { id: string; name: string; email: string }; createdAt: Date; lastUsedAt: Date | null; mine: boolean; grants: number };
+  const groups = new Map<string, Row>();
   for (const r of rows) {
-    if (!r.g.codeUsedAt) continue;
-    const key = `${r.g.userId}\n${r.clientName}\n${redirectHostOf(r.g.redirectUri)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const key = displayGroup(r.g.userId, r.clientName, r.g.redirectUri);
     const { scope, scopedList } = splitToolList(r.g.scope);
-    out.push({
-      id: r.g.id, client: r.clientName, scope, scopeChips: scopeChips(scope), showOnlyUsableTools: scopedList, user: { id: r.g.userId, name: r.userName, email: r.userEmail },
-      createdAt: r.g.createdAt, lastUsedAt: r.g.lastUsedAt, mine: r.g.userId === auth.userId,
-    });
+    const had = groups.get(key);
+    if (!had) {
+      groups.set(key, {
+        id: r.g.id, client: r.clientName, scope, scopeChips: scopeChips(scope), showOnlyUsableTools: scopedList, user: { id: r.g.userId, name: r.userName, email: r.userEmail },
+        createdAt: r.g.createdAt, lastUsedAt: r.g.lastUsedAt, mine: r.g.userId === auth.userId, grants: 1,
+      });
+      continue;
+    }
+    had.grants++;
+    if (had.scope !== scope) {
+      const norm = normalizeScopes([...grantedScopes(had.scope), ...grantedScopes(scope)]);
+      if (norm.ok) {
+        had.scope = norm.value as ApiKeyScope;
+        had.scopeChips = scopeChips(had.scope);
+      }
+    }
+    had.showOnlyUsableTools = had.showOnlyUsableTools && scopedList;
+    if (r.g.lastUsedAt && (!had.lastUsedAt || r.g.lastUsedAt > had.lastUsedAt)) had.lastUsedAt = r.g.lastUsedAt;
   }
-  return out;
+  return [...groups.values()];
 }
 
 export async function revokeGrant(deps: Deps, auth: Pick<AuthContext, "orgId" | "userId" | "role">, id: string) {
@@ -390,30 +433,48 @@ export async function revokeGrant(deps: Deps, auth: Pick<AuthContext, "orgId" | 
   const admin = auth.role === "owner" || auth.role === "admin";
   if (!admin && g.userId !== auth.userId) throw new HttpError(403, "forbidden", "Only an admin can disconnect someone else's app.");
   await deps.db.update(oauthGrants).set({ revokedAt: deps.now(), refreshHash: null }).where(eq(oauthGrants.id, g.id));
-  await revokeSameApp(deps, g);
-  return g;
+  const alsoRevoked = await revokeSameApp(deps, g);
+  return { ...g, alsoRevoked };
 }
 
-/** Ends every other live grant for this person, workspace and app, so Disconnect removes the one row Settings shows. */
-async function revokeSameApp(deps: Deps, g: typeof oauthGrants.$inferSelect) {
+/** The Settings row a grant shows in: one per person, app name and redirect host. Display only. */
+const displayGroup = (userId: string, clientName: string, redirectUri: string) => `${userId}\n${clientName}\n${redirectHostOf(redirectUri)}`;
+
+/**
+ * Disconnect on a Settings row: ends every other live grant of this person in this workspace that shows in the same
+ * row, so the row goes away. It is the person's (or an admin's) own choice on what the row showed; the sign in itself
+ * never groups by name (capGrants matches the client id only). Returns the ids it ended.
+ */
+async function revokeSameApp(deps: Deps, g: typeof oauthGrants.$inferSelect): Promise<string[]> {
   const client = await getClient(deps, g.clientId);
-  if (!client) return;
-  const host = redirectHostOf(g.redirectUri);
+  if (!client) return [];
+  const group = displayGroup(g.userId, client.name, g.redirectUri);
   const rows = await deps.db.select({ id: oauthGrants.id, redirectUri: oauthGrants.redirectUri, name: oauthClients.name })
     .from(oauthGrants).innerJoin(oauthClients, eq(oauthClients.id, oauthGrants.clientId))
     .where(and(eq(oauthGrants.orgId, g.orgId), eq(oauthGrants.userId, g.userId), isNull(oauthGrants.revokedAt), ne(oauthGrants.id, g.id))).all();
-  const ids = rows.filter((r) => r.name === client.name && redirectHostOf(r.redirectUri) === host).map((r) => r.id);
+  const ids = rows.filter((r) => displayGroup(g.userId, r.name, r.redirectUri) === group).map((r) => r.id);
   if (ids.length) await deps.db.update(oauthGrants).set({ revokedAt: deps.now(), refreshHash: null }).where(inIds(oauthGrants.id, ids));
+  return ids;
 }
 
-/** A new sign-in replaces older live grants for the same client, or the same app name and redirect host. */
-async function replaceOlderGrants(deps: Deps, g: { id: string; userId: string; orgId: string; clientId: string; clientName: string; redirectUri: string }) {
-  const host = redirectHostOf(g.redirectUri);
-  const rows = await deps.db.select({ id: oauthGrants.id, clientId: oauthGrants.clientId, redirectUri: oauthGrants.redirectUri, name: oauthClients.name })
-    .from(oauthGrants).innerJoin(oauthClients, eq(oauthClients.id, oauthGrants.clientId))
-    .where(and(eq(oauthGrants.orgId, g.orgId), eq(oauthGrants.userId, g.userId), isNull(oauthGrants.revokedAt), ne(oauthGrants.id, g.id))).all();
-  const ids = rows.filter((r) => r.clientId === g.clientId || (r.name === g.clientName && redirectHostOf(r.redirectUri) === host)).map((r) => r.id);
-  if (ids.length) await deps.db.update(oauthGrants).set({ revokedAt: deps.now(), refreshHash: null }).where(inIds(oauthGrants.id, ids));
+/**
+ * Round 2, after a code exchange: this person keeps at most MAX_GRANTS_PER_CLIENT live grants of this client id in this
+ * workspace (one per device). Beyond that the oldest end, each audited as a Disconnect is, with reason "limit". Only the
+ * client id counts: client names are self registered, so a look alike client never ends another app's grant. Live means
+ * exchanged, not revoked and not expired; newest first, ties broken by id, so the grant just made always stays.
+ */
+export async function capGrants(deps: Deps, g: Pick<typeof oauthGrants.$inferSelect, "id" | "userId" | "orgId" | "clientId">) {
+  const rows = await deps.db.select({ id: oauthGrants.id }).from(oauthGrants)
+    .where(and(eq(oauthGrants.orgId, g.orgId), eq(oauthGrants.userId, g.userId), eq(oauthGrants.clientId, g.clientId), isNull(oauthGrants.revokedAt),
+      isNotNull(oauthGrants.codeUsedAt), gt(oauthGrants.refreshExpiresAt, deps.now())))
+    .orderBy(desc(oauthGrants.createdAt), desc(oauthGrants.id)).all();
+  const ids = rows.map((r) => r.id).filter((id) => id !== g.id).slice(MAX_GRANTS_PER_CLIENT - 1);
+  if (!ids.length) return [];
+  await deps.db.update(oauthGrants).set({ revokedAt: deps.now(), refreshHash: null }).where(and(inIds(oauthGrants.id, ids), isNull(oauthGrants.revokedAt)));
+  for (const id of ids) {
+    await audit(deps.db, { orgId: g.orgId, actorUserId: g.userId, action: "oauth.disconnected", targetType: "oauth_grant", targetId: id, metadata: { reason: "limit", by: g.id } });
+  }
+  return ids;
 }
 
 /** RFC 9728 and RFC 8414 metadata. */

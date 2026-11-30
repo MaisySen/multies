@@ -661,6 +661,17 @@ export const loginThrottle = sqliteTable("login_throttle", {
 });
 
 /**
+ * Round 2: signed webhook deliveries already handled, so a replay inside the signature window is answered without
+ * running again (lib/webhook-receipts.ts). `source` names the provider, `receipt_id` its delivery id. WITHOUT ROWID
+ * (migration 0173): one row written per receipt, no separate key index. Swept after about 10 minutes.
+ */
+export const webhookReceipts = sqliteTable("webhook_receipts", {
+  source: text("source").notNull(),
+  receiptId: text("receipt_id").notNull(),
+  at: ts("at").notNull(),
+}, (t) => [primaryKey({ columns: [t.source, t.receiptId] })]);
+
+/**
  * Idempotency keys for mutating API calls (Stripe semantics): the first response is
  * stored for 24 hours and replayed for retries with the same key and body.
  */
@@ -3948,6 +3959,8 @@ export const socialAccountProfiles = sqliteTable("social_account_profiles", {
   name: text("name"),
   avatarUrl: text("avatar_url"),
   checkedAt: ts("checked_at").notNull(),
+  /** W6 (0176): on a removal-pending marker, when the platform first refused to remove the connection. */
+  removalFailedSince: ts("removal_failed_since"),
 }, (t) => [primaryKey({ columns: [t.orgId, t.accountId] }), uniqueIndex("social_account_profiles_ext_uq").on(t.orgId, t.app, t.externalId)]);
 // SOC1: the Pages (Facebook Pages, LinkedIn company Pages) an admin chose, one row per Page per workspace (migration 0163).
 // key is the account id a post target carries; via_account_id is the connection the Page's own token is asked through

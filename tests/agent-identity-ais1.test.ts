@@ -179,6 +179,14 @@ describe("AIS1 row 1: no invite to an agent inbox, on any path", () => {
     expect((await refusals("member.invite_refused")).map((m) => m.reason)).toEqual(["agent_inbox", "agent_inbox", "alias"]);
   });
 
+  it("Round 2 (PR 23): a person's address that is an alias also copying an agent says what to fix", async () => {
+    await ctx.db.insert(aliases).values({ id: "als_pat", orgId, domainId, localPart: "pat", address: "pat@acme.io", destinations: JSON.stringify(["pat@home.example", "agent@acme.io"]) });
+    const r = await owner.post("/api/team/invites", { email: "pat@acme.io", role: "member", mailboxIds: [] });
+    expect(r.status).toBe(422);
+    expect(r.body.error.code).toBe("agent_address");
+    expect(r.body.error.message).toBe("pat@acme.io is an alias that also sends to an AI agent, so mail for this person would reach the agent too. Remove the agent from the alias, or use another address.");
+  });
+
   it("guests: a person, a workspace key and an agent can't invite the agent's inbox to a project", async () => {
     const project = (await owner.post("/api/projects", { name: "Launch" })).body.project;
     const byPerson = await owner.post("/api/guests", { projectId: project.id, email: "agent@acme.io" });
@@ -352,9 +360,9 @@ describe("AIS1 row 1: a guest invite never goes out without a person", () => {
     expect((await owner.post(`/api/guests/${row.id}/confirm`, {})).status).toBe(404);
   });
 
-  it("an agent's guest invite waits for approval even when the agent sends without approval", async () => {
-    // The agent may write to anyone here, so what holds the invite is the guest rule, not the agent's allowed recipients
-    // (a new agent starts with its own domains only once the guardrails branch is merged).
+  it("an agent's guest invite waits unsent with no link until a person confirms it, even when the agent sends without approval", async () => {
+    // Round 2 (PR 23, changed on purpose): it used to go through the agent's approval queue as mail from its inbox, with
+    // the guest link in it, so the agent held the link. Now it waits like a key's invite, and a person sends it.
     await ctx.db.update(agents).set({ approvalMode: "never", allowedRecipients: null });
     const project = (await owner.post("/api/projects", { name: "Launch" })).body.project;
     // MPLAT-19: an agent key holds only mail:read mail:send, so calling /projects/:id/guests directly gets 403 insufficient_scope.
@@ -364,9 +372,50 @@ describe("AIS1 row 1: a guest invite never goes out without a person", () => {
     // Inviting via a workspace key naming the agent still routes through the agent's inbox and waits for approval.
     const r = await api(wsKey, "POST", `/projects/${project.id}/guests`, { email: "client@example.com", agentId });
     expect(r.status).toBe(201);
-    expect(r.body.delivery.status).toBe("pending_approval");
-    expect(await ctx.db.select().from(sendApprovals)).toHaveLength(1);
+    expect(r.body.delivery.status).toBe("awaiting_confirmation");
+    expect(JSON.stringify(r.body)).not.toContain("/g/");
+    expect(await ctx.db.select().from(sendApprovals)).toHaveLength(0);
     expect(ctx.outbound.sent.filter((m) => m.to.includes("client@example.com"))).toEqual([]);
+    const row = (await ctx.db.select().from(projectGuests).where(eq(projectGuests.email, "client@example.com")).get())!;
+    expect(row.inviteHash).toBeNull();
+    expect((await owner.post(`/api/guests/${row.id}/confirm`, {})).status).toBe(200);
+    expect(ctx.outbound.sent.filter((m) => m.to.includes("client@example.com")).map((m) => m.subject)).toEqual(["You're invited to Launch"]);
+  });
+});
+
+describe("Wave 2 review X11c: an agent's guest invite made before the fix", () => {
+  async function oldInvite(email: string, approvalStatus: "pending" | "sent") {
+    const project = (await owner.post("/api/projects", { name: "Launch" })).body.project;
+    const agentId = (await ctx.db.select().from(agents).get())!.id;
+    const { sha256Hex, randomToken } = await import("@/server/lib/crypto");
+    const token = randomToken(32);
+    const approvalId = `apr_x11c${approvalStatus}`;
+    // As the agent's invite was stored before Round 2: a send approval whose mail holds the /g/ link, and the hash.
+    await ctx.db.insert(sendApprovals).values({ id: approvalId, orgId, agentId, mailboxId: inboxId, status: approvalStatus, payload: JSON.stringify({ to: [email], subject: "You're invited", text: `Open the project: http://localhost/g/${token}` }), expiresAt: new Date(Date.now() + 86_400_000) } as never);
+    await ctx.db.insert(projectGuests).values({ id: `gst_x11c${approvalStatus}`, orgId, projectId: project.id, email, name: "", status: "pending", inviteHash: await sha256Hex(token), inviteExpiresAt: new Date(Date.now() + 86_400_000), approvalId, invitedByType: "agent", invitedById: agentId, createdAt: new Date(), updatedAt: new Date() } as never);
+    return { token, approvalId, guestId: `gst_x11c${approvalStatus}`, project };
+  }
+
+  it("its link never opens, even once its approval is sent; a person confirms it in Guests instead", async () => {
+    const { acceptInvite } = await import("@/server/services/suite/guests");
+    const sent = await oldInvite("client@example.com", "sent");
+    await expect(acceptInvite(ctx.deps, sent.token)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("migration 0197 turns such invites into held ones (no link) and rejects their pending approvals", async () => {
+    const { MIGRATIONS } = await import("@/server/db/migrations.generated");
+    const { sql } = await import("drizzle-orm");
+    const pending = await oldInvite("pending@example.com", "pending");
+    const m = MIGRATIONS.find((x) => x.name.startsWith("0197_"))!;
+    for (const st of m.statements) await ctx.db.run(sql.raw(st));
+    const g = (await ctx.db.select().from(projectGuests).where(eq(projectGuests.id, pending.guestId)).get())!;
+    expect(g.inviteHash).toBeNull();
+    expect(g.approvalId).toBeNull();
+    expect((await ctx.db.select().from(sendApprovals).where(eq(sendApprovals.id, pending.approvalId)).get())!.status).toBe("rejected");
+    const listed = (await owner.get(`/api/guests?projectId=${pending.project.id}`)).body.guests;
+    expect(listed[0]).toMatchObject({ email: "pending@example.com", awaitingConfirmation: true });
+    expect((await owner.post(`/api/guests/${g.id}/confirm`, {})).status).toBe(200);
+    expect(ctx.outbound.sent.filter((x) => x.to.includes("pending@example.com")).map((x) => x.subject)).toEqual(["You're invited to Launch"]);
   });
 });
 

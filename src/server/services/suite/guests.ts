@@ -9,7 +9,7 @@
  */
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { isMimeType, isSafeToken, looksLikeEmail } from "../../lib/input-checks";
-import type { AuthContext, Deps } from "../../context";
+import type { Deps } from "../../context";
 import { docs, organizations, projectGuests, sendApprovals, taskFiles, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { hmacSha256Hex, randomToken, safeEqual, sha256Hex } from "../../lib/crypto";
@@ -60,9 +60,11 @@ function inviteText(inviter: string, org: string, project: string) {
 
 /**
  * Invites a guest. A person sends the invite at once through Multies' own account mail.
- * AIS1 (audit row 1): an invite lets someone in, so it never goes out without a person. An agent's invite (mail from
- * its inbox) always waits in the approval queue, whatever the agent's own approval rule; a workspace key's or a
- * connected app's waits unsent, with no link, until a person confirms it (confirmGuest).
+ * AIS1 (audit row 1): an invite lets someone in, so it never goes out without a person. Round 2 (PR 23): every
+ * non-person invite, an agent's included, waits unsent with no link until a person confirms it (confirmGuest), which
+ * mails it through Multies' own account mail. An agent never holds the guest link (before, an agent's invite went
+ * through its approval queue as mail from its inbox, link and all). Wave 2 review X11: such rows made before no longer
+ * open (acceptInvite), and migration 0182 holds the ones still waiting for a person to confirm.
  */
 export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: string, input: { email: string; name?: string }) {
   assertWritable(actor);
@@ -76,7 +78,7 @@ export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: stri
     const count = (await listGuests(deps, actor.orgId, project.id)).length;
     if (count >= MAX_GUESTS_PER_PROJECT) throw new HttpError(422, "too_many_guests", `A project can have up to ${MAX_GUESTS_PER_PROJECT} guests.`);
   }
-  const held = !actor.agentId && !isPersonSession(actor);
+  const held = !isPersonSession(actor);
   if (held && existing?.status === "active") {
     return { guest: presentGuest(existing), delivery: { status: "not_sent" as const, detail: "This guest has already joined." } };
   }
@@ -99,15 +101,6 @@ export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: stri
   let delivery: { status: "sent" | "pending_approval" | "not_sent" | "awaiting_confirmation"; approvalId?: string; detail?: string };
   if (held) {
     delivery = { status: "awaiting_confirmation", detail: GUEST_HELD_DETAIL };
-  } else if (actor.agentId) {
-    const { requestSend } = await import("../agents");
-    const res = await requestSend(deps, actor as unknown as AuthContext & { agentId: string }, actor.agentId, {
-      to: [email], subject, text: `${inviteText(actor.name, org?.name ?? "Multies", project.name)}\n\nOpen the project: ${url}\n`,
-    }, { requireApproval: true });
-    if (res.status === "pending_approval") {
-      await deps.db.update(projectGuests).set({ approvalId: res.approval.id }).where(eq(projectGuests.id, id));
-      delivery = { status: "pending_approval", approvalId: res.approval.id };
-    } else delivery = { status: "sent" };
   } else {
     delivery = await mailGuestInvite(deps, actor, { email, url, subject, org: org?.name ?? "Multies", project: project.name });
   }
@@ -192,11 +185,9 @@ export async function acceptInvite(deps: Deps, token: string) {
   if (!g.inviteExpiresAt || g.inviteExpiresAt < now) throw new HttpError(410, "invite_expired", "This invite link has expired. Ask for a new one.");
   // AIS1 (row 1): an invite made before the fix to an address that reaches an AI agent never opens.
   await refuseAgentAddress(deps, g.email, { action: "guest.join_refused", orgId: g.orgId, metadata: { guestId: g.id } });
-  if (g.approvalId) {
-    // An agent's invite counts only once a person approved its email.
-    const a = await deps.db.select({ status: sendApprovals.status }).from(sendApprovals).where(eq(sendApprovals.id, g.approvalId)).get();
-    if (a?.status !== "sent") throw new HttpError(404, "invite_not_found", "This invite link is not valid. Ask for a new one.");
-  }
+  // Wave 2 review X11: an agent's invite made the old way (its approval mail held the link, so the agent held it too)
+  // never opens, approved or not. Migration 0182 turned the ones still waiting into held invites a person confirms.
+  if (g.approvalId) throw new HttpError(404, "invite_not_found", "This invite link is not valid. Ask for a new one.");
   /* R41 (MB-227): the link opens on every device of the guest until it expires (a phone and a laptop), instead of only
    * the first. The first device gets the stored session; each later device gets its own session, signed with the app
    * secret and bound to that stored session, so opening the link again never signs out a device that already has it,

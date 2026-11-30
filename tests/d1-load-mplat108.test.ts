@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
 import { messages, users } from "@/server/db/schema";
 import { CATEGORIES_DEFAULT_FROM, importantBaseCond } from "@/server/services/mail/splits";
-import { runCronSteps, type CronStep } from "@/server/services/cron-steps";
+import { CRON_STEP_MS, runCronSteps, type CronStep } from "@/server/services/cron-steps";
 
 /**
  * MPLAT-108 and MPLAT-96 (D1 load, 12 Nov 2026). The badge counts poll (78% of all D1 rows read on mymail-au) and the
@@ -243,14 +243,74 @@ describe("cron passes run one after another (MPLAT-96)", () => {
     let now = 0;
     const steps: CronStep[] = ["a", "b", "c"].map((name) => ({ name, run: async () => { now += 6 * 60_000; } }));
     const out = await runCronSteps(ctx.deps, steps, { clock: () => now });
-    expect(out).toEqual({ ran: ["a", "b"], skipped: ["c"] });
+    expect(out).toEqual({ ran: ["a", "b"], skipped: ["c"], timedOut: [] });
   });
 
-  it("the scheduled handler hands the passes over as one sequence", () => {
+  it("a pass that never settles times out on its own, the rest still run, and reporting is flushed (F3)", async () => {
+    const order: string[] = [];
+    const errors: string[] = [];
+    let flushed = 0;
+    const deps = { ...ctx.deps, reportError: (_e: unknown, c: { where: string }) => { errors.push(c.where); } } as typeof ctx.deps;
+    const steps: CronStep[] = [
+      { name: "maintenance", run: () => { order.push("maintenance"); return new Promise(() => {}); } },
+      { name: "mail.retention_pass", run: async () => { order.push("mail.retention_pass"); } },
+      { name: "notify.digest_pass", run: async () => { order.push("notify.digest_pass"); } },
+    ];
+    const out = await runCronSteps(deps, steps, { stepMs: 30, flush: async () => { flushed++; } });
+    expect(order).toEqual(["maintenance", "mail.retention_pass", "notify.digest_pass"]);
+    expect(out).toMatchObject({ ran: ["maintenance", "mail.retention_pass", "notify.digest_pass"], skipped: [], timedOut: ["maintenance"] });
+    expect(errors).toEqual(["cron.maintenance"]);
+    expect(flushed).toBeGreaterThanOrEqual(1);
+  });
+
+  // W3 (round 2): the limit is for true hangs only. The old "what is left of the budget" gave late passes seconds and
+  // cut them mid write (a digest sent, its next time not saved). A pass is not started with under a minute left.
+  it("each pass gets the full per pass limit, and none starts with less than a minute of the budget left (W3)", async () => {
+    let now = 0;
+    const seen: number[] = [];
+    const steps: CronStep[] = [
+      { name: "a", run: async () => { now += 9 * 60_000; } },
+      { name: "b", run: () => new Promise(() => {}) },
+      { name: "c", run: async () => { now += 60_000; } },
+    ];
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => { seen.push(ms ?? 0); return realSetTimeout(fn, 1); }) as typeof setTimeout);
+    let out;
+    try { out = await runCronSteps(ctx.deps, steps, { clock: () => now }); } finally { spy.mockRestore(); }
+    expect(out.timedOut).toEqual(["b"]);
+    expect(seen).toEqual([CRON_STEP_MS, CRON_STEP_MS, CRON_STEP_MS]);
+    now = 0;
+    const late = await runCronSteps(ctx.deps, [{ name: "e", run: async () => { now += 9.5 * 60_000; } }, { name: "d", run: async () => undefined }], { clock: () => now });
+    expect(late).toMatchObject({ ran: ["e"], skipped: ["d"] });
+  });
+
+  it("a timed out pass is kept alive (waitUntil) to finish, and its later failure is reported (W3)", async () => {
+    const errors: string[] = [];
+    const kept: Promise<unknown>[] = [];
+    const deps = { ...ctx.deps, reportError: (_e: unknown, c: { where: string }) => { errors.push(c.where); } } as typeof ctx.deps;
+    let fail!: (e: Error) => void;
+    const slow = new Promise((_, reject) => { fail = reject; });
+    const out = await runCronSteps(deps, [{ name: "notify.digest_pass", run: () => slow }], { stepMs: 10, keepAlive: (p) => kept.push(p) });
+    expect(out.timedOut).toEqual(["notify.digest_pass"]);
+    expect(kept).toHaveLength(1);
+    fail(new Error("late"));
+    await kept[0];
+    expect(errors).toEqual(["cron.notify.digest_pass", "cron.notify.digest_pass"]);
+  });
+
+  it("a pass that reports its own error (lazy, guard) still flushes reporting at once (W3)", async () => {
+    let flushed = 0;
+    const deps = { ...ctx.deps, reportError: () => undefined } as typeof ctx.deps;
+    const guarded: CronStep = { name: "tools.sign_pass", run: () => Promise.reject(new Error("x")).catch((err: unknown) => deps.reportError?.(err, { where: "tools.sign_pass" })) };
+    await runCronSteps(deps, [guarded, { name: "b", run: async () => undefined }], { flush: async () => { flushed++; } });
+    expect(flushed).toBe(1);
+  });
+
+  it("the scheduled handler runs the passes itself, not handed to waitUntil (W3)", () => {
     const src = readFileSync("src/entry/worker.ts", "utf8");
     const scheduled = src.slice(src.indexOf("async scheduled(_event"), src.indexOf("\n  },\n};", src.indexOf("async scheduled(_event")));
-    expect(scheduled.match(/ctx\.waitUntil\(/g)).toHaveLength(1);
-    expect(scheduled).toContain("runScheduledSteps(deps)");
+    expect(scheduled).toContain("await runScheduledSteps(deps, ctx)");
+    expect(scheduled).not.toMatch(/ctx\.waitUntil\(runScheduledSteps/);
     expect(src).toMatch(/\{ name: "maintenance", run: \(\) => runMaintenanceIfMigrated\(deps, \{ rotate: true \}\) \}/);
   });
 

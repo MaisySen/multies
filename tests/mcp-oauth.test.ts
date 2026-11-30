@@ -19,8 +19,8 @@ async function register(body: unknown = { client_name: "Claude", redirect_uris: 
 async function authorizeParams(clientId: string, extra: Record<string, string> = {}) {
   return { client_id: clientId, redirect_uri: REDIRECT, response_type: "code", code_challenge: await pkceChallenge(verifier), code_challenge_method: "S256", state: "st-1", scope: "mcp:read mcp:write", ...extra };
 }
-async function signIn(scope: "read" | "full" = "full", extra: Record<string, string> = {}, who = c) {
-  const clientId = (await register()).body.client_id as string;
+async function signIn(scope: "read" | "full" = "full", extra: Record<string, string> = {}, who = c, existingClientId?: string) {
+  const clientId = existingClientId ?? (await register()).body.client_id as string;
   const request = await authorizeParams(clientId, extra);
   const r = await who.post("/api/oauth/authorize", { decision: "allow", scope, request });
   expect(r.status).toBe(200);
@@ -127,6 +127,22 @@ describe("MCP OAuth: sign in and tokens", () => {
     try { expect((await exchange(a.clientId, a.code)).body.error).toBe("invalid_grant"); } finally { ctx.deps.now = real; }
   });
 
+  it("a sign in link too long for Allow is refused before consent, not after (R7)", async () => {
+    const clientId = (await register()).body.client_id as string;
+    const base = new URLSearchParams(await authorizeParams(clientId)).toString();
+    const pad = (n: number) => `${base}&pad=${"s".repeat(n - base.length - "&pad=".length)}`;
+    const long = pad(8001);
+    expect(long.length).toBe(8001);
+    const shown = await c.get(`/api/oauth/authorize?${long}`);
+    expect(shown.status).toBe(400);
+    expect(shown.body.error.code).toBe("invalid_request");
+    // At the limit, consent shows and Allow works with the same link.
+    const fits = pad(8000);
+    expect((await c.get(`/api/oauth/authorize?${fits}`)).status).toBe(200);
+    const allow = await c.post("/api/oauth/authorize", { decision: "allow", scope: "full", query: fits });
+    expect(allow.status).toBe(200);
+  });
+
   it("requires PKCE S256 and known scopes on the sign in request", async () => {
     const clientId = (await register()).body.client_id as string;
     const noPkce = await c.get(`/api/oauth/authorize?${new URLSearchParams({ ...(await authorizeParams(clientId)), code_challenge_method: "plain" })}`);
@@ -193,16 +209,18 @@ describe("MCP OAuth: sign in and tokens", () => {
 });
 
 describe("MCP OAuth: Settings and revoke", () => {
-  it("a second connect of the same app replaces the first, and only a human membership keeps the token", async () => {
+  it("a second connect of the same app (another device) keeps the first, and only a human membership keeps the token", async () => {
     const first = await signIn();
     const t1 = await exchange(first.clientId, first.code);
-    const second = await signIn();
+    // Round 2 (owner decision): the same client id signs in again, on a second device. Both stay signed in
+    // (oauth-grants-devices.test.ts covers the cap and Disconnect); Settings shows one row holding both.
+    const second = await signIn("full", {}, c, first.clientId);
     const t2 = await exchange(second.clientId, second.code);
     const list = await c.get("/api/oauth/grants");
     expect(list.body.grants).toHaveLength(1);
-    expect(list.body.grants[0].client).toBe("Claude");
-    const old = await ctx.app.request("/api/v1/mcp", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${t1.body.access_token}`, "content-type": "application/json", accept: "application/json" }, body: "{}" });
-    expect(old.status).toBe(401);
+    expect(list.body.grants[0]).toMatchObject({ client: "Claude", grants: 2 });
+    const old = await ctx.app.request("/api/v1/mcp", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${t1.body.access_token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    expect(old.status).toBe(200);
     const live = await ctx.app.request("/api/v1/mcp", { method: "POST", headers: { host: "localhost", authorization: `Bearer ${t2.body.access_token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     expect(live.status).toBe(200);
     const userId = (await c.get("/api/account/me")).body.user.id as string;
@@ -221,27 +239,27 @@ describe("MCP OAuth: Settings and revoke", () => {
     expect((await mcpOk(t1.body.access_token)).status).toBe(200);
 
     // Consent again but never exchange: closed browser / abandoned reconnect.
-    const abandoned = await signIn();
+    const abandoned = await signIn("full", {}, c, first.clientId);
     expect((await mcpOk(t1.body.access_token)).status).toBe(200);
     expect((await c.get("/api/oauth/grants")).body.grants).toHaveLength(1);
 
     // Bad PKCE and an expired code also leave the live grant alone.
     expect((await exchange(abandoned.clientId, abandoned.code, "w".repeat(50))).body.error).toBe("invalid_grant");
     expect((await mcpOk(t1.body.access_token)).status).toBe(200);
-    const expired = await signIn();
+    const expired = await signIn("full", {}, c, first.clientId);
     const real = ctx.deps.now;
     ctx.deps.now = () => new Date(real().getTime() + 120_000);
     try { expect((await exchange(expired.clientId, expired.code)).body.error).toBe("invalid_grant"); }
     finally { ctx.deps.now = real; }
     expect((await mcpOk(t1.body.access_token)).status).toBe(200);
 
-    // Only a successful exchange replaces the older grant.
-    const next = await signIn();
+    // Round 2: a successful exchange adds a second live sign in beside the first; neither ends the other.
+    const next = await signIn("full", {}, c, first.clientId);
     const t2 = await exchange(next.clientId, next.code);
     expect(t2.status).toBe(200);
-    expect((await mcpOk(t1.body.access_token)).status).toBe(401);
+    expect((await mcpOk(t1.body.access_token)).status).toBe(200);
     expect((await mcpOk(t2.body.access_token)).status).toBe(200);
-    expect((await c.get("/api/oauth/grants")).body.grants).toHaveLength(1);
+    expect((await c.get("/api/oauth/grants")).body.grants).toEqual([expect.objectContaining({ grants: 2 })]);
   });
 
   it("lists connected apps, disconnects one, and the token stops at once", async () => {

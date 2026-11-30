@@ -53,6 +53,7 @@ What changed:
 - `DEMO_DAILY_LIMIT` 10 on production (at most about 20,000 rows a day) and 2 on staging.
 - Staging cron runs hourly.
 - Last used times for API keys, inbound keys and auth email hooks are written at most every 15 minutes (an agent polling once a minute was up to 1,440 writes a day per key).
+- Round 2: each signed webhook (Supabase auth hook, Resend event, Cloudflare inbound delivery, TikTok event) writes one `webhook_receipts` row (WITHOUT ROWID, no index) so a replay is not run twice; the hourly prune deletes rows older than 10 minutes.
 - Migration 0025 drops `companies_org_idx`; `companies_org_domain_uq` starts with `org_id` and serves the same lookups.
 - The web app shows a read only banner when any request gets `read_only`, the sign in form shows the read only message, and a sign in callback that hits the limit lands on `/login?error=read_only` instead of raw JSON.
 - Playwright refuses a remote `E2E_BASE_URL` unless `E2E_ALLOW_REMOTE=1` and `--grep` are set.
@@ -161,7 +162,7 @@ Not cut in R32, and why: task create at 8 rows (the goal) was not reached; it ne
 
 Measured with `tests/d1-meter.ts` (`tests/r33-measure.test.ts` prints the table by table split); `tests/write-budget-r32.test.ts` locks the new numbers and `tests/d1-rows-r33.test.ts` checks the query plan (`changes_entity_idx`) and the behaviour.
 
-The cron writes one uptime row per pass: 96 a day on production (every 15 minutes) and 24 on staging (hourly), about 360 D1 rows a day with the row's index. No cut needed.
+The cron writes one uptime row per pass: 96 a day on production and 96 on staging (both every 15 minutes), about 380 D1 rows a day with the row's index. No cut needed.
 
 ## Imports (R54, 28 Oct 2026)
 

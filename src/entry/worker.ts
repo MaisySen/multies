@@ -130,7 +130,7 @@ function bootWith(env: WorkerEnv, db: DB, vars: Record<string, string | undefine
   bindTestSessionEnv(vars); // R45: the app gets no env from app.fetch here, so the test session reads its settings from this.
   const outbound = config.outbound.driver === "resend" ? new ResilientOutbound(new ResendOutbound(config.outbound.resendApiKey!)) : new LogOutbound();
   const deps: Deps = {
-    db, config, dns: new DohResolver(), outbound, now: () => new Date(), fetch: peerAwareFetch(env),
+    db, config, dns: new DohResolver(), outbound, now: () => new Date(), fetch: peerAwareFetch(env), runtime: "workers", // Round 2: client addresses from CF-Connecting-IP only
     log: jsonLogger({ service: "mymail-api", release: config.release, env: config.sentry.environment }),
     // R43 (MB-199): reported through our own lazily created client (src/entry/reporting.ts), not a request wrapper.
     reportError: config.sentry.dsnApi ? (err, context) => reportException(err, context) : undefined,
@@ -639,7 +639,8 @@ const handler = {
     const { deps } = await getReady(env);
     // OPS1 feature flags: the background passes follow the platform wide value (a global kill switch stops them too).
     await loadFlagOverridesSafe(deps);
-    ctx.waitUntil(runScheduledSteps(deps));
+    // W3: run here, not handed to waitUntil, so the invocation lives as long as its passes; a timed out pass is kept alive.
+    await runScheduledSteps(deps, ctx);
   },
 };
 
@@ -672,7 +673,7 @@ export function scheduledSteps(deps: Deps): CronStep[] {
 }
 
 /** R43 + MPLAT-96: claims the cross-tick lease, runs passes sequentially, then releases lease & flushes reporting. */
-async function runScheduledSteps(deps: Deps) {
+async function runScheduledSteps(deps: Deps, ctx: ExecutionContext) {
   const holder = crypto.randomUUID();
   let claimed = false;
   try {
@@ -681,7 +682,8 @@ async function runScheduledSteps(deps: Deps) {
       deps.log?.info("cron.lease_skipped", { lease: "scheduled_tick" });
       return;
     }
-    await runCronSteps(deps, scheduledSteps(deps));
+    // F3 + W3: each pass has its own time limit, flushes reported passes, and timed out passes stay registered with waitUntil.
+    await runCronSteps(deps, scheduledSteps(deps), { flush: () => flushReporting(), keepAlive: (p) => ctx.waitUntil(p.then(() => flushReporting())) });
   } finally {
     if (claimed) {
       await releaseCronLease(deps, "scheduled_tick", holder).catch((err: unknown) => {

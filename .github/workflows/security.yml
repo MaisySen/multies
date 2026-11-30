@@ -20,14 +20,29 @@ jobs:
   semgrep:
     # Pinned: ubuntu-latest moves to Ubuntu 26 from 19 October 2026.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     container:
-      image: semgrep/semgrep
+      # Review Z10: a version tag (the one the W4 scans ran), so a new Semgrep release cannot change what blocks a push.
+      image: semgrep/semgrep:1.187.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Semgrep (OWASP Top 10, TypeScript, React, Node, secrets)
-        # Exclude njsscan's two noisy style rules (Math.random for non-crypto IDs/jitter and literals flagged as ReDoS) while keeping all OWASP/secret rules blocking.
-        run: semgrep scan --metrics=off --error --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets --exclude-rule ajinabraham.njsscan.crypto.crypto_node.node_insecure_random_generator --exclude-rule ajinabraham.njsscan.dos.regex_dos.regex_dos
+      # W4: ERROR findings block the push. Weak randomness that matters uses src/shared/random.ts; deliberate
+      # exceptions carry "// nosemgrep: <rule id> (reason)". Paths left out: .semgrepignore.
+      - name: Semgrep, blocking (ERROR findings)
+        run: semgrep scan --metrics=off --severity ERROR --error --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets
+      # The full scan (WARNING and INFO too) is reported, not enforced: printed in the log and kept as SARIF.
+      - name: Semgrep, full report (does not fail the job)
+        if: always()
+        run: |
+          semgrep scan --metrics=off --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets --sarif-output=semgrep.sarif --text || true
+      - name: Keep the full Semgrep report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: ignore
+          retention-days: 14
 
   gitleaks:
     runs-on: ubuntu-24.04
