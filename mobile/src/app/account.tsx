@@ -8,7 +8,6 @@ import { tr } from "@/i18n";
 import { canChangePassword, cleanName, passwordProblem, phoneTimeZone } from "@/lib/mpar2";
 import { useChangePassword, useMeFull, useSavePreferences, useUpdateName } from "@/lib/mpar2-queries";
 import { useSession } from "@/lib/session";
-import { openWeb } from "@/lib/web-open";
 import { router } from "expo-router";
 
 const errText = (e: unknown, fallback: string) => {
@@ -90,7 +89,7 @@ export default function AccountScreen() {
             <>
               <Text style={st.sub}>{tr("settings.you_signed_in_with_multies_sign_in_so_there_s_no")}</Text>
               <Text style={st.sub}>{tr("m.account.sign_in_page_note")}</Text>
-              <Button label={tr("m.account.open_sign_in_settings")} icon="external-link" variant="secondary" onPress={() => openWeb("/app/settings/account")} testID="account-idp" />
+              <Button label={tr("m.account.open_sign_in_settings")} icon="shield" variant="secondary" onPress={() => router.push("/security-devices" as never)} testID="account-idp" />
             </>
           )}
           {sample ? <Text style={st.sub}>{tr("m.account.sample_note")}</Text> : null}
@@ -100,7 +99,7 @@ export default function AccountScreen() {
           <GroupRow label={tr("settings.time_zone")} value={zone ?? tr("m.account.workspace_zone")} icon="clock" tile="indigo" />
           {phoneZone && phoneZone !== zone && !sample ? <GroupRow label={tr("m.account.use_phone_zone", { zone: phoneZone })} icon="smartphone" tile="blue" onPress={useZone} testID="account-zone" /> : null}
           <GroupRow label={tr("appearance.language")} icon="globe" tile="blue" onPress={() => router.push("/language")} chevron testID="account-language" />
-          <GroupRow label={tr("m.account.devices_and_two_step")} icon="shield" tile="green" onPress={() => openWeb("/app/settings/account")} chevron testID="account-web" />
+          <GroupRow label={tr("m.account.devices_and_two_step")} icon="shield" tile="green" onPress={() => router.push("/security-devices" as never)} chevron testID="account-web" />
         </InsetGroup>
       </ScrollView>
       </KeyboardAvoidingView>

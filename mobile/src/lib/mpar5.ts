@@ -1,0 +1,437 @@
+import type { Priority, Project, Task, TaskStatus } from "@/api/types";
+
+/**
+ * MPAR5: Shared types and pure helpers for Tasks overhaul (Spaces, Sprints, Saved Views,
+ * Custom Statuses, Bulk Updates) and MPAR5 parity screens (Spaces, Lobby, Dashboards,
+ * Reports, Agents, AI Control, Templates, Link Library, Social Library/Analytics,
+ * Team Management, Connections, Domains, Admin Console, Security & Devices).
+ */
+
+export interface ProjectStatus {
+  id: string;
+  name: string;
+  category: TaskStatus;
+  color: string | null;
+  position: number;
+}
+
+export type ProjectWithMeta = Project & {
+  unitId?: string | null;
+  statuses: ProjectStatus[];
+};
+
+export interface Sprint {
+  id: string;
+  projectId: string;
+  name: string;
+  status: "planned" | "active" | "completed";
+  goal?: string | null;
+  start?: string | null;
+  end?: string | null;
+  startAt?: string | null;
+  endAt?: string | null;
+}
+
+export interface SavedTaskView {
+  id: string;
+  projectId: string | null;
+  name: string;
+  view: "list" | "board" | "calendar" | "timeline" | "sprints" | "workload" | string;
+  filters: Record<string, string>;
+  shared?: boolean;
+  pinned?: boolean;
+}
+
+/**
+ * Server BulkPatch (src/server/routes/tasks-bulk.ts) is strict and uses `assignee` + `dueAt`
+ * rather than single-task PATCH's `assigneeId` + `due`.
+ */
+export interface BulkTaskPatch {
+  status?: TaskStatus;
+  statusId?: string;
+  assignee?: string | null;
+  priority?: Priority;
+  dueAt?: string | null;
+  projectId?: string;
+}
+
+export interface TeamSpaceSummary {
+  unit: {
+    id: string;
+    name: string;
+    description?: string | null;
+    slug?: string | null;
+    leadUserId?: string | null;
+    color?: string | null;
+  };
+  isMember: boolean;
+  isLead: boolean;
+  counts: {
+    members: number;
+    channels: number;
+    mailboxes: number;
+    projects: number;
+    goals: number;
+    rooms: number;
+    files: number;
+  };
+}
+
+export interface TeamSpaceDetail {
+  unit: TeamSpaceSummary["unit"];
+  isMember: boolean;
+  canManage: boolean;
+  members: { userId: string; name: string | null; email: string; role: string }[];
+  channels: { id: string; name: string; private?: boolean }[];
+  mailboxes: { id: string; address: string; displayName?: string | null }[];
+  projects: ProjectWithMeta[];
+  goals: { id: string; name: string; progress?: number; health?: string | null }[];
+  rooms: { id: string; name: string }[];
+  files: { id: string; name: string; mime?: string | null }[];
+  canReadDrive: boolean;
+  announcements: LobbyAnnouncement[];
+}
+
+export interface LobbyAnnouncement {
+  id: string;
+  body: string;
+  authorName: string;
+  createdAt: string;
+  channelId?: string | null;
+  channelName?: string | null;
+  unitId?: string | null;
+  seenByMe?: boolean;
+}
+
+export interface LobbyData {
+  announcements: LobbyAnnouncement[];
+  spaces: TeamSpaceSummary[];
+  rooms: { id: string; name: string; unitId?: string | null }[];
+  upcomingMeetings: { id: string; title: string; startAt: string; endAt?: string | null }[];
+  awayToday: { userId: string; name: string; until?: string | null; note?: string | null }[];
+  videoEnabled: boolean;
+  canPostAnnouncement: boolean;
+}
+
+export interface DashboardSummary {
+  id: string;
+  name: string;
+  shared: boolean;
+  ownerId?: string | null;
+  widgets: { id: string; type: string; title?: string }[];
+  version?: number;
+  updatedAt?: string;
+}
+
+export interface DashboardWidgetResult {
+  id: string;
+  type: string;
+  data: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export interface DashboardDataResponse {
+  dashboard: DashboardSummary;
+  timeZone: string;
+  generatedAt: string;
+  weekStart: string;
+  widgets: DashboardWidgetResult[];
+}
+
+export interface ReportDashboardData {
+  range: { days: number; from: string; to: string };
+  tasks: {
+    total: number;
+    open: number;
+    done: number;
+    overdue: number;
+    createdInRange: number;
+    completedInRange: number;
+    byCategory: Record<string, number>;
+    byStatus: { name: string; category: string; color: string; count: number }[];
+    byAssignee: { assigneeId: string | null; name: string; open: number; overdue: number }[];
+    overdueList: { id: string; ref: string; title: string; due: string | null; assignee: string | null; priority: string }[];
+    completedByDay: { day: string; count: number }[];
+  };
+  time: {
+    totalSeconds: number;
+    byProject: { projectId: string | null; name: string; color: string; seconds: number }[];
+  };
+  deals: {
+    currency: string;
+    pipeline: { stage: string; name: string; count: number; value: number }[];
+    openValue: number;
+    openCount: number;
+    wonValue: number;
+  };
+}
+
+export interface WorkloadData {
+  from?: string;
+  weeks?: number;
+  unit?: "points" | "hours";
+  people?: {
+    id: string;
+    name: string;
+    type: string;
+    assigned?: number;
+    capacity?: number | null;
+    overdue?: number;
+  }[];
+  summary?: {
+    totalTasks?: number;
+    overloaded?: number;
+  };
+}
+
+export interface AgentInboxItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  address?: string | null;
+  approvalMode?: "always" | "external" | "never";
+  status?: "active" | "paused";
+  pendingApprovals?: number;
+  paused?: boolean;
+}
+
+export interface TeamAgentItem {
+  userId: string;
+  name: string;
+  email?: string;
+  title?: string | null;
+  paused?: boolean;
+  avatarUrl?: string | null;
+}
+
+export interface AiControlItem {
+  id: string;
+  kind: string;
+  name: string;
+  subtitle: string;
+  owner: string | null;
+  scope: string;
+  lastActionAt: string | null;
+  createdAt: string;
+  active: boolean;
+  pauseMode: "toggle" | "revoke";
+  href: string;
+}
+
+export interface AiControlSummary {
+  items: AiControlItem[];
+  counts: {
+    total: number;
+    active: number;
+    paused: number;
+    agents: number;
+    keysAndOauth: number;
+    flowsAndRules: number;
+    triggers: number;
+    aiRoutines: number;
+    webhooks: number;
+  };
+  canManage: boolean;
+}
+
+export interface AiTrustState {
+  enabled: boolean;
+  provider?: string | null;
+  region?: string | null;
+  canManage?: boolean;
+}
+
+export interface TemplateItem {
+  id: string;
+  kind: "project" | "task" | "doc";
+  name: string;
+  description?: string | null;
+  category?: string | null;
+  builtIn?: boolean;
+}
+
+export interface LinkLibraryItem {
+  id: string;
+  url: string;
+  title: string;
+  note?: string | null;
+  tags: string[];
+  clipped?: boolean;
+  docId?: string | null;
+  createdAt: string;
+}
+
+export interface SocialLibraryItem {
+  id: string;
+  title: string;
+  caption?: string | null;
+  url?: string | null;
+  mediaUrl?: string | null;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface SocialAnalyticsData {
+  range?: string;
+  totals?: {
+    posts?: number;
+    impressions?: number;
+    engagements?: number;
+    clicks?: number;
+  };
+  byNetwork?: {
+    network: string;
+    posts: number;
+    impressions: number;
+    engagements: number;
+  }[];
+  lastSyncedAt?: string | null;
+}
+
+export interface TeamMemberRow {
+  userId: string;
+  name: string | null;
+  email: string;
+  role: string;
+  title?: string | null;
+  licenceTier?: string | null;
+}
+
+export interface TeamInviteRow {
+  id: string;
+  email: string;
+  role: string;
+  status?: string;
+  expiresAt?: string;
+  needsConfirm?: boolean;
+}
+
+export interface TeamOverview {
+  members: TeamMemberRow[];
+  invites: TeamInviteRow[];
+  seats?: { used: number; limit: number | null };
+  agentMembers?: TeamAgentItem[];
+}
+
+export interface AppConnectionAccount {
+  id: string;
+  provider: string;
+  label?: string | null;
+  email?: string | null;
+  status: string;
+  lastError?: string | null;
+}
+
+export interface DomainItem {
+  id: string;
+  domain: string;
+  verified: boolean;
+  status?: string;
+  mxVerified?: boolean;
+  spfVerified?: boolean;
+  dkimVerified?: boolean;
+  records?: { type: string; host: string; value: string; ok?: boolean }[];
+}
+
+export interface WorkspacePolicy {
+  mfaScope: "off" | "admins" | "all";
+  requirePasskey: boolean;
+  mfaGraceDays: number;
+  sessionMaxHours: number;
+  allowGuestInvites: "admins" | "members" | "off";
+  allowPublicShares: boolean;
+  allowPersonalMailConnect: boolean;
+}
+
+export interface AdminOverviewData {
+  membersCount?: number;
+  mailboxesCount?: number;
+  domainsCount?: number;
+  openTasksCount?: number;
+  offboardingCount?: number;
+  activeSessionsCount?: number;
+  delegationsCount?: number;
+}
+
+export interface WorkspaceDelegation {
+  mailboxId: string;
+  mailboxAddress?: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string | null;
+  role?: string;
+}
+
+export interface SsoProviderSummary {
+  id: string;
+  name: string;
+  vendor: string;
+  protocol: string;
+  enabled: boolean;
+  enforced: boolean;
+  domains: string[];
+}
+
+export interface ScimTokenSummary {
+  id: string;
+  name: string;
+  prefix?: string;
+  createdAt: string;
+  expiresAt?: string | null;
+}
+
+export interface Auth0MfaMethod {
+  id: string;
+  type: string;
+  name?: string | null;
+  createdAt?: string | null;
+}
+
+export interface Auth0MfaStatusResponse {
+  enrolled: boolean;
+  methods: Auth0MfaMethod[];
+  sessionMfaVerified: boolean;
+  stepUpFresh: boolean;
+  managedByProvider?: boolean;
+}
+
+export interface AccountSessionItem {
+  id: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  current: boolean;
+}
+
+export interface PasskeyItem {
+  id: string;
+  name: string;
+  deviceType?: string | null;
+  backedUp?: boolean;
+  createdAt: string;
+  lastUsedAt?: string | null;
+}
+
+/**
+ * Filters tasks by Team Space using projects whose `unitId` matches `spaceId`.
+ * Never send `unitId` as a query param to `GET /api/tasks` because unknownTaskParams rejects it with 400.
+ */
+export function filterTasksBySpace(
+  tasks: readonly Task[],
+  projects: readonly ProjectWithMeta[],
+  spaceId: string | null,
+): Task[] {
+  if (!spaceId) return [...tasks];
+  const projectIds = new Set(projects.filter((p) => p.unitId === spaceId).map((p) => p.id));
+  return tasks.filter((t) => !!t.projectId && projectIds.has(t.projectId));
+}
+
+export function formatDurationHours(seconds: number): string {
+  const totalMins = Math.max(0, Math.round(seconds / 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  if (!h) return `${m}m`;
+  if (!m) return `${h}h`;
+  return `${h}h ${m}m`;
+}

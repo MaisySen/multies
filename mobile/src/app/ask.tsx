@@ -91,7 +91,7 @@ export default function AskScreen() {
           icon="sparkle"
           title="Workspace AI is turned off"
           body={s.reason || "An admin can enable Workspace AI and connect a model key in Settings."}
-          action={s.canEnable ? <Button label="Open AI settings" variant="secondary" onPress={() => openWeb("/app/ai")} /> : undefined}
+          action={s.canEnable ? <Button label="Open AI settings" variant="secondary" onPress={() => router.push("/ai-control" as never)} /> : undefined}
         />
       </View>
     );

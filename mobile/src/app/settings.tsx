@@ -89,18 +89,23 @@ export default function Settings() {
       <Row tile="indigo" icon="briefcase" label={tr("m.settings.workspace")} value={me?.organization?.name} onPress={() => router.push("/workspaces")} testID="workspaces-link" />
       <Row tile="blue" icon="filter" label={tr("m.settings.mail")} value={tr("m.settings.tabs_and_rules")} onPress={() => router.push("/mail-settings")} testID="mail-settings-link" />
       <Row tile="blue" icon="inbox" label={tr("m.settings.email_addresses")} value={overview.data ? String(overview.data.filter((m) => m.kind !== "agent").length) : undefined} onPress={() => router.push("/email-setup")} testID="email-setup-link" />
-      <Row tile="purple" icon="cpu" label={tr("m.settings.agent_inboxes")} value={overview.data ? String(overview.data.filter((m) => m.kind === "agent").length) : undefined} />
+      <Row tile="purple" icon="cpu" label={tr("m.settings.agent_inboxes")} value={overview.data ? String(overview.data.filter((m) => m.kind === "agent").length) : undefined} onPress={() => router.push("/agents" as never)} testID="agents-link" />
+      <Row tile="indigo" icon="sparkle" label="AI Control Center" onPress={() => router.push("/ai-control" as never)} testID="ai-control-link" />
       <Row tile="gray" icon="hard-drive" label={tr("m.settings.storage_used")} value={overview.data ? bytes(used) : undefined} />
       {me?.organization && webCfg.data && toolFeatureOn(webCfg.data, "merge_plus_r109") ? <Row tile="blue" icon="mail" label={tr("m.settings.mail_merge")} value={tr("m.settings.newsletters_and_journeys")} onPress={() => router.push("/mail-merge")} testID="mail-merge-link" /> : null}
       {me?.organization && flagOn(webCfg.data, "mailArchive") ? <Row tile="indigo" icon="archive" label={tr("m.settings.mail_archive")} value={tr("m.settings.retention_and_holds")} onPress={() => router.push("/mail-archive")} testID="mail-archive-link" /> : null}
       {me?.organization ? <Row tile="orange" icon="calendar" label={tr("m.calset.title")} onPress={() => router.push("/calendar-settings")} testID="calendar-settings-row" /> : null}
       {me?.organization && flagOn(webCfg.data, "davSync") ? <Row tile="green" icon="calendar" label={tr("m.settings.calendar_and_contacts_sync")} onPress={() => router.push("/sync")} testID="sync-link" /> : null}
-      <Row tile="gray" icon="external-link" label={tr("m.settings.team_and_domains")} onPress={() => open(WEB_PAGES.team)} />
+      <Row tile="blue" icon="users" label="Team & Invites" onPress={() => router.push("/team-manage" as never)} testID="team-manage-link" />
+      <Row tile="teal" icon="link" label="Connections & Apps" onPress={() => router.push("/connections" as never)} testID="connections-link" />
+      <Row tile="indigo" icon="globe" label="Custom Domains" onPress={() => router.push("/domains" as never)} testID="domains-link" />
+      <Row tile="purple" icon="shield" label="Admin Console" onPress={() => router.push("/admin-console" as never)} testID="admin-console-link" />
       {/* M3 (1.10.11): features (Files, Tools, Social, Docs, Meetings, Portfolio, Contacts, People, Agent runs) live in More only, so Settings is settings. */}
 
-      {/* M4: Lock Multies (Face ID, fingerprint or PIN) has its own screen. */}
+      {/* M4 + MPAR5: Lock Multies and Account Security / Devices */}
       <SectionTitle>{tr("m.settings.security")}</SectionTitle>
       <Row tile="green" icon="lock" label={tr("m.settings.lock_multies")} value={lockOn ? tr("m.settings.on") : tr("m.settings.off")} onPress={() => router.push("/security")} testID="biometric-lock" />
+      <Row tile="indigo" icon="shield" label="Two-Step, Passkeys & Devices" onPress={() => router.push("/security-devices" as never)} testID="security-devices-link" />
 
       <SectionTitle>{tr("m.settings.notifications")}</SectionTitle>
       <Row tile="red" icon="inbox" label={tr("m.settings.notifications_inbox")} value={inbox.data ? tr("m.common.n_unread", { count: inbox.data }) : undefined} onPress={() => router.push("/notifications")} testID="notifications-link" />

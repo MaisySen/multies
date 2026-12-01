@@ -3,6 +3,12 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.21 (OTA, runs on Android versionCode 16 and iOS build 20), 2 Dec 2026
+
+- Tasks overhaul on mobile: Space, Project and Sprint switcher, custom project statuses, inline quick-add, Filter/Group/Sort/Saved Views sheet, one-tap row quick actions, multi-select bulk actions, and pull-to-refresh on Board view.
+- Full native parity screens (MPAR5): Team Spaces, Company Lobby, Dashboards, Reports and Workload, AI Agents, AI Control Center, Templates, Link Library, Social Library and Analytics tabs, native Create Short Link modal, Team and Invitations, Connections, Custom Domains, Admin Console, and Two-Step Security and Devices.
+- Notifications scroll fix: fixed oversized header overlap and bottom safe-area inset scrolling on Activity and Notifications.
+
 ## 1.10.20 (OTA, runs on Android versionCode 16 and iOS build 20), 1 Dec 2026
 
 - Ask AI agent tools, roles and tables: use Ask AI on mobile with workspace tools, confirmation cards and saved instructions, manage departments, seats and approval requests, and view table relations and rollups with full screen mobile navigation.

@@ -129,8 +129,8 @@ describe("1.10.6 rules", () => {
 
 describe("header and safe area guard", () => {
   const layout = readFileSync(join(__dirname, "..", "src/app/_layout.tsx"), "utf8");
-  it("Social and its pages use the fixed header, not a large title", () => {
-    for (const name of ["social", "social-post/[id]", "social-posted/[id]"]) {
+  it("Social, Notifications and their pages use the fixed header, not a large title", () => {
+    for (const name of ["social", "social-post/[id]", "social-posted/[id]", "notifications"]) {
       const line = layout.split("\n").find((l) => l.includes(`name="${name}"`));
       expect(line).toBeTruthy();
       expect(line).toContain("headerLargeTitle: false");
@@ -141,8 +141,7 @@ describe("header and safe area guard", () => {
     expect(names.length).toBeGreaterThan(5);
     for (const n of names) {
       const src = readFileSync(join(__dirname, "..", "src/app", `${n}.tsx`), "utf8");
-      const viaComponent = n === "notifications" ? readFileSync(join(__dirname, "..", "src/components/notifications-legacy.tsx"), "utf8") : "";
-      expect(`${src}${viaComponent}`).toMatch(/contentInsetAdjustmentBehavior="automatic"/);
+      expect(src).toMatch(/contentInsetAdjustmentBehavior="automatic"/);
     }
   });
 });

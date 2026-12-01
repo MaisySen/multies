@@ -86,7 +86,8 @@ describe("menu model", () => {
     expect(nativeRoute("/app/files/")).toBe("/files");
     expect(nativeRoute("/app/tasks", { tasks: false })).toBeNull();
     expect(nativeRoute("/app/forms")).toBe("/forms"); // M3: an app screen now
-    expect(nativeRoute("/app/dashboards")).toBeNull();
+    expect(nativeRoute("/app/dashboards")).toBe("/dashboards");
+    expect(nativeRoute("/app/settings/webhooks")).toBeNull();
   });
   test("counts follow the server's keys", () => {
     const counts = { mail: { inbox: 4 }, chat: { unread: 2, mentions: 1 }, notifications: { unread: 3 }, triage: 1, tasks: { dueToday: 0, overdue: 0 } };

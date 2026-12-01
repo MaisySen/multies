@@ -117,6 +117,7 @@ export function taskRoute(work: SampleWork, messages: Message[], method: string,
   if (!a && method === "GET") {
     const f = params;
     let list = work.tasks.filter((t) => (f.includeSubtasks === "true" ? true : !t.parentId));
+    if (f.projectId) list = list.filter((t) => t.projectId === f.projectId);
     if (f.status) list = list.filter((t) => t.status === f.status);
     if (f.threadId) list = list.filter((t) => t.source?.threadId === f.threadId);
     if (f.assignee === "me") list = list.filter((t) => t.assigneeId === "member:usr_sample");

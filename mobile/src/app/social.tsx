@@ -26,8 +26,12 @@ import { InboxFilters, InboxTab } from "@/components/social-inbox";
 import { capLine, pinBroken, type InboxFilter } from "@/lib/social-inbox";
 import { inboxOff, useSocialInbox } from "@/lib/social-queries";
 
+import { useSocialAnalytics, useSocialLibrary } from "@/lib/mpar5-queries";
+import { shortDate } from "@/lib/format";
+
 const TABS: { id: SocialTab; label: string }[] = [{ id: "posts", label: "Posts" }, { id: "inbox", label: "Inbox" }, { id: "new", label: "New post" }, { id: "accounts", label: "Accounts" }];
-const isTab = (t: string | undefined): t is SocialTab => t === "posts" || t === "inbox" || t === "new" || t === "accounts";
+const isTab = (t: string | undefined): t is SocialTab =>
+  t === "posts" || t === "inbox" || t === "new" || t === "accounts" || t === "library" || t === "analytics";
 
 /**
  * Social on the phone: Posts, New post and Accounts, the same three places as the web's Social area.
@@ -68,6 +72,10 @@ export default function Social() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="social">
       <View style={styles.pinned} testID="social-pinned">
         <Segmented label="Social" value={shown} options={tabs} onChange={(v) => { tick(); clearSocialToast(); setTab(v); }} />
+        <View style={{ flexDirection: "row", gap: 6 }} testID="social-extra-tabs">
+          <FilterChip label="Library" selected={shown === "library"} onPress={() => { tick(); setTab("library"); }} testID="social-tab-library" />
+          <FilterChip label="Analytics" selected={shown === "analytics"} onPress={() => { tick(); setTab("analytics"); }} testID="social-tab-analytics" />
+        </View>
         {shown === "inbox" ? <InboxFilters value={inboxFilter} onChange={setInboxFilter} counts={inbox.data?.counts} /> : null}
         {shown === "posts" ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, flexGrow: 1 }} accessibilityLabel="Filter posts" testID="social-filters">
@@ -81,6 +89,8 @@ export default function Social() {
         {shown === "posts" ? <PostsTab canManage={canManage} filter={filter} onNew={() => setTab("new")} /> : null}
         {shown === "new" ? <NewPostTab canManage={canManage} offline={offline} onAccounts={() => setTab("accounts")} /> : null}
         {shown === "accounts" ? <AccountsTab canManage={canManage} /> : null}
+        {shown === "library" ? <SocialLibraryTab canManage={canManage} /> : null}
+        {shown === "analytics" ? <SocialAnalyticsTab /> : null}
       </View>
       <SocialToastHost />
     </View>
@@ -478,6 +488,108 @@ function DirectRow({ d, canManage }: { d: DirectAccountView; canManage: boolean 
         ? <Centered><Badge label="Ready to post" tone="ok" /></Centered>
         : canManage ? <Button label={expired ? "Reconnect" : "Connect"} variant="secondary" onPress={() => { void openWebSocialAccounts(); }} testID={`direct-connect-${d.provider}`} style={{ minHeight: 44, paddingHorizontal: 12 }} />
         : <Centered><Badge label={expired ? "Sign in expired" : "Not connected"} tone={expired ? "warn" : "neutral"} /></Centered>} />
+  );
+}
+
+function SocialLibraryTab({ canManage }: { canManage: boolean }) {
+  const insets = useSafeAreaInsets();
+  const q = useSocialLibrary();
+  const [title, setTitle] = useState("");
+  const [caption, setCaption] = useState("");
+  const items = q.data ?? [];
+
+  const saveItem = () => {
+    const clean = title.trim();
+    if (!clean) return;
+    tick();
+    q.add.mutate(
+      { title: clean, caption: caption.trim() || undefined },
+      {
+        onSuccess: () => { success(); setTitle(""); setCaption(""); },
+        onError: (e) => Alert.alert("Couldn't save template", plainError(e)),
+      },
+    );
+  };
+
+  if (q.isPending) return <PostSkeletons />;
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="never"
+      contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
+      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
+      testID="social-library"
+    >
+      {canManage ? (
+        <View style={styles.card}>
+          <Text style={font.headline}>Save reusable post caption</Text>
+          <TextInput value={title} onChangeText={setTitle} placeholder="Template title" placeholderTextColor={colors.subtle} style={styles.input} testID="slib-title" />
+          <TextInput value={caption} onChangeText={setCaption} placeholder="Post copy..." placeholderTextColor={colors.subtle} multiline style={styles.input} testID="slib-caption" />
+          <Button label="Save to library" onPress={saveItem} loading={q.add.isPending} disabled={!title.trim()} testID="slib-save" />
+        </View>
+      ) : null}
+      {!items.length ? (
+        <EmptyState icon="layers" title="Library is empty" body="Save reusable captions and media references here." />
+      ) : (
+        items.map((item) => (
+          <View key={item.id} style={styles.card} testID={`slib-${item.id}`}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={[font.headline, { flex: 1 }]}>{item.title}</Text>
+              {canManage ? (
+                <Pressable onPress={() => { warning(); q.remove.mutate(item.id); }} hitSlop={8}>
+                  <Icon name="trash-2" size={16} color={colors.bad} />
+                </Pressable>
+              ) : null}
+            </View>
+            {item.caption ? <Text style={font.body}>{item.caption}</Text> : null}
+            {item.url ? <Text style={{ color: colors.brand, fontSize: 13 }}>{item.url}</Text> : null}
+          </View>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+function SocialAnalyticsTab() {
+  const insets = useSafeAreaInsets();
+  const [range, setRange] = useState<"7d" | "30d" | "90d">("30d");
+  const q = useSocialAnalytics(range);
+  const a = q.data;
+
+  if (q.isPending) return <PostSkeletons />;
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="never"
+      contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
+      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
+      testID="social-analytics"
+    >
+      <Segmented label="Range" value={range} options={[{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }, { id: "90d", label: "90 days" }]} onChange={setRange} />
+      <Button
+        label={q.syncNow.isPending ? "Syncing metrics..." : "Refresh metrics"}
+        variant="secondary"
+        icon="refresh-cw"
+        onPress={() => q.syncNow.mutate(undefined, { onSuccess: () => success() })}
+        loading={q.syncNow.isPending}
+        testID="social-sync-metrics"
+      />
+      {a?.totals ? (
+        <View style={styles.card}>
+          <Text style={font.headline}>Reach & Engagement</Text>
+          <Text style={font.body}>Posts: {a.totals.posts ?? 0} | Impressions: {(a.totals.impressions ?? 0).toLocaleString()}</Text>
+          <Text style={font.small}>Engagements: {(a.totals.engagements ?? 0).toLocaleString()} | Clicks: {(a.totals.clicks ?? 0).toLocaleString()}</Text>
+          {a.lastSyncedAt ? <Text style={font.tiny}>Synced {shortDate(a.lastSyncedAt)}</Text> : null}
+        </View>
+      ) : null}
+      {(a?.byNetwork ?? []).map((n) => (
+        <View key={n.network} style={styles.card}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={font.headline}>{n.network}</Text>
+            <Badge label={`${n.posts} posts`} />
+          </View>
+          <Text style={font.small}>{n.impressions.toLocaleString()} impressions | {n.engagements.toLocaleString()} engagements</Text>
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 

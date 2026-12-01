@@ -176,10 +176,8 @@ describe("Email addresses screen", () => {
     expect(mockPush).toHaveBeenCalledWith("/connect-mailbox");
     await fireEvent.press(screen.getByTestId("option-free"));
     expect(mockPush).toHaveBeenCalledWith("/free-address");
-    const WebBrowser = require("expo-web-browser");
-    WebBrowser.openBrowserAsync.mockClear?.();
     await fireEvent.press(screen.getByTestId("option-domain"));
-    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://multies.si/app/domains", expect.anything());
+    expect(mockPush).toHaveBeenCalledWith("/domains");
   });
 
   it("syncs now and removes after asking", async () => {
@@ -199,10 +197,9 @@ describe("Email addresses screen", () => {
     const real = t.request.bind(t);
     t.request = (async (m: Method, p: string, b?: unknown, o?: RequestOptions) => (m === "GET" && p === "/connections" ? { enabled: false, connections: [] } : real(m, p, b, o))) as typeof t.request;
     const EmailSetup = require("@/app/email-setup").default;
-    const WebBrowser = require("expo-web-browser");
     await wrap(<EmailSetup />, t);
     await screen.findByText("Get a free @mail.multies.si address");
-    await waitFor(async () => { await fireEvent.press(screen.getByTestId("option-connect")); expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://multies.si/app/settings/apps/mail", expect.anything()); });
+    await waitFor(async () => { await fireEvent.press(screen.getByTestId("option-connect")); expect(mockPush).toHaveBeenCalledWith("/connections"); });
     expect(mockPush).not.toHaveBeenCalledWith("/connect-mailbox");
   });
 });

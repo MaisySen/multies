@@ -209,7 +209,7 @@ export async function openWebSocialAccounts() {
 }
 
 /* 1.10.6: which part of Social to show when going back to it (the screen after posting opens Posts with "View in Posts"). */
-export type SocialTab = "posts" | "inbox" | "new" | "accounts";
+export type SocialTab = "posts" | "inbox" | "new" | "accounts" | "library" | "analytics";
 let wantedTab: { tab: SocialTab; n: number } | null = null;
 const tabListeners = new Set<() => void>();
 export function requestSocialTab(tab: SocialTab) { wantedTab = { tab, n: (wantedTab?.n ?? 0) + 1 }; tabListeners.forEach((l) => l()); }

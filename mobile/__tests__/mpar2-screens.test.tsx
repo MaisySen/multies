@@ -93,7 +93,8 @@ describe("helpers", () => {
   });
   it("step targets", () => {
     expect(stepTarget({ to: "/app/tasks" })).toEqual({ kind: "screen", href: "/tasks" });
-    expect(stepTarget({ to: "/app/settings/team" })).toEqual({ kind: "web", path: "/app/settings/team" });
+    expect(stepTarget({ to: "/app/settings/team" })).toEqual({ kind: "screen", href: "/team-manage" });
+    expect(stepTarget({ to: "/app/settings/webhooks" })).toEqual({ kind: "web", path: "/app/settings/webhooks" });
     expect(stepTarget({ action: "palette" })).toEqual({ kind: "command" });
     expect(checklistVisible({ steps: [], doneCount: 1, total: 1, complete: true, dismissed: false, celebrated: true })).toBe(false);
   });
