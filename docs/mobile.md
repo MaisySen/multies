@@ -61,3 +61,10 @@ page (the identity provider's Universal Login) in the system browser as the Nati
 scheme). The app swaps the code for an ID token, sends it to `POST /api/auth/mobile/exchange`, and keeps
 only the Multies session cookie in SecureStore. Details: [auth.md](auth.md). Builds can point at another
 tenant with `EXPO_PUBLIC_IDP_DOMAIN` and `EXPO_PUBLIC_IDP_CLIENT_ID`.
+
+## Parity Round 4 and Wave P updates (MPAR4, PR #90 and PR #91)
+
+- **MPAR4 screens registered in `mobile/src/app/_layout.tsx` (PR `#90`, `f53f0861`)**:
+  - Grounded Workspace AI (`Ask` / proposals / save-to-doc), Contracts templates and interview generator, Booking Plus Scheduling (`Resources`, `Polls`, `Events`), Tables viewer and row creation, Sites page publishing and comment moderation, and Helpdesk tickets, replies, macros, and Help Center management, with `en`, `ne`, and `hi` translations.
+- **Wave P table rollup formatting (PR `#91`, `a0cf7a64`)**: `mobile/src/lib/mpar4.ts` treats `"rollup"` fields as computed read-only columns in `editableFields()` and renders them cleanly in `formatCellValue()`.
+- **Latest mobile verification**: `tsc --noEmit` (`0` errors), `eslint .` (`0` errors), `lint:copy` clean, Jest full suite (`80` active suites / `886` tests passed, `2` pre-existing skipped), `__tests__/mpar4.test.tsx` (`17/17` passed after Wave P edit), and `EXPO_PUBLIC_SAMPLE_ONLY=1 npx expo export --platform web` (`1,839` modules, `99` web bundles).
