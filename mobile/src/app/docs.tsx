@@ -68,12 +68,13 @@ export default function Docs() {
 
 function DocRow({ r, first, open, onToggle }: { r: TreeRow; first: boolean; open: boolean; onToggle: () => void }) {
   const indent = Math.min(r.depth, 5) * 18;
+  const openDoc = () => router.push({ pathname: r.kind === "table" ? "/table/[id]" : "/doc/[id]", params: { id: r.id } });
   return (
     <View style={[st.row, !first && st.sepTop]}>
-      <Pressable onPress={() => router.push({ pathname: "/doc/[id]", params: { id: r.id } })} accessibilityRole="button"
-        accessibilityLabel={`${r.title}${r.kind === "whiteboard" ? ", whiteboard" : ""}${r.path.length ? `, in ${r.path.join(", ")}` : ""}`} testID={`doc-row-${r.id}`}
+      <Pressable onPress={openDoc} accessibilityRole="button"
+        accessibilityLabel={`${r.title}${r.kind === "whiteboard" ? ", whiteboard" : r.kind === "table" ? ", table" : ""}${r.path.length ? `, in ${r.path.join(", ")}` : ""}`} testID={`doc-row-${r.id}`}
         style={({ pressed }) => [st.main, { paddingLeft: space.lg + indent }, pressed && { backgroundColor: colors.hover }]}>
-        <Icon name={r.kind === "whiteboard" ? "edit-3" : r.hasChildren ? "layers" : "file-text"} size={20} color={colors.subtle} />
+        <Icon name={r.kind === "whiteboard" ? "edit-3" : r.kind === "table" ? "columns" : r.hasChildren ? "layers" : "file-text"} size={20} color={colors.subtle} />
         <Text style={{ color: colors.fg, fontSize: 17, flex: 1 }} numberOfLines={1}>{r.title}</Text>
       </Pressable>
       {r.hasChildren ? (

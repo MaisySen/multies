@@ -9,6 +9,7 @@ import { useOffline } from "@/lib/offline";
 import { useSession } from "@/lib/session";
 import { buildEntries, entriesForFile, noRunsLine, recentEntries, resetWhen, runsLeft, runsLeftLabel, searchEntries, sectionsOf, type Entry } from "@/lib/tool-directory";
 import { dropCarried, peekCarried, recentKeys, rememberRecent, useSavedRun } from "@/lib/tool-run";
+import { nativeRoute } from "@/lib/nav-menu";
 import { mb } from "@/lib/tools";
 import { colors, radius, space, TOUCH } from "@/theme";
 
@@ -58,7 +59,12 @@ export default function Tools() {
   const left = runsLeft(q.data.usage, q.data.limits);
   const open = (e: Entry) => {
     void rememberRecent(e.key).then(setUsed);
-    if (e.web) { openOnWeb(e.web); return; }
+    if (e.web) {
+      const n = nativeRoute(e.web);
+      if (n) router.push(n as never);
+      else openOnWeb(e.web);
+      return;
+    }
     router.push({ pathname: "/tool/[op]", params: { op: e.key, ...(carried ? { carried: "1" } : {}) } });
   };
   const resume = () => { if (saved) router.push({ pathname: "/tool/[op]", params: { op: saved.op, resume: "1" } }); };

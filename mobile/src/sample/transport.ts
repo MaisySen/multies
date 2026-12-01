@@ -2,6 +2,7 @@ import { m3Route, sampleM3 } from "./m3";
 import { m4Route, sampleM4 } from "./m4";
 import { mpar2Route, sampleMpar2 } from "./mpar2";
 import { mpar3Route, sampleMpar3, SAMPLE_CONNECTION } from "./mpar3";
+import { mpar4Route, sampleMpar4 } from "./mpar4";
 import { SAMPLE_NAV_MENU } from "./nav-menu";
 import { dealsRoute, sampleDeals } from "./deals";
 import { expensesRoute, sampleExpenses } from "./expenses";
@@ -35,6 +36,7 @@ export class SampleTransport implements Transport {
   private seq = 100;
   private mpar2 = sampleMpar2();
   private mpar3 = sampleMpar3(Date.now());
+  private mpar4 = sampleMpar4(Date.now());
   private chat = sampleChat(Date.now(), this.data.work, this.data.messages);
   private email = sampleEmail(Date.now());
   private runs = sampleRuns(Date.now(), this.data.work);
@@ -71,6 +73,7 @@ export class SampleTransport implements Transport {
     this.m3 = sampleM3(Date.now());
     this.m4 = sampleM4(Date.now());
     this.mpar3 = sampleMpar3(Date.now());
+    this.mpar4 = sampleMpar4(Date.now());
     this.expenseStore = { items: sampleExpenses(), seq: 1 };
     this.blocks = [];
     this.reports = 0;
@@ -101,6 +104,9 @@ export class SampleTransport implements Transport {
     if (mp2 !== undefined) return json(mp2);
     const m4 = m4Route(this.m4, method, path, params);
     if (m4 !== undefined) return json(m4);
+    // MPAR4: Ask, Contracts, Booking Plus, Tables, Sites, Helpdesk, Help Center.
+    const mp4 = mpar4Route(this.mpar4, method, path, body, params);
+    if (mp4 !== undefined) return json(mp4);
     // M2: deals.
     const deal = dealsRoute(this.dealStore, method, path, body);
     if (deal !== undefined) return json(deal);

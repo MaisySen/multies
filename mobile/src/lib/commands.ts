@@ -25,6 +25,7 @@ export const COMMAND_IDS = [
   "go-i", "go-t", "go-d", "go-c", "go-m", "go-n",
   // App actions
   "compose", "new-task", "search-mail", "runs", "tools", "settings", "social-new", "social", "social-inbox", "files", "docs", "contacts", "visits",
+  "ask", "contracts", "tables", "sites", "helpdesk",
   // Task actions (long-press on a task row)
   "task-status", "task-assignee", "task-priority", "task-label", "task-due",
   // Mail actions (long-press and swipe on a mail row)
@@ -55,6 +56,11 @@ export const COMMANDS: Command[] = [
   { id: "files", title: "Files", scope: "app", icon: "layers", keywords: ["drive", "folders", "upload", "team files", "my files", "brand library", "logos", "trash"] },
   { id: "contacts", title: "Contacts", scope: "app", icon: "user", keywords: ["people", "customers", "clients", "phone", "address", "call"] },
   { id: "visits", title: "Plan visits", scope: "app", icon: "map-pin", keywords: ["maps", "route", "directions", "stops", "addresses"] },
+  { id: "ask", title: "Workspace AI", scope: "app", icon: "sparkle", keywords: ["ai", "ask", "assistant", "search"] },
+  { id: "contracts", title: "Contracts", scope: "app", icon: "file-text", keywords: ["agreements", "templates", "nda", "legal"] },
+  { id: "tables", title: "Tables", scope: "app", icon: "columns", keywords: ["spreadsheet", "database", "rows", "fields"] },
+  { id: "sites", title: "Sites", scope: "app", icon: "globe", keywords: ["website", "pages", "publish", "comments"] },
+  { id: "helpdesk", title: "Helpdesk", scope: "app", icon: "life-buoy", keywords: ["tickets", "support", "sla", "help"] },
   { id: "settings", title: "Settings", scope: "app", icon: "settings", keywords: ["preferences", "account", "version"] },
 
   { id: "task-status", title: "Change status", scope: "task", icon: "check-circle", web: ["S"], keywords: ["move", "done"] },
@@ -178,6 +184,11 @@ export function createHandlers(d: CommandDeps): Record<CommandId, CommandHandler
     files: () => d.navigate("/files"),
     contacts: () => d.navigate("/contacts"),
     visits: () => d.navigate("/visits"),
+    ask: () => d.navigate("/ask"),
+    contracts: () => d.navigate("/contracts"),
+    tables: () => d.navigate("/tables"),
+    sites: () => d.navigate("/sites"),
+    helpdesk: () => d.navigate("/helpdesk"),
     "task-status": task("status"),
     "task-assignee": task("assignee"),
     "task-priority": task("priority"),
