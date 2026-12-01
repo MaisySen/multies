@@ -314,7 +314,7 @@ export function accountRoutes() {
     })
     .post("/auth0-mfa/enroll", async (c) => {
       const { auth, deps } = c.var;
-      if (!deps.config.auth.auth0) throw new HttpError(400, "auth0_not_configured", "Identity provider two-step is not enabled.");
+      if (!deps.config.auth.auth0) throw notFound("Two-step enrollment");
       const accountId = await findAuth0AccountId(deps, auth.userId);
       if (!accountId) throw new HttpError(400, "auth0_not_linked", "No Auth0 sign-in is linked to this account.");
       const ticket = deps.config.auth.auth0Management
@@ -327,12 +327,12 @@ export function accountRoutes() {
     })
     .delete("/auth0-mfa/:methodId", async (c) => {
       const { auth, deps } = c.var;
+      if (!deps.config.auth.auth0 || !deps.config.auth.auth0Management) {
+        throw notFound("Authentication method");
+      }
       const methodId = c.req.param("methodId") ?? "";
       if (!/^[A-Za-z0-9|._:-]{1,128}$/.test(methodId)) {
         throw new HttpError(400, "invalid_method_id", "Invalid authentication method ID.");
-      }
-      if (!deps.config.auth.auth0 || !deps.config.auth.auth0Management) {
-        throw new HttpError(400, "auth0_not_configured", "Identity provider management is not configured.");
       }
       const fresh = await sessionHasAuth0Mfa(deps, auth.userId, auth.sessionId, STEP_UP_FRESH_MS);
       if (!fresh) {
