@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { Navigate } from "react-router";
 import { useConfig } from "@/web/lib/queries";
 import { NotFound } from "@/web/pages/not-found";
-import { Skeleton } from "@/web/components/ui/misc";
+import { Skeleton } from "@/web/components/ui/entry-primitives";
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
 
 /** R101: `orFilesPlus` also opens the page when Files plus is on (the drive works without the attachment index). */

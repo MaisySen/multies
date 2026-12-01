@@ -1,9 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { IconCheck, IconCopy } from "./icon";
 import { cn } from "@/web/lib/cn";
-import { useMarkSkeleton } from "@/web/lib/load-errors-t1g"; // T1G (T1-8)
+import { InSettings, SettingsEmbed, Skeleton } from "./entry-primitives";
 import { toastSuccess } from "@/web/lib/toast-lazy";
 import { tr } from "@/web/i18n"; // POL5 (MB-363)
+
+export { SettingsEmbed, Skeleton };
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("ds-card rounded-xl border border-line bg-surface shadow-card", className)} {...rest}>{children}</div>;
@@ -24,11 +26,6 @@ export function Badge({ tone = "neutral", children, dot, className }: { tone?: T
       {children}
     </span>
   );
-}
-
-export function Skeleton({ className, style }: { className?: string; style?: React.CSSProperties }) {
-  useMarkSkeleton(); // T1G: the app frame offers Retry when a failed read leaves this on screen
-  return <div className={cn("skeleton h-4", className)} style={style} aria-hidden />;
 }
 
 export function EmptyState({ icon, art, title, body, action, className }: { icon?: ReactNode; art?: ReactNode; title: string; body: ReactNode; action?: ReactNode; className?: string }) {
@@ -103,15 +100,6 @@ export function Switch({ checked, onChange, label, disabled, testId, showLabel }
       <span>{label}</span>
     </label>
   );
-}
-
-/**
- * R121: a page shown inside Settings (Mail setup: Mailboxes, Domains, Deliverability). Settings already shows the
- * page's name as its large title, so the page's own header keeps its description and actions but not a second title.
- */
-const InSettings = createContext(false);
-export function SettingsEmbed({ children }: { children: ReactNode }) {
-  return <InSettings.Provider value>{children}</InSettings.Provider>;
 }
 
 export function PageHeader({ title, description, actions, eyebrow }: { title: string; description?: ReactNode; actions?: ReactNode; eyebrow?: string }) {

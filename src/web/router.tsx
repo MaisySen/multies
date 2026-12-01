@@ -6,7 +6,7 @@ import { NotFound } from "./pages/not-found";
 import { ToolFeatureGate } from "./components/tools/feature-gate"; // R66 (MB-259)
 import { movedPath } from "@/shared/moved-path"; // R121
 import { useConfig } from "./lib/queries"; // R121
-import { SettingsEmbed } from "./components/ui/misc"; // R121
+import { SettingsEmbed } from "./components/ui/entry-primitives"; // R121
 
 /** R82F (MB-279): an old address that moved; the query and hash ride along (a mailbox sign in comes back with ?connected=). */
 function Moved({ to }: { to: string }) {
