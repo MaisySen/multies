@@ -26,15 +26,15 @@ import { withBlockedByMe } from "../services/suite/reports-r35"; // R35
 
 export const ChatAttachment = z.object({ filename: z.string().trim().min(1).max(200), contentType: z.string().max(100).optional(), contentBase64: z.string().min(1).max(14_000_000) });
 export const ChatPost = z.object({ body: z.string().max(20_000).default(""), parentId: z.string().max(64).nullable().optional(), topicId: z.string().max(64).nullable().optional() /* R96 */, attachments: z.array(ChatAttachment).max(5).optional(), /** R33: the sender's id for this send; a repeat with the same id returns the first message (see chat-ack-r33.ts). */ clientMsgId: z.string().regex(/^[0-9a-z]{17,49}$/).optional() });
-export const ChannelCreate = z.object({ name: z.string().trim().min(1).max(80), topic: z.string().max(250).optional(), private: z.boolean().optional(), memberIds: z.array(z.string().max(80)).max(200).optional(), projectId: z.string().max(64).nullable().optional(), guestAccess: z.boolean().optional() });
-export const ChannelPatch = z.object({ name: z.string().trim().min(1).max(80).optional(), topic: z.string().max(250).optional(), archived: z.boolean().optional(), guestAccess: z.boolean().optional(), projectId: z.string().max(64).nullable().optional() });
+export const ChannelCreate = z.object({ name: z.string().trim().min(1).max(80), topic: z.string().max(250).optional(), private: z.boolean().optional(), memberIds: z.array(z.string().max(80)).max(200).optional(), projectId: z.string().max(64).nullable().optional(), unitId: z.string().max(64).nullable().optional(), guestAccess: z.boolean().optional() });
+export const ChannelPatch = z.object({ name: z.string().trim().min(1).max(80).optional(), topic: z.string().max(250).optional(), archived: z.boolean().optional(), guestAccess: z.boolean().optional(), projectId: z.string().max(64).nullable().optional(), unitId: z.string().max(64).nullable().optional() });
 export const MessageToTask = z.object({ title: z.string().max(300).optional(), projectId: z.string().max(64).optional(), assignee: z.string().regex(/^(member|agent):[A-Za-z0-9_-]+$/).nullable().optional(), due: z.string().max(40).nullable().optional(), triage: z.boolean().optional() });
 export const MessagesQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).optional(), before: z.string().max(64).optional(), since: z.string().max(40).optional(), topicId: z.string().max(64).optional() /* R96 */ });
 const KrKind = z.enum(["number", "currency", "percent", "tasks"]);
 export const KrCreate = z.object({ name: z.string().trim().min(1).max(200), kind: KrKind.optional(), start: z.number().finite().optional(), target: z.number().finite().optional(), current: z.number().finite().optional(), unit: z.string().max(20).optional(), projectId: z.string().max(64).nullable().optional(), taskIds: z.array(z.string().max(64)).max(500).optional() });
 export const KrPatch = KrCreate.partial().omit({ kind: true });
 const Health = z.enum(["on_track", "at_risk", "off_track"]).nullable().optional();
-export const GoalCreate = z.object({ name: z.string().trim().min(1).max(200), description: z.string().max(5000).optional(), ownerId: z.string().max(64).nullable().optional(), parentId: z.string().max(64).nullable().optional(), start: z.string().max(40).nullable().optional(), due: z.string().max(40).nullable().optional(), health: Health, keyResults: z.array(KrCreate).max(20).optional() });
+export const GoalCreate = z.object({ name: z.string().trim().min(1).max(200), description: z.string().max(5000).optional(), ownerId: z.string().max(64).nullable().optional(), parentId: z.string().max(64).nullable().optional(), unitId: z.string().max(64).nullable().optional(), start: z.string().max(40).nullable().optional(), due: z.string().max(40).nullable().optional(), health: Health, keyResults: z.array(KrCreate).max(20).optional() });
 export const GoalPatch = GoalCreate.partial().omit({ keyResults: true }).extend({ archived: z.boolean().optional() });
 export const TemplateSave = z.object({ kind: z.enum(["project", "task", "doc"]), fromProjectId: z.string().max(64).optional(), fromTaskId: z.string().max(64).optional(), fromDocId: z.string().max(64).optional(),
   /** From scratch: { project: { name, description?, color? }, tasks: [...] }, a task { title, notes?, subtasks?, ... } or a doc { title, text }. */
@@ -116,7 +116,7 @@ export function templateRoutes() {
 export function goalRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
-    .get("/", async (c) => c.json(await goalTree(c.var.deps, c.var.auth.orgId, { includeArchived: c.req.query("archived") === "1" })))
+    .get("/", async (c) => c.json(await goalTree(c.var.deps, c.var.auth.orgId, { includeArchived: c.req.query("archived") === "1", unitId: c.req.query("unitId") || undefined })))
     .post("/", async (c) => c.json({ goal: await createGoal(c.var.deps, c.var.auth, await parseBody(c, GoalCreate)) }, 201))
     .get("/:id", async (c) => c.json({ goal: await getGoal(c.var.deps, c.var.auth.orgId, c.req.param("id")) }))
     .patch("/:id", async (c) => c.json({ goal: await updateGoal(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, GoalPatch)) }))

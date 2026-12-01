@@ -14,7 +14,7 @@
  */
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DB } from "../db";
-import { mailboxAccess, mailboxDelegations, mailboxes, members } from "../db/schema";
+import { mailboxAccess, mailboxDelegations, mailboxes, members, orgUnitMailboxes, orgUnitMembers } from "../db/schema";
 import { notFound, HttpError } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
 import { isKeyWithoutPerson, type CallerLike } from "../lib/actor-kind";
@@ -91,11 +91,19 @@ export async function scopeFor(db: DB, who: Who, need: Need = "read"): Promise<s
     const shut = new Set(closed);
     return all.map((r) => r.id).filter((id) => !shut.has(id));
   }
-  // Members: team mailboxes they are granted (a grant on a personal mailbox counts for nothing), plus their own and shared ones.
-  const granted = who.userId
-    ? await db.select({ id: mailboxAccess.mailboxId }).from(mailboxAccess).where(and(eq(mailboxAccess.userId, who.userId), eq(mailboxAccess.orgId, who.orgId)))
-    : [];
-  return [...new Set([...granted.map((r) => r.id).filter((id) => !pic.personal.has(id)), ...open])];
+  // Members: team mailboxes they are granted directly or via a team space (a grant on a personal mailbox counts for nothing), plus their own and shared ones.
+  const [granted, teamGranted] = who.userId
+    ? await Promise.all([
+        db.select({ id: mailboxAccess.mailboxId }).from(mailboxAccess).where(and(eq(mailboxAccess.userId, who.userId), eq(mailboxAccess.orgId, who.orgId))),
+        personOf(who)
+          ? db.select({ id: orgUnitMailboxes.mailboxId })
+              .from(orgUnitMailboxes)
+              .innerJoin(orgUnitMembers, and(eq(orgUnitMembers.orgId, orgUnitMailboxes.orgId), eq(orgUnitMembers.unitId, orgUnitMailboxes.unitId)))
+              .where(and(eq(orgUnitMailboxes.orgId, who.orgId), eq(orgUnitMembers.userId, who.userId)))
+          : Promise.resolve([] as { id: string }[]),
+      ])
+    : [[], []];
+  return [...new Set([...granted.map((r) => r.id).filter((id) => !pic.personal.has(id)), ...teamGranted.map((r) => r.id).filter((id) => !pic.personal.has(id)), ...open])];
 }
 
 /**
@@ -113,7 +121,7 @@ export function scopeCond(who: Who, col: SQLWrapper): SQL {
   if (who.role === "owner" || who.role === "admin") {
     return sql`${col} not in (select m.id from mailboxes m where m.org_id = ${who.orgId} and m.personal = 1 and not ${open})`;
   }
-  return sql`(${col} in (select a.mailbox_id from mailbox_access a join mailboxes m on m.id = a.mailbox_id where a.org_id = ${who.orgId} and a.user_id = ${who.userId || "-"} and m.personal = 0) or ${col} in (select m.id from mailboxes m where m.org_id = ${who.orgId} and m.personal = 1 and ${open}))`;
+  return sql`(${col} in (select a.mailbox_id from mailbox_access a join mailboxes m on m.id = a.mailbox_id where a.org_id = ${who.orgId} and a.user_id = ${who.userId || "-"} and m.personal = 0) or ${col} in (select um.mailbox_id from org_unit_mailboxes um join org_unit_members oum on oum.unit_id = um.unit_id and oum.org_id = um.org_id join mailboxes m on m.id = um.mailbox_id where um.org_id = ${who.orgId} and oum.user_id = ${me} and m.personal = 0) or ${col} in (select m.id from mailboxes m where m.org_id = ${who.orgId} and m.personal = 1 and ${open}))`;
 }
 
 /** True when this person may open the mailbox (at `need`). False for another workspace's mailbox. */
@@ -159,11 +167,15 @@ export async function whoCanOpen(db: DB, orgId: string, mailboxId: string, known
     const still = ids.length ? await db.select({ userId: members.userId }).from(members).where(and(eq(members.organizationId, orgId), inIds(members.userId, ids))) : [];
     return [...new Set([owner.userId, ...still.map((r) => r.userId)])];
   }
-  const [leads, granted] = await Promise.all([
+  const [leads, granted, unitGranted] = await Promise.all([
     db.select({ userId: members.userId, role: members.role }).from(members).where(eq(members.organizationId, orgId)),
     db.select({ userId: mailboxAccess.userId }).from(mailboxAccess).where(and(eq(mailboxAccess.orgId, orgId), eq(mailboxAccess.mailboxId, mailboxId))),
+    db.select({ userId: orgUnitMembers.userId })
+      .from(orgUnitMailboxes)
+      .innerJoin(orgUnitMembers, and(eq(orgUnitMembers.orgId, orgUnitMailboxes.orgId), eq(orgUnitMembers.unitId, orgUnitMailboxes.unitId)))
+      .where(and(eq(orgUnitMailboxes.orgId, orgId), eq(orgUnitMailboxes.mailboxId, mailboxId))),
   ]);
-  return [...new Set([...leads.filter((r) => isWorkspaceAdminRole(r.role)), ...granted].map((r) => r.userId))];
+  return [...new Set([...leads.filter((r) => isWorkspaceAdminRole(r.role)), ...granted, ...unitGranted].map((r) => r.userId))];
 }
 
 /** Of these people, the ones who can open at least one of the mailboxes (thread mentions, assignment, followers). */

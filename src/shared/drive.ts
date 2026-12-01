@@ -43,6 +43,7 @@ export interface DriveItem {
   id: string;
   kind: "folder" | "file";
   space: DriveSpace;
+  unitId?: string | null;
   parentId: string | null;
   name: string;
   contentType: string | null;

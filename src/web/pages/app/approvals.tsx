@@ -14,6 +14,7 @@ import { cn } from "@/web/lib/cn";
 import { useAgents } from "./agents";
 import { FlowApprovalsSection } from "./automations/approvals-section"; // R90
 import { SocialApprovals } from "./social-approvals";
+import { ExpenseApprovalsSection, LeaveApprovalsSection } from "./approvals-leave-expenses";
 
 export interface Approval {
   id: string; agentId: string; mailboxId: string; threadId: string | null; status: "pending" | "sent" | "rejected" | "failed" | "expired";
@@ -36,7 +37,9 @@ export function ApprovalsPage() {
   const rows = tab === "pending" ? list.data : list.data?.filter((a) => a.status !== "pending");
   return (
     <>
-      <PageHeader title="Approvals" description="Messages your agents want to send, automation steps waiting for a yes, and social posts members wrote. Nothing leaves until someone approves it." />
+      <PageHeader title="Approvals" description="Messages your agents want to send, automation steps, social posts, leave requests, and expenses waiting for a yes." />
+      <LeaveApprovalsSection />
+      <ExpenseApprovalsSection />
       <SocialApprovals />
       <FlowApprovalsSection />
       <div className="mb-4 flex gap-1 rounded-lg bg-fill p-0.5 text-sm sm:w-fit" role="tablist" aria-label="Approvals">

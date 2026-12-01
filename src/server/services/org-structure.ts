@@ -10,6 +10,7 @@ import { newId } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
 import { audit } from "./audit";
+import { syncUnitChannelMembers } from "./team-spaces";
 import { hasWorkspacePermission, type WorkspaceRole } from "@/shared/roles";
 import type { LicenceTier } from "@/shared/roles";
 
@@ -444,6 +445,7 @@ export async function addUnitMember(
       .set({ leadUserId: userId, updatedAt: now })
       .where(and(eq(orgUnits.id, unitId), eq(orgUnits.orgId, auth.orgId)));
   }
+  await syncUnitChannelMembers(db, auth.orgId, unitId, userId, "add");
   await audit(db, {
     orgId: auth.orgId,
     actorUserId: auth.userId,
@@ -474,6 +476,7 @@ export async function removeUnitMember(
       .set({ leadUserId: null, updatedAt: new Date() })
       .where(and(eq(orgUnits.id, unitId), eq(orgUnits.orgId, auth.orgId)));
   }
+  await syncUnitChannelMembers(db, auth.orgId, unitId, userId, "remove");
   await audit(db, {
     orgId: auth.orgId,
     actorUserId: auth.userId,

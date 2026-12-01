@@ -25,7 +25,18 @@ export interface StaffPerson {
   location: string; phone: string; daysOff: number[];
   unitIds?: string[]; unitNames?: string[];
 }
-export interface AwayEntry { id: string; userId: string; startDate: string; endDate: string; note: string }
+export const AWAY_KINDS = ["annual", "sick", "personal", "other"] as const;
+export type AwayKind = (typeof AWAY_KINDS)[number];
+export const AWAY_STATUSES = ["pending", "approved", "rejected"] as const;
+export type AwayStatus = (typeof AWAY_STATUSES)[number];
+export const AWAY_KIND_LABEL: Record<AwayKind, string> = { annual: "Annual leave", sick: "Sick leave", personal: "Personal", other: "Other" };
+
+export interface AwayEntry {
+  id: string; userId: string; startDate: string; endDate: string; note: string;
+  kind?: AwayKind; status?: AwayStatus; userName?: string; userEmail?: string;
+  decidedBy?: string | null; decidedByName?: string | null; decidedAt?: number | null;
+  rejectReason?: string | null; canDecide?: boolean;
+}
 export interface TemplateItem { id: string; title: string; offsetDays: number; owner: ItemOwner }
 export interface OnboardingTemplate { id: string; kind: RunKind; name: string; items: TemplateItem[]; updatedAt: number }
 export interface RunProgress { id: string; templateId: string; kind: RunKind; name: string; startDate: string; done: number; total: number;

@@ -60,9 +60,10 @@ export function projectRoutes() {
     .use("*", idempotency(sessionIdempotencyScope)) // R40 (MB-201): a retried create returns the first result
     .get("/", async (c) => {
       const archived = c.req.query("archived") === "1";
-      let list = await listProjects(c.var.deps, c.var.auth.orgId, { includeArchived: archived });
+      const unitId = c.req.query("unitId") || undefined;
+      let list = await listProjects(c.var.deps, c.var.auth.orgId, { includeArchived: archived, unitId });
       // A workspace always has somewhere to put a task: the first visit makes the default project.
-      if (!list.length && !archived) { await defaultProject(c.var.deps, c.var.auth); list = await listProjects(c.var.deps, c.var.auth.orgId); }
+      if (!list.length && !archived && !unitId) { await defaultProject(c.var.deps, c.var.auth); list = await listProjects(c.var.deps, c.var.auth.orgId); }
       return c.json({ projects: list });
     })
     .post("/", async (c) => c.json({ project: await createProject(c.var.deps, c.var.auth, await parseBody(c, ProjectCreate), { id: await idempotentId(c.req.raw, "prj") }) }, 201))

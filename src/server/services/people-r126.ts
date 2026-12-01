@@ -9,10 +9,11 @@ import type { AuthContext, Deps } from "../context";
 import { HttpError, badRequest, forbidden } from "../lib/errors";
 import { newId } from "../lib/crypto";
 import { createTask, updateTask } from "./suite/tasks";
+import { notify } from "./suite/notify";
 import {
-  ASSET_KINDS, ASSET_STATUSES, ITEM_OWNERS, MAX_ITEMS, RUN_KINDS, cleanDaysOff, cleanTags, isYmd, makesLoop, nextAssetTag, planRunTasks, toCsv,
+  ASSET_KINDS, ASSET_STATUSES, AWAY_KINDS, AWAY_STATUSES, ITEM_OWNERS, MAX_ITEMS, RUN_KINDS, cleanDaysOff, cleanTags, isYmd, makesLoop, nextAssetTag, planRunTasks, toCsv,
   ASSET_KIND_LABEL, ASSET_STATUS_LABEL,
-  type Asset, type AssetEvent, type AssetKind, type AssetStatus, type AwayEntry, type ItemOwner, type OnboardingTemplate, type RunKind,
+  type Asset, type AssetEvent, type AssetKind, type AssetStatus, type AwayEntry, type AwayKind, type AwayStatus, type ItemOwner, type OnboardingTemplate, type RunKind,
   type RunProgress, type StaffPerson, type TemplateItem,
 } from "../../shared/people-r126";
 import { featureOn } from "./console/flags"; // OPS1 feature flags
@@ -150,13 +151,98 @@ export async function updateProfile(deps: Deps, a: A, userId: string, b: Body) {
 
 // ---------------------------------------------------------------- away (date ranges on top of the weekly days off)
 
-export async function listAway(deps: Deps, a: A, q: { userId?: string; from?: string; to?: string } = {}): Promise<AwayEntry[]> {
+type AwayRow = {
+  id: string; user_id: string; start_date: string; end_date: string; note: string;
+  kind: string | null; status: string | null; decided_by: string | null; decided_at: number | null; reject_reason: string | null;
+  user_name: string | null; user_email: string | null; decided_by_name: string | null;
+};
+
+async function safeAll<T>(fn: () => T[] | PromiseLike<T[]>): Promise<T[]> {
+  try {
+    return await fn();
+  } catch {
+    return [];
+  }
+}
+
+async function decisionRightsContext(deps: Deps, a: A) {
+  if (isAdmin(a)) return { admin: true, reports: new Set<string>(), unitMembers: new Set<string>() };
+  const [reportRows, leadUnits] = await Promise.all([
+    deps.db.all<{ user_id: string }>(sql`select user_id from staff_profiles where org_id = ${a.orgId} and manager_user_id = ${a.userId}`),
+    safeAll(() =>
+      deps.db.all<{ unit_id: string }>(sql`
+        select id as unit_id from org_units where org_id = ${a.orgId} and lead_user_id = ${a.userId}
+        union
+        select unit_id from org_unit_members where org_id = ${a.orgId} and user_id = ${a.userId} and role = 'lead'
+      `),
+    ),
+  ]);
+  const unitMembers = new Set<string>();
+  if (leadUnits.length) {
+    const rows = await safeAll(() =>
+      deps.db.all<{ user_id: string }>(
+        sql`select user_id from org_unit_members where org_id = ${a.orgId} and unit_id in (${sql.join(leadUnits.map((u) => sql`${u.unit_id}`), sql`, `)})`,
+      ),
+    );
+    for (const r of rows) unitMembers.add(r.user_id);
+  }
+  return {
+    admin: false,
+    reports: new Set(reportRows.map((r) => r.user_id)),
+    unitMembers,
+  };
+}
+
+export async function canDecideAway(deps: Deps, a: A, requesterUserId: string): Promise<boolean> {
+  if (isAdmin(a)) return true;
+  if (requesterUserId === a.userId) return false;
+  const ctx = await decisionRightsContext(deps, a);
+  return ctx.reports.has(requesterUserId) || ctx.unitMembers.has(requesterUserId);
+}
+
+export async function listAway(deps: Deps, a: A, q: { userId?: string; from?: string; to?: string; status?: string } = {}): Promise<AwayEntry[]> {
   const from = q.from && isYmd(q.from) ? q.from : "0000-01-01";
   const to = q.to && isYmd(q.to) ? q.to : "9999-12-31";
-  const rows = await deps.db.all<{ id: string; user_id: string; start_date: string; end_date: string; note: string }>(sql`select id, user_id, start_date, end_date, note
-    from staff_away where org_id = ${a.orgId} and end_date >= ${from} and start_date <= ${to} ${q.userId ? sql`and user_id = ${q.userId}` : sql``}
-    order by start_date limit 500`);
-  return rows.map((r) => ({ id: r.id, userId: r.user_id, startDate: r.start_date, endDate: r.end_date, note: r.note }));
+  const wantStatus = q.status && (q.status === "all" || (AWAY_STATUSES as readonly string[]).includes(q.status)) ? q.status : null;
+  const statusSql = wantStatus === "all"
+    ? sql``
+    : wantStatus
+      ? sql`and sa.status = ${wantStatus}`
+      : sql`and sa.status != 'rejected'`;
+
+  const [rows, rights] = await Promise.all([
+    deps.db.all<AwayRow>(sql`
+      select sa.id, sa.user_id, sa.start_date, sa.end_date, sa.note, sa.kind, sa.status,
+             sa.decided_by, sa.decided_at, sa.reject_reason,
+             u.name as user_name, u.email as user_email,
+             du.name as decided_by_name
+      from staff_away sa
+      left join users u on u.id = sa.user_id
+      left join users du on du.id = sa.decided_by
+      where sa.org_id = ${a.orgId} and sa.end_date >= ${from} and sa.start_date <= ${to}
+        ${q.userId ? sql`and sa.user_id = ${q.userId}` : sql``}
+        ${statusSql}
+      order by sa.start_date limit 500
+    `),
+    decisionRightsContext(deps, a),
+  ]);
+
+  return rows.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    note: r.note,
+    kind: ((AWAY_KINDS as readonly string[]).includes(String(r.kind)) ? r.kind : "annual") as AwayKind,
+    status: ((AWAY_STATUSES as readonly string[]).includes(String(r.status)) ? r.status : "approved") as AwayStatus,
+    userName: r.user_name || r.user_email || "Member",
+    userEmail: r.user_email ?? undefined,
+    decidedBy: r.decided_by ?? null,
+    decidedByName: r.decided_by_name ?? null,
+    decidedAt: r.decided_at ?? null,
+    rejectReason: r.reject_reason ?? null,
+    canDecide: rights.admin || (r.user_id !== a.userId && (rights.reports.has(r.user_id) || rights.unitMembers.has(r.user_id))),
+  }));
 }
 
 export async function addAway(deps: Deps, a: A, userId: string, b: Body) {
@@ -166,10 +252,55 @@ export async function addAway(deps: Deps, a: A, userId: string, b: Body) {
   if (!s || !e) throw badRequest("Choose the first and last day away.");
   if (e < s) throw badRequest("The last day must be on or after the first day.");
   if ((Date.parse(e) - Date.parse(s)) / 86_400_000 > 366) throw badRequest("Keep time away under a year per entry.");
+  const kind: AwayKind = (AWAY_KINDS as readonly string[]).includes(String(b.kind)) ? (b.kind as AwayKind) : "annual";
+  const status: AwayStatus = isAdmin(a) ? "approved" : "pending";
+  const now = nowMs(deps);
+  const decidedBy = status === "approved" ? a.userId : null;
+  const decidedAt = status === "approved" ? now : null;
   const id = newId("saw");
-  await deps.db.run(sql`insert into staff_away (id, org_id, user_id, start_date, end_date, note, created_by, created_at)
-    values (${id}, ${a.orgId}, ${userId}, ${s}, ${e}, ${str(b.note, 120)}, ${a.userId}, ${nowMs(deps)})`);
-  return { away: { id, userId, startDate: s, endDate: e, note: str(b.note, 120) } };
+  const note = str(b.note, 120);
+  await deps.db.run(sql`insert into staff_away (id, org_id, user_id, start_date, end_date, note, kind, status, decided_by, decided_at, reject_reason, created_by, created_at)
+    values (${id}, ${a.orgId}, ${userId}, ${s}, ${e}, ${note}, ${kind}, ${status}, ${decidedBy}, ${decidedAt}, ${null}, ${a.userId}, ${now})`);
+  return { away: { id, userId, startDate: s, endDate: e, note, kind, status, decidedBy, decidedAt, rejectReason: null } };
+}
+
+export async function decideAway(deps: Deps, a: A, id: string, decision: "approved" | "rejected", reason?: string) {
+  const [r] = await deps.db.all<{ id: string; user_id: string; start_date: string; end_date: string; note: string; kind: string | null }>(
+    sql`select id, user_id, start_date, end_date, note, kind from staff_away where id = ${id} and org_id = ${a.orgId}`,
+  );
+  if (!r) throw notFound();
+  if (!(await canDecideAway(deps, a, r.user_id))) {
+    throw forbidden("Only a manager, team lead, or workspace admin can decide this leave request.");
+  }
+  const now = nowMs(deps);
+  const rejectReason = decision === "rejected" ? str(reason, 300) || null : null;
+  await deps.db.run(sql`
+    update staff_away set status = ${decision}, decided_by = ${a.userId}, decided_at = ${now}, reject_reason = ${rejectReason}
+    where id = ${id} and org_id = ${a.orgId}
+  `);
+  if (r.user_id !== a.userId) {
+    await notify(deps, a.orgId, r.user_id, {
+      type: "approval.requested",
+      entityType: "staff_away",
+      entityId: id,
+      title: `Time away ${decision} (${r.start_date} to ${r.end_date})`,
+      actorName: a.name || a.email,
+    });
+  }
+  return {
+    away: {
+      id: r.id,
+      userId: r.user_id,
+      startDate: r.start_date,
+      endDate: r.end_date,
+      note: r.note,
+      kind: ((AWAY_KINDS as readonly string[]).includes(String(r.kind)) ? r.kind : "annual") as AwayKind,
+      status: decision,
+      decidedBy: a.userId,
+      decidedAt: now,
+      rejectReason,
+    },
+  };
 }
 
 export async function deleteAway(deps: Deps, a: A, id: string) {

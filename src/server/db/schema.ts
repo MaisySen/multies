@@ -990,8 +990,9 @@ export const projects = sqliteTable("projects", {
   estimateUnit: text("estimate_unit", { enum: ["points", "hours"] }).notNull().default("points"),
   /** R21: new mail and form tasks for this project wait in Triage until someone accepts them. */
   triage: integer("triage", { mode: "boolean" }).notNull().default(false),
+  unitId: text("unit_id"),
   ...suiteCols(),
-}, (t) => [index("projects_org_idx").on(t.orgId)]);
+}, (t) => [index("projects_org_idx").on(t.orgId), index("projects_org_unit_idx").on(t.orgId, t.unitId)]);
 
 /**
  * R33 (0073): the next task number per project, off the wide projects row (1 row written per claim instead of 3).
@@ -1701,8 +1702,9 @@ export const chatChannels = sqliteTable("chat_channels", {
   lastMessageAt: ts("last_message_at"),
   /** Round 21: the last call started here, so two people pressing Call at once join one meeting. */
   callStartedAt: ts("call_started_at"),
+  unitId: text("unit_id"),
   ...suiteCols(),
-}, (t) => [index("chat_channels_org_idx").on(t.orgId, t.kind), uniqueIndex("chat_channels_dm_uq").on(t.orgId, t.dmKey)]);
+}, (t) => [index("chat_channels_org_idx").on(t.orgId, t.kind), uniqueIndex("chat_channels_dm_uq").on(t.orgId, t.dmKey), index("chat_channels_org_unit_idx").on(t.orgId, t.unitId)]);
 
 export const chatMembers = sqliteTable("chat_members", {
   channelId: text("channel_id").notNull().references(() => chatChannels.id, { onDelete: "cascade" }),
@@ -1795,8 +1797,9 @@ export const goals = sqliteTable("goals", {
   dueAt: ts("due_at"),
   health: text("health", { enum: ["on_track", "at_risk", "off_track"] }),
   archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+  unitId: text("unit_id"),
   ...suiteCols(),
-}, (t) => [index("goals_org_idx").on(t.orgId, t.parentId)]);
+}, (t) => [index("goals_org_idx").on(t.orgId, t.parentId), index("goals_org_unit_idx").on(t.orgId, t.unitId)]);
 
 export const keyResults = sqliteTable("key_results", {
   id: text("id").primaryKey(),
@@ -3854,6 +3857,7 @@ export const driveItems = sqliteTable("drive_items", {
   id: text("id").primaryKey(),
   orgId: text("org_id").notNull(),
   space: text("space", { enum: ["team", "private", "brand"] }).notNull(),
+  unitId: text("unit_id"),
   /** The person whose My files it sits in (private space only). */
   ownerId: text("owner_id"),
   parentId: text("parent_id"),
@@ -3875,6 +3879,7 @@ export const driveItems = sqliteTable("drive_items", {
   updatedAt: integer("updated_at").notNull(),
 }, (t) => [
   index("drive_items_parent_idx").on(t.orgId, t.space, t.parentId),
+  index("drive_items_org_unit_idx").on(t.orgId, t.space, t.unitId, t.parentId),
   index("drive_items_owner_idx").on(t.orgId, t.ownerId),
   index("drive_items_trash_idx").on(t.orgId, t.trashRootId),
   index("drive_items_updated_idx").on(t.orgId, t.updatedAt),
@@ -5318,4 +5323,36 @@ export const orgLicences = sqliteTable("org_licences", {
   updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
 }, (t) => [
   primaryKey({ columns: [t.orgId, t.tier] }),
+]);
+
+/** Wave K (MPLAT-7): shared team mailboxes inherited by members of an org unit (never personal mailboxes). */
+export const orgUnitMailboxes = sqliteTable("org_unit_mailboxes", {
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  unitId: text("unit_id").notNull().references(() => orgUnits.id, { onDelete: "cascade" }),
+  mailboxId: text("mailbox_id").notNull().references(() => mailboxes.id, { onDelete: "cascade" }),
+  grantedBy: text("granted_by"),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.unitId, t.mailboxId] }),
+  index("org_unit_mailboxes_org_unit_idx").on(t.orgId, t.unitId, t.mailboxId),
+  index("org_unit_mailboxes_org_mb_idx").on(t.orgId, t.mailboxId),
+]);
+
+/** Wave K (MPLAT-7): permanent fixed-link meeting rooms, optionally linked to a team space. */
+export const meetingRooms = sqliteTable("meeting_rooms", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  unitId: text("unit_id").references(() => orgUnits.id, { onDelete: "set null" }),
+  slug: text("slug").notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  roomName: text("room_name").notNull(),
+  guestLobby: integer("guest_lobby", { mode: "boolean" }).notNull().default(true),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdBy: text("created_by"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, (t) => [
+  uniqueIndex("meeting_rooms_org_slug_uq").on(t.orgId, t.slug),
+  index("meeting_rooms_org_unit_idx").on(t.orgId, t.unitId),
 ]);

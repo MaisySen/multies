@@ -91,8 +91,16 @@ export function TasksPage() {
   const view: ViewKind = picked === "mindmap" && !tasksPlus ? "list" : picked;
   const VIEWS = tasksPlus ? [...BASE_VIEWS, MINDMAP_VIEW] : BASE_VIEWS;
   const list = projects.data ?? [];
+  const spaceId = params.get("unitId") ?? params.get("space") ?? "";
+  const spacesQuery = useQuery({
+    queryKey: ["spaces"],
+    staleTime: 60_000,
+    queryFn: async () => (await api.get<{ spaces: { unit: { id: string; name: string; color: string | null } }[] }>("/spaces")).spaces,
+  });
+  const spacesList = spacesQuery.data ?? [];
+  const scopedList = spaceId ? list.filter((p) => p.unitId === spaceId) : list;
   // The board needs one project: by default the one with the most open work.
-  const busiest = [...list].sort((a, b) => (b.counts.todo + b.counts.doing) - (a.counts.todo + a.counts.doing))[0];
+  const busiest = [...scopedList].sort((a, b) => (b.counts.todo + b.counts.doing) - (a.counts.todo + a.counts.doing))[0];
   const projectId = params.get("project") ?? (view === "board" || view === "sprints" ? busiest?.id : undefined) ?? "";
   const project = list.find((p) => p.id === projectId);
   const openId = params.get("task");
@@ -287,8 +295,14 @@ export function TasksPage() {
         <h1 className="mr-2 large-title max-sm:order-1 max-sm:mr-0 max-sm:min-w-0 max-sm:flex-1 max-sm:truncate">{tr("common.tasks")}</h1>
         <Select aria-label={tr("tasks.project")} value={projectId} onChange={(e) => set({ project: e.target.value || null })} className="h-9 w-auto! min-w-[160px] text-[13px] max-sm:order-3 max-sm:h-11 max-sm:min-w-0 max-sm:flex-1 max-sm:text-[15px]">
           {view !== "board" && view !== "sprints" && <option value="">{tr("tasks.all_projects")}</option>}
-          {list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {scopedList.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
+        {spacesList.length > 0 && (
+          <ChipSelect label="Space" aria-label="Space filter" active={!!spaceId} value={spaceId} onChange={(e) => set({ unitId: e.target.value || null, space: null, project: null })} className="max-sm:order-3">
+            <option value="">All spaces</option>
+            {spacesList.map((s) => <option key={s.unit.id} value={s.unit.id}>{s.unit.name}</option>)}
+          </ChipSelect>
+        )}
         {/* R75: project actions live in one menu on every width (the header was three rows of buttons). */}
         <div className="max-sm:order-3">
           <Menu label={tr("tasks.project_actions")} align="start" trigger={<Button variant="ghost" size="icon" aria-label={tr("tasks.project_actions")} title={tr("tasks.project_actions")} data-testid="project-actions"><IconMore className="h-5 w-5" /></Button>}>
@@ -482,7 +496,7 @@ export function TasksPage() {
       {openId && <TaskPanel id={openId} onClose={() => set({ task: null })} docked={dockTask} />}
       {newTask && <NewTaskDialog projects={list} projectId={projectId || list[0]?.id} statusId={newTask.statusId} onClose={() => setNewTask(null)}
         onCreate={async (body, more) => { const r = await create.mutateAsync(body); if (more) { toast.success(`Added ${r.task.ref}`); return; } setNewTask(null); open(r.task.id); }} />}
-      {editing && <ProjectDialog project={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); set({ project: p.id }); }} />}
+      {editing && <ProjectDialog project={editing === "new" ? null : editing} defaultUnitId={spaceId || null} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); set({ project: p.id }); }} />}
     </div>
   );
 }
@@ -551,9 +565,15 @@ export function templateStatuses(t: ProjectTemplate): { id: string; name: string
 
 const SWATCHES = ["#8e8e93", "#5b7fa6", "#4f8a8b", "#5e8c61", "#a3824a", "#a65e5e", "#7d6b9e", "#6e6e73"];
 
-function ProjectDialog({ project, onClose, onSaved }: { project: Project | null; onClose: () => void; onSaved: (p: Project) => void }) {
+function ProjectDialog({ project, defaultUnitId = null, onClose, onSaved }: { project: Project | null; defaultUnitId?: string | null; onClose: () => void; onSaved: (p: Project) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(project?.name ?? "");
+  const [unitId, setUnitId] = useState(project?.unitId ?? defaultUnitId ?? "");
+  const spacesQ = useQuery({
+    queryKey: ["spaces"],
+    staleTime: 60_000,
+    queryFn: async () => (await api.get<{ spaces: { unit: { id: string; name: string } }[] }>("/spaces")).spaces,
+  });
   // R33: the key is editable; a key another project uses (any case) is refused inline under the field.
   const [key, setKey] = useState(project?.key ?? "");
   const [keyError, setKeyError] = useState<string | null>(null);
@@ -574,10 +594,10 @@ function ProjectDialog({ project, onClose, onSaved }: { project: Project | null;
   const save = async () => {
     setBusy(true); setError(null); setKeyError(null); setFailure(null);
     const k = key.trim().toUpperCase();
-    const body = { name, ...(k && k !== project?.key ? { key: k } : {}), statuses: statuses.map((s) => ({ ...(s.id ? { id: s.id } : {}), name: s.name, category: s.category, color: s.color })) };
+    const body = { name, unitId: unitId || null, ...(k && k !== project?.key ? { key: k } : {}), statuses: statuses.map((s) => ({ ...(s.id ? { id: s.id } : {}), name: s.name, category: s.category, color: s.color })) };
     try {
       const r = project ? await api.patch<{ project: Project }>(`/projects/${project.id}`, { ...body, triage }) : await api.create<{ project: Project }>("/projects", { ...body, triage });
-      await qc.invalidateQueries({ queryKey: sk.projects }); await qc.invalidateQueries({ queryKey: ["tasks"] });
+      await qc.invalidateQueries({ queryKey: sk.projects }); await qc.invalidateQueries({ queryKey: ["tasks"] }); await qc.invalidateQueries({ queryKey: ["spaces"] });
       onSaved(r.project);
     } catch (e) {
       if (e instanceof ApiError && e.code === "key_taken") setKeyError(e.message);
@@ -590,6 +610,14 @@ function ProjectDialog({ project, onClose, onSaved }: { project: Project | null;
       footer={<><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!valid} onClick={save}>{project ? "Save" : "Create project"}</Button></>}>
       <div className="space-y-4">
         <Field label={tr("common.name")} error={error ?? undefined}>{(f) => <Input {...f} value={name} onChange={(e) => setName(e.target.value)} placeholder="Client onboarding" autoFocus />}</Field>
+        {(spacesQ.data?.length ?? 0) > 0 && (
+          <Field label="Team space (optional)">{(f) => (
+            <Select {...f} value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+              <option value="">Workspace-wide project</option>
+              {spacesQ.data!.map((s) => <option key={s.unit.id} value={s.unit.id}>{s.unit.name}</option>)}
+            </Select>
+          )}</Field>
+        )}
         <ErrorRetry error={failure} onRetry={save} retrying={busy} />
         {!project && (
           <div role="radiogroup" aria-label={tr("tasks.template")} className="grid grid-cols-3 gap-2">

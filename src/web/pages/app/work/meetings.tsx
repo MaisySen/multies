@@ -36,6 +36,7 @@ import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { CallMinutesBanner, CallMinutesUsage } from "./call-minutes-r34"; // R34 (MB-171)
 import { NoMeetingsArt } from "@/web/components/illustrations"; // R36
 import { startMeetingNow } from "./meeting-start"; // R40 (MB-207)
+import { FixedRoomsSection } from "./meeting-rooms-ui";
 import { useWebinarOn, WebinarCard } from "./webinar-r114"; // R114
 import { AskAboutButton, useAskAboutOn } from "@/web/components/ask-about-td1"; // TD1
 import { tr } from "@/web/i18n"; // R104B
@@ -287,6 +288,7 @@ export function MeetingsPage() {
           ) : null)}
         </div>
       )}
+      <FixedRoomsSection />
       <ScheduleDialog key={asWebinar ? "webinar" : "meeting"} open={open} webinar={asWebinar} webinarOn={webinarOn} onClose={() => setOpen(false)} onMade={(id) => navigate(`/app/meetings/${id}`)} />
     </div>
   );

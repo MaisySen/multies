@@ -31,7 +31,7 @@ import { flagOnNow } from "../services/console/flag-gate"; // OPS1 feature flags
 
 const Space = z.enum(DRIVE_SPACES);
 const Ids = z.array(z.string().min(1).max(80)).min(1).max(DRIVE_LIMITS.bulk);
-const FolderBody = z.object({ space: Space, parentId: z.string().max(80).nullable().optional(), name: z.string().max(400) }).strict();
+const FolderBody = z.object({ space: Space, parentId: z.string().max(80).nullable().optional(), unitId: z.string().max(64).nullable().optional(), name: z.string().max(400) }).strict();
 const PatchBody = z.object({ name: z.string().max(400).optional(), tags: z.array(z.string().max(80)).max(40).optional(), note: z.string().max(2000).nullable().optional() }).strict();
 const MoveBody = z.object({ ids: Ids, parentId: z.string().max(80).nullable(), space: Space.optional() }).strict();
 const IdsBody = z.object({ ids: Ids }).strict();
@@ -77,7 +77,7 @@ export function driveRoutes() {
       const view = c.req.query("view") ?? "team";
       if (!isDriveView(view)) throw new HttpError(422, "validation_failed", "Unknown view.");
       const cursor = Number(c.req.query("cursor") ?? "0");
-      return c.json(await listDrive(c.var.deps, actor(c), view, { folderId: c.req.query("folder") || null, q: c.req.query("q") ?? "", cursor: Number.isFinite(cursor) ? cursor : 0 }));
+      return c.json(await listDrive(c.var.deps, actor(c), view, { folderId: c.req.query("folder") || null, unitId: c.req.query("unitId") || null, q: c.req.query("q") ?? "", cursor: Number.isFinite(cursor) ? cursor : 0 }));
     })
     .get("/usage", async (c) => c.json(await usage(c.var.deps, actor(c).orgId)))
     .get("/tags", async (c) => c.json({ tags: await brandTags(c.var.deps, actor(c).orgId) }))
@@ -86,7 +86,7 @@ export function driveRoutes() {
       const space = (c.req.query("space") ?? "team") as DriveSpace;
       if (!(DRIVE_SPACES as readonly string[]).includes(space)) throw new HttpError(422, "validation_failed", "Unknown space.");
       const bytes = await readBody(c);
-      const item = await uploadFile(c.var.deps, actor(c), { space, parentId: c.req.query("parent") || null, name: c.req.query("name") ?? "", contentType: fileType(c), bytes });
+      const item = await uploadFile(c.var.deps, actor(c), { space, parentId: c.req.query("parent") || null, unitId: c.req.query("unitId") || null, name: c.req.query("name") ?? "", contentType: fileType(c), bytes });
       // R102: a new upload joins Documents (read in the background, within the daily limit). Brand library files are not read.
       if (space !== "brand") await docEnqueue(c.var.deps, actor(c), { id: item.id, name: item.name, sizeBytes: item.sizeBytes, kind: "file" });
       return c.json({ item });

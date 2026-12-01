@@ -77,14 +77,14 @@ function presentKr(k: KrRow, counts?: { total: number; done: number; taskIds: st
 export type KeyResult = ReturnType<typeof presentKr>;
 
 interface GoalNode {
-  id: string; name: string; description: string; owner: { id: string; name: string } | null; parentId: string | null;
+  id: string; name: string; description: string; owner: { id: string; name: string } | null; parentId: string | null; unitId: string | null;
   start: string | null; due: string | null; health: Health | null; suggestedHealth: Health | null; archived: boolean;
   progress: number; keyResults: KeyResult[]; children: GoalNode[]; createdAt: string; updatedAt: string;
 }
 
 /** Every goal in the workspace as a tree, with progress rolled up from key results and child goals. */
-export async function goalTree(deps: Deps, orgId: string, opts: { includeArchived?: boolean } = {}) {
-  const rows = await deps.db.select().from(goals).where(and(eq(goals.orgId, orgId), isNull(goals.deletedAt), opts.includeArchived ? undefined : eq(goals.archived, false))).orderBy(asc(goals.createdAt));
+export async function goalTree(deps: Deps, orgId: string, opts: { includeArchived?: boolean; unitId?: string } = {}) {
+  const rows = await deps.db.select().from(goals).where(and(eq(goals.orgId, orgId), isNull(goals.deletedAt), opts.includeArchived ? undefined : eq(goals.archived, false), opts.unitId ? eq(goals.unitId, opts.unitId) : undefined)).orderBy(asc(goals.createdAt));
   const ids = rows.map((r) => r.id);
   const krs = ids.length ? await deps.db.select().from(keyResults).where(and(inIds(keyResults.goalId, ids), isNull(keyResults.deletedAt))).orderBy(asc(keyResults.position), asc(keyResults.createdAt)) : [];
   const counts = await taskCounts(deps, orgId, krs);
@@ -95,7 +95,7 @@ export async function goalTree(deps: Deps, orgId: string, opts: { includeArchive
   for (const g of rows) {
     nodes.set(g.id, {
       id: g.id, name: g.name, description: g.description, owner: g.ownerId ? { id: g.ownerId, name: owners.get(g.ownerId) ?? "Former member" } : null,
-      parentId: g.parentId, start: iso(g.startAt), due: iso(g.dueAt), health: g.health, suggestedHealth: null, archived: g.archived,
+      parentId: g.parentId, unitId: g.unitId ?? null, start: iso(g.startAt), due: iso(g.dueAt), health: g.health, suggestedHealth: null, archived: g.archived,
       progress: 0, keyResults: krs.filter((k) => k.goalId === g.id).map((k) => presentKr(k, counts.get(k.id))), children: [],
       createdAt: g.createdAt.toISOString(), updatedAt: g.updatedAt.toISOString(),
     });
@@ -154,7 +154,14 @@ async function checkParent(deps: Deps, orgId: string, id: string | null, parentI
   }
 }
 
-export interface GoalInput { name?: string; description?: string; ownerId?: string | null; parentId?: string | null; start?: string | null; due?: string | null; health?: Health | null; archived?: boolean }
+export interface GoalInput { name?: string; description?: string; ownerId?: string | null; parentId?: string | null; unitId?: string | null; start?: string | null; due?: string | null; health?: Health | null; archived?: boolean }
+
+async function checkGoalUnit(deps: Deps, orgId: string, unitId: string | null | undefined) {
+  if (!unitId) return;
+  const { orgUnits } = await import("../../db/schema");
+  const u = await deps.db.select({ id: orgUnits.id }).from(orgUnits).where(and(eq(orgUnits.orgId, orgId), eq(orgUnits.id, unitId))).get();
+  if (!u) throw new HttpError(422, "validation_failed", "That team space isn't in this workspace.");
+}
 
 export async function createGoal(deps: Deps, a: SuiteActor, input: GoalInput & { name: string; keyResults?: KrInput[] }, opts: { id?: string; retry?: boolean } = {}) {
   assertWritable(a);
@@ -163,11 +170,12 @@ export async function createGoal(deps: Deps, a: SuiteActor, input: GoalInput & {
   if (!name) throw new HttpError(422, "validation_failed", "Give the goal a name.");
   await checkOwner(deps, a.orgId, input.ownerId);
   await checkParent(deps, a.orgId, null, input.parentId);
+  await checkGoalUnit(deps, a.orgId, input.unitId);
   const now = deps.now();
   const id = opts.id ?? sortableId("gol", now.getTime());
   await deps.db.insert(goals).values({
     id, orgId: a.orgId, name: name.slice(0, 200), description: (input.description ?? "").slice(0, 5000), ownerId: input.ownerId ?? (a.agentId ? null : a.userId || null),
-    parentId: input.parentId ?? null, startAt: parseDate(input.start), dueAt: parseDate(input.due), health: input.health ?? null, createdAt: now, updatedAt: now, ...createdBy(a),
+    parentId: input.parentId ?? null, unitId: input.unitId ?? null, startAt: parseDate(input.start), dueAt: parseDate(input.due), health: input.health ?? null, createdAt: now, updatedAt: now, ...createdBy(a),
   });
   for (const k of input.keyResults ?? []) await addKeyResult(deps, a, id, k, { quiet: true });
   const g = await getGoal(deps, a.orgId, id);
@@ -183,6 +191,7 @@ export async function updateGoal(deps: Deps, a: SuiteActor, id: string, patch: G
   if (patch.description !== undefined) set.description = patch.description.slice(0, 5000);
   if (patch.ownerId !== undefined) { await checkOwner(deps, a.orgId, patch.ownerId); set.ownerId = patch.ownerId; }
   if (patch.parentId !== undefined) { await checkParent(deps, a.orgId, g.id, patch.parentId); set.parentId = patch.parentId; }
+  if (patch.unitId !== undefined) { await checkGoalUnit(deps, a.orgId, patch.unitId); set.unitId = patch.unitId; }
   if (patch.start !== undefined) set.startAt = parseDate(patch.start);
   if (patch.due !== undefined) set.dueAt = parseDate(patch.due);
   if (patch.health !== undefined) set.health = patch.health;
