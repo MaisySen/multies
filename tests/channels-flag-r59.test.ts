@@ -89,7 +89,8 @@ describe("CHAT_CHANNELS in the web app", () => {
     expect(panes.filter(panesFor({ chatChannels: false }))).not.toContain(channels);
     expect(panes.filter(panesFor(undefined))).not.toContain(channels);
     expect(panes.filter(panesFor({ chatChannels: true }))).toContain(channels);
-    expect(panes.filter(panesFor({})).length).toBe(panes.length - 5); // TD8: Team AI; R111: Archive and retention is also flag gated; R112: Data requests too; R130: Tours (flag and admins)
+    expect(panes.filter(panesFor({})).length).toBe(panes.length - 8); // Wave L admin/sso/delegations require admin role; TD8: Team AI; R111: Archive and retention; R112: Data requests; R130: Tours
+    expect(panes.filter(panesFor({}, "admin")).length).toBe(panes.length - 5);
     expect(panes.filter(panesFor({ toursR130: true }, "admin")).map((p) => p.to)).toContain("/app/settings/tours");
     expect(panes.filter(panesFor({ toursR130: true }, "member")).map((p) => p.to)).not.toContain("/app/settings/tours");
     expect(panes.filter(panesFor({ reporting: true, toursR130: true })).map((p) => p.to)).toContain("/app/settings/data-requests");
@@ -124,7 +125,7 @@ describe("CHAT_CHANNELS in the web app", () => {
     const vault = navCommands.find((c) => c.to === "/app/tools/vault")!;
     expect(flagOn(vault, {})).toBe(false);
     expect(flagOn(vault, { vaultR128: true })).toBe(true);
-    const ask = navCommands.find((c) => c.to === "/app/tools/ask")!;
+    const ask = navCommands.find((c) => c.to === "/app/ai")!;
     expect(flagOn(ask, {})).toBe(false);
     expect(flagOn(ask, { askR110: true })).toBe(true);
     expect(base.filter((c) => !flagOn(c, {})).map((c) => c.to)).toEqual(["/app/docs/help-center", "/app/docs/sites", "/app/docs/sites?tab=blog", "/app/docs/learning", "/app/docs/links", "/app/docs/links?save=page", "/app/tools", "/app/tools/convert", "/app/files?view=team", "/app/files?view=brand", "/app/files?view=trash", "/app/files?view=docs", "/app/files?view=docs&rules=1", "/app/contacts?tab=visits", "/app/contacts/invoices", "/app/contacts/invoices?tab=expenses", "/app/contacts/invoices?tab=time", "/app/contacts/invoices?tab=quotes", "/app/contacts/invoices?new=invoice", "/app/contacts/invoices?new=quote", "/app/forms?tab=reports", "/app/settings/tours", "/app/settings/data-requests", "/app/settings/channels"]); // R101: Files plus entries ride FILES_PLUS_R101 // R115: Plan visits rides MAPS_R115 // R103: Link library rides DOCS_PLUS_R103 // R122: Help center rides HELP_CENTER // R78: Convert hub rides the Tools switch

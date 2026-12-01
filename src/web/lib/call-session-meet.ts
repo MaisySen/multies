@@ -18,7 +18,7 @@ import { useSyncExternalStore } from "react";
 import type { JoinPrefs } from "./prejoin-prefs";
 
 export type CallView = "full" | "dock";
-export type CallState = "connecting" | "connected" | "failed";
+export type CallState = "connecting" | "connected" | "reconnecting" | "failed";
 export interface CallJoin { url: string; token: string; room: string; meeting?: { id: string } }
 /** What a view needs to hang up; the LiveKit Room in the app, a stub in tests. */
 export interface CallConnection { disconnect(): unknown }
@@ -28,6 +28,10 @@ export interface CallSession<C extends CallConnection = CallConnection> {
   title: string;
   /** The meeting page, for Expand. */
   path: string;
+  /** Optional distinction between transient meetings ("meeting") and permanent rooms ("room"). */
+  kind?: "meeting" | "room";
+  /** Route to return to when minimizing from full view. */
+  returnPath?: string;
   join: CallJoin;
   prefs?: JoinPrefs;
   view: CallView;
@@ -96,7 +100,7 @@ export function endCallSession(meetingId?: string): CallSession | null {
  */
 export async function endCallForAccountChange(reportLeft: (meetingId: string) => Promise<unknown>, waitMs = 1500): Promise<CallSession | null> {
   const ended = endCallSession();
-  if (!ended) return null;
+  if (!ended || ended.kind === "room") return ended;
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     Promise.resolve().then(() => reportLeft(ended.meetingId)).catch(() => undefined),

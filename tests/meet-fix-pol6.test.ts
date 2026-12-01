@@ -7,7 +7,7 @@ import { ADMISSION_MAX_MS, clearLobbyLimits, sameGuestName } from "@/server/serv
 import { closedReason, JOIN_EARLY_MS } from "@/server/services/suite/meeting-open-meet";
 import { accountKept } from "@/server/auth/mobile-web-link";
 import {
-  dockSize, DOCK_SIZE, endCallSession, getCallSession, meetingPageClosed, meetingPageOpened, resetCallSessionForTests,
+  dockSize, DOCK_SIZE, endCallForAccountChange, endCallSession, getCallSession, meetingPageClosed, meetingPageOpened, resetCallSessionForTests,
   sessionFor, setCallState, setCallView, startCallSession, type CallConnection,
 } from "@/web/lib/call-session-meet";
 
@@ -335,5 +335,20 @@ describe("b) the call carries on while moving around the app", () => {
     expect(dockSize(DOCK_SIZE, { w: 375, h: 667 })).toEqual({ w: 359, h: 380 });
     expect(dockSize(DOCK_SIZE, { w: 1440, h: 900 })).toEqual(DOCK_SIZE);
     expect(dockSize({ w: 900, h: 900 }, { w: 320, h: 500 })).toEqual({ w: 304, h: 360 });
+  });
+
+  it("supports reconnecting state and docks permanent rooms cleanly without calling meeting left", async () => {
+    const k = conn();
+    startCallSession({ meetingId: "room_1", title: "Standup Room", path: "/app/rooms/room_1", kind: "room", returnPath: "/app/rooms/room_1", join, view: "full", connection: k });
+    setCallState(k, "connected");
+    setCallState(k, "reconnecting");
+    expect(getCallSession()).toMatchObject({ meetingId: "room_1", state: "reconnecting", kind: "room", returnPath: "/app/rooms/room_1" });
+    meetingPageClosed("room_1");
+    expect(getCallSession()).toMatchObject({ meetingId: "room_1", view: "dock" });
+    let leftCalls = 0;
+    const ended = await endCallForAccountChange(async () => { leftCalls++; });
+    expect(ended?.meetingId).toBe("room_1");
+    expect(leftCalls).toBe(0);
+    expect(k.closed).toBe(true);
   });
 });

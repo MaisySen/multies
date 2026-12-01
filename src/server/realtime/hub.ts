@@ -46,7 +46,8 @@ export type ChatAudience = { all: true } | { userIds: string[] };
 export type ChatLiveEvent =
   | { t: "message"; op: "created" | "updated"; channelId: string; message: { id: string; channelId: string; parentId: string | null } & Record<string, unknown>; /** R33: the sender's client id, so the sending tab swaps its pending bubble for this one. */ clientMsgId?: string }
   | { t: "reactions"; channelId: string; messageId: string; reactions: unknown[] }
-  | { t: "typing"; channelId: string; userId: string; name: string }
+  | { t: "typing"; channelId: string; userId: string; name: string; thinking?: boolean; parentId?: string | null }
+  | { t: "typing_stop"; channelId: string; userId: string; parentId?: string | null }
   | { t: "read"; channelId: string; userId: string; at: string }
   /** R47 (MB-139): the workspace change feed moved to `cursor`. No data: open task lists read the feed themselves (their own access rules). */
   | { t: "changes"; cursor: number };

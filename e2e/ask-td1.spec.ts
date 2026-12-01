@@ -72,12 +72,12 @@ test("AI is on by default; an admin turns it off, the member sees it read only, 
   await page.getByRole("switch", { name: "Allow AI in this workspace" }).focus();
   await page.keyboard.press("Space");
   await expect(page.getByTestId("ai-trust-status")).toContainText("AI is off");
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await expect(page.getByTestId("ask-ai-off")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("ask-ai-off-settings")).toBeVisible();
   await shot(page, "td1-ai-off-1280-light");
   await axe(page, "ai off");
-  await member.page.goto("/app/tools/ask");
+  await member.page.goto("/app/ai");
   await expect(member.page.getByTestId("ask-ai-off")).toContainText("Ask an admin", { timeout: 20_000 });
   await expect(member.page.getByTestId("ask-ai-off-settings")).toHaveCount(0);
   expect((await member.page.request.post("/api/ask", { data: { question: "kestrel launch" }, headers: member.headers })).status()).toBe(409);
@@ -136,10 +136,10 @@ test("Ask about this from a doc; once the doc is deleted the source shows as gon
 
 test("Ctrl K shows matches by meaning that word search misses", async () => {
   const page = owner.page;
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await expect(page.getByTestId("ask-box")).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").first().fill("unpaid bill");
+  await page.getByRole("dialog").getByRole("combobox").fill("unpaid bill");
   await expect(page.getByTestId("palette-meaning")).toContainText("Kestrel invoice to send", { timeout: 20_000 });
   await page.keyboard.press("Escape");
 });
@@ -150,7 +150,7 @@ test("a failed load shows Retry; offline the question waits and is answered once
   await page.goto("/app/settings#ai-trust");
   await expect(page.getByTestId("ai-trust").getByRole("button", { name: /retry|try again/i })).toBeVisible({ timeout: 20_000 });
   await page.unroute("**/api/ai-trust");
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await expect(page.getByTestId("ask-box")).toBeVisible({ timeout: 20_000 });
   await page.context().setOffline(true);
   await page.getByTestId("ask-box").fill("kestrel launch");
@@ -172,7 +172,7 @@ test("shots and axe at 1280 and 390, light, dark and Forest", async () => {
       await page.getByTestId("ai-trust").scrollIntoViewIfNeeded();
       await shot(page, `td1-settings-${w}-${theme}`);
       await axe(page, `settings ${w} ${theme}`);
-      await page.goto(`/app/tools/ask?about=tasks:${task.id}&title=Kestrel%20launch%20checklist`);
+      await page.goto(`/app/ai?about=tasks:${task.id}&title=Kestrel%20launch%20checklist`);
       await expect(page.getByTestId("ask-about")).toBeVisible({ timeout: 20_000 });
       await shot(page, `td1-about-${w}-${theme}`);
       await axe(page, `about ${w} ${theme}`);

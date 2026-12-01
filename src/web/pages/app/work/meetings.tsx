@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LiveKitRoom, VideoConference } from "@livekit/components-react";
 import "@livekit/components-styles";
-import { IconCalendarClock, IconCheck, IconCopy, IconDownload, IconEdit, IconMail, IconMegaphone, IconPhoneOff, IconRepeat, IconVideo, IconVideoOff } from "@/web/components/ui/icon";
+import { IconCalendarClock, IconCheck, IconCopy, IconDownload, IconEdit, IconMail, IconMegaphone, IconMinimize, IconPhoneOff, IconRepeat, IconVideo, IconVideoOff } from "@/web/components/ui/icon";
 import { LoadFailure } from "@/web/components/load-error-t1g"; // POL1 (MB-312)
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
@@ -23,9 +23,9 @@ import { RecoverRecording } from "./video-vid2-ui"; // VID2
 import { PhoneSaves } from "./video-phone-vid3"; // VID3
 import { isPhoneDevice } from "@/web/lib/video-phone-vid3"; // VID3
 import { useJoinFromDock } from "./call-r23";
-import { CallRoomExtras } from "./call-dock-r23";
+import { CallPipButton, CallRoomExtras } from "./call-dock-r23";
 import { beginCall, CallStage, leaveCall } from "./call-session-room"; // MEET fixes
-import { meetingPageClosed, meetingPageOpened, useCallSession, type CallSession } from "@/web/lib/call-session-meet"; // MEET fixes
+import { meetingPageClosed, meetingPageOpened, setCallView, useCallSession, type CallSession } from "@/web/lib/call-session-meet"; // MEET fixes
 import { OtherWorkspace, useAccountKept } from "./meeting-account-meet"; // MEET fixes
 import { PreJoin, type JoinPrefs } from "./prejoin-r31";
 import { askToJoin, GuestLobby, GuestsWaitSetting, LobbyRequests } from "./lobby-r32";
@@ -142,6 +142,7 @@ function Room({ join, onLeave, prefs, member, guestToken, guestUrl, title, sessi
   const connected = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [roomEl, setRoomEl] = useState<HTMLElement | null>(null);
   const media = roomMedia(prefs ?? loadPrefs());
   const copyInvite = async () => {
     if (!guestUrl) return;
@@ -155,6 +156,7 @@ function Room({ join, onLeave, prefs, member, guestToken, guestUrl, title, sessi
   return (
     // MPLAT-97 + R49 mobile: dark Zoom/Teams cinema shell; fills the phone screen edge to edge cleanly.
     <div
+      ref={setRoomEl}
       className={cn(
         "flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0f1117] text-white shadow-xl",
         member
@@ -168,7 +170,7 @@ function Room({ join, onLeave, prefs, member, guestToken, guestUrl, title, sessi
         className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#14171f]/95 px-3 py-2 backdrop-blur sm:px-4"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-ok ring-2 ring-ok/25" aria-hidden />
+          <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full ring-2", session?.state === "reconnecting" ? "bg-amber-400 ring-amber-400/25 animate-pulse" : "bg-ok ring-ok/25")} aria-hidden />
           <h1 className="min-w-0 truncate text-[14.5px] font-semibold tracking-[-0.01em] text-white sm:text-[15.5px]">{title ?? tr("meetings.video_meeting")}</h1>
           <CallElapsedTimer />
         </div>
@@ -187,6 +189,20 @@ function Room({ join, onLeave, prefs, member, guestToken, guestUrl, title, sessi
             </button>
           )}
           <span data-rec-slot="" className="contents" />
+          <CallPipButton root={roomEl} title={title ?? tr("meetings.video_meeting")} showLabel className="h-8 bg-white/10 px-2.5 text-white/90 hover:bg-white/15 max-sm:min-h-11 max-sm:min-w-11 max-sm:px-3" testId="meeting-popout" />
+          {member && session && (
+            <button
+              type="button"
+              onClick={() => setCallView(session.meetingId, "dock")}
+              data-testid="meeting-minimize"
+              aria-label="Minimize call"
+              title="Minimize call"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-[12.5px] font-medium text-white/90 transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 max-sm:min-w-11 max-sm:px-3"
+            >
+              <IconMinimize className="h-3.5 w-3.5" aria-hidden />
+              <span className="max-sm:sr-only">Minimize</span>
+            </button>
+          )}
           <CallToolbar tab={panel.tab} setTab={panel.setTab} member={member} cinema />
           <button
             type="button"
@@ -201,6 +217,11 @@ function Room({ join, onLeave, prefs, member, guestToken, guestUrl, title, sessi
       </header>
       <div className={cn("relative flex min-h-0 flex-1 flex-col md:flex-row", "md:h-[calc(100dvh-180px)] md:min-h-[480px]")}>
         <div data-lk-theme="default" className="relative min-h-[360px] min-w-0 flex-1 overflow-hidden bg-[#0f1117] max-md:min-h-0" data-testid="meeting-room">
+          {session?.state === "reconnecting" && (
+            <div role="status" className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-amber-500/95 px-3.5 py-1 text-[12px] font-semibold text-black shadow-lg" data-testid="call-reconnecting">
+              Reconnecting to call...
+            </div>
+          )}
           {session ? (
             session.state === "failed" ? (
               <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 bg-[#10131a] p-6 text-center text-[13px] text-white/85" data-testid="meeting-connect-failed">

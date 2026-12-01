@@ -419,19 +419,19 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
   const picked = rows.filter((t) => selected.has(t.id));
 
   return (
-    <div className="relative">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* R79 (axe): the grid role sits on the table itself; the scroller is a labelled region that takes focus. */}
       <div ref={gridRef} role="region" aria-label="Tasks table" tabIndex={0} onKeyDown={onKeyDown}
         onFocus={(e) => { if (e.target === gridRef.current && !focus && rows.length) setFocus({ r: 0, c: 1 }); }}
-        className="max-h-[calc(100dvh-13rem)] overflow-auto rounded-xl border border-line outline-none focus-visible:ring-2 focus-visible:ring-brand/30" data-testid="task-table">
+        className="min-h-0 flex-1 overflow-auto tasks-scroll rounded-xl border border-line outline-none focus-visible:ring-2 focus-visible:ring-brand/30" data-testid="task-table">
         <table role="grid" aria-label="Tasks" aria-multiselectable="true" aria-rowcount={rows.length + 1 + (headersBefore[rows.length] ?? 0)} className="w-full border-separate border-spacing-0 text-[13px]">
           <thead className="text-left text-[12px] text-subtle">
             <tr>
-              <th className="sticky top-0 z-20 w-9 border-b border-line bg-surface/95 px-3 py-2 backdrop-blur">
+              <th className="sticky left-0 top-0 z-30 w-9 border-b border-line bg-surface/95 px-3 py-2 backdrop-blur">
                 <input type="checkbox" aria-label="Select all tasks" checked={allPicked} onChange={() => setSelected(allPicked ? new Set() : new Set(rows.map((t) => t.id)))} className="h-3.5 w-3.5 accent-[var(--color-brand)]" />
               </th>
               {columns.map((col) => (
-                <th key={col.id} className={cn("sticky top-0 z-20 border-b border-line bg-surface/95 px-3 py-2 font-medium backdrop-blur", col.width, col.hideOnPhone && "hidden md:table-cell")}
+                <th key={col.id} className={cn("sticky top-0 border-b border-line bg-surface/95 px-3 py-2 font-medium backdrop-blur", col.id === "title" ? "md:left-9 z-30" : "z-20", col.width, col.hideOnPhone && "hidden md:table-cell")}
                   aria-sort={sort?.id === col.id ? (sort.desc ? "descending" : "ascending") : undefined}>
                   {col.sortKey ? (
                     <button type="button" tabIndex={-1} className="inline-flex items-center gap-1 hover:text-fg" onClick={() => toggleSort(col.id)}>
@@ -457,7 +457,7 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
                   right={doneStatus && t.status !== "done" ? { label: "Done", icon: IconCheckCircle, tone: "green", onCommit: () => void writes.edit(t, { statusId: doneStatus.id }, statusDisplay(doneStatus)) } : undefined}
                   left={{ label: "More", icon: IconMore, tone: "grey", onCommit: () => onOpen(t.id) }}
                   edge={(edge) => (<>
-                  <td className="relative border-b border-line px-3 py-2">
+                  <td className={cn("sticky left-0 z-10 border-b border-line px-3 py-2", isPicked ? "bg-surface" : "bg-surface group-hover:bg-hover")}>
                     {edge}
                     <input type="checkbox" aria-label={`Select ${t.title}`} checked={isPicked} readOnly
                       onClick={(e) => { e.stopPropagation(); toggleRow(r, e.shiftKey); }} className="h-3.5 w-3.5 accent-[var(--color-brand)]" />
@@ -475,7 +475,7 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
                           if (col.id === "key") onOpen(t.id);
                           else if (col.editor && !isEdit) setEditing({ r, c });
                         }}
-                        className={cn("relative border-b border-line px-3 py-1.5", col.width, col.hideOnPhone && "hidden md:table-cell", col.id === "title" && "max-w-[420px] md:min-w-[240px]" /* R84F: the title keeps room beside the clash badge */,
+                        className={cn("relative border-b border-line px-3 py-1.5", col.width, col.hideOnPhone && "hidden md:table-cell", col.id === "title" && "max-w-[420px] md:sticky md:left-9 md:z-10 md:min-w-[240px] md:bg-surface md:group-hover:bg-hover" /* R84F: sticky title beside clash badge */,
                           col.id === "key" && "cursor-pointer hover:text-brand", col.editor && "cursor-text",
                           isFocus && !isEdit && "shadow-[inset_0_0_0_2px_#0071E3] rounded-[4px]")}>
                         {isEdit && inlineEditor ? editor(t, col) : (

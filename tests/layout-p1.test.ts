@@ -56,9 +56,16 @@ describe("P1 Settings", () => {
     expect(sidebarHiddenOn(prefs, "/app/activity")).toBe(false);
     expect(sidebarHiddenOn(prefs, "/app/social")).toBe(false);
   });
-  it("lists Activity and Operator in its own list", () => {
+  it("lists Activity, Admin console, Delegations, SSO, Data requests and Operator in its own list", () => {
     const admin = SETTINGS_GROUPS.find((g) => g.label === "Admin")!;
-    expect(admin.items.map((i) => i.to)).toEqual(["/app/activity", "/app/settings/data-requests", "/console"]); // R112: Data requests, shown only with REPORTING_R112; OPS1: Operator opens /console
+    expect(admin.items.map((i) => i.to)).toEqual([
+      "/app/activity",
+      "/app/settings/admin",
+      "/app/settings/delegations",
+      "/app/settings/sso",
+      "/app/settings/data-requests",
+      "/console",
+    ]); // R112: Data requests; Wave L: Admin console, Delegations and SSO; OPS1: Operator opens /console
   });
   it("Connections has no Social posts tab", () => {
     expect(CONNECTION_TABS.map((t) => t.label)).toEqual(["Apps", "Mail accounts", "Webhooks"]);

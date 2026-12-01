@@ -14,8 +14,8 @@ const SHOTS = process.env.SHOTS_DIR;
 let visitor = 0;
 const ip = () => `10.198.${test.info().workerIndex % 200}.${++visitor}`;
 
-/** Desktop only on purpose: keyboard hints, resize handles and hover previews have no phone meaning (All tasks sits in the phone tab bar). */
-const DESKTOP_ONLY = [/^resize/, /^drag /, /keyboard shortcuts?$/, /^collapse sidebar$/, /^expand sidebar$/, /^all tasks$/];
+/** Desktop only on purpose: keyboard hints, resize handles, board scroll arrows and hover previews have no phone meaning (All tasks sits in the phone tab bar). */
+const DESKTOP_ONLY = [/^resize/, /^drag /, /keyboard shortcuts?$/, /^collapse sidebar$/, /^expand sidebar$/, /^all tasks$/, /^scroll board (left|right)$/];
 
 async function names(page: Page, scope: string, opts: { touch: boolean }) {
   return page.evaluate(({ scope, touch }) => {

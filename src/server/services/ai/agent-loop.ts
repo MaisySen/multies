@@ -160,7 +160,10 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
         iter === 0 ? input.routerOpts : { ...input.routerOpts, meter: input.routerOpts?.meter === "ask" ? "teamai" : input.routerOpts?.meter },
       );
     } catch (err) {
-      if (err instanceof HttpError && (err.code === "ai_off" || err.code === "ask_limit_reached" || err.code === "builtin_ai_limit" || err.code === "ai_content_refused")) {
+      if (err instanceof HttpError && (err.code === "ai_off" || err.code === "ask_limit_reached" || err.code === "ai_content_refused")) {
+        throw err;
+      }
+      if (err instanceof HttpError && err.code === "builtin_ai_limit" && ctx.collectedSources.length === 0) {
         throw err;
       }
       // Mid-loop safe partial fallback: never discard already-verified grounded sources with a blank 502.

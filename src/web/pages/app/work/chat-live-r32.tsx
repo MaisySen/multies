@@ -7,9 +7,10 @@ import { typingText, useTyping, type TypingStore } from "@/web/lib/live-chat";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-chat"; // R104B
 
-export function ChatLiveLine({ store, channelId, degraded }: { store: TypingStore; channelId: string; degraded: boolean }) {
-  const typers = useTyping(store, channelId);
-  const text = typingText(typers.map((t) => t.name));
+export function ChatLiveLine({ store, channelId, degraded, parentId }: { store: TypingStore; channelId: string; degraded: boolean; parentId?: string | null }) {
+  const all = useTyping(store, channelId);
+  const typers = parentId === undefined ? all : all.filter((t) => (t.parentId ?? null) === (parentId ?? null));
+  const text = typingText(typers);
   return (
     <div className="flex h-5 items-center gap-3 px-4 text-[12px] text-subtle" data-testid="chat-live-line">
       <span aria-live="polite" data-testid="chat-typing" className="min-w-0 truncate motion-safe:transition-opacity motion-safe:duration-150">

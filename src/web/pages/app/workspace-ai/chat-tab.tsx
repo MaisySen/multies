@@ -5,7 +5,7 @@
  * - Grounded [n] inline citations, Current vs Imported/Synced provenance, injection warning badges
  * - Audited Action Preview Cards (ai_action_proposals) with diff view, Triage badge, High-impact confirm, and Receipt
  */
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -38,7 +38,7 @@ const TYPE_LABEL: Record<string, string> = {
   helpdesk: "Ticket",
 };
 
-const ASK_NOTE = "AI answers can be wrong. Verify citations before acting.";
+const ASK_NOTE = "AI answers can be wrong. Check the sources.";
 const ring = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 
 function goneLine(n?: number): string {
@@ -53,15 +53,95 @@ function formatWhen(iso: string | null | undefined): string {
   return d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
-function answerParts(answer: string, sources: WorkspaceSource[]): ({ text: string } | { source: WorkspaceSource })[] {
-  const out: ({ text: string } | { source: WorkspaceSource })[] = [];
-  for (const piece of answer.split(/(\[\d+\])/)) {
-    const m = /^\[(\d+)\]$/.exec(piece);
-    const s = m ? sources.find((x) => x.n === Number(m[1])) : undefined;
-    if (s) out.push({ source: s });
-    else if (piece && !m) out.push({ text: piece });
+function renderInlineMarkdown(text: string, sources: WorkspaceSource[], keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const tokenRe = /(\[\d+\]|`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((?:\/app\/[^)\s]+|https?:\/\/[^)\s]+)\))/g;
+  let lastIdx = 0;
+  let part = 0;
+  for (const m of text.matchAll(tokenRe)) {
+    const idx = m.index ?? 0;
+    if (idx > lastIdx) nodes.push(<Fragment key={`${keyPrefix}-t${part++}`}>{text.slice(lastIdx, idx)}</Fragment>);
+    const tok = m[0];
+    const citeM = /^\[(\d+)\]$/.exec(tok);
+    const linkM = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
+    if (citeM) {
+      const s = sources.find((x) => x.n === Number(citeM[1]));
+      if (s) {
+        nodes.push(
+          <Link
+            key={`${keyPrefix}-c${part++}`}
+            to={s.url}
+            className={`mx-0.5 inline-flex min-w-5 items-center justify-center rounded bg-brand/10 px-1 text-[12px] font-semibold text-brand-hover no-underline hover:bg-brand/20 ${ring}`}
+            aria-label={`Source ${s.n}: ${s.title}`}
+            data-testid="ask-cite"
+          >
+            {s.n}
+          </Link>,
+        );
+      }
+    } else if (tok.startsWith("`") && tok.endsWith("`")) {
+      nodes.push(<code key={`${keyPrefix}-k${part++}`} className="rounded bg-fill px-1 py-0.5 font-mono text-[12.5px] text-fg">{tok.slice(1, -1)}</code>);
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
+      nodes.push(<strong key={`${keyPrefix}-b${part++}`} className="font-semibold text-fg">{tok.slice(2, -2)}</strong>);
+    } else if (linkM) {
+      const [, label, href] = linkM;
+      if (href.startsWith("/app/")) {
+        nodes.push(<Link key={`${keyPrefix}-l${part++}`} to={href} className="font-medium text-brand-hover underline">{label}</Link>);
+      } else {
+        nodes.push(<a key={`${keyPrefix}-a${part++}`} href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-hover underline">{label}</a>);
+      }
+    } else {
+      nodes.push(<Fragment key={`${keyPrefix}-r${part++}`}>{tok}</Fragment>);
+    }
+    lastIdx = idx + tok.length;
   }
-  return out;
+  if (lastIdx < text.length) nodes.push(<Fragment key={`${keyPrefix}-end`}>{text.slice(lastIdx)}</Fragment>);
+  return nodes;
+}
+
+function AnswerMarkdown({ answer, sources }: { answer: string; sources: WorkspaceSource[] }) {
+  const lines = answer.split(/\r?\n/);
+  const blocks: ReactNode[] = [];
+  let listItems: { ordered: boolean; text: string }[] = [];
+  const flushList = (key: string) => {
+    if (!listItems.length) return;
+    const ordered = listItems[0].ordered;
+    const Tag = ordered ? "ol" : "ul";
+    blocks.push(
+      <Tag key={key} className={ordered ? "list-decimal space-y-1 pl-5" : "list-disc space-y-1 pl-5"}>
+        {listItems.map((it, i) => <li key={i} className="break-words">{renderInlineMarkdown(it.text, sources, `${key}-${i}`)}</li>)}
+      </Tag>,
+    );
+    listItems = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trim = line.trim();
+    const ulM = /^[-*]\s+(.+)$/.exec(trim);
+    const olM = /^\d+\.\s+(.+)$/.exec(trim);
+    const hM = /^(#{1,3})\s+(.+)$/.exec(trim);
+    if (ulM) {
+      if (listItems.length && listItems[0].ordered) flushList(`l-${i}`);
+      listItems.push({ ordered: false, text: ulM[1] });
+    } else if (olM) {
+      if (listItems.length && !listItems[0].ordered) flushList(`l-${i}`);
+      listItems.push({ ordered: true, text: olM[1] });
+    } else {
+      flushList(`l-${i}`);
+      if (!trim) continue;
+      if (hM) {
+        blocks.push(<p key={`h-${i}`} className="text-[14.5px] font-semibold text-fg">{renderInlineMarkdown(hM[2], sources, `h-${i}`)}</p>);
+      } else {
+        blocks.push(<p key={`p-${i}`} className="whitespace-pre-wrap break-words">{renderInlineMarkdown(line, sources, `p-${i}`)}</p>);
+      }
+    }
+  }
+  flushList("l-end");
+  return (
+    <div className="space-y-2 text-[14.5px] leading-relaxed text-fg" data-testid="ask-answer-text">
+      {blocks}
+    </div>
+  );
 }
 
 function ProposalCard({
@@ -247,21 +327,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
               Scoped to <Link to={m.about.url} className={`font-medium text-brand-hover hover:underline ${ring}`}>{m.about.title}</Link>
             </p>
           )}
-          <p className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed text-fg" data-testid="ask-answer-text">
-            {answerParts(m.answer, m.sources).map((p, i) =>
-              "text" in p ? <Fragment key={i}>{p.text}</Fragment> : (
-                <Link
-                  key={i}
-                  to={p.source.url}
-                  className={`mx-0.5 inline-flex min-w-5 items-center justify-center rounded bg-brand/10 px-1 text-[12px] font-semibold text-brand-hover no-underline hover:bg-brand/20 ${ring}`}
-                  aria-label={`Source ${p.source.n}: ${p.source.title}`}
-                  data-testid="ask-cite"
-                >
-                  {p.source.n}
-                </Link>
-              ),
-            )}
-          </p>
+          <AnswerMarkdown answer={m.answer} sources={m.sources} />
         </>
       )}
 
@@ -339,8 +405,8 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
                       {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </Select>
                   )}
-                  <Button size="sm" variant="secondary" onClick={() => decideLegacy.mutate({ id: c.id, how: "dismiss" })} disabled={decideLegacy.isPending}>Dismiss</Button>
-                  <Button size="sm" onClick={() => decideLegacy.mutate({ id: c.id, how: "apply" })} disabled={decideLegacy.isPending || (c.kind === "task_create" && !projects.data?.length)}>Apply</Button>
+                  <Button size="sm" variant="secondary" onClick={() => decideLegacy.mutate({ id: c.id, how: "dismiss" })} disabled={decideLegacy.isPending} data-testid="ask-card-dismiss">Dismiss</Button>
+                  <Button size="sm" onClick={() => decideLegacy.mutate({ id: c.id, how: "apply" })} disabled={decideLegacy.isPending || (c.kind === "task_create" && !projects.data?.length)} data-testid="ask-card-apply">Apply</Button>
                 </div>
               ) : (
                 <Badge tone={c.status === "applied" ? "ok" : "neutral"}>{c.status === "applied" ? "Applied" : "Dismissed"}</Badge>
@@ -359,7 +425,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
           {m.answer && <CopyButton value={m.answer} label="Copy" />}
           {(m.status === "answered" || m.status === "partial") && (
             <Button size="sm" variant="secondary" onClick={() => save.mutate(false)} disabled={save.isPending || save.isSuccess} data-testid="ask-save-doc">
-              {save.isSuccess ? "Saved to Doc" : save.isPending ? "Saving..." : "Save as Doc"}
+              {save.isSuccess ? "Saved to a doc" : save.isPending ? "Saving..." : "Save to a doc"}
             </Button>
           )}
         </div>
@@ -405,9 +471,14 @@ export function WorkspaceAiChatTab({
   const [streamText, setStreamText] = useState("");
   const [streamTools, setStreamTools] = useState<LiveToolStep[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [offlineQueued, setOfflineQueued] = useState<string | null>(null);
 
   const box = useRef<HTMLTextAreaElement>(null);
   const historyBtn = useRef<HTMLButtonElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const autoAskedRef = useRef<string | null>(null);
+
+  const blockedByLimit = !!state?.usage?.reached && state.routing?.source !== "own_key";
 
   const typedQ = params.get("q");
   useEffect(() => { if (typedQ) setQuestion(typedQ); }, [typedQ]);
@@ -480,9 +551,17 @@ export function WorkspaceAiChatTab({
     box.current?.focus();
   };
 
-  const submitQuestion = async () => {
-    const q = question.trim();
-    if (q.length < 3 || streaming || state?.usage?.reached || !state?.available) return;
+  const submitQuestion = async (overrideQuestion?: string) => {
+    const q = (overrideQuestion ?? question).trim();
+    if (q.length < 3 || streaming || blockedByLimit || !state?.available) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOfflineQueued(q);
+      setStreamError(null);
+      return;
+    }
+    setOfflineQueued(null);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setStreaming(true);
     setStreamQuestion(q);
     setStreamText("");
@@ -490,99 +569,151 @@ export function WorkspaceAiChatTab({
     setStreamError(null);
     setNotice(null);
 
-    try {
-      const res = await fetch("/api/ask/stream", {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          question: q,
-          threadId: threadId ?? undefined,
-          about: about ?? undefined,
-          skillId: skillId || undefined,
-          memoryConsent,
-        }),
-      });
+    const reqBody = {
+      question: q,
+      threadId: threadId ?? undefined,
+      about: about ?? undefined,
+      skillId: skillId || undefined,
+      memoryConsent,
+    };
 
-      if (!res.ok || !res.body) {
-        const json = await res.json().catch(() => ({})) as { error?: { message?: string } };
-        throw new Error(json.error?.message || `Request failed (${res.status})`);
+    type StreamResultPayload = { thread: { id: string }; message: WorkspaceAskMessage; usage?: WorkspaceAskState["usage"] };
+    const applyResultPayload = async (payload: StreamResultPayload) => {
+      if (payload.usage) {
+        qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: payload.usage } : s));
       }
+      if (payload.message.status === "limit") {
+        setNotice({ kind: "limit" });
+        return;
+      }
+      setQuestion("");
+      if (payload.thread.id !== threadId) {
+        setParams({ thread: payload.thread.id }, { replace: !threadId });
+      }
+      await qc.invalidateQueries({ queryKey: ["ask-thread", payload.thread.id] });
+      await qc.invalidateQueries({ queryKey: ["ask-threads"] });
+    };
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      type StreamResultPayload = { thread: { id: string }; message: WorkspaceAskMessage; usage?: WorkspaceAskState["usage"] };
+    try {
       let finalPayload: StreamResultPayload | null = null;
       let errPayload: string | null = null;
+      let streamBroken = false;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        let sep = buf.indexOf("\n\n");
-        while (sep >= 0) {
-          const chunk = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          let evName = "message";
-          const dataLines: string[] = [];
-          for (const line of chunk.split("\n")) {
-            if (line.startsWith("event:")) evName = line.slice(6).trim();
-            else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
-          }
-          if (dataLines.length) {
-            try {
-              const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
-              if (evName === "delta" && typeof parsed.text === "string") {
-                setStreamText((prev) => prev + parsed.text);
-              } else if (evName === "tool_start") {
-                const tool = String(parsed.tool ?? "tool");
-                const label = String(parsed.label ?? tool);
-                setStreamTools((prev) => [...prev, { id: `${tool}-${prev.length}`, tool, label, done: false }]);
-              } else if (evName === "tool_done") {
-                const tool = String(parsed.tool ?? "");
-                setStreamTools((prev) =>
-                  prev.map((t, idx) => (idx === prev.length - 1 || t.tool === tool ? {
-                    ...t,
-                    done: true,
-                    ok: parsed.ok !== false,
-                    ms: typeof parsed.ms === "number" ? parsed.ms : undefined,
-                    matchCount: typeof parsed.matchCount === "number" ? parsed.matchCount : undefined,
-                  } : t)),
-                );
-              } else if (evName === "result") {
-                finalPayload = parsed as unknown as StreamResultPayload;
-              } else if (evName === "error") {
-                errPayload = String(parsed.message ?? "Failed to answer.");
-              }
-            } catch { /* ignore partial JSON frame */ }
-          }
-          sep = buf.indexOf("\n\n");
+      try {
+        const res = await fetch("/api/ask/stream", {
+          method: "POST",
+          signal: ctrl.signal,
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(reqBody),
+        });
+
+        if (!res.ok || !res.body) {
+          const json = await res.json().catch(() => ({})) as { error?: { message?: string } };
+          throw new Error(json.error?.message || `Request failed (${res.status})`);
         }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let sep = buf.indexOf("\n\n");
+          while (sep >= 0) {
+            const chunk = buf.slice(0, sep);
+            buf = buf.slice(sep + 2);
+            let evName = "message";
+            const dataLines: string[] = [];
+            for (const line of chunk.split("\n")) {
+              if (line.startsWith("event:")) evName = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+            }
+            if (dataLines.length) {
+              try {
+                const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+                if (evName === "delta" && typeof parsed.text === "string") {
+                  setStreamText((prev) => prev + parsed.text);
+                } else if (evName === "tool_start") {
+                  const tool = String(parsed.tool ?? "tool");
+                  const label = String(parsed.label ?? tool);
+                  setStreamText("");
+                  setStreamTools((prev) => [...prev, { id: `${tool}-${prev.length}`, tool, label, done: false }]);
+                } else if (evName === "tool_done") {
+                  const tool = String(parsed.tool ?? "");
+                  setStreamTools((prev) => {
+                    let targetIdx = prev.findIndex((t) => !t.done && t.tool === tool);
+                    if (targetIdx < 0) {
+                      for (let i = prev.length - 1; i >= 0; i--) {
+                        if (!prev[i].done) { targetIdx = i; break; }
+                      }
+                    }
+                    if (targetIdx < 0) return prev;
+                    return prev.map((t, idx) => idx === targetIdx ? {
+                      ...t,
+                      done: true,
+                      ok: parsed.ok !== false,
+                      ms: typeof parsed.ms === "number" ? parsed.ms : undefined,
+                      matchCount: typeof parsed.matchCount === "number" ? parsed.matchCount : undefined,
+                    } : t);
+                  });
+                } else if (evName === "result") {
+                  finalPayload = parsed as unknown as StreamResultPayload;
+                } else if (evName === "error") {
+                  errPayload = String(parsed.message ?? "Failed to answer.");
+                }
+              } catch { /* ignore partial JSON frame */ }
+            }
+            sep = buf.indexOf("\n\n");
+          }
+        }
+      } catch (innerErr) {
+        if (ctrl.signal.aborted) return;
+        streamBroken = true;
+        errPayload = innerErr instanceof Error ? innerErr.message : String(innerErr);
       }
 
+      if (ctrl.signal.aborted) return;
+      if (!finalPayload && (streamBroken || !errPayload)) {
+        finalPayload = await api.post<StreamResultPayload>("/ask", reqBody);
+        errPayload = null;
+      }
       if (errPayload) throw new Error(errPayload);
-      if (finalPayload) {
-        if (finalPayload.usage) {
-          qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: finalPayload!.usage } : s));
-        }
-        if (finalPayload.message.status === "limit") {
-          setNotice({ kind: "limit" });
-        } else {
-          setQuestion("");
-          if (finalPayload.thread.id !== threadId) {
-            setParams({ thread: finalPayload.thread.id }, { replace: !threadId });
-          }
-          await qc.invalidateQueries({ queryKey: ["ask-thread", finalPayload.thread.id] });
-          await qc.invalidateQueries({ queryKey: ["ask-threads"] });
-        }
-      }
+      if (finalPayload) await applyResultPayload(finalPayload);
     } catch (err) {
+      if (ctrl.signal.aborted) return;
       setStreamError(errorMessage(err, "The answer failed. Try again in a moment."));
     } finally {
+      if (abortRef.current === ctrl) abortRef.current = null;
       setStreaming(false);
     }
   };
+
+  useEffect(() => {
+    const q = typedQ?.trim();
+    if (!q || q.length < 3 || threadId || !state?.available || blockedByLimit || streaming) return;
+    if (autoAskedRef.current === q) return;
+    autoAskedRef.current = q;
+    const next = new URLSearchParams(params);
+    next.delete("q");
+    setParams(next, { replace: true });
+    void submitQuestion(q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typedQ, threadId, state?.available, blockedByLimit]);
+
+  useEffect(() => {
+    if (!offlineQueued) return;
+    const onOnline = () => {
+      const q = offlineQueued;
+      setOfflineQueued(null);
+      void submitQuestion(q);
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offlineQueued]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -725,10 +856,15 @@ export function WorkspaceAiChatTab({
             <div className="space-y-2" data-testid="ask-loading">
               <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-elevated px-3.5 py-2 text-[14px] text-fg">{streamQuestion}</p>
               <Card className="space-y-2.5 p-4">
-                <p className="flex items-center gap-2 text-xs font-medium text-muted">
-                  <IconClock className="h-3.5 w-3.5 animate-pulse" aria-hidden />
-                  <span>Working with workspace tools...</span>
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-xs font-medium text-muted">
+                    <IconClock className="h-3.5 w-3.5 animate-pulse" aria-hidden />
+                    <span>Working with workspace tools...</span>
+                  </p>
+                  <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid="ask-stop">
+                    Stop
+                  </Button>
+                </div>
                 {streamTools.length > 0 && (
                   <ul className="space-y-1 text-[12px] text-subtle">
                     {streamTools.map((t) => (
@@ -762,7 +898,13 @@ export function WorkspaceAiChatTab({
 
         {notice?.kind === "saved" && notice.docId && (
           <p role="status" className="text-[13px] text-muted" data-testid="ask-saved">
-            Saved to a doc. <Link to={`/app/docs/${encodeURIComponent(notice.docId)}`} className="font-medium text-brand-hover hover:underline">Open doc</Link>
+            Saved to a doc. <Link to={`/app/docs/${encodeURIComponent(notice.docId)}`} className="font-medium text-brand-hover hover:underline">Open the doc</Link>
+          </p>
+        )}
+
+        {offlineQueued && (
+          <p role="status" className="text-[13px] text-muted" data-testid="ask-offline-status">
+            You are offline. Your question will send as soon as your connection returns.
           </p>
         )}
 
@@ -775,7 +917,7 @@ export function WorkspaceAiChatTab({
             <div className="flex items-center gap-2" data-testid="ask-about">
               <Badge>About</Badge>
               <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{aboutTitle}</span>
-              <button type="button" onClick={clearAbout} className={`grid h-9 w-9 place-items-center rounded-lg text-subtle hover:bg-hover hover:text-fg ${ring}`} aria-label="Clear scope">
+              <button type="button" onClick={clearAbout} className={`grid h-9 w-9 place-items-center rounded-lg text-subtle hover:bg-hover hover:text-fg ${ring}`} aria-label="Clear scope" data-testid="ask-about-clear">
                 <IconClose className="h-4 w-4" aria-hidden />
               </button>
             </div>
@@ -793,9 +935,9 @@ export function WorkspaceAiChatTab({
             data-testid="ask-box"
           />
           <div className="flex flex-wrap items-center gap-2">
-            {state?.usage && state.routing?.source === "built_in" && (
+            {state?.usage && state.routing?.source !== "own_key" && (
               <span className="text-xs text-subtle" data-testid="ask-usage">
-                {state.usage.reached ? "Daily built-in limit reached." : `${state.usage.left} of ${state.usage.cap} free runs left today`}
+                {state.usage.reached ? "Daily limit reached, try again tomorrow." : `${state.usage.left} of ${state.usage.cap} questions left today`}
               </span>
             )}
             <span className="flex-1" />
@@ -806,7 +948,7 @@ export function WorkspaceAiChatTab({
             )}
             <Button
               onClick={() => void submitQuestion()}
-              disabled={question.trim().length < 3 || streaming || !!state?.usage?.reached || !state?.available}
+              disabled={question.trim().length < 3 || streaming || blockedByLimit || !state?.available}
               data-testid="ask-submit"
             >
               <IconSend className="h-4 w-4" aria-hidden />

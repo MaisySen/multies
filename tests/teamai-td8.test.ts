@@ -51,9 +51,15 @@ describe("TD8 pure rules", () => {
   it("mentions, questions, schedules, citations and clean text", () => {
     expect(mentionsAssistant("@assistant what is due?")).toBe(true);
     expect(mentionsAssistant("hey @Assistant, summary please")).toBe(true);
+    expect(mentionsAssistant("hey @agent what is overdue?")).toBe(true);
+    expect(mentionsAssistant("@ai summarize launch")).toBe(true);
+    expect(mentionsAssistant("ask <@agent:agent_123> to check")).toBe(true);
+    expect(mentionsAssistant("ping <@member:u_bot>", new Set(["u_bot"]))).toBe(true);
+    expect(mentionsAssistant("ping <@member:u_human>", new Set(["u_bot"]))).toBe(false);
     expect(mentionsAssistant("mail me at x@assistant.io")).toBe(false);
     expect(mentionsAssistant("`@assistant` is the bot")).toBe(false);
     expect(questionOf("@assistant: when is launch?")).toBe("when is launch?");
+    expect(questionOf("@agent: when is launch?")).toBe("when is launch?");
     // 2026-11-02 09:00 UTC is 20:00 in Sydney; daily at 9 is tomorrow 9:00 Sydney = 22:00 UTC today.
     const now = Date.UTC(2026, 10, 2, 9, 0);
     expect(new Date(nextRunAt(now, "Australia/Sydney", "daily", 9, 1)!).toISOString()).toBe("2026-11-02T22:00:00.000Z");
@@ -284,5 +290,24 @@ describe("TD8 assistant in chat", () => {
     const rs = await t.runs();
     expect(rs[0].status === "failed" || rs[0].status === "skipped").toBe(true);
     expect(JSON.stringify(t.logs)).not.toMatch(/zebracode|provider says/);
+  });
+
+  it("responds to @agent in DMs and respects 1:1 DM privacy", async () => {
+    const t = await setup();
+    await t.addKey();
+    const m = await t.join("sam@acme.io", "Sam Member");
+    const samRow = await t.ctx.deps.db.all<{ id: string }>(sql`select id from users where email = 'sam@acme.io' limit 1`);
+    const dm = await t.admin.post("/api/chat/dms", { userIds: [samRow[0].id] });
+    expect([200, 201]).toContain(dm.status);
+    const channelId = dm.body.channel.id as string;
+    const g = (await t.admin.get("/api/chat/channels")).body.channels.find((x: { name: string }) => x.name === "general");
+    await t.admin.post(`/api/chat/channels/${g.id}/messages`, { body: "The launch date is Friday" });
+    const ask = await t.admin.post(`/api/chat/channels/${channelId}/messages`, { body: "@agent when is launch?" });
+    expect(ask.status).toBe(201);
+    const rs = await t.runs();
+    expect(rs.some((x) => x.kind === "mention" && x.status === "done")).toBe(true);
+    const thread = await m.get(`/api/chat/messages/${ask.body.message.id}/thread`);
+    const reply = (thread.body.replies ?? thread.body.messages ?? []).find((x: { author: { type: string } }) => x.author.type === "system");
+    expect(reply).toBeTruthy();
   });
 });

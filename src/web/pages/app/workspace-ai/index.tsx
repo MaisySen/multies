@@ -131,11 +131,22 @@ export function WorkspaceAiPage() {
       )}
 
       {aiOff && (
-        <Card className="border-warn/40 p-4" role="status" data-testid="workspace-ai-off">
+        <Card className="border-warn/40 p-4" role="status" data-testid="ask-ai-off">
           <p className="text-[14px] font-semibold text-fg">Workspace AI is turned off</p>
           <p className="mt-1 text-[13px] text-muted">
-            {askState.data?.reason || "No workspace data is sent to any AI provider while AI is paused."}
+            {askState.data?.reason || (isAdmin
+              ? "No workspace data is sent to any AI provider while AI is paused."
+              : "Ask an admin to turn on AI in Workspace settings.")}
           </p>
+          {isAdmin && (
+            <Link
+              to={AI_KEY_FIX_PATH}
+              className="mt-2 inline-flex text-[12.5px] font-semibold text-brand-hover hover:underline"
+              data-testid="ask-ai-off-settings"
+            >
+              Open AI settings
+            </Link>
+          )}
         </Card>
       )}
 
@@ -165,7 +176,7 @@ export function WorkspaceAiPage() {
       )}
 
       <div role="tabpanel" id={`workspace-ai-panel-${activeTab}`} aria-labelledby={`workspace-ai-tab-${activeTab}`}>
-        {activeTab === "chat" && (
+        {activeTab === "chat" && !aiOff && (
           askState.isError && !askState.data ? (
             <LoadFailure error={askState.error} onRetry={() => void askState.refetch()} />
           ) : (

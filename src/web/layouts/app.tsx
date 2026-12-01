@@ -85,12 +85,15 @@ type NavItem = { to: string; label: string; icon: IconComponent; end?: boolean; 
 const nav: NavItem[] = [
   { to: "/app/my-work", label: "My Work", icon: IconToday, group: "work" },
   { to: "/app", label: "Overview", icon: IconDashboard, end: true, group: "work" },
+  { to: "/app/lobby", label: "Company lobby", icon: IconDashboard, group: "work" },
+  { to: "/app/spaces", label: "Spaces", icon: IconSettings, group: "work" },
   { to: "/app/notifications", label: "Notifications", icon: IconBell, group: "work" },
   { to: "/app/chat", label: "Chat", icon: IconMessageCircle, group: "work" },
   { to: "/app/tasks", label: "Tasks", icon: IconTasks, group: "work" },
   { to: "/app/triage", label: "Triage", icon: IconTodo, group: "work" },
   { to: "/app/docs", label: "Docs", icon: IconDocs, group: "work" },
   { to: "/app/social", label: "Social", icon: IconMegaphone, group: "work" }, // P1 layout: posting left Settings
+  { to: "/app/ai", label: "Workspace AI", icon: IconAgent, group: "work" },
   { to: "/app/agents", label: "Agents", icon: IconAgent, group: "work" }, // P1 layout: a daily tool, not a setting
   { to: "/app/meetings", label: "Meetings", icon: IconVideo, group: "work" },
   { to: "/app/goals", label: "Goals", icon: IconTarget, group: "work" },
@@ -295,7 +298,7 @@ export function AppLayout() {
   if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <Suspense fallback={<AppSkeleton />}><JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} /></Suspense>;
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
-  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname);
+  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname);
 
   const signOut = async () => {
     await leaveCallForAccountChange(); // Y5: before the session goes, so the left report still counts

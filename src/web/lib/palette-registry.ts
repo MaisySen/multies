@@ -47,8 +47,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-tools-links", label: "Links", to: "/app/tools/links", icon: IconLink, keywords: ["short link", "url shortener", "qr code", "link in bio", "bio page", "go links", "click stats", "utm"], flag: "tools", toolFeature: ["links"] }, // R87
   { id: "p-tools-utilities", label: "Utilities", to: "/app/tools/utilities", icon: IconZap, keywords: ["json", "yaml", "csv", "base64", "hash", "uuid", "qr code", "colour", "contrast", "units", "timestamp", "diff", "regex"], flag: "tools", toolFeature: ["tools_c"] }, // R100
   { id: "p-tools-vault", label: "Vault", to: "/app/tools/vault", icon: IconKey, keywords: ["password vault", "passwords", "logins", "password generator"], flag: "vaultR128" }, // R128
-  { id: "p-workspace-ai", label: "Workspace AI", to: "/app/ai", icon: IconSparkle, keywords: ["workspace ai", "agent", "ask ai", "skills", "memory", "schedules"], flag: "askR110" }, // Module 12
-  { id: "p-tools-ask", label: "Ask AI", to: "/app/tools/ask", icon: IconSparkle, keywords: ["ask ai", "ask a question", "assistant", "ai answer"], flag: "askR110" }, // R110
+  { id: "p-workspace-ai", label: "Ask AI (Workspace AI)", to: "/app/ai", icon: IconSparkle, keywords: ["workspace ai", "agent", "ask ai", "ask a question", "assistant", "ai answer", "skills", "memory", "schedules"], flag: "askR110" }, // Module 12 unified Ask AI
   { id: "p-tools-image-links", label: "Image links", to: "/app/tools/image-links", icon: IconZap, keywords: ["resize image", "crop", "smart crop", "thumbnail", "webp", "image link"], flag: "tools", toolFeature: ["tools_c2"] }, // R100b
   { id: "p-tools-link-preview", label: "Link preview", to: "/app/tools/utilities/link-preview", icon: IconZap, keywords: ["link preview", "url card", "open graph", "unfurl"], flag: "tools", toolFeature: ["tools_c2"] }, // R100b
   { id: "p-tools-pdf-fix", label: "Fix a PDF", to: "/app/tools/pdf-fix", icon: IconWrench, keywords: ["repair pdf", "broken pdf", "fast web view", "linearize", "lock pdf", "password pdf", "encrypt pdf"], flag: "tools", toolFeature: ["tools_c"] }, // R100
@@ -145,7 +144,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-social-accounts", label: "Social accounts", to: "/app/social/accounts", icon: IconPlugZap, keywords: ["social", "connect", "reconnect", "tiktok", "threads", "facebook", "instagram", "linkedin", "pinterest", "reddit"] },
   { id: "p-branding", label: "Branding", to: "/app/settings/branding", icon: IconSettings, keywords: ["brand", "theme", "logo", "colours", "colors", "font", "company look"] }, // R77
   { id: "p-appearance", label: "Appearance", to: "/app/settings/appearance", icon: IconMoon, keywords: ["dark mode", "light mode", "theme", "accent", "my colour"] }, // R77
-  { id: "p-import", label: "Import", to: "/app/settings/import", icon: IconUpload, keywords: ["migrate", "move", "asana", "trello", "jira"] },
+  { id: "p-import", label: "Import", to: "/app/settings/import", icon: IconUpload, keywords: ["migrate", "move", "asana", "trello", "jira", "clickup", "notion", "sync", "work sync", "export"] },
 ];
 
 export const PALETTE_ACTIONS: PaletteAction[] = [

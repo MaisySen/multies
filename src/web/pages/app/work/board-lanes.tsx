@@ -280,7 +280,17 @@ export function LaneBoard({ project, tasks: allTasks, mode, projects, people = [
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setOverrides({}); }}>
-      <div className="h-full overflow-auto overscroll-contain pb-4" data-testid="lane-board" data-swimlanes={mode}>
+      <div
+        onWheel={(e) => {
+          const el = e.currentTarget;
+          if (!e.shiftKey || Math.abs(e.deltaY) === 0 || el.scrollWidth <= el.clientWidth) return;
+          e.preventDefault();
+          el.scrollLeft += e.deltaY;
+        }}
+        className="h-full min-h-0 flex-1 overflow-auto overscroll-contain pb-3 tasks-scroll"
+        data-testid="lane-board"
+        data-swimlanes={mode}
+      >
         <div className="inline-flex min-w-full flex-col gap-1">
           <div className="sticky top-0 z-10 flex gap-2 bg-canvas/85 pb-2 backdrop-blur">
             {cols.map((c) => {

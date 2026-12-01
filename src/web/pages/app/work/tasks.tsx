@@ -284,14 +284,14 @@ export function TasksPage() {
     try { await api.del(`/tasks/views/${v.id}`); await qc.invalidateQueries({ queryKey: sk.views }); if (activeViewId === v.id) set({ v: null }); } catch (e) { showError(e as Error); }
   };
 
-  if (projects.isError && !projects.data) return <LoadError onRetry={() => Promise.all([projects.refetch(), retryFailedLoads(qc)])} />; // T1G (T1-8); F13b (MB-320): one Retry recovers every failed read on screen
-  if (projects.isPending) return <div className="space-y-3"><Skeleton className="h-8 w-48" /><Skeleton className="h-64" /></div>;
+  if (projects.isError && !projects.data) return <div className="px-4 py-6 sm:px-6 sm:py-8 lg:px-8"><LoadError onRetry={() => Promise.all([projects.refetch(), retryFailedLoads(qc)])} /></div>; // T1G (T1-8); F13b (MB-320): one Retry recovers every failed read on screen
+  if (projects.isPending) return <div className="space-y-3 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-64" /></div>;
 
   return (
-    <div className="flex min-h-[calc(100dvh-7rem)] flex-col">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 pt-4 pb-2 sm:px-6 sm:pt-5 lg:px-8">
       {dialogs}
       {/* R46: on a phone, title with View and New task on one row, then the project picker with one More menu (no wrapping icon row). */}
-      <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="tasks-header">
+      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2" data-testid="tasks-header">
         <h1 className="mr-2 large-title max-sm:order-1 max-sm:mr-0 max-sm:min-w-0 max-sm:flex-1 max-sm:truncate">{tr("common.tasks")}</h1>
         <Select aria-label={tr("tasks.project")} value={projectId} onChange={(e) => set({ project: e.target.value || null })} className="h-9 w-auto! min-w-[160px] text-[13px] max-sm:order-3 max-sm:h-11 max-sm:min-w-0 max-sm:flex-1 max-sm:text-[15px]">
           {view !== "board" && view !== "sprints" && <option value="">{tr("tasks.all_projects")}</option>}
@@ -336,12 +336,14 @@ export function TasksPage() {
         <div aria-hidden className="hidden basis-full max-sm:order-2 max-sm:block" />
       </div>
 
-      <ViewTabs views={(views.data ?? []).filter((v) => !v.projectId || !project || v.projectId === project.id)} activeId={activeViewId} onOpen={applyView}
-        onAll={() => set({ v: null, ...Object.fromEntries([...FILTER_KEYS.map((k) => [k, null]), ...fieldFilters.map(([k]) => [k, null]), ["group", null], ["sort", null], ["dir", null], ["lanes", null]]) })}
-        onEdit={(v, patch) => void editView(v, patch)} onDelete={(v) => void deleteView(v)} onRename={(v) => void renameView(v)} />
-      {project && <ProjectRollups projectId={project.id} fields={allFields} />}
-      {project && <TriageWaiting projectId={project.id} triageOn={!!project.triage} view={view} />}
-      <div className="-mx-4 mb-4 flex items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
+      <div className="shrink-0">
+        <ViewTabs views={(views.data ?? []).filter((v) => !v.projectId || !project || v.projectId === project.id)} activeId={activeViewId} onOpen={applyView}
+          onAll={() => set({ v: null, ...Object.fromEntries([...FILTER_KEYS.map((k) => [k, null]), ...fieldFilters.map(([k]) => [k, null]), ["group", null], ["sort", null], ["dir", null], ["lanes", null]]) })}
+          onEdit={(v, patch) => void editView(v, patch)} onDelete={(v) => void deleteView(v)} onRename={(v) => void renameView(v)} />
+        {project && <ProjectRollups projectId={project.id} fields={allFields} />}
+        {project && <TriageWaiting projectId={project.id} triageOn={!!project.triage} view={view} />}
+      </div>
+      <div className="-mx-4 mb-3 flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
         <TaskQueryBox value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
         <PhoneFilters groups={[
           { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
@@ -445,16 +447,16 @@ export function TasksPage() {
       {project && fieldsOpen && <FieldsDialog projectId={project.id} fields={allFields} open onClose={() => setFieldsOpen(false)} />}
       {project && guestsOpen && <GuestsDialog project={project} onClose={() => setGuestsOpen(false)} />}
       {project && epicsOpen && <EpicsDialog project={project} onClose={() => setEpicsOpen(false)} onOpen={(id) => { setEpicsOpen(false); open(id); }} />}
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <ClashScope projectId={projectId || undefined} enabled={view === "list" || view === "board"}>{/* R38: one date clash check for the list or board */}
         {!list.length ? (
-          <EmptyState icon={<IconBoard />} title={tr("tasks.no_projects_yet")} body={tr("tasks.make_a_task_from_any_email_or_start_a_project_yo")} action={<Button onClick={() => setNewTask({})}>{tr("tasks.new_task")}</Button>} />
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4"><EmptyState icon={<IconBoard />} title={tr("tasks.no_projects_yet")} body={tr("tasks.make_a_task_from_any_email_or_start_a_project_yo")} action={<Button onClick={() => setNewTask({})}>{tr("tasks.new_task")}</Button>} /></div>
         ) : tasks.isError && !tasks.data ? (
-          <LoadError onRetry={() => Promise.all([tasks.refetch(), retryFailedLoads(qc)])} className="rounded-xl border border-line bg-surface" />
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4"><LoadError onRetry={() => Promise.all([tasks.refetch(), retryFailedLoads(qc)])} className="rounded-xl border border-line bg-surface" /></div>
         ) : tasks.isPending ? (
-          view === "board" && project ? <BoardSkeleton columns={Math.min(project.statuses.length || 4, 5)} /> : <SkeletonRows rows={8} rowHeight={41} label={tr("tasks.loading_tasks")} className="rounded-xl border border-line bg-surface" />
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4">{view === "board" && project ? <BoardSkeleton columns={Math.min(project.statuses.length || 4, 5)} /> : <SkeletonRows rows={8} rowHeight={41} label={tr("tasks.loading_tasks")} className="rounded-xl border border-line bg-surface" />}</div>
         ) : !(tasks.data ?? []).length && view !== "workload" && view !== "sprints" && (filtered || view === "list" || (view === "board" && !project)) ? (
-          <TasksEmpty copy={emptyTasksCopy("list", filtered)} onClear={clearFilters} onNew={() => setNewTask({})} board={view === "board"} />
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4"><TasksEmpty copy={emptyTasksCopy("list", filtered)} onClear={clearFilters} onNew={() => setNewTask({})} board={view === "board"} /></div>
         ) : lanesOn && project ? (
           <LaneBoard project={project} tasks={tasks.data ?? []} mode={lanes as Exclude<Swimlanes, "none">} projects={list} people={people.data ?? []}
             limits={board.settings.limits} onSetLimit={setLimit} onOpen={open} collapseSignal={laneCollapse}
@@ -468,27 +470,29 @@ export function TasksPage() {
               ? update.mutate({ id, patch: { position, fields: { [groupField.id]: col === NO_VALUE ? null : col } } })
               : update.mutate({ id, patch: { statusId: col, position, status: project.statuses.find((s) => s.id === col)?.category, statusName: project.statuses.find((s) => s.id === col)?.name } })} />
         ) : view === "workload" ? (
-          <Suspense fallback={<PanelListSkeleton label={tr("tasks.loading_workload")} />}><WorkloadView projectId={projectId || undefined} onOpen={open} /></Suspense>
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4"><Suspense fallback={<PanelListSkeleton label={tr("tasks.loading_workload")} />}><WorkloadView projectId={projectId || undefined} onOpen={open} /></Suspense></div>
         ) : view === "mindmap" ? (
-          project ? <Suspense fallback={<PanelListSkeleton label={tr("tasks.loading_the_mind_map")} />}><MindMapView project={project} onOpen={open} /></Suspense>
-            : <EmptyState icon={<IconListTree />} title={tr("tasks.pick_a_project")} body={tr("tasks.the_mind_map_shows_one_project_s_tasks_and_subta")} />
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4">{project ? <Suspense fallback={<PanelListSkeleton label={tr("tasks.loading_the_mind_map")} />}><MindMapView project={project} onOpen={open} /></Suspense>
+            : <EmptyState icon={<IconListTree />} title={tr("tasks.pick_a_project")} body={tr("tasks.the_mind_map_shows_one_project_s_tasks_and_subta")} />}</div>
         ) : view === "sprints" && project ? (
-          <Suspense fallback={<PanelListSkeleton label={tr("tasks.loading_sprints")} />}><SprintsView project={project} onOpen={open} /></Suspense>
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4"><Suspense fallback={<PanelListSkeleton label={tr("tasks.loading_sprints")} />}><SprintsView project={project} onOpen={open} /></Suspense></div>
         ) : view === "list" || ((view === "board" || view === "sprints") && !project) ? (
-          <>
-            {phone ? <PhoneTaskList tasks={tasks.data ?? []} projects={list} onOpen={open} groupBy={listGroup} fields={listFields} people={people.data ?? []} sort={listSort} /> /* R41 (MB-226) */
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {phone ? <div className="min-h-0 flex-1 overflow-y-auto pb-2"><PhoneTaskList tasks={tasks.data ?? []} projects={list} onOpen={open} groupBy={listGroup} fields={listFields} people={people.data ?? []} sort={listSort} /></div> /* R41 (MB-226) */
               : <TaskTable tasks={tasks.data ?? []} projects={list} onOpen={open} fields={listFields} people={people.data ?? []} projectId={projectId || undefined} onAdd={() => setNewTask({})}
                 groupBy={listGroup} sort={listSort} onSort={(next) => set({ sort: next?.id ?? null, dir: next ? (next.desc ? "desc" : "asc") : null })} />}
             {/* R42: the board's rapid add at the foot of the list; into the picked project, else the first one. */}
-            {(project ?? list[0]) && <ColumnComposer variant="list" title={(project ?? list[0])!.name}
-              onQuickAdd={async (title) => { await create.mutateAsync({ title, projectId: (project ?? list[0])!.id }); await qc.invalidateQueries({ queryKey: ["tasks"] }); }} />}
-          </>
+            {(project ?? list[0]) && <div className="shrink-0"><ColumnComposer variant="list" title={(project ?? list[0])!.name}
+              onQuickAdd={async (title) => { await create.mutateAsync({ title, projectId: (project ?? list[0])!.id }); await qc.invalidateQueries({ queryKey: ["tasks"] }); }} /></div>}
+          </div>
         ) : (
-          <Suspense fallback={view === "calendar" ? <CalendarSkeleton label={tr("tasks.loading_the_task_calendar")} /> : <TimelineSkeleton />}>
-            {view === "calendar"
-              ? <TaskCalendar tasks={tasks.data ?? []} onOpen={open} onDue={(id, due) => update.mutate({ id, patch: { due } })} />
-              : <PlannedTimeline tasks={tasks.data ?? []} projectId={projectId || undefined} onOpen={open} onAdd={() => setNewTask({})} onDates={(id, start, due) => update.mutate({ id, patch: { start, due } })} />}
-          </Suspense>
+          <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4">
+            <Suspense fallback={view === "calendar" ? <CalendarSkeleton label={tr("tasks.loading_the_task_calendar")} /> : <TimelineSkeleton />}>
+              {view === "calendar"
+                ? <TaskCalendar tasks={tasks.data ?? []} onOpen={open} onDue={(id, due) => update.mutate({ id, patch: { due } })} />
+                : <PlannedTimeline tasks={tasks.data ?? []} projectId={projectId || undefined} onOpen={open} onAdd={() => setNewTask({})} onDates={(id, start, due) => update.mutate({ id, patch: { start, due } })} />}
+            </Suspense>
+          </div>
         )}
         </ClashScope>
       </div>

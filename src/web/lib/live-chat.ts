@@ -33,7 +33,8 @@ export type LiveState = "idle" | "connecting" | "open" | "reconnecting" | "stopp
 export type LiveEvent =
   | { t: "message"; op: "created" | "updated"; channelId: string; message: LiveMessage; clientMsgId?: string }
   | { t: "reactions"; channelId: string; messageId: string; reactions: unknown[] }
-  | { t: "typing"; channelId: string; userId: string; name: string }
+  | { t: "typing"; channelId: string; userId: string; name: string; thinking?: boolean; parentId?: string | null }
+  | { t: "typing_stop"; channelId: string; userId: string; parentId?: string | null }
   | { t: "read"; channelId: string; userId: string; at: string }
   /** R47 (MB-139): the workspace change feed moved (task lists follow it, see live-changes-r47.ts). */
   | { t: "changes"; cursor: number };
@@ -256,7 +257,7 @@ export type Followup = "channels" | "unread" | "messages" | "pins";
  * when a reply arrives for a thread nobody has open.
  */
 export function applyLiveEvent(qc: Pick<QueryClient, "getQueryData" | "setQueryData" | "setQueriesData">, e: LiveEvent): Followup[] {
-  if (e.t === "typing" || e.t === "changes") return [];
+  if (e.t === "typing" || e.t === "typing_stop" || e.t === "changes") return [];
   if (e.t === "read") return ["channels", "unread"];
   if (e.t === "reactions") {
     qc.setQueryData<Msg[]>(["chat", "messages", e.channelId], (l) => patchReactions(l, e.messageId, e.reactions));
@@ -296,8 +297,8 @@ export function applyLiveEvent(qc: Pick<QueryClient, "getQueryData" | "setQueryD
 
 // ---------------------------------------------------------------- typing
 
-type Typer = { userId: string; name: string; until: number };
-/** Who is typing where, for the "is typing" line. Entries expire on their own. */
+type Typer = { userId: string; name: string; until: number; thinking?: boolean; parentId?: string | null };
+/** Who is typing or thinking where, for the "is typing / is thinking..." line. Entries expire on their own. */
 export class TypingStore {
   private byChannel = new Map<string, Typer[]>();
   private readonly listeners = new Set<() => void>();
@@ -305,14 +306,14 @@ export class TypingStore {
   constructor(private readonly now: () => number = () => Date.now()) {}
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private emit() { this.snapshots.clear(); for (const fn of this.listeners) fn(); }
-  add(channelId: string, userId: string, name: string) {
+  add(channelId: string, userId: string, name: string, opts?: { thinking?: boolean; parentId?: string | null }) {
     const until = this.now() + TYPING_SHOW_MS;
     const list = (this.byChannel.get(channelId) ?? []).filter((x) => x.userId !== userId && x.until > this.now());
-    list.push({ userId, name, until });
+    list.push({ userId, name, until, thinking: opts?.thinking, parentId: opts?.parentId ?? null });
     this.byChannel.set(channelId, list);
     this.emit();
   }
-  /** A message from someone ends their typing at once. */
+  /** A message from someone ends their typing or thinking indicator at once. */
   remove(channelId: string, userId: string) {
     const list = this.byChannel.get(channelId);
     if (!list?.some((x) => x.userId === userId)) return;
@@ -336,9 +337,16 @@ export class TypingStore {
   }
 }
 
-/** "Maya is typing", "Maya and Sam are typing", "Several people are typing". */
-export function typingText(names: string[]) {
-  if (!names.length) return "";
+/** "Maya is typing", "Assistant is thinking...", "Maya and Sam are typing", "Several people are typing". */
+export function typingText(entries: (string | { name: string; thinking?: boolean })[]): string {
+  if (!entries.length) return "";
+  const items = entries.map((e) => (typeof e === "string" ? { name: e, thinking: false } : e));
+  const thinking = items.filter((i) => i.thinking);
+  const typing = items.filter((i) => !i.thinking);
+  if (thinking.length && !typing.length) {
+    return `${thinking[0].name} is thinking...`;
+  }
+  const names = items.map((i) => i.name);
   if (names.length === 1) return `${names[0]} is typing`;
   if (names.length === 2) return `${names[0]} and ${names[1]} are typing`;
   return "Several people are typing";
@@ -426,11 +434,13 @@ export function useLiveChat(myId: string | undefined) {
       makeSocket: (url) => new WebSocket(url) as unknown as SocketLike,
       onEvent: (e) => {
         if (e.t === "changes") return; // R47: task lists listen on their own (live-changes-r47.ts)
-        if (e.t === "typing") { if (e.userId !== me.current) typing.add(e.channelId, e.userId, e.name); return; }
+        if (e.t === "typing") { if (e.userId !== me.current) typing.add(e.channelId, e.userId, e.name, { thinking: e.thinking, parentId: e.parentId }); return; }
+        if (e.t === "typing_stop") { typing.remove(e.channelId, e.userId); return; }
         if (e.t === "message" && e.op === "created" && e.clientMsgId) outbox.settle(e.clientMsgId, e.message);
         if (e.t === "message" && e.op === "created") {
-          const author = (e.message.author as { id?: string; type?: string } | undefined);
-          if (author?.id) typing.remove(e.channelId, author.type === "agent" ? `agent:${author.id}` : author.id);
+          const author = (e.message.author as { id?: string | null; type?: string } | undefined);
+          if (author?.type === "system") typing.remove(e.channelId, "ai:assistant");
+          else if (author?.id) typing.remove(e.channelId, author.type === "agent" ? `agent:${author.id}` : author.id);
         }
         for (const f of applyLiveEvent(qc, e)) pending.current.add(f);
         if (pending.current.size && !flushTimer.current) flushTimer.current = setTimeout(flush, 1500);

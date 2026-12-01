@@ -23,6 +23,8 @@ export const SECTIONS_P1: Section[] = [
   { id: "home", label: "Home", icon: "home", to: "/app/my-work", pages: [
     { to: "/app/my-work", label: "My Work", icon: "today" },
     { to: "/app", label: "Overview", icon: "overview", end: true },
+    { to: "/app/lobby", label: "Company lobby", icon: "overview" },
+    { to: "/app/spaces", label: "Spaces", icon: "workspace" },
     { to: "/app/one-inbox", label: "One inbox", icon: "oneInbox", flag: "inboxTd6" }, // TD6: shown only with INBOX_TD6 on the web
     { to: "/app/notifications", label: "Notifications", icon: "bell" },
     { to: "/app/triage", label: "Triage", icon: "triage" },
@@ -75,8 +77,8 @@ export const SECTIONS_P1: Section[] = [
   ] },
   // P1 layout: Agents is a daily tool with its own place at the bottom of the rail, above Settings.
   { id: "agents", label: "Agents", icon: "agents", to: "/app/agents", pages: [
-    { to: "/app/agents", label: "Agents", icon: "agents" },
     { to: "/app/ai", label: "Workspace AI", icon: "agents" },
+    { to: "/app/agents", label: "Agents", icon: "agents" },
     // R90 (layout plan: one Automations home under Agents): flows, rules and their runs.
     { to: "/app/automations", label: "Automations", icon: "automations" },
     { to: "/app/automations/runs", label: "Runs", icon: "activity", flag: "flows" },
