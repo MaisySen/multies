@@ -277,13 +277,30 @@ export function AppLayout() {
     );
   }
   if (me.data.mfa?.blocked && !loc.pathname.startsWith("/app/settings/account") && !loc.pathname.startsWith("/app/settings/security")) {
+    const auth0Only = !!me.data.mfa?.auth0Managed && !me.data.mfa?.localPasswordEnabled;
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center" data-testid="mfa-required-screen">
         <div className="max-w-md">
           <h1 className="text-lg font-semibold">Two-step verification required</h1>
           <p className="mt-2 text-sm text-muted">This workspace requires an authenticator app or passkey for {organization?.name ?? "your account"} before you continue.</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Link to="/app/settings/account" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press">Open Account and security</Link>
+            {auth0Only && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"
+                onClick={async () => {
+                  try {
+                    const res = await api.post<{ ticketUrl: string | null }>("/account/auth0-mfa/enroll", {});
+                    if (res.ticketUrl) { window.location.assign(res.ticketUrl); return; }
+                  } catch { /* fall back to PAPE step-up */ }
+                  const { authClient, unwrap } = await authClientModule();
+                  await unwrap(authClient.signIn.social({ provider: "auth0", callbackURL: "/app/settings/account?stepup=mfa", errorCallbackURL: "/app/settings/account?error=stepup" }));
+                }}
+              >
+                Complete two-step verification
+              </button>
+            )}
+            <Link to="/app/settings/account" className={auth0Only ? "inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover" : "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"}>Open Account and security</Link>
             <button className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
               onClick={async () => { await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login"); }}>
               {tr("common.sign_out")}

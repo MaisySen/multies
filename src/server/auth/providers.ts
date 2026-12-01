@@ -5,6 +5,7 @@ import { captureFirstOperatorBrowserProof } from "./first-operator-browser-proof
 import type { FirstOperatorIdentity } from "./first-operator-identity";
 import { providerEmailVerified } from "./social-connections";
 import { captureOperatorIdpMfaProof, usesOperatorIdpMfa } from "./operator-idp-mfa";
+import { captureAuth0MfaProof } from "./auth0-mfa";
 
 /** The provider id; it is also the last segment of the callback path /api/auth/callback/auth0. */
 export const IDP_ID = "auth0";
@@ -48,6 +49,7 @@ export function idpPlugins(deps: Pick<Deps, "config" | "db" | "now">, activeAppr
         // Keep Better Auth's normal account resolution and verified authorization-code exchange.
         accountSubject: async ({ tokens, profile }) => {
           const sub = typeof profile.sub === "string" ? profile.sub : "";
+          await captureAuth0MfaProof(deps, tokens.idToken, sub);
           if (captureMfa) await captureOperatorIdpMfaProof(deps, tokens.idToken, sub);
           const approval = activeApproval?.();
           if (approval) await captureFirstOperatorBrowserProof(approval, tokens.idToken, sub, () => deps.now().getTime()).catch(() => undefined);

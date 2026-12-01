@@ -30,7 +30,7 @@ export interface Me {
     /** OPS1 impersonation: set while an operator views or acts as this person (the app shows ImpersonationBanner). */
     impersonation?: { mode: "view" | "act"; expiresAt: string; secondsLeft: number; operatorEmail: string | null } | null;
   };
-  mfa?: { blocked: boolean; graceEndsAt: string | null; daysLeft: number | null };
+  mfa?: { blocked: boolean; graceEndsAt: string | null; daysLeft: number | null; auth0Managed?: boolean; localPasswordEnabled?: boolean; sessionMfaVerified?: boolean };
   /** The person has a Multies password (an email and password account); Auth0-only people do not. */
   hasPassword?: boolean;
   /** R39 (MB-202): invitations for this person's confirmed address, in workspaces they haven't joined yet. */

@@ -7,6 +7,7 @@ import type { Deps } from "../context";
 import { IDP_ID, displayName, idpLogoutUrl } from "./providers";
 import { IdTokenError, verifyIdToken } from "./tokens";
 import { idpIssuer } from "./config";
+import { amrHasMfa, recordAuth0SessionMfa } from "./auth0-mfa";
 
 /**
  * Two endpoints Multies adds to Better Auth, served under /api/auth:
@@ -59,6 +60,9 @@ export function multiesAuthPlugin(deps: Deps) {
         });
         if (result.error || !result.data) {
           throw new APIError("UNAUTHORIZED", { code: "SIGN_IN_FAILED", message: "We could not sign you in with that account. Please try again." });
+        }
+        if (amrHasMfa(claims.amr)) {
+          await recordAuth0SessionMfa(deps, result.data.user.id, result.data.session.id, claims.amr, claims.authTime).catch(() => undefined);
         }
         await setSessionCookie(ctx, { session: result.data.session, user: result.data.user });
         return ctx.json({ ok: true, user: { id: result.data.user.id, email: result.data.user.email, name: result.data.user.name } });

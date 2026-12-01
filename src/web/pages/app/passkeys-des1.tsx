@@ -14,18 +14,100 @@ import { requireText, useDialogs } from "@/web/components/ui/confirm";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { timeAgo } from "@/web/lib/format";
 import { addPasskey, passkeyMessage, passkeysSupported, wasCancelled } from "@/web/lib/passkeys-des1";
+import { qk, useMe } from "@/web/lib/queries";
 import { Section } from "./settings";
+import { startAuth0MfaEnrollOrStepUp, type Auth0MfaState } from "@/web/lib/auth0-mfa";
 
 interface Passkey { id: string; name: string; createdAt: string; lastUsedAt: string | null; device: string }
 const KEY = ["passkeys-des1"] as const;
+const AUTH0_PASSKEY_TYPES = new Set(["passkey", "webauthn-roaming", "webauthn-platform", "webauthn", "fido", "fido2"]);
 
 export function PasskeysSection() {
   const qc = useQueryClient();
-  const list = useQuery({ queryKey: KEY, queryFn: async () => (await api.get<{ passkeys: Passkey[] }>("/passkeys")).passkeys });
+  const me = useMe();
+  const auth0Only = !!me.data?.mfa?.auth0Managed && !me.data?.mfa?.localPasswordEnabled;
+  const auth0Mfa = useQuery({
+    queryKey: ["auth0-mfa"],
+    enabled: auth0Only,
+    queryFn: () => api.get<Auth0MfaState>("/account/auth0-mfa"),
+  });
+  const list = useQuery({
+    queryKey: KEY,
+    enabled: !auth0Only,
+    queryFn: async () => (await api.get<{ passkeys: Passkey[] }>("/passkeys")).passkeys,
+  });
   const [adding, setAdding] = useState(false);
   const { confirm, prompt, dialogs } = useDialogs();
   const supported = passkeysSupported();
   const refresh = () => qc.invalidateQueries({ queryKey: KEY });
+
+  const removeAuth0Passkey = useMutation({
+    mutationFn: (id: string) => api.del(`/account/auth0-mfa/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      toast.success("Passkey removed");
+      void qc.invalidateQueries({ queryKey: ["auth0-mfa"] });
+      void qc.invalidateQueries({ queryKey: qk.me });
+    },
+    onError: (e: unknown) => {
+      if (e instanceof ApiError && e.code === "step_up_required") {
+        toast.info("Confirming two-step sign-in before removing that passkey...");
+        void startAuth0MfaEnrollOrStepUp();
+        return;
+      }
+      toast.error(e instanceof Error ? e.message : "Could not remove that passkey");
+    },
+  });
+
+  const rename = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => api.patch(`/passkeys/${id}`, { name }),
+    onSuccess: () => { toast.success("Passkey renamed"); void refresh(); },
+    onError: (e) => toast.error(passkeyMessage(e, "Could not rename it. Try again.")),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.del(`/passkeys/${id}`),
+    onSuccess: () => { toast.success("Passkey removed"); void refresh(); },
+    onError: (e) => toast.error(e instanceof ApiError && e.code === "reauth_required" ? "For your safety, sign out and sign in again, then remove it." : passkeyMessage(e, "Could not remove it. Try again.")),
+  });
+
+  if (auth0Only) {
+    const auth0Passkeys = (auth0Mfa.data?.methods ?? []).filter(
+      (m) => m.confirmed !== false && AUTH0_PASSKEY_TYPES.has(m.type.toLowerCase()),
+    );
+    return (
+      <Section title="Passkeys" description="Passkeys are managed in your sign-in provider security settings so they count across sign-ins.">
+        {dialogs}
+        {auth0Mfa.isPending ? <Skeleton className="h-14 max-w-md" /> : auth0Mfa.isError ? <LoadErrorInline onRetry={auth0Mfa.refetch} /> : (
+          <div className="max-w-md space-y-3" data-testid="auth0-passkeys-section">
+            {auth0Passkeys.length > 0 ? (
+              <div className="divide-y divide-line rounded-lg border border-line bg-surface">
+                {auth0Passkeys.map((p) => (
+                  <div key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <IconKey className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-fg">{p.name || "Passkey"}</div>
+                      <div className="text-xs text-muted">
+                        {p.lastUsedAt ? `Used ${timeAgo(p.lastUsedAt)}` : p.createdAt ? `Added ${timeAgo(p.createdAt)}` : p.type}
+                      </div>
+                    </div>
+                    {auth0Mfa.data?.managementConfigured && (
+                      <Button variant="ghost" size="sm" loading={removeAuth0Passkey.isPending} onClick={() => removeAuth0Passkey.mutate(p.id)}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">No passkeys are enrolled yet on your sign-in account.</p>
+            )}
+            <Button size="sm" onClick={() => void startAuth0MfaEnrollOrStepUp()}>
+              <IconKey className="h-4 w-4" aria-hidden />Manage passkeys in sign-in security
+            </Button>
+          </div>
+        )}
+      </Section>
+    );
+  }
 
   const add = async () => {
     setAdding(true);
@@ -37,16 +119,6 @@ export function PasskeysSection() {
       if (!wasCancelled(err)) toast.error(passkeyMessage(err, "That passkey could not be added. Try again."));
     } finally { setAdding(false); }
   };
-  const rename = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => api.patch(`/passkeys/${id}`, { name }),
-    onSuccess: () => { toast.success("Passkey renamed"); void refresh(); },
-    onError: (e) => toast.error(passkeyMessage(e, "Could not rename it. Try again.")),
-  });
-  const remove = useMutation({
-    mutationFn: (id: string) => api.del(`/passkeys/${id}`),
-    onSuccess: () => { toast.success("Passkey removed"); void refresh(); },
-    onError: (e) => toast.error(e instanceof ApiError && e.code === "reauth_required" ? "For your safety, sign out and sign in again, then remove it." : passkeyMessage(e, "Could not remove it. Try again.")),
-  });
 
   return (
     <Section id="passkeys" title="Passkeys" description="Sign in with Face ID, your fingerprint, your device PIN or a security key. No password to type, and nothing anyone can phish.">

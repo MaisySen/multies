@@ -23,6 +23,7 @@ import {
 } from "../services/passkeys-des1";
 import { featureOn } from "../services/console/flags"; // OPS1 feature flags
 import { secondFactorChangeRefusal } from "../auth/operator"; // OPS1 security (M2 re-check)
+import { localPasswordEnabled } from "../auth/config";
 import { isOperatorRole } from "@/shared/operator-permissions";
 
 const PATH = "/api/passkeys";
@@ -51,12 +52,20 @@ const who = (c: Context<AppEnv>): Who => {
  * trusted device, OAuth or the phone's exchange) may not add a passkey, since signing in with it would open the
  * console. 403 two_factor_required with the same reasons the console gives.
  */
+function refuseSplitBrainAuth0Passkey(c: Context<AppEnv>) {
+  if (!localPasswordEnabled(c.var.deps.config) && !!c.var.deps.config.auth.auth0) {
+    throw new HttpError(400, "auth0_managed_passkeys", "Passkeys are managed in your sign-in provider security settings.");
+  }
+}
+
 async function refuseUnprovenOperator(c: Context<AppEnv>) {
   const reason = await secondFactorChangeRefusal(c.var.deps, c.var.auth);
   if (!reason) return;
   throw new HttpError(403, "two_factor_required", reason === "not_enrolled"
     ? "Operator accounts need two-step sign in before they can add a passkey. Turn it on in Account and security, then try again."
-    : "For your safety, sign out and sign in again with your password and two-step code, then add the passkey.", { reason });
+    : reason === "provider_two_step_required"
+      ? "Operator accounts signed in with the identity provider need provider two-step sign in verified before adding a passkey."
+      : "For your safety, sign out and sign in again with your password and two-step code, then add the passkey.", { reason });
 }
 
 export function passkeyDes1Routes() {
@@ -71,12 +80,14 @@ export function passkeyDes1Routes() {
     })
     .get("/", async (c) => c.json({ passkeys: await listPasskeys(c.var.deps, c.var.auth.userId) }))
     .post("/register/options", async (c) => {
+      refuseSplitBrainAuth0Passkey(c);
       await refuseUnprovenOperator(c);
       const { options, nonce } = await registrationOptions(c.var.deps, who(c));
       setChallenge(c, nonce);
       return c.json({ options });
     })
     .post("/register", async (c) => {
+      refuseSplitBrainAuth0Passkey(c);
       await refuseUnprovenOperator(c);
       const nonce = takeCookie(c);
       const deps = c.var.deps;

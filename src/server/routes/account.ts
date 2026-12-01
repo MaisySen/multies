@@ -8,10 +8,11 @@ import type { AppEnv } from "../context";
 import type { DB } from "../db";
 import { parseBody, requireAuth } from "../middleware";
 import { accounts, invitations, members, organizations, sessions, users } from "../db/schema";
-import { deleteAuth0User, resendAuth0Verification, sendAuth0PasswordReset } from "../services/auth0-management";
+import { createAuth0MfaEnrollmentTicket, deleteAuth0AuthMethod, deleteAuth0User, resendAuth0Verification, sendAuth0PasswordReset } from "../services/auth0-management";
 import { beforeUserDelete } from "../services/privacy";
 import { HttpError, notFound, tooMany } from "../lib/errors";
-import { authFor, providersAnswer } from "../auth";
+import { authFor, localPasswordEnabled, providersAnswer } from "../auth";
+import { findAuth0AccountId, getAuth0MfaStatus, sessionHasAuth0Mfa, STEP_UP_FRESH_MS } from "../auth/auth0-mfa";
 import { verifyPassword } from "../lib/crypto";
 import { authHeaders } from "../lib/host-cookie";
 import { DbRateLimitStore, RateLimiter } from "../lib/rate-limit";
@@ -287,6 +288,11 @@ export function accountRoutes() {
           blocked: !!auth.mfaBlocked,
           graceEndsAt: auth.mfaGraceEndsAt ?? null,
           daysLeft: auth.mfaDaysLeft ?? null,
+          auth0Managed: !!c.var.deps.config.auth.auth0,
+          localPasswordEnabled: localPasswordEnabled(c.var.deps.config),
+          sessionMfaVerified: auth.loginMethod === "auth0" && !!c.var.deps.config.auth.auth0
+            ? await sessionHasAuth0Mfa(c.var.deps, auth.userId, auth.sessionId)
+            : false,
         },
         hasPassword: extras.hasPassword,
         pendingInvites: imp ? [] : extras.pendingInvites,
@@ -296,6 +302,55 @@ export function accountRoutes() {
         workspaceFlags: workspaceClientFlags(c.var.deps, auth.orgId),
         announcement,
       });
+    })
+    .get("/auth0-mfa", async (c) => {
+      const { auth, deps } = c.var;
+      const [status, sessionMfaVerified, stepUpFresh] = await Promise.all([
+        getAuth0MfaStatus(deps, auth.userId),
+        sessionHasAuth0Mfa(deps, auth.userId, auth.sessionId),
+        sessionHasAuth0Mfa(deps, auth.userId, auth.sessionId, STEP_UP_FRESH_MS),
+      ]);
+      return c.json({ ...status, sessionMfaVerified, stepUpFresh });
+    })
+    .post("/auth0-mfa/enroll", async (c) => {
+      const { auth, deps } = c.var;
+      if (!deps.config.auth.auth0) throw notFound("Two-step enrollment");
+      const accountId = await findAuth0AccountId(deps, auth.userId);
+      if (!accountId) throw new HttpError(400, "auth0_not_linked", "No Auth0 sign-in is linked to this account.");
+      const ticket = deps.config.auth.auth0Management
+        ? await createAuth0MfaEnrollmentTicket(deps.config.auth.auth0Management, accountId)
+        : null;
+      if (auth.orgId) {
+        await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "account.auth0_mfa_enroll_started", metadata: { target: auth.userId, hasTicket: !!ticket }, ip: c.var.ip });
+      }
+      return c.json({ ok: true, ticketUrl: ticket?.ticketUrl ?? null, fallbackStepUpUrl: "/app/settings/account?stepup=mfa" });
+    })
+    .delete("/auth0-mfa/:methodId", async (c) => {
+      const { auth, deps } = c.var;
+      if (!deps.config.auth.auth0 || !deps.config.auth.auth0Management) {
+        throw notFound("Authentication method");
+      }
+      const methodId = c.req.param("methodId") ?? "";
+      if (!/^[A-Za-z0-9|._:-]{1,128}$/.test(methodId)) {
+        throw new HttpError(400, "invalid_method_id", "Invalid authentication method ID.");
+      }
+      const fresh = await sessionHasAuth0Mfa(deps, auth.userId, auth.sessionId, STEP_UP_FRESH_MS);
+      if (!fresh) {
+        throw new HttpError(403, "step_up_required", "Verify with two-step sign-in before removing an authentication method.", {
+          stepUpUrl: "/app/settings/account?stepup=mfa",
+        });
+      }
+      const accountId = await findAuth0AccountId(deps, auth.userId);
+      if (!accountId) throw new HttpError(400, "auth0_not_linked", "No Auth0 sign-in is linked to this account.");
+      const removed = await deleteAuth0AuthMethod(deps.config.auth.auth0Management, accountId, methodId);
+      if (!removed.ok) {
+        throw new HttpError(502, "auth0_delete_failed", "Could not remove that authentication method right now. Please try again.");
+      }
+      const status = await getAuth0MfaStatus(deps, auth.userId);
+      if (auth.orgId) {
+        await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "account.auth0_mfa_removed", metadata: { target: auth.userId, methodId }, ip: c.var.ip });
+      }
+      return c.json({ ok: true, status });
     })
     .post("/onboarding", async (c) => {
       const input = await parseBody(c, onboardingSchema);

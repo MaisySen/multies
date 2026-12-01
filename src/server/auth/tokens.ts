@@ -16,6 +16,8 @@ export interface IdTokenClaims {
   name?: string;
   nickname?: string;
   picture?: string;
+  amr?: string[];
+  authTime?: number;
 }
 
 export class IdTokenError extends Error {
@@ -62,6 +64,8 @@ export async function verifyIdToken(token: string, opts: { domain: string; audie
     name: typeof payload.name === "string" ? payload.name : undefined,
     nickname: typeof payload.nickname === "string" ? payload.nickname : undefined,
     picture: typeof payload.picture === "string" ? payload.picture : undefined,
+    amr: Array.isArray(payload.amr) ? payload.amr.filter((v): v is string => typeof v === "string") : undefined,
+    authTime: typeof payload.auth_time === "number" ? payload.auth_time : undefined,
   };
 }
 

@@ -17,6 +17,7 @@ import { AccountSection, Section } from "./settings";
 import { BlockedPeople } from "./work/report-sheet-r35"; // R35
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { PasskeysSection } from "./passkeys-des1"; // DES1
+import { startAuth0MfaEnrollOrStepUp, type Auth0AuthMethodView, type Auth0MfaState } from "@/web/lib/auth0-mfa";
 
 /** Privacy rights (APP 12, GDPR Articles 15 and 20): a copy of everything held about you. */
 function YourDataSection() {
@@ -137,14 +138,78 @@ function RecoveryCodes({ codes }: { codes: string[] }) {
   );
 }
 
+const AUTH0_MFA_KEY = ["auth0-mfa"] as const;
+
+function auth0MethodLabel(m: Auth0AuthMethodView): string {
+  const t = m.type.toLowerCase();
+  if (m.name) return m.name;
+  if (t.includes("webauthn") || t.includes("passkey") || t.includes("fido")) return "Passkey or security key";
+  if (t === "totp") return "Authenticator app";
+  if (t === "recovery-code") return "Recovery codes";
+  if (t === "sms" || t === "phone") return "SMS code";
+  if (t === "email") return "Email code";
+  return m.type;
+}
+
 function TwoFactorSection() {
   const sec = useSecurity();
+  const me = useMe();
   const qc = useQueryClient();
+  const auth0Only = !!me.data?.mfa?.auth0Managed && !me.data?.mfa?.localPasswordEnabled;
+  const isAuth0 = sec.data?.loginMethod === "auth0" || auth0Only;
+  const auth0Mfa = useQuery({
+    queryKey: AUTH0_MFA_KEY,
+    enabled: !sec.isPending && isAuth0,
+    queryFn: () => api.get<Auth0MfaState>("/account/auth0-mfa"),
+  });
   const [setup, setSetup] = useState<{ uri: string; secret: string; backupCodes: string[] } | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
   const [pwFor, setPwFor] = useState<"enable" | "disable" | "regenerate" | null>(null);
   const [password, setPassword] = useState("");
+  const [busyAuth0, setBusyAuth0] = useState(false);
+
+  const startStepUp = async () => {
+    setBusyAuth0(true);
+    try {
+      await unwrap(authClient.signIn.social({
+        provider: "auth0",
+        callbackURL: "/app/settings/account?stepup=mfa",
+        errorCallbackURL: "/app/settings/account?error=stepup",
+      }));
+    } catch (e) {
+      showError(e as Error);
+      setBusyAuth0(false);
+    }
+  };
+
+  const startEnroll = async () => {
+    setBusyAuth0(true);
+    try {
+      await startAuth0MfaEnrollOrStepUp();
+    } catch (e) {
+      showError(e as Error);
+      setBusyAuth0(false);
+    }
+  };
+
+  const removeAuth0Method = useMutation({
+    mutationFn: (methodId: string) => api.del<{ ok: boolean }>(`/account/auth0-mfa/${encodeURIComponent(methodId)}`),
+    onSuccess: () => {
+      toast.success("Authentication method removed");
+      void qc.invalidateQueries({ queryKey: AUTH0_MFA_KEY });
+      void qc.invalidateQueries({ queryKey: qk.me });
+    },
+    onError: (e: unknown) => {
+      if (e instanceof ApiError && e.code === "step_up_required") {
+        toast.info("Confirming two-step sign-in before removing that method...");
+        void startStepUp();
+        return;
+      }
+      showError(e as Error);
+    },
+  });
+
   const done = () => { setPwFor(null); setPassword(""); qc.invalidateQueries({ queryKey: qk.me }); };
   const withPassword = useMutation({
     mutationFn: async () => {
@@ -167,20 +232,62 @@ function TwoFactorSection() {
     onSuccess: () => { setCodes(setup!.backupCodes); setSetup(null); qc.invalidateQueries({ queryKey: qk.me }); },
   });
   const tf = sec.data?.twoFactor;
-  const isAuth0 = sec.data?.loginMethod === "auth0";
   const hasLocalPassword = sec.data?.hasLocalPassword === true;
+  const a0 = auth0Mfa.data;
+  const a0Methods = (a0?.methods ?? []).filter((m) => m.confirmed !== false);
   return (
     <Section title="Two-factor authentication" description={isAuth0 ? "Your sign-in provider manages two-step for this session." : "Manage two-step for Multies password sign-ins."}>
       {!sec.isPending && isAuth0 && (
-        <div className="mb-3 flex max-w-md items-start gap-3 rounded-lg border border-line bg-surface p-3" data-testid="auth0-two-step-status">
-          <IconShieldCheck className="mt-0.5 h-5 w-5 text-muted" aria-hidden="true" />
-          <div className="text-sm">
-            <div className="font-medium text-fg">Managed by Auth0</div>
-            <p className="text-muted">Auth0 handles authenticator setup and verification when you sign in. Multies cannot display your Auth0 enrollment here.</p>
+        <div className="mb-3 max-w-md space-y-3 rounded-lg border border-line bg-surface p-3" data-testid="auth0-two-step-status">
+          <div className="flex items-start gap-3">
+            <IconShieldCheck className={`mt-0.5 h-5 w-5 ${a0?.enrolled || a0?.sessionMfaVerified ? "text-ok" : "text-muted"}`} aria-hidden="true" />
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-fg">Managed by Auth0</span>
+                {a0 && (
+                  <Badge tone={a0.enrolled || a0.sessionMfaVerified ? "ok" : "neutral"}>
+                    {a0.enrolled || a0.sessionMfaVerified ? "Two-step on" : "Not set up"}
+                  </Badge>
+                )}
+              </div>
+              <p className="mt-0.5 text-muted">
+                {a0?.enrolled || a0?.sessionMfaVerified
+                  ? "Auth0 protects your sign-ins with two-step verification."
+                  : "Set up an authenticator app or passkey in Auth0 to protect your account and meet workspace requirements."}
+              </p>
+            </div>
+          </div>
+          {a0Methods.length > 0 && (
+            <div className="divide-y divide-line rounded-md border border-line bg-bg/50">
+              {a0Methods.map((m) => (
+                <div key={m.id} className="flex items-center gap-2 px-2.5 py-2 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-fg">{auth0MethodLabel(m)}</div>
+                    <div className="text-muted">
+                      {m.lastUsedAt ? `Used ${timeAgo(m.lastUsedAt)}` : m.createdAt ? `Added ${timeAgo(m.createdAt)}` : m.type}
+                    </div>
+                  </div>
+                  {a0?.managementConfigured && (
+                    <Button variant="ghost" size="sm" loading={removeAuth0Method.isPending} onClick={() => removeAuth0Method.mutate(m.id)}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={busyAuth0} onClick={startEnroll}>
+              <IconShieldCheck className="h-4 w-4" aria-hidden />
+              {a0?.enrolled ? "Add two-step method" : "Set up two-step"}
+            </Button>
+            <Button size="sm" variant="secondary" loading={busyAuth0} onClick={startStepUp}>
+              Verify two-step now
+            </Button>
           </div>
         </div>
       )}
-      {sec.isPending ? <Skeleton className="h-16 max-w-md" /> : sec.data ? hasLocalPassword ? tf?.enabled ? (
+      {sec.isPending ? <Skeleton className="h-16 max-w-md" /> : sec.data ? auth0Only ? null : hasLocalPassword ? tf?.enabled ? (
         <div className="max-w-md space-y-4">
           <div className="flex items-start gap-3 rounded-lg border border-ok/20 bg-ok-soft p-3">
             <IconShieldCheck className="mt-0.5 h-5 w-5 text-ok" />
