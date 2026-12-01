@@ -89,6 +89,7 @@ const ICON: Record<string, IconName> = {
   reports: "file-text", agents: "bot", integrations: "link", connections: "link", settings: "settings", operator: "shield",
   convert: "refresh-cw", social: "at-sign", planner: "calendar", posts: "edit", accounts: "user-check", library: "layers", help: "life-buoy",
   socialInbox: "inbox", analytics: "activity", sites: "globe", people: "user", deals: "dollar-sign",
+  spaces: "users", lobby: "home", aiControl: "shield", admin: "shield", team: "users", security: "lock",
 };
 export const iconFor = (key: string): IconName => ICON[key] ?? "more-horizontal";
 
@@ -115,10 +116,21 @@ const NATIVE: Record<string, string> = {
   "/app/calendar": "/calendar", "/app/settings/calendar": "/calendar-settings", "/app/one-inbox": "/one-inbox",
   // MPAR4: Workspace AI Ask, Contracts, Tables, Sites, Helpdesk, Help Center.
   "/app/ai": "/ask", "/app/tools/ask": "/ask",
-  "/app/tools/contracts": "/contracts", "/app/tools/templates": "/contracts",
+  "/app/tools/contracts": "/contracts", "/app/tools/templates": "/templates", "/app/templates": "/templates",
   "/app/tables": "/tables",
   "/app/docs/sites": "/sites",
   "/app/inbox/helpdesk": "/helpdesk", "/app/docs/help-center": "/help-center",
+  // MPAR5 (1.10.21): Spaces, Lobby, Dashboards, Reports, Agents, AI Control, Templates, Link Library, Social tabs, Team/Admin/Security.
+  "/app/spaces": "/spaces", "/app/lobby": "/lobby",
+  "/app/dashboards": "/dashboards", "/app/reports": "/reports",
+  "/app/agents": "/agents", "/app/ai-control": "/ai-control",
+  "/app/docs/links": "/link-library",
+  "/app/social/library": "/social?tab=library", "/app/social/analytics": "/social?tab=analytics",
+  "/app/settings/team": "/team-manage",
+  "/app/settings/connections": "/connections", "/app/settings/apps": "/connections",
+  "/app/settings/domains": "/domains", "/app/domains": "/domains",
+  "/app/settings/admin": "/admin-console", "/app/settings/delegations": "/admin-console", "/app/settings/sso": "/admin-console",
+  "/app/settings/security": "/security-devices", "/app/settings/account": "/security-devices",
 };
 /** The app screen for a web page, or null when it opens on the web. Tasks needs the app's tasks switch. */
 export function nativeRoute(to: string, opts: { tasks: boolean } = { tasks: true }): string | null {
@@ -130,6 +142,8 @@ export function nativeRoute(to: string, opts: { tasks: boolean } = { tasks: true
   if (spg) return `/site-page/${spg[1]}`;
   const tbl = /^\/app\/tables\/([^/]+)$/.exec(path);
   if (tbl) return `/table/${tbl[1]}`;
+  const spc = /^\/app\/spaces\/([^/]+)$/.exec(path);
+  if (spc) return `/space/${spc[1]}`;
   return NATIVE[path] ?? null;
 }
 
@@ -173,19 +187,47 @@ export function withUsed(m: NavMenu, used: Record<string, boolean>): NavMenu {
 export function sectionExtras(sectionId: string, flags: Record<string, unknown> | null | undefined, have: readonly string[]): MenuPage[] {
   const on = (k: string) => !!flags && flags[k] === true;
   const out: MenuPage[] = [];
-  // MPAR3: Calendar sits with Tasks (on the web it is a tasks view), One inbox with Mail where it is switched on.
-  if (sectionId === "tasks") out.push({ to: "/app/calendar", label: "Calendar", icon: "calendar" });
+  if (sectionId === "home") {
+    out.push({ to: "/app/lobby", label: "Company Lobby", icon: "lobby" });
+    out.push({ to: "/app/spaces", label: "Team Spaces", icon: "spaces" });
+  }
+  if (sectionId === "tasks") {
+    out.push({ to: "/app/calendar", label: "Calendar", icon: "calendar" });
+    out.push({ to: "/app/spaces", label: "Team Spaces", icon: "spaces" });
+    out.push({ to: "/app/templates", label: "Templates", icon: "templates" });
+  }
   if (sectionId === "mail") {
     if (on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "One inbox", icon: "inbox" });
     if (on("helpdesk")) out.push({ to: "/app/inbox/helpdesk", label: "Helpdesk", icon: "help" });
   }
-  if (sectionId === "agents" && on("askR110")) out.push({ to: "/app/ai", label: "Workspace AI", icon: "agents" });
+  if (sectionId === "dashboards") {
+    out.push({ to: "/app/dashboards", label: "Dashboards", icon: "dashboards" });
+    out.push({ to: "/app/reports", label: "Reports", icon: "reports" });
+  }
+  if (sectionId === "agents") {
+    if (on("askR110")) out.push({ to: "/app/ai", label: "Workspace AI", icon: "agents" });
+    out.push({ to: "/app/ai-control", label: "AI Control", icon: "aiControl" });
+  }
   if (sectionId === "tools" && on("contractsR108")) out.push({ to: "/app/tools/contracts", label: "Contracts", icon: "reports" });
-  if (sectionId === "docs" && on("tablesR125")) out.push({ to: "/app/tables", label: "Tables", icon: "columns" });
+  if (sectionId === "docs") {
+    if (on("tablesR125")) out.push({ to: "/app/tables", label: "Tables", icon: "columns" });
+    out.push({ to: "/app/docs/links", label: "Link Library", icon: "library" });
+  }
+  if (sectionId === "social") {
+    out.push({ to: "/app/social/library", label: "Library", icon: "library" });
+    out.push({ to: "/app/social/analytics", label: "Analytics", icon: "analytics" });
+  }
   if (sectionId === "contacts") {
     out.push({ to: "/app/people", label: "Team", icon: "people" }); // M3: was only in Settings
     if (on("expenses")) out.push({ to: "/app/expenses", label: "Expenses", icon: "deals" });
     if (on("invoices")) out.push({ to: "/app/contacts/invoices", label: "Invoices", icon: "reports" });
+  }
+  if (sectionId === "workspace") {
+    out.push({ to: "/app/settings/team", label: "Team & Invites", icon: "team" });
+    out.push({ to: "/app/settings/connections", label: "Connections", icon: "connections" });
+    out.push({ to: "/app/settings/domains", label: "Domains", icon: "domains" });
+    out.push({ to: "/app/settings/admin", label: "Admin Console", icon: "admin" });
+    out.push({ to: "/app/settings/security", label: "Security & Devices", icon: "security" });
   }
   return out.filter((p) => !have.includes(p.to));
 }

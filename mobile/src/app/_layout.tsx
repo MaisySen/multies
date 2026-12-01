@@ -157,7 +157,7 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="chat/thread/[id]" options={{ title: "Thread" }} />
         <Stack.Screen name="chat/message/[id]" options={{ title: "" }} />
         <Stack.Screen name="chat/new" options={{ presentation: "modal", title: "New message" }} />
-        <Stack.Screen name="notifications" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.fg }, title: "Notifications" }} />
+        <Stack.Screen name="notifications" options={{ headerLargeTitle: false, title: "Notifications" }} />
         <Stack.Screen name="notification-settings" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.fg }, title: "Notification settings" }} />
         <Stack.Screen name="delete-account" options={{ title: "Delete account" }} />
         <Stack.Screen name="blocked" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.fg }, title: "Blocked people" }} />
@@ -178,6 +178,20 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="helpdesk" options={{ title: "Helpdesk" }} />
         <Stack.Screen name="ticket/[id]" options={{ title: "Ticket" }} />
         <Stack.Screen name="help-center" options={{ title: "Help Center" }} />
+        <Stack.Screen name="spaces" options={{ headerShown: false, title: "Team Spaces" }} />
+        <Stack.Screen name="space/[id]" options={{ headerShown: false, title: "Space" }} />
+        <Stack.Screen name="lobby" options={{ headerShown: false, title: "Company Lobby" }} />
+        <Stack.Screen name="dashboards" options={{ headerShown: false, title: "Dashboards" }} />
+        <Stack.Screen name="reports" options={{ headerShown: false, title: "Reports" }} />
+        <Stack.Screen name="agents" options={{ headerShown: false, title: "AI Agents" }} />
+        <Stack.Screen name="ai-control" options={{ headerShown: false, title: "AI Control" }} />
+        <Stack.Screen name="templates" options={{ headerShown: false, title: "Templates" }} />
+        <Stack.Screen name="link-library" options={{ headerShown: false, title: "Link Library" }} />
+        <Stack.Screen name="team-manage" options={{ headerShown: false, title: "Team" }} />
+        <Stack.Screen name="connections" options={{ headerShown: false, title: "Connections" }} />
+        <Stack.Screen name="domains" options={{ headerShown: false, title: "Domains" }} />
+        <Stack.Screen name="admin-console" options={{ headerShown: false, title: "Admin Console" }} />
+        <Stack.Screen name="security-devices" options={{ headerShown: false, title: "Security & Devices" }} />
       </Stack.Protected>
     </Stack>
     {signedIn && <HeldSendBar />}

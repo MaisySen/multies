@@ -106,7 +106,8 @@ describe("where pages open", () => {
     expect(nativeRoute("/app/approvals")).toBe("/review"); // a stack screen: hidden tab routes do not open on Android
     expect(nativeRoute("/app/social/inbox")).toBe("/social?tab=inbox");
     expect(nativeRoute("/app/settings/mail")).toBe("/mail-settings");
-    expect(nativeRoute("/app/dashboards")).toBeNull();
+    expect(nativeRoute("/app/dashboards")).toBe("/dashboards");
+    expect(nativeRoute("/app/settings/webhooks")).toBeNull();
   });
   test("appPathOf only accepts this server's /app pages", () => {
     expect(appPathOf("https://multies.si/app/goals?x=1", "https://multies.si")).toBe("/app/goals?x=1");

@@ -110,13 +110,13 @@ export function TriageInbox({ tab = false }: { tab?: boolean }) {
         <Segmented label="Notification view" value={view} onChange={(v) => { tick(); setView(v); }}
           options={TRIAGE_VIEWS.map((v) => ({ id: v.id, label: counts[v.id] ? `${v.label} ${counts[v.id]}` : v.label }))} />
         {view === "inbox" && items.length ? (
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Text style={font.small}>Swipe right for done, left to snooze</Text>
-            <Button label="Mark all done" variant="ghost" icon="check" onPress={markAllDone} testID="mark-all-done" style={{ minHeight: 36 }} />
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+            <Text style={[font.small, { flexShrink: 1 }]}>Swipe right for done, left to snooze</Text>
+            <Button label="Mark all done" variant="ghost" icon="check" onPress={markAllDone} testID="mark-all-done" style={{ minHeight: 36, paddingHorizontal: space.sm }} />
           </View>
         ) : null}
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xxl * 3 }}
+      <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + space.xxl * 2 }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brand} />}>
         {mode.kind === "loading" && q.isPending ? <Loading /> : q.error && !items.length ? (
           <EmptyState icon="alert-circle" title="Couldn't load notifications" body={q.error.message} action={<Button label="Try again" variant="secondary" onPress={() => q.refetch()} />} />

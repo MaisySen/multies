@@ -13,7 +13,8 @@ import { CustomFields } from "@/components/custom-fields";
 import { ChecklistSection } from "@/components/checklist";
 import { TaskRuns } from "@/components/runs";
 import { LinkedText } from "@/components/linked-text";
-import { useAssignees, useTask, useTaskMutations } from "@/lib/queries";
+import { useAssignees, useProjects, useTask, useTaskMutations } from "@/lib/queries";
+import type { ProjectWithMeta } from "@/lib/mpar5";
 import { assigneeLabel, isAgentLike, pickable } from "@/lib/assignees"; // Round 2 (PR 23)
 import { useOffline } from "@/lib/offline";
 import { PRIORITIES, STATUSES, dayFrom, dayLabel, dueLabel, nextMonday, senderName } from "@/lib/tasks";
@@ -26,6 +27,7 @@ export default function TaskDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useTask(id);
   const people = useAssignees();
+  const projectsQ = useProjects();
   const m = useTaskMutations();
   const offline = useOffline();
   const t = q.data?.task;
@@ -45,6 +47,8 @@ export default function TaskDetail() {
   if (q.isPending) return <Loading />;
   if (!t || !q.data) return <EmptyState icon="check-square" title="Task not found" body="It may have been deleted, or it isn't shared with you." />;
   const d = q.data;
+  const project = (projectsQ.data as ProjectWithMeta[] | undefined)?.find((p) => p.id === t.projectId);
+  const customStatuses = project?.statuses && project.statuses.length > 0 ? project.statuses : null;
 
   const save = (patch: TaskPatch, withVersion = false) => m.update.mutate({ id: t.id, patch: withVersion ? { ...patch, version: t.version } : patch }, {
     onError: (e) => Alert.alert(e instanceof ApiError && e.status === 409 ? "Changed somewhere else" : "That didn't save",
@@ -100,8 +104,39 @@ export default function TaskDetail() {
           style={{ ...font.title, fontSize: 26, lineHeight: 32, paddingVertical: 4 }}
           onEndEditing={() => title.trim() && title !== t.title && save({ title: title.trim() }, true)} />
         <View accessibilityRole="radiogroup" accessibilityLabel="Status">
-          <Segmented label="Status" value={t.status} options={STATUSES.map((s) => ({ id: s.id, label: s.label }))}
-            onChange={(v) => { if (v === t.status) return; if (v === "done") { success(); recordTaskCompleted(); } else tick(); save({ status: v }); }} />
+          {customStatuses && customStatuses.length > 3 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }} testID="custom-status-strip">
+              {customStatuses.map((s) => {
+                const active = t.statusId ? t.statusId === s.id : t.status === s.category;
+                return (
+                  <Pressable key={s.id} testID={`status-chip-${s.id}`} accessibilityRole="radio" accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      if (active) return;
+                      if (s.category === "done") { success(); recordTaskCompleted(); } else tick();
+                      save({ statusId: s.id, status: s.category });
+                    }}
+                    style={{
+                      flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, minHeight: 38,
+                      borderRadius: radius.pill, borderWidth: 1,
+                      borderColor: active ? colors.brand : colors.line,
+                      backgroundColor: active ? colors.brandSoft : colors.surface,
+                    }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: s.color || colors.brand }} />
+                    <Text style={{ color: active ? colors.brand : colors.fg, fontWeight: "600", fontSize: 14 }}>{s.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : (
+            <Segmented label="Status" value={t.status}
+              options={(customStatuses ?? STATUSES.map((s) => ({ id: s.id, name: s.label, category: s.id }))).map((s) => ({ id: s.category, label: s.name }))}
+              onChange={(v) => {
+                if (v === t.status) return;
+                const match = customStatuses?.find((s) => s.category === v);
+                if (v === "done") { success(); recordTaskCompleted(); } else tick();
+                save(match ? { statusId: match.id, status: match.category } : { status: v });
+              }} />
+          )}
         </View>
       </View>
 

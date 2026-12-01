@@ -1,24 +1,42 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, TextInput, View } from "react-native";
 import { ActionSheet, type SheetOption } from "./action-sheet";
 import { useAssignees, useTaskMutations } from "@/lib/queries";
 import { TASK_MENU, command, commandTitle, createHandlers, type CommandId } from "@/lib/commands";
+import type { ProjectStatus } from "@/lib/mpar5";
 import { PRIORITIES, STATUSES, dayFrom, nextMonday, type Task } from "@/lib/tasks";
 import { tick } from "@/lib/haptics";
 import type { AssigneeId, TaskPatch } from "@/api/types";
 import { colors, radius, space } from "@/theme";
 
-type Field = "status" | "assignee" | "priority" | "label" | "due";
+export type TaskActionField = "status" | "assignee" | "priority" | "label" | "due";
 
 /**
- * R31: long-press on a task row. The first sheet lists the registry's task commands; each opens a
- * picker for that field. Changes save at once (optimistic, put back if the server says no).
+ * R31 + MPAR5: long-press or explicit quick-action tap on a task row.
+ * Supports project-custom statuses and opening a specific field picker directly.
  */
-export function TaskActions({ task, knownLabels = [], onClose }: { task: Task | null; knownLabels?: string[]; onClose: () => void }) {
-  const [field, setField] = useState<Field | null>(null);
+export function TaskActions({
+  task,
+  knownLabels = [],
+  projectStatuses,
+  initialField = null,
+  onClose,
+}: {
+  task: Task | null;
+  knownLabels?: string[];
+  projectStatuses?: ProjectStatus[];
+  initialField?: TaskActionField | null;
+  onClose: () => void;
+}) {
+  const [field, setField] = useState<TaskActionField | null>(initialField);
   const [newLabel, setNewLabel] = useState("");
   const assignees = useAssignees();
   const { update } = useTaskMutations();
+
+  useEffect(() => {
+    setField(initialField ?? null);
+  }, [initialField, task?.id]);
+
   if (!task) return null;
 
   const close = () => { setField(null); setNewLabel(""); onClose(); };
@@ -39,8 +57,20 @@ export function TaskActions({ task, knownLabels = [], onClose }: { task: Task | 
   let options: SheetOption[] = [];
   let pick: (id: string) => void = () => {};
   if (field === "status") {
-    options = STATUSES.map((s) => ({ id: s.id, label: s.label, selected: task.status === s.id }));
-    pick = (id) => save({ status: id as Task["status"] });
+    if (projectStatuses && projectStatuses.length > 0) {
+      options = projectStatuses.map((s) => ({
+        id: s.id,
+        label: s.name,
+        selected: task.statusId ? task.statusId === s.id : task.status === s.category,
+      }));
+      pick = (id) => {
+        const picked = projectStatuses.find((s) => s.id === id);
+        if (picked) save({ statusId: picked.id, status: picked.category });
+      };
+    } else {
+      options = STATUSES.map((s) => ({ id: s.id, label: s.label, selected: task.status === s.id }));
+      pick = (id) => save({ status: id as Task["status"] });
+    }
   } else if (field === "priority") {
     options = PRIORITIES.map((p) => ({ id: p.id, label: p.label, icon: "flag", selected: task.priority === p.id }));
     pick = (id) => save({ priority: id as Task["priority"] });

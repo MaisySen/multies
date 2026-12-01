@@ -3,6 +3,7 @@ import { m4Route, sampleM4 } from "./m4";
 import { mpar2Route, sampleMpar2 } from "./mpar2";
 import { mpar3Route, sampleMpar3, SAMPLE_CONNECTION } from "./mpar3";
 import { mpar4Route, sampleMpar4 } from "./mpar4";
+import { mpar5Route, sampleMpar5 } from "./mpar5";
 import { SAMPLE_NAV_MENU } from "./nav-menu";
 import { dealsRoute, sampleDeals } from "./deals";
 import { expensesRoute, sampleExpenses } from "./expenses";
@@ -37,6 +38,7 @@ export class SampleTransport implements Transport {
   private mpar2 = sampleMpar2();
   private mpar3 = sampleMpar3(Date.now());
   private mpar4 = sampleMpar4(Date.now());
+  private mpar5 = sampleMpar5(Date.now());
   private chat = sampleChat(Date.now(), this.data.work, this.data.messages);
   private email = sampleEmail(Date.now());
   private runs = sampleRuns(Date.now(), this.data.work);
@@ -74,6 +76,7 @@ export class SampleTransport implements Transport {
     this.m4 = sampleM4(Date.now());
     this.mpar3 = sampleMpar3(Date.now());
     this.mpar4 = sampleMpar4(Date.now());
+    this.mpar5 = sampleMpar5(Date.now());
     this.expenseStore = { items: sampleExpenses(), seq: 1 };
     this.blocks = [];
     this.reports = 0;
@@ -121,6 +124,28 @@ export class SampleTransport implements Transport {
     // 1.10.5: social posts and accounts.
     const social = socialRoute(this.social, method, path.startsWith("/social/inbox") ? rawPath : path, body, Date.now());
     if (social !== undefined) return json(social);
+
+    // MPAR5: Tasks overhaul, Spaces, Lobby, Dashboards, Reports, Agents, AI Control, Templates, Admin & Security.
+    const mp5 = mpar5Route(this.mpar5, d.work, method, path, body, params, {
+      addShortLink: (url, code, title) => {
+        const slug = code || `m${++this.seq}`;
+        const created = {
+          id: `ln_${this.seq}`,
+          code: slug,
+          shortUrl: `https://mul.ti/${slug}`,
+          url,
+          title: title || url,
+          tags: [],
+          enabled: true,
+          status: "active",
+          clicks: 0,
+          lastClickAt: null,
+        };
+        this.m4.links.unshift(created);
+        return created;
+      },
+    });
+    if (mp5 !== undefined) return json(mp5);
 
     // 1.10.7: Inbox tabs, labels, snoozed mail and mail rules.
     const extras = mailExtrasRoute(this.mail, this.data.messages, method, path, params, body, Date.now());
