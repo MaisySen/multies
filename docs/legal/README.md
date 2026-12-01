@@ -25,3 +25,9 @@ The app sets only strictly necessary cookies (the Better Auth session and its si
 | Correction (APP 13) | Profile settings, or by email. |
 | Erasure (GDPR Article 17) | Settings, Account, Delete account. Sole owners of shared workspaces must transfer ownership first. Backups expire within 30 days. |
 | Audit evidence | Activity, Audit log, Export CSV. |
+
+## Workspace compliance and retention controls (November 2026)
+
+- **Legal-hold domain protection (Track 1 PR `#83`)**: Releasing a claimed domain preserves mailboxes under legal hold instead of removing held records.
+- **Compliance Search and owner notice (Wave L PR `#89`)**: Admins run eDiscovery queries in Workspace Admin with a required business reason logged to the audit trail; affected mailbox owners receive notice.
+- **Enterprise identity & offboarding (Wave L PR `#89`)**: Per-workspace OIDC/SAML 2.0 SSO, SCIM 2.0 deprovisioning, retention policy settings, session revocation, and guided person offboarding wizards operate under workspace admin audit logging.

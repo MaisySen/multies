@@ -632,3 +632,8 @@ Admin and full workspace keys only; an agent member's key gets 403.
 | `duplicate_task` | Copy a task (new number, first to-do status) with notes, assignee, priority, dates, labels, type, estimate, sprint, repeat rule and custom fields; by default also its subtasks (3 levels, 200 tasks) and checklist (unticked). Options: `title`, `projectId`, `subtasks`, `checklist`, `assignee`, `dependencies` |
 
 `search_tasks` also takes `is:watching` for the tasks you watch.
+
+## Workspace AI and OAuth grant hardening (November 2026)
+
+- **Unified Workspace Agent (Track 2, PR `#86`)**: The built-in Workspace AI (`/app/ai`, `/api/ask/*`) runs a bounded multi-step tool-calling loop over workspace Mail, Tasks, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk using the workspace's connected AI provider key first (or Workers AI fallback), while keeping write operations behind human-clicked Action Preview Cards and persisting Team AI memory and reusable versioned skills.
+- **OAuth and agent safety (Track 1, PR `#84`)**: Connected AI apps enforce stricter OAuth consent and per-grant limits across devices, filter Multies' own account/reset messages out of AI context and search previews, preserve human-only approval rules for agent guest invites and sends, and support optional expiry (`expiresInDays`) on API keys.
