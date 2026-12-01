@@ -19,6 +19,7 @@ import {
   type WorkspaceSessionView,
 } from "@/shared/admin-compliance";
 import { hasWorkspacePermission, isPrivilegedRole, type WorkspaceRole } from "@/shared/roles";
+import { listAuth0GuardHints } from "../auth/auth0-mfa";
 
 type SecurityActor = Pick<AuthContext, "orgId" | "userId" | "email" | "role" | "sessionId">;
 
@@ -228,11 +229,15 @@ export async function listWorkspaceSessions(
     ),
   ]);
 
+  const auth0Hints = await listAuth0GuardHints(deps, userIds);
   const pkMap = new Map(passkeyCounts.map((r) => [r.userId, Number(r.n)]));
   const memberMap = new Map(memberRows.map((m) => [m.userId, m]));
 
   const summaries: MemberMfaSummary[] = memberRows.map((m) => {
     const pkCount = pkMap.get(m.userId) ?? 0;
+    const a0 = auth0Hints.get(m.userId);
+    const hasTwoFactor = !!m.twoFactorEnabled || !!a0?.mfa;
+    const effectivePasskeyCount = pkCount + (a0?.passkey && pkCount === 0 ? 1 : 0);
     const mySessions = sessionRows.filter((s) => s.userId === m.userId);
     const last = mySessions[0]?.updatedAt ? new Date(mySessions[0].updatedAt).toISOString() : null;
     return {
@@ -240,9 +245,9 @@ export async function listWorkspaceSessions(
       name: m.name,
       email: m.email,
       role: m.role as WorkspaceRole,
-      twoFactorEnabled: !!m.twoFactorEnabled,
-      passkeyCount: pkCount,
-      mfaSatisfied: !!m.twoFactorEnabled || pkCount > 0,
+      twoFactorEnabled: hasTwoFactor,
+      passkeyCount: effectivePasskeyCount,
+      mfaSatisfied: hasTwoFactor || effectivePasskeyCount > 0,
       activeSessions: mySessions.length,
       lastActiveAt: last,
     };

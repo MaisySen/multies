@@ -59,6 +59,7 @@ export async function secondFactorChangeRefusal(
   const { isProtectedAccount } = await import("../services/console/users");
   if (!isProtectedAccount(deps.config, { id: auth.userId, email: auth.email, role: auth.platformRole ?? null })) return null;
   if (await meetsTwoFactorRule(deps, auth)) return null;
+  if (usesOperatorIdpMfa(deps) && auth.loginMethod === "auth0") return "provider_two_step_required";
   return auth.twoFactor ? "no_second_factor_this_session" : "not_enrolled";
 }
 

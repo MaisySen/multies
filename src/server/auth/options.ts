@@ -35,6 +35,7 @@ import { accountLinkingOptions, afterAccountLinked } from "./linking";
 import { localPasswordEnabled } from "./config";
 import { multiesAuthPlugin } from "./mobile";
 import { noteOperatorMfaSignIn, PAPE_MFA_ACR, persistOperatorIdpMfaProof, sessionHasOperatorIdpMfa } from "./operator-idp-mfa";
+import { persistAuth0MfaProof, wantsAuth0StepUpMfa } from "./auth0-mfa";
 import { clearFailures, lockedUntil, recordFailure } from "../services/lockout";
 import { audit } from "../services/audit";
 import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
@@ -329,7 +330,7 @@ export function authOptions(deps: Deps) {
         }
         if (
           ctx.path === "/sign-in/social" && ctx.request && ctx.body?.provider === "auth0" &&
-          !ctx.body.idToken && await noteOperatorMfaSignIn(deps, ctx.body.callbackURL)
+          !ctx.body.idToken && (await noteOperatorMfaSignIn(deps, ctx.body.callbackURL) || wantsAuth0StepUpMfa(deps, ctx.body.callbackURL))
         ) {
           ctx.body.additionalParams = { ...ctx.body.additionalParams, acr_values: PAPE_MFA_ACR, max_age: "0" };
         }
@@ -496,6 +497,7 @@ export function authOptions(deps: Deps) {
           },
           after: async (session, ctx) => {
             await persistOperatorIdpMfaProof(deps, session, ctx);
+            await persistAuth0MfaProof(deps, session, ctx);
           },
         },
       },

@@ -66,3 +66,90 @@ export async function sendAuth0PasswordReset(idp: { domain: string; clientId: st
 
 /** For tests: forget the cached token. */
 export function resetAuth0TokenCache() { cached = null; }
+
+export interface Auth0AuthMethod {
+  id: string;
+  type: string;
+  name?: string;
+  confirmed?: boolean;
+  createdAt?: string;
+  lastUsedAt?: string;
+  keyId?: string;
+}
+
+/** Lists a user's enrolled Auth0 authentication methods via Management API v2. */
+export async function listAuth0AuthMethods(
+  m: Mgmt | undefined,
+  auth0UserId: string,
+): Promise<{ ok: boolean; methods: Auth0AuthMethod[] }> {
+  if (!m || !auth0UserId) return { ok: false, methods: [] };
+  try {
+    const r = await call(m, "GET", `/users/${encodeURIComponent(auth0UserId)}/authentication-methods`);
+    if (r.status === 404) return { ok: true, methods: [] };
+    if (!r.ok) return { ok: false, methods: [] };
+    const raw = (await r.json().catch(() => null)) as unknown;
+    const rows = Array.isArray(raw) ? raw : [];
+    const methods: Auth0AuthMethod[] = [];
+    for (const item of rows) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const id = typeof o.id === "string" ? o.id : "";
+      const type = typeof o.type === "string" ? o.type : "";
+      if (!id || !type) continue;
+      methods.push({
+        id,
+        type,
+        name: typeof o.name === "string" ? o.name : undefined,
+        confirmed: typeof o.confirmed === "boolean" ? o.confirmed : undefined,
+        createdAt: typeof o.created_at === "string" ? o.created_at : undefined,
+        lastUsedAt: typeof o.last_used_at === "string" ? o.last_used_at : undefined,
+        keyId: typeof o.key_id === "string" ? o.key_id : undefined,
+      });
+    }
+    return { ok: true, methods };
+  } catch {
+    return { ok: false, methods: [] };
+  }
+}
+
+/** Deletes a specific Auth0 authentication method by ID for a linked Auth0 user. */
+export async function deleteAuth0AuthMethod(
+  m: Mgmt | undefined,
+  auth0UserId: string,
+  methodId: string,
+): Promise<{ ok: boolean; status?: number }> {
+  if (!m || !auth0UserId || !methodId) return { ok: false };
+  try {
+    const r = await call(
+      m,
+      "DELETE",
+      `/users/${encodeURIComponent(auth0UserId)}/authentication-methods/${encodeURIComponent(methodId)}`,
+    );
+    return { ok: r.ok || r.status === 404, status: r.status };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Creates an Auth0 Guardian MFA enrollment ticket URL for interactive two-step setup. */
+export async function createAuth0MfaEnrollmentTicket(
+  m: Mgmt | undefined,
+  auth0UserId: string,
+  opts?: { sendMail?: boolean },
+): Promise<{ ticketId: string; ticketUrl: string } | null> {
+  if (!m || !auth0UserId) return null;
+  try {
+    const r = await call(m, "POST", "/guardian/enrollments/ticket", {
+      user_id: auth0UserId,
+      send_mail: opts?.sendMail ?? false,
+    });
+    if (!r.ok) return null;
+    const raw = (await r.json().catch(() => null)) as Record<string, unknown> | null;
+    const ticketId = typeof raw?.ticket_id === "string" ? raw.ticket_id : "";
+    const ticketUrl = typeof raw?.ticket_url === "string" ? raw.ticket_url : "";
+    if (!ticketUrl) return null;
+    return { ticketId, ticketUrl };
+  } catch {
+    return null;
+  }
+}

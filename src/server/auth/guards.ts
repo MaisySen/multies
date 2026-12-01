@@ -11,6 +11,7 @@ import { newId } from "../lib/crypto";
 import { audit } from "../services/audit";
 import { authFor } from "./options";
 import { adminMfaState, isMfaEnrollmentPath, userHasPasskey } from "./admin-mfa";
+import { getAuth0GuardHints, sessionHasAuth0Mfa } from "./auth0-mfa";
 import { ssoBlocks } from "./session";
 import { workspaceMark } from "./workspace-mark";
 import { DEFAULT_COUNTRY, DEFAULT_TIMEZONE, isCountry } from "@/shared/locale";
@@ -155,10 +156,23 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   const wsScope = wsPolicy?.mfaScope ?? "off";
   const wsEnforced = wsScope === "all" || (wsScope === "admins" && isPrivilegedRole(member.role));
   const globalEnforced = deps.config.adminMfaRequired && isPrivilegedRole(member.role);
-  const needsPasskeyCheck = !isDemo && !impersonation && (globalEnforced || wsEnforced) && (!!wsPolicy?.requirePasskey || !s.user.twoFactorEnabled);
-  const hasPasskey = needsPasskeyCheck ? await userHasPasskey(deps, s.user.id) : false;
+  const checkAuth0Mfa = !isDemo && !impersonation && (globalEnforced || wsEnforced) && loginMethod === "auth0" && !!deps.config.auth.auth0
+    && (!s.user.twoFactorEnabled || !!wsPolicy?.requirePasskey);
+  let auth0HasMfa = false;
+  let auth0HasPasskey = false;
+  if (checkAuth0Mfa) {
+    const [sessMfa, hints] = await Promise.all([
+      !s.user.twoFactorEnabled ? sessionHasAuth0Mfa(deps, s.user.id, s.session.id) : Promise.resolve(false),
+      getAuth0GuardHints(deps, s.user.id),
+    ]);
+    auth0HasMfa = sessMfa || hints.mfa;
+    auth0HasPasskey = hints.passkey;
+  }
+  const effectiveTwoFactor = !!s.user.twoFactorEnabled || auth0HasMfa;
+  const needsPasskeyCheck = !isDemo && !impersonation && (globalEnforced || wsEnforced) && (!!wsPolicy?.requirePasskey || !effectiveTwoFactor);
+  const hasPasskey = auth0HasPasskey || (needsPasskeyCheck ? await userHasPasskey(deps, s.user.id) : false);
   const mfa = adminMfaState({
-    role: member.role, isDemo, impersonating: !!impersonation, twoFactorEnabled: !!s.user.twoFactorEnabled, hasPasskey,
+    role: member.role, isDemo, impersonating: !!impersonation, twoFactorEnabled: effectiveTwoFactor, hasPasskey,
     memberCreatedAt: member.createdAt instanceof Date ? member.createdAt : new Date(member.createdAt),
     now: deps.now(), required: deps.config.adminMfaRequired, rolloutAt: deps.config.adminMfaRolloutAt,
     workspaceMfaScope: wsScope,
