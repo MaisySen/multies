@@ -5512,3 +5512,43 @@ export const orgScimMappings = sqliteTable("org_scim_mappings", {
   primaryKey({ columns: [t.orgId, t.resourceType, t.externalId] }),
   index("org_scim_mappings_internal_idx").on(t.orgId, t.resourceType, t.internalId),
 ]);
+
+/** Wave P (Module 13): direct ClickUp & Notion live API work sync connections. */
+export const workSyncConnections = sqliteTable("work_sync_connections", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  provider: text("provider", { enum: ["clickup", "notion"] }).notNull(),
+  name: text("name").notNull(),
+  sourceId: text("source_id").notNull(),
+  targetProjectId: text("target_project_id").references(() => projects.id, { onDelete: "set null" }),
+  tokenEnc: text("token_enc").notNull(),
+  tokenHint: text("token_hint").notNull(),
+  status: text("status", { enum: ["active", "paused", "error"] }).notNull().default("active"),
+  lastSyncedAt: integer("last_synced_at"),
+  lastError: text("last_error"),
+  lastSummaryJson: text("last_summary_json"),
+  createdBy: text("created_by"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, (t) => [
+  index("work_sync_connections_org_idx").on(t.orgId, t.provider),
+]);
+
+/** Wave P (Module 13): audit/run log per ClickUp or Notion work sync execution. */
+export const workSyncRuns = sqliteTable("work_sync_runs", {
+  id: text("id").primaryKey(),
+  connectionId: text("connection_id").notNull().references(() => workSyncConnections.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  actorUserId: text("actor_user_id"),
+  status: text("status", { enum: ["ok", "partial", "error"] }).notNull(),
+  fetchedCount: integer("fetched_count").notNull().default(0),
+  createdCount: integer("created_count").notNull().default(0),
+  updatedCount: integer("updated_count").notNull().default(0),
+  skippedCount: integer("skipped_count").notNull().default(0),
+  errorMessage: text("error_message"),
+  startedAt: integer("started_at").notNull(),
+  finishedAt: integer("finished_at").notNull(),
+}, (t) => [
+  index("work_sync_runs_conn_idx").on(t.connectionId, t.startedAt),
+  index("work_sync_runs_org_idx").on(t.orgId, t.startedAt),
+]);

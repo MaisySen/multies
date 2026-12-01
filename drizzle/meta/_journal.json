@@ -1247,6 +1247,13 @@
                         "when":  1794300201000,
                         "tag":  "0201_wave_l_admin_compliance_sso",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  199,
+                        "version":  "6",
+                        "when":  1794300202000,
+                        "tag":  "0202_work_sync_connections",
+                        "breakpoints":  true
                     }
                 ]
 }
