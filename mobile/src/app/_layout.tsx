@@ -166,6 +166,18 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="free-address" options={{ title: "Free address" }} />
         <Stack.Screen name="mail-settings" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.fg }, title: "Mail" }} />
         <Stack.Screen name="mail-rule/[id]" options={{ title: "Rule" }} />
+        <Stack.Screen name="ask" options={{ title: "Workspace AI" }} />
+        <Stack.Screen name="contracts" options={{ title: "Contracts" }} />
+        <Stack.Screen name="contract/[id]" options={{ title: "Contract" }} />
+        <Stack.Screen name="booking-poll/[id]" options={{ title: "Time poll" }} />
+        <Stack.Screen name="booking-event/[id]" options={{ title: "Event" }} />
+        <Stack.Screen name="tables" options={{ title: "Tables" }} />
+        <Stack.Screen name="table/[id]" options={{ title: "Table" }} />
+        <Stack.Screen name="sites" options={{ title: "Sites" }} />
+        <Stack.Screen name="site-page/[id]" options={{ title: "Page" }} />
+        <Stack.Screen name="helpdesk" options={{ title: "Helpdesk" }} />
+        <Stack.Screen name="ticket/[id]" options={{ title: "Ticket" }} />
+        <Stack.Screen name="help-center" options={{ title: "Help Center" }} />
       </Stack.Protected>
     </Stack>
     {signedIn && <HeldSendBar />}

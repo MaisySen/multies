@@ -113,6 +113,12 @@ const NATIVE: Record<string, string> = {
   "/app/contacts/invoices": "/invoices", "/app/scheduling": "/scheduling", "/app/tools/links": "/links",
   // MPAR3 (1.10.15): Calendar with its settings, and One inbox.
   "/app/calendar": "/calendar", "/app/settings/calendar": "/calendar-settings", "/app/one-inbox": "/one-inbox",
+  // MPAR4: Workspace AI Ask, Contracts, Tables, Sites, Helpdesk, Help Center.
+  "/app/ai": "/ask", "/app/tools/ask": "/ask",
+  "/app/tools/contracts": "/contracts", "/app/tools/templates": "/contracts",
+  "/app/tables": "/tables",
+  "/app/docs/sites": "/sites",
+  "/app/inbox/helpdesk": "/helpdesk", "/app/docs/help-center": "/help-center",
 };
 /** The app screen for a web page, or null when it opens on the web. Tasks needs the app's tasks switch. */
 export function nativeRoute(to: string, opts: { tasks: boolean } = { tasks: true }): string | null {
@@ -120,6 +126,10 @@ export function nativeRoute(to: string, opts: { tasks: boolean } = { tasks: true
   if (path === "/app/tasks" && !opts.tasks) return null;
   const inv = /^\/app\/contacts\/invoices\/([^/]+)$/.exec(path);
   if (inv) return `/invoice/${inv[1]}`;
+  const spg = /^\/app\/docs\/sites\/([^/]+)$/.exec(path);
+  if (spg) return `/site-page/${spg[1]}`;
+  const tbl = /^\/app\/tables\/([^/]+)$/.exec(path);
+  if (tbl) return `/table/${tbl[1]}`;
   return NATIVE[path] ?? null;
 }
 
@@ -165,7 +175,13 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
   const out: MenuPage[] = [];
   // MPAR3: Calendar sits with Tasks (on the web it is a tasks view), One inbox with Mail where it is switched on.
   if (sectionId === "tasks") out.push({ to: "/app/calendar", label: "Calendar", icon: "calendar" });
-  if (sectionId === "mail" && on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "One inbox", icon: "inbox" });
+  if (sectionId === "mail") {
+    if (on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "One inbox", icon: "inbox" });
+    if (on("helpdesk")) out.push({ to: "/app/inbox/helpdesk", label: "Helpdesk", icon: "help" });
+  }
+  if (sectionId === "agents" && on("askR110")) out.push({ to: "/app/ai", label: "Workspace AI", icon: "agents" });
+  if (sectionId === "tools" && on("contractsR108")) out.push({ to: "/app/tools/contracts", label: "Contracts", icon: "reports" });
+  if (sectionId === "docs" && on("tablesR125")) out.push({ to: "/app/tables", label: "Tables", icon: "columns" });
   if (sectionId === "contacts") {
     out.push({ to: "/app/people", label: "Team", icon: "people" }); // M3: was only in Settings
     if (on("expenses")) out.push({ to: "/app/expenses", label: "Expenses", icon: "deals" });

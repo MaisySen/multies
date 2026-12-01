@@ -10,9 +10,9 @@ export interface PMNode { type?: string; text?: string; content?: PMNode[]; attr
 
 // ---------------------------------------------------------------- tree
 
-export interface TreeNode { id: string; title: string; parentId: string | null; position: number; projectId: string | null; updatedAt: string; depth: number; children: TreeNode[]; kind?: "whiteboard" }
+export interface TreeNode { id: string; title: string; parentId: string | null; position: number; projectId: string | null; updatedAt: string; depth: number; children: TreeNode[]; kind?: "whiteboard" | "table" }
 export interface DocTree { tree: TreeNode[]; count: number; truncated: boolean; maxDepth: number }
-export interface TreeRow { id: string; title: string; depth: number; hasChildren: boolean; kind: "doc" | "whiteboard"; updatedAt: string; path: string[] }
+export interface TreeRow { id: string; title: string; depth: number; hasChildren: boolean; kind: "doc" | "whiteboard" | "table"; updatedAt: string; path: string[] }
 
 export const untitled = (t: string | null | undefined) => (t && t.trim() ? t.trim() : "Untitled");
 
@@ -38,7 +38,7 @@ export function treeRows(tree: TreeNode[], opts: { open?: Set<string>; query?: s
     for (const n of [...nodes].sort((a, b) => a.position - b.position)) {
       if (q && !keep.has(n.id)) continue;
       const kids = n.children ?? [];
-      out.push({ id: n.id, title: untitled(n.title), depth, hasChildren: kids.length > 0, kind: n.kind === "whiteboard" ? "whiteboard" : "doc", updatedAt: n.updatedAt, path });
+      out.push({ id: n.id, title: untitled(n.title), depth, hasChildren: kids.length > 0, kind: n.kind === "whiteboard" ? "whiteboard" : n.kind === "table" ? "table" : "doc", updatedAt: n.updatedAt, path });
       if (kids.length && (q || opts.open?.has(n.id))) walk(kids, depth + 1, [...path, untitled(n.title)], guard + 1);
     }
   };

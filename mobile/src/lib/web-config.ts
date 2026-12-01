@@ -8,13 +8,16 @@ import { useSession } from "./session";
  */
 export interface WebConfig {
   filesPlus?: boolean; docsPlus?: boolean; searchR98?: boolean; maps?: boolean; mailArchive?: boolean; davSync?: boolean;
-  tools?: boolean; toolFeatures?: string[]; [k: string]: unknown;
+  tools?: boolean; toolFeatures?: string[];
+  contractsR108?: boolean; askR110?: boolean; bookingPlus?: boolean; tablesR125?: boolean; sites?: boolean; helpCenter?: boolean; helpdesk?: boolean;
+  [k: string]: unknown;
 }
 
 export const SAMPLE_WEB_CONFIG: WebConfig = {
-  filesPlus: true, docsPlus: true, searchR98: true, maps: true, mailArchive: true, davSync: true, tools: true, toolFeatures: ["merge_plus_r109", "secrets"],
+  filesPlus: true, docsPlus: true, searchR98: true, maps: true, mailArchive: true, davSync: true, tools: true, toolFeatures: ["merge_plus_r109", "secrets", "ask_r110", "contracts"],
   expenses: true, invoices: true, // M2 (1.10.10)
   inboxTd6: true, // MPAR3: One inbox
+  contractsR108: true, askR110: true, bookingPlus: true, tablesR125: true, sites: true, helpCenter: true, helpdesk: true, // MPAR4
 };
 
 export const webConfigKey = (mode: string) => ["web-config", mode] as const;

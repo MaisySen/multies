@@ -1,0 +1,317 @@
+/**
+ * MPAR4: Workspace AI (Ask) screen on the phone.
+ * Multi-turn conversations across mail, tasks, docs, tables, chat, deals, and helpdesk,
+ * with linked source citations, human-approved Action Preview Cards, and Save as Doc.
+ */
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Badge, Banner, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
+import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { useOffline } from "@/lib/offline";
+import { useSession } from "@/lib/session";
+import { tr } from "@/i18n";
+import { tick } from "@/lib/haptics";
+import { openWeb } from "@/lib/web-open";
+import { colors, font, radius, space } from "@/theme";
+import { askSourceNativeRoute, cleanQuestion, proposalStatusLabel, type AskMessage } from "@/lib/mpar4";
+import { useAskActions, useAskState, useAskThread, useAskThreads } from "@/lib/mpar4-queries";
+
+export default function AskScreen() {
+  const insets = useSafeAreaInsets();
+  const offline = useOffline();
+  const { me } = useSession();
+  const state = useAskState();
+  const threads = useAskThreads();
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [freshChat, setFreshChat] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const activeThreadId = freshChat ? null : threadId ?? threads.data?.[0]?.id ?? null;
+  const activeThread = useAskThread(activeThreadId);
+  const actions = useAskActions();
+
+  const header = (
+    <ScreenHeader
+      title={tr("m.mpar4.ask_title")}
+      right={
+        <Pressable
+          onPress={() => {
+            tick();
+            setFreshChat(true);
+            setThreadId(null);
+            setStatusNotice(null);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={tr("m.mpar4.ask_new_chat")}
+          testID="ask-new-chat"
+          style={({ pressed }) => [st.headerBtn, pressed && { opacity: 0.6 }]}
+        >
+          <Icon name="plus" size={18} color={colors.brand} />
+          <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 15 }}>{tr("m.mpar4.ask_new_chat")}</Text>
+        </Pressable>
+      }
+    />
+  );
+
+  if (!me?.organization) {
+    return (
+      <View style={st.screen} testID="ask-screen">
+        {header}
+        <EmptyState icon="lock" title="Workspace AI is for members" body="Sign in to a workspace to ask questions across your items." />
+      </View>
+    );
+  }
+  if (state.isPending) {
+    return (
+      <View style={st.screen} testID="ask-screen">
+        {header}
+        <Loading label="Loading Workspace AI" rows={5} variant="task" />
+      </View>
+    );
+  }
+  if (state.isError) {
+    return (
+      <View style={st.screen} testID="ask-error">
+        {header}
+        <Problem q={state} what="Workspace AI" testID="ask" />
+      </View>
+    );
+  }
+
+  const s = state.data;
+  if (!s.available) {
+    return (
+      <View style={st.screen} testID="ask-unavailable">
+        {header}
+        <EmptyState
+          icon="sparkle"
+          title="Workspace AI is turned off"
+          body={s.reason || "An admin can enable Workspace AI and connect a model key in Settings."}
+          action={s.canEnable ? <Button label="Open AI settings" variant="secondary" onPress={() => openWeb("/app/ai")} /> : undefined}
+        />
+      </View>
+    );
+  }
+
+  const send = async (textOverride?: string) => {
+    const res = cleanQuestion(textOverride ?? question);
+    if (!res.ok) {
+      setFormError(res.error);
+      return;
+    }
+    setFormError(null);
+    setStatusNotice(null);
+    try {
+      const reply = await actions.ask.mutateAsync({ question: res.text, threadId: activeThreadId });
+      setFreshChat(false);
+      setThreadId(reply.thread.id);
+      if (!textOverride) setQuestion("");
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Could not send question.");
+    }
+  };
+
+  const openSource = (url: string) => {
+    const n = askSourceNativeRoute(url);
+    if (n) router.push(n as never);
+    else openWeb(url);
+  };
+
+  const messages: AskMessage[] = activeThread.data?.messages ?? [];
+  const prompts = [...(s.prompts?.builtIn ?? []), ...(s.prompts?.mine ?? [])].slice(0, 6);
+
+  return (
+    <View style={st.screen} testID="ask-screen">
+      {header}
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xl }}>
+        {offline ? <Banner text="You are offline. Workspace AI needs a connection." /> : null}
+        {statusNotice ? <Banner tone="ok" icon="check-circle" text={statusNotice} /> : null}
+
+        <View style={st.metaRow}>
+          <Badge label={s.routing?.provider ? `${s.routing.provider}` : "Workspace AI"} tone="brand" icon="sparkle" />
+          {s.usage ? <Text style={font.tiny} testID="ask-usage">{`${s.usage.remaining} of ${s.usage.limit} left today`}</Text> : null}
+        </View>
+
+        {threads.data?.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+            {threads.data.map((t) => {
+              const selected = t.id === activeThreadId;
+              return (
+                <Pressable
+                  key={t.id}
+                  onPress={() => {
+                    tick();
+                    setFreshChat(false);
+                    setThreadId(t.id);
+                  }}
+                  testID={`ask-thread-${t.id}`}
+                  style={[st.chip, selected && st.chipActive]}
+                >
+                  <Text style={[st.chipText, selected && { color: colors.brand }]} numberOfLines={1}>
+                    {t.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        {!messages.length && prompts.length ? (
+          <View style={{ gap: space.sm }} testID="ask-prompts">
+            <Text style={[font.tiny, { color: colors.muted, fontWeight: "600" }]}>TRY ASKING</Text>
+            {prompts.map((p) => (
+              <Pressable key={p.id} onPress={() => void send(p.text)} style={st.promptCard} testID={`ask-prompt-${p.id}`}>
+                <Icon name="sparkle" size={16} color={colors.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={font.headline}>{p.title}</Text>
+                  <Text style={font.small} numberOfLines={2}>
+                    {p.text}
+                  </Text>
+                </View>
+                <Icon name="chevron-right" size={16} color={colors.subtle} />
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        {messages.map((m) => (
+          <Card key={m.id} style={{ padding: space.md, gap: space.sm }}>
+            <View style={st.questionBubble}>
+              <Text style={[font.headline, { color: colors.brandHover }]}>{m.question}</Text>
+            </View>
+            <Text style={font.body} testID={`ask-answer-${m.id}`}>
+              {m.answer}
+            </Text>
+
+            {m.sources.length ? (
+              <View style={st.sourcesWrap}>
+                {m.sources.map((src) => (
+                  <Pressable key={`${src.type}_${src.id}`} onPress={() => openSource(src.url)} style={st.sourceChip} testID={`ask-source-${src.id}`}>
+                    <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>{`[${src.n}] ${src.title}`}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {(m.proposals ?? []).map((p) => (
+              <View key={p.id} style={st.proposalCard} testID={`ask-proposal-${p.id}`}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+                  <Text style={[font.headline, { flex: 1 }]}>{p.title}</Text>
+                  <Badge label={proposalStatusLabel(p.status)} tone={p.status === "applied" ? "ok" : p.status === "dismissed" ? "neutral" : "warn"} />
+                </View>
+                <Text style={font.small}>{p.summary}</Text>
+                {p.receipt ? <Text style={[font.tiny, { color: colors.ok }]}>{p.receipt}</Text> : null}
+                {p.status === "pending" ? (
+                  <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
+                    <Button
+                      label={tr("m.mpar4.ask_apply")}
+                      onPress={() => actions.applyProposal.mutate({ id: p.id })}
+                      loading={actions.applyProposal.isPending}
+                      style={{ flex: 1, minHeight: 40 }}
+                      testID={`ask-proposal-apply-${p.id}`}
+                    />
+                    <Button
+                      label={tr("m.mpar4.ask_dismiss")}
+                      variant="secondary"
+                      onPress={() => actions.dismissProposal.mutate(p.id)}
+                      loading={actions.dismissProposal.isPending}
+                      style={{ minHeight: 40 }}
+                      testID={`ask-proposal-dismiss-${p.id}`}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ))}
+
+            {m.cards.map((c) => (
+              <View key={c.id} style={st.proposalCard} testID={`ask-card-${c.id}`}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+                  <Text style={[font.headline, { flex: 1 }]}>{c.title}</Text>
+                  <Badge label={proposalStatusLabel(c.status)} tone={c.status === "applied" ? "ok" : "neutral"} />
+                </View>
+                {c.detail ? <Text style={font.small}>{c.detail}</Text> : null}
+                {c.status === "pending" ? (
+                  <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
+                    <Button
+                      label={c.actionLabel || tr("m.mpar4.ask_apply")}
+                      onPress={() => actions.applyCard.mutate({ id: c.id })}
+                      style={{ flex: 1, minHeight: 40 }}
+                      testID={`ask-card-apply-${c.id}`}
+                    />
+                    <Button label={tr("m.mpar4.ask_dismiss")} variant="secondary" onPress={() => actions.dismissCard.mutate(c.id)} style={{ minHeight: 40 }} />
+                  </View>
+                ) : null}
+              </View>
+            ))}
+
+            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+              <Pressable
+                onPress={async () => {
+                  try {
+                    const out = await actions.saveToDoc.mutateAsync({ messageId: m.id, share: true });
+                    setStatusNotice(`Saved to Docs (${out.docId}).`);
+                  } catch (e) {
+                    setFormError(e instanceof Error ? e.message : "Could not save doc.");
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={tr("m.mpar4.ask_save_doc")}
+                testID={`ask-save-doc-${m.id}`}
+                style={st.saveDocBtn}
+              >
+                <Icon name="file-text" size={14} color={colors.brand} />
+                <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "600" }}>{tr("m.mpar4.ask_save_doc")}</Text>
+              </Pressable>
+            </View>
+          </Card>
+        ))}
+      </ScrollView>
+
+      <View style={[st.composer, { paddingBottom: Math.max(space.md, insets.bottom) }]}>
+        {formError ? <Text style={{ color: colors.bad, fontSize: 13 }}>{formError}</Text> : null}
+        <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+          <TextInput
+            value={question}
+            onChangeText={setQuestion}
+            placeholder={tr("m.mpar4.ask_placeholder")}
+            placeholderTextColor={colors.subtle}
+            accessibilityLabel={tr("m.mpar4.ask_placeholder")}
+            style={st.input}
+            returnKeyType="send"
+            onSubmitEditing={() => void send()}
+            testID="ask-input"
+          />
+          <Button
+            label={tr("m.mpar4.ask_send")}
+            onPress={() => void send()}
+            loading={actions.ask.isPending}
+            disabled={offline}
+            testID="ask-send"
+            style={{ minHeight: 44, paddingHorizontal: space.md }}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  headerBtn: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingHorizontal: space.xs },
+  metaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm },
+  chip: { paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, maxWidth: 220 },
+  chipActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  chipText: { fontSize: 13, color: colors.muted, fontWeight: "500" },
+  promptCard: { flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: colors.surface, padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line },
+  questionBubble: { backgroundColor: colors.brandSoft, padding: space.sm, borderRadius: radius.md },
+  sourcesWrap: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
+  sourceChip: { backgroundColor: colors.brandSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
+  proposalCard: { backgroundColor: colors.elevated, padding: space.md, borderRadius: radius.md, gap: 4, borderWidth: 1, borderColor: colors.lineStrong },
+  saveDocBtn: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: space.sm },
+  composer: { backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.xs },
+  input: { flex: 1, minHeight: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.bg, color: colors.fg, paddingHorizontal: space.md, fontSize: 15 },
+});
