@@ -230,16 +230,17 @@ const AssetLabelsPage = lazyPage(() => peopleR126Profile(), "AssetLabelsPage"); 
 const OnboardingSettingsPage = lazyPage(() => import("./pages/app/people-r126/onboarding-settings"), "OnboardingSettingsPage"); // R126
 const TeamAiPage = lazyPage(() => import("./pages/app/teamai-td8"), "TeamAiPage"); // TD8
 const BillingSettings = lazyPage(() => import("./pages/app/billing"), "BillingSettings");
-const AuthEmailSettings = lazyPage(() => import("./pages/app/auth-email-settings"), "AuthEmailSettings"); // R27
-const ChannelsSettings = lazyPage(() => import("./pages/app/channels-settings"), "ChannelsSettings"); // C1
+const settingsExtra = () => import("./pages/app/settings-extra");
+const AuthEmailSettings = lazyPage(() => settingsExtra(), "AuthEmailSettings"); // R27
+const ChannelsSettings = lazyPage(() => settingsExtra(), "ChannelsSettings"); // C1
 const brandingSettings = () => import("./pages/app/branding-settings"); // R77
 const BrandingSettings = lazyPage(() => brandingSettings(), "BrandingSettings");
 const AppearanceSettings = lazyPage(() => brandingSettings(), "AppearanceSettings");
 const MailArchiveSettings = lazyPage(() => import("./pages/app/mail-archive-settings"), "MailArchiveSettings"); // R111
-const AdminConsolePage = lazyPage(() => import("./pages/app/admin-console"), "AdminConsolePage"); // Wave L (MPLAT-9)
-const DelegationsPage = lazyPage(() => import("./pages/app/delegations"), "DelegationsPage"); // Wave L (MPLAT-10)
-const SsoScimPage = lazyPage(() => import("./pages/app/sso-scim"), "SsoScimPage"); // Wave L (MPLAT-11)
-const DataRequestsSettings = lazyPage(() => import("./pages/app/data-requests-r112"), "DataRequestsSettings"); // R112
+const AdminConsolePage = lazyPage(() => settingsExtra(), "AdminConsolePage"); // Wave L (MPLAT-9)
+const DelegationsPage = lazyPage(() => settingsExtra(), "DelegationsPage"); // Wave L (MPLAT-10)
+const SsoScimPage = lazyPage(() => settingsExtra(), "SsoScimPage"); // Wave L (MPLAT-11)
+const DataRequestsSettings = lazyPage(() => settingsExtra(), "DataRequestsSettings"); // R112
 const reportPages = () => import("./pages/app/work/reports-r112/public-pages"); // R112
 const PublicReportPage = lazyPage(() => reportPages(), "PublicReportPage");
 const PublicDataRequestPage = lazyPage(() => reportPages(), "PublicDataRequestPage");
@@ -255,9 +256,9 @@ const SocialAccountsPage = lazyPage(() => social(), "SocialAccountsPage");
 const SocialLibraryPage = lazyPage(() => social(), "SocialLibraryPage"); // R117
 const SocialInboxPage = lazyPage(() => import("./pages/app/social-inbox"), "SocialInboxPage"); // R118
 const SocialAnalyticsPage = lazyPage(() => import("./pages/app/social-analytics"), "SocialAnalyticsPage"); // R118
-const MailAppsSettings = lazyPage(() => import("./pages/app/mail-apps"), "MailAppsSettings");
-const ToursSettings = lazyPage(() => import("./pages/app/tours-settings-r130"), "ToursSettings"); // R130
-const ImportSettings = lazyPage(() => import("./pages/app/data-move"), "ImportExportSettings"); // R38 move your data
+const MailAppsSettings = lazyPage(() => settingsExtra(), "MailAppsSettings");
+const ToursSettings = lazyPage(() => settingsExtra(), "ToursSettings"); // R130
+const ImportSettings = lazyPage(() => settingsExtra(), "ImportSettings"); // R38 move your data
 const DeveloperSettings = lazyPage(() => import("./pages/app/developers"), "DeveloperSettings");
 const DeliverabilityPage = lazyPage(() => import("./pages/app/deliverability"), "DeliverabilityPage");
 const StatusPage = lazyPage(() => import("./pages/status"), "StatusPage");

@@ -296,8 +296,8 @@ function EnterpriseSsoSignIn() {
   if (!open) {
     return (
       <div className="mt-3 text-center">
-        <button type="button" onClick={() => setOpen(true)} className="text-xs font-medium text-muted hover:text-fg hover:underline" data-testid="sso-discover-toggle">
-          Sign in with company SSO
+        <button type="button" onClick={() => setOpen(true)} className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="sso-discover-toggle">
+          Use company SSO
         </button>
       </div>
     );

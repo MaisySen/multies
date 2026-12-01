@@ -35,7 +35,7 @@ export function DelegationsPage() {
   const canCompliance = hasWorkspacePermission(role, "security.compliance.search");
 
   const tabs: { id: TabId; label: string; shown: boolean }[] = [
-    { id: "mine", label: "My mailboxes", shown: true },
+    { id: "mine", label: "Personal mailboxes", shown: true },
     { id: "admin", label: "Workspace delegations", shown: canAdminDelegations },
     { id: "compliance", label: "Compliance eDiscovery", shown: canCompliance },
   ];
