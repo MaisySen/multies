@@ -46,6 +46,8 @@ import { aiTrustRoutes } from "./routes/ai-trust-td1"; // TD1: AI trust controls
 import { crmTd10Routes } from "./routes/crm-td10"; // TD10: CRM suggestions, saved analyses, shortcut switch
 import { vaultRoutes } from "./routes/vault-r128"; // R128: team password vault
 import { peopleRoutes } from "./routes/people-r126"; // R126: staff, onboarding, assets
+import { companyLobbyRoutes, teamSpacesRoutes } from "./routes/team-spaces"; // Wave K: Team Spaces + Company Lobby
+import { meetingRoomRoutes, publicMeetingRoomRoutes } from "./routes/meeting-rooms"; // Wave K: fixed meeting rooms
 import { mentionsRoutes } from "./routes/mentions-td5"; // TD5: record mentions and References
 import { oneInboxRoutes } from "./routes/one-inbox-td6"; // TD6: One inbox
 import { teamAiRoutes } from "./routes/teamai-td8"; // TD8: Team AI
@@ -742,6 +744,8 @@ export function createApp(deps: Deps) {
   app.route("/api/fx", fxRoutes());
   app.route("/api/aliases", aliasRoutes());
   app.route("/api/org", orgRoutes());
+  app.route("/api/spaces", teamSpacesRoutes());
+  app.route("/api/lobby", companyLobbyRoutes());
   app.route("/api/branding", brandingRoutes()); // R77: workspace branding and personal themes
   app.route("/api/channels", channelRoutes()); // C1: chat channels in the shared inbox
   if (deps.config.contractsR108) app.route("/api/contracts", contractsRoutes()); // R108: contracts
@@ -852,6 +856,8 @@ export function createApp(deps: Deps) {
   app.route("/api/forms", formsTd2Routes()); // TD2: response files, delete a response (FORMS_TD2)
   app.route("/api/reports", reportRoutes());
   app.route("/api/meetings", meetingRoutes());
+  app.route("/api/meeting-rooms", meetingRoomRoutes());
+  app.route("/api/public/rooms", publicMeetingRoomRoutes());
   app.route("/api/meeting-notes", meetingNotesRoutes()); // Round 23: agenda and notes doc, action items
   app.route("/api/meeting-td3", meetingTd3Routes()); // TD3: meetings to tasks (MEET_TD3; 404 when off)
   app.route("/api/meetings", meetingRecordingRoutes()); // Round 23: recording and transcript

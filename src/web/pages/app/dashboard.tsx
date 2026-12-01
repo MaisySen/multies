@@ -36,7 +36,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
   const tours = useToursMe(); // R130: the new checklist replaces Get set up while TOURS_R130 is on
   return (
     <>
-      {!embedded && <PageHeader title="Overview" description={`Good ${dayPart()}${first ? `, ${first}` : ""}. Here's how mail is flowing across your workspace.`} actions={<ButtonLink to="/app/mail" variant="secondary" size="sm"><IconInbox className="h-4 w-4" />Open mail</ButtonLink>} />}
+      {!embedded && <PageHeader title="Overview" description={`Good ${dayPart()}${first ? `, ${first}` : ""}. Here's how mail is flowing across your workspace.`} actions={<div className="flex flex-wrap gap-2"><ButtonLink to="/app/lobby" variant="secondary" size="sm">Company lobby</ButtonLink><ButtonLink to="/app/mail" variant="secondary" size="sm"><IconInbox className="h-4 w-4" />Open mail</ButtonLink></div>} />}
       {!embedded && <GetStartedCard />}
       {error && !data && <LoadError onRetry={() => refetch()} className="rounded-xl border border-line bg-surface" />}{/* T1G (T1-8) */}
       {isPending ? <DashboardSkeleton /> : data && (

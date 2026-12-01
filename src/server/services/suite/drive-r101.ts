@@ -14,7 +14,7 @@ import { inIds } from "../../lib/sql-chunks";
 import { and, asc, desc, eq, inArray, isNull, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../context";
 import type { DB } from "../../db";
-import { driveItems, driveShares, driveStars, driveVersions, users } from "../../db/schema";
+import { driveItems, driveShares, driveStars, driveVersions, orgUnitMembers, orgUnits, users } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { fromB64, newId, toB64 } from "../../lib/crypto";
 import { audit } from "../audit";
@@ -137,10 +137,25 @@ async function sharesFor(db: DB, orgId: string, userId: string, ids: string[]) {
   return new Map(rows.map((r) => [r.itemId, r.role as DriveRole]));
 }
 
+async function isUnitMemberOrLead(db: DB, orgId: string, unitId: string, userId: string): Promise<boolean> {
+  const [unit, mem] = await Promise.all([
+    db.select({ id: orgUnits.id, leadUserId: orgUnits.leadUserId }).from(orgUnits).where(and(eq(orgUnits.orgId, orgId), eq(orgUnits.id, unitId))).get(),
+    db.select({ userId: orgUnitMembers.userId }).from(orgUnitMembers).where(and(eq(orgUnitMembers.orgId, orgId), eq(orgUnitMembers.unitId, unitId), eq(orgUnitMembers.userId, userId))).get(),
+  ]);
+  if (!unit) return false;
+  return unit.leadUserId === userId || !!mem;
+}
+
 /** What the actor may do with an item, given its folders (nearest first). */
 async function accessOf(db: DB, a: Actor, item: Row, chain: Row[]): Promise<Access> {
   if (item.space === "brand") return { view: true, edit: isAdmin(a), del: isAdmin(a), share: false, role: isAdmin(a) ? "owner" : "view" };
-  if (item.space === "team") return { view: true, edit: true, del: isAdmin(a) || item.createdBy === a.userId, share: false, role: "member" };
+  if (item.space === "team") {
+    const unitId = item.unitId ?? chain.find((c) => !!c.unitId)?.unitId ?? null;
+    if (unitId && !isAdmin(a) && !(await isUnitMemberOrLead(db, a.orgId, unitId, a.userId))) {
+      return NONE;
+    }
+    return { view: true, edit: true, del: isAdmin(a) || item.createdBy === a.userId, share: false, role: "member" };
+  }
   if (item.ownerId === a.userId) return { view: true, edit: true, del: true, share: true, role: "owner" };
   const shares = await sharesFor(db, a.orgId, a.userId, [item.id, ...chain.map((c) => c.id)]);
   let role: DriveRole | null = null;
@@ -179,7 +194,7 @@ async function shape(db: DB, a: Actor, rows: Row[], accessFor: (r: Row) => Acces
   for (const r of rows) {
     const acc = await accessFor(r);
     out.push({
-      id: r.id, kind: r.kind, space: r.space, parentId: r.parentId, name: r.name, contentType: r.contentType, sizeBytes: Number(r.sizeBytes), versions: Number(r.versions),
+      id: r.id, kind: r.kind, space: r.space, unitId: r.unitId ?? null, parentId: r.parentId, name: r.name, contentType: r.contentType, sizeBytes: Number(r.sizeBytes), versions: Number(r.versions),
       tags: r.tags ? r.tags.split(",").filter(Boolean) : [], note: r.note, createdBy: { id: r.createdBy, name: r.createdByName || "Someone" }, ownerId: r.ownerId,
       updatedAt: new Date(Number(r.updatedAt)).toISOString(), createdAt: new Date(Number(r.createdAt)).toISOString(), starred: st.has(r.id), shared: sh.has(r.id),
       trashedAt: r.trashedAt ? new Date(Number(r.trashedAt)).toISOString() : null, canEdit: acc.edit, canDelete: acc.del, ...(location ? { location: location(r) } : {}),
@@ -192,7 +207,7 @@ const order = [asc(sql`CASE WHEN ${driveItems.kind} = 'folder' THEN 0 ELSE 1 END
 
 // ------------------------------------------------------------------ lists
 
-export async function listDrive(deps: Deps, a: Actor, view: DriveView, opts: { folderId?: string | null; q?: string; tag?: string; cursor?: number } = {}): Promise<DriveList> {
+export async function listDrive(deps: Deps, a: Actor, view: DriveView, opts: { folderId?: string | null; unitId?: string | null; q?: string; tag?: string; cursor?: number } = {}): Promise<DriveList> {
   const db = deps.db;
   const q = (opts.q ?? "").trim().toLowerCase().slice(0, 100);
   const offset = Math.max(0, Math.min(opts.cursor ?? 0, 5000));
@@ -204,6 +219,15 @@ export async function listDrive(deps: Deps, a: Actor, view: DriveView, opts: { f
     const space: DriveSpace = view === "team" ? "team" : view === "mine" ? "private" : "brand";
     let folder: DriveList["folder"] = null, path: DriveCrumb[] = [{ id: null, name: VIEW_LABEL[view] }], canAdd = space !== "brand" || isAdmin(a);
     const spaceOwner: string | null = space === "private" ? a.userId : null;
+    const requestedUnit = space === "team" && opts.unitId ? opts.unitId : null;
+    if (requestedUnit) {
+      const unitRow = await db.select({ id: orgUnits.id, name: orgUnits.name }).from(orgUnits).where(and(eq(orgUnits.orgId, a.orgId), eq(orgUnits.id, requestedUnit))).get();
+      if (!unitRow) throw notFound("Team space");
+      if (!isAdmin(a) && !(await isUnitMemberOrLead(db, a.orgId, requestedUnit, a.userId))) {
+        throw new HttpError(403, "forbidden", "Only members of this team space can open its files.");
+      }
+      path = [{ id: null, name: unitRow.name }];
+    }
     let listView: DriveView = view;
     if (opts.folderId) {
       const { item, chain, acc } = await loadItem(db, a, opts.folderId);
@@ -223,14 +247,20 @@ export async function listDrive(deps: Deps, a: Actor, view: DriveView, opts: { f
       const pg = page(rows);
       return { view: listView, folder, path, canAdd, items: await shape(db, a, pg.rows, () => acc), next: pg.next };
     }
-    const where = and(eq(driveItems.orgId, a.orgId), eq(driveItems.space, space), live, spaceOwner ? eq(driveItems.ownerId, spaceOwner) : undefined,
+    const unitCond = space !== "team" ? undefined : requestedUnit ? eq(driveItems.unitId, requestedUnit) : (q ? undefined : isNull(driveItems.unitId));
+    const where = and(eq(driveItems.orgId, a.orgId), eq(driveItems.space, space), unitCond, live, spaceOwner ? eq(driveItems.ownerId, spaceOwner) : undefined,
       q ? undefined : isNull(driveItems.parentId), nameLike);
     const rows = await db.select().from(driveItems).where(where).orderBy(...order).limit(L.page + 1).offset(offset).all();
-    const pg = page(rows);
+    const filtered: Row[] = [];
+    const accMap = new Map<string, Access>();
+    for (const r of rows) {
+      const acc = await accessOf(db, a, r, []);
+      if (acc.view) { filtered.push(r); accMap.set(r.id, acc); }
+    }
+    const pg = page(filtered);
     // A search across the whole space shows each hit's folder.
     const parentNames = q ? await folderNames(db, a.orgId, pg.rows.map((r) => r.parentId)) : new Map<string, string>();
-    const access = (r: Row) => accessOf(db, a, r, []);
-    return { view, folder, path, canAdd, items: await shape(db, a, pg.rows, access, q ? (r) => (r.parentId ? parentNames.get(r.parentId) : VIEW_LABEL[view]) : undefined), next: pg.next };
+    return { view, folder, path, canAdd, items: await shape(db, a, pg.rows, (r) => accMap.get(r.id) ?? NONE, q ? (r) => (r.parentId ? parentNames.get(r.parentId) : VIEW_LABEL[view]) : undefined), next: pg.next };
   }
 
   if (view === "shared") {
@@ -280,20 +310,30 @@ async function folderNames(db: DB, orgId: string, ids: (string | null)[]) {
 // ------------------------------------------------------------------ create
 
 /** Where new things go: a folder the actor can edit, or a space root. */
-async function target(db: DB, a: Actor, space: DriveSpace, parentId: string | null | undefined) {
+async function target(db: DB, a: Actor, space: DriveSpace, parentId: string | null | undefined, unitId?: string | null) {
   if (parentId) {
     const { item, acc } = await loadItem(db, a, parentId);
     if (item.kind !== "folder") throw notFound("Folder");
     if (!acc.edit) throw new HttpError(403, "forbidden", item.space === "brand" ? "Only admins can change the brand library." : "You can only view this folder.");
-    return { space: item.space, ownerId: item.ownerId, parentId: item.id };
+    return { space: item.space, ownerId: item.ownerId, parentId: item.id, unitId: item.unitId ?? null };
   }
   if (space === "brand" && !isAdmin(a)) throw new HttpError(403, "forbidden", "Only admins can change the brand library.");
-  return { space, ownerId: space === "private" ? a.userId : null, parentId: null };
+  const scopedUnit = space === "team" && unitId ? unitId : null;
+  if (scopedUnit) {
+    const unitRow = await db.select({ id: orgUnits.id }).from(orgUnits).where(and(eq(orgUnits.orgId, a.orgId), eq(orgUnits.id, scopedUnit))).get();
+    if (!unitRow) throw notFound("Team space");
+    if (!isAdmin(a) && !(await isUnitMemberOrLead(db, a.orgId, scopedUnit, a.userId))) {
+      throw new HttpError(403, "forbidden", "Only members of this team space can add files here.");
+    }
+  }
+  return { space, ownerId: space === "private" ? a.userId : null, parentId: null, unitId: scopedUnit };
 }
 
-async function siblingNames(db: DB, orgId: string, t: { space: DriveSpace; ownerId: string | null; parentId: string | null }, exceptId?: string) {
+async function siblingNames(db: DB, orgId: string, t: { space: DriveSpace; ownerId: string | null; parentId: string | null; unitId?: string | null }, exceptId?: string) {
   const rows = await db.select({ id: driveItems.id, name: driveItems.name }).from(driveItems).where(and(eq(driveItems.orgId, orgId), eq(driveItems.space, t.space), isNull(driveItems.trashedAt),
-    t.parentId ? eq(driveItems.parentId, t.parentId) : isNull(driveItems.parentId), !t.parentId && t.ownerId ? eq(driveItems.ownerId, t.ownerId) : undefined)).limit(5000).all();
+    t.parentId ? eq(driveItems.parentId, t.parentId) : isNull(driveItems.parentId),
+    !t.parentId && t.ownerId ? eq(driveItems.ownerId, t.ownerId) : undefined,
+    t.space === "team" && !t.parentId ? (t.unitId ? eq(driveItems.unitId, t.unitId) : isNull(driveItems.unitId)) : undefined)).limit(5000).all();
   return new Set(rows.filter((r) => r.id !== exceptId).map((r) => r.name));
 }
 
@@ -303,16 +343,16 @@ async function actorName(db: DB, a: Actor) {
   return u?.name || a.email || "Someone";
 }
 
-export async function createFolder(deps: Deps, a: Actor, body: { space: DriveSpace; parentId?: string | null; name: string }) {
+export async function createFolder(deps: Deps, a: Actor, body: { space: DriveSpace; parentId?: string | null; unitId?: string | null; name: string }) {
   const db = deps.db;
   const name = cleanName(body.name);
   if (!name) throw new HttpError(422, "validation_failed", "Give the folder a name.");
-  const t = await target(db, a, body.space, body.parentId);
+  const t = await target(db, a, body.space, body.parentId, body.unitId);
   if (t.parentId) await assertDepth(db, a.orgId, t.parentId);
   const now = deps.now().getTime();
   const id = newId("drv");
   const final = uniqueName(name, await siblingNames(db, a.orgId, t));
-  await db.insert(driveItems).values({ id, orgId: a.orgId, space: t.space, ownerId: t.ownerId, parentId: t.parentId, kind: "folder", name: final, createdBy: a.userId, createdByName: await actorName(db, a), createdAt: now, updatedAt: now });
+  await db.insert(driveItems).values({ id, orgId: a.orgId, space: t.space, unitId: t.unitId, ownerId: t.ownerId, parentId: t.parentId, kind: "folder", name: final, createdBy: a.userId, createdByName: await actorName(db, a), createdAt: now, updatedAt: now });
   return (await getDetail(deps, a, id)).item;
 }
 
@@ -343,19 +383,19 @@ async function writeVersion(deps: Deps, a: Actor, itemId: string, number: number
   return vid;
 }
 
-export async function uploadFile(deps: Deps, a: Actor, body: { space: DriveSpace; parentId?: string | null; name: string; contentType?: string | null; bytes: Uint8Array }) {
+export async function uploadFile(deps: Deps, a: Actor, body: { space: DriveSpace; parentId?: string | null; unitId?: string | null; name: string; contentType?: string | null; bytes: Uint8Array }) {
   const db = deps.db;
   const name = cleanName(body.name);
   if (!name) throw new HttpError(422, "validation_failed", "The file needs a name.");
   checkSize(body.bytes.length);
-  const t = await target(db, a, body.space, body.parentId);
+  const t = await target(db, a, body.space, body.parentId, body.unitId);
   await checkQuota(deps, a.orgId, body.bytes.length);
   const now = deps.now().getTime();
   const id = newId("drv");
   const final = uniqueName(name, await siblingNames(db, a.orgId, t));
   const contentType = typeOf(body.contentType);
   const vid = await writeVersion(deps, a, id, 1, final, contentType, body.bytes, null);
-  await db.insert(driveItems).values({ id, orgId: a.orgId, space: t.space, ownerId: t.ownerId, parentId: t.parentId, kind: "file", name: final, contentType, sizeBytes: body.bytes.length,
+  await db.insert(driveItems).values({ id, orgId: a.orgId, space: t.space, unitId: t.unitId, ownerId: t.ownerId, parentId: t.parentId, kind: "file", name: final, contentType, sizeBytes: body.bytes.length,
     versionId: vid, versions: 1, createdBy: a.userId, createdByName: await actorName(db, a), updatedBy: a.userId, createdAt: now, updatedAt: now });
   if (t.space === "brand") await audit(db, { orgId: a.orgId, actorUserId: a.userId, actorEmail: a.email, action: "files.brand_added", metadata: { itemId: id, name: final } });
   return (await getDetail(deps, a, id)).item;
@@ -522,7 +562,7 @@ async function loadTrashRoot(db: DB, a: Actor, id: string) {
   const item = await db.select().from(driveItems).where(and(eq(driveItems.orgId, a.orgId), eq(driveItems.id, id))).get();
   if (!item || !item.trashedAt || item.trashRootId !== item.id) throw notFound("File");
   const acc = await accessOf(db, a, item, []);
-  const allowed = item.space === "team" || (item.space === "private" && item.ownerId === a.userId) || (item.space === "brand" && isAdmin(a));
+  const allowed = (item.space === "team" && acc.view) || (item.space === "private" && item.ownerId === a.userId) || (item.space === "brand" && isAdmin(a));
   if (!allowed) throw notFound("File");
   return { item, acc };
 }

@@ -19,6 +19,8 @@ export const NAV_PARENTS: Record<string, NavParent> = {
   "/app/settings/team/onboarding": { parent: "/app/settings/team", file: "src/web/pages/app/team.tsx", reason: "Onboarding opens from the Team pane." },
   "/app/settings/apps/mail": { parent: "/app/settings/apps", file: "src/web/pages/app/apps-settings.tsx", reason: "Mail accounts is a tab of Connections." },
   "/app/settings/apps/webhooks": { parent: "/app/settings/apps", file: "src/web/pages/app/apps-settings.tsx", reason: "Webhooks is a tab of Connections." },
+  "/app/spaces": { parent: "/app/tasks", file: "src/web/layouts/shell.tsx", reason: "Team spaces open from the collapsible Spaces tree in the sidebar." },
+  "/app/lobby": { parent: "/app", file: "src/web/layouts/shell.tsx", reason: "Company lobby opens from the sidebar Spaces tree and Overview header." },
 };
 
 /** Pages with no home yet. Each names the NAV1 slice that gives it one. The list is empty when NAV1 is done. */

@@ -109,7 +109,8 @@ export function IconRail({ sections, active, counts, footer }: { sections: Secti
   );
 }
 
-interface ShellProject { id: string; name: string; color: string; archived: boolean; counts: Record<string, number> }
+interface ShellProject { id: string; name: string; color: string; archived: boolean; unitId?: string | null; counts: Record<string, number> }
+interface ShellSpace { unit: { id: string; name: string; color: string | null; kind: string } }
 
 /** The open section's sidebar: favourites, then (for Tasks) the projects tree, then the section's pages. */
 export function ContextSidebar({ section, counts, logo, header, footer }: { section: Section; counts: NavCounts; logo?: ReactNode; header: ReactNode; footer: ReactNode }) {
@@ -117,9 +118,14 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
   const loc = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const spacesOn = section.id === "home" || section.id === "tasks" || section.id === "chat" || section.id === "docs";
   const projects = useQuery({
-    queryKey: ["projects"], enabled: section.id === "tasks" || layout.favourites.some((f) => f.kind === "project"), staleTime: 30_000,
+    queryKey: ["projects"], enabled: section.id === "tasks" || spacesOn || layout.favourites.some((f) => f.kind === "project"), staleTime: 30_000,
     queryFn: async () => (await api.get<{ projects: ShellProject[] }>("/projects")).projects,
+  });
+  const spaces = useQuery({
+    queryKey: ["spaces-nav"], enabled: spacesOn, staleTime: 60_000,
+    queryFn: async () => (await api.get<{ spaces: ShellSpace[] }>("/spaces")).spaces,
   });
   const openProject = new URLSearchParams(loc.search).get("project");
   const live = (projects.data ?? []).filter((p) => !p.archived);
@@ -216,6 +222,57 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
             })}
             {projects.isError && <LoadErrorInline className="px-2 py-1" onRetry={() => Promise.all([projects.refetch(), retryFailedLoads(qc)])} />}
             {projects.isSuccess && !live.length && <div className="px-2 py-1 text-[12.5px] text-subtle">{tr("shell.no_projects_yet")} <button type="button" onClick={() => navigate("/app/tasks?newProject=1")} className="font-medium text-fg underline-offset-2 hover:underline">{tr("shell.start_one")}</button></div>}
+          </div>}
+        </>}
+
+        {spacesOn && <>
+          {heading("spaces", "Spaces", (
+            <Link to="/app/spaces" aria-label="All spaces" title="All spaces"
+              className="grid h-6 w-6 place-items-center rounded text-subtle opacity-70 hover:bg-hover hover:text-fg group-hover:opacity-100"><IconPlus className="h-3.5 w-3.5" /></Link>
+          ))}
+          {!folded("spaces") && <div className="space-y-px" data-testid="sidebar-spaces">
+            <Link to="/app/lobby" aria-current={loc.pathname === "/app/lobby" ? "page" : undefined}
+              className={cn(row, loc.pathname === "/app/lobby" ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-hidden />
+              <span className="min-w-0 flex-1 truncate">Company lobby</span>
+            </Link>
+            <Link to="/app/spaces" aria-current={loc.pathname === "/app/spaces" ? "page" : undefined}
+              className={cn(row, loc.pathname === "/app/spaces" ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-subtle/40" aria-hidden />
+              <span className="min-w-0 flex-1 truncate">All spaces</span>
+            </Link>
+            {(spaces.data ?? []).map((s) => {
+              const on = loc.pathname === `/app/spaces/${s.unit.id}`;
+              const unitProjects = live.filter((p) => p.unitId === s.unit.id);
+              const spaceFoldKey = `space:${s.unit.id}`;
+              const expanded = !folded(spaceFoldKey);
+              return (
+                <div key={s.unit.id}>
+                  <div className={cn(row, "gap-1.5 py-1", on ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
+                    {unitProjects.length > 0 && (
+                      <button type="button" onClick={() => fold(spaceFoldKey)} aria-expanded={expanded} aria-label={`Toggle ${s.unit.name}`} className="grid h-4 w-4 shrink-0 place-items-center text-subtle hover:text-fg">
+                        {expanded ? <IconChevronDown className="h-3 w-3" /> : <IconChevronRight className="h-3 w-3" />}
+                      </button>
+                    )}
+                    <Link to={`/app/spaces/${s.unit.id}`} aria-current={on ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.unit.color || "#6366f1" }} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{s.unit.name}</span>
+                    </Link>
+                  </div>
+                  {expanded && unitProjects.length > 0 && (
+                    <div className="ml-5 space-y-px border-l border-line pl-2">
+                      {unitProjects.map((p) => (
+                        <Link key={p.id} to={`/app/tasks?project=${encodeURIComponent(p.id)}`}
+                          className={cn("flex items-center gap-2 rounded px-1.5 py-1 text-[12.5px]", openProject === p.id ? "bg-brand-soft font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
+                          <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: p.color }} aria-hidden />
+                          <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>}
         </>}
       </nav>

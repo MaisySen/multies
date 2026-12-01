@@ -16,7 +16,7 @@ for (const p of ["/startups", "/switch", ...SWITCH_SLUGS.map((s) => `/switch/${s
 // W1: the features list, one page per product area, and the public What's new address.
 for (const p of ["/features", "/whats-new", ...AREA_SLUGS.map((s) => `/features/${s}`)]) EXACT.add(p);
 const LEGACY_REDIRECT_PATHS = new Set(["/admin", "/admin/reports"]);
-const PREFIXES = ["/app", "/console", "/invite/", "/f/", "/m/", "/g/", "/book/", "/go/", "/dash/", "/i/", "/fb/", "/w/", "/report/", "/data-request/"]; // OPS1: /console is the operator console; R112: /report/<id> anonymous reports, /data-request/<id> data requests; R114: /w/ webinar registration and attendee pages; R93: /fb/<board> public feedback boards; R105: /i/<token> invoice and quote view; R87: go links (members only); R91: /dash/<token> public dashboards
+const PREFIXES = ["/app", "/console", "/invite/", "/f/", "/m/", "/r/", "/g/", "/book/", "/go/", "/dash/", "/i/", "/fb/", "/w/", "/report/", "/data-request/"]; // OPS1: /console is the operator console; R112: /report/<id> anonymous reports, /data-request/<id> data requests; R114: /w/ webinar registration and attendee pages; R93: /fb/<board> public feedback boards; R105: /i/<token> invoice and quote view; R87: go links (members only); R91: /dash/<token> public dashboards; Wave K: /r/ fixed meeting rooms
 
 /** R76: every exact page path, so a test can check each has its own title (seo-meta.ts) and a sitemap entry where public. */
 export const KNOWN_PAGE_PATHS: readonly string[] = [...EXACT];

@@ -99,7 +99,7 @@ function presentChannel(c: ChannelRow, viewerId: string | null, members: { id: s
   const others = members.filter((m) => m.id !== viewerId);
   return {
     id: c.id, kind: c.kind, name: c.kind === "dm" ? (others.map((m) => m.name || m.email).join(", ") || "Just you") : c.name,
-    topic: c.topic, private: c.isPrivate, projectId: c.projectId, guestAccess: c.guestAccess, archived: c.archived,
+    topic: c.topic, private: c.isPrivate, projectId: c.projectId, unitId: c.unitId ?? null, guestAccess: c.guestAccess, archived: c.archived,
     joined: viewerId ? members.some((m) => m.id === viewerId) : false,
     // R35: blockedByMe lets clients show Unblock and the quiet "Messages from people you blocked are hidden" row.
     members: members.map((m) => ({ id: `member:${m.id}`, name: m.name, email: m.email, blockedByMe: !!blocked?.has(m.id) })),
@@ -193,7 +193,7 @@ async function orgUserIds(deps: Deps, orgId: string, ids: string[]) {
   return [...new Set(ids.map((id) => id.replace(/^member:/, "")))];
 }
 
-export async function createChannel(deps: Deps, a: SuiteActor, input: { name: string; topic?: string; private?: boolean; memberIds?: string[]; projectId?: string | null; guestAccess?: boolean }, opts: { id?: string; retry?: boolean } = {}) {
+export async function createChannel(deps: Deps, a: SuiteActor, input: { name: string; topic?: string; private?: boolean; memberIds?: string[]; projectId?: string | null; unitId?: string | null; guestAccess?: boolean }, opts: { id?: string; retry?: boolean } = {}) {
   assertWritable(a);
   if (opts.id && opts.retry && await deps.db.select({ id: chatChannels.id }).from(chatChannels).where(and(eq(chatChannels.id, opts.id), eq(chatChannels.orgId, a.orgId))).get()) return getChannel(deps, a, opts.id); // R52 (MB-239): a retry under the same Idempotency-Key returns what the first attempt made
   const name = slug(input.name);
@@ -202,18 +202,19 @@ export async function createChannel(deps: Deps, a: SuiteActor, input: { name: st
   const clash = await deps.db.select({ id: chatChannels.id }).from(chatChannels).where(and(eq(chatChannels.orgId, a.orgId), eq(chatChannels.kind, "channel"), eq(chatChannels.name, name), isNull(chatChannels.deletedAt))).get();
   if (clash) throw new HttpError(409, "name_taken", `There is already a #${name} channel.`);
   if (input.projectId) await projectInOrg(deps, a.orgId, input.projectId);
+  if (input.unitId) await unitInOrg(deps, a.orgId, input.unitId);
   const memberIds = await orgUserIds(deps, a.orgId, input.memberIds ?? []);
   const now = deps.now();
   const id = opts.id ?? sortableId("chn", now.getTime());
   await deps.db.insert(chatChannels).values({
     id, orgId: a.orgId, kind: "channel", name, topic: (input.topic ?? "").slice(0, 250), isPrivate: !!input.private,
-    projectId: input.projectId ?? null, guestAccess: !!(input.projectId && input.guestAccess), createdAt: now, updatedAt: now, ...createdBy(a),
+    projectId: input.projectId ?? null, unitId: input.unitId ?? null, guestAccess: !!(input.projectId && input.guestAccess), createdAt: now, updatedAt: now, ...createdBy(a),
   });
   const join = new Set(memberIds);
   if (a.userId && !isKey(a)) join.add(a.userId);
   if (join.size) await deps.db.insert(chatMembers).values([...join].map((u) => ({ channelId: id, userId: u, orgId: a.orgId, lastReadAt: now, joinedAt: now }))).onConflictDoNothing();
   const ch = await getChannel(deps, a, id);
-  await recordWrite(deps, a, { entityType: "channel", entityId: id, op: "create", verb: "created", data: { name }, event: "chat.channel.created", eventData: { channel: { id, name, private: ch.private, projectId: ch.projectId } } });
+  await recordWrite(deps, a, { entityType: "channel", entityId: id, op: "create", verb: "created", data: { name }, event: "chat.channel.created", eventData: { channel: { id, name, private: ch.private, projectId: ch.projectId, unitId: ch.unitId } } });
   return ch;
 }
 
@@ -221,6 +222,12 @@ async function projectInOrg(deps: Deps, orgId: string, projectId: string) {
   const { projects } = await import("../../db/schema");
   const p = await deps.db.select({ id: projects.id }).from(projects).where(and(eq(projects.orgId, orgId), eq(projects.id, projectId))).get();
   if (!p) throw new HttpError(422, "validation_failed", "That project isn't in this workspace.");
+}
+
+async function unitInOrg(deps: Deps, orgId: string, unitId: string) {
+  const { orgUnits } = await import("../../db/schema");
+  const u = await deps.db.select({ id: orgUnits.id }).from(orgUnits).where(and(eq(orgUnits.orgId, orgId), eq(orgUnits.id, unitId))).get();
+  if (!u) throw new HttpError(422, "validation_failed", "That team space isn't in this workspace.");
 }
 
 /** Finds the DM between exactly these people (plus the caller), or starts it. */
@@ -243,7 +250,7 @@ export async function openDm(deps: Deps, a: SuiteActor, userIds: string[]) {
   return { channel: await getChannel(deps, a, row!.id), created: true };
 }
 
-export async function updateChannel(deps: Deps, a: SuiteActor, id: string, patch: { name?: string; topic?: string; archived?: boolean; guestAccess?: boolean; projectId?: string | null }) {
+export async function updateChannel(deps: Deps, a: SuiteActor, id: string, patch: { name?: string; topic?: string; archived?: boolean; guestAccess?: boolean; projectId?: string | null; unitId?: string | null }) {
   assertWritable(a);
   const c = await visibleChannel(deps, a, id);
   if (c.kind === "dm") throw new HttpError(422, "validation_failed", "A direct message has no settings.");
@@ -258,6 +265,7 @@ export async function updateChannel(deps: Deps, a: SuiteActor, id: string, patch
   if (patch.topic !== undefined) set.topic = patch.topic.slice(0, 250);
   if (patch.archived !== undefined) set.archived = patch.archived;
   if (patch.projectId !== undefined) { if (patch.projectId) await projectInOrg(deps, a.orgId, patch.projectId); set.projectId = patch.projectId; if (!patch.projectId) set.guestAccess = false; }
+  if (patch.unitId !== undefined) { if (patch.unitId) await unitInOrg(deps, a.orgId, patch.unitId); set.unitId = patch.unitId; }
   if (patch.guestAccess !== undefined) {
     if (patch.guestAccess && c.isPrivate) throw new HttpError(422, "validation_failed", "Share a public project channel with guests, not a private one.");
     if (patch.guestAccess && !(set.projectId ?? c.projectId)) throw new HttpError(422, "validation_failed", "Link the channel to a project first: its guests are who can see it.");

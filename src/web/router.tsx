@@ -155,6 +155,13 @@ const meetingPages = () => import("./pages/app/work/meetings");
 const MeetingsPage = lazyPage(() => meetingPages(), "MeetingsPage");
 const MeetingPage = lazyPage(() => meetingPages(), "MeetingPage");
 const GuestMeetingPage = lazyPage(() => meetingPages(), "GuestMeetingPage");
+const meetingRoomsPages = () => import("./pages/app/work/meeting-rooms-ui");
+const RoomCallPage = lazyPage(() => meetingRoomsPages(), "RoomCallPage");
+const PublicRoomPage = lazyPage(() => meetingRoomsPages(), "PublicRoomPage");
+const spacesPages = () => import("./pages/app/spaces");
+const SpacesIndexPage = lazyPage(() => spacesPages(), "SpacesIndexPage");
+const SpaceDetailPage = lazyPage(() => spacesPages(), "SpaceDetailPage");
+const LobbyPage = lazyPage(() => import("./pages/app/lobby"), "LobbyPage");
 const webinarPages = () => import("./pages/app/work/webinar-r114"); // R114: webinar mode
 const WebinarHostPage = lazyPage(() => webinarPages(), "WebinarHostPage");
 const WebinarRegisterPage = lazyPage(() => webinarPages(), "WebinarRegisterPage");
@@ -392,6 +399,10 @@ export const router = createBrowserRouter([
       { path: "meetings", element: page(<MeetingsPage />) },
       { path: "meetings/:id", element: page(<MeetingPage />) },
       { path: "meetings/:id/webinar", element: page(<WebinarHostPage />) }, // R114
+      { path: "rooms/:id", element: page(<RoomCallPage />) },
+      { path: "spaces", element: page(<SpacesIndexPage />) },
+      { path: "spaces/:id", element: page(<SpaceDetailPage />) },
+      { path: "lobby", element: page(<LobbyPage />) },
       { path: "scheduling", element: page(<SchedulingPage />) },
       { path: "tools", element: page(<ToolsPage />) }, // Tools P1
       { path: "ai", element: page(<WorkspaceAiPage />) }, // Module 12: Unified Workspace AI
@@ -472,6 +483,7 @@ export const router = createBrowserRouter([
   { path: "/data-request/download/:token", element: publicPage(<DataRequestDownloadPage />), errorElement: <RouteError /> },
   { path: "/data-request/:slug", element: publicPage(<PublicDataRequestPage />), errorElement: <RouteError /> },
   { path: "/m/:token", element: publicPage(<GuestMeetingPage />), errorElement: <RouteError /> },
+  { path: "/r/:orgSlug/:slug", element: publicPage(<PublicRoomPage />), errorElement: <RouteError /> },
   { path: "/book/poll/:token", element: publicPage(<PollVotePage />), errorElement: <RouteError /> },
   { path: "/book/event/:slug", element: publicPage(<EventRsvpPage />), errorElement: <RouteError /> },
   { path: "/book/ticket/:id", element: publicPage(<TicketPage />), errorElement: <RouteError /> },

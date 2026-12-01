@@ -60,6 +60,7 @@ function presentProject(p: ProjectRow, statuses: StatusRow[], counts?: Record<Ca
     statuses: statuses.filter((s) => s.projectId === p.id).sort((a, b) => a.position - b.position).map(presentStatus),
     counts: counts ?? { todo: 0, doing: 0, done: 0 },
     health: p.health ?? null, healthNote: p.healthNote, ownerId: p.ownerUserId ?? null,
+    unitId: p.unitId ?? null,
     triage: !!p.triage,
     createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString(), version: p.version,
   };
@@ -93,8 +94,15 @@ async function projectCounts(deps: Deps, orgId: string) {
   return rows;
 }
 
-export async function listProjects(deps: Deps, orgId: string, opts: { includeArchived?: boolean } = {}) {
-  const ps = await deps.db.select().from(projects).where(and(eq(projects.orgId, orgId), isNull(projects.deletedAt), opts.includeArchived ? undefined : isNull(projects.archivedAt))).orderBy(asc(projects.createdAt));
+async function assertUnitExists(deps: Deps, orgId: string, unitId: string | null | undefined) {
+  if (!unitId) return;
+  const { orgUnits } = await import("../../db/schema");
+  const u = await deps.db.select({ id: orgUnits.id }).from(orgUnits).where(and(eq(orgUnits.orgId, orgId), eq(orgUnits.id, unitId))).get();
+  if (!u) throw new HttpError(422, "validation_failed", "That team space isn't in this workspace.");
+}
+
+export async function listProjects(deps: Deps, orgId: string, opts: { includeArchived?: boolean; unitId?: string } = {}) {
+  const ps = await deps.db.select().from(projects).where(and(eq(projects.orgId, orgId), isNull(projects.deletedAt), opts.includeArchived ? undefined : isNull(projects.archivedAt), opts.unitId ? eq(projects.unitId, opts.unitId) : undefined)).orderBy(asc(projects.createdAt));
   if (!ps.length) return [];
   const ids = ps.map((p) => p.id);
   const [sts, counts] = await Promise.all([
@@ -134,10 +142,11 @@ export interface StatusInput { id?: string; name: string; category: Category; co
  */
 export const NEW_PROJECT_TRIAGE = true;
 
-export async function createProject(deps: Deps, actor: SuiteActor, input: { name: string; description?: string; key?: string; color?: string; statuses?: StatusInput[]; triage?: boolean }, opts: { id?: string; retry?: boolean } = {}) {
+export async function createProject(deps: Deps, actor: SuiteActor, input: { name: string; description?: string; key?: string; color?: string; statuses?: StatusInput[]; triage?: boolean; unitId?: string | null }, opts: { id?: string; retry?: boolean } = {}) {
   assertWritable(actor);
   const triage = input.triage ?? NEW_PROJECT_TRIAGE;
   if (!triage) requirePerson(actor, "Turning Triage off for a project");
+  await assertUnitExists(deps, actor.orgId, input.unitId);
   // R40 (MB-201): a retried create (same Idempotency-Key) carries the same id; if the first attempt committed, return it.
   // R53: a caller that knows this is a first attempt (retry false) skips the read.
   if (opts.id && opts.retry !== false && await deps.db.select({ id: projects.id }).from(projects).where(and(eq(projects.id, opts.id), eq(projects.orgId, actor.orgId))).get()) return getProject(deps, actor.orgId, opts.id);
@@ -149,7 +158,7 @@ export async function createProject(deps: Deps, actor: SuiteActor, input: { name
   const taken = new Set((await deps.db.select({ key: projects.key }).from(projects).where(and(eq(projects.orgId, actor.orgId), isNull(projects.deletedAt)))).map((r) => r.key));
   let key = base;
   for (let n = 2; taken.has(key) && n < 1000; n++) key = base.slice(0, 6 - String(n).length) + n;
-  await deps.db.insert(projects).values({ id, orgId: actor.orgId, name: input.name.trim(), description: input.description ?? "", key, color: input.color ?? "#ff5a36", triage, ...createdBy(actor), createdAt: now, updatedAt: now });
+  await deps.db.insert(projects).values({ id, orgId: actor.orgId, name: input.name.trim(), description: input.description ?? "", key, color: input.color ?? "#ff5a36", triage, unitId: input.unitId ?? null, ...createdBy(actor), createdAt: now, updatedAt: now });
   const list = input.statuses?.length ? input.statuses : DEFAULT_STATUSES;
   if (!list.some((s) => s.category === "done")) throw new HttpError(422, "validation_failed", "Add at least one status in the Done group.");
   // R84: the workspace's own fields show in the new project too.
@@ -173,6 +182,7 @@ export async function defaultProject(deps: Deps, actor: SuiteActor) {
 export async function updateProject(deps: Deps, actor: SuiteActor, id: string, patch: {
   name?: string; description?: string; color?: string; archived?: boolean; statuses?: StatusInput[];
   health?: "on_track" | "at_risk" | "off_track" | null; healthNote?: string; ownerId?: string | null;
+  unitId?: string | null;
   /** R21: tasks from mail rules, forms, the API and AI apps wait in Triage first. Only a person turns it off (AIS1). */
   triage?: boolean;
   /** R33: a new key; unique in the workspace (any case), else 409 key_taken. */
@@ -180,6 +190,7 @@ export async function updateProject(deps: Deps, actor: SuiteActor, id: string, p
 }) {
   assertWritable(actor);
   const p = await projectRow(deps, actor.orgId, id);
+  if (patch.unitId !== undefined) await assertUnitExists(deps, actor.orgId, patch.unitId);
   // AIS1 (audit row 35): a key or a connected AI app may turn Triage on, never off.
   if (patch.triage === false && p.triage) requirePerson(actor, "Turning Triage off for a project");
   const now = deps.now();
@@ -204,6 +215,7 @@ export async function updateProject(deps: Deps, actor: SuiteActor, id: string, p
     ...(patch.health !== undefined ? { health: patch.health } : {}),
     ...(patch.healthNote !== undefined ? { healthNote: patch.healthNote.slice(0, 500) } : {}),
     ...(patch.ownerId !== undefined ? { ownerUserId: patch.ownerId } : {}),
+    ...(patch.unitId !== undefined ? { unitId: patch.unitId } : {}),
     ...(patch.triage !== undefined ? { triage: patch.triage } : {}),
     ...(key !== undefined && key !== p.key ? { key } : {}),
     updatedAt: now, version: p.version + 1,

@@ -9,7 +9,7 @@ import { HttpError } from "../lib/errors";
 import { RateLimiter } from "../lib/rate-limit";
 import { isWorkspaceAdminRole } from "@/shared/roles";
 import {
-  addAway, assertPeopleOpen, assetsCsv, assignAsset, assignRun, createAsset, deleteAsset, deleteAway, deleteTemplate, getAsset, getProfile,
+  addAway, assertPeopleOpen, assetsCsv, assignAsset, assignRun, createAsset, decideAway, deleteAsset, deleteAway, deleteTemplate, getAsset, getProfile,
   listAssets, listAway, listStaff, listTemplates, removeRun, saveTemplate, updateAsset, updateProfile,
 } from "../services/people-r126";
 
@@ -32,8 +32,13 @@ export function peopleRoutes() {
     .get("/staff", async (c) => c.json({ people: await listStaff(c.var.deps, c.var.auth), me: c.var.auth.userId, isAdmin: isWorkspaceAdminRole(c.var.auth.role) }))
     .get("/staff/:userId", async (c) => c.json(await getProfile(c.var.deps, c.var.auth, c.req.param("userId"))))
     .patch("/staff/:userId", async (c) => c.json(await updateProfile(c.var.deps, c.var.auth, c.req.param("userId"), await body(c))))
-    .get("/away", async (c) => c.json({ away: await listAway(c.var.deps, c.var.auth, { from: c.req.query("from"), to: c.req.query("to") }) }))
+    .get("/away", async (c) => c.json({ away: await listAway(c.var.deps, c.var.auth, { from: c.req.query("from"), to: c.req.query("to"), status: c.req.query("status") }) }))
     .post("/staff/:userId/away", async (c) => c.json(await addAway(c.var.deps, c.var.auth, c.req.param("userId"), await body(c)), 201))
+    .post("/away/:id/approve", async (c) => c.json(await decideAway(c.var.deps, c.var.auth, c.req.param("id"), "approved")))
+    .post("/away/:id/reject", async (c) => {
+      const b = await body(c);
+      return c.json(await decideAway(c.var.deps, c.var.auth, c.req.param("id"), "rejected", typeof b.reason === "string" ? b.reason : undefined));
+    })
     .delete("/away/:id", async (c) => c.json(await deleteAway(c.var.deps, c.var.auth, c.req.param("id"))))
     .get("/templates", async (c) => c.json({ templates: await listTemplates(c.var.deps, c.var.auth) }))
     .post("/templates", async (c) => c.json(await saveTemplate(c.var.deps, c.var.auth, await body(c)), 201))
