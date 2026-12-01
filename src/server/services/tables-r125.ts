@@ -22,8 +22,8 @@ import { renameReferences } from "./suite/formula-rename";
 import { getDetail } from "./suite/drive-r101";
 import { randomId } from "@/shared/random";
 import {
-  cellText, coerceCell, convertValue, FIELD_TYPES, isComputed, LIMITS, newOptionLabels, OPTION_COLOURS, opsFor, searchTextOf, TEMPLATES, toCsv,
-  type LinkLabel, type TCell, type TField, type TFieldConfig, type TFieldType, type TFilter, type TSort, type ViewConfig, type ViewType,
+  cellText, coerceCell, convertValue, FIELD_TYPES, isComputed, LIMITS, newOptionLabels, OPTION_COLOURS, opsFor, ROLLUP_OPS, searchTextOf, TEMPLATES, toCsv,
+  type LinkLabel, type RollupOp, type TCell, type TField, type TFieldConfig, type TFieldType, type TFilter, type TSort, type ViewConfig, type ViewType,
 } from "@/shared/tables-r125";
 import { featureOn } from "./console/flags"; // OPS1 feature flags
 
@@ -196,6 +196,15 @@ const FieldConfigIn = (type: TFieldType, raw: Record<string, unknown> | undefine
   if (type === "number") return { decimals: typeof c.decimals === "number" ? Math.max(0, Math.min(6, Math.trunc(c.decimals))) : prev?.decimals };
   if (type === "link") return { tableId: typeof c.tableId === "string" ? c.tableId : prev?.tableId };
   if (type === "lookup") return { linkFieldId: typeof c.linkFieldId === "string" ? c.linkFieldId : prev?.linkFieldId, targetFieldId: typeof c.targetFieldId === "string" ? c.targetFieldId : prev?.targetFieldId };
+  if (type === "rollup") {
+    const rawOp = typeof c.rollupOp === "string" ? c.rollupOp : prev?.rollupOp ?? "count";
+    const rollupOp: RollupOp = (ROLLUP_OPS as readonly string[]).includes(rawOp) ? (rawOp as RollupOp) : "count";
+    return {
+      linkFieldId: typeof c.linkFieldId === "string" ? c.linkFieldId : prev?.linkFieldId,
+      targetFieldId: typeof c.targetFieldId === "string" ? c.targetFieldId : prev?.targetFieldId,
+      rollupOp,
+    };
+  }
   if (type === "formula") return { formula: typeof c.formula === "string" ? c.formula : prev?.formula ?? "" };
   return {};
 };
@@ -235,7 +244,19 @@ async function checkFieldConfig(deps: Deps, viewer: Viewer, docId: string, f: { 
     const link = all.find((x) => x.id === f.config.linkFieldId && x.type === "link");
     if (!link) throw unprocessable("lookup_link", "Choose a linked record field for this lookup.");
     const target = link.config.tableId === docId ? all : await fieldsOf(deps, viewer.actor.orgId, link.config.tableId ?? "");
-    if (!target.some((x) => x.id === f.config.targetFieldId && x.type !== "lookup")) throw unprocessable("lookup_field", "Choose a field to show from the linked table.");
+    if (!target.some((x) => x.id === f.config.targetFieldId && x.type !== "lookup" && x.type !== "rollup")) throw unprocessable("lookup_field", "Choose a field to show from the linked table.");
+  }
+  if (f.type === "rollup") {
+    const link = all.find((x) => x.id === f.config.linkFieldId && x.type === "link");
+    if (!link) throw unprocessable("rollup_link", "Choose a linked record field for this rollup.");
+    const op = f.config.rollupOp ?? "count";
+    if (!(ROLLUP_OPS as readonly string[]).includes(op)) throw unprocessable("rollup_op", "Choose a valid rollup calculation.");
+    if (op !== "count") {
+      const target = link.config.tableId === docId ? all : await fieldsOf(deps, viewer.actor.orgId, link.config.tableId ?? "");
+      if (!target.some((x) => x.id === f.config.targetFieldId && x.type !== "lookup" && x.type !== "rollup")) {
+        throw unprocessable("rollup_field", "Choose a field from the linked table to calculate.");
+      }
+    }
   }
   const merged = [...all.filter((x) => x.id !== f.id), { id: f.id ?? "new", name: f.name, type: f.type, config: f.config, position: 0, width: null }];
   checkFormulas(merged);
@@ -319,7 +340,7 @@ export async function deleteField(deps: Deps, actor: SuiteActor, docId: string, 
   const f = all.find((x) => x.id === fieldId);
   if (!f) throw notFound("Field");
   if (all[0].id === f.id) throw unprocessable("primary_field", "The first field names each row and cannot be deleted. Rename it or change its type instead.");
-  const users = all.filter((x) => (x.type === "lookup" && x.config.linkFieldId === f.id) || (x.type === "formula" && references(safeParse(x.config.formula)).has(f.name.toLowerCase())));
+  const users = all.filter((x) => ((x.type === "lookup" || x.type === "rollup") && x.config.linkFieldId === f.id) || (x.type === "formula" && references(safeParse(x.config.formula)).has(f.name.toLowerCase())));
   await deps.db.update(tableFields).set({ deletedAt: deps.now() }).where(and(eq(tableFields.id, f.id), eq(tableFields.orgId, actor.orgId)));
   await touch(deps, actor.orgId, docId);
   return { ok: true, affected: users.map((u) => u.name) };
@@ -468,12 +489,60 @@ async function present(deps: Deps, viewer: Viewer, docId: string, fields: TField
       const out = ((values[link.id] as string[] | null) ?? []).map((id) => linkedRows.get(id)).filter(Boolean).map((x) => cellText(target, x!.cells[target.id] ?? null)).filter(Boolean);
       values[f.id] = out;
     }
+    for (const f of fields) {
+      if (f.type !== "rollup") continue;
+      const link = fields.find((x) => x.id === f.config.linkFieldId && x.type === "link");
+      const op = f.config.rollupOp ?? "count";
+      const tf = link ? targetFields.get(link.config.tableId ?? "") : undefined;
+      if (link && !tf) {
+        values[f.id] = op === "count" ? 0 : null;
+        continue;
+      }
+      if (!link) {
+        values[f.id] = null;
+        errors[f.id] = "This rollup needs its linked field again.";
+        continue;
+      }
+      const linked = ((values[link.id] as string[] | null) ?? []).map((id) => linkedRows.get(id)).filter((x): x is { cells: Record<string, TCell>; label: string } => !!x);
+      if (op === "count") {
+        values[f.id] = linked.length;
+        continue;
+      }
+      const target = tf?.find((x) => x.id === f.config.targetFieldId);
+      if (!target) {
+        values[f.id] = null;
+        errors[f.id] = "This rollup needs its target field again.";
+        continue;
+      }
+      const rawVals = linked.map((x) => x.cells[target.id] ?? null);
+      if (op === "count_empty") {
+        values[f.id] = rawVals.filter((v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0)).length;
+      } else if (op === "count_not_empty") {
+        values[f.id] = rawVals.filter((v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)).length;
+      } else if (op === "percent_checked") {
+        if (!linked.length) values[f.id] = 0;
+        else {
+          const checked = rawVals.filter((v) => v === true).length;
+          values[f.id] = Math.round((checked / linked.length) * 1000) / 10;
+        }
+      } else {
+        const nums = rawVals
+          .map((v) => (typeof v === "number" && Number.isFinite(v) ? (target.type === "currency" ? v / 100 : v) : null))
+          .filter((v): v is number => v !== null);
+        if (op === "sum") values[f.id] = nums.reduce((a, b) => a + b, 0);
+        else if (!nums.length) values[f.id] = null;
+        else if (op === "avg") values[f.id] = nums.reduce((a, b) => a + b, 0) / nums.length;
+        else if (op === "min") values[f.id] = Math.min(...nums);
+        else if (op === "max") values[f.id] = Math.max(...nums);
+      }
+    }
     const memo = new Map<string, FValue>();
     const stack = new Set<string>();
     const byName = new Map(fields.map((f) => [f.name.toLowerCase(), f]));
     const asF = (f: TField): FValue => {
       if (f.type === "formula") return runFormula(f);
       const v = values[f.id];
+      if (f.type === "rollup") return typeof v === "number" ? v : null;
       if (v === null || v === undefined) return null;
       if (f.type === "currency") return typeof v === "number" ? v / 100 : null;
       if (f.type === "number" || f.type === "checkbox" || f.type === "date" || typeof v === "string" && f.type !== "select") return v as FValue;

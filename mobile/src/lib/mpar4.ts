@@ -367,12 +367,13 @@ export interface TableFieldOption {
 export interface TableField {
   id: string;
   name: string;
-  type: "text" | "longtext" | "number" | "currency" | "date" | "checkbox" | "select" | "multiselect" | "link" | "attachment" | "lookup" | "formula" | string;
+  type: "text" | "longtext" | "number" | "currency" | "date" | "checkbox" | "select" | "multiselect" | "link" | "attachment" | "lookup" | "rollup" | "formula" | string;
   config: {
     options?: TableFieldOption[];
     currency?: string;
     formula?: string;
     tableId?: string;
+    rollupOp?: string;
   };
   position: number;
   width?: number | null;
@@ -409,13 +410,16 @@ export interface TableRow {
 }
 
 export function editableFields(fields: TableField[]): TableField[] {
-  return fields.filter((f) => f.type !== "formula" && f.type !== "lookup" && f.type !== "link" && f.type !== "attachment");
+  return fields.filter((f) => f.type !== "formula" && f.type !== "lookup" && f.type !== "rollup" && f.type !== "link" && f.type !== "attachment");
 }
 
 export function formatCellValue(field: TableField, value: unknown, labels?: { id: string; label: string }[]): string {
   if (labels && labels.length) return labels.map((l) => l.label).join(", ");
   if (value === null || value === undefined || value === "") return "";
   if (field.type === "checkbox") return value ? "Yes" : "No";
+  if (field.type === "rollup" && field.config?.rollupOp === "percent_checked" && typeof value === "number") {
+    return `${Math.round(value)}%`;
+  }
   if (field.type === "currency" && typeof value === "number") {
     const code = field.config?.currency ?? "AUD";
     return `${code} ${(value / 100).toFixed(2)}`;

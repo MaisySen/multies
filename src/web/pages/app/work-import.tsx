@@ -10,6 +10,7 @@ import { Button } from "@/web/components/ui/button";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { useProjects } from "./work/data";
 import { ImportSection } from "./import-section";
+import { WorkSyncPanel } from "./work-sync-panel";
 import { Section } from "./settings";
 
 type Group = "todo" | "doing" | "done";
@@ -35,6 +36,7 @@ function toBase64(bytes: Uint8Array) {
 export function ImportSettings() {
   return (
     <div className="space-y-6">
+      <WorkSyncPanel />
       <WorkToolsImport />
       <ImportSection />
     </div>

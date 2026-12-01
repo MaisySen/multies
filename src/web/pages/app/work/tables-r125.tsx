@@ -25,8 +25,8 @@ import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { useConfig } from "@/web/lib/queries";
 import { cn } from "@/web/lib/cn";
 import {
-  cellText, coerceCell, FIELD_TYPES, guessType, isComputed, LIMITS, OP_LABELS, opsFor, parseCsv, showDate, TEMPLATES, TYPE_LABELS,
-  type FilterOp, type LinkLabel, type TCell, type TField, type TFieldType, type TFilter, type TSort, type ViewConfig, type ViewType,
+  cellText, coerceCell, FIELD_TYPES, guessType, isComputed, LIMITS, OP_LABELS, opsFor, parseCsv, ROLLUP_OP_LABELS, ROLLUP_OPS, showDate, TEMPLATES, TYPE_LABELS,
+  type FilterOp, type LinkLabel, type RollupOp, type TCell, type TField, type TFieldType, type TFilter, type TSort, type ViewConfig, type ViewType,
 } from "@/shared/tables-r125";
 import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 
@@ -1086,16 +1086,18 @@ function FieldDialog({ docId, field, fields, canEdit, onClose, onDone }: { docId
   const [tableId, setTableId] = useState(field?.config.tableId ?? "");
   const [linkFieldId, setLinkFieldId] = useState(field?.config.linkFieldId ?? "");
   const [targetFieldId, setTargetFieldId] = useState(field?.config.targetFieldId ?? "");
+  const [rollupOp, setRollupOp] = useState<RollupOp>(field?.config.rollupOp ?? "count");
   const [formula, setFormula] = useState(field?.config.formula ?? "");
   const { confirm: ask, dialogs } = useDialogs();
   const tables = useQuery({ queryKey: ["tables-list"], enabled: type === "link", queryFn: () => api.get<{ tables: { id: string; title: string }[] }>("/tables") });
   const linkField = fields.find((f) => f.id === linkFieldId && f.type === "link");
-  const target = useQuery({ queryKey: qk(linkField?.config.tableId ?? ""), enabled: type === "lookup" && !!linkField?.config.tableId, queryFn: () => api.get<Detail>(`/tables/${linkField!.config.tableId}`) });
+  const target = useQuery({ queryKey: qk(linkField?.config.tableId ?? ""), enabled: (type === "lookup" || type === "rollup") && !!linkField?.config.tableId, queryFn: () => api.get<Detail>(`/tables/${linkField!.config.tableId}`) });
   const isPrimary = !!field && fields[0]?.id === field.id;
   const config = (): Record<string, unknown> => {
     if (type === "select" || type === "multiselect") return { options };
     if (type === "link") return { tableId };
     if (type === "lookup") return { linkFieldId, targetFieldId };
+    if (type === "rollup") return { linkFieldId, targetFieldId: rollupOp === "count" ? (targetFieldId || undefined) : targetFieldId, rollupOp };
     if (type === "formula") return { formula };
     if (type === "currency") return { currency: "AUD" };
     return {};
@@ -1111,7 +1113,7 @@ function FieldDialog({ docId, field, fields, canEdit, onClose, onDone }: { docId
     onError: (e) => showError(e as Error),
   });
   const changingType = !!field && field.type !== type;
-  const ready = name.trim().length > 0 && (type !== "link" || !!tableId) && (type !== "lookup" || (!!linkFieldId && !!targetFieldId)) && (type !== "formula" || !!formula.trim());
+  const ready = name.trim().length > 0 && (type !== "link" || !!tableId) && (type !== "lookup" || (!!linkFieldId && !!targetFieldId)) && (type !== "rollup" || (!!linkFieldId && (rollupOp === "count" || !!targetFieldId))) && (type !== "formula" || !!formula.trim());
   if (!canEdit && field) {
     return <Dialog open onClose={onClose} title={field.name} footer={<Button onClick={onClose}>Close</Button>}><p className="text-[14px]">{TYPE_LABELS[field.type]}{field.config.formula ? `: ${field.config.formula}` : ""}</p></Dialog>;
   }
@@ -1143,16 +1145,22 @@ function FieldDialog({ docId, field, fields, canEdit, onClose, onDone }: { docId
             </Select>
             <p className="mt-1 text-[12.5px] text-muted">People only see linked rows from tables they can open.</p></div>
         )}
-        {type === "lookup" && (
+        {(type === "lookup" || type === "rollup") && (
           <>
             <div><label className={label13} htmlFor="field-lookup-link">Through</label>
               <Select id="field-lookup-link" value={linkFieldId} onChange={(e) => { setLinkFieldId(e.target.value); setTargetFieldId(""); }}>
                 <option value="">Choose a linked record field</option>{fields.filter((f) => f.type === "link").map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </Select>
               {!fields.some((f) => f.type === "link") && <p className="mt-1 text-[12.5px] text-muted">Add a linked record field first.</p>}</div>
-            {linkField && <div><label className={label13} htmlFor="field-lookup-target">Show</label>
+            {type === "rollup" && (
+              <div><label className={label13} htmlFor="field-rollup-op">Calculate</label>
+                <Select id="field-rollup-op" value={rollupOp} onChange={(e) => setRollupOp(e.target.value as RollupOp)}>
+                  {ROLLUP_OPS.map((op) => <option key={op} value={op}>{ROLLUP_OP_LABELS[op]}</option>)}
+                </Select></div>
+            )}
+            {linkField && (type === "lookup" || rollupOp !== "count") && <div><label className={label13} htmlFor="field-lookup-target">{type === "rollup" ? "Of field" : "Show"}</label>
               <Select id="field-lookup-target" value={targetFieldId} onChange={(e) => setTargetFieldId(e.target.value)}>
-                <option value="">Choose a field</option>{(target.data?.fields ?? []).filter((f) => f.type !== "link" && f.type !== "lookup").map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                <option value="">Choose a field</option>{(target.data?.fields ?? []).filter((f) => f.type !== "link" && f.type !== "lookup" && f.type !== "rollup").map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </Select></div>}
           </>
         )}

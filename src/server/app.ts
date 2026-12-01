@@ -139,6 +139,7 @@ import { tableRoutes } from "./routes/tables-r125"; // R125
 import { courseRoutes } from "./routes/courses-r129"; // R129
 import { importRoutes, importRunnerRoutes, integrationRoutes } from "./routes/imports";
 import { workImportRoutes } from "./routes/work-imports";
+import { workSyncRoutes } from "./routes/work-sync";
 import { dataMoveDownloadRoutes, dataMoveRoutes } from "./routes/data-moves";
 import { publicStatus, systemStatus, uptimeHistory } from "./services/status";
 import { deliverabilityRoutes, resendWebhookRoutes } from "./routes/deliverability";
@@ -894,6 +895,7 @@ export function createApp(deps: Deps) {
   app.route("/api/guest", guestRoutes());
   app.route("/api/imports", importRoutes());
   app.route("/api/work-imports", workImportRoutes());
+  app.route("/api/work-sync", workSyncRoutes());
   // R38 move your data: the download link (token, no session) first, then the signed in routes.
   app.route("/api/data-moves", dataMoveDownloadRoutes());
   app.route("/api/data-moves", dataMoveRoutes());

@@ -4,15 +4,27 @@
  * Money is integer cents. Dates are YYYY-MM-DD; typed dates are read day first (dd/mm/yyyy), the Australian way.
  */
 export const FIELD_TYPES = [
-  "text", "longtext", "number", "currency", "date", "checkbox", "select", "multiselect", "person", "email", "phone", "url", "attachment", "link", "lookup", "formula",
+  "text", "longtext", "number", "currency", "date", "checkbox", "select", "multiselect", "person", "email", "phone", "url", "attachment", "link", "lookup", "rollup", "formula",
 ] as const;
 export type TFieldType = (typeof FIELD_TYPES)[number];
-export const COMPUTED: readonly TFieldType[] = ["lookup", "formula"];
-export const isComputed = (t: TFieldType) => t === "lookup" || t === "formula";
+export const COMPUTED: readonly TFieldType[] = ["lookup", "rollup", "formula"];
+export const isComputed = (t: TFieldType) => t === "lookup" || t === "rollup" || t === "formula";
 export const TYPE_LABELS: Record<TFieldType, string> = {
   text: "Text", longtext: "Long text", number: "Number", currency: "Currency", date: "Date", checkbox: "Checkbox", select: "Single select",
   multiselect: "Multi select", person: "Person", email: "Email", phone: "Phone", url: "Link to a website", attachment: "Attachment",
-  link: "Linked record", lookup: "Lookup", formula: "Formula",
+  link: "Linked record", lookup: "Lookup", rollup: "Rollup", formula: "Formula",
+};
+export const ROLLUP_OPS = ["count", "count_empty", "count_not_empty", "sum", "avg", "min", "max", "percent_checked"] as const;
+export type RollupOp = (typeof ROLLUP_OPS)[number];
+export const ROLLUP_OP_LABELS: Record<RollupOp, string> = {
+  count: "Count rows",
+  count_empty: "Count empty",
+  count_not_empty: "Count filled",
+  sum: "Sum",
+  avg: "Average",
+  min: "Minimum",
+  max: "Maximum",
+  percent_checked: "Percent checked",
 };
 export const OPTION_COLOURS = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#0891b2", "#db2777", "#ff5a36", "#64748b"];
 export const LIMITS = { fields: 60, rows: 10_000, importRows: 5_000, text: 2_000, longtext: 20_000, options: 100, pageSize: 100, pasteRows: 500, views: 30, name: 80 };
@@ -24,9 +36,10 @@ export interface TFieldConfig {
   decimals?: number;
   /** link: the table (doc id) the field points at. */
   tableId?: string;
-  /** lookup: the link field on this table and the field to show from the linked table. */
+  /** lookup/rollup: the link field on this table and the field to show/aggregate from the linked table. */
   linkFieldId?: string;
   targetFieldId?: string;
+  rollupOp?: RollupOp;
   /** formula source, field names in braces. */
   formula?: string;
 }
@@ -193,6 +206,7 @@ export function cellText(f: Pick<TField, "type" | "config">, v: TCell, labels?: 
     case "link": return (labels ?? []).map((l) => l.label).join(", ");
     case "attachment": return (labels ?? []).map((l) => l.label).join(", ");
     case "lookup": return Array.isArray(v) ? v.join(", ") : String(v);
+    case "rollup": return f.config.rollupOp === "percent_checked" && typeof v === "number" ? `${Math.round(v)}%` : typeof v === "number" ? String(Number(v.toPrecision(12))) : String(v);
     case "formula": return typeof v === "boolean" ? (v ? "Yes" : "No") : typeof v === "number" ? String(Number(v.toPrecision(12))) : String(v);
     default: return Array.isArray(v) ? v.join(", ") : String(v);
   }
@@ -216,7 +230,7 @@ export function convertValue(from: Pick<TField, "type" | "config">, to: Pick<TFi
 export function searchTextOf(fields: Pick<TField, "id" | "type" | "config">[], cells: Record<string, TCell>): string {
   const parts: string[] = [];
   for (const f of fields) {
-    if (f.type === "link" || f.type === "attachment" || f.type === "lookup" || f.type === "formula" || f.type === "checkbox") continue;
+    if (f.type === "link" || f.type === "attachment" || f.type === "lookup" || f.type === "rollup" || f.type === "formula" || f.type === "checkbox") continue;
     const t = cellText(f, cells[f.id] ?? null);
     if (t) parts.push(t);
   }
