@@ -376,7 +376,13 @@ export function mergeFields(t: Pick<TemplateDef, "fields">): TemplateField[] {
 // ------------------------------------------------------------------ 15: mail merge
 
 /** People a workspace can mail merge to per UTC day (on top of the plan's normal sending limit). */
-export const MERGE_DAILY_CAP: Record<PlanId, number> = { starter: 50, pro: 500, business: 2000 };
+export const MERGE_DAILY_CAP: Record<PlanId, number> = {
+  starter: 50,
+  pro: 500,
+  business: 2000,
+  enterprise: 5000,
+  owner: 10_000,
+};
 export const MERGE_MAX_ROWS = 500;
 /** Seconds between two sends of one run, so a run is spread over time by the job queue. */
 export const MERGE_SPACING_SECONDS = 6;

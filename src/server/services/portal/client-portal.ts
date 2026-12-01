@@ -22,6 +22,7 @@ import {
 } from "@/shared/client-portal";
 import { containsText } from "../../lib/like-search";
 import { td9On, td9States } from "./portal-td9"; // TD9
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export interface PortalRow {
   id: string; org_id: string; key: string; name: string; contact_id: string | null; company_id: string | null; welcome: string | null;
@@ -41,7 +42,7 @@ export const keyShapeOk = (k: string) => /^[A-Za-z0-9_-]{22}$/.test(k);
 export const linkShapeOk = (t: string) => /^[A-Za-z0-9_-]{43}$/.test(t);
 
 /** Owners and admins manage every portal; a member manages the portals they made. Everyone in the workspace can read and reply. */
-export const canManage = (auth: AuthContext, p: Pick<PortalRow, "created_by">) => auth.role !== "member" || p.created_by === auth.userId;
+export const canManage = (auth: AuthContext, p: Pick<PortalRow, "created_by">) => isWorkspaceAdminRole(auth.role) || p.created_by === auth.userId;
 
 export async function portalOf(deps: Deps, auth: AuthContext, id: string): Promise<PortalRow> {
   const p = await deps.db.get<PortalRow>(sql`select * from client_portals where id = ${id} and org_id = ${auth.orgId}`);

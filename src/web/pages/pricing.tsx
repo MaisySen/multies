@@ -8,7 +8,7 @@ import { PlanCards } from "@/web/components/plan-cards";
 import { ADDON_ORDER, ADDONS, PLANS, YEARLY_MONTHS_CHARGED, chargeFor, effectiveLimits, formatPlanPrice, yearlyOnly, type AddonId, type AddonQuantities, type BillingInterval } from "@/shared/plans";
 import { Button } from "@/web/components/ui/button";
 import { LOCALE } from "@/shared/locale";
-import { RESIDENCY_ANSWER } from "@/shared/residency";
+import { RESIDENCY_ANSWER } from "@/shared/residency-answer";
 import { OFFER_COPY } from "@/shared/offers";
 
 const countryParam = () => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("country"));

@@ -4,6 +4,7 @@
  */
 import { api } from "@/web/lib/api";
 import { consoleGet } from "@/web/lib/console-api";
+import type { WorkspaceRole } from "@/shared/roles";
 
 export interface ConsoleUserRow {
   id: string; email: string; name: string; emailVerified: boolean; role: string | null; operator: boolean;
@@ -13,7 +14,7 @@ export interface ConsoleUserRow {
 
 export interface ConsoleUserMembership {
   memberId: string; orgId: string; orgName: string; plan: string; effectivePlan: string; isDemo: boolean; suspendedAt: string | null;
-  role: "owner" | "admin" | "member"; kind: "human" | "agent"; joinedAt: string;
+  role: WorkspaceRole; kind: "human" | "agent"; joinedAt: string;
 }
 
 export interface ConsoleUserDetail {

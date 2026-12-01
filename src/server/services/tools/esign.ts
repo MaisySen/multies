@@ -20,9 +20,11 @@ import { fromB64, newId, sha256HexBytes } from "../../lib/crypto";
 import { audit } from "../audit";
 import { mailboxScope } from "../team";
 import { sendSystemEmail } from "../system-mail";
+import type { WorkspaceRole } from "@/shared/roles";
 import { changesOf, dropKeptFiles, keepFile, newPublicToken, readKeptFile, tokenHash, tokenShapeOk, hashMatches } from "./kept-files";
 import { engineJobOutput, engineJobState, submitEngineJob, type EngineFile } from "./engine-run";
 import { CONSENT_TEXT, deviceOf, isVerified, sealRequest, sharedFiles, type EventCtx } from "./esign-v2";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 /** The engine reads signature pictures from this form field (GET /internal/v1/operations, sign extra_files). */
 const SIGN_IMAGES_FIELD = "images";
@@ -61,7 +63,7 @@ export async function requestRow(deps: Deps, id: string): Promise<RequestRow | n
 }
 export async function ownRequest(deps: Deps, auth: AuthContext, id: string): Promise<RequestRow> {
   const r = await deps.db.get<RequestRow>(sql`select * from sign_requests where id = ${id} and org_id = ${auth.orgId}`);
-  if (!r || (auth.role === "member" && r.created_by !== auth.userId)) throw notFound("Signing request");
+  if (!r || (!isWorkspaceAdminRole(auth.role) && r.created_by !== auth.userId)) throw notFound("Signing request");
   return r;
 }
 export async function signersOf(deps: Deps, requestId: string): Promise<SignerRow[]> {
@@ -369,7 +371,7 @@ export async function sendRequest(deps: Deps, auth: AuthContext, id: string, inp
 
 /** The person who made the request, as the sender of its mail. */
 async function senderAuth(deps: Deps, r: RequestRow): Promise<AuthContext> {
-  const u = await deps.db.get<{ id: string; email: string; name: string; role: "owner" | "admin" | "member" }>(sql`select u.id as id, u.email as email, u.name as name, m.role as role
+  const u = await deps.db.get<{ id: string; email: string; name: string; role: WorkspaceRole }>(sql`select u.id as id, u.email as email, u.name as name, m.role as role
     from users u join members m on m.user_id = u.id and m.organization_id = ${r.org_id} where u.id = ${r.created_by}`);
   if (!u) throw new HttpError(409, "sender_gone", "The person who sent this request is no longer in the workspace.");
   return { userId: u.id, email: u.email, name: u.name, orgId: r.org_id, role: u.role, sessionId: `esign:${r.id}` };
@@ -611,7 +613,7 @@ async function sendFinished(deps: Deps, r: RequestRow, pdf: Uint8Array) {
 // The sender's list, detail, cancel, download
 // ---------------------------------------------------------------------------
 export async function listRequests(deps: Deps, auth: AuthContext): Promise<SignRequestInfo[]> {
-  const mine = auth.role === "member";
+  const mine = !isWorkspaceAdminRole(auth.role);
   const rows = await deps.db.all<RequestRow>(sql`select * from sign_requests where org_id = ${auth.orgId} and status != 'draft' ${mine ? sql`and created_by = ${auth.userId}` : sql``} order by created_at desc limit 100`);
   if (!rows.length) return [];
   const all = await deps.db.all<SignerRow>(sql`select * from sign_signers where org_id = ${auth.orgId} and request_id in (${sql.join(rows.map((r) => sql`${r.id}`), sql`, `)}) order by position`);

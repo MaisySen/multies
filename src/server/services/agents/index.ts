@@ -23,6 +23,7 @@ import { createApiKey, listApiKeys } from "../developer/api-keys";
 import { emitEvent } from "../developer/webhooks";
 import { routeRecipient } from "../mail/delivery";
 import { sendMessage, type SendResult } from "../mail/send";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { deprovisionMailbox } from "../mailserver";
 import { mailboxScope } from "../team";
 import { memberSigningInAs } from "../addresses";
@@ -171,7 +172,7 @@ export function assertActsAs(actor: Actor, agentId: string) {
 
 export function assertWorkspaceActor(actor: Actor) {
   if (actor.agentId) throw new HttpError(403, "agent_key_scope", "Agent keys can't manage agents. Use a workspace key from Settings, Developers.");
-  if (actor.role === "member") throw forbidden("Only workspace owners and admins can manage agent inboxes.");
+  if (!isWorkspaceAdminRole(actor.role)) throw forbidden("Only workspace owners and admins can manage agent inboxes.");
 }
 
 /**
@@ -922,5 +923,5 @@ export async function agentAudit(deps: Deps, actor: Actor, agentId: string, limi
   await row(deps, actor.orgId, agentId);
   const rows = await listAudit(deps.db, actor.orgId, { agentId, limit });
   // AIS1: a plain member (or an agent member's key) sees no IPs, addresses or mail subjects, as on the dashboard.
-  return actor.role === "member" ? rows.map(memberSafeAudit) : rows;
+  return !isWorkspaceAdminRole(actor.role) ? rows.map(memberSafeAudit) : rows;
 }

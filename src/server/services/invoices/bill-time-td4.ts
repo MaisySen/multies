@@ -23,7 +23,7 @@ import {
 } from "@/shared/bill-time-td4";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
 
-export type Actor = SuiteActor & { role?: "owner" | "admin" | "member" };
+export type Actor = SuiteActor;
 const WS = ""; // the workspace default row in bill_projects and bill_rates
 const CHUNK = 80; // ids per conditional update (D1 bound parameter limit is 100)
 

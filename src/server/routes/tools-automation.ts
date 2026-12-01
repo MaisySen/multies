@@ -7,6 +7,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { HttpError, badRequest } from "../lib/errors";
 import { audit } from "../services/audit";
 import { requireToolFeature } from "../services/tools/features";
@@ -79,7 +80,7 @@ export function toolsAutomationRoutes() {
       requireToolFeature(c, "rules");
       await toolStateOrOff(c.var.deps, c.var.auth.orgId);
       const r = await readRules(c.var.deps, c.var.auth.orgId, c.var.auth.userId);
-      return c.json({ ...r, canEditWorkspace: c.var.auth.role !== "member" });
+      return c.json({ ...r, canEditWorkspace: isWorkspaceAdminRole(c.var.auth.role) });
     })
     .put("/rules/workspace", requireAdmin, async (c) => {
       requireToolFeature(c, "rules");

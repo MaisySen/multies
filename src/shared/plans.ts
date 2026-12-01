@@ -18,7 +18,7 @@ export const PRICE_CURRENCY = "aud";
 export const formatPlanPrice = (amount: number) => formatMoney(amount, PRICE_CURRENCY);
 export const PRICE_LABEL = "AUD";
 
-export type PlanId = "starter" | "pro" | "business";
+export type PlanId = "starter" | "pro" | "business" | "enterprise" | "owner";
 
 export interface PlanLimits {
   domains: number;
@@ -57,6 +57,8 @@ export interface Plan {
   features: string[];
   /** No longer sold. Existing subscriptions keep working with these limits. */
   legacy?: boolean;
+  /** Internal platform/owner tier, never sold via self-serve checkout. */
+  internal?: boolean;
   highlighted?: boolean;
 }
 
@@ -122,14 +124,45 @@ export const PLANS: Record<PlanId, Plan> = {
     },
     features: ["50 custom domains", "250 mailboxes", "50 GB per mailbox", "20,000 sends a day", "100 people", "Tasks, boards, docs and contacts", "Bring your own AI"],
   },
+  enterprise: {
+    id: "enterprise",
+    name: "Enterprise",
+    tagline: "For large organizations needing compliance, SSO, SCIM, and high scale.",
+    priceMonthly: 149,
+    limits: {
+      domains: 250, mailboxes: 1000, aliases: 20_000, storagePerMailboxMb: 100 * GB, storageMb: 5000 * GB, dailySends: 100_000, seats: 1000,
+      agentInboxes: 250, agentMessagesMonthly: 250_000, agentDailySends: 10_000, automationRunsMonthly: 250_000, agentMembers: 500,
+      toolRunsMonthly: 25_000, toolRunsDaily: 5000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 100,
+    },
+    features: [
+      "Up to 250 domains and 1,000 seats",
+      "Enterprise compliance search, legal holds, and retention rules",
+      "Per-seat licence controls and custom workspace roles",
+      "SSO, SCIM provisioning, and enforced MFA",
+      "Bring your own AI across every workflow",
+    ],
+  },
+  owner: {
+    id: "owner",
+    name: "Owner",
+    tagline: "Internal platform owner tier with all capabilities unlocked.",
+    priceMonthly: 0,
+    internal: true,
+    limits: {
+      domains: 1000, mailboxes: 5000, aliases: 50_000, storagePerMailboxMb: 250 * GB, storageMb: 25_000 * GB, dailySends: 500_000, seats: 5000,
+      agentInboxes: 1000, agentMessagesMonthly: 1_000_000, agentDailySends: 50_000, automationRunsMonthly: 1_000_000, agentMembers: 1000,
+      toolRunsMonthly: 100_000, toolRunsDaily: 20_000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 250,
+    },
+    features: ["All Enterprise capabilities unlocked", "Internal operator-managed capacity"],
+  },
 };
 
-export const PLAN_ORDER: PlanId[] = ["starter", "pro", "business"];
+export const PLAN_ORDER: PlanId[] = ["starter", "pro", "business", "enterprise", "owner"];
 /** Plans a new customer can choose. */
 export const PUBLIC_PLANS: PlanId[] = ["starter"];
 
 export function isPlanId(v: unknown): v is PlanId {
-  return v === "starter" || v === "pro" || v === "business";
+  return v === "starter" || v === "pro" || v === "business" || v === "enterprise" || v === "owner";
 }
 
 // ---------------------------------------------------------------- add-ons

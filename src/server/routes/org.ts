@@ -3,12 +3,16 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import type { AppEnv } from "../context";
-import { pageQuery, parseBody, parseQuery, requireAdmin, requireAuth } from "../middleware";
+import { pageQuery, parseBody, parseQuery, requireAdmin, requireAuth, requirePermission } from "../middleware";
 import { organizations } from "../db/schema";
 import { audit, listAudit, type AuditFilter } from "../services/audit";
 import { AUDIT_AREAS } from "@/shared/mail-archive";
-import { getAddons, getOrg, getOrgCached, getPlanCached, overLimits, usage } from "../services/plans";
+import { effectivePlanId, getAddons, getOrg, getOrgCached, getPlanCached, overLimits, usage } from "../services/plans";
 import { PLANS, effectiveLimits, isPlanId, PLAN_ORDER } from "@/shared/plans";
+import { featuresForPlan } from "@/shared/plan-features";
+import { hasWorkspacePermission, permissionsForRole } from "@/shared/roles";
+import { getOrgChart } from "../services/org-structure";
+import { orgUnitsRoutes } from "./org-structure";
 import { badRequest, forbidden, HttpError, nothingToChange } from "../lib/errors";
 import { isCountry, isTimeZone } from "@/shared/locale";
 import { flagOnNow } from "../services/console/flag-gate"; // OPS1 feature flags
@@ -25,8 +29,32 @@ export function orgRoutes() {
       // usage read runs beside them: one D1 query on a warm isolate instead of four in a row.
       const orgId = c.var.auth.orgId;
       const [org, plan, used] = await Promise.all([getOrgCached(db, orgId), getPlanCached(db, orgId), usage(db, orgId, c.var.deps.now())]);
-      return c.json({ organization: { ...org, role: c.var.auth.role }, plan, usage: used });
+      const effectivePlan = effectivePlanId(org);
+      return c.json({
+        organization: {
+          ...org,
+          role: c.var.auth.role,
+          effectivePlan,
+          permissions: permissionsForRole(c.var.auth.role),
+          features: featuresForPlan(effectivePlan),
+        },
+        plan,
+        usage: used,
+      });
     })
+    .get("/features", async (c) => {
+      const org = await getOrgCached(c.var.deps.db, c.var.auth.orgId);
+      const effectivePlan = effectivePlanId(org);
+      return c.json({
+        plan: org.plan,
+        effectivePlan,
+        features: featuresForPlan(effectivePlan),
+        role: c.var.auth.role,
+        permissions: permissionsForRole(c.var.auth.role),
+      });
+    })
+    .get("/chart", async (c) => c.json(await getOrgChart(c.var.deps.db, c.var.auth.orgId)))
+    .route("/units", orgUnitsRoutes())
     .patch("/", requireAdmin, async (c) => {
       const input = await parseBody(c, z.object({
         name: z.string().trim().min(1).max(100).optional(),
@@ -50,7 +78,7 @@ export function orgRoutes() {
     .put("/sso", async (c) => {
       const { required } = await parseBody(c, z.object({ required: z.boolean() }));
       const { auth, deps } = c.var;
-      if (auth.role !== "owner") throw forbidden("Only the workspace owner can change single sign on enforcement.");
+      if (!hasWorkspacePermission(auth.role, "security.sso.manage")) throw forbidden("Only the workspace owner or a security admin can change single sign on enforcement.");
       if (required && !deps.config.auth.auth0 && !deps.config.auth.social.google) throw badRequest("No SSO provider is connected on this deployment yet.");
       await deps.db.update(organizations).set({ requireSso: required }).where(eq(organizations.id, auth.orgId));
       // PRIV1b (P41): apps signed in before enforcement (maybe from a password session) end; the owner's stay.
@@ -83,7 +111,7 @@ export function orgRoutes() {
     // Audit log export for compliance reviews: CSV (default) or JSON, optional date range.
     .get("/audit/export", async (c) => {
       const { auth, deps } = c.var;
-      if (auth.role !== "owner" && auth.role !== "admin") throw forbidden("Only workspace owners and admins can export the audit log.");
+      if (!hasWorkspacePermission(auth.role, "security.audit.export")) throw forbidden("Only workspace owners, admins, and security admins can export the audit log.");
       const q = parseQuery(c, Q_ORG_1);
       const f = auditFilterFrom(c);
       // B7: the range is applied in SQL and, past the export's size, the newest rows are kept and a header says so.
@@ -99,8 +127,8 @@ export function orgRoutes() {
         },
       });
     })
-    // R39 security hotfix: the audit log carries IPs, emails and invitation activity, so it is for owners and admins only.
-    .get("/audit", requireAdmin, async (c) => {
+    // R39 security hotfix: the audit log carries IPs, emails and invitation activity, so it is for owners, admins, and security admins.
+    .get("/audit", requirePermission("security.audit.read", "Only workspace owners, admins, and security admins can view the audit log."), async (c) => {
       const { limit, before } = parseQuery(c, pageQuery);
       const entries = await listAudit(c.var.deps.db, c.var.auth.orgId, { limit, before, filter: auditFilterFrom(c) });
       return c.json({ entries });

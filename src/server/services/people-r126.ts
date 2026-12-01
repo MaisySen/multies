@@ -16,11 +16,12 @@ import {
   type RunProgress, type StaffPerson, type TemplateItem,
 } from "../../shared/people-r126";
 import { featureOn } from "./console/flags"; // OPS1 feature flags
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 type A = Pick<AuthContext, "orgId" | "userId" | "email" | "name" | "role">;
 type Body = Record<string, unknown>;
 const nowMs = (deps: Deps) => deps.now().getTime();
-const isAdmin = (a: A) => a.role === "owner" || a.role === "admin";
+const isAdmin = (a: A) => isWorkspaceAdminRole(a.role);
 const notFound = () => new HttpError(404, "not_found", "Page not found.");
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\p{Cc}/gu, " ").trim().slice(0, max) : "");
 const has = (b: Body, k: string) => Object.prototype.hasOwnProperty.call(b, k);
@@ -61,14 +62,31 @@ const toPerson = (r: StaffRow): StaffPerson => ({
 
 /** Human members of the workspace with their staff fields (agent members are not staff). */
 export async function listStaff(deps: Deps, a: A): Promise<StaffPerson[]> {
-  const rows = await deps.db.all<StaffRow>(sql`select m.user_id, u.name, u.email, u.image, m.role, m.title, s.team, s.manager_user_id, s.skills,
-      s.start_date, s.location, s.phone, s.days_off
-    from members m join users u on u.id = m.user_id
-    left join staff_profiles s on s.org_id = m.organization_id and s.user_id = m.user_id
-    where m.organization_id = ${a.orgId} and m.kind = 'human'
-      and ${agentInboxIdAt(sql.raw("u.email"))} is null
-    order by lower(u.name), u.email`);
-  return rows.map(toPerson);
+  const [rows, unitRows] = await Promise.all([
+    deps.db.all<StaffRow>(sql`select m.user_id, u.name, u.email, u.image, m.role, m.title, s.team, s.manager_user_id, s.skills,
+        s.start_date, s.location, s.phone, s.days_off
+      from members m join users u on u.id = m.user_id
+      left join staff_profiles s on s.org_id = m.organization_id and s.user_id = m.user_id
+      where m.organization_id = ${a.orgId} and m.kind = 'human'
+        and ${agentInboxIdAt(sql.raw("u.email"))} is null
+      order by lower(u.name), u.email`),
+    deps.db.all<{ user_id: string; unit_id: string; unit_name: string }>(
+      sql`select m.user_id, u.id as unit_id, u.name as unit_name
+        from org_unit_members m join org_units u on u.id = m.unit_id
+        where m.org_id = ${a.orgId} order by u.kind, u.name`,
+    ),
+  ]);
+  const unitsByUser = new Map<string, { ids: string[]; names: string[] }>();
+  for (const r of unitRows) {
+    const entry = unitsByUser.get(r.user_id) ?? { ids: [], names: [] };
+    entry.ids.push(r.unit_id);
+    entry.names.push(r.unit_name);
+    unitsByUser.set(r.user_id, entry);
+  }
+  return rows.map((r) => {
+    const u = unitsByUser.get(r.user_id);
+    return { ...toPerson(r), ...(u ? { unitIds: u.ids, unitNames: u.names } : { unitIds: [], unitNames: [] }) };
+  });
 }
 
 async function staffOne(deps: Deps, a: A, userId: string): Promise<StaffPerson> {

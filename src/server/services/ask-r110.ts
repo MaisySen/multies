@@ -20,6 +20,7 @@ import { openableR98, retrieveR98, retrieveRefsR98, type RetrievedR98, type Sour
 import { parseStructuredTaskQuery, retrieveStructuredTasks } from "./ask-task-filter";
 import type { SearchType, SearchViewer } from "./search";
 import { aiAllowed, assertAiAllowed } from "./ai-trust-td1";
+import type { WorkspaceRole } from "@/shared/roles";
 import { resolveAbout, retrieveTd1 } from "./ask-td1";
 import { AI_OFF_MESSAGE, AI_OFF_MEMBER, type AskCoverage } from "@/shared/ask-td1";
 import { featureOn } from "./console/flags";
@@ -611,7 +612,7 @@ const PRIVATE_BY_NATURE = new Set<string>(["mail", "chat", "notes", "attachments
 
 export async function sourcesNotOpenToAll(deps: Deps, actor: SuiteActor, sources: StoredSource[]): Promise<StoredSource[]> {
   if (!sources.length) return [];
-  const others = await deps.db.all<{ id: string; email: string; name: string | null; role: "owner" | "admin" | "member" }>(sql`select u.id, u.email, u.name, m.role
+  const others = await deps.db.all<{ id: string; email: string; name: string | null; role: WorkspaceRole }>(sql`select u.id, u.email, u.name, m.role
     from members m join users u on u.id = m.user_id where m.organization_id = ${actor.orgId} and u.id != ${actor.userId ?? ""} and m.kind = 'human'
     order by m.role = 'member' desc limit ${MAX_MEMBERS_CHECKED + 1}`);
   const r98Sources = sources.filter((x) => isR98SearchType(x.type));

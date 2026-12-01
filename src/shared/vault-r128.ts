@@ -49,7 +49,8 @@ export interface VaultFolderDto {
   id: string; nameCt: string; keyVersion: number; needsRotation: boolean; access: VaultAccess; keys: VaultFolderKeyDto[]; itemCount: number; updatedAt: number;
 }
 export interface VaultItemDto { id: string; folderId: string; ct: string; keyVersion: number; updatedAt: number; updatedBy: string }
-export interface VaultPersonDto { userId: string; name: string; email: string; role: "owner" | "admin" | "member"; publicKey: string | null; fingerprint: string | null }
+import type { WorkspaceRole } from "./roles";
+export interface VaultPersonDto { userId: string; name: string; email: string; role: WorkspaceRole; publicKey: string | null; fingerprint: string | null }
 export interface VaultStateDto {
   isAdmin: boolean; setUp: boolean; kdf: { salt: string; iterations: number } | null; fingerprint: string | null;
   lockedUntil: number | null; shareOn: boolean; userId: string; orgId: string;

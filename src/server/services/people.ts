@@ -16,6 +16,7 @@ import { audit } from "./audit";
 import { createApiKey, presentApiKey } from "./developer/api-keys";
 import { getPlan } from "./plans";
 import { agentInboxIdAt } from "./agents/agent-address";
+import { ROLE_ORDER, isWorkspaceAdminRole, type WorkspaceRole } from "@/shared/roles";
 
 type Actor = Pick<AuthContext, "orgId" | "userId" | "email" | "role"> & { agentId?: string | null; apiKeyId?: string };
 
@@ -39,7 +40,7 @@ export interface Person {
   email: string | null;
   /** AIS1 (audit row 41): a person member whose address is an AI agent's inbox: an AI, whatever its kind says. */
   agentInbox?: boolean;
-  role: "owner" | "admin" | "member" | null;
+  role: WorkspaceRole | null;
   title: string | null;
   bio: string | null;
   inbox: string | null;
@@ -55,7 +56,7 @@ export async function listPeople(deps: Deps, orgId: string): Promise<Person[]> {
     deps.db.select({ id: agents.id, name: agents.name, description: agents.description, address: mailboxes.address, at: agents.createdAt })
       .from(agents).innerJoin(mailboxes, eq(mailboxes.id, agents.mailboxId)).where(eq(agents.orgId, orgId)),
   ]);
-  const order = { owner: 0, admin: 1, member: 2 } as const;
+  const order = ROLE_ORDER;
   const people: Person[] = rows
     .sort((a, b) => Number(a.kind === "agent") - Number(b.kind === "agent") || order[a.role] - order[b.role] || a.at.getTime() - b.at.getTime())
     .map((r) => ({
@@ -84,7 +85,7 @@ export async function updateProfile(deps: Deps, actor: Actor, userId: string, in
   const target = await getPerson(deps, actor.orgId, userId);
   const self = userId === actor.userId;
   if (!self) {
-    if (actor.role === "member") throw forbidden("You can edit your own title and bio. Ask an admin to change someone else's.");
+    if (!isWorkspaceAdminRole(actor.role)) throw forbidden("You can edit your own title and bio. Ask an admin to change someone else's.");
     if (actor.role === "admin" && target.role === "owner") throw forbidden("Only the owner can edit the owner's profile.");
   }
   const patch: { title?: string | null; bio?: string | null } = {};
@@ -109,7 +110,7 @@ export async function agentMemberCount(deps: Deps, orgId: string) {
 
 function assertAdminActor(actor: Actor) {
   if (actor.agentId) throw new HttpError(403, "agent_key_scope", "Agent keys can't manage agent members.");
-  if (actor.role === "member") throw forbidden("Only workspace admins can manage agent members.");
+  if (!isWorkspaceAdminRole(actor.role)) throw forbidden("Only workspace admins can manage agent members.");
 }
 
 export interface CreateAgentMemberInput { name: string; title?: string | null; bio?: string | null; scope?: "full" | "read" }

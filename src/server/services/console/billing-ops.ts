@@ -19,7 +19,7 @@ import type { Deps } from "../../context";
 import { billingEvents, organizations, platformAuditLogs, referrals } from "../../db/schema";
 import { HttpError, badRequest } from "../../lib/errors";
 import { containsText } from "../../lib/like-search";
-import { PLANS, PRICE_CURRENCY, effectiveLimits, isPlanId, type AddonQuantities, type PlanId } from "@/shared/plans";
+import { PLANS, PRICE_CURRENCY, effectiveLimits, type AddonQuantities, type PlanId } from "@/shared/plans";
 import { audit } from "../audit";
 import { effectivePlanId, forgetOrgCache, getAddons, getOrg, usage } from "../plans";
 import { sentToday } from "../mail/delivery";
@@ -88,8 +88,10 @@ function cleanNote(v: unknown, required: boolean): string | null {
 }
 
 function planIn(v: unknown): PlanId {
-  if (!isPlanId(v)) throw new HttpError(400, "invalid_plan", `The plan must be one of ${OPS_PLANS.join(", ")}.`);
-  return v;
+  if (typeof v !== "string" || !OPS_PLANS.includes(v as PlanId)) {
+    throw new HttpError(400, "invalid_plan", `The plan must be one of ${OPS_PLANS.join(", ")}.`);
+  }
+  return v as PlanId;
 }
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);

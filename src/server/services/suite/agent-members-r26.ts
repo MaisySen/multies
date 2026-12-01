@@ -13,6 +13,7 @@ import { agents, apiKeys, mailboxes, members, users } from "../../db/schema";
 import { forbidden, HttpError, notFound } from "../../lib/errors";
 import { audit } from "../audit";
 import { createAgentMember, type CreateAgentMemberInput } from "../people";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 type Actor = Pick<AuthContext, "orgId" | "userId" | "email" | "role"> & { agentId?: string | null; apiKeyId?: string; scope?: string };
 
@@ -43,7 +44,7 @@ export interface AgentMember {
 
 function assertAdmin(actor: Actor) {
   if (actor.agentId) throw new HttpError(403, "agent_key_scope", "Agent keys can't manage agent members.");
-  if (actor.role === "member") throw forbidden("Only workspace admins can manage agent members.");
+  if (!isWorkspaceAdminRole(actor.role)) throw forbidden("Only workspace admins can manage agent members.");
   if (actor.scope === "read") throw new HttpError(403, "read_only_key", "This key is read only.");
 }
 

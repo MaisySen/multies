@@ -14,6 +14,7 @@ import type { CallerLike } from "../lib/actor-kind";
 import { assertCanCreate, getPlan } from "./plans";
 import { isOperatorDomainRow, type OperatorConfig } from "./suite/operator-inbox";
 import type { CreateAliasInput, CreateMailboxInput } from "@/shared/schemas";
+import type { WorkspaceRole } from "@/shared/roles";
 
 async function domainInOrg(db: DB, orgId: string, domainId: string) {
   const d = await db.select().from(domains).where(and(eq(domains.id, domainId), eq(domains.orgId, orgId))).get();
@@ -155,7 +156,7 @@ export async function createMailbox(db: DB, orgId: string, input: CreateMailboxI
   return getMailbox(db, orgId, id);
 }
 
-type Who = CallerLike & { userId: string; role?: "owner" | "admin" | "member" | null };
+type Who = CallerLike & { userId: string; role?: WorkspaceRole | null };
 
 /**
  * PRIV1b (P59, round 2 owner decision): only the person a personal mailbox belongs to suspends, deletes or disconnects
@@ -287,7 +288,7 @@ export async function assignMailboxOwner(
  */
 export async function makeMailboxShared(
   deps: Deps,
-  auth: { userId: string; orgId: string; role?: "owner" | "admin" | "member" | null; email?: string | null },
+  auth: { userId: string; orgId: string; role?: WorkspaceRole | null; email?: string | null },
   id: string,
   ip?: string | null,
 ) {

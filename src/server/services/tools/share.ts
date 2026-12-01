@@ -15,6 +15,7 @@ import { sendSystemEmail } from "../system-mail";
 import { changesOf, dropKeptFiles, hashMatches, keepFile, newPublicToken, readKeptFile, tokenHash, tokenShapeOk } from "./kept-files";
 import { REPORTS_TO_PAUSE } from "@/shared/secure-share";
 import { SHARE_LOCK_SECONDS, SHARE_MAX_DOWNLOADS, SHARE_MAX_SECONDS, SHARE_MIN_SECONDS, SHARE_WRONG_TRIES, type ShareDownloadRow, type ShareLinkInfo } from "@/shared/share-sign";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export interface ShareRow {
   id: string; org_id: string; created_by: string; token_hash: string; file_id: string; name: string; content_type: string; bytes: number; source: string;
@@ -73,7 +74,7 @@ export async function createShare(deps: Deps, auth: AuthContext, input: NewShare
 
 /** Admins see every link in the workspace; others see the links they made. Newest first, 200 at most. */
 export async function listShares(deps: Deps, auth: AuthContext): Promise<ShareLinkInfo[]> {
-  const mine = auth.role === "member";
+  const mine = !isWorkspaceAdminRole(auth.role);
   const rows = await deps.db.all<ShareRow>(sql`select * from tool_shares where org_id = ${auth.orgId} ${mine ? sql`and created_by = ${auth.userId}` : sql``} order by created_at desc limit 200`);
   const now = deps.now().getTime();
   return rows.map((r) => infoOf(r, now));
@@ -81,7 +82,7 @@ export async function listShares(deps: Deps, auth: AuthContext): Promise<ShareLi
 
 async function ownShare(deps: Deps, auth: AuthContext, id: string): Promise<ShareRow> {
   const r = await deps.db.get<ShareRow>(sql`select * from tool_shares where id = ${id} and org_id = ${auth.orgId}`);
-  if (!r || (auth.role === "member" && r.created_by !== auth.userId)) throw notFound("Link");
+  if (!r || (!isWorkspaceAdminRole(auth.role) && r.created_by !== auth.userId)) throw notFound("Link");
   return r;
 }
 

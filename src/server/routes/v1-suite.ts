@@ -8,6 +8,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppEnv } from "../context";
 import { HttpError } from "../lib/errors";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { changesSince, type SuiteActor } from "../services/suite/common";
 import {
   addComment, createProject, createTask, createTaskFromThread, deleteProject, deleteTask, getProject, listProjects, listTasksPage, nextTaskFor, parseAssignee, taskDetail, updateProject, updateTask,
@@ -176,7 +177,7 @@ export function registerSuiteRoutes(api: OpenAPIHono<AppEnv>) {
   api.openapi(createRoute({ method: "delete", path: "/projects/{id}", tags: tag("Projects"), summary: "Delete a project and its tasks", security: secured,
     request: { params: Id }, responses: { 200: json(z.object({ ok: z.boolean() }), "Deleted."), 401: errors[401], 403: err("Only an admin's key can delete a project (admin_only), and not while items wait in its Triage (person_only)."), 404: errors[404] } }),
   async (c) => {
-    if (c.var.auth.role === "member") throw new HttpError(403, "admin_only", "Only an admin can delete a project. Use a workspace key.");
+    if (!isWorkspaceAdminRole(c.var.auth.role)) throw new HttpError(403, "admin_only", "Only an admin can delete a project. Use a workspace key.");
     return send(c, await deleteProject(c.var.deps, actor(c), c.req.valid("param").id));
   });
 

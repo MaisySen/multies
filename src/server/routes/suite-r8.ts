@@ -10,12 +10,13 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, parseQuery, requireAdmin, requireAuth } from "../middleware";
-import { HttpError } from "../lib/errors";
+import { forbidden, HttpError } from "../lib/errors";
+import { hasWorkspacePermission } from "@/shared/roles";
 import { fromB64 } from "../lib/crypto";
 import { createField, createWorkspaceField, deleteField, deleteWorkspaceField, listFields, listWorkspaceFields, updateField, updateWorkspaceField } from "../services/suite/fields";
 import { portfolio } from "../services/suite/portfolio";
 import {
-  acceptInvite, addFile, confirmGuest, GUEST_COOKIE, GUEST_SESSION_DAYS, guestComment, guestDoc, guestHome, guestTaskDetail, inviteGuest, listFiles, listGuests, newGuestLink, readFile, resolveGuest, revokeGuest,
+  acceptInvite, addFile, bulkRevokeGuests, confirmGuest, GUEST_COOKIE, GUEST_SESSION_DAYS, guestComment, guestDoc, guestHome, guestTaskDetail, inviteGuest, listFiles, listGuests, listWorkspaceGuests, newGuestLink, readFile, resolveGuest, revokeGuest, updateGuestExpiry,
   type GuestContext,
 } from "../services/suite/guests";
 import { assertCoursesOn, courseDetail, lessonPage } from "../services/courses-r129"; // R129
@@ -24,7 +25,10 @@ import { CommentCreate, FieldCreate, FieldPatch, GuestInvite, WorkspaceFieldCrea
 
 // R52: query schemas built once per isolate, not on every request (zod schema construction is real CPU on a warm request).
 const Q_SUITE_R8_1 = z.object({ projectId: z.string().min(1) });
-const Q_SUITE_R8_2 = z.object({ projectId: z.string().min(1) });
+const Q_SUITE_R8_2 = z.object({
+  projectId: z.string().min(1).optional(),
+  status: z.enum(["pending", "active", "expired"]).optional(),
+});
 const Q_SUITE_R8_3 = z.object({ taskId: z.string().min(1) });
 
 export const FileUpload = z.object({
@@ -79,12 +83,28 @@ export function guestAdminRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
     .get("/", async (c) => {
-      const { projectId } = parseQuery(c, Q_SUITE_R8_2);
-      return c.json({ guests: await listGuests(c.var.deps, c.var.auth.orgId, projectId) });
+      const { projectId, status } = parseQuery(c, Q_SUITE_R8_2);
+      if (projectId) return c.json({ guests: await listGuests(c.var.deps, c.var.auth.orgId, projectId) });
+      if (!hasWorkspacePermission(c.var.auth.role, "guests.manage_workspace")) {
+        throw forbidden("Only workspace owners, admins, and security admins can view all workspace guests.");
+      }
+      return c.json({ guests: await listWorkspaceGuests(c.var.deps, c.var.auth.orgId, { status }) });
     })
     .post("/", async (c) => {
-      const b = await parseBody(c, GuestInvite.extend({ projectId: z.string().min(1) }));
+      const b = await parseBody(c, GuestInvite.extend({ projectId: z.string().min(1), expiresAt: z.string().datetime().nullable().optional() }));
       return c.json(await inviteGuest(c.var.deps, c.var.auth, b.projectId, b), 201);
+    })
+    .post("/bulk-revoke", async (c) => {
+      if (!hasWorkspacePermission(c.var.auth.role, "guests.manage_workspace")) {
+        throw forbidden("Only workspace owners, admins, and security admins can bulk revoke workspace guests.");
+      }
+      const b = await parseBody(c, z.object({ ids: z.array(z.string().min(1)).min(1).max(100) }));
+      return c.json(await bulkRevokeGuests(c.var.deps, c.var.auth, b.ids));
+    })
+    .patch("/:id", async (c) => {
+      const b = await parseBody(c, z.object({ expiresAt: z.string().datetime().nullable() }));
+      const expiresAt = b.expiresAt ? new Date(b.expiresAt) : null;
+      return c.json({ guest: await updateGuestExpiry(c.var.deps, c.var.auth, c.req.param("id"), expiresAt) });
     })
     // R58 (MB-253): a new link to share by hand when the invite email did not reach the guest. No email is sent.
     .post("/:id/link", async (c) => c.json(await newGuestLink(c.var.deps, c.var.auth, c.req.param("id"))))

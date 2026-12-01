@@ -18,8 +18,9 @@ import { mailboxAccess, mailboxDelegations, mailboxes, members } from "../db/sch
 import { notFound, HttpError } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
 import { isKeyWithoutPerson, type CallerLike } from "../lib/actor-kind";
+import { isWorkspaceAdminRole, type WorkspaceRole } from "@/shared/roles";
 
-export type Role = "owner" | "admin" | "member";
+export type Role = WorkspaceRole;
 export type Need = "read" | "reply" | "send";
 export type ShareLevel = "read" | "reply" | "send_as";
 type Who = { userId: string; orgId: string; role?: Role | null } & Omit<CallerLike, "userId" | "role">;
@@ -162,7 +163,7 @@ export async function whoCanOpen(db: DB, orgId: string, mailboxId: string, known
     db.select({ userId: members.userId, role: members.role }).from(members).where(eq(members.organizationId, orgId)),
     db.select({ userId: mailboxAccess.userId }).from(mailboxAccess).where(and(eq(mailboxAccess.orgId, orgId), eq(mailboxAccess.mailboxId, mailboxId))),
   ]);
-  return [...new Set([...leads.filter((r) => r.role !== "member"), ...granted].map((r) => r.userId))];
+  return [...new Set([...leads.filter((r) => isWorkspaceAdminRole(r.role)), ...granted].map((r) => r.userId))];
 }
 
 /** Of these people, the ones who can open at least one of the mailboxes (thread mentions, assignment, followers). */

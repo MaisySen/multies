@@ -1,17 +1,18 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context";
-import { parseBody, requireAdmin, requireAuth } from "../middleware";
+import { parseBody, requireAdmin, requireAuth, requirePermission } from "../middleware";
 import { idempotency, sessionIdempotencyScope } from "../lib/idempotency"; // R40 (MB-201)
 import { audit } from "../services/audit";
 import { markWorkspace } from "../auth/workspace-mark";
 import { getPlanCached } from "../services/plans";
 import {
-  acceptInvite, confirmInvite, createInvite, describeInvite, getInvite, listInvites, listMembers, removeMember, revokeInvite, seatsUsed,
-  transferOwnership, updateMember,
+  acceptInvite, confirmInvite, createInvite, describeInvite, getInvite, getLicences, listInvites, listMembers, removeMember, revokeInvite, seatsUsed,
+  setLicences, transferOwnership, updateMember,
 } from "../services/team";
 import { RateLimiter } from "../lib/rate-limit";
-import { tooMany } from "../lib/errors";
+import { forbidden, tooMany } from "../lib/errors";
+import { hasWorkspacePermission, INVITABLE_ROLES, isInvitableRole, isWorkspaceAdminRole, LICENCE_TIERS } from "@/shared/roles";
 import { createAgentMemberKey, listAgentMemberKeys, listPeople, revokeAgentMemberKey, updateProfile } from "../services/people";
 import { localPartSchema } from "@/shared/schemas";
 import { createAgentMemberR26, listAgentMembers, updateAgentMember } from "../services/suite/agent-members-r26";
@@ -24,7 +25,7 @@ export const InviteNewMailbox = z.object({
 
 export const InviteBody = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email address."),
-  role: z.enum(["admin", "member"]).default("member"),
+  role: z.enum(INVITABLE_ROLES).default("member"),
   mailboxIds: z.array(z.string()).max(500).default([]),
   /** R25 (DF-4): the title and bio the new member starts with. */
   title: z.string().max(80).nullable().optional(),
@@ -57,7 +58,20 @@ export const AgentMemberPatchBody = z.object({
   inboxAgentId: z.string().min(1).max(64).nullable().optional(),
 });
 export const AgentKeyBody = z.object({ name: z.string().max(80).optional(), scope: z.enum(["full", "read"]).default("full") });
-const updateSchema = z.object({ role: z.enum(["admin", "member"]).optional(), mailboxIds: z.array(z.string()).max(500).optional() });
+const updateSchema = z.object({
+  role: z.enum(INVITABLE_ROLES).optional(),
+  mailboxIds: z.array(z.string()).max(500).optional(),
+  licenceTier: z.enum(LICENCE_TIERS).optional(),
+});
+
+const licencesBody = z.object({
+  limits: z.object({
+    free: z.number().int().min(0).max(50_000).optional(),
+    standard: z.number().int().min(0).max(50_000).optional(),
+    business: z.number().int().min(0).max(50_000).optional(),
+    enterprise: z.number().int().min(0).max(50_000).optional(),
+  }),
+});
 
 export function teamRoutes() {
   const inviteLimiter = new RateLimiter(30, 60 * 60_000);
@@ -69,7 +83,7 @@ export function teamRoutes() {
       const { orgId } = c.var.auth;
       // R41 (MB-199 CPU): the AI member count comes from the member list already read, not a query of its own.
       const [members, invites, plan, seats] = await Promise.all([
-        listMembers(db, orgId), c.var.auth.role === "member" ? [] : listInvites(db, orgId, now()), getPlanCached(db, orgId), seatsUsed(db, orgId, now()),
+        listMembers(db, orgId), !isWorkspaceAdminRole(c.var.auth.role) ? [] : listInvites(db, orgId, now()), getPlanCached(db, orgId), seatsUsed(db, orgId, now()),
       ]);
       const agentMembers = members.filter((m) => m.kind === "agent").length;
       return c.json({ members, invites, seats: { ...seats, limit: plan.limits.seats }, agentMembers: { used: agentMembers, limit: plan.limits.agentMembers } });
@@ -100,7 +114,7 @@ export function teamRoutes() {
     .post("/invites/:id/resend", requireAdmin, async (c) => {
       const { auth, deps } = c.var;
       const inv = await getInvite(deps.db, auth.orgId, c.req.param("id"));
-      const role = inv.role === "admin" ? "admin" : "member";
+      const role = isInvitableRole(inv.role) ? inv.role : "member";
       let newMailbox: z.infer<typeof InviteNewMailbox> | undefined;
       if (inv.newMailboxJson) {
         try {
@@ -127,11 +141,28 @@ export function teamRoutes() {
       await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "member.invite_revoked", metadata: { email: inv.email }, ip: c.var.ip });
       return c.json({ ok: true });
     })
-    .patch("/members/:userId", requireAdmin, async (c) => {
+    .get("/licences", async (c) => {
+      const { auth, deps } = c.var;
+      if (!hasWorkspacePermission(auth.role, "billing.read") && !hasWorkspacePermission(auth.role, "team.manage_members")) {
+        throw forbidden("Only workspace owners, admins, and billing admins can view licence allocations.");
+      }
+      return c.json(await getLicences(deps.db, auth.orgId));
+    })
+    .put("/licences", requirePermission("licences.manage", "Only workspace owners, admins, and billing admins can manage per-seat licences."), async (c) => {
+      const { limits } = await parseBody(c, licencesBody);
+      return c.json(await setLicences(c.var.deps.db, c.var.auth, limits, c.var.ip));
+    })
+    .patch("/members/:userId", async (c) => {
       const { auth, deps } = c.var;
       const input = await parseBody(c, updateSchema);
+      const licenceOnly = input.role === undefined && input.mailboxIds === undefined && input.licenceTier !== undefined;
+      if (!isWorkspaceAdminRole(auth.role) && !(licenceOnly && hasWorkspacePermission(auth.role, "licences.manage"))) {
+        throw forbidden("Only workspace admins can do that.");
+      }
       const res = await updateMember(deps, auth, c.req.raw.headers, c.req.param("userId"), input);
-      await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "member.updated", targetType: "user", targetId: c.req.param("userId"), metadata: { email: res.email, role: res.role, from: res.previousRole, mailboxes: input.mailboxIds?.length }, ip: c.var.ip });
+      if (input.role !== undefined || input.mailboxIds !== undefined) {
+        await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "member.updated", targetType: "user", targetId: c.req.param("userId"), metadata: { email: res.email, role: res.role, from: res.previousRole, mailboxes: input.mailboxIds?.length }, ip: c.var.ip });
+      }
       return c.json({ ok: true });
     })
     .delete("/members/:userId", async (c) => {

@@ -15,7 +15,7 @@ import { HttpError, badRequest, forbidden, notFound } from "../lib/errors";
 import { assertWritable, createdBy, sortableId, type SuiteActor } from "./suite/common";
 import { GEO_CACHE_DAYS, GEO_DAILY_CAP, MAX_VISIT_STOPS, normaliseQuery, parseNominatim, parsePhoton, validPoint, type GeoResult } from "../../shared/maps-r115";
 
-type Actor = SuiteActor & { role?: "owner" | "admin" | "member" };
+type Actor = SuiteActor;
 const isAdmin = (a: Actor) => !!a.system || a.role === "owner" || a.role === "admin";
 export type PlaceEntity = "contact" | "company" | "scheduling_page";
 export type LookupMode = "suggest" | "find";

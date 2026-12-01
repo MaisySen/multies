@@ -21,6 +21,7 @@ import { audit } from "../audit";
 import { sendMessage } from "./send";
 import { AUTH_EMAIL_TYPES, mergeBranding, parseBranding, renderAuthEmail, type AuthEmailBranding } from "./auth-email-branding";
 import { parseBrandingInput, senderMailboxCond } from "./auth-email-hooks";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export const TEST_SENDS_PER_HOUR = 5;
 const HOUR = 3_600_000;
@@ -43,7 +44,7 @@ export type AuthEmailSettingsInput = z.infer<typeof AuthEmailSettingsBody>;
 
 /** Owners and admins only: not members, not agent keys, not read only keys. */
 export function assertSettingsAdmin(a: Actor) {
-  if (a.role === "member" || a.agentId) throw new HttpError(403, "forbidden", "Only workspace owners and admins can change sign-up emails.");
+  if (!isWorkspaceAdminRole(a.role) || a.agentId) throw new HttpError(403, "forbidden", "Only workspace owners and admins can change sign-up emails.");
 }
 function assertWritableKey(a: Actor) {
   if ((a as { scope?: string }).scope === "read") throw new HttpError(403, "read_only_key", "This API key can only read.");

@@ -22,6 +22,7 @@ import { mailboxScope } from "../team";
 import { assertOpen, canOpen, personalInfo, personalOwnership as ownershipOf, type Need } from "../mail-access-priv1a";
 import { setSnoozedProvider, type MyWorkItem } from "../search";
 import { inIds } from "../../lib/sql-chunks";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export type ScheduleKind = "snooze" | "send" | "remind";
 export type SnoozePreset = "later_today" | "tomorrow" | "next_week";
@@ -270,7 +271,7 @@ function seesRow(actor: ScheduleActor, r: Row, personal: Map<string, boolean>) {
   if (r.kind !== "send" || actor.agentId) return true;
   const own = personal.get(r.mailboxId);
   if (own !== undefined) return own || r.userId === actor.userId;
-  return actor.role !== "member" || r.userId === actor.userId;
+  return isWorkspaceAdminRole(actor.role) || r.userId === actor.userId;
 }
 
 async function visibleRow(deps: Deps, actor: ScheduleActor, id: string) {

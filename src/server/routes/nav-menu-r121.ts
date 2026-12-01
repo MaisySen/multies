@@ -12,9 +12,10 @@ import { activeToolFeatures } from "../services/tools/features";
 import { COUNT_KEYS, FOURTH_TABS, MAIL_SETUP, MENU_VERSION, SECTIONS_P1, SECTIONS_P2, visibleIn, type NavFlagSet } from "@/shared/nav-menu";
 import { envDefault, featureOn, type FlagDeps } from "../services/console/flags"; // OPS1 feature flags
 import type { FlagKey } from "@/shared/feature-flags";
+import type { WorkspaceRole } from "@/shared/roles";
 
 type NavDeps = Pick<Deps, "config"> & Partial<Pick<Deps, "db" | "now">>;
-type NavWho = { role: "owner" | "admin" | "member"; platformRole?: string; orgId?: string };
+type NavWho = { role: WorkspaceRole; platformRole?: string; orgId?: string };
 
 /**
  * OPS1 feature flags: a flag's value for the person's workspace (the operator overrides the /api/* middleware loaded).

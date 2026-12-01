@@ -42,6 +42,7 @@ export function publicSplitSets(root: string) {
   const isIgnored = (f: string) =>
     /[\\/]components[\\/]ui[\\/](?:icons[\\/]|icon\.tsx|icon-base\.tsx)$/.test(f)
     || /[\\/]shared[\\/]legal(?:-(?:meta|privacy|terms|aup|dpa))?\.ts$/.test(f)
+    || /[\\/]shared[\\/](?:ai-public-copy|residency-answer)\.ts$/.test(f)
     || /[\\/]shared[\\/]locale\.ts$/.test(f)
     || /[\\/]web[\\/]lib[\\/]auth-client\.ts$/.test(f)
     || !f.startsWith(src);
@@ -66,22 +67,20 @@ export function publicSplitSets(root: string) {
   ]);
   const entryShared = new Set([...rawEntry].filter((f) => !keepOwn.has(f) && !isIgnored(f)));
 
-  const stopForMarketing = new Set([...keepOwn, ...entryShared]);
+  const stopForLayout = new Set([...keepOwn, ...entryShared]);
+  const rawLayout = staticClosure(root, ["src/web/layouts/marketing.tsx"], stopForLayout);
+  const marketingLayout = new Set([...rawLayout].filter((f) => !stopForLayout.has(f) && !isIgnored(f)));
+
+  const stopForMarketing = new Set([...keepOwn, ...entryShared, ...marketingLayout]);
   const rawMarketing = staticClosure(root, [
-    "src/web/layouts/marketing.tsx",
-    "src/web/components/area-grid.tsx",
-    "src/web/components/get-the-app.tsx",
     "src/web/components/plan-cards.tsx",
-    "src/web/components/product-shot.tsx",
     "src/shared/offers.ts",
-    "src/shared/ai-public-copy.ts",
-    "src/shared/residency-answer.ts",
   ], stopForMarketing);
   const marketingShared = new Set([...rawMarketing].filter((f) => !stopForMarketing.has(f) && !isIgnored(f)));
 
-  const stopForAuth = new Set([...keepOwn, ...entryShared, ...marketingShared]);
+  const stopForAuth = new Set([...keepOwn, ...entryShared, ...marketingLayout, ...marketingShared]);
   const rawAuth = staticClosure(root, ["src/web/pages/auth.tsx"], stopForAuth);
   const authShared = new Set([...rawAuth].filter((f) => !keepOwn.has(f) && !stopForAuth.has(f) && !isIgnored(f)));
 
-  return { entryShared, marketingShared, authShared };
+  return { entryShared, marketingLayout, marketingShared, authShared };
 }

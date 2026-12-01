@@ -19,6 +19,7 @@ import {
   REPORTS_TO_PAUSE, REQUESTS_PER_DAY, REQUEST_CHUNK_BYTES, REQUEST_KEEP_DAYS, REQUEST_MAX_FILE_BYTES, REQUEST_MAX_UPLOADS, REQUEST_TOTAL_CAPS,
   REQUEST_TYPE_KEYS, allowedByGroups, blockedBytes, blockedName, type FileRequestInfo, type RequestFileInfo,
 } from "@/shared/secure-share";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export interface RequestRow {
   id: string; org_id: string; created_by: string; token_hash: string; title: string; message: string | null; folder: string | null;
@@ -111,7 +112,7 @@ export async function createRequest(deps: Deps, auth: AuthContext, input: NewReq
 
 /** Admins see every request in the workspace; members see their own. Newest first, 200 at most. */
 export async function listRequests(deps: Deps, auth: AuthContext): Promise<FileRequestInfo[]> {
-  const mine = auth.role === "member";
+  const mine = !isWorkspaceAdminRole(auth.role);
   const rows = await deps.db.all<RequestRow & { by: string | null }>(sql`select r.*, u.name as by from tool_file_requests r left join users u on u.id = r.created_by
     where r.org_id = ${auth.orgId} ${mine ? sql`and r.created_by = ${auth.userId}` : sql``} order by r.created_at desc limit 200`);
   const now = deps.now().getTime();
@@ -120,7 +121,7 @@ export async function listRequests(deps: Deps, auth: AuthContext): Promise<FileR
 
 async function ownRequest(deps: Deps, auth: AuthContext, id: string): Promise<RequestRow> {
   const r = await deps.db.get<RequestRow>(sql`select * from tool_file_requests where id = ${id} and org_id = ${auth.orgId}`);
-  if (!r || (auth.role === "member" && r.created_by !== auth.userId)) throw notFound("Request");
+  if (!r || (!isWorkspaceAdminRole(auth.role) && r.created_by !== auth.userId)) throw notFound("Request");
   return r;
 }
 

@@ -8,7 +8,13 @@ import { dayKeyInZone } from "@/shared/teamai-td8";
 import { adjustRow, planOf, reserve, reserveRow } from "../tools/ai-meter";
 import { dayOf } from "../tools/usage";
 
-export const ASK_DAILY_QUESTIONS: Record<PlanId, number> = { starter: 15, pro: 40, business: 80 };
+export const ASK_DAILY_QUESTIONS: Record<PlanId, number> = {
+  starter: 15,
+  pro: 40,
+  business: 80,
+  enterprise: 250,
+  owner: 1000,
+};
 export const ASK_GLOBAL_DAILY_UNITS = 2_500;
 export const ASK_GLOBAL_ROW = "ask:*";
 export const askRow = (orgId: string) => `ask:${orgId}`;

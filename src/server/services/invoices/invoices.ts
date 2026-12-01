@@ -19,7 +19,7 @@ import {
 } from "@/shared/invoices";
 import { releaseBilledTime } from "./bill-release-td4"; // TD4
 
-export type Actor = SuiteActor & { role?: "owner" | "admin" | "member" };
+export type Actor = SuiteActor;
 type Doc = typeof invoiceDocs.$inferSelect;
 type Settings = typeof invoiceSettings.$inferSelect;
 

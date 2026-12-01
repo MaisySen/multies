@@ -13,6 +13,11 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins/organization";
+import {
+  adminAc as orgAdminAc,
+  memberAc as orgMemberAc,
+  ownerAc as orgOwnerAc,
+} from "better-auth/plugins/organization/access";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { admin } from "better-auth/plugins/admin";
 import { adminAc, defaultAc, userAc } from "better-auth/plugins/admin/access"; // OPS1 impersonation
@@ -43,6 +48,7 @@ import { sendInviteEmail } from "../services/invite-email";
 import { beforeUserDelete } from "../services/privacy";
 import { HttpError } from "../lib/errors";
 import { isOperatorRole } from "@/shared/operator-permissions"; // OPS1 security (M2)
+import { isPrivilegedRole, isWorkspaceAdminRole } from "@/shared/roles";
 import { getPlan } from "../services/plans";
 import { inIds } from "../lib/sql-chunks";
 import { CLIENT_IP_HEADER } from "../lib/client-ip-header";
@@ -485,7 +491,7 @@ export function authOptions(deps: Deps) {
             const last = await db.select({ orgId: schema.members.organizationId }).from(schema.sessions)
               .innerJoin(schema.members, and(eq(schema.members.userId, schema.sessions.userId), eq(schema.members.organizationId, schema.sessions.activeOrganizationId)))
               .where(eq(schema.sessions.userId, session.userId)).orderBy(desc(schema.sessions.updatedAt)).limit(1).get();
-            const m = last ? undefined : await db.select().from(schema.members).where(eq(schema.members.userId, session.userId)).get();
+            const m = last ? undefined : await db.select({ organizationId: schema.members.organizationId }).from(schema.members).where(eq(schema.members.userId, session.userId)).get();
             return { data: { ...session, activeOrganizationId: last?.orgId ?? m?.organizationId ?? null, loginMethod: loginMethodFor(ctx?.path, ctx?.params) } };
           },
           after: async (session, ctx) => {
@@ -497,6 +503,15 @@ export function authOptions(deps: Deps) {
     plugins: [
       organization({
         creatorRole: "owner",
+        roles: {
+          owner: orgOwnerAc,
+          admin: orgAdminAc,
+          billing_admin: orgMemberAc,
+          security_admin: orgMemberAc,
+          team_lead: orgMemberAc,
+          member: orgMemberAc,
+          guest: orgMemberAc,
+        },
         allowUserToCreateOrganization: true,
         organizationLimit: 10,
         invitationExpiresIn: 7 * 24 * 60 * 60,
@@ -521,8 +536,8 @@ export function authOptions(deps: Deps) {
           beforeCreateInvitation: async ({ invitation, inviter, organization: org }) => {
             const inviterRole = (await db.select().from(schema.members)
               .where(and(eq(schema.members.organizationId, org.id), eq(schema.members.userId, inviter.id))).get())?.role;
-            if (invitation.role === "admin" && inviterRole !== "owner") throw new APIError("FORBIDDEN", { message: "Only the workspace owner can invite admins." });
-            if (invitation.role === "owner") throw new APIError("BAD_REQUEST", { message: "Invite people as admins or members. Transfer ownership once they've joined." });
+            if (isPrivilegedRole(invitation.role) && inviterRole !== "owner") throw new APIError("FORBIDDEN", { message: "Only the workspace owner can invite privileged roles." });
+            if (invitation.role === "owner") throw new APIError("BAD_REQUEST", { message: "Invite people with a non-owner role. Transfer ownership once they've joined." });
             // Seats: current members plus pending invitations.
             const plan = await getPlan(db, org.id);
             const [m, p] = await Promise.all([
@@ -535,7 +550,7 @@ export function authOptions(deps: Deps) {
               throw new APIError("FORBIDDEN", { message: `Your ${plan.name} plan includes ${plan.limits.seats} seats, and they're all taken or invited. Upgrade to add more people.`, code: "PLAN_LIMIT" });
             }
             // Mailbox grants must belong to this workspace.
-            const ids = invitation.role === "member" ? (JSON.parse((invitation.mailboxIds as string | undefined) ?? "[]") as string[]) : [];
+            const ids = !isWorkspaceAdminRole(invitation.role) ? (JSON.parse((invitation.mailboxIds as string | undefined) ?? "[]") as string[]) : [];
             if (ids.length) {
               const found = await db.select({ id: schema.mailboxes.id }).from(schema.mailboxes)
                 .where(and(eq(schema.mailboxes.orgId, org.id), inIds(schema.mailboxes.id, ids)));
@@ -554,7 +569,7 @@ export function authOptions(deps: Deps) {
             // Wave 2 review X3 (P37): a team mailbox at the new member's sign in address is not converted on join (an admin
             // could invite its address to capture it); it is listed for admins and the workspace owner confirms it.
             const ids = JSON.parse((invitation.mailboxIds as string | undefined) ?? "[]") as string[];
-            if (member.role !== "member" || !ids.length) return;
+            if (isWorkspaceAdminRole(member.role) || !ids.length) return;
             // PRIV1b (ML1): a personal mailbox is opened by sharing, never by an invite's grant.
             const live = await db.select({ id: schema.mailboxes.id }).from(schema.mailboxes)
               .where(and(eq(schema.mailboxes.orgId, invitation.organizationId), inIds(schema.mailboxes.id, ids), eq(schema.mailboxes.personal, false)));

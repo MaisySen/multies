@@ -159,5 +159,5 @@ export function expenseRoutes() {
     .post("/:id/withdraw", async (c) => c.json({ expense: await withdrawExpense(c.var.deps, c.var.auth, c.req.param("id")) }))
     .post("/:id/approve", async (c) => c.json({ expense: await decideExpense(c.var.deps, c.var.auth, c.req.param("id"), { approve: true }) }))
     .post("/:id/reject", async (c) => c.json({ expense: await decideExpense(c.var.deps, c.var.auth, c.req.param("id"), { approve: false, reason: (await parseBody(c, RejectBody)).reason }) }))
-    .post("/:id/rebill", async (c) => c.json(await rebillExpense(c.var.deps, c.var.auth as typeof c.var.auth & { role: "owner" | "admin" | "member" }, c.req.param("id"), (await parseBody(c, RebillBody)).docId)));
+    .post("/:id/rebill", async (c) => c.json(await rebillExpense(c.var.deps, c.var.auth, c.req.param("id"), (await parseBody(c, RebillBody)).docId)));
 }

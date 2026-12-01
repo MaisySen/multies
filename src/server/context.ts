@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from "@/shared/roles";
 import type { DB } from "./db";
 import type { AppConfig } from "./config";
 import type { DnsResolver } from "./services/dns/resolver";
@@ -80,7 +81,7 @@ export interface AuthContext {
   email: string;
   name: string;
   orgId: string;
-  role: "owner" | "admin" | "member";
+  role: WorkspaceRole;
   sessionId: string;
   emailVerified?: boolean;
   twoFactor?: boolean;

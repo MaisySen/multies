@@ -284,7 +284,8 @@ export function pickEvergreen(cands: EvergreenCandidate[], ctx: { now: Date; las
 
 /* ---------------------------------------------------------------- roles */
 
-export type WorkspaceRole = "owner" | "admin" | "member";
+import type { WorkspaceRole as FullWorkspaceRole } from "./roles";
+export type WorkspaceRole = FullWorkspaceRole;
 /** Owners and admins post and approve; members write drafts and submit them for approval. */
 export const canPublish = (role: WorkspaceRole | string | null | undefined) => role === "owner" || role === "admin";
 export const canApprove = canPublish;

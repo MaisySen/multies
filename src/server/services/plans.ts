@@ -2,7 +2,8 @@ import { and, count, eq, sql } from "drizzle-orm";
 import type { DB } from "../db";
 import { aliases, domains, mailboxes, members, orgAddons, organizations, usageCounters } from "../db/schema";
 import { ADDONS, ADDON_ORDER, PLANS, effectiveLimits, isAddonId, isPlanId, type AddonId, type AddonQuantities, type Plan, type PlanId } from "@/shared/plans";
-import { notFound, planLimit } from "../lib/errors";
+import { planHasFeature, requiredPlanForFeature, type PlanFeature } from "@/shared/plan-features";
+import { HttpError, notFound, planLimit } from "../lib/errors";
 
 export async function getOrg(db: DB, orgId: string) {
   const org = await db.select().from(organizations).where(eq(organizations.id, orgId)).get();
@@ -29,8 +30,23 @@ export async function setAddons(db: DB, orgId: string, addons: AddonQuantities) 
  * column says; every read of organizations.plan that sets a limit or shows the plan goes through this.
  */
 export function effectivePlanId(org: { plan?: string | null; compPlan?: boolean | number | null } | null | undefined): PlanId {
-  if (org?.compPlan) return "business";
+  if (org?.compPlan) return org.plan === "enterprise" || org.plan === "owner" ? org.plan : "business";
   return isPlanId(org?.plan) ? org.plan : "starter";
+}
+
+/** Throws 403 `plan_upgrade_required` when the workspace's effective plan lacks `feature`. */
+export async function assertPlanFeature(db: DB, orgId: string, feature: PlanFeature): Promise<PlanId> {
+  const org = await getOrg(db, orgId);
+  const currentPlan = effectivePlanId(org);
+  if (!planHasFeature(currentPlan, feature)) {
+    const requiredPlan = requiredPlanForFeature(feature);
+    throw new HttpError(403, "plan_upgrade_required", `Upgrade to ${PLANS[requiredPlan].name} to use this feature.`, {
+      feature,
+      requiredPlan,
+      currentPlan,
+    });
+  }
+  return currentPlan;
 }
 
 /** The workspace's plan with its add-ons applied to the limits. */

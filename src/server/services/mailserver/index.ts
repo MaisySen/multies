@@ -12,6 +12,7 @@ import { HttpError, conflict, forbidden, notFound } from "../../lib/errors";
 import { assertMailboxAccess } from "../team";
 import { isPersonalOwner } from "../mail-access-priv1a";
 import { StalwartClient, StalwartError, type Credentials } from "./stalwart";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export const MAX_APP_PASSWORDS_PER_MAILBOX = 20;
 
@@ -124,7 +125,7 @@ export async function revokeAppPassword(deps: Deps, auth: AuthContext, id: strin
   const own = await isPersonalOwner(deps.db, auth, p.mailboxId);
   if (own === undefined) {
     await assertMailboxAccess(deps.db, auth, p.mailboxId);
-    if (auth.role === "member" && p.createdByUserId !== auth.userId) throw forbidden("Only the person who created this app password, or an admin, can revoke it.");
+    if (!isWorkspaceAdminRole(auth.role) && p.createdByUserId !== auth.userId) throw forbidden("Only the person who created this app password, or an admin, can revoke it.");
   } else if (!own && p.createdByUserId !== auth.userId) {
     await assertMailboxAccess(deps.db, auth, p.mailboxId);
     throw forbidden("Only the person who created this app password, or the person this mailbox belongs to, can revoke it.");

@@ -7,6 +7,7 @@ import {
   type AddonId, type AddonQuantities, type BillingInterval, type Grandfathered, type PlanId,
 } from "@/shared/plans";
 import { LAUNCH_CODE, LAUNCH_MONTHS, LAUNCH_PERCENT_OFF } from "@/shared/offers";
+import { hasWorkspacePermission } from "@/shared/roles";
 import { audit } from "../audit";
 import { effectivePlanId, getAddons, getOrg, overLimits, setAddons, usage } from "../plans";
 import { sentToday } from "../mail/delivery";
@@ -208,7 +209,7 @@ async function ensureCustomer(deps: Deps, who: CustomerFor) {
 }
 
 function assertOwner(auth: AuthContext) {
-  if (auth.role !== "owner") throw forbidden("Only the workspace owner can change billing.");
+  if (!hasWorkspacePermission(auth.role, "billing.manage")) throw forbidden("Only the workspace owner or a billing admin can change billing.");
 }
 
 /** Refuses a change that would leave the workspace over its limits. */
@@ -410,7 +411,7 @@ export async function changePlanFor(deps: Deps, target: BillingTarget, plan: Pla
 }
 
 export async function openPortal(deps: Deps, auth: AuthContext) {
-  if (auth.role !== "owner") throw forbidden("Only the workspace owner can change billing.");
+  assertOwner(auth);
   return openPortalFor(deps, targetOf(auth));
 }
 

@@ -17,6 +17,7 @@ import {
   REPORTS_TO_PAUSE, SECRETS_PER_DAY, SECRET_INLINE_MAX, SECRET_MAX_CIPHER_BYTES, SECRET_MAX_SECONDS, SECRET_MIN_SECONDS, SECRET_VIEW_CHOICES,
   type SecretInfo, type SecretOpenRow,
 } from "@/shared/secure-share";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export interface SecretRow {
   id: string; org_id: string; created_by: string; token_hash: string; kind: string; label: string | null; ciphertext: string | null; file_id: string | null;
@@ -79,7 +80,7 @@ export async function createSecret(deps: Deps, auth: AuthContext, input: NewSecr
 
 /** Admins see every secret in the workspace (never its contents: the server has none); members see their own. */
 export async function listSecrets(deps: Deps, auth: AuthContext): Promise<SecretInfo[]> {
-  const mine = auth.role === "member";
+  const mine = !isWorkspaceAdminRole(auth.role);
   const rows = await deps.db.all<SecretRow>(sql`select id, org_id, created_by, token_hash, kind, label, null as ciphertext, file_id, bytes, passphrase, max_views, views, notify, reports, expires_at, burned_at, revoked_at, created_at
     from tool_secrets where org_id = ${auth.orgId} ${mine ? sql`and created_by = ${auth.userId}` : sql``} order by created_at desc limit 200`);
   const now = deps.now().getTime();
@@ -88,7 +89,7 @@ export async function listSecrets(deps: Deps, auth: AuthContext): Promise<Secret
 
 async function ownSecret(deps: Deps, auth: AuthContext, id: string): Promise<SecretRow> {
   const r = await deps.db.get<SecretRow>(sql`select * from tool_secrets where id = ${id} and org_id = ${auth.orgId}`);
-  if (!r || (auth.role === "member" && r.created_by !== auth.userId)) throw notFound("Secret");
+  if (!r || (!isWorkspaceAdminRole(auth.role) && r.created_by !== auth.userId)) throw notFound("Secret");
   return r;
 }
 

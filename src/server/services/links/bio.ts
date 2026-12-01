@@ -14,6 +14,7 @@ import { checkDestination, statsFor } from "./core";
 import { forgetBio, type ResolvedBio } from "./public";
 import { esc } from "../tools/p2-public";
 import { BIO_ICON_PATHS } from "@/shared/link-icons";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export type BioScope = "workspace" | "me";
 type Row = typeof linkBioPages.$inferSelect;
@@ -37,7 +38,7 @@ function parseList<T>(s: string): T[] { try { const v = JSON.parse(s); return Ar
 
 export async function getBio(deps: Deps, auth: AuthContext, scope: BioScope): Promise<BioPageInfo> {
   const [row, choices] = await Promise.all([rowFor(deps, auth, scope), avatarChoices(deps, auth)]);
-  const canEdit = scope === "me" || auth.role !== "member";
+  const canEdit = scope === "me" || isWorkspaceAdminRole(auth.role);
   if (!row) {
     const org = await deps.db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, auth.orgId)).get();
     const base = scope === "workspace" ? slugify(org?.name ?? "") : slugify(auth.name || auth.email.split("@")[0]);
@@ -82,7 +83,7 @@ function checkBioUrl(raw: string, appUrl: string, kind?: SocialKind): string {
 }
 
 export async function saveBio(deps: Deps, auth: AuthContext, scope: BioScope, input: BioInput): Promise<BioPageInfo> {
-  if (scope === "workspace" && auth.role === "member") throw forbidden("Only admins can change the workspace page. You can make your own under My page.");
+  if (scope === "workspace" && !isWorkspaceAdminRole(auth.role)) throw forbidden("Only admins can change the workspace page. You can make your own under My page.");
   const slug = String(input.slug ?? "").trim().toLowerCase();
   if (!SLUG_RE.test(slug)) throw badRequest("Use 3 to 40 letters, numbers, _ or - for the page address.");
   if (RESERVED_SLUGS.has(slug)) throw conflict(`“${slug}” is kept for Multies. Try another address.`);
