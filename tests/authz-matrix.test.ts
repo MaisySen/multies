@@ -27,6 +27,8 @@ const PUBLIC_OK = new Set([
   // R109: the open pixel always answers its gif; the signup confirm page only shows a button (the POST checks the token),
   // so mail scanners that fetch links never confirm anyone.
   "GET /api/campaign-public/o/:file", "GET /api/campaign-public/confirm/:token",
+  // Wave L (MPLAT-11): pre-login SSO email-domain discovery and public SAML 2.0 SP federation metadata XML.
+  "GET /api/sso/discover", "GET /api/sso/metadata/:orgSlug",
 ]);
 
 const fill = (path: string) => path.replace(/:[a-zA-Z]+(\{[^}]*\})?/g, "x1").replace(/\*$/, "x1");
