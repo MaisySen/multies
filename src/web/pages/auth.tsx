@@ -248,6 +248,7 @@ export function LoginPage() {
       {idp && !password && <p className="mt-4 text-center text-xs text-muted" data-testid="moved-sign-in">{tr("auth.forgot_your_password")} <Link to="/forgot-password" className="font-medium text-brand-hover hover:underline">{tr("auth.set_a_new_one")}</Link></p>}
       {!idp && <SocialButtons />}
       <PasskeySignIn />
+      <EnterpriseSsoSignIn />
       {password && (
         <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
           <FormError message={error} />
@@ -262,6 +263,54 @@ export function LoginPage() {
       <DemoLink />
       {!idp && <p className="mt-6 text-center text-sm text-muted">{tr("auth.new_to_multies")} <Link to={`/signup${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-fg hover:underline">{tr("auth.create_an_account")}</Link></p>}
     </div>
+  );
+}
+
+/** Enterprise SSO (MPLAT-11): email-domain discovery routing into tenant OIDC / SAML 2.0 providers. */
+function EnterpriseSsoSignIn() {
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState(params.get("email") ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const discover = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.get<{ found: boolean; provider?: { startUrl: string } }>(`/sso/discover?email=${encodeURIComponent(email.trim())}`);
+      if (!res.found || !res.provider?.startUrl) {
+        setError("No single sign-on provider is configured for that email domain.");
+        setBusy(false);
+        return;
+      }
+      const next = safeNext(params.get("next"));
+      window.location.assign(`${res.provider.startUrl}?next=${encodeURIComponent(next)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not check SSO configuration.");
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <div className="mt-3 text-center">
+        <button type="button" onClick={() => setOpen(true)} className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="sso-discover-toggle">
+          Use company SSO
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form className="mt-4 space-y-2 rounded-xl border border-line bg-surface/60 p-3" onSubmit={(e) => void discover(e)} data-testid="sso-discover-form">
+      <div className="text-xs font-medium text-fg">Company single sign-on</div>
+      <div className="flex gap-2">
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required />
+        <Button type="submit" size="sm" loading={busy} disabled={!email.trim()}>Continue</Button>
+      </div>
+      {error && <p className="text-xs text-bad">{error}</p>}
+    </form>
   );
 }
 

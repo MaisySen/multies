@@ -13,6 +13,8 @@ import { featuresForPlan } from "@/shared/plan-features";
 import { hasWorkspacePermission, permissionsForRole } from "@/shared/roles";
 import { getOrgChart } from "../services/org-structure";
 import { orgUnitsRoutes } from "./org-structure";
+import { workspaceAdminRoutes } from "./workspace-admin";
+import { hasEnabledWorkspaceSso } from "../services/sso";
 import { badRequest, forbidden, HttpError, nothingToChange } from "../lib/errors";
 import { isCountry, isTimeZone } from "@/shared/locale";
 import { flagOnNow } from "../services/console/flag-gate"; // OPS1 feature flags
@@ -55,6 +57,7 @@ export function orgRoutes() {
     })
     .get("/chart", async (c) => c.json(await getOrgChart(c.var.deps.db, c.var.auth.orgId)))
     .route("/units", orgUnitsRoutes())
+    .route("/", workspaceAdminRoutes())
     .patch("/", requireAdmin, async (c) => {
       const input = await parseBody(c, z.object({
         name: z.string().trim().min(1).max(100).optional(),
@@ -79,7 +82,9 @@ export function orgRoutes() {
       const { required } = await parseBody(c, z.object({ required: z.boolean() }));
       const { auth, deps } = c.var;
       if (!hasWorkspacePermission(auth.role, "security.sso.manage")) throw forbidden("Only the workspace owner or a security admin can change single sign on enforcement.");
-      if (required && !deps.config.auth.auth0 && !deps.config.auth.social.google) throw badRequest("No SSO provider is connected on this deployment yet.");
+      if (required && !deps.config.auth.auth0 && !deps.config.auth.social.google && !(await hasEnabledWorkspaceSso(deps, auth.orgId))) {
+        throw badRequest("No SSO provider is connected on this workspace or deployment yet.");
+      }
       await deps.db.update(organizations).set({ requireSso: required }).where(eq(organizations.id, auth.orgId));
       // PRIV1b (P41): apps signed in before enforcement (maybe from a password session) end; the owner's stay.
       if (required) await (await import("../services/developer/oauth")).revokeGrantsForSso(deps, auth.orgId);

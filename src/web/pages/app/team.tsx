@@ -116,23 +116,39 @@ export function TeamSettings() {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="Team sections" className="flex w-full overflow-x-auto rounded-lg bg-fill p-0.5 sm:w-fit" data-testid="team-tabs">
-        {tabs.filter((t) => t.shown).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === t.id}
-            onClick={() => setParams(t.id === "members" ? {} : { tab: t.id })}
-            data-testid={`team-tab-${t.id}`}
-            className={cn(
-              "min-h-9 shrink-0 rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
-              activeTab === t.id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg",
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="tablist" aria-label="Team sections" className="flex w-full overflow-x-auto rounded-lg bg-fill p-0.5 sm:w-fit" data-testid="team-tabs">
+          {tabs.filter((t) => t.shown).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.id}
+              onClick={() => setParams(t.id === "members" ? {} : { tab: t.id })}
+              data-testid={`team-tab-${t.id}`}
+              className={cn(
+                "min-h-9 shrink-0 rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
+                activeTab === t.id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg",
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {(hasWorkspacePermission(myRole, "admin.console.read") || canManageSso) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {hasWorkspacePermission(myRole, "admin.console.read") && (
+              <Link to="/app/settings/admin" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium hover:bg-hover">
+                <IconShield className="h-3.5 w-3.5" aria-hidden />Admin Console
+              </Link>
             )}
-          >
-            {t.label}
-          </button>
-        ))}
+            {canManageSso && (
+              <Link to="/app/settings/sso" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium hover:bg-hover">
+                <IconLock className="h-3.5 w-3.5" aria-hidden />SSO and SCIM
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {activeTab === "structure" ? (

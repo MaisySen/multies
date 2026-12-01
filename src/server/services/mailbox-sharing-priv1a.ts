@@ -4,7 +4,7 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
-import { mailboxAccessLog, mailboxDelegations, mailboxes, members, users } from "../db/schema";
+import { mailboxAccessLog, mailboxDelegationMeta, mailboxDelegations, mailboxes, members, users } from "../db/schema";
 import { newId } from "../lib/crypto";
 import { badRequest, forbidden, notFound } from "../lib/errors";
 import { personalInfo, type ShareLevel } from "./mail-access-priv1a";
@@ -68,13 +68,20 @@ export async function sharingView(deps: Deps, who: Who, mailboxId: string) {
   const mb = await ownMailbox(deps, who, mailboxId);
   if (!mb.personal) return { personal: false as const, isOwner: false, shares: [], people: [], log: [] };
   const isOwner = !!who.userId && mb.owner === who.userId;
-  const shares = await deps.db.select({ userId: mailboxDelegations.userId, level: mailboxDelegations.level, createdAt: mailboxDelegations.createdAt, name: users.name, email: users.email })
-    .from(mailboxDelegations).innerJoin(users, eq(users.id, mailboxDelegations.userId))
-    .where(and(eq(mailboxDelegations.orgId, who.orgId), eq(mailboxDelegations.mailboxId, mailboxId)));
+  const [shares, metaRows] = await Promise.all([
+    deps.db.select({ userId: mailboxDelegations.userId, level: mailboxDelegations.level, createdAt: mailboxDelegations.createdAt, name: users.name, email: users.email })
+      .from(mailboxDelegations).innerJoin(users, eq(users.id, mailboxDelegations.userId))
+      .where(and(eq(mailboxDelegations.orgId, who.orgId), eq(mailboxDelegations.mailboxId, mailboxId))),
+    deps.db.select({ userId: mailboxDelegationMeta.userId, expiresAt: mailboxDelegationMeta.expiresAt, note: mailboxDelegationMeta.note })
+      .from(mailboxDelegationMeta)
+      .where(and(eq(mailboxDelegationMeta.orgId, who.orgId), eq(mailboxDelegationMeta.mailboxId, mailboxId)))
+      .catch(() => [] as { userId: string; expiresAt: number | null; note: string | null }[]),
+  ]);
+  const metaMap = new Map(metaRows.map((m) => [m.userId, m]));
   if (!isOwner) {
     const mine = shares.find((s) => s.userId === who.userId);
     if (!mine) throw notFound("Mailbox");
-    return { personal: true as const, isOwner: false, address: mb.address, shares: [present(mine)], people: [], log: [] };
+    return { personal: true as const, isOwner: false, address: mb.address, shares: [present(mine, metaMap.get(mine.userId))], people: [], log: [] };
   }
   const [people, log] = await Promise.all([
     deps.db.select({ id: users.id, name: users.name, email: users.email, kind: members.kind }).from(members).innerJoin(users, eq(users.id, members.userId))
@@ -84,27 +91,63 @@ export async function sharingView(deps: Deps, who: Who, mailboxId: string) {
   const names = new Map(people.map((p) => [p.id, p.name]));
   return {
     personal: true as const, isOwner: true, address: mb.address,
-    shares: shares.map(present),
+    shares: shares.map((s) => present(s, metaMap.get(s.userId))),
     people: people.filter((p) => p.id !== who.userId && p.kind !== "agent" && !shares.some((s) => s.userId === p.id)).map((p) => ({ id: p.id, name: p.name, email: p.email })),
     log: log.map((r) => ({ id: r.id, action: r.action, who: (r.actorUserId && names.get(r.actorUserId)) || r.actorEmail || "Someone", targetId: r.targetId, device: r.device, at: new Date(r.createdAt).toISOString() })),
   };
 }
-function present(s: { userId: string; level: ShareLevel; createdAt: Date; name: string; email: string }) {
-  return { userId: s.userId, name: s.name, email: s.email, level: s.level, since: new Date(s.createdAt).toISOString() };
+function present(s: { userId: string; level: ShareLevel; createdAt: Date; name: string; email: string }, meta?: { expiresAt: number | null; note: string | null }) {
+  return {
+    userId: s.userId,
+    name: s.name,
+    email: s.email,
+    level: s.level,
+    since: new Date(s.createdAt).toISOString(),
+    expiresAt: meta?.expiresAt ? new Date(meta.expiresAt).toISOString() : null,
+    note: meta?.note ?? null,
+  };
 }
 
-export async function shareMailbox(deps: Deps, who: Who, mailboxId: string, userId: string, level: ShareLevel) {
+export async function shareMailbox(deps: Deps, who: Who, mailboxId: string, userId: string, level: ShareLevel, opts: { expiresAt?: string | null; note?: string | null } = {}) {
   if (!SHARE_LEVELS.includes(level)) throw badRequest("Pick Read, Read and reply, or Send as.");
   await requireOwner(deps, who, mailboxId);
   if (userId === who.userId) throw badRequest("It's already yours.");
   const m = await deps.db.select({ kind: members.kind }).from(members).where(and(eq(members.organizationId, who.orgId), eq(members.userId, userId))).get();
   if (!m) throw badRequest("That person isn't in this workspace.");
   if (m.kind === "agent") throw badRequest("Share with people. Agents get mailboxes in Agents.");
+  let expiresMs: number | null | undefined;
+  if (opts.expiresAt !== undefined) {
+    if (opts.expiresAt === null || opts.expiresAt === "") expiresMs = null;
+    else {
+      const parsed = Date.parse(opts.expiresAt);
+      if (!Number.isFinite(parsed) || parsed <= deps.now().getTime()) throw badRequest("Expiry must be in the future.");
+      expiresMs = parsed;
+    }
+  }
   const before = await deps.db.select({ level: mailboxDelegations.level }).from(mailboxDelegations).where(and(eq(mailboxDelegations.mailboxId, mailboxId), eq(mailboxDelegations.userId, userId))).get();
-  if (before?.level === level) return sharingView(deps, who, mailboxId);
-  if (before) await deps.db.update(mailboxDelegations).set({ level }).where(and(eq(mailboxDelegations.mailboxId, mailboxId), eq(mailboxDelegations.userId, userId)));
-  else await deps.db.insert(mailboxDelegations).values({ orgId: who.orgId, mailboxId, userId, level, grantedByUserId: who.userId });
-  await deps.db.insert(mailboxAccessLog).values({ id: newId("mal"), orgId: who.orgId, mailboxId, actorUserId: who.userId, actorEmail: who.email ?? null, action: before ? "share_changed" : "share_granted", targetId: `${userId}:${level}`, device: null });
+  if (!before || before.level !== level) {
+    if (before) await deps.db.update(mailboxDelegations).set({ level }).where(and(eq(mailboxDelegations.mailboxId, mailboxId), eq(mailboxDelegations.userId, userId)));
+    else await deps.db.insert(mailboxDelegations).values({ orgId: who.orgId, mailboxId, userId, level, grantedByUserId: who.userId });
+    await deps.db.insert(mailboxAccessLog).values({ id: newId("mal"), orgId: who.orgId, mailboxId, actorUserId: who.userId, actorEmail: who.email ?? null, action: before ? "share_changed" : "share_granted", targetId: `${userId}:${level}`, device: null });
+  }
+  if (expiresMs !== undefined || opts.note !== undefined) {
+    const cleanNote = opts.note !== undefined ? (opts.note?.trim().slice(0, 200) || null) : null;
+    await deps.db.insert(mailboxDelegationMeta).values({
+      mailboxId,
+      userId,
+      orgId: who.orgId,
+      expiresAt: expiresMs ?? null,
+      note: cleanNote,
+      updatedAt: deps.now().getTime(),
+    }).onConflictDoUpdate({
+      target: [mailboxDelegationMeta.mailboxId, mailboxDelegationMeta.userId],
+      set: {
+        ...(expiresMs !== undefined ? { expiresAt: expiresMs } : {}),
+        ...(opts.note !== undefined ? { note: cleanNote } : {}),
+        updatedAt: deps.now().getTime(),
+      },
+    }).catch(() => undefined);
+  }
   return sharingView(deps, who, mailboxId);
 }
 
@@ -116,6 +159,7 @@ export async function unshareMailbox(deps: Deps, who: Who, mailboxId: string, us
   if (!self && mb.owner !== who.userId) throw forbidden("Only the person this mailbox belongs to can stop sharing it.");
   const gone = await deps.db.delete(mailboxDelegations).where(and(eq(mailboxDelegations.orgId, who.orgId), eq(mailboxDelegations.mailboxId, mailboxId), eq(mailboxDelegations.userId, userId))).returning({ userId: mailboxDelegations.userId });
   if (!gone.length) throw notFound("Share");
+  await deps.db.delete(mailboxDelegationMeta).where(and(eq(mailboxDelegationMeta.mailboxId, mailboxId), eq(mailboxDelegationMeta.userId, userId))).catch(() => undefined);
   // PRIV1b (P6): a mail app password made under the share would outlive it. A mail server failure doesn't undo the
   // unshare: the maintenance sweep takes what is left.
   await (await import("./mailserver")).destroyForeignAppPasswords(deps, who.orgId, mailboxId).catch((err: unknown) => deps.reportError?.(err, { where: "unshare.app_passwords" }));

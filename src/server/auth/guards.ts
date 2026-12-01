@@ -20,6 +20,7 @@ import { isOperatorRole } from "@/shared/operator-permissions";
 import { hasWorkspacePermission, isPrivilegedRole, isWorkspaceAdminRole, type WorkspacePermission } from "@/shared/roles";
 import { legacyOwnerAccessAllowed } from "./legacy-owner-access";
 import { activeImpersonationFor, closeImpersonationSockets, ALWAYS_BLOCKED_MESSAGE, impersonationBlock, VIEW_ONLY_MESSAGE } from "../services/console/impersonation"; // OPS1 impersonation
+import { getOrgSecurityPolicySafe } from "../services/workspace-security";
 
 /*
  * Route guards. Every route that acts for a person goes through requireAuth (the session
@@ -150,12 +151,20 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   // have signed in this session through an SSO provider.
   // OPS1 impersonation: support can open a workspace that requires SSO (the operator signed in to the console instead).
   const ssoBlocked = impersonation ? false : ssoBlocks(requireSso, member.role, loginMethod);
-  const checkMfa = deps.config.adminMfaRequired && !isDemo && !impersonation && isPrivilegedRole(member.role) && !s.user.twoFactorEnabled;
-  const hasPasskey = checkMfa ? await userHasPasskey(deps, s.user.id) : false;
+  const wsPolicy = isDemo || impersonation ? null : await getOrgSecurityPolicySafe(db, member.organizationId);
+  const wsScope = wsPolicy?.mfaScope ?? "off";
+  const wsEnforced = wsScope === "all" || (wsScope === "admins" && isPrivilegedRole(member.role));
+  const globalEnforced = deps.config.adminMfaRequired && isPrivilegedRole(member.role);
+  const needsPasskeyCheck = !isDemo && !impersonation && (globalEnforced || wsEnforced) && (!!wsPolicy?.requirePasskey || !s.user.twoFactorEnabled);
+  const hasPasskey = needsPasskeyCheck ? await userHasPasskey(deps, s.user.id) : false;
   const mfa = adminMfaState({
     role: member.role, isDemo, impersonating: !!impersonation, twoFactorEnabled: !!s.user.twoFactorEnabled, hasPasskey,
     memberCreatedAt: member.createdAt instanceof Date ? member.createdAt : new Date(member.createdAt),
     now: deps.now(), required: deps.config.adminMfaRequired, rolloutAt: deps.config.adminMfaRolloutAt,
+    workspaceMfaScope: wsScope,
+    workspaceMfaGraceDays: wsPolicy?.mfaGraceDays,
+    workspaceMfaEnforcedAt: wsPolicy?.mfaEnforcedAt ? new Date(wsPolicy.mfaEnforcedAt) : null,
+    requirePasskey: !!wsPolicy?.requirePasskey,
   });
   return {
     ssoBlocked, loginMethod,
@@ -209,6 +218,8 @@ export async function joinPendingInviteOnFirstSignIn(deps: Deps, headers: Header
     await db.update(members).set({ title: inv.title, bio: inv.bio }).where(and(eq(members.organizationId, inv.orgId), eq(members.userId, user.id)));
   }
   await db.update(sessions).set({ activeOrganizationId: inv.orgId }).where(eq(sessions.id, sessionId));
+  const { applyInviteExtrasOnAccept } = await import("../services/workspace-admin");
+  await applyInviteExtrasOnAccept(deps, inv.orgId, user.id, inv.id, { userId: user.id, email: user.email });
   await audit(db, { orgId: inv.orgId, actorUserId: user.id, actorEmail: user.email, action: "invite.accepted", metadata: { role: inv.role ?? "member", via: "first_sign_in" } }).catch(() => undefined);
   return inv.orgId;
 }
@@ -320,7 +331,16 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     throw new HttpError(403, "sso_required", "This workspace requires single sign on. Sign out, then sign in with your company's SSO.");
   }
   if (auth.mfaBlocked && !isMfaEnrollmentPath(c.req.path)) {
-    throw new HttpError(403, "mfa_required", "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Security to finish setup.");
+    throw new HttpError(403, "mfa_required", "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup.");
+  }
+  const wsPolicy = auth.impersonatedBy ? null : await getOrgSecurityPolicySafe(c.var.deps.db, auth.orgId);
+  if (wsPolicy && wsPolicy.sessionMaxHours < 720 && auth.sessionId && auth.sessionCreatedAt) {
+    const maxMs = wsPolicy.sessionMaxHours * 3_600_000;
+    if (c.var.deps.now().getTime() - auth.sessionCreatedAt.getTime() > maxMs) {
+      forgetCachedAuth(c.req.raw.headers);
+      await c.var.deps.db.delete(sessions).where(eq(sessions.id, auth.sessionId)).catch(() => undefined);
+      throw new HttpError(401, "session_expired", "Your session reached this workspace's maximum session duration. Please sign in again.");
+    }
   }
   c.set("auth", auth);
   noteRequestCaller(auth); // AIS1: audit entries made in this request carry the IP (lib/request-caller.ts)
