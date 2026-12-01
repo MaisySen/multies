@@ -16,6 +16,8 @@ export interface PaletteAction { id: string; label: string; icon: PaletteIcon; k
 export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-my-work", label: "My Work", to: "/app/my-work", icon: IconToday, keywords: ["today", "due", "home", "mentions"] },
   { id: "p-overview", label: "Overview", to: "/app", icon: IconDashboard, keywords: ["dashboard", "home"] },
+  { id: "p-lobby", label: "Company lobby", to: "/app/lobby", icon: IconMegaphone, keywords: ["announcements", "lobby", "company", "spaces"] },
+  { id: "p-spaces", label: "Team spaces", to: "/app/spaces", icon: IconTeam, keywords: ["spaces", "teams", "departments", "groups"] },
   { id: "p-one-inbox", label: "One inbox", to: "/app/one-inbox", icon: IconInbox, keywords: ["inbox", "important", "noise", "everything", "mentions", "unread"], flag: "inboxTd6" }, // TD6
   { id: "p-notifications", label: "Notifications", to: "/app/notifications", icon: IconBell, keywords: ["alerts", "inbox"] },
   { id: "p-chat", label: "Chat", to: "/app/chat", icon: IconMessageCircle, keywords: ["channels", "messages", "dm", "direct message"] },

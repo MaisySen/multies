@@ -1704,7 +1704,7 @@ export const chatChannels = sqliteTable("chat_channels", {
   callStartedAt: ts("call_started_at"),
   unitId: text("unit_id"),
   ...suiteCols(),
-}, (t) => [index("chat_channels_org_idx").on(t.orgId, t.kind), uniqueIndex("chat_channels_dm_uq").on(t.orgId, t.dmKey), index("chat_channels_org_unit_idx").on(t.orgId, t.unitId)]);
+}, (t) => [index("chat_channels_org_idx").on(t.orgId, t.kind), uniqueIndex("chat_channels_dm_uq").on(t.orgId, t.dmKey), index("chat_channels_org_unit_idx").on(t.orgId, t.unitId).where(sql`${t.unitId} IS NOT NULL`)]);
 
 export const chatMembers = sqliteTable("chat_members", {
   channelId: text("channel_id").notNull().references(() => chatChannels.id, { onDelete: "cascade" }),

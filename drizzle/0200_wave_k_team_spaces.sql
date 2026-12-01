@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS `org_unit_mailboxes_org_unit_idx` ON `org_unit_mailbo
 CREATE INDEX IF NOT EXISTS `org_unit_mailboxes_org_mb_idx` ON `org_unit_mailboxes` (`org_id`, `mailbox_id`);
 
 ALTER TABLE `chat_channels` ADD COLUMN `unit_id` text;
-CREATE INDEX IF NOT EXISTS `chat_channels_org_unit_idx` ON `chat_channels` (`org_id`, `unit_id`);
+CREATE INDEX IF NOT EXISTS `chat_channels_org_unit_idx` ON `chat_channels` (`org_id`, `unit_id`) WHERE `unit_id` IS NOT NULL;
 
 ALTER TABLE `drive_items` ADD COLUMN `unit_id` text;
 CREATE INDEX IF NOT EXISTS `drive_items_org_unit_idx` ON `drive_items` (`org_id`, `space`, `unit_id`, `parent_id`);

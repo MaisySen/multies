@@ -6,6 +6,7 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Textarea } from "@/web/components/ui/input";
 import { IconBuilding, IconCalendarDays, IconMegaphone, IconTeam, IconVideo } from "@/web/components/ui/icon";
@@ -71,7 +72,7 @@ export function LobbyPage() {
       {lobby.isPending ? (
         <Skeleton className="h-64 rounded-xl" />
       ) : lobby.error || !d ? (
-        <Card className="p-6 text-sm text-bad">{(lobby.error as Error | undefined)?.message || "Failed to load Company Lobby."}</Card>
+        <Card><LoadFailure error={lobby.error} onRetry={() => lobby.refetch()} block /></Card>
       ) : (
         <div className="grid gap-5 lg:grid-cols-3">
           <div className="space-y-5 lg:col-span-2">
