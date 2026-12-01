@@ -16,6 +16,18 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-02-mobile-overhaul-and-parity",
+    date: "2026-12-02",
+    title: "Mobile tasks overhaul and 14 new native screens",
+    body: "The mobile app now has a faster Tasks screen with Space and Sprint switching, inline quick add, visible row actions and bulk updates, plus a steadier Notifications inbox. Team Spaces, Company Lobby, Dashboards, Reports, AI Control, Admin Console, Connections and Account Security now open natively in the app.",
+  },
+  {
+    id: "2026-12-02-web-ai-video-and-security",
+    date: "2026-12-02",
+    title: "Unified Ask AI, floating calls and stronger sign in",
+    body: "Open Ask AI from the top bar, message assistants directly in Chat and pop video calls into a floating window while you work. Board scrolling is smoother in Tasks, every workspace area is easier to find in navigation and Settings, and two step sign in and passkeys stay synced with your account.",
+  },
+  {
     id: "2026-12-01-workspace-agent",
     date: "2026-12-01",
     title: "Smarter Ask AI with tool actions and memory",
@@ -80,18 +92,6 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     date: "2026-11-03",
     title: "Pause, speaker view and safer call videos",
     body: "Pause and resume a call video while everyone sees it is paused, and switch between speaker and gallery view as you record. The chat and transcript save next to the video, and if the tab crashes, Recover last recording brings it back from this device.",
-  },
-  {
-    id: "2026-11-03-video-recording",
-    date: "2026-11-03",
-    title: "Save a video of your calls",
-    body: "Owners and admins can save a video of the whole call, with every camera, shared screen and voice, straight to their own device. Nothing is uploaded, and everyone in the call sees a Recording banner.",
-  },
-  {
-    id: "2026-11-03-polish-devices",
-    date: "2026-11-03",
-    title: "Devices, clearer errors and quicker search",
-    body: "Account and security lists every device you are signed in on, even hours after you sign in. Notifications, Billing and Meetings say when they could not load and offer Retry, and Ctrl K finds your contacts by name or email.",
   },
   {
     id: "2026-10-28-whats-new",
