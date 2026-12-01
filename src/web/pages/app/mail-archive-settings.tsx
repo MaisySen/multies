@@ -4,7 +4,7 @@
  * Nothing here deletes anything by itself: a policy starts 7 days after it is turned on, and holds always win.
  */
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { IconArchive, IconDownload, IconGavel, IconHourglass, IconInfo, IconLock, IconPlus, IconSearch, IconTrash } from "@/web/components/ui/icon";
@@ -48,7 +48,12 @@ export function MailArchiveSettings() {
   };
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted">Decide how long Multies keeps mail, protect mail that must not be deleted, and search and export mail for a review.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted">Decide how long Multies keeps mail, protect mail that must not be deleted, and search and export mail for a review.</p>
+        <Link to="/app/settings/delegations" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium hover:bg-hover">
+          Delegations and eDiscovery
+        </Link>
+      </div>
       <div className="-mx-1 overflow-x-auto px-1">
         <div role="tablist" aria-label="Archive and retention" className="inline-flex rounded-lg bg-fill p-0.5">
           {TABS.map(([t, label]) => (

@@ -2,7 +2,7 @@ import { useState, type ComponentType } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router";
 import {
   IconActivity, IconArchive, IconBell, IconCalendar, IconChats, IconCode, IconCreditCard, IconDownload, IconFlag,
-  IconGlobe, IconMail, IconMailCheck, IconMoon, IconPlugZap, IconSearch, IconShield, IconShieldCheck, IconSliders,
+  IconGlobe, IconKey, IconMail, IconMailCheck, IconMoon, IconPlugZap, IconSearch, IconShield, IconShieldCheck, IconSliders,
   IconSmartphone, IconSparkle, IconTeam,
 } from "@/web/components/ui/icon";
 import { isNavP2 } from "@/web/layouts/shell-nav";
@@ -65,9 +65,15 @@ const ALL_PANES_P2 = SETTINGS_GROUPS_P2.flatMap((g) => g.items);
 export const groupsNow = () => (isNavP2() ? SETTINGS_GROUPS_P2 : SETTINGS_GROUPS);
 const panesNow = () => (isNavP2() ? ALL_PANES_P2 : ALL_PANES);
 
+const EXTRA_PANES: Pane[] = [
+  { to: "/app/settings/admin", label: "Admin console", icon: IconShield, tint: "#1C1C1E", keywords: "admin console people policies sessions usage audit export", hint: "Workspace overview, one-flow onboarding and offboarding, policies, and sessions" },
+  { to: "/app/settings/delegations", label: "Delegations and eDiscovery", icon: IconKey, tint: "#5E5CE6", keywords: "delegations orphan mailbox compliance ediscovery search", hint: "Personal mailbox shares, orphaned mailboxes, and audited compliance search" },
+  { to: "/app/settings/sso", label: "SSO and SCIM", icon: IconShieldCheck, tint: "#0A84FF", keywords: "sso saml oidc microsoft google okta scim provisioning", hint: "Enterprise SAML 2.0, OIDC single sign-on, and SCIM 2.0 provisioning" },
+];
+
 export function paneFor(path: string): Pane {
   const clean = path.replace(/\/+$/, "") || "/app/settings";
-  const all = panesNow();
+  const all = [...panesNow(), ...EXTRA_PANES];
   return all.find((p) => p.to !== "/app/settings" && (clean === p.to || clean.startsWith(p.to + "/"))) ?? all[0];
 }
 

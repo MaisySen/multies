@@ -17,7 +17,7 @@ export interface AdminMfaState {
   daysLeft: number | null;
 }
 
-/** Computes whether an owner or admin satisfies MFA, is within the 7-day grace window, or is blocked (MPLAT-23). */
+/** Computes whether an owner, admin, or workspace member satisfies MFA, is within grace, or is blocked (MPLAT-23 + MPLAT-11). */
 export function adminMfaState(input: {
   role: string;
   isDemo: boolean;
@@ -28,13 +28,31 @@ export function adminMfaState(input: {
   now: Date;
   required: boolean;
   rolloutAt: Date;
+  workspaceMfaScope?: "off" | "admins" | "all";
+  workspaceMfaGraceDays?: number;
+  workspaceMfaEnforcedAt?: Date | null;
+  requirePasskey?: boolean;
 }): AdminMfaState {
-  const enforced = input.required && !input.isDemo && !input.impersonating && isPrivilegedRole(input.role);
+  const globalEnforced = input.required && isPrivilegedRole(input.role);
+  const wsScope = input.workspaceMfaScope ?? "off";
+  const wsEnforced = wsScope === "all" || (wsScope === "admins" && isPrivilegedRole(input.role));
+  const enforced = (globalEnforced || wsEnforced) && !input.isDemo && !input.impersonating;
   if (!enforced) return { enforced: false, satisfied: true, blocked: false, graceEndsAt: null, daysLeft: null };
-  const satisfied = input.twoFactorEnabled || input.hasPasskey;
+  const satisfied = input.requirePasskey ? input.hasPasskey : (input.twoFactorEnabled || input.hasPasskey);
   if (satisfied) return { enforced: true, satisfied: true, blocked: false, graceEndsAt: null, daysLeft: null };
-  const graceStart = Math.max(input.memberCreatedAt.getTime(), input.rolloutAt.getTime());
-  const graceEndMs = graceStart + ADMIN_MFA_GRACE_DAYS * 86_400_000;
+
+  const candidates: number[] = [];
+  if (globalEnforced) {
+    const start = Math.max(input.memberCreatedAt.getTime(), input.rolloutAt.getTime());
+    candidates.push(start + ADMIN_MFA_GRACE_DAYS * 86_400_000);
+  }
+  if (wsEnforced) {
+    const wsDays = Math.max(0, input.workspaceMfaGraceDays ?? ADMIN_MFA_GRACE_DAYS);
+    const enforcedAtMs = input.workspaceMfaEnforcedAt ? input.workspaceMfaEnforcedAt.getTime() : input.rolloutAt.getTime();
+    const start = Math.max(input.memberCreatedAt.getTime(), enforcedAtMs);
+    candidates.push(start + wsDays * 86_400_000);
+  }
+  const graceEndMs = Math.min(...candidates);
   const blocked = input.now.getTime() > graceEndMs;
   const daysLeft = blocked ? 0 : Math.max(1, Math.ceil((graceEndMs - input.now.getTime()) / 86_400_000));
   return { enforced: true, satisfied: false, blocked, graceEndsAt: new Date(graceEndMs).toISOString(), daysLeft };

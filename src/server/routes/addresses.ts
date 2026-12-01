@@ -33,8 +33,12 @@ export function mailboxRoutes() {
     .post("/:id/make-personal", async (c) => c.json({ mailbox: await convertLoginMailbox(c.var.deps, c.var.auth, c.req.param("id"), c.var.ip) }))
     .get("/:id/sharing", async (c) => c.json(await sharingView(c.var.deps, c.var.auth, c.req.param("id"))))
     .put("/:id/sharing/:userId", async (c) => {
-      const { level } = await parseBody(c, z.object({ level: z.enum(["read", "reply", "send_as"]) }));
-      return c.json(await shareMailbox(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("userId"), level));
+      const { level, expiresAt, note } = await parseBody(c, z.object({
+        level: z.enum(["read", "reply", "send_as"]),
+        expiresAt: z.string().max(64).nullable().optional(),
+        note: z.string().max(200).nullable().optional(),
+      }));
+      return c.json(await shareMailbox(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("userId"), level, { expiresAt, note }));
     })
     .delete("/:id/sharing/:userId", async (c) => c.json(await unshareMailbox(c.var.deps, c.var.auth, c.req.param("id"), c.req.param("userId"))))
     .post("/:id/assign-owner", requireAdmin, async (c) => {

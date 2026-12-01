@@ -141,6 +141,11 @@ export const WORKSPACE_PERMISSIONS = {
   "security.audit.export": ["owner", "admin", "security_admin"],
   "security.sso.manage": ["owner", "security_admin"],
   "security.archive.manage": ["owner", "admin", "security_admin"],
+  "admin.console.read": ["owner", "admin", "billing_admin", "security_admin"],
+  "security.policies.manage": ["owner", "admin", "security_admin"],
+  "security.sessions.manage": ["owner", "admin", "security_admin"],
+  "security.compliance.search": ["owner", "security_admin"],
+  "delegations.admin": ["owner", "admin", "security_admin"],
   "mail.team_all": ["owner", "admin"],
 } as const satisfies Record<string, readonly WorkspaceRole[]>;
 

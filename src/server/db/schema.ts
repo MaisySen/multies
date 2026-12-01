@@ -5356,3 +5356,159 @@ export const meetingRooms = sqliteTable("meeting_rooms", {
   uniqueIndex("meeting_rooms_org_slug_uq").on(t.orgId, t.slug),
   index("meeting_rooms_org_unit_idx").on(t.orgId, t.unitId),
 ]);
+
+/** Wave L (MPLAT-9 / MPLAT-11): workspace security, session, and retention policies. */
+export const orgSecurityPolicies = sqliteTable("org_security_policies", {
+  orgId: text("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  mfaScope: text("mfa_scope", { enum: ["off", "admins", "all"] }).notNull().default("off"),
+  requirePasskey: integer("require_passkey", { mode: "boolean" }).notNull().default(false),
+  mfaGraceDays: integer("mfa_grace_days").notNull().default(7),
+  mfaEnforcedAt: integer("mfa_enforced_at"),
+  sessionMaxHours: integer("session_max_hours").notNull().default(720),
+  allowGuestInvites: text("allow_guest_invites", { enum: ["admins", "members", "off"] }).notNull().default("admins"),
+  allowPublicShares: integer("allow_public_shares", { mode: "boolean" }).notNull().default(true),
+  allowPersonalMailConnect: integer("allow_personal_mail_connect", { mode: "boolean" }).notNull().default(true),
+  retentionDaysTasks: integer("retention_days_tasks"),
+  retentionDaysDocs: integer("retention_days_docs"),
+  retentionDaysChat: integer("retention_days_chat"),
+  updatedBy: text("updated_by"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Wave L (MPLAT-9): structured one-flow onboarding extras linked to pending workspace invitations. */
+export const orgInviteExtras = sqliteTable("org_invite_extras", {
+  invitationId: text("invitation_id").primaryKey().references(() => invitations.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  licenceTier: text("licence_tier"),
+  unitIdsJson: text("unit_ids_json").notNull().default("[]"),
+  managerUserId: text("manager_user_id"),
+  startDate: text("start_date"),
+  onboardingTemplateId: text("onboarding_template_id"),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  index("org_invite_extras_org_idx").on(t.orgId),
+]);
+
+/** Wave L (MPLAT-9): one-flow offboarding receipts showing transfers, revocations, and holds. */
+export const orgOffboardingLogs = sqliteTable("org_offboarding_logs", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  targetUserId: text("target_user_id").notNull(),
+  targetEmail: text("target_email").notNull(),
+  targetName: text("target_name").notNull().default(""),
+  actorUserId: text("actor_user_id").notNull(),
+  actorEmail: text("actor_email").notNull().default(""),
+  transferToUserId: text("transfer_to_user_id"),
+  tasksTransferred: integer("tasks_transferred").notNull().default(0),
+  dealsTransferred: integer("deals_transferred").notNull().default(0),
+  sessionsRevoked: integer("sessions_revoked").notNull().default(0),
+  unitsRemoved: integer("units_removed").notNull().default(0),
+  orphanMailboxes: integer("orphan_mailboxes").notNull().default(0),
+  underLegalHold: integer("under_legal_hold", { mode: "boolean" }).notNull().default(false),
+  reason: text("reason"),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  index("org_offboarding_logs_org_idx").on(t.orgId, t.createdAt),
+]);
+
+/** Wave L (MPLAT-10): optional expiry and note metadata for mailbox_delegations without altering legacy schema. */
+export const mailboxDelegationMeta = sqliteTable("mailbox_delegation_meta", {
+  mailboxId: text("mailbox_id").notNull().references(() => mailboxes.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  expiresAt: integer("expires_at"),
+  note: text("note"),
+  updatedAt: integer("updated_at").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.mailboxId, t.userId] }),
+  index("mailbox_delegation_meta_org_idx").on(t.orgId, t.expiresAt),
+]);
+
+/** Wave L (MPLAT-10): audited Enterprise compliance eDiscovery search log with mandatory reason. */
+export const complianceSearches = sqliteTable("compliance_searches", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  actorUserId: text("actor_user_id").notNull(),
+  actorEmail: text("actor_email").notNull(),
+  reason: text("reason").notNull(),
+  matterRef: text("matter_ref"),
+  queryText: text("query_text").notNull(),
+  scopesJson: text("scopes_json").notNull().default("[\"mail\",\"tasks\",\"docs\",\"chat\"]"),
+  includePersonal: integer("include_personal", { mode: "boolean" }).notNull().default(false),
+  resultCount: integer("result_count").notNull().default(0),
+  affectedMailboxIdsJson: text("affected_mailbox_ids_json").notNull().default("[]"),
+  notifiedOwnersJson: text("notified_owners_json").notNull().default("[]"),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  index("compliance_searches_org_idx").on(t.orgId, t.createdAt),
+]);
+
+/** Wave L (MPLAT-11): per-workspace Enterprise OIDC / SAML 2.0 SSO provider configurations. */
+export const orgSsoProviders = sqliteTable("org_sso_providers", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  vendor: text("vendor", { enum: ["microsoft", "google", "okta", "custom"] }).notNull().default("custom"),
+  protocol: text("protocol", { enum: ["oidc", "saml"] }).notNull().default("oidc"),
+  name: text("name").notNull(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+  enforced: integer("enforced", { mode: "boolean" }).notNull().default(false),
+  domainsJson: text("domains_json").notNull().default("[]"),
+  issuerUrl: text("issuer_url"),
+  clientId: text("client_id"),
+  clientSecretEnc: text("client_secret_enc"),
+  authorizationUrl: text("authorization_url"),
+  tokenUrl: text("token_url"),
+  userinfoUrl: text("userinfo_url"),
+  samlSsoUrl: text("saml_sso_url"),
+  samlEntityId: text("saml_entity_id"),
+  samlCertPem: text("saml_cert_pem"),
+  jitProvisioning: integer("jit_provisioning", { mode: "boolean" }).notNull().default(true),
+  defaultRole: text("default_role").notNull().default("member"),
+  defaultLicenceTier: text("default_licence_tier").notNull().default("standard"),
+  createdBy: text("created_by"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, (t) => [
+  index("org_sso_providers_org_idx").on(t.orgId),
+]);
+
+/** Wave L (MPLAT-11): email domain -> tenant SSO provider routing map. */
+export const orgSsoDomains = sqliteTable("org_sso_domains", {
+  domain: text("domain").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  providerId: text("provider_id").notNull().references(() => orgSsoProviders.id, { onDelete: "cascade" }),
+  verified: integer("verified", { mode: "boolean" }).notNull().default(false),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  index("org_sso_domains_org_idx").on(t.orgId),
+  index("org_sso_domains_provider_idx").on(t.providerId),
+]);
+
+/** Wave L (MPLAT-11): per-workspace SCIM 2.0 bearer tokens (stored as SHA-256 hash). */
+export const orgScimTokens = sqliteTable("org_scim_tokens", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  tokenPrefix: text("token_prefix").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  lastUsedAt: integer("last_used_at"),
+  expiresAt: integer("expires_at"),
+  revokedAt: integer("revoked_at"),
+  createdBy: text("created_by"),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  index("org_scim_tokens_org_idx").on(t.orgId),
+]);
+
+/** Wave L (MPLAT-11): external SCIM 2.0 User/Group mappings to Multies IDs. */
+export const orgScimMappings = sqliteTable("org_scim_mappings", {
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  resourceType: text("resource_type", { enum: ["user", "group"] }).notNull(),
+  externalId: text("external_id").notNull(),
+  internalId: text("internal_id").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  syncedAt: integer("synced_at").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.orgId, t.resourceType, t.externalId] }),
+  index("org_scim_mappings_internal_idx").on(t.orgId, t.resourceType, t.internalId),
+]);

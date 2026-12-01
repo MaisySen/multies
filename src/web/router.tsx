@@ -236,6 +236,9 @@ const brandingSettings = () => import("./pages/app/branding-settings"); // R77
 const BrandingSettings = lazyPage(() => brandingSettings(), "BrandingSettings");
 const AppearanceSettings = lazyPage(() => brandingSettings(), "AppearanceSettings");
 const MailArchiveSettings = lazyPage(() => import("./pages/app/mail-archive-settings"), "MailArchiveSettings"); // R111
+const AdminConsolePage = lazyPage(() => import("./pages/app/admin-console"), "AdminConsolePage"); // Wave L (MPLAT-9)
+const DelegationsPage = lazyPage(() => import("./pages/app/delegations"), "DelegationsPage"); // Wave L (MPLAT-10)
+const SsoScimPage = lazyPage(() => import("./pages/app/sso-scim"), "SsoScimPage"); // Wave L (MPLAT-11)
 const DataRequestsSettings = lazyPage(() => import("./pages/app/data-requests-r112"), "DataRequestsSettings"); // R112
 const reportPages = () => import("./pages/app/work/reports-r112/public-pages"); // R112
 const PublicReportPage = lazyPage(() => reportPages(), "PublicReportPage");
@@ -464,6 +467,9 @@ export const router = createBrowserRouter([
           { path: "connections", element: <Moved to="/app/settings/apps/mail" /> }, // R82F (MB-279)
           { path: "mail-apps", element: page(<MailAppsSettings />) },
           { path: "mail-archive", element: page(<MailArchiveSettings />) }, // R111: archive and retention (MAIL_ARCHIVE_R111)
+          { path: "admin", element: page(<AdminConsolePage />) }, // Wave L (MPLAT-9)
+          { path: "delegations", element: page(<DelegationsPage />) }, // Wave L (MPLAT-10)
+          { path: "sso", element: page(<SsoScimPage />) }, // Wave L (MPLAT-11)
           { path: "data-requests", element: page(<DataRequestsSettings />) }, // R112: data requests (REPORTING_R112)
           { path: "developers", element: page(<DeveloperSettings />) },
           { path: "sign-up-emails", element: page(<AuthEmailSettings />) }, // R27

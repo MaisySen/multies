@@ -74,6 +74,8 @@ import { deleteAccountCallbackRoutes, directSocialRoutes, directWebhookRoutes } 
 import { appConnectionRoutes, socialRoutes } from "./routes/integrations"; // R80C: Connections hub and social posts
 import { fxRoutes } from "./routes/fx";
 import { orgRoutes } from "./routes/org";
+import { ssoPublicRoutes } from "./routes/sso";
+import { scimRoutes } from "./routes/scim";
 import { brandingRoutes } from "./routes/branding"; // R77
 import { mailRoutes } from "./routes/mail";
 import { inboundKeyRoutes, inboundWebhookRoutes } from "./routes/inbound";
@@ -364,18 +366,20 @@ export function createApp(deps: Deps) {
   const appLimiter = rateLimit("app", (c) => c.req.header("cookie")?.match(/mymail\.session_token=([^;.]+)/)?.[1]?.slice(0, 24) ?? c.var.ip);
   app.use("/api/*", async (c, next) => {
     const p = c.req.path;
-    if (p.startsWith("/api/auth/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/inbound/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || isOAuthPublic(p)) return next();
+    if (p.startsWith("/api/auth/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/inbound/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/scim/") || isOAuthPublic(p)) return next();
     // Incoming hooks and the booking page limit themselves in memory, so a public call costs no limiter write.
     if (p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || p.startsWith("/api/book/") || p.startsWith("/api/widget/") || p.startsWith("/api/check/")) return next();
     // R112: an anonymous report never meets the address based limiter (the case number has its own lock, the page a daily cap).
     if (p.startsWith("/api/pub/report/")) return next();
     return appLimiter(c, next);
   });
+  app.use("/api/scim/*", rateLimit("api", ipKey));
   app.use("/api/*", async (c, next) => {
     // Signed webhooks, the API-key REST API and the import runner (token) never use cookies, so CSRF does not apply.
     const p = c.req.path;
     if (p.startsWith("/api/campaign-public/")) return next(); // R109: cookie free public pages keyed by a random token (one click unsubscribe is a form POST by design, RFC 8058)
     if (p.startsWith("/api/widget/")) return next(); // R119: the website chat is public and cookie free (origin checked per key)
+    if (p.startsWith("/api/scim/") || p.startsWith("/api/sso/saml/")) return next(); // SCIM 2.0 Bearer API & SAML HTTP-POST ACS
     if (p.startsWith("/api/inbound/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || isOAuthPublic(p)) return next();
     return csrfGuard(c, next);
   });
@@ -744,6 +748,8 @@ export function createApp(deps: Deps) {
   app.route("/api/fx", fxRoutes());
   app.route("/api/aliases", aliasRoutes());
   app.route("/api/org", orgRoutes());
+  app.route("/api/sso", ssoPublicRoutes());
+  app.route("/api/scim/v2", scimRoutes());
   app.route("/api/spaces", teamSpacesRoutes());
   app.route("/api/lobby", companyLobbyRoutes());
   app.route("/api/branding", brandingRoutes()); // R77: workspace branding and personal themes

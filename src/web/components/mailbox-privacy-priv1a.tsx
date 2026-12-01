@@ -23,7 +23,7 @@ interface Mine { own: { id: string; address: string; displayName: string }[]; sh
   loginAddressTeam?: { id: string; address: string; member: string }[] }
 interface Sharing {
   personal: boolean; isOwner: boolean; address?: string;
-  shares: { userId: string; name: string; email: string; level: Level; since: string }[];
+  shares: { userId: string; name: string; email: string; level: Level; since: string; expiresAt?: string | null; note?: string | null }[];
   people: { id: string; name: string; email: string }[];
   log: { id: string; action: string; who: string; device: string | null; at: string }[];
 }
@@ -125,8 +125,14 @@ function ShareCard({ id, address }: { id: string; address: string }) {
   const q = useQuery({ queryKey: sharingKey(id), queryFn: () => api.get<Sharing>(`/mailboxes/${id}/sharing`) });
   const [person, setPerson] = useState("");
   const [level, setLevel] = useState<Level>("read");
+  const [expiresDate, setExpiresDate] = useState("");
   const done = (v: Sharing) => { qc.setQueryData(sharingKey(id), v); toast.success(t("priv1a.saved")); };
-  const share = useMutation({ mutationFn: (b: { userId: string; level: Level }) => api.put<Sharing>(`/mailboxes/${id}/sharing/${b.userId}`, { level: b.level }), onSuccess: (v) => { setPerson(""); done(v); }, onError: showError });
+  const share = useMutation({
+    mutationFn: (b: { userId: string; level: Level; expiresAt?: string | null }) =>
+      api.put<Sharing>(`/mailboxes/${id}/sharing/${b.userId}`, { level: b.level, ...(b.expiresAt !== undefined ? { expiresAt: b.expiresAt } : {}) }),
+    onSuccess: (v) => { setPerson(""); setExpiresDate(""); done(v); },
+    onError: showError,
+  });
   const stop = useMutation({ mutationFn: (userId: string) => api.del<Sharing>(`/mailboxes/${id}/sharing/${userId}`), onSuccess: done, onError: showError });
   const v = q.data;
   return (
@@ -139,7 +145,7 @@ function ShareCard({ id, address }: { id: string; address: string }) {
             {v.shares.length === 0 && <li className="text-sm text-muted">{t("priv1a.not_shared")}</li>}
             {v.shares.map((s) => (
               <li key={s.userId} className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="priv1a-share">
-                <span className="min-w-0 truncate">{s.name} <span className="text-muted">{s.email}</span></span>
+                <span className="min-w-0 truncate">{s.name} <span className="text-muted">{s.email}</span>{s.expiresAt ? <span className="ml-1.5 text-xs text-subtle">(expires {timeAgo(s.expiresAt)})</span> : null}</span>
                 <span className="flex items-center gap-2">
                   <Select aria-label={t("priv1a.share_with")} className="w-auto min-w-[9rem]" value={s.level} onChange={(e) => share.mutate({ userId: s.userId, level: e.target.value as Level })}>
                     {LEVELS.map((l) => <option key={l} value={l}>{levelName(l)}</option>)}
@@ -158,7 +164,21 @@ function ShareCard({ id, address }: { id: string; address: string }) {
               <Select aria-label={t("priv1a.share_with")} data-testid="priv1a-level" className="w-auto min-w-[9rem]" value={level} onChange={(e) => setLevel(e.target.value as Level)}>
                 {LEVELS.map((l) => <option key={l} value={l}>{levelName(l)}</option>)}
               </Select>
-              <Button size="sm" data-testid="priv1a-share-button" disabled={!person || share.isPending} onClick={() => share.mutate({ userId: person, level })}>{t("priv1a.share")}</Button>
+              <input
+                type="date"
+                aria-label="Optional delegation expiry"
+                value={expiresDate}
+                onChange={(e) => setExpiresDate(e.target.value)}
+                className="h-9 rounded-lg border border-line bg-surface px-2 text-xs text-fg"
+              />
+              <Button
+                size="sm"
+                data-testid="priv1a-share-button"
+                disabled={!person || share.isPending}
+                onClick={() => share.mutate({ userId: person, level, expiresAt: expiresDate ? new Date(`${expiresDate}T23:59:59Z`).toISOString() : undefined })}
+              >
+                {t("priv1a.share")}
+              </Button>
             </div>
           )}
           <details className="mt-3" data-testid="priv1a-log">

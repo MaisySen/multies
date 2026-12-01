@@ -470,6 +470,8 @@ export async function acceptInvite(deps: Deps, auth: AuthContext, headers: Heade
       mailboxError = e instanceof Error ? e.message : "Could not create personal mailbox.";
     }
   }
+  const { applyInviteExtrasOnAccept } = await import("./workspace-admin");
+  await applyInviteExtrasOnAccept(deps, inv.organizationId, auth.userId, inv.id, { userId: auth.userId, email: auth.email, name: me.name });
   const org = (await db.select().from(organizations).where(eq(organizations.id, inv.organizationId)).get())!;
   return {
     orgId: org.id,

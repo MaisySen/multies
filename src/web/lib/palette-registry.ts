@@ -126,6 +126,9 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-team-ai", label: "Team AI", to: "/app/settings/team-ai", icon: IconSparkle, keywords: ["assistant", "ai memory", "remember", "instructions", "prompts", "routines", "automation"], flag: "teamaiTd8" }, // TD8
   { id: "p-data-requests", label: "Data requests", to: "/app/settings/data-requests", icon: IconShieldCheck, keywords: ["privacy", "export my data", "delete my data", "erasure", "access request", "gdpr"], flag: "reporting" }, // R112
   { id: "p-mail-archive", label: "Archive and retention", to: "/app/settings/mail-archive", icon: IconArchive, keywords: ["retention", "legal hold", "ediscovery", "export case", "mbox", "compliance"] }, // R111
+  { id: "p-admin-console", label: "Workspace Admin Console", to: "/app/settings/admin", icon: IconShieldCheck, keywords: ["admin console", "policies", "sessions", "usage", "onboard", "offboard"] }, // Wave L
+  { id: "p-delegations", label: "Delegations and eDiscovery", to: "/app/settings/delegations", icon: IconKey, keywords: ["delegations", "mailbox sharing", "orphan mailbox", "compliance search", "ediscovery"] }, // Wave L
+  { id: "p-sso-scim", label: "Enterprise SSO and SCIM", to: "/app/settings/sso", icon: IconShieldCheck, keywords: ["sso", "saml", "oidc", "microsoft", "google", "okta", "scim"] }, // Wave L
   { id: "p-connections", label: "Mail accounts", to: "/app/settings/apps/mail", icon: IconLink, keywords: ["gmail", "outlook", "imap", "connections", "connected accounts", "mailboxes"] },
   { id: "p-mail-apps", label: "Mail apps", to: "/app/settings/mail-apps", icon: IconSmartphone, keywords: ["imap", "smtp", "app password", "outlook", "apple mail"] },
   { id: "p-chat-channels", label: "Chat channels", to: "/app/settings/channels", icon: IconChats, keywords: ["whatsapp", "messenger", "instagram", "chat", "connect"], flag: "chatChannels" },
