@@ -8,7 +8,8 @@ import { CatchupCard } from "@/web/components/catchup-card"; // R31
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Transaction } from "@tiptap/pm/state";
-import { IconArrowLeft, IconBold, IconDocs, IconDownload, IconHeading2, IconItalic, IconLink, IconList, IconListOrdered, IconPlay, IconPlus, IconQuote, IconShapes, IconSparkle, IconBook, IconTable, IconTasks, IconTemplate, IconTrash, IconUser } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconBold, IconDocs, IconDownload, IconHeading2, IconItalic, IconLink, IconList, IconListOrdered, IconMaximize, IconMinimize, IconPlay, IconPlus, IconQuote, IconShapes, IconSparkle, IconBook, IconTable, IconTasks, IconTemplate, IconTrash, IconUser } from "@/web/components/ui/icon";
+import { DocBubbleMenu, DocInlineAiPrompt } from "./doc-ai-k1";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
@@ -91,7 +92,7 @@ export function DocsPage() {
       <div className="min-w-0 flex-1">
       {newCourse && <NewCourseDialog open onClose={() => setNewCourse(false)} />}
       {trashOpen && <TrashDialog open onClose={() => setTrashOpen(false)} />}
-      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap gap-2 sm:max-w-[30rem] sm:justify-end">{polishOn && <Button variant="ghost" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-9 items-center rounded-lg px-3 text-[14px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="secondary" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="secondary" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="secondary" onClick={() => void create("whiteboard")} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button onClick={() => void create()}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
+      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 sm:max-w-[32rem] sm:justify-end">{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
       <Input aria-label={tr("docs.search_docs")} placeholder={tr("docs.search_docs")} value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
       {docs.isError && !docs.data ? <LoadError onRetry={() => docs.refetch()} /> : docs.isPending ? <Skeleton className="h-40" /> : !docs.data?.length ? (
         <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body="Write a brief or notes and link it to the work it belongs to." action={!q && <Button onClick={() => void create()}>{tr("mywork.new_doc")}</Button>} />
@@ -244,6 +245,19 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   const openPicker = useCallback(() => setPicker(true), []);
   const [imageDialog, setImageDialog] = useState(false);
   const openImageDialog = useCallback(() => setImageDialog(true), []);
+  const [inlineAiOpen, setInlineAiOpen] = useState(false);
+  const openInlineAi = useCallback(() => setInlineAiOpen(true), []);
+  const [wide, setWide] = useState(() => {
+    try { return localStorage.getItem(`mm.docWidth.${id}`) === "wide"; } catch { return false; }
+  });
+  const toggleWide = () => {
+    setWide((prev) => {
+      const next = !prev;
+      try { if (next) localStorage.setItem(`mm.docWidth.${id}`, "wide"); else localStorage.removeItem(`mm.docWidth.${id}`); } catch { /* private mode */ }
+      return next;
+    });
+  };
+  const aiOn = !!useConfig().data?.askR110;
   const uploadImage = useCallback((f: File) => uploadDocImage(id, f), [id]);
   useBracketTrigger(editor, openPicker);
   const [history, setHistory] = useState(false); // R39: page history panel
@@ -276,7 +290,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   };
   const status = state === "saving" ? "Saving" : state === "unsaved" ? "Unsaved changes" : state === "conflict" ? "Changed elsewhere. Reload to see the latest." : "Saved";
   return (
-    <div className={cn("mx-auto", isBoard ? "max-w-none" : mode === "mindmap" ? "max-w-6xl" : "max-w-3xl")} data-doc-kind={isBoard ? "whiteboard" : "doc"} data-mode={mode}>
+    <div className={cn("mx-auto transition-[max-width] duration-200", isBoard ? "max-w-none" : mode === "mindmap" || wide ? "max-w-6xl" : "max-w-3xl")} data-doc-kind={isBoard ? "whiteboard" : "doc"} data-mode={mode}>
       {dialogs}
       <div className="mb-3 flex items-center gap-2 text-[12.5px] text-subtle max-sm:-mx-2 max-sm:-mt-3 max-sm:mb-1 max-sm:gap-0" data-testid="doc-bar">
         {!embed && <Link to="/app/docs" className="inline-flex items-center gap-1 hover:text-fg max-sm:h-11 max-sm:shrink-0 max-sm:gap-0.5 max-sm:rounded-lg max-sm:pl-1 max-sm:pr-2 max-sm:text-[16px] max-sm:text-brand-hover max-sm:active:bg-hover"><IconArrowLeft className="h-3.5 w-3.5 max-sm:h-5 max-sm:w-5" />{tr("nav.docs")}</Link>}
@@ -314,6 +328,19 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
         <ShareButton kind="doc" targetId={id} />
         {docsPlus && <DocCommentsButton docId={id} open={commentsOpen} onToggle={() => setCommentsOpen((o) => !o)} />}
         {!embed && <AskAboutButton kind="docs" id={id} title={title} compact wrap="max-sm:hidden" />}
+        {!isBoard && mode === "doc" && (
+          <button
+            type="button"
+            aria-label={wide ? "Standard page width" : "Full page width"}
+            aria-pressed={wide}
+            title={wide ? "Standard page width" : "Full page width"}
+            data-testid="doc-width-toggle"
+            onClick={toggleWide}
+            className={cn("inline-flex shrink-0 items-center justify-center rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-md:hidden", wide && "bg-brand-soft text-brand-hover")}
+          >
+            {wide ? <IconMinimize className="h-4 w-4" /> : <IconMaximize className="h-4 w-4" />}
+          </button>
+        )}
         {translateOn && !isBoard && <DocLangLazy editor={editor} title={title} />}
         <DocHistoryButton onOpen={openHistory} />
         <button aria-label={tr("docs.save_as_template")} title={tr("docs.save_as_template")} className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-sm:hidden" onClick={() => void saveAsTemplate()}>
@@ -357,7 +384,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
         </div>
       )}
       {e && !isBoard && mode === "doc" && (
-        <div className={cn("sticky top-0 z-10 mt-4 flex flex-wrap gap-0.5 rounded-lg border border-line bg-surface/95 p-1 shadow-card backdrop-blur max-sm:mt-3 max-sm:flex-nowrap max-sm:justify-between max-sm:gap-0 max-sm:p-0.5",
+        <div className={cn("sticky top-0 z-10 mt-4 flex flex-wrap gap-0.5 rounded-lg border border-line/60 bg-surface/85 p-1 backdrop-blur max-sm:mt-3 max-sm:flex-nowrap max-sm:justify-between max-sm:gap-0 max-sm:border-line max-sm:bg-surface/95 max-sm:p-0.5 max-sm:shadow-card",
           // On a phone the doc page's toolbar runs edge to edge, so eight 44 px buttons fit a 360 px screen with nothing to scroll.
           embed ? "max-sm:-mx-1 max-sm:rounded-xl" : "max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0")} role="toolbar" aria-label={tr("docs.formatting")} data-testid="doc-toolbar">
           <ToolButton label={tr("docs.bold")} active={e.isActive("bold")} on={() => e.chain().focus().toggleBold().run()}><IconBold /></ToolButton>
@@ -378,13 +405,17 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
           </Suspense>
         </div>
       )}
+      {!isBoard && mode === "doc" && (
+        <DocInlineAiPrompt editor={editor} open={inlineAiOpen} onClose={() => setInlineAiOpen(false)} docTitle={title} />
+      )}
       <div className={cn(isBoard ? "mt-2 h-[calc(100dvh-170px)] min-h-[420px] max-sm:h-[calc(100dvh-150px)]" : "mt-4", mode === "mindmap" && "hidden")}><EditorContent editor={editor} className={isBoard ? "h-full" : undefined} /></div>
       {presenting && editor && (
         <Suspense fallback={null}>
           <PresentOverlay docId={id} doc={editor.getJSON() as PMNode} title={title} start={Number(sp.get("slide")) || 0} onClose={() => setParam("present", null)} />
         </Suspense>
       )}
-      <SlashMenu editor={editor} onLinkPicker={openPicker} onImage={openImageDialog} />
+      {!isBoard && mode === "doc" && <DocBubbleMenu editor={editor} docId={id} docTitle={title} aiEnabled={aiOn} />}
+      <SlashMenu editor={editor} onLinkPicker={openPicker} onImage={openImageDialog} onAi={openInlineAi} />
       {docsPlus && <SpellAttrs editor={editor} />}
       {docsPlus && <DocCommentsPanel docId={id} open={commentsOpen} onClose={() => setCommentsOpen(false)} />}
       <TableMenu editor={editor} />

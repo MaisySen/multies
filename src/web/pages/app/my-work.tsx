@@ -11,7 +11,8 @@ const GetStartedCard = lazyPage(() => import("@/web/components/tours-r130"), "Ge
 import { displayFirstName } from "@/shared/display-name";
 import { Link, useNavigate } from "react-router";
 const MyDay = lazyPage(() => import("./work/my-day-r95"), "MyDay", { quiet: true }); // R95 + R40 cold bundle
-import { IconApprovals, IconCalendarClock, IconCheck, IconChat, IconChevronRight, IconClipboardCheck, IconCompose, IconDocs, IconInbox, IconMail, IconMention, IconPlus, IconAlertCircle, IconRefresh, IconSnooze, IconTasks, IconUserCheck, IconVideo, IconWarning, type IconComponent } from "@/web/components/ui/icon";
+import { IconApprovals, IconCalendarClock, IconCheck, IconChat, IconChevronRight, IconClipboardCheck, IconCompose, IconDocs, IconInbox, IconMail, IconMention, IconPlus, IconAlertCircle, IconRefresh, IconSnooze, IconSparkle, IconTasks, IconUserCheck, IconVideo, IconWarning, type IconComponent } from "@/web/components/ui/icon";
+import { openAiSidecar } from "@/web/lib/shortcut-events";
 import { ClearDayArt } from "@/web/components/illustrations";
 import { Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
@@ -93,7 +94,9 @@ const QUICK: { to: string; label: string; icon: IconComponent }[] = [
 
 export function MyWorkPage() {
   const q = useMyWork();
-  const plus = !!useConfig().data?.tasksPlus; // R95: My Day
+  const cfg = useConfig().data;
+  const plus = !!cfg?.tasksPlus; // R95: My Day
+  const askOn = !!cfg?.askR110;
   const me = useMe();
   const counts = useCounts(!!me.data?.organization);
   const first = displayFirstName(me.data?.user.name, me.data?.user.email); // R41 (MB-224)
@@ -168,6 +171,19 @@ export function MyWorkPage() {
             <k.icon size={16} className="text-brand-hover" />{tl("mywork", k.label)}
           </Link>
         ))}
+        {askOn && (
+          <button
+            type="button"
+            data-testid="mywork-ai-brief"
+            onClick={() => openAiSidecar({
+              prompt: "Give me a concise morning brief of my overdue tasks, tasks due today, pending approvals, unread important emails, and upcoming meetings.",
+              autoSubmit: true,
+            })}
+            className="pressable elev-1 inline-flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full bg-surface px-3.5 text-[13px] font-medium text-fg hover:bg-hover max-sm:mr-6 max-sm:min-h-11 max-sm:px-4 max-sm:text-[14px]"
+          >
+            <IconSparkle size={16} className="text-brand-hover" />AI Brief
+          </button>
+        )}
       </div>
 
       {q.isPending && !w ? (

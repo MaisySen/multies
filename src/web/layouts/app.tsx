@@ -6,17 +6,18 @@ import { createPortal } from "react-dom";
 import { HostSlot, useStableHost } from "./stable-host"; // R100: the page survives the 1024 px layout switch
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconLayers, IconFlag, IconMapPin, IconActivity, IconAgent, IconAttachment, IconMegaphone, IconBell, IconBriefcase, IconCalendarClock, IconChart, IconChats, IconCheck, IconChevronsUpDown, IconClipboardCheck, IconClipboardList, IconClose, IconContacts, IconDashboard, IconDocs, IconFlask, IconGlobe, IconInbox, IconKeyboard, IconLogOut, IconMenu, IconMessageCircle, IconPlug, IconPlus, IconSearch, IconSettings, IconShield, IconShieldCheck, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconUserCog, IconVideo, IconWrench, IconZap, type IconComponent } from "@/web/components/ui/icon";
+import { IconLayers, IconFlag, IconMapPin, IconActivity, IconAgent, IconAttachment, IconMegaphone, IconBell, IconBriefcase, IconCalendarClock, IconChart, IconChats, IconCheck, IconChevronsUpDown, IconClipboardCheck, IconClipboardList, IconClose, IconContacts, IconDashboard, IconDocs, IconFlask, IconGlobe, IconInbox, IconKeyboard, IconLogOut, IconMenu, IconMessageCircle, IconPlug, IconPlus, IconSearch, IconSettings, IconShield, IconShieldCheck, IconSparkle, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconUserCog, IconVideo, IconWrench, IconZap, type IconComponent } from "@/web/components/ui/icon";
 import { Logo } from "@/web/components/logo";
 import { BrandTokens, WorkspaceMark, WorkspaceWideLogo } from "@/web/lib/brand"; // R77: workspace brand
 import { AppearanceControl } from "@/web/components/theme";
 import { Avatar, Kbd } from "@/web/components/ui/misc";
 import { UpdatePill } from "@/web/components/update-pill"; // R32
 import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu itself loads on demand
+import { AiSidecarHost } from "@/web/components/ai-sidecar-host"; // Wave K1: lazy Cmd+J AI sidecar
 import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
 const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
 import { OPEN_CUSTOMISE_MENU_EVENT } from "@/web/lib/customise-menu";
-import { OPEN_SHORTCUTS_EVENT, openPalette, openShortcutsSheet } from "@/web/lib/shortcut-events";
+import { OPEN_SHORTCUTS_EVENT, openAiSidecar, openPalette, openShortcutsSheet } from "@/web/lib/shortcut-events";
 import { useAfterFirstPaint } from "@/web/lib/after-first-paint";
 const ShortcutsHost = lazyPage(() => import("@/web/components/shortcuts-sheet"), "ShortcutsHost", { quiet: true }); // R30
 import { PhoneTabBar } from "@/web/components/phone-tab-bar"; // R46 mobile web
@@ -70,7 +71,7 @@ import { useOpenReportCount } from "@/web/lib/open-report-count"; // R35 (R45: i
 import { lazyPage } from "@/web/components/lazy-page";
 import { setLayoutUser, sidebarHiddenOn, useLayout } from "@/web/lib/layout-prefs"; // R79
 import { useMediaQuery } from "@/web/lib/use-compact";
-import { Breadcrumbs, ContextSidebar, CreateMenu, IconRail, SearchEntry, ViewMenu, useSidebarShortcut, type NavCounts } from "./shell"; // R79
+import { Breadcrumbs, ContextSidebar, CreateMenu, IconRail, MOD, SearchEntry, ViewMenu, useSidebarShortcut, type NavCounts } from "./shell"; // R79
 import { registerAppTitleResolver } from "@/web/components/seo";
 import { pageTitle, sectionFor, setNavModel, visibleSections } from "./shell-nav"; // R79; R82F (MB-283) titles; R121 model
 import { addEnglish, tr, tl } from "@/web/i18n"; // R104
@@ -451,7 +452,25 @@ export function AppLayout() {
           <header className="@container hairline-b flex h-12 shrink-0 items-center gap-3 px-4" data-desktop-topbar>
             <Breadcrumbs projectName={projectName} />
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
-            <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1"><ChecklistRing /><ViewMenu /><CreateMenu flags={navFlags} onOpenChange={(open) => { if (open) setSitesRequested(true); }} /></div>
+            <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1">
+              <ChecklistRing />
+              {!!config.data?.askR110 && (
+                <button
+                  type="button"
+                  onClick={() => openAiSidecar({ toggle: true })}
+                  data-testid="topbar-ai-sidecar"
+                  title={`Workspace AI (${MOD} .)`}
+                  aria-keyshortcuts={isMac ? "Meta+." : "Control+."}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium text-fg transition-colors hover:bg-hover"
+                >
+                  <IconSparkle className="h-3.5 w-3.5 text-brand-hover" aria-hidden />
+                  <span className="@max-[44rem]:sr-only">AI</span>
+                  <span className="hidden @[56rem]:inline-flex"><Kbd>{MOD} .</Kbd></span>
+                </button>
+              )}
+              <ViewMenu />
+              <CreateMenu flags={navFlags} onOpenChange={(open) => { if (open) setSitesRequested(true); }} />
+            </div>
           </header>
         )}
         {!desktop && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
@@ -461,6 +480,9 @@ export function AppLayout() {
           {barTitle && <span className="pointer-events-none absolute left-1/2 top-[env(safe-area-inset-top)] flex h-12 max-w-[46%] -translate-x-1/2 animate-fade-in items-center text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
           <div className="ml-auto flex shrink-0 items-center">
             <ChecklistRing />
+            {!!config.data?.askR110 && (
+              <button type="button" onClick={() => openAiSidecar({ toggle: true })} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label="Open AI sidecar" data-testid="topbar-ai-sidecar-mobile"><IconSparkle className="h-5 w-5" /></button>
+            )}
             <button onClick={() => openPalette()} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label={tr("common.search")} data-testid="topbar-search"><IconSearch className="h-[22px] w-[22px]" /></button>
             {accountMenu(<button className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-hover" aria-label={tr("common.account")} data-testid="topbar-account"><span className="relative"><Avatar label={initials(user.name)} className="h-8 w-8" drawn />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span></button>, "end")}
           </div>
@@ -485,6 +507,7 @@ export function AppLayout() {
         </main>
         <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
         <PaletteHost onSignOut={signOut} />
+        <AiSidecarHost enabled={!!config.data?.askR110} />
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}

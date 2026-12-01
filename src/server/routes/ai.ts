@@ -6,7 +6,7 @@ import { randomToken } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
 import { DbRateLimitStore } from "../lib/rate-limit";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
-import { AI_PROVIDERS, AI_PROVIDER_INFO, BYO_AI_MESSAGE, aiKeyStatus, canFallBack, deleteAiKey, draftReply, invoiceChase, saveAiKey, summariseThread, triageMessage } from "../services/ai";
+import { AI_PROVIDERS, AI_PROVIDER_INFO, BYO_AI_MESSAGE, DOC_ASSIST_ACTIONS, aiKeyStatus, canFallBack, deleteAiKey, docAssist, draftReply, invoiceChase, saveAiKey, summariseThread, triageMessage } from "../services/ai";
 import { LEGACY_AI_PROVIDERS } from "../services/ai/providers";
 import { AI2_PROVIDERS, AI2_PROVIDER_CARDS } from "../../shared/ai-connect-ai2";
 import { flagOnNow } from "../services/console/flag-gate"; // OPS1 feature flags
@@ -29,6 +29,18 @@ const ConnectInput = z.object({
 const ModelInput = z.object({ model: z.string().trim().min(1).max(120) });
 const TestInput = z.object({ model: z.string().trim().min(1).max(120).optional() });
 const ListInput = z.object({ refresh: z.boolean().optional() });
+const DocAssistBase = z.object({
+  action: z.enum(DOC_ASSIST_ACTIONS),
+  instruction: z.string().trim().max(500).optional(),
+  selection: z.string().max(6000).optional(),
+  context: z.string().max(8000).optional(),
+  title: z.string().trim().max(200).optional(),
+});
+const DocAssistInput = z.union([
+  DocAssistBase.extend({ selection: z.string().trim().min(1).max(6000) }),
+  DocAssistBase.extend({ instruction: z.string().trim().min(1).max(500) }),
+  DocAssistBase.extend({ context: z.string().trim().min(1).max(8000) }),
+]);
 
 /** AI2: 10 provider calls a minute per workspace (list, test, connect, sign in), shared by every isolate. */
 const AI2_PER_MINUTE = 10;
@@ -125,6 +137,17 @@ export function aiRoutes() {
     .post("/draft", async (c) => {
       const b = await parseBody(c, MessageRef.extend({ instructions: z.string().max(500).optional(), tone: z.enum(["friendly", "formal", "brief"]).optional() }));
       return c.json(await draftReply(c.var.deps, c.var.auth, b.messageId, b));
+    })
+    .post("/doc-assist", async (c) => {
+      const b = await parseBody(c, DocAssistInput);
+      const store = new DbRateLimitStore(() => c.var.deps.db);
+      store.init({ windowMs: 60_000 });
+      const { totalHits } = await store.increment(`ai-doc:${c.var.auth.orgId}`);
+      if (totalHits > 30) {
+        c.header("retry-after", "60");
+        throw new HttpError(429, "rate_limited", "Too many requests. Try again in a minute.");
+      }
+      return c.json(await docAssist(c.var.deps, c.var.auth, b));
     })
     .post("/invoice-chase", async (c) => {
       const b = await parseBody(c, z.object({

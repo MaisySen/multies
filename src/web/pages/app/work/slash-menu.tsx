@@ -6,25 +6,26 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
-import { IconCalendar, IconCheckCircle, IconCode, IconHeading1, IconHeading2, IconHeading3, IconImage, IconInfo, IconLink, IconList, IconListOrdered, IconMinus, IconOctagonAlert, IconQuote, IconShapes, IconTable, IconTasks, IconText, IconWarning, IconWorkflow, type IconComponent } from "@/web/components/ui/icon";
+import { IconCalendar, IconCheckCircle, IconCode, IconHeading1, IconHeading2, IconHeading3, IconImage, IconInfo, IconLink, IconList, IconListOrdered, IconMinus, IconOctagonAlert, IconQuote, IconShapes, IconSparkle, IconTable, IconTasks, IconText, IconWarning, IconWorkflow, type IconComponent } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
 import { filterSlash, groupSlash, moveSel, slashQuery, todayText, type SlashItem } from "@/web/lib/slash-commands";
 import { templateCode } from "@/web/lib/diagram"; // R89
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-docs"; // R104B
 
-const ICONS: Record<string, IconComponent> = { text: IconText, h1: IconHeading1, h2: IconHeading2, h3: IconHeading3, quote: IconQuote, code: IconCode, divider: IconMinus, bullets: IconList, numbers: IconListOrdered, todo: IconTasks, link: IconLink, date: IconCalendar,
+const ICONS: Record<string, IconComponent> = { text: IconText, ai: IconSparkle, h1: IconHeading1, h2: IconHeading2, h3: IconHeading3, quote: IconQuote, code: IconCode, divider: IconMinus, bullets: IconList, numbers: IconListOrdered, todo: IconTasks, link: IconLink, date: IconCalendar,
   table: IconTable, image: IconImage, callout: IconInfo, "callout-success": IconCheckCircle, "callout-warning": IconWarning, "callout-danger": IconOctagonAlert,
   whiteboard: IconShapes, diagram: IconWorkflow, "diagram-sequence": IconWorkflow, "diagram-org": IconWorkflow, "diagram-er": IconWorkflow, "diagram-gantt": IconWorkflow }; // R89
 
 interface MenuState { from: number; to: number; query: string; left: number; top: number }
 
 /** Runs a picked item: removes the "/query" text, then applies the block. */
-export function runSlashItem(editor: Editor, item: SlashItem, range: { from: number; to: number }, openLinkPicker?: () => void, openImage?: () => void) {
+export function runSlashItem(editor: Editor, item: SlashItem, range: { from: number; to: number }, openLinkPicker?: () => void, openImage?: () => void, openAi?: () => void) {
   const chain = editor.chain().focus().deleteRange(range);
   const a = item.action;
   switch (a.kind) {
     case "paragraph": chain.setParagraph().run(); break;
+    case "ai": chain.run(); openAi?.(); break;
     case "heading": chain.setHeading({ level: a.level }).run(); break;
     case "bulletList": chain.toggleBulletList().run(); break;
     case "orderedList": chain.toggleOrderedList().run(); break;
@@ -43,7 +44,7 @@ export function runSlashItem(editor: Editor, item: SlashItem, range: { from: num
   }
 }
 
-export function SlashMenu({ editor, onLinkPicker, onImage }: { editor: Editor | null; onLinkPicker?: () => void; onImage?: () => void }) {
+export function SlashMenu({ editor, onLinkPicker, onImage, onAi }: { editor: Editor | null; onLinkPicker?: () => void; onImage?: () => void; onAi?: () => void }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [sel, setSel] = useState(0);
   const dismissedAt = useRef<number | null>(null);
@@ -60,8 +61,8 @@ export function SlashMenu({ editor, onLinkPicker, onImage }: { editor: Editor | 
     const m = menuRef.current;
     if (!editor || !m || !item) return;
     close();
-    runSlashItem(editor, item, { from: m.from, to: m.to }, onLinkPicker, onImage);
-  }, [editor, close, onLinkPicker, onImage]);
+    runSlashItem(editor, item, { from: m.from, to: m.to }, onLinkPicker, onImage, onAi);
+  }, [editor, close, onLinkPicker, onImage, onAi]);
 
   useEffect(() => {
     if (!editor) return;

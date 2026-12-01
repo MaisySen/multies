@@ -288,10 +288,10 @@ export function TasksPage() {
   if (projects.isPending) return <div className="space-y-3 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"><Skeleton className="h-8 w-48" /><Skeleton className="h-64" /></div>;
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 pt-4 pb-2 sm:px-6 sm:pt-5 lg:px-8">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 pt-3 pb-2 sm:px-6 sm:pt-3.5 lg:px-8">
       {dialogs}
       {/* R46: on a phone, title with View and New task on one row, then the project picker with one More menu (no wrapping icon row). */}
-      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2" data-testid="tasks-header">
+      <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2" data-testid="tasks-header">
         <h1 className="mr-2 large-title max-sm:order-1 max-sm:mr-0 max-sm:min-w-0 max-sm:flex-1 max-sm:truncate">{tr("common.tasks")}</h1>
         <Select aria-label={tr("tasks.project")} value={projectId} onChange={(e) => set({ project: e.target.value || null })} className="h-9 w-auto! min-w-[160px] text-[13px] max-sm:order-3 max-sm:h-11 max-sm:min-w-0 max-sm:flex-1 max-sm:text-[15px]">
           {view !== "board" && view !== "sprints" && <option value="">{tr("tasks.all_projects")}</option>}
@@ -343,7 +343,7 @@ export function TasksPage() {
         {project && <ProjectRollups projectId={project.id} fields={allFields} />}
         {project && <TriageWaiting projectId={project.id} triageOn={!!project.triage} view={view} />}
       </div>
-      <div className="-mx-4 mb-3 flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
+      <div className="-mx-4 mb-2 flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
         <TaskQueryBox value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
         <PhoneFilters groups={[
           { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
