@@ -139,7 +139,7 @@ test("Ctrl K shows matches by meaning that word search misses", async () => {
   await page.goto("/app/ai");
   await expect(page.getByTestId("ask-box")).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").first().fill("unpaid bill");
+  await page.getByRole("dialog").getByRole("combobox").fill("unpaid bill");
   await expect(page.getByTestId("palette-meaning")).toContainText("Kestrel invoice to send", { timeout: 20_000 });
   await page.keyboard.press("Escape");
 });

@@ -81,12 +81,12 @@ export function SortableCard({ t, onOpen, project, win, pinTop }: { t: Task; onO
  * list still holds every id, so drops land in the right place, the dragged card's column follows the pointer, and
  * J and K bring a card outside the window into view with its ring.
  */
-export function ColumnCards({ list, project, onOpen, listRef, activeId }: { list: Task[]; project?: Project; onOpen: (id: string) => void;
-  listRef: React.RefObject<HTMLUListElement | null>; activeId: string | null }) {
+export function ColumnCards({ list, project, onOpen, listRef, scrollRef, activeId }: { list: Task[]; project?: Project; onOpen: (id: string) => void;
+  listRef: React.RefObject<HTMLUListElement | null>; scrollRef?: React.RefObject<HTMLElement | null>; activeId: string | null }) {
   const ids = useMemo(() => list.map((t) => t.id), [list]);
   // R45: while the column is jump scrolled the window draws light cards (no drag hooks, no menus, nothing measured);
   // the full cards come back as soon as it settles. Never during a drag: the dragged card needs real targets.
-  const win = useWindowedList({ count: list.length, estimate: 96, listRef, keys: ids, gap: 8, overscan: 6, shells: !activeId });
+  const win = useWindowedList({ count: list.length, estimate: 96, listRef, scrollRef, keys: ids, gap: 8, overscan: 6, shells: !activeId });
   useRevealRow(ids, win, listRef);
   // R45: the keyboard ring is set on the card element itself; a light card has none, so give it back once full cards return.
   useLayoutEffect(() => {
@@ -143,7 +143,7 @@ function BoardColumn({ list, project, onOpen, activeId, ...col }: Omit<React.Com
   const listRef = useRef<HTMLUListElement | null>(null);
   return (
     <Column {...col} count={list.length} listRef={listRef}>
-      {!col.folded && <ColumnCards list={list} project={project} onOpen={onOpen} listRef={listRef} activeId={activeId} />}
+      {!col.folded && <ColumnCards list={list} project={project} onOpen={onOpen} listRef={listRef} scrollRef={listRef} activeId={activeId} />}
     </Column>
   );
 }

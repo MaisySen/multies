@@ -155,7 +155,7 @@ test("history is searchable and private; the command menu asks too", async () =>
   await expect(member.page.getByTestId("ask-history-empty")).toBeVisible();
   await member.page.keyboard.press("Escape");
   await member.page.keyboard.press("Control+k");
-  await member.page.getByRole("combobox").first().fill("plover launch");
+  await member.page.getByRole("dialog").getByRole("combobox").fill("plover launch");
   await member.page.getByText("Ask AI: plover launch").click();
   await expect(member.page).toHaveURL(/\/app\/ai/);
   await expect(member.page.getByTestId("ask-answer").last()).toBeVisible({ timeout: 15_000 });
