@@ -36,7 +36,7 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
     { to: "/app/settings/mail-apps", label: "Mail apps", icon: IconSmartphone, tint: "#32ADE6", keywords: "imap phone desktop app password apple mail", hint: "App passwords and IMAP/SMTP details for desktop and mobile apps" },
     { to: "/app/settings/mail-archive", label: "Archive and retention", icon: IconArchive, tint: "#8E8E93", keywords: "retention keep delete years legal hold ediscovery search export case mbox compliance archive", hint: "Retention policies, legal holds and eDiscovery exports" },
     { to: "/app/settings/sign-up-emails", label: "Sign-up emails", icon: IconMailCheck, tint: "#AF52DE", keywords: "auth emails branded confirm reset hook secret", hint: "Branded auth emails and custom SMTP/webhook delivery" },
-    { to: "/app/settings/import", label: "Import and export", icon: IconDownload, tint: "#636366", keywords: "import export move data backup download zip csv calendar contacts mail tasks from another app undo", hint: "Move mail, contacts, tasks and calendars into or out of Multies" },
+    { to: "/app/settings/import", label: "Import and export", icon: IconDownload, tint: "#636366", keywords: "import export move data backup download zip csv calendar contacts mail tasks from another app undo clickup notion sync work sync", hint: "Sync ClickUp and Notion or move mail, contacts, tasks and calendars into or out of Multies" },
   ] },
   { label: "Build", items: [
     { to: "/app/settings/developers", label: "Developers", icon: IconCode, tint: "#1C1C1E", keywords: "api keys scopes mcp webhooks oauth apps tokens", hint: "API keys, MCP endpoints and OAuth apps" },
@@ -44,6 +44,9 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
   // P1 layout: one sidebar. The pages the old Workspace sidebar listed beside Settings are here now.
   { label: "Admin", items: [
     { to: "/app/activity", label: "Activity", icon: IconActivity, tint: "#8E8E93", keywords: "log audit history changes messages who did what", hint: "Workspace audit log and recent changes" },
+    { to: "/app/settings/admin", label: "Admin console", icon: IconShield, tint: "#1C1C1E", keywords: "admin console people policies sessions usage audit export", hint: "Workspace overview, one-flow onboarding and offboarding, policies, and sessions" },
+    { to: "/app/settings/delegations", label: "Delegations and eDiscovery", icon: IconKey, tint: "#5E5CE6", keywords: "delegations orphan mailbox compliance ediscovery search", hint: "Personal mailbox shares, orphaned mailboxes, and audited compliance search" },
+    { to: "/app/settings/sso", label: "SSO and SCIM", icon: IconShieldCheck, tint: "#0A84FF", keywords: "sso saml oidc microsoft google okta scim provisioning", hint: "Enterprise SAML 2.0, OIDC single sign-on, and SCIM 2.0 provisioning" },
     { to: "/app/settings/data-requests", label: "Data requests", icon: IconShieldCheck, tint: "#30B0C7", keywords: "privacy export delete my data erasure access request personal information", hint: "Privacy access and erasure requests" },
     { to: "/console", label: "Operator", icon: IconShield, tint: "#1C1C1E", keywords: "operator platform admin moderation reports console", hint: "Platform operator console and moderation tools" },
   ] },
@@ -65,21 +68,18 @@ const ALL_PANES_P2 = SETTINGS_GROUPS_P2.flatMap((g) => g.items);
 export const groupsNow = () => (isNavP2() ? SETTINGS_GROUPS_P2 : SETTINGS_GROUPS);
 const panesNow = () => (isNavP2() ? ALL_PANES_P2 : ALL_PANES);
 
-const EXTRA_PANES: Pane[] = [
-  { to: "/app/settings/admin", label: "Admin console", icon: IconShield, tint: "#1C1C1E", keywords: "admin console people policies sessions usage audit export", hint: "Workspace overview, one-flow onboarding and offboarding, policies, and sessions" },
-  { to: "/app/settings/delegations", label: "Delegations and eDiscovery", icon: IconKey, tint: "#5E5CE6", keywords: "delegations orphan mailbox compliance ediscovery search", hint: "Personal mailbox shares, orphaned mailboxes, and audited compliance search" },
-  { to: "/app/settings/sso", label: "SSO and SCIM", icon: IconShieldCheck, tint: "#0A84FF", keywords: "sso saml oidc microsoft google okta scim provisioning", hint: "Enterprise SAML 2.0, OIDC single sign-on, and SCIM 2.0 provisioning" },
-];
-
 export function paneFor(path: string): Pane {
   const clean = path.replace(/\/+$/, "") || "/app/settings";
-  const all = [...panesNow(), ...EXTRA_PANES];
+  const all = panesNow();
   return all.find((p) => p.to !== "/app/settings" && (clean === p.to || clean.startsWith(p.to + "/"))) ?? all[0];
 }
 
 /** R59: panes tied to a server switch (chat channels, CHAT_CHANNELS) are listed only while it is on. */
 export function panesFor(config: { chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
   return (p) =>
+    (p.to !== "/app/settings/admin" || isWorkspaceAdminRole(role)) &&
+    (p.to !== "/app/settings/sso" || isWorkspaceAdminRole(role)) &&
+    (p.to !== "/app/settings/delegations" || isWorkspaceAdminRole(role) || hasWorkspacePermission(role, "security.archive.manage")) &&
     (p.to !== "/app/settings/tours" || (!!config?.toursR130 && isWorkspaceAdminRole(role))) &&
     (p.to !== "/app/settings/channels" || !!config?.chatChannels) &&
     (p.to !== "/app/settings/mail-archive" || (!!config?.mailArchive && (!role || hasWorkspacePermission(role, "security.archive.manage") || role === "member"))) &&

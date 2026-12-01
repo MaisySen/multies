@@ -105,18 +105,44 @@ export function parseFallbackToolCalls(text: string, allowedNames: Set<string>):
     const inside = tryParse(fence[1].trim());
     if (inside.length) return { toolCalls: inside, cleanText: trimmed.replace(fence[0], "").trim() };
   }
+  const xmlMatches = [...trimmed.matchAll(/<function=([A-Za-z0-9_]+)>\s*([\s\S]*?)<\/function>/gi)];
+  if (xmlMatches.length) {
+    const xmlCalls: AiToolCall[] = [];
+    let remaining = trimmed;
+    for (let i = 0; i < xmlMatches.length; i++) {
+      const m = xmlMatches[i];
+      if (!allowedNames.has(m[1])) continue;
+      let argsJson = "{}";
+      try { const p = JSON.parse(m[2].trim()); if (p && typeof p === "object") argsJson = JSON.stringify(p); } catch { /* empty */ }
+      xmlCalls.push({ id: `wf_xml_${i}_${Math.random().toString(36).slice(2, 7)}`, name: m[1], argumentsJson: argsJson });
+      remaining = remaining.replace(m[0], "");
+    }
+    if (xmlCalls.length) return { toolCalls: xmlCalls, cleanText: remaining.trim() };
+  }
   return { toolCalls: [], cleanText: text };
 }
 
-function toWorkersMessages(req: AiChatRequest): { role: string; content: string }[] {
-  const out: { role: string; content: string }[] = [];
+function toWorkersMessages(req: AiChatRequest, preserveToolRoles = false): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
   if (req.system) out.push({ role: "system", content: req.system });
   for (const m of req.messages) {
     if (m.role === "tool") {
-      out.push({ role: "user", content: `[Tool result: ${m.name ?? m.toolCallId}]\n${m.content}` });
+      if (preserveToolRoles) {
+        out.push({ role: "tool", tool_call_id: m.toolCallId, ...(m.name ? { name: m.name } : {}), content: m.content });
+      } else {
+        out.push({ role: "user", content: `[Tool result: ${m.name ?? m.toolCallId}]\n${m.content}` });
+      }
     } else if (m.role === "assistant" && m.toolCalls?.length) {
-      const callsText = m.toolCalls.map((tc) => `Called ${tc.name}(${tc.argumentsJson})`).join("\n");
-      out.push({ role: "assistant", content: [m.content, callsText].filter(Boolean).join("\n") });
+      if (preserveToolRoles) {
+        out.push({
+          role: "assistant",
+          content: m.content || "",
+          tool_calls: m.toolCalls.map((tc) => ({ id: tc.id, type: "function", function: { name: tc.name, arguments: tc.argumentsJson } })),
+        });
+      } else {
+        const callsText = m.toolCalls.map((tc) => `Called ${tc.name}(${tc.argumentsJson})`).join("\n");
+        out.push({ role: "assistant", content: [m.content, callsText].filter(Boolean).join("\n") });
+      }
     } else {
       out.push({ role: m.role, content: m.content });
     }
@@ -243,8 +269,9 @@ export async function routeWorkspaceChat(
 
   const workersModel = opts.modelOverride ?? (opts.allowAskAiHook && deps.askAi && !deps.ai ? CHAT_MODEL : STRONG_CHAT_MODEL);
   const meterKind = opts.meter ?? "teamai";
-  const workersMessages = toWorkersMessages(req);
-  const estTokensIn = estimateTokens(workersMessages.map((m) => m.content).join("\n")) + 40;
+  const hasNativeTools = !!(req.tools?.length && !(opts.allowAskAiHook && deps.askAi === runner));
+  const workersMessages = toWorkersMessages(req, hasNativeTools);
+  const estTokensIn = estimateTokens(workersMessages.map((m) => String(m.content ?? "")).join("\n")) + 40;
   const maxTokens = req.maxTokens ?? 900;
   const meterModel = workersModel === CHAT_MODEL ? CHAT_MODEL : STRONG_CHAT_MODEL;
   const estUnits = unitsFor(meterModel, estTokensIn, maxTokens);
@@ -268,25 +295,46 @@ export async function routeWorkspaceChat(
 
   let actualUnits = estUnits;
   try {
-    const out = (await runner.run(workersModel, {
-      messages: workersMessages,
-      ...(req.tools?.length && !(opts.allowAskAiHook && deps.askAi === runner)
-        ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
-        : {}),
-      max_tokens: maxTokens,
-      temperature: req.temperature ?? 0.2,
-    })) as {
+    type WorkersOut = {
       response?: unknown;
-      tool_calls?: { id?: string; name?: string; arguments?: unknown }[];
+      tool_calls?: { id?: string; name?: string; arguments?: unknown; function?: { name?: string; arguments?: unknown } }[];
+      choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    const invokeWorkers = (msgs: Record<string, unknown>[]) => runner.run(workersModel, {
+      messages: msgs,
+      ...(hasNativeTools ? { tools: req.tools!.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+      max_tokens: maxTokens,
+      temperature: req.temperature ?? 0.2,
+    }) as Promise<WorkersOut>;
 
-    const rawText = typeof out?.response === "string" ? out.response : "";
+    let out: WorkersOut;
+    try {
+      out = await invokeWorkers(workersMessages);
+    } catch (firstErr) {
+      if (!hasNativeTools) throw firstErr;
+      out = await invokeWorkers(toWorkersMessages(req, false));
+    }
+
+    const choiceMsg = out?.choices?.[0]?.message;
+    const rawText = typeof out?.response === "string"
+      ? out.response
+      : out?.response != null && typeof out.response === "object"
+        ? JSON.stringify(out.response)
+        : typeof choiceMsg?.content === "string"
+          ? choiceMsg.content
+          : "";
     const pin = out?.usage?.prompt_tokens;
     const pout = out?.usage?.completion_tokens;
     if (typeof pin === "number" && typeof pout === "number") actualUnits = unitsFor(meterModel, pin, pout);
 
-    const nativeCalls: AiToolCall[] = (out?.tool_calls ?? [])
+    const rawToolCalls = out?.tool_calls?.length ? out.tool_calls : (choiceMsg?.tool_calls ?? []);
+    const nativeCalls: AiToolCall[] = rawToolCalls
+      .map((tc) => ({
+        id: tc.id,
+        name: "name" in tc && typeof tc.name === "string" ? tc.name : tc.function?.name,
+        arguments: "arguments" in tc && tc.arguments !== undefined ? tc.arguments : tc.function?.arguments,
+      }))
       .filter((tc) => typeof tc.name === "string" && tc.name)
       .map((tc, i) => ({
         id: typeof tc.id === "string" && tc.id ? tc.id : `wai_tc_${i}`,
@@ -325,6 +373,7 @@ export async function routeWorkspaceChat(
   } catch (err) {
     if (err instanceof HttpError) throw err;
     const msg = err instanceof Error ? err.message : String(err);
+    deps.log?.warn("ai.workers_chat_failed", { model: workersModel, error: msg.slice(0, 240) });
     const failureKind = mapFailure(null, msg);
     void failureKind;
     throw new HttpError(502, "ai_failed", "The answer failed. Try again in a moment.");

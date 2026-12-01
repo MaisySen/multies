@@ -154,7 +154,7 @@ export function byoProvider(provider: AiProviderId, apiKey: string, model: strin
       const maxTokens = req.maxTokens ?? 1200;
       const temperature = req.temperature ?? 0.2;
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(new Error("AI provider request timed out")), 25_000);
+      const timer = setTimeout(() => ctrl.abort(new Error("AI provider request timed out")), 35_000);
       const onOuterAbort = () => ctrl.abort(req.signal?.reason);
       if (req.signal) {
         if (req.signal.aborted) ctrl.abort(req.signal.reason);
@@ -166,44 +166,78 @@ export function byoProvider(provider: AiProviderId, apiKey: string, model: strin
         return {};
       };
 
+      const consumeSse = async (body: ReadableStream<Uint8Array>, onEvent: (ev: string, data: string) => void) => {
+        const reader = body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx = buf.indexOf("\n\n");
+          while (idx >= 0) {
+            const raw = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            let ev = "message";
+            const lines: string[] = [];
+            for (const line of raw.split(/\r?\n/)) {
+              if (line.startsWith("event:")) ev = line.slice(6).trim();
+              else if (line.startsWith("data:")) lines.push(line.slice(5).trim());
+            }
+            if (lines.length) onEvent(ev, lines.join("\n"));
+            idx = buf.indexOf("\n\n");
+          }
+        }
+      };
+
       try {
         let res: Response;
-        const stream = false;
+        const stream = !!req.onDelta;
         if (provider === "anthropic") {
           const systemText = [req.system, ...req.messages.filter((m) => m.role === "system").map((m) => m.content)].filter(Boolean).join("\n\n");
           const mappedMessages: Record<string, unknown>[] = [];
+          const pushAnthropic = (role: "user" | "assistant", block: Record<string, unknown>) => {
+            const prev = mappedMessages[mappedMessages.length - 1];
+            if (prev?.role === role) {
+              if (typeof prev.content === "string") prev.content = [{ type: "text", text: prev.content }, block];
+              else if (Array.isArray(prev.content)) (prev.content as Record<string, unknown>[]).push(block);
+            } else {
+              mappedMessages.push({ role, content: [block] });
+            }
+          };
           for (const m of req.messages) {
             if (m.role === "system") continue;
-            if (m.role === "user") mappedMessages.push({ role: "user", content: m.content });
+            if (m.role === "user") pushAnthropic("user", { type: "text", text: m.content });
             else if (m.role === "assistant") {
-              const blocks: Record<string, unknown>[] = [];
-              if (m.content) blocks.push({ type: "text", text: m.content });
+              if (m.content) pushAnthropic("assistant", { type: "text", text: m.content });
               for (const tc of m.toolCalls ?? []) {
-                blocks.push({ type: "tool_use", id: tc.id, name: tc.name, input: parseArgs(tc.argumentsJson) });
+                pushAnthropic("assistant", { type: "tool_use", id: tc.id, name: tc.name, input: parseArgs(tc.argumentsJson) });
               }
-              mappedMessages.push({ role: "assistant", content: blocks.length ? blocks : [{ type: "text", text: "" }] });
+              if (!m.content && !(m.toolCalls?.length)) pushAnthropic("assistant", { type: "text", text: "" });
             } else if (m.role === "tool") {
-              const block = { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };
-              const prev = mappedMessages[mappedMessages.length - 1];
-              if (prev?.role === "user" && Array.isArray(prev.content)) (prev.content as Record<string, unknown>[]).push(block);
-              else mappedMessages.push({ role: "user", content: [block] });
+              pushAnthropic("user", { type: "tool_result", tool_use_id: m.toolCallId, content: m.content });
             }
           }
+          const callAnthropic = (withTemp: boolean) => fetchImpl("https://api.anthropic.com/v1/messages", {
+            method: "POST",
+            signal: ctrl.signal,
+            headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+            body: JSON.stringify({
+              model,
+              max_tokens: maxTokens,
+              ...(withTemp ? { temperature } : {}),
+              ...(systemText ? { system: systemText } : {}),
+              messages: mappedMessages,
+              ...(req.tools?.length ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
+              stream,
+            }),
+          });
           try {
-            res = await fetchImpl("https://api.anthropic.com/v1/messages", {
-              method: "POST",
-              signal: ctrl.signal,
-              headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-              body: JSON.stringify({
-                model,
-                max_tokens: maxTokens,
-                temperature,
-                ...(systemText ? { system: systemText } : {}),
-                messages: mappedMessages,
-                ...(req.tools?.length ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
-                stream,
-              }),
-            });
+            res = await callAnthropic(true);
+            if (res.status === 400) {
+              const why = await res.clone().text().catch(() => "");
+              if (/temperature|thinking/i.test(why)) res = await callAnthropic(false);
+            }
           } catch (err) {
             if (err instanceof AiProviderError) throw err;
             throw new AiProviderError(provider, null, err instanceof Error ? err.message : String(err));
@@ -222,14 +256,17 @@ export function byoProvider(provider: AiProviderId, apiKey: string, model: strin
                   : {}),
               });
             } else if (m.role === "tool") {
-              openMessages.push({ role: "tool", tool_call_id: m.toolCallId, content: m.content });
+              openMessages.push({ role: "tool", tool_call_id: m.toolCallId, ...(m.name ? { name: m.name } : {}), content: m.content });
             }
           }
+          const extraHeaders: Record<string, string> = provider === "openrouter"
+            ? { "http-referer": "https://multies.si", "x-title": "Multies" }
+            : {};
           const callOpenAi = (legacy: boolean) => fetchImpl(chatUrl(provider as Exclude<AiProviderId, "anthropic">, baseUrl), {
             method: "POST",
             signal: ctrl.signal,
             ...(provider === "custom" ? { redirect: "manual" as const } : {}),
-            headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+            headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...extraHeaders },
             body: JSON.stringify({
               model,
               ...(legacy ? { max_tokens: maxTokens, temperature } : { max_completion_tokens: maxTokens }),
@@ -253,6 +290,100 @@ export function byoProvider(provider: AiProviderId, apiKey: string, model: strin
         if (!res.ok) {
           const body = await res.text().catch(() => "");
           throw new AiProviderError(provider, res.status, body.slice(0, 300));
+        }
+
+        const ctype = (res.headers.get("content-type") ?? "").toLowerCase();
+        if (stream && res.body && ctype.includes("text/event-stream")) {
+          if (provider === "anthropic") {
+            let text = "";
+            let stopReason = "end_turn";
+            let promptTokens = 0;
+            let completionTokens = 0;
+            const blocks = new Map<number, { type: string; id?: string; name?: string; inputJson: string }>();
+            await consumeSse(res.body, (ev, dataStr) => {
+              if (dataStr === "[DONE]") return;
+              let payload: Record<string, unknown>;
+              try { payload = JSON.parse(dataStr) as Record<string, unknown>; } catch { return; }
+              const typ = String(payload.type ?? ev);
+              if (typ === "message_start") {
+                const msg = payload.message as { usage?: { input_tokens?: number } } | undefined;
+                if (typeof msg?.usage?.input_tokens === "number") promptTokens = msg.usage.input_tokens;
+              } else if (typ === "content_block_start") {
+                const idx = Number(payload.index ?? 0);
+                const cb = payload.content_block as { type?: string; id?: string; name?: string } | undefined;
+                blocks.set(idx, { type: String(cb?.type ?? ""), id: cb?.id, name: cb?.name, inputJson: "" });
+              } else if (typ === "content_block_delta") {
+                const idx = Number(payload.index ?? 0);
+                const delta = payload.delta as { type?: string; text?: string; partial_json?: string } | undefined;
+                if (delta?.type === "text_delta" && typeof delta.text === "string" && delta.text) {
+                  text += delta.text;
+                  req.onDelta?.(delta.text);
+                } else if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
+                  const b = blocks.get(idx);
+                  if (b) b.inputJson += delta.partial_json;
+                }
+              } else if (typ === "message_delta") {
+                const delta = payload.delta as { stop_reason?: string } | undefined;
+                if (delta?.stop_reason) stopReason = delta.stop_reason;
+                const u = payload.usage as { output_tokens?: number } | undefined;
+                if (typeof u?.output_tokens === "number") completionTokens = u.output_tokens;
+              }
+            });
+            const toolCalls: AiToolCall[] = [...blocks.entries()]
+              .sort((a, b) => a[0] - b[0])
+              .map(([, b], idx) => b.type === "tool_use" && b.name ? { id: b.id || `tc_${idx}`, name: b.name, argumentsJson: b.inputJson.trim() || "{}" } : null)
+              .filter((x): x is AiToolCall => x !== null);
+            const finishReason = toolCalls.length ? "tool_calls" : stopReason === "max_tokens" ? "length" : "stop";
+            return {
+              text: text.trim(),
+              toolCalls,
+              finishReason,
+              ...(promptTokens || completionTokens ? { usage: { promptTokens, completionTokens } } : {}),
+              model,
+            };
+          }
+
+          let text = "";
+          let finish = "stop";
+          let promptTokens = 0;
+          let completionTokens = 0;
+          const openCalls = new Map<number, { id: string; name: string; args: string }>();
+          await consumeSse(res.body, (_ev, dataStr) => {
+            if (dataStr === "[DONE]") return;
+            let payload: Record<string, unknown>;
+            try { payload = JSON.parse(dataStr) as Record<string, unknown>; } catch { return; }
+            const u = payload.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
+            if (typeof u?.prompt_tokens === "number") promptTokens = u.prompt_tokens;
+            if (typeof u?.completion_tokens === "number") completionTokens = u.completion_tokens;
+            const choices = payload.choices as { finish_reason?: string; delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[] | undefined;
+            const ch = choices?.[0];
+            if (!ch) return;
+            if (ch.finish_reason) finish = ch.finish_reason;
+            if (typeof ch.delta?.content === "string" && ch.delta.content) {
+              text += ch.delta.content;
+              req.onDelta?.(ch.delta.content);
+            }
+            for (const tc of ch.delta?.tool_calls ?? []) {
+              const idx = tc.index ?? 0;
+              const cur = openCalls.get(idx) ?? { id: tc.id || `tc_${idx}`, name: "", args: "" };
+              if (tc.id) cur.id = tc.id;
+              if (tc.function?.name) cur.name += tc.function.name;
+              if (tc.function?.arguments) cur.args += tc.function.arguments;
+              openCalls.set(idx, cur);
+            }
+          });
+          const toolCalls: AiToolCall[] = [...openCalls.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([, c], i) => c.name ? { id: c.id || `tc_${i}`, name: c.name, argumentsJson: c.args.trim() || "{}" } : null)
+            .filter((x): x is AiToolCall => x !== null);
+          const finishReason = toolCalls.length ? "tool_calls" : finish === "length" ? "length" : "stop";
+          return {
+            text: text.trim(),
+            toolCalls,
+            finishReason,
+            ...(promptTokens || completionTokens ? { usage: { promptTokens, completionTokens } } : {}),
+            model,
+          };
         }
 
         const out = (await res.json()) as {

@@ -69,7 +69,7 @@ test.afterAll(async () => { for (const c of [owner?.ctx, member?.ctx, guestCtx])
 test("first visit explains Ask, and a question gets an answer with its sources and the note", async () => {
   const page = owner.page;
   await page.setViewportSize({ width: 1280, height: 860 });
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await expect(page.getByTestId("ask-empty")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("ask-usage")).toHaveText("15 of 15 questions left today");
   await askUi(page, "When is the plover launch?");
@@ -86,7 +86,7 @@ test("first visit explains Ask, and a question gets an answer with its sources a
 
 test("nothing found spends nothing and says so", async () => {
   const page = owner.page;
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await askUi(page, "anything about zebra crossings");
   await expect(page.getByTestId("ask-answer").last()).toHaveAttribute("data-status", "no_sources", { timeout: 15_000 });
   await expect(page.getByTestId("ask-answer").last()).toContainText("could not find anything");
@@ -95,7 +95,7 @@ test("nothing found spends nothing and says so", async () => {
 
 test("a change card applies only on the click; dismiss changes nothing", async () => {
   const page = owner.page;
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await askUi(page, "mark the plover launch checklist done");
   const card = page.getByTestId("ask-card").first();
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -128,7 +128,7 @@ test("save to a doc asks first when the answer used a private item (verifier v13
   const post = (path: string, data: unknown) => page.request.post(path, { data, headers: owner.headers }).then((r) => r.json());
   const contact = (await post("/api/contacts", { name: "Gannet Supplies", email: "hello@gannet.example" })).contact;
   await post("/api/crm/entries", { entityType: "contact", entityId: contact.id, kind: "note", body: "Gannet pricing is our private walk away number", private: true });
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await askUi(page, "What is the gannet pricing?");
   const answer = page.getByTestId("ask-answer").last();
   await expect(answer.getByTestId("ask-source").first()).toContainText(/gannet/i, { timeout: 15_000 });
@@ -145,11 +145,11 @@ test("save to a doc asks first when the answer used a private item (verifier v13
 
 test("history is searchable and private; the command menu asks too", async () => {
   const page = owner.page;
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await page.getByTestId("ask-history-open").click();
   await page.getByTestId("ask-history-search").fill("when is the plover");
   await expect(page.getByTestId("ask-history-item")).toHaveCount(1);
-  await member.page.goto("/app/tools/ask");
+  await member.page.goto("/app/ai");
   await expect(member.page.getByTestId("ask-empty")).toBeVisible({ timeout: 20_000 });
   await member.page.getByTestId("ask-history-open").click();
   await expect(member.page.getByTestId("ask-history-empty")).toBeVisible();
@@ -157,8 +157,8 @@ test("history is searchable and private; the command menu asks too", async () =>
   await member.page.keyboard.press("Control+k");
   await member.page.getByRole("combobox").first().fill("plover launch");
   await member.page.getByText("Ask AI: plover launch").click();
-  await expect(member.page).toHaveURL(/\/app\/tools\/ask\?q=plover/);
-  await expect(member.page.getByTestId("ask-box")).toHaveValue("plover launch");
+  await expect(member.page).toHaveURL(/\/app\/ai/);
+  await expect(member.page.getByTestId("ask-answer").last()).toBeVisible({ timeout: 15_000 });
 });
 
 test("a guest is kept out of Ask, and a guest search link opens the guest view", async () => {
@@ -179,7 +179,7 @@ test("shots and axe at 1280 and 390, light, dark and Forest", async () => {
   const run = async (theme: string) => {
     for (const w of [1280, 390]) {
       await page.setViewportSize({ width: w, height: w === 390 ? 844 : 860 });
-      await page.goto("/app/tools/ask");
+      await page.goto("/app/ai");
       await expect(page.getByTestId("ask-box")).toBeVisible({ timeout: 20_000 });
       await shot(page, `r110-empty-${w}-${theme}`);
       await axe(page, `empty ${w} ${theme}`);
@@ -210,7 +210,7 @@ test("at the daily limit the page says so calmly and asks nothing", async () => 
     const r = await (await page.request.post("/api/ask", { data: { question: `plover launch ${i}` }, headers: owner.headers })).json();
     if (r.message.status === "limit") break;
   }
-  await page.goto("/app/tools/ask");
+  await page.goto("/app/ai");
   await page.setViewportSize({ width: 1280, height: 860 });
   await expect(page.getByTestId("ask-usage")).toHaveText("Daily limit reached, try again tomorrow.", { timeout: 20_000 });
   await expect(page.getByTestId("ask-submit")).toBeDisabled();

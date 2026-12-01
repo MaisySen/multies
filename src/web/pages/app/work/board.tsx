@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from "@dnd-kit/core";
@@ -179,7 +179,7 @@ export function ColumnComposer({ title, onQuickAdd, variant = "column" }: {
   };
   const list = variant === "list";
   return (
-    <div className={list ? "mt-2" : "px-2 pb-2"} data-testid={list ? "list-composer" : `composer-${title}`}>
+    <div className={cn("shrink-0", list ? "mt-2" : "px-2 pb-2")} data-testid={list ? "list-composer" : `composer-${title}`}>
       {pending.map((p) => (
         <div key={p.key} className={list ? "mb-2 flex min-h-12 items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 text-[14px] text-fg opacity-60 sm:min-h-10"
           : "mb-2 rounded-lg border border-line bg-elevated px-3 py-2.5 text-[13.5px] opacity-60 elev-1"} data-testid="pending-card" aria-busy="true">
@@ -223,7 +223,7 @@ function Column({ id, title, color, count, children, onAdd, limit, onSetLimit, o
     // (a card dropped here goes to the end of the column) and the button opens it again.
     return (
       <section ref={setNodeRef} aria-label={title} data-testid={`column-${title}`} data-folded="true" data-over={over ? "true" : undefined}
-        className={cn("flex w-11 shrink-0 flex-col items-center rounded-xl border border-t-2 border-line bg-surface/70 py-2 transition-colors duration-150 motion-reduce:transition-none sm:w-11 sm:flex-none", over ? "border-t-[#D70015]" : "border-t-transparent", isOver && "border-brand/40 bg-brand-soft/30")}>
+        className={cn("flex h-full min-h-0 w-11 shrink-0 flex-col items-center rounded-xl border border-t-2 border-line bg-surface/70 py-2 transition-colors duration-150 motion-reduce:transition-none sm:w-11 sm:flex-none", over ? "border-t-[#D70015]" : "border-t-transparent", isOver && "border-brand/40 bg-brand-soft/30")}>
         <button type="button" onClick={onFold} aria-expanded={false} aria-label={foldedLabel(tl("taskstatus", title), count, limit?.max)} data-testid="column-fold"
           className="flex min-h-11 w-full flex-1 flex-col items-center gap-2 rounded-lg px-1 py-1 text-subtle outline-none hover:bg-elevated hover:text-fg focus-visible:ring-2 focus-visible:ring-brand/60">
           <IconChevronRight className="h-4 w-4 shrink-0" aria-hidden />
@@ -236,8 +236,8 @@ function Column({ id, title, color, count, children, onAdd, limit, onSetLimit, o
   }
   return (
     <section aria-label={title} data-testid={`column-${title}`} data-over={over ? "true" : undefined}
-      className={cn("flex w-[min(280px,85vw)] shrink-0 sm:w-auto sm:min-w-[264px] sm:max-w-[400px] sm:flex-1 sm:basis-0 snap-start snap-always flex-col rounded-xl max-sm:w-[calc(100vw-4.5rem)] max-sm:max-w-[340px] border border-t-2 border-line bg-surface/70 transition-colors duration-150 motion-reduce:transition-none", over ? "border-t-[#D70015]" : "border-t-transparent", isOver && "border-brand/40")}>
-      <header className="flex min-w-0 items-center gap-2 px-3 py-2.5 max-sm:min-h-14 max-sm:py-1.5 max-sm:pr-1.5">
+      className={cn("flex h-full min-h-0 w-[min(280px,85vw)] shrink-0 sm:w-auto sm:min-w-[264px] sm:max-w-[400px] sm:flex-1 sm:basis-0 snap-start snap-always flex-col rounded-xl max-sm:w-[calc(100vw-4.5rem)] max-sm:max-w-[340px] border border-t-2 border-line bg-surface/70 transition-colors duration-150 motion-reduce:transition-none", over ? "border-t-[#D70015]" : "border-t-transparent", isOver && "border-brand/40")}>
+      <header className="flex min-w-0 shrink-0 items-center gap-2 px-3 py-2.5 max-sm:min-h-14 max-sm:py-1.5 max-sm:pr-1.5">
         {/* R75: the status as a tinted pill with its dot, then the count, like a column header in a planning tool. */}
         <h2 className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] font-semibold text-fg max-sm:text-[15px]" style={{ background: `color-mix(in srgb, ${tone(color)} 16%, transparent)` }} data-testid="column-pill">
           <span className="h-2 w-2 shrink-0 rounded-full max-sm:h-2.5 max-sm:w-2.5" style={{ background: tone(color) }} aria-hidden />
@@ -256,7 +256,7 @@ function Column({ id, title, color, count, children, onAdd, limit, onSetLimit, o
       {/* R75: quick add sits at the top of the column, where the eye lands, instead of under a long list. */}
       {onQuickAdd && <ColumnComposer title={title} onQuickAdd={onQuickAdd} />}
       <ul ref={(el) => { setNodeRef(el); if (listRef) listRef.current = el; }} aria-label={`${title} cards`} data-testid="board-column-cards"
-        className="relative flex min-h-[60px] flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-y-contain px-2 pb-3 [overflow-anchor:none]">{children}</ul>
+        className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-y-contain px-2 pb-3 tasks-scroll [overflow-anchor:none]">{children}</ul>
     </section>
   );
 }
@@ -367,15 +367,98 @@ export function Board({ project, tasks: allTasks, onOpen, onMove, onAdd, onQuick
     if (t && (keyOf(t) !== to || Math.abs(t.position - position) > 1e-9)) onMove(id, to, position);
   };
 
+  const boardRef = useRef<HTMLDivElement>(null);
+  const panRef = useRef<{ x: number; left: number } | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const syncScrollEdges = useCallback(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    syncScrollEdges();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(syncScrollEdges);
+    ro?.observe(el);
+    window.addEventListener("resize", syncScrollEdges);
+    return () => { ro?.disconnect(); window.removeEventListener("resize", syncScrollEdges); };
+  }, [syncScrollEdges, cols.length, folded.size]);
+
+  const onBoardWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
+    const el = boardRef.current;
+    if (!el || !e.shiftKey || Math.abs(e.deltaY) === 0) return;
+    if (el.scrollWidth <= el.clientWidth) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaY;
+  };
+
+  const onBoardPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest("[data-testid=board-card], button, a, input, select, textarea, [draggable=true], [role=button]")) return;
+    const el = boardRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    panRef.current = { x: e.clientX, left: el.scrollLeft };
+    el.setPointerCapture?.(e.pointerId);
+  };
+
+  const onBoardPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = boardRef.current;
+    if (!el || !panRef.current) return;
+    el.scrollLeft = panRef.current.left - (e.clientX - panRef.current.x);
+  };
+
+  const endBoardPan = () => { panRef.current = null; };
+  const scrollBoardBy = (delta: number) => boardRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+
   return (
     <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setOverrides({}); }}>
-      <div className="flex h-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-4 sm:snap-none max-sm:no-scrollbar max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4" data-testid="board">
-        {cols.map((s) => (
-          <BoardColumn key={s.id} id={s.id} title={s.name} color={s.color} list={columns[s.id] ?? EMPTY} project={project} onOpen={onOpen} activeId={activeId} onAdd={() => onAdd(s.id)}
-            onQuickAdd={onQuickAdd && !groupBy && !byEpic ? (title) => onQuickAdd(s.id, title) : undefined}
-            limit={limits?.[s.id]} onSetLimit={onSetLimit ? (v) => onSetLimit(s.id, v) : undefined}
-            folded={folded.has(s.id)} onFold={() => fold(s.id)} />
-        ))}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {canScrollLeft && (
+          <button
+            type="button"
+            onClick={() => scrollBoardBy(-320)}
+            aria-label="Scroll board left"
+            data-testid="board-scroll-left"
+            className="absolute left-2 top-1/2 z-20 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-line bg-surface/95 text-fg shadow-pop backdrop-blur hover:bg-hover max-sm:hidden"
+          >
+            <IconChevronRight className="h-4 w-4 rotate-180" aria-hidden />
+          </button>
+        )}
+        {canScrollRight && (
+          <button
+            type="button"
+            onClick={() => scrollBoardBy(320)}
+            aria-label="Scroll board right"
+            data-testid="board-scroll-right"
+            className="absolute right-2 top-1/2 z-20 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-line bg-surface/95 text-fg shadow-pop backdrop-blur hover:bg-hover max-sm:hidden"
+          >
+            <IconChevronRight className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+        <div
+          ref={boardRef}
+          onScroll={syncScrollEdges}
+          onWheel={onBoardWheel}
+          onPointerDown={onBoardPointerDown}
+          onPointerMove={onBoardPointerMove}
+          onPointerUp={endBoardPan}
+          onPointerCancel={endBoardPan}
+          className="flex h-full min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-2 sm:snap-none tasks-scroll max-sm:no-scrollbar max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4"
+          data-testid="board"
+        >
+          {cols.map((s) => (
+            <BoardColumn key={s.id} id={s.id} title={s.name} color={s.color} list={columns[s.id] ?? EMPTY} project={project} onOpen={onOpen} activeId={activeId} onAdd={() => onAdd(s.id)}
+              onQuickAdd={onQuickAdd && !groupBy && !byEpic ? (title) => onQuickAdd(s.id, title) : undefined}
+              limit={limits?.[s.id]} onSetLimit={onSetLimit ? (v) => onSetLimit(s.id, v) : undefined}
+              folded={folded.has(s.id)} onFold={() => fold(s.id)} />
+          ))}
+        </div>
       </div>
       <DragOverlay>{active ? <TaskCard t={active} dragging /> : null}</DragOverlay>
     </DndContext>

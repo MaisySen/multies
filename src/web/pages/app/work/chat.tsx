@@ -238,7 +238,11 @@ function Composer({ people, placeholder, onSend, testId, onType }: { people: Per
   const hint = composerHint({ touch: isTouchOnly() || isPhoneWidth(), projectKey: projects.data?.find((p) => !p.archived)?.key });
   const on = useMentionsOn(); // TD5: one picker for people and records
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const picker = useMentionPicker(inputRef, text, setText, people.filter((p) => !p.paused).map((p) => ({ key: p.id, name: p.name, insert: `@${p.name} `, hint: p.type === "agent" || p.isAgent ? tr("mail.agent") : undefined, onPick: () => setPicked((l) => [...l.filter((x) => x.id !== p.id), p]) })), { enabled: on });
+  const picker = useMentionPicker(inputRef, text, setText, [
+    { key: "assistant", name: "assistant", insert: "@assistant ", hint: tr("mail.agent") },
+    { key: "agent", name: "agent", insert: "@agent ", hint: tr("mail.agent") },
+    ...people.filter((p) => !p.paused).map((p) => ({ key: p.id, name: p.name, insert: `@${p.name} `, hint: p.type === "agent" || p.isAgent ? tr("mail.agent") : undefined, onPick: () => setPicked((l) => [...l.filter((x) => x.id !== p.id), p]) })),
+  ], { enabled: on });
   const query = on ? undefined : text.match(/(?:^|\s)@([\w.-]*)$/)?.[1];
   const matches = query === undefined ? [] : people.filter((p) => !p.paused && p.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6);
   const pick = (p: Person) => { setText((t) => t.replace(/@([\w.-]*)$/, `@${p.name} `)); setPicked((l) => [...l.filter((x) => x.id !== p.id), p]); };
@@ -513,6 +517,7 @@ export function ChatPage() {
             {thread.data ? <ul>{row(thread.data.message, true)}<li className="my-2 border-t border-line" aria-hidden />{thread.data.replies.map((m) => row(m, true))}</ul> : <Skeleton className="h-24" />}
             {current && <PendingBubbles outbox={live.outbox} channelId={current.id} parentId={threadId} authorName={me.data?.user.name ?? undefined} />}
           </div>
+          {current && <ChatLiveLine store={live.typing} channelId={current.id} degraded={false} parentId={threadId} />}
           {current && <Composer testId="thread-composer" people={people.data ?? []} placeholder={tr("chat.reply_in_thread")} onSend={send(threadId)} onType={() => live.onType(current.id)} />}
         </aside>
       )}

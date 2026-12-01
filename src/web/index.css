@@ -538,14 +538,7 @@
   color: #f5f7fb;
 }
 [data-testid=call-screen] .lk-control-bar .lk-disconnect-button {
-  border-radius: 9999px;
-  min-height: 40px;
-  background: #dc2626;
-  color: #ffffff;
-  border-color: transparent;
-}
-[data-testid=call-screen] .lk-control-bar .lk-disconnect-button:hover {
-  background: #b91c1c;
+  display: none;
 }
 
 /* R49 mobile + MPLAT-97: one row of 44 px pill controls anchored cleanly above the mobile tab bar. */
@@ -726,4 +719,17 @@ a.ref-chip:focus-visible { outline: 2px solid var(--ring-color); outline-offset:
    hides on purpose (max-sm:opacity-0, max-sm:pointer-events-none) keep their own rule. Opacity only: no layout shift. */
 @media (hover: none) {
   :is(.group-hover\:opacity-100, .md\:group-hover\:opacity-100):not(.pointer-events-none, .invisible, .max-sm\:pointer-events-none, .max-sm\:opacity-0) { opacity: 1; }
+}
+
+/* Comfortable, high-contrast desktop scrollbars for locked Tasks boards and tables */
+@supports selector(::-webkit-scrollbar) {
+  .tasks-scroll { scrollbar-width: initial; scrollbar-color: auto; }
+  .tasks-scroll::-webkit-scrollbar { width: 11px; height: 11px; }
+  .tasks-scroll::-webkit-scrollbar-track { background: color-mix(in srgb, var(--color-fg) 6%, transparent); border-radius: 9999px; }
+  .tasks-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-fg) 38%, transparent); border-radius: 9999px; border: 2px solid transparent; background-clip: padding-box; }
+  .tasks-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--color-fg) 56%, transparent); }
+  .tasks-scroll::-webkit-scrollbar-corner { background: transparent; }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .tasks-scroll { scrollbar-width: auto; scrollbar-color: color-mix(in srgb, var(--color-fg) 38%, transparent) color-mix(in srgb, var(--color-fg) 6%, transparent); }
 }

@@ -124,13 +124,36 @@ export function cleanText(raw: unknown, max: number, keepLines = false): string 
   return out.slice(0, max);
 }
 
-const MENTION = /(^|[\s(])@assistant\b[:,]?/i;
-/** True when a chat message asks the assistant (the plain text "@assistant", not inside code). */
-export function mentionsAssistant(body: string): boolean {
+const MENTION = /(^|[\s(])@(?:assistant|agent|ai)\b[:,]?/i;
+const AGENT_TAG_RE = /<@agent:([A-Za-z0-9_-]{1,64})>/;
+const MEMBER_TAG_RE = /<@member:([A-Za-z0-9_-]{1,64})>/g;
+
+/** True when a chat message asks the assistant or an AI agent (not inside code). */
+export function mentionsAssistant(body: string, agentMemberIds?: ReadonlySet<string>): boolean {
   const text = String(body ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
-  return MENTION.test(text);
+  if (MENTION.test(text) || AGENT_TAG_RE.test(text)) return true;
+  if (agentMemberIds?.size) {
+    for (const m of text.matchAll(MEMBER_TAG_RE)) {
+      if (agentMemberIds.has(m[1])) return true;
+    }
+  }
+  return false;
 }
-/** The question with "@assistant" taken out. */
+
+/** Returns the targeted custom AI agent or agent member id mentioned in `body`, if any. */
+export function extractMentionedAgentTarget(body: string, agentMemberIds?: ReadonlySet<string>): { kind: "agent" | "member"; id: string } | null {
+  const text = String(body ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
+  const agentMatch = AGENT_TAG_RE.exec(text);
+  if (agentMatch) return { kind: "agent", id: agentMatch[1] };
+  if (agentMemberIds?.size) {
+    for (const m of text.matchAll(MEMBER_TAG_RE)) {
+      if (agentMemberIds.has(m[1])) return { kind: "member", id: m[1] };
+    }
+  }
+  return null;
+}
+
+/** The question with "@assistant", "@agent", "@ai" and mention tags taken out. */
 export function questionOf(body: string): string {
   return cleanText(String(body ?? "").replace(/<@(member|agent):[A-Za-z0-9_-]{1,64}>/g, " ").replace(new RegExp(MENTION.source, "gi"), " "), TEAMAI_CAPS.questionChars);
 }

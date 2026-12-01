@@ -17,33 +17,95 @@ export function reportLeft(meetingId: string) {
   window.setTimeout(() => { void api.post(`/chat/calls/${meetingId}/left`, {}).catch(() => undefined); }, 2500);
 }
 
+function stopLocalRoomTracks(room: Room) {
+  try {
+    room.localParticipant?.trackPublications?.forEach((pub) => {
+      try { pub.track?.stop(); } catch { /* already stopped */ }
+    });
+  } catch { /* no local tracks */ }
+}
+
 /** Joins the call (or returns the one this tab is already in for that meeting). */
-export function beginCall(o: { meetingId: string; title: string; path: string; join: CallJoin; prefs?: JoinPrefs; view: CallView }): CallSession {
+export function beginCall(o: {
+  meetingId: string;
+  title: string;
+  path: string;
+  kind?: "meeting" | "room";
+  returnPath?: string;
+  join: CallJoin;
+  prefs?: JoinPrefs;
+  view: CallView;
+}): CallSession {
   const existing = sessionFor(o.meetingId);
   if (existing) return startCallSession({ ...o, connection: existing.connection }).session;
   const media = roomMedia(o.prefs ?? loadPrefs());
   const room = new Room(media.options);
   const { session, replaced } = startCallSession({ ...o, connection: room });
-  if (replaced) reportLeft(replaced.meetingId);
+  if (replaced && replaced.kind !== "room") reportLeft(replaced.meetingId);
+
   let connected = false;
-  room.on(RoomEvent.Connected, () => { connected = true; setCallState(room, "connected"); });
-  room.on(RoomEvent.Disconnected, () => {
+  const onConnected = () => {
+    connected = true;
+    setCallState(room, "connected");
+  };
+  const onReconnecting = () => {
+    setCallState(room, "reconnecting");
+  };
+  const onReconnected = () => {
+    connected = true;
+    setCallState(room, "connected");
+  };
+  const onDisconnected = () => {
+    room.off(RoomEvent.Connected, onConnected);
+    room.off(RoomEvent.Reconnecting, onReconnecting);
+    room.off(RoomEvent.Reconnected, onReconnected);
+    room.off(RoomEvent.Disconnected, onDisconnected);
+    stopLocalRoomTracks(room);
     const s = getCallSession();
     if (!s || s.connection !== room) return; // hung up here: already handled
-    if (connected) { endCallSession(s.meetingId); reportLeft(s.meetingId); } else setCallState(room, "failed", "disconnected");
-  });
+    if (connected) {
+      endCallSession(s.meetingId);
+      if (s.kind !== "room") reportLeft(s.meetingId);
+    } else {
+      setCallState(room, "failed", "disconnected");
+    }
+  };
+
+  room.on(RoomEvent.Connected, onConnected);
+  room.on(RoomEvent.Reconnecting, onReconnecting);
+  room.on(RoomEvent.Reconnected, onReconnected);
+  room.on(RoomEvent.Disconnected, onDisconnected);
+
   room.connect(o.join.url, o.join.token)
-    .then(() => Promise.all([
-      room.localParticipant.setMicrophoneEnabled(!!media.audio, typeof media.audio === "object" ? media.audio : undefined),
-      room.localParticipant.setCameraEnabled(!!media.video, typeof media.video === "object" ? media.video : undefined),
-    ]).catch(() => undefined)) // a blocked camera or microphone shows the hint (MediaDevicesError), the call stays
-    .catch((e: unknown) => setCallState(room, "failed", e instanceof Error ? e.message : "failed"));
+    .then(async () => {
+      if (getCallSession()?.connection !== room) {
+        stopLocalRoomTracks(room);
+        void room.disconnect();
+        return;
+      }
+      await Promise.all([
+        room.localParticipant.setMicrophoneEnabled(!!media.audio, typeof media.audio === "object" ? media.audio : undefined),
+        room.localParticipant.setCameraEnabled(!!media.video, typeof media.video === "object" ? media.video : undefined),
+      ]).catch(() => undefined); // a blocked camera or microphone shows the hint (MediaDevicesError), the call stays
+      if (getCallSession()?.connection !== room) {
+        stopLocalRoomTracks(room);
+        void room.disconnect();
+      }
+    })
+    .catch((e: unknown) => {
+      if (getCallSession()?.connection === room) {
+        setCallState(room, "failed", e instanceof Error ? e.message : "failed");
+      }
+    });
   return session;
 }
 
-/** Leave: hang up, forget the call, and tell the server. */
+/** Leave: hang up, forget the call, and tell the server (unless permanent room). */
 export function leaveCall(meetingId: string) {
-  if (endCallSession(meetingId)) reportLeft(meetingId);
+  const active = getCallSession();
+  if (active?.meetingId === meetingId) stopLocalRoomTracks(active.connection as Room);
+  const ended = endCallSession(meetingId);
+  if (ended && ended.kind !== "room") reportLeft(meetingId);
 }
 
 /** The call's room for everything inside (the video grid, controls, recording, the lobby list). */

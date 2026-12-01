@@ -18,6 +18,7 @@ import { verifiedDomain } from "./priv1a-world";
 import { deliverInbound } from "@/server/services/mail/delivery";
 import { auditLogs, crmEntries, entityLinks, mailboxes, tasks, teamaiRoutines } from "@/server/db/schema";
 import { scrubSensitiveEgress } from "@/server/lib/ai-egress-scrub";
+import { parseFallbackToolCalls } from "@/server/services/ai/router";
 
 const ANT_KEY = "sk-ant-api03-" + "m".repeat(40) + "WXYZ";
 
@@ -479,5 +480,18 @@ describe("Module 12 Workspace AI end-to-end verification", () => {
     const [pausedRow] = await w.ctx.deps.db.select().from(teamaiRoutines).where(eq(teamaiRoutines.id, routineId));
     expect(pausedRow.enabled).toBe(0);
     expect(pausedRow.pausedReason).toContain("Paused automatically");
+  });
+
+  it("10: parseFallbackToolCalls extracts Llama XML <function=name> tool calls", () => {
+    const allowed = new Set(["query_tasks", "search_docs"]);
+    const xml = '<function=query_tasks>{"status":"open","priority":"urgent"}</function>\nLooking into open urgent tasks.';
+    const parsed = parseFallbackToolCalls(xml, allowed);
+    expect(parsed.toolCalls).toHaveLength(1);
+    expect(parsed.toolCalls[0].name).toBe("query_tasks");
+    expect(JSON.parse(parsed.toolCalls[0].argumentsJson)).toEqual({ status: "open", priority: "urgent" });
+    expect(parsed.cleanText).toBe("Looking into open urgent tasks.");
+
+    const ignored = parseFallbackToolCalls('<function=unknown_tool>{}</function>', allowed);
+    expect(ignored.toolCalls).toEqual([]);
   });
 });

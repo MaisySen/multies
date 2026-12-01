@@ -24,8 +24,9 @@ import { teamAiSwitchOn } from "./teamai-gate-td8";
 import { askAi, STRONG_CHAT_MODEL } from "./tools/ai-meter";
 import { runWorkspaceAgent } from "./ai/agent-loop";
 import { listProposalsForRunIds } from "./ai/tools/apply-proposal";
+import { publishChat } from "../realtime/publish";
 import {
-  TEAMAI_CAPS as CAP, FINISHED_RUN_STATUSES, REASON_TEXT, ROUTINE_OUTPUTS, ROUTINE_TRIGGERS, citedNumbers, cleanText, dayStart, mentionsAssistant, nextRunAt, questionOf,
+  TEAMAI_CAPS as CAP, FINISHED_RUN_STATUSES, REASON_TEXT, ROUTINE_OUTPUTS, ROUTINE_TRIGGERS, citedNumbers, cleanText, dayStart, extractMentionedAgentTarget, mentionsAssistant, nextRunAt, questionOf,
   FREE_LIMIT_REPLY, freeWindowStart, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState,
 } from "@/shared/teamai-td8";
 import { featureOn, flagOrgCond, passWorkspaces } from "./console/flags";
@@ -677,13 +678,32 @@ export async function onFormResponse(deps: Deps, orgId: string, formId: string, 
 }
 
 export async function onChatPosted(deps: Deps, a: A, channel: { id: string; kind: string; orgId: string }, message: { id: string; body: string; parentId?: string | null }): Promise<void> {
-  if (!featureOn(deps, "teamaiTd8", channel.orgId) || channel.kind !== "channel" || a.system || a.agentId || a.apiKeyId || !a.userId) return;
+  if (!featureOn(deps, "teamaiTd8", channel.orgId) || (channel.kind !== "channel" && channel.kind !== "dm") || a.system || a.agentId || a.apiKeyId || !a.userId) return;
   try {
-    if (!mentionsAssistant(message.body)) return;
+    const agentRows = await deps.db.all<{ user_id: string }>(sql`select user_id from members where organization_id = ${channel.orgId} and kind = 'agent'`);
+    const agentMemberIds = new Set(agentRows.map((x) => x.user_id));
+    let directAgentMemberId: string | null = null;
+    if (channel.kind === "dm" && agentMemberIds.size) {
+      const dmMembers = await deps.db.all<{ user_id: string }>(sql`select user_id from chat_members where channel_id = ${channel.id}`);
+      const otherAgent = dmMembers.find((m) => m.user_id !== a.userId && agentMemberIds.has(m.user_id));
+      if (otherAgent) directAgentMemberId = otherAgent.user_id;
+    }
+    const explicitlyMentioned = mentionsAssistant(message.body, agentMemberIds);
+    if (!explicitlyMentioned && !directAgentMemberId) return;
     if (!(await orgOpen(deps, channel.orgId))) return;
+    const target = extractMentionedAgentTarget(message.body, agentMemberIds) ?? (directAgentMemberId ? { kind: "member" as const, id: directAgentMemberId } : null);
     const question = questionOf(message.body);
-    await enqueue(deps, channel.orgId, { kind: "mention", routineId: null, label: "Question in chat", eventKey: `chat:${message.id}`, output: "chat",
-      input: { question, messageId: message.parentId || message.id }, actorId: a.userId, actorName: a.name || a.email, channelId: channel.id });
+    await enqueue(deps, channel.orgId, {
+      kind: "mention",
+      routineId: null,
+      label: channel.kind === "dm" ? "Question in DM" : "Question in chat",
+      eventKey: `chat:${message.id}`,
+      output: "chat",
+      input: { question, messageId: message.parentId || message.id, ...(target ? { target } : {}) },
+      actorId: a.userId,
+      actorName: a.name || a.email,
+      channelId: channel.id,
+    });
   } catch (err) { deps.reportError?.(err, { where: "teamai.on_chat_posted" }); }
 }
 
@@ -816,16 +836,17 @@ async function itemFor(deps: Deps, orgId: string, input: Record<string, unknown>
   return "";
 }
 
-async function audience(deps: Deps, orgId: string, channelId: string): Promise<{ readers: A[]; guests: boolean } | null> {
+async function audience(deps: Deps, orgId: string, channelId: string): Promise<{ readers: A[]; guests: boolean; kind: string; isPrivate: boolean } | null> {
   const [c] = await deps.db.all<{ is_private: number; guest_access: number; archived: number; kind: string }>(sql`select is_private, guest_access, archived, kind from chat_channels where id = ${channelId} and org_id = ${orgId} limit 1`);
-  if (!c || c.archived || c.kind !== "channel") return null;
-  const rows = c.is_private
+  if (!c || c.archived || (c.kind !== "channel" && c.kind !== "dm")) return null;
+  const restrictedToMembers = !!c.is_private || c.kind === "dm";
+  const rows = restrictedToMembers
     ? await deps.db.all<{ user_id: string }>(sql`select cm.user_id from chat_members cm join members m on m.user_id = cm.user_id and m.organization_id = ${orgId} where cm.channel_id = ${channelId} and m.kind = 'human' limit ${CAP.audienceMax + 1}`)
     : await deps.db.all<{ user_id: string }>(sql`select user_id from members where organization_id = ${orgId} and kind = 'human' limit ${CAP.audienceMax + 1}`);
-  if (rows.length > CAP.audienceMax) return { readers: [], guests: true };
+  if (rows.length > CAP.audienceMax) return { readers: [], guests: true, kind: c.kind, isPrivate: !!c.is_private };
   const readers: A[] = [];
   for (const r of rows) { const x = await memberActor(deps, orgId, r.user_id); if (x) readers.push(x); }
-  return { readers, guests: !!c.guest_access };
+  return { readers, guests: !!c.guest_access, kind: c.kind, isPrivate: !!c.is_private };
 }
 
 export async function sharedSources(deps: Deps, asker: A, question: string, channelId: string): Promise<RetrievedR98[]> {
@@ -859,66 +880,121 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
       const channelId = r.channel_id;
       const asker = r.actor_id ? await memberActor(deps, r.org_id, r.actor_id) : null;
       if (!asker || !channelId) throw new RunStop("owner_gone", "skipped");
-      if (!(await audience(deps, r.org_id, channelId))) throw new RunStop("channel_gone");
+      const aud = await audience(deps, r.org_id, channelId);
+      if (!aud) throw new RunStop("channel_gone");
       const question = String(input.question ?? "");
       const parentId = typeof input.messageId === "string" ? input.messageId : null;
-      const sources = question.length >= 3 ? await sharedSources(deps, asker, question, channelId) : [];
-      const src = sources.map((s, i) => {
-        const body = scrubSensitiveEgress(s.body.slice(0, 1000));
-        const inj = detectPromptInjection(`${s.title}\n${body}`);
-        const tag = `source n="${i + 1}" type="${s.type}"${s.at ? ` at="${s.at}"` : ""}${inj.flagged ? ' flagged="contains-ai-instructions"' : ""}`;
-        return `[${i + 1}] ${scrubSensitiveEgress(s.title)}${s.subtitle ? ` (${scrubSensitiveEgress(s.subtitle)})` : ""}\n<${tag}>\n${fenceSourceBody(body)}\n</source>`;
-      }).join("\n\n");
-      const system = `${RULES} Answer the question using ONLY the workspace notes and the numbered items inside <source> tags. Cite items like [1]. If they do not answer it, say you could not find it in items everyone here can open.`;
-      const user = `${notesBlock(notes)}${src ? `Items:\n${src}\n\n` : "Items: none\n\n"}Question from ${asker.name}: ${question || "(no question, say hello and how to ask)"}`;
-      const poster: A = { ...asker, system: true, name: ASSISTANT };
+      const target = input.target as { kind?: string; id?: string } | undefined;
+      let agentName = ASSISTANT;
+      let agentInstructions = "";
+      if (target?.kind === "member" && target.id) {
+        const [u] = await deps.db.all<{ name: string | null }>(sql`select name from users where id = ${target.id} limit 1`);
+        if (u?.name) agentName = u.name;
+      } else if (target?.kind === "agent" && target.id) {
+        const [ag] = await deps.db.all<{ name: string | null; instructions: string | null }>(sql`select name, instructions from agents where id = ${target.id} and org_id = ${r.org_id} limit 1`);
+        if (ag?.name) agentName = ag.name;
+        if (ag?.instructions) agentInstructions = ag.instructions;
+      }
 
-      const key = await keyFor(deps, r.org_id);
-      let text: string;
-      let providerUsed = key?.providerId ?? "workers_ai";
-      let modelUsed = key?.model ?? STRONG_CHAT_MODEL;
-      let fallbackReason: string | null = null;
+      const chanAudience = { id: channelId, orgId: r.org_id, kind: aud.kind, isPrivate: aud.isPrivate };
+      const typingId = "ai:assistant";
+      const emitThinking = () => publishChat(deps, chanAudience, { t: "typing", channelId, userId: typingId, name: agentName, thinking: true, parentId });
+      await emitThinking();
+      const heartbeat = setInterval(() => { void emitThinking(); }, 4_000);
+
       try {
+        const sources = question.length >= 3 ? await sharedSources(deps, asker, question, channelId) : [];
+        const src = sources.map((s, i) => {
+          const body = scrubSensitiveEgress(s.body.slice(0, 1000));
+          const inj = detectPromptInjection(`${s.title}\n${body}`);
+          const tag = `source n="${i + 1}" type="${s.type}"${s.at ? ` at="${s.at}"` : ""}${inj.flagged ? ' flagged="contains-ai-instructions"' : ""}`;
+          return `[${i + 1}] ${scrubSensitiveEgress(s.title)}${s.subtitle ? ` (${scrubSensitiveEgress(s.subtitle)})` : ""}\n<${tag}>\n${fenceSourceBody(body)}\n</source>`;
+        }).join("\n\n");
+        const system = `${RULES}${agentInstructions ? ` Agent role notes: ${scrubSensitiveEgress(agentInstructions.slice(0, 600))}.` : ""} Answer the question using ONLY the workspace notes and the numbered items inside <source> tags. Cite items like [1]. If they do not answer it, say you could not find it in items everyone here can open.`;
+        const user = `${notesBlock(notes)}${src ? `Items:\n${src}\n\n` : "Items: none\n\n"}Question from ${asker.name}: ${question || "(no question, say hello and how to ask)"}`;
+        const poster: A = { ...asker, system: true, name: agentName };
+
+        const key = await keyFor(deps, r.org_id);
+        let text: string;
+        let providerUsed = key?.providerId ?? "workers_ai";
+        let modelUsed = key?.model ?? STRONG_CHAT_MODEL;
+        let fallbackReason: string | null = null;
+        const canUseAgentLoop = (key ? !!key.provider.completeChat : !!(deps.ai && !deps.askAi));
         try {
-          text = key ? await callProvider(key.provider, { system, user }) : await callBuiltIn(deps, r, { system, user });
-        } catch (e) {
-          if (!key || !(e instanceof RunStop) || !isAiKeyProblem(e.reason) || !builtinStandsIn(deps)) throw e;
-          try {
-            text = `${await callBuiltIn(deps, r, { system, user }, true)}\n\n${aiFallbackText(e.reason, AI_PROVIDER_INFO[key.providerId as AiProviderId].name)}`.slice(0, CAP.draftChars);
-            fallbackReason = e.reason;
-            providerUsed = "workers_ai";
-            modelUsed = STRONG_CHAT_MODEL;
-          } catch (stand) {
-            if (stand instanceof RunStop && stand.reason !== "timeout") throw e;
-            throw stand;
+          if (canUseAgentLoop && question.length >= 3 && !sources.length) {
+            if (!key) await claimFreeSlot(deps, r);
+            const agentRes = await runWorkspaceAgent({
+              deps,
+              actor: asker,
+              question,
+              memoryNotes: notes,
+              ...(agentInstructions ? { skill: { name: agentName, body: agentInstructions, allowedTools: ["read"] } } : {}),
+              allowedTools: ["read"],
+              agentIdentity: target?.id ? `agent:${target.id}` : "chat_assistant",
+              runId: r.id,
+              audienceChannelId: channelId,
+              maxIterations: 4,
+              maxToolCalls: 6,
+              maxTokens: CAP.answerTokens,
+              routerOpts: { meter: "teamai" },
+            });
+            text = cleanText(agentRes.answer || "", CAP.draftChars, true);
+            if (!text) throw new RunStop("empty");
+            providerUsed = agentRes.routing.provider;
+            modelUsed = agentRes.routing.model;
+            fallbackReason = agentRes.routing.fallback?.reason ?? null;
+          } else {
+            try {
+              text = key ? await callProvider(key.provider, { system, user }) : await callBuiltIn(deps, r, { system, user });
+            } catch (e) {
+              if (!key || !(e instanceof RunStop) || !isAiKeyProblem(e.reason) || !builtinStandsIn(deps)) throw e;
+              try {
+                text = `${await callBuiltIn(deps, r, { system, user }, true)}\n\n${aiFallbackText(e.reason, AI_PROVIDER_INFO[key.providerId as AiProviderId].name)}`.slice(0, CAP.draftChars);
+                fallbackReason = e.reason;
+                providerUsed = "workers_ai";
+                modelUsed = STRONG_CHAT_MODEL;
+              } catch (stand) {
+                if (stand instanceof RunStop && stand.reason !== "timeout") throw e;
+                throw stand;
+              }
+            }
           }
+        } catch (e) {
+          if (e instanceof RunStop && e.reason === "free_limit" && poster && channelId) {
+            const { postMessage } = await import("./suite/chat");
+            const m = await postMessage(deps, poster, channelId, { body: FREE_LIMIT_REPLY, parentId });
+            await finish(deps, r, "skipped", "free_limit", { messageId: m.id });
+            return;
+          }
+          if (e instanceof HttpError && e.code === "builtin_ai_limit" && poster && channelId) {
+            const { postMessage } = await import("./suite/chat");
+            const m = await postMessage(deps, poster, channelId, { body: FREE_LIMIT_REPLY, parentId });
+            await finish(deps, r, "skipped", "free_limit", { messageId: m.id });
+            return;
+          }
+          if (e instanceof RunStop && isAiKeyProblem(e.reason) && key && poster && channelId) {
+            const { postMessage } = await import("./suite/chat");
+            const m = await postMessage(deps, poster, channelId, { body: aiKeyProblemText(e.reason, AI_PROVIDER_INFO[key.providerId as AiProviderId].name), parentId });
+            await finish(deps, r, "failed", e.reason, { messageId: m.id });
+            return;
+          }
+          throw e;
         }
-      } catch (e) {
-        if (e instanceof RunStop && e.reason === "free_limit" && poster && channelId) {
-          const { postMessage } = await import("./suite/chat");
-          const m = await postMessage(deps, poster, channelId, { body: FREE_LIMIT_REPLY, parentId });
-          await finish(deps, r, "skipped", "free_limit", { messageId: m.id });
-          return;
+        if (sources.length) {
+          const cited = citedNumbers(text, sources.length);
+          if (cited.length) text = `${text}\n\nSources: ${cited.map((n) => `[${n}] ${sources[n - 1].title}`).join("; ")}`.slice(0, CAP.draftChars);
         }
-        if (e instanceof RunStop && isAiKeyProblem(e.reason) && key && poster && channelId) {
-          const { postMessage } = await import("./suite/chat");
-          const m = await postMessage(deps, poster, channelId, { body: aiKeyProblemText(e.reason, AI_PROVIDER_INFO[key.providerId as AiProviderId].name), parentId });
-          await finish(deps, r, "failed", e.reason, { messageId: m.id });
-          return;
-        }
-        throw e;
+        const { postMessage } = await import("./suite/chat");
+        const m = await postMessage(deps, poster, channelId, { body: text, parentId });
+        await finish(deps, r, "done", null, {
+          messageId: m.id, provider: providerUsed, model: modelUsed, fallbackReason,
+          sources: sources.map((s, i) => ({ n: i + 1, type: s.type, id: s.id, title: s.title, url: s.url, at: s.at })),
+        });
+        return;
+      } finally {
+        clearInterval(heartbeat);
+        await publishChat(deps, chanAudience, { t: "typing_stop", channelId, userId: typingId, parentId });
       }
-      if (sources.length) {
-        const cited = citedNumbers(text, sources.length);
-        if (cited.length) text = `${text}\n\nSources: ${cited.map((n) => `[${n}] ${sources[n - 1].title}`).join("; ")}`.slice(0, CAP.draftChars);
-      }
-      const { postMessage } = await import("./suite/chat");
-      const m = await postMessage(deps, poster, channelId, { body: text, parentId });
-      await finish(deps, r, "done", null, {
-        messageId: m.id, provider: providerUsed, model: modelUsed, fallbackReason,
-        sources: sources.map((s, i) => ({ n: i + 1, type: s.type, id: s.id, title: s.title, url: s.url, at: s.at })),
-      });
-      return;
     }
 
     // Routine or Try run: uses real scoped Workspace Agent (`runWorkspaceAgent`) with tools & budget enforcement!

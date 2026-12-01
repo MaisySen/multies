@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LiveKitRoom, VideoConference } from "@livekit/components-react";
@@ -7,12 +7,15 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { loadPrefs, roomMedia } from "@/web/lib/prejoin-prefs";
+import { meetingPageClosed, meetingPageOpened, setCallView, useCallSession } from "@/web/lib/call-session-meet";
+import { beginCall, CallStage, leaveCall } from "./call-session-room";
+import { CallPipButton, CallRoomExtras } from "./call-dock-r23";
 import { Badge, Card, CopyButton, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Logo } from "@/web/components/logo";
-import { IconPlus, IconTrash, IconVideo, IconVideoOff } from "@/web/components/ui/icon";
+import { IconMinimize, IconPhoneOff, IconPlus, IconTrash, IconVideo, IconVideoOff } from "@/web/components/ui/icon";
 import { useMe } from "@/web/lib/queries";
 import { PreJoin, type JoinPrefs } from "./prejoin-r31";
 import type { MeetingRoomView } from "@/shared/team-spaces";
@@ -168,9 +171,15 @@ export function FixedRoomsSection() {
 export function RoomCallPage() {
   const { id = "" } = useParams();
   const me = useMe();
-  const [join, setJoin] = useState<{ url: string; token: string; room: MeetingRoomView } | null>(null);
-  const [prefs, setPrefs] = useState<JoinPrefs | undefined>();
+  const session = useCallSession();
+  const activeCall = session && session.meetingId === id ? session : null;
+  const [roomEl, setRoomEl] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    meetingPageOpened(id);
+    return () => meetingPageClosed(id);
+  }, [id]);
 
   const q = useQuery({
     queryKey: ["meeting-room", id],
@@ -181,9 +190,17 @@ export function RoomCallPage() {
   const enter = async (p: JoinPrefs) => {
     setBusy(true);
     try {
-      const r = await api.post<{ url: string; token: string; room: MeetingRoomView }>(`/meeting-rooms/${id}/join`, p.name ? { name: p.name } : {});
-      setPrefs(p);
-      setJoin(r);
+      const joined = await api.post<{ url: string; token: string; room: MeetingRoomView }>(`/meeting-rooms/${id}/join`, p.name ? { name: p.name } : {});
+      beginCall({
+        meetingId: id,
+        title: joined.room.title || q.data?.title || "Meeting room",
+        path: `/app/rooms/${id}`,
+        kind: "room",
+        returnPath: `/app/rooms/${id}`,
+        join: { url: joined.url, token: joined.token, room: joined.room.id },
+        prefs: p,
+        view: "full",
+      });
     } catch (e) {
       showError(e as Error);
     } finally {
@@ -202,21 +219,62 @@ export function RoomCallPage() {
     );
   }
 
-  if (join) {
-    const media = roomMedia(prefs ?? loadPrefs());
+  if (activeCall && activeCall.view === "full") {
     return (
-      <div className="space-y-3" data-testid="room-active">
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#10131a] px-4 py-2.5 text-white">
-          <div className="font-medium">{r.title}</div>
-          <div className="flex items-center gap-2">
-            <CopyButton value={r.publicUrl} />
-            <Button size="sm" variant="danger" onClick={() => setJoin(null)}>Leave</Button>
+      <div
+        ref={setRoomEl}
+        className="flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0f1117] text-white shadow-xl"
+        data-testid="call-screen"
+      >
+        <header
+          data-testid="call-header-bar"
+          className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#14171f]/95 px-3 py-2 backdrop-blur sm:px-4"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-ok ring-2 ring-ok/25" aria-hidden />
+            <h1 className="min-w-0 truncate text-[15px] font-semibold text-white">{r.title}</h1>
           </div>
-        </div>
-        <div data-lk-theme="default" className="h-[72dvh] min-h-[420px] overflow-hidden rounded-xl bg-[#0f1117]">
-          <LiveKitRoom serverUrl={join.url} token={join.token} connect video={media.video} audio={media.audio} options={media.options} onDisconnected={() => setJoin(null)} style={{ height: "100%" }}>
-            <VideoConference />
-          </LiveKitRoom>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <CopyButton value={r.publicUrl} />
+            <CallPipButton root={roomEl} title={r.title} showLabel className="h-8 bg-white/10 px-2.5 text-white/90 hover:bg-white/15 max-sm:min-h-11" testId="room-popout" />
+            <button
+              type="button"
+              onClick={() => setCallView(activeCall.meetingId, "dock")}
+              data-testid="room-minimize"
+              aria-label="Minimize call"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-[12.5px] font-medium text-white/90 hover:bg-white/15 max-sm:min-h-11"
+            >
+              <IconMinimize className="h-3.5 w-3.5" aria-hidden />
+              <span className="max-sm:sr-only">Minimize</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => leaveCall(activeCall.meetingId)}
+              data-testid="meeting-leave"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#dc2626] px-3.5 text-[13px] font-semibold text-white hover:bg-[#b91c1c] max-sm:min-h-11"
+            >
+              <IconPhoneOff className="h-3.5 w-3.5" aria-hidden />
+              <span>Leave</span>
+            </button>
+          </div>
+        </header>
+        <div data-lk-theme="default" className="relative h-[72dvh] min-h-[420px] overflow-hidden bg-[#0f1117]" data-testid="room-active">
+          {activeCall.state === "reconnecting" && (
+            <div role="status" className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-amber-500/95 px-3.5 py-1 text-[12px] font-semibold text-black shadow-lg" data-testid="call-reconnecting">
+              Reconnecting to room...
+            </div>
+          )}
+          {activeCall.state === "failed" ? (
+            <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-[13px] text-white/85">
+              <p>Couldn't connect to the room. Check your connection and try again.</p>
+              <Button variant="secondary" onClick={() => leaveCall(activeCall.meetingId)}>Back</Button>
+            </div>
+          ) : (
+            <CallStage session={activeCall}>
+              <VideoConference />
+              <CallRoomExtras meetingId={activeCall.meetingId} reportOnUnmount={false} />
+            </CallStage>
+          )}
         </div>
       </div>
     );

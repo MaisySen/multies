@@ -180,7 +180,6 @@ const TemplatesPage = lazyPage(() => import("./pages/app/work/templates"), "Temp
 const ToolsPage = lazyPage(() => import("./pages/app/tools"), "ToolsPage");
 const ToolsAiPage = lazyPage(() => import("./pages/app/tools-ai"), "ToolsAiPage"); // Tools P2: AI documents
 const WorkspaceAiPage = lazyPage(() => import("./pages/app/workspace-ai"), "WorkspaceAiPage"); // Module 12: unified Workspace AI
-const AskPage = lazyPage(() => import("./pages/app/tools-ask/ask"), "AskPage"); // R110: Ask across the workspace
 const VaultPage = lazyPage(() => import("./pages/app/tools-vault/vault"), "VaultPage"); // R128: team password vault
 const ToolsEditorRoute = lazyPage(() => import("./pages/app/tools-editors/route"), "ToolsEditorRoute"); // Tools P2: editors
 const ConvertHubPage = lazyPage(() => import("./pages/app/tools-convert/convert-hub"), "ConvertHubPage");
@@ -411,7 +410,7 @@ export const router = createBrowserRouter([
       { path: "tools", element: page(<ToolsPage />) }, // Tools P1
       { path: "ai", element: page(<WorkspaceAiPage />) }, // Module 12: Unified Workspace AI
       { path: "tools/vault", element: page(<VaultPage />) }, // R128 (VAULT_R128; the page shows not found while it is off)
-      { path: "tools/ask", element: page(<AskPage />) }, // R110 (ASK_R110; backwards-compatible Ask surface)
+      { path: "tools/ask", element: <Moved to="/app/ai" /> }, // Module 12: unified Ask AI entry point (preserves ?q= and ?about=)
       { path: "tools/ai", element: page(<ToolFeatureGate features={AI_FEATURES} offTo="/app/tools"><ToolsAiPage /></ToolFeatureGate>) }, // Tools P2: AI documents (QUAL1: off here, the address opens Tools)
       { path: "tools/convert", element: page(<ConvertHubPage />) },
       { path: "tools/edit-pdf", element: page(<EditPdfPage />) }, // R86 // R78: Convert hub (before the editors' :editor)

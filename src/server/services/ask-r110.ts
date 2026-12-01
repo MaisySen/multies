@@ -320,7 +320,7 @@ async function loadWorkspaceAndPersonalMemory(deps: Deps, orgId: string, userId:
 export async function askQuestion(
   deps: Deps,
   actor: SuiteActor,
-  input: { question?: unknown; threadId?: unknown; about?: unknown; skillId?: unknown; stream?: unknown },
+  input: { question?: unknown; threadId?: unknown; about?: unknown; skillId?: unknown; stream?: unknown; memoryConsent?: unknown },
   onEvent?: (ev: AgentLoopStreamEvent) => void,
 ): Promise<AskResult> {
   const userId = assertPerson(actor);
@@ -333,7 +333,7 @@ export async function askQuestion(
 
   const threadId = input.threadId ? String(input.threadId) : null;
   const thread = threadId ? await threadOf(deps, actor.orgId, userId, threadId) : null;
-  const memoryConsent = thread ? thread.memory_consent !== 0 : true;
+  const memoryConsent = thread ? thread.memory_consent !== 0 : (typeof input.memoryConsent === "boolean" ? input.memoryConsent : true);
   const resolvedSkillId = typeof input.skillId === "string" && input.skillId ? input.skillId : thread?.skill_id ?? null;
 
   let skill: { id: string; name: string; body: string; allowedTools: string[] } | null = null;
@@ -464,9 +464,10 @@ export async function askQuestion(
         read: storedSources.length,
       };
     } catch (err) {
-      if (err instanceof HttpError && err.code === "ask_limit_reached") {
+      if (err instanceof HttpError && (err.code === "ask_limit_reached" || err.code === "builtin_ai_limit")) {
+        if (!thread) await deps.db.run(sql`delete from ask_threads where id = ${tid}`).catch(() => undefined);
         return {
-          thread: { id: tid, title },
+          thread: thread ? { id: thread.id, title: thread.title } : { id: "", title: "" },
           usage: await askUsage(deps, actor.orgId),
           message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
         };
