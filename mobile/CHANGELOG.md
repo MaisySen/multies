@@ -3,6 +3,11 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.20 (OTA, runs on Android versionCode 16 and iOS build 20), 1 Dec 2026
+
+- Ask AI agent tools, roles and tables: use Ask AI on mobile with workspace tools, confirmation cards and saved instructions, manage departments, seats and approval requests, and view table relations and rollups with full screen mobile navigation.
+- Mail and meeting security fixes: improved thread parsing stability, stricter waiting room and call removal protections, and safe handling for personal mailboxes and invites.
+
 ## 1.10.19 (OTA, runs on Android versionCode 16 and iOS build 20), 29 Nov 2026
 
 - Mail reading fix: opening email threads and screens with plural counts no longer fails on iPhone where Intl.PluralRules is unavailable in the mobile JavaScript engine, and crash reports now keep full iOS Hermes stack frames.

@@ -16,6 +16,30 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-01-workspace-agent",
+    date: "2026-12-01",
+    title: "Smarter Ask AI with tool actions and memory",
+    body: "Ask AI now uses your connected AI key first, checks live tasks, docs, mail and deals with real permissions, and proposes changes on confirmation cards you approve first. Shared workspace memory, saved instructions and scheduled runs work together in one assistant.",
+  },
+  {
+    id: "2026-12-01-workspaces-roles-and-billing",
+    date: "2026-12-01",
+    title: "Departments, seven roles and workspace billing",
+    body: "Set up company departments, an org chart and workspace guests alongside seven permission roles with custom access rules. Manage seat plans, billing and usage limits straight from Settings.",
+  },
+  {
+    id: "2026-12-01-databases-and-knowledge",
+    date: "2026-12-01",
+    title: "Rollups, relations, wikis and sprint views",
+    body: "Tables now support relations between tables, rollups, formulas, buttons and saved calendar, timeline or board views. Turn folders into verified wikis with owners and review dates, and run sprints, backlogs and dependencies with live progress.",
+  },
+  {
+    id: "2026-12-01-mail-privacy-and-enterprise",
+    date: "2026-12-01",
+    title: "Stronger privacy, enterprise controls and SSO",
+    body: "Personal mailboxes, private channels and verification links stay separated from workspace keys and AI summaries, while waiting rooms and call permissions lock down meetings. Enterprise workspaces add single sign on, audit exports, legal holds and email rules.",
+  },
+  {
     id: "2026-11-04-languages-wave-2",
     date: "2026-11-04",
     title: "Nepali and Hindi in Docs, Chat, Meetings and more",
@@ -68,30 +92,6 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     date: "2026-11-03",
     title: "Devices, clearer errors and quicker search",
     body: "Account and security lists every device you are signed in on, even hours after you sign in. Notifications, Billing and Meetings say when they could not load and offer Retry, and Ctrl K finds your contacts by name or email.",
-  },
-  {
-    id: "2026-11-03-several-pages",
-    date: "2026-11-03",
-    title: "Several Facebook Pages and LinkedIn accounts",
-    body: "Choose which of your Facebook Pages to post to in Social, Accounts, and connect more than one LinkedIn account. Pick each Page or account when you write, and your last choice is remembered.",
-  },
-  {
-    id: "2026-11-03-new-look-passkeys",
-    date: "2026-11-03",
-    title: "A fresh look, and passkeys",
-    body: "The app has a calmer, layered look with clearer navigation in light and dark. Add a passkey in Account and security, then sign in with Face ID, your fingerprint or your device PIN.",
-  },
-  {
-    id: "2026-11-03-client-portal-access",
-    date: "2026-11-03",
-    title: "Client portals you control",
-    body: "Choose what each client sees per area, from none to view or comment. Share live project pages with progress and milestones, plus invoices and forms, and leave a private comment that only one person can see.",
-  },
-  {
-    id: "2026-11-03-crm-from-mail",
-    date: "2026-11-03",
-    title: "Contacts that update from your mail",
-    body: "Contacts suggests new people from email signatures, last contacted dates and next steps from the mail you already sync. Nothing changes until you accept, and you can edit, discard or undo. Save analyses from templates such as pipeline by stage and share them with your workspace.",
   },
   {
     id: "2026-10-28-whats-new",
