@@ -17,6 +17,7 @@ import { Link } from "react-router";
 import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2"; // QUAL1 review
 import { api, ApiError } from "@/web/lib/api";
 import { useConfig, useMe } from "@/web/lib/queries";
+import { useCallSession } from "@/web/lib/call-session-meet";
 import { cn } from "@/web/lib/cn";
 import { zonedDateTime } from "@/web/lib/format";
 import { showError } from "@/web/lib/show-error";
@@ -97,10 +98,11 @@ export function RecordSetupPrompt({ setup, compact }: { setup: Pick<RecordingSet
 type Join = { meeting?: { id: string } } & Record<string, unknown>;
 
 /** Inside <LiveKitRoom>. Members get the Record control; everyone (guests too) gets the banner. */
-export function RecordingLayer({ join, title }: { join: unknown; title?: string }) {
+export function RecordingLayer({ join, title, member = true }: { join: unknown; title?: string; member?: boolean }) {
   const meetingId = (join as Join | null)?.meeting?.id ?? null;
   const room = useRoomContext();
-  const me = useMe();
+  const me = useMe(member);
+  const callSession = useCallSession();
   const config = useConfig();
   const myName = me.data?.user?.name || me.data?.user?.email || "Someone";
   // VID1: owners and admins can also save a video of the call on their own device (VIDEO_REC_VID1).
@@ -179,7 +181,7 @@ export function RecordingLayer({ join, title }: { join: unknown; title?: string 
 
   // A member who joins late reads the state once from the server (no polling in the room).
   useEffect(() => {
-    if (!meetingId) return;
+    if (!meetingId || !member) return;
     let live = true;
     api.get<RecordingList>(`/meetings/${meetingId}/recordings`).then((r) => {
       if (!live) return;
@@ -191,7 +193,15 @@ export function RecordingLayer({ join, title }: { join: unknown; title?: string 
       }
     }).catch(() => undefined);
     return () => { live = false; };
-  }, [meetingId]);
+  }, [meetingId, member]);
+
+  // Safety cleanup: if the call ends abruptly without Stop, release AudioContext, MediaRecorder, and interval timers.
+  useEffect(() => () => {
+    if (recorder.current) {
+      void recorder.current.stop().catch(() => undefined);
+      recorder.current = null;
+    }
+  }, []);
 
   // While recording: every remote audio track joins the mix(es), and newcomers hear that it is on.
   useEffect(() => {
@@ -389,15 +399,89 @@ export function RecordingLayer({ join, title }: { join: unknown; title?: string 
   // VID2: a dot on every tile and a pill in the call's header for everyone while it records (grey while paused).
   const layerRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [overlaySlot, setOverlaySlot] = useState<HTMLElement | null>(null);
+  const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
   const recState = signal ? (signal.paused ? "paused" : "on") : null;
   useEffect(() => {
-    if (!vid2) return;
-    const screen = layerRef.current?.closest<HTMLElement>("[data-testid=call-screen]") ?? null;
-    setSlot(screen?.querySelector<HTMLElement>("[data-rec-slot]") ?? null);
-    if (!screen) return;
-    if (recState) screen.dataset.rec = recState; else delete screen.dataset.rec;
-    return () => { delete screen.dataset.rec; };
-  }, [vid2, recState]);
+    const syncSlots = () => {
+      const localScreen = layerRef.current?.closest<HTMLElement>("[data-testid=call-screen]") ?? null;
+      const docScreen = typeof document !== "undefined" ? document.querySelector<HTMLElement>("[data-testid=call-screen]") : null;
+      const screen = localScreen ?? docScreen;
+      const localOverlay = localScreen?.querySelector<HTMLElement>("[data-rec-overlay-slot]") ?? null;
+      const docOverlay = docScreen?.querySelector<HTMLElement>("[data-rec-overlay-slot]") ?? null;
+      const docDock = typeof document !== "undefined" ? document.querySelector<HTMLElement>("[data-testid=call-dock] [data-rec-dock-slot]") : null;
+      setSlot((prev) => { const next = screen?.querySelector<HTMLElement>("[data-rec-slot]") ?? null; return prev === next ? prev : next; });
+      setOverlaySlot((prev) => { const next = localOverlay ?? docOverlay ?? null; return prev === next ? prev : next; });
+      setDockSlot((prev) => { const next = docDock ?? null; return prev === next ? prev : next; });
+      if (vid2 && screen) {
+        if (recState) screen.dataset.rec = recState;
+        else delete screen.dataset.rec;
+      }
+    };
+    syncSlots();
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(syncSlots) : 0;
+    const obs = typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.body
+      ? new MutationObserver(() => syncSlots())
+      : null;
+    obs?.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      obs?.disconnect();
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+      const docScreen = typeof document !== "undefined" ? document.querySelector<HTMLElement>("[data-testid=call-screen]") : null;
+      if (docScreen) delete docScreen.dataset.rec;
+    };
+  }, [vid2, recState, callSession?.view, recordingMine, signal]);
+
+  const overlayContent = (
+    <div className="pointer-events-none flex w-full flex-col items-center gap-2" data-testid="recording-layer">
+      {signal && (
+        <div role="status" className={cn("pointer-events-auto flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-white shadow-lg", signal.paused ? "bg-[#3a3a3c]" : "bg-[#d70015]")} data-testid="recording-banner" data-video={signal.video ? "1" : undefined} data-paused={signal.paused ? "1" : undefined}>
+          {signal.paused ? <IconPause className="h-3 w-3 shrink-0" aria-hidden /> : <IconCircle filled className="h-2.5 w-2.5 shrink-0 animate-pulse" />}
+          <span className="shrink-0">{signal.paused ? tr("meetingrec.paused_away_title") : signal.video ? tr("meetings.recording_video") : tr("meetings.recording")}</span>
+          <span className={cn("min-w-0 truncate font-normal", vid1 ? "text-white" : "text-white/85")}>{tr("meetings.started_by")} {recordingMine ? "you" : signal.by}{recordingMine ? ` · ${Math.floor(shown / 60)}:${String(shown % 60).padStart(2, "0")}` : ""}</span>
+        </div>
+      )}
+      {member && meetingId && (
+        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+          {vid2 && video.active && (
+            <Button size="sm" variant="secondary" onClick={pauseOrResume} className="shadow-lg" data-testid={video.paused ? "record-resume" : "record-pause"}>
+              {video.paused ? <IconPlay className="h-3.5 w-3.5" aria-hidden /> : <IconPause className="h-3.5 w-3.5" aria-hidden />}{video.paused ? tr("notifications.resume") : tr("notifications.pause")}
+            </Button>
+          )}
+          {recordingMine
+            ? <Button size="sm" variant="danger" loading={busy} onClick={() => void stop()} className={vid1 ? "bg-[#d70015]! text-white! shadow-lg hover:bg-[#b80012]!" : undefined} data-testid="record-stop"><IconSquare filled className="h-3.5 w-3.5" />{tr("meetings.stop_recording")}</Button>
+            : !signal && <Button size="sm" variant="secondary" loading={busy} onClick={() => (videoAllowed ? setVideoOpen(true) : void start())} data-testid="record-start">{videoAllowed ? <IconVideo className="h-3.5 w-3.5" /> : <IconMic className="h-3.5 w-3.5" />}{tr("meetings.record")}</Button>}
+          {download && !recordingMine && <a href={download} download="call-audio.webm" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-elevated/95 px-3 text-[13px] font-medium text-fg shadow"><IconDownload className="h-4 w-4" />{tr("meetings.download_audio")}</a>}
+          {video.saved && !recordingMine && <a href={video.saved.url} download={video.saved.name} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-elevated/95 px-3 text-[13px] font-medium text-fg shadow" data-testid="video-save-again"><IconDownload className="h-4 w-4" />{tr("meetingrec.save_video")}</a>}
+        </div>
+      )}
+      {member && vid2 && video.active && (
+        <div className="pointer-events-auto max-w-full">
+          <ChoiceGroup label={tr("meetings.recording_layout")} compact onDark big={phone} value={layout} onChange={setLayout} testid="rec-layout"
+            options={[{ value: "speaker", label: tr("meetings.speaker") }, { value: "gallery", label: tr("meetings.gallery") }]} />
+        </div>
+      )}
+      {recordingMine && <p className="max-w-full rounded-md bg-black/60 px-2 py-1 text-center text-[12px] text-white" data-testid="record-consent">{video.paused ? (away ? tt("meetingrec.paused_away") : PAUSED_NOTE) : video.active ? VIDEO_CONSENT_SELF : CONSENT_TEXT}</p>}
+      {member && phone && <div className="pointer-events-auto w-full max-w-xl"><PhoneSaves onDark /></div>}
+      {member && vid2 && videoAllowed && !recordingMine && <div className="pointer-events-auto w-full max-w-xl"><RecoverRecording meetingId={meetingId ?? ""} onDark phone={phone} /></div>}
+    </div>
+  );
+
+  const dockContent = (signal || recordingMine) ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#2a0c10] px-3 py-1.5 text-[11.5px] text-white" role="status" data-testid="dock-recording-bar">
+      <span className="inline-flex items-center gap-1.5 font-semibold">
+        {signal?.paused ? <IconPause className="h-3 w-3 text-white/80" aria-hidden /> : <IconCircle filled className="h-2 w-2 text-[#ff453a] animate-pulse" aria-hidden />}
+        <span>{signal?.paused ? tr("meetings.paused") : signal?.video ? tr("meetings.recording_video") : tr("meetings.recording")}</span>
+        {recordingMine && <span className="tabular-nums text-white/80">{`${Math.floor(shown / 60)}:${String(shown % 60).padStart(2, "0")}`}</span>}
+      </span>
+      {recordingMine && (
+        <button type="button" onClick={() => void stop()} disabled={busy} className="inline-flex h-6 items-center gap-1 rounded-full bg-[#d70015] px-2.5 text-[11px] font-semibold text-white hover:bg-[#b80012]" data-testid="dock-record-stop">
+          <IconSquare filled className="h-2.5 w-2.5" aria-hidden />{tr("meetings.stop_recording")}
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div ref={layerRef} style={{ position: "relative", height: 0, zIndex: 20 }}>
       {vid2 && slot && recState && createPortal(
@@ -405,42 +489,15 @@ export function RecordingLayer({ join, title }: { join: unknown; title?: string 
           {recState === "paused" ? <IconPause className="h-3 w-3" aria-hidden /> : <IconCircle filled className="h-2 w-2" aria-hidden />}
           <span className="max-sm:sr-only">{recState === "paused" ? tr("meetings.paused") : tr("meetings.rec")}</span><span className="sr-only">{recState === "paused" ? tr("meetings.recording_paused") : tr("meetings.this_call_is_being_recorded_2")}</span>
         </span>, slot)}
-      <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-col items-center gap-2 px-3" data-testid="recording-layer">
-        {signal && (
-          <div role="status" className={cn("pointer-events-auto flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium text-white shadow-lg", signal.paused ? "bg-[#3a3a3c]" : "bg-[#d70015]")} data-testid="recording-banner" data-video={signal.video ? "1" : undefined} data-paused={signal.paused ? "1" : undefined}>
-            {signal.paused ? <IconPause className="h-3 w-3 shrink-0" aria-hidden /> : <IconCircle filled className="h-2.5 w-2.5 shrink-0 animate-pulse" />}
-            <span className="shrink-0">{signal.paused ? tr("meetingrec.paused_away_title") : signal.video ? tr("meetings.recording_video") : tr("meetings.recording")}</span>
-            <span className={cn("min-w-0 truncate font-normal", vid1 ? "text-white" : "text-white/85")}>{tr("meetings.started_by")} {recordingMine ? "you" : signal.by}{recordingMine ? ` · ${Math.floor(shown / 60)}:${String(shown % 60).padStart(2, "0")}` : ""}</span>
-          </div>
-        )}
-        {meetingId && (
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
-            {vid2 && video.active && (
-              <Button size="sm" variant="secondary" onClick={pauseOrResume} className="shadow-lg" data-testid={video.paused ? "record-resume" : "record-pause"}>
-                {video.paused ? <IconPlay className="h-3.5 w-3.5" aria-hidden /> : <IconPause className="h-3.5 w-3.5" aria-hidden />}{video.paused ? tr("notifications.resume") : tr("notifications.pause")}
-              </Button>
-            )}
-            {recordingMine
-              ? <Button size="sm" variant="danger" loading={busy} onClick={() => void stop()} className={vid1 ? "bg-[#d70015]! text-white! shadow-lg hover:bg-[#b80012]!" : undefined} data-testid="record-stop"><IconSquare filled className="h-3.5 w-3.5" />{tr("meetings.stop_recording")}</Button>
-              : !signal && <Button size="sm" variant="secondary" loading={busy} onClick={() => (videoAllowed ? setVideoOpen(true) : void start())} data-testid="record-start">{videoAllowed ? <IconVideo className="h-3.5 w-3.5" /> : <IconMic className="h-3.5 w-3.5" />}{tr("meetings.record")}</Button>}
-            {download && !recordingMine && <a href={download} download="call-audio.webm" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/90 px-3 text-[13px] font-medium text-fg shadow"><IconDownload className="h-4 w-4" />{tr("meetings.download_audio")}</a>}
-            {video.saved && !recordingMine && <a href={video.saved.url} download={video.saved.name} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/90 px-3 text-[13px] font-medium text-fg shadow" data-testid="video-save-again"><IconDownload className="h-4 w-4" />{tr("meetingrec.save_video")}</a>}
-          </div>
-        )}
-        {vid2 && video.active && (
-          <div className="pointer-events-auto max-w-full">
-            <ChoiceGroup label={tr("meetings.recording_layout")} compact onDark big={phone} value={layout} onChange={setLayout} testid="rec-layout"
-              options={[{ value: "speaker", label: tr("meetings.speaker") }, { value: "gallery", label: tr("meetings.gallery") }]} />
-          </div>
-        )}
-        {recordingMine && <p className="max-w-full rounded-md bg-black/60 px-2 py-1 text-center text-[12px] text-white" data-testid="record-consent">{video.paused ? (away ? tt("meetingrec.paused_away") : PAUSED_NOTE) : video.active ? VIDEO_CONSENT_SELF : CONSENT_TEXT}</p>}
-        {phone && <div className="pointer-events-auto w-full max-w-xl"><PhoneSaves onDark /></div>}
-        {vid2 && videoAllowed && !recordingMine && <div className="pointer-events-auto w-full max-w-xl"><RecoverRecording meetingId={meetingId} onDark phone={phone} /></div>}
-      </div>
-      <Dialog open={setupOpen} onClose={() => setSetupOpen(false)} title={tr("meetings.record_and_transcribe")}>
-        <RecordSetupPrompt setup={setup} compact />
-      </Dialog>
-      {videoAllowed && meetingId && (
+      {overlaySlot ? createPortal(overlayContent, overlaySlot) : dockSlot ? createPortal(dockContent, dockSlot) : (
+        <div className="pointer-events-none absolute inset-x-0 top-2 px-3">{overlayContent}</div>
+      )}
+      {member && (
+        <Dialog open={setupOpen} onClose={() => setSetupOpen(false)} title={tr("meetings.record_and_transcribe")}>
+          <RecordSetupPrompt setup={setup} compact />
+        </Dialog>
+      )}
+      {member && videoAllowed && meetingId && (
         <VideoRecordDialog open={videoOpen} onClose={() => setVideoOpen(false)} meetingId={meetingId} title={title} transcriptReady={!!setup?.ready} aiOff={setup?.code === "recording_needs_ai_on"}
           canAudioOnly={!!setup?.ready} onAudioOnly={() => { setVideoOpen(false); void start(); }} onStart={startWithVideo}
           vid2={vid2 ? { layout, setLayout, quality, setQuality, hd } : undefined} phone={phone} />

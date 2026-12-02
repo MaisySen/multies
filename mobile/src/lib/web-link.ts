@@ -57,13 +57,18 @@ export function inAppOptions(): WebBrowser.WebBrowserOpenOptions {
  * over a file: meetings (the room, its recording and notes), the Files list, Convert, Edit PDF, Fix PDF, and the mail archive and
  * data request exports in Settings. A guessed pattern matched no real route. Everything else stays inside the app.
  */
-const FILE_ROUTES = ["/app/meetings", "/app/tools/convert", "/app/tools/edit-pdf", "/app/tools/pdf-fix", "/app/settings/mail-archive", "/app/settings/data-requests"];
+const FILE_ROUTES = ["/app/meetings", "/app/rooms", "/app/tools/convert", "/app/tools/edit-pdf", "/app/tools/pdf-fix", "/app/settings/mail-archive", "/app/settings/data-requests"];
+const PUBLIC_CALL_PREFIXES = ["/m/", "/r/"];
 /** PRIV1b (P33): routes matched only as themselves: the Files list hands off downloads, its office editor (/app/files/edit/:id) stays in the app. */
 const FILE_ROUTES_EXACT = ["/app/files"];
 export function opensInSystemBrowser(path: string): boolean {
   if (typeof path !== "string") return false;
   const bare = path.split(/[?#]/)[0].replace(/\/+$/, "");
-  return FILE_ROUTES_EXACT.includes(bare) || FILE_ROUTES.some((r) => bare === r || bare.startsWith(`${r}/`));
+  return (
+    FILE_ROUTES_EXACT.includes(bare) ||
+    FILE_ROUTES.some((r) => bare === r || bare.startsWith(`${r}/`)) ||
+    PUBLIC_CALL_PREFIXES.some((p) => bare.startsWith(p))
+  );
 }
 
 /** Opens a page in the phone's own browser; if the phone refuses, the in-app browser instead. https only (or this server). */
@@ -82,7 +87,19 @@ export async function openInSystemBrowser(url: string): Promise<"system" | "in_a
 export function appPathOf(urlOrPath: string, base = API_BASE): string | null {
   if (typeof urlOrPath !== "string") return null;
   let rest = urlOrPath;
-  if (rest.startsWith(base)) rest = rest.slice(base.length);
+  const cleanBase = base.replace(/\/+$/, "");
+  if (rest.startsWith(cleanBase)) {
+    rest = rest.slice(cleanBase.length) || "/";
+  } else if (/^https?:\/\//i.test(rest)) {
+    try {
+      const target = new URL(rest);
+      const baseOrigin = new URL(cleanBase).origin;
+      if (target.origin !== baseOrigin) return null;
+      rest = `${target.pathname}${target.search}${target.hash}`;
+    } catch {
+      return null;
+    }
+  }
   if (!rest.startsWith("/")) return null;
   return safeAppPath(rest) === rest ? rest : null;
 }

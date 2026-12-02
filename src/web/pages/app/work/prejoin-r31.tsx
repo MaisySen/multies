@@ -101,14 +101,31 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
     if (!prefs.cam && !prefs.mic) { if (videoRef.current) videoRef.current.srcObject = null; return; }
     void (async () => {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({
-          video: prefs.cam ? (prefs.videoDeviceId ? { deviceId: { exact: prefs.videoDeviceId } } : true) : false,
-          audio: prefs.mic ? (prefs.audioDeviceId ? { deviceId: { exact: prefs.audioDeviceId } } : true) : false,
-        });
+        let s: MediaStream;
+        try {
+          s = await navigator.mediaDevices.getUserMedia({
+            video: prefs.cam ? (prefs.videoDeviceId ? { deviceId: { ideal: prefs.videoDeviceId } } : true) : false,
+            audio: prefs.mic ? (prefs.audioDeviceId ? { deviceId: { ideal: prefs.audioDeviceId } } : true) : false,
+          });
+        } catch (firstErr) {
+          // If camera failed when both cam and mic were requested, fall back cleanly to audio so mic & device list still work.
+          if (prefs.cam && prefs.mic && (blockedOf(firstErr) === "missing" || blockedOf(firstErr) === "busy")) {
+            s = await navigator.mediaDevices.getUserMedia({
+              video: false,
+              audio: prefs.audioDeviceId ? { deviceId: { ideal: prefs.audioDeviceId } } : true,
+            });
+            setBlocked(blockedOf(firstErr));
+          } else {
+            throw firstErr;
+          }
+        }
         if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = s;
-        setBlocked(null);
-        if (videoRef.current) { videoRef.current.srcObject = prefs.cam ? s : null; void videoRef.current.play?.().catch(() => undefined); }
+        if (s.getVideoTracks().length || !prefs.cam) setBlocked(null);
+        if (videoRef.current) {
+          videoRef.current.srcObject = prefs.cam && s.getVideoTracks().length ? s : null;
+          void videoRef.current.play?.().catch(() => undefined);
+        }
         const list = await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
         if (!cancelled) setDevices(list);
         if (prefs.mic && s.getAudioTracks().length && window.AudioContext) {
@@ -138,22 +155,24 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
   const nameOk = who.mode === "member" ? callName === null || callName.trim().length > 0 : name.trim().length > 0;
   const join = (override?: Partial<JoinPrefs>) => {
     if (!nameOk || busy) return;
-    const final: JoinPrefs = {
-      ...prefs, ...override,
+    const savedBase: JoinPrefs = {
+      ...prefs,
       videoDeviceId: pickDevice(cams, prefs.videoDeviceId) ?? prefs.videoDeviceId,
       audioDeviceId: pickDevice(mics, prefs.audioDeviceId) ?? prefs.audioDeviceId,
       ...(who.mode === "guest" ? { name: name.trim().slice(0, 60) } : {}),
     };
-    savePrefs(final);
+    savePrefs(savedBase);
+    const final: JoinPrefs = { ...savedBase, ...override };
     stop(); // free the camera before the call opens it
     const forCall = who.mode === "member" && callName !== null && callName.trim() && callName.trim() !== who.name ? callName.trim().slice(0, 60) : undefined;
     onJoin(forCall ? { ...final, name: forCall } : final);
   };
 
-  // Enter joins from anywhere on the screen that isn't a control of its own (a toggle, picker or field).
+  // Enter joins from anywhere on the screen when full-page (never hijacks Enter in chat when docked compact).
   const joinRef = useRef(join);
   joinRef.current = join;
   useEffect(() => {
+    if (compact) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.defaultPrevented || e.isComposing) return;
       const t = e.target as HTMLElement | null;
@@ -163,7 +182,7 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [compact]);
 
   const toggle = (on: boolean, label: string, onIcon: IconComponent, offIcon: IconComponent, flip: () => void, testId: string) => {
     const Icon = on ? onIcon : offIcon;
@@ -179,6 +198,8 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
   const displayName = (who.mode === "member" ? (callName || who.name) : name).trim();
   const avatarText = displayName ? initials(displayName) : "?";
 
+  const facingRear = streamRef.current?.getVideoTracks()[0]?.getSettings?.().facingMode === "environment";
+
   return (
     <form className={cn("mx-auto w-full", compact ? "p-3" : "max-w-3xl")} data-testid="prejoin" aria-label={tr("meetings.get_ready_to_join_title", { title })}
       onSubmit={(e) => { e.preventDefault(); join(); }}>
@@ -187,7 +208,7 @@ export function PreJoin({ title, who, inCall, inCallCount, busy, compact, bare, 
       <div className={cn("grid gap-4", compact ? "" : "md:grid-cols-[1.4fr_1fr]")}>
         <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#10131a] ring-1 ring-white/10 shadow-lg">
           <video ref={videoRef} muted playsInline autoPlay aria-label={tr("meetings.your_camera_preview")} data-testid="prejoin-preview"
-            className={cn("h-full w-full -scale-x-100 object-cover", (!prefs.cam || blocked) && "invisible")} />
+            className={cn("h-full w-full object-cover", !facingRear && "-scale-x-100", (!prefs.cam || blocked) && "invisible")} />
           {(!prefs.cam || blocked) && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-white/85" data-testid="prejoin-avatar-fallback">
               <span className="grid h-16 w-16 place-items-center rounded-full bg-brand/25 text-lg font-semibold text-white ring-1 ring-white/20">{avatarText}</span>

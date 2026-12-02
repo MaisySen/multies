@@ -67,7 +67,7 @@ export const meQueryOptions = queryOptions({
   // Only while Multies is unreachable (never a periodic read of a healthy session).
   refetchInterval: (query) => (query.state.status === "error" && !isSignedOut(query.state.error) ? 15_000 : false),
 });
-export const useMe = () => useQuery(meQueryOptions);
+export const useMe = (enabled = true) => useQuery({ ...meQueryOptions, enabled });
 /**
  * OPS1 feature flags: the workspace's flag differences from a fetched /account/me (an operator's workspace override),
  * read from the query cache without starting a request, so signed out pages (no /me) are untouched. A copy painted

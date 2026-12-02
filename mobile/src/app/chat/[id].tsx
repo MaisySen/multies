@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Text, View } from "react-native";
+import { Alert, FlatList, KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { router, Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Banner, Button, EmptyState, IconButton, Loading } from "@/components/ui";
 import { HiddenMessagesRow, PersonSafetySheet, useSafety } from "@/components/moderation";
@@ -8,6 +8,9 @@ import { groupMessages, type ChatItem } from "@/lib/chat-group";
 import { ChatMessageRow, Composer, MessageMenu } from "@/components/chat";
 import { useChannelMessages, useChatChannel, useChatPeople, useEarlierMessages, useMarkChannelRead, useMessageToTask, useSendChat } from "@/lib/queries";
 import { useOffline } from "@/lib/offline";
+import { blockOffline } from "@/lib/command-queue";
+import { tick } from "@/lib/haptics";
+import { openMeeting } from "@/lib/meetings";
 import { useSession } from "@/lib/session";
 import { channelTitle, memberId } from "@/lib/chat";
 import type { ChatMessage } from "@/api/types";
@@ -17,7 +20,7 @@ import { tr } from "@/i18n";
 /** One channel or DM: messages oldest first, kept fresh while open, marked read as you read. */
 export default function ChannelScreen() {
   const { id, thread } = useLocalSearchParams<{ id: string; thread?: string }>();
-  const { me, mode } = useSession();
+  const { api, me, mode } = useSession();
   const meId = memberId(me?.user.id);
   const channel = useChatChannel(id);
   const feed = useChannelMessages(id);
@@ -61,7 +64,31 @@ export default function ChannelScreen() {
   const others = isDm ? (channel.data?.members ?? []).filter((x) => x.id !== meId && userIdOf(x.id) !== userIdOf(meId)) : [];
   const other = others.length === 1 ? { userId: others[0].id, name: others[0].name } : null;
   const otherBlocked = other ? safety.isBlocked(other.userId) : false;
-  const screenOptions = { title, headerRight: other ? () => <IconButton icon="more" label={tr("m.chat.more_for_name", { name: other.name })} onPress={() => setPersonMenu(true)} testID="dm-more" /> : undefined };
+  const [startingCall, setStartingCall] = useState(false);
+  const startCall = async () => {
+    if (!id || startingCall || blockOffline(offline)) return;
+    tick();
+    setStartingCall(true);
+    try {
+      const r = await api.startChannelCall(id);
+      void feed.refetch();
+      await openMeeting(`${r.meeting.joinUrl}?join=1`);
+    } catch (e) {
+      Alert.alert(tr("m.m3x.meeting_not_started"), (e as Error).message);
+    } finally {
+      setStartingCall(false);
+    }
+  };
+  const canStartCall = !channel.data?.archived && !otherBlocked;
+  const screenOptions = {
+    title,
+    headerRight: (canStartCall || other) ? () => (
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {canStartCall ? <IconButton icon="video" label={tr("m.meetings.start_meeting")} onPress={() => void startCall()} testID="chat-call" /> : null}
+        {other ? <IconButton icon="more" label={tr("m.chat.more_for_name", { name: other.name })} onPress={() => setPersonMenu(true)} testID="dm-more" /> : null}
+      </View>
+    ) : undefined,
+  };
   if (feed.isPending) return <><Stack.Screen options={{ title }} /><Loading variant="chat" label={tr("m.chat.loading_messages")} /></>;
   if (feed.error) return <EmptyState icon="alert-circle" title={tr("m.chat.couldn_t_load_messages")} body={feed.error.message} action={<Button label={tr("m.chat.try_again")} variant="secondary" onPress={() => feed.refetch()} />} />;
 

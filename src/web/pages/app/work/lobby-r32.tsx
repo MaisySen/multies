@@ -51,38 +51,58 @@ export const lobbyKey = (token: string) => `multies.lobby.${token}`;
 const tabStore = () => { try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; } };
 
 /** The guest waits here: their camera preview stays on, and the page checks every 3 seconds. */
-export function GuestLobby({ token, lobbyId, name, prefs, title, onAdmitted, onLeave, onAskAgain }: {
+export function GuestLobby({ token, lobbyId, name, prefs, title, statusUrl, onAdmitted, onLeave, onAskAgain, joinError }: {
   token: string; lobbyId: string; name: string; prefs?: JoinPrefs; title: string;
+  statusUrl?: string;
+  joinError?: string | null;
   onAdmitted: () => void; onLeave: () => void; onAskAgain: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const pollUrl = statusUrl ?? `/public/meeting-lobby/${token}/${lobbyId}`;
   const q = useQuery({
-    queryKey: ["lobby-status", token, lobbyId], retry: false,
-    queryFn: () => api.get<{ status: GuestStatus; name: string }>(`/public/meeting-lobby/${token}/${lobbyId}`),
-    refetchInterval: (query) => (query.state.data && query.state.data.status !== "pending" ? false : LOBBY_POLL_MS),
+    queryKey: ["lobby-status", pollUrl], retry: false,
+    queryFn: () => api.get<{ status: GuestStatus; name: string; meetingStatus?: string; roomActive?: boolean }>(pollUrl),
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      if (!d) return LOBBY_POLL_MS;
+      if (d.status !== "pending") return false;
+      if (d.meetingStatus && d.meetingStatus !== "scheduled") return false;
+      if (d.roomActive === false) return false;
+      return LOBBY_POLL_MS;
+    },
     refetchIntervalInBackground: true,
   });
+  const meetingEnded = q.data?.meetingStatus && q.data.meetingStatus !== "scheduled"
+    ? q.data.meetingStatus
+    : q.data?.roomActive === false
+    ? "paused"
+    : null;
   const status = q.data?.status ?? "pending";
   const admittedRef = useRef(onAdmitted);
   admittedRef.current = onAdmitted;
-  useEffect(() => { if (status === "admitted") admittedRef.current(); }, [status]);
+  useEffect(() => { if (status === "admitted" && !meetingEnded) admittedRef.current(); }, [status, meetingEnded]);
   // A request that timed out is asked again once, quietly, so a guest left waiting is not dropped; after that, the button.
   const askAgainRef = useRef(onAskAgain);
   askAgainRef.current = onAskAgain;
   const retried = useRef(false);
-  useEffect(() => { if (status === "expired" && !retried.current) { retried.current = true; askAgainRef.current(); } }, [status]);
+  useEffect(() => { if (status === "expired" && !meetingEnded && !retried.current) { retried.current = true; askAgainRef.current(); } }, [status, meetingEnded]);
   // The camera preview carries on while waiting (no audio is opened here).
   useEffect(() => {
     if (!prefs?.cam || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
     let stream: MediaStream | null = null;
     let cancelled = false;
-    void navigator.mediaDevices.getUserMedia({ video: prefs.videoDeviceId ? { deviceId: { exact: prefs.videoDeviceId } } : true, audio: false })
+    void navigator.mediaDevices.getUserMedia({ video: prefs.videoDeviceId ? { deviceId: { ideal: prefs.videoDeviceId } } : true, audio: false })
       .then((s) => { if (cancelled) { s.getTracks().forEach((t) => t.stop()); return; } stream = s; if (videoRef.current) { videoRef.current.srcObject = s; void videoRef.current.play?.().catch(() => undefined); } })
       .catch(() => undefined);
     return () => { cancelled = true; stream?.getTracks().forEach((t) => t.stop()); };
   }, [prefs?.cam, prefs?.videoDeviceId]);
-  const heading = status === "denied" ? LOBBY_COPY.denied : status === "expired" ? LOBBY_COPY.expired : LOBBY_COPY.pending;
-  const body = status === "denied" ? LOBBY_COPY.deniedBody : status === "expired" ? LOBBY_COPY.expiredBody : LOBBY_COPY.pendingBody;
+  const heading = meetingEnded === "cancelled" ? tr("meetings.this_meeting_was_cancelled")
+    : meetingEnded === "paused" ? "This room is currently paused"
+    : meetingEnded ? tr("meetings.this_meeting_has_ended")
+    : status === "denied" ? LOBBY_COPY.denied : status === "expired" ? LOBBY_COPY.expired : status === "admitted" ? "You're in! Joining..." : LOBBY_COPY.pending;
+  const body = meetingEnded
+    ? "You can go back to the meeting page."
+    : status === "denied" ? LOBBY_COPY.deniedBody : status === "expired" ? LOBBY_COPY.expiredBody : status === "admitted" ? (joinError || "Connecting you to the call now.") : LOBBY_COPY.pendingBody;
   return (
     <section className="mx-auto grid max-w-3xl gap-5 md:grid-cols-[1.4fr_1fr]" data-testid="guest-lobby" aria-labelledby="lobby-heading">
       <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#10131a] ring-1 ring-white/10 shadow-lg">
@@ -96,7 +116,7 @@ export function GuestLobby({ token, lobbyId, name, prefs, title, onAdmitted, onL
         <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-2.5 py-0.5 text-[12px] text-white backdrop-blur">{name}</span>
       </div>
       <div className="flex flex-col justify-center gap-3 rounded-2xl border border-line bg-surface/80 p-4 sm:p-5" role="status" aria-live="polite">
-        {status === "pending" && (
+        {status === "pending" && !meetingEnded && (
           <div className="inline-flex items-center gap-2 text-[12px] font-medium text-brand">
             <span className="relative flex h-3 w-3" aria-hidden>
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand/50 motion-reduce:animate-none" />
@@ -105,13 +125,14 @@ export function GuestLobby({ token, lobbyId, name, prefs, title, onAdmitted, onL
             <span>Waiting for host</span>
           </div>
         )}
-        <h2 id="lobby-heading" className="text-lg font-semibold tracking-tight" data-testid="lobby-state" data-state={status}>{heading}</h2>
+        <h2 id="lobby-heading" className="text-lg font-semibold tracking-tight" data-testid="lobby-state" data-state={meetingEnded ?? status}>{heading}</h2>
         <p className="text-[13px] text-muted">{body}</p>
         <p className="text-[12.5px] text-subtle">{title}</p>
-        {status === "pending" && <p className="text-[12.5px] text-subtle" data-testid="lobby-code">{tr("meetings.your_request_code", { code: requestCode(lobbyId) })}</p>}
-        <div className="mt-1 flex gap-2">
-          {status === "expired" && <Button className="max-sm:min-h-11" onClick={onAskAgain} data-testid="lobby-ask-again">{tr("meetings.ask_again")}</Button>}
-          <Button className="max-sm:min-h-11" variant={status === "pending" ? "ghost" : "secondary"} onClick={onLeave} data-testid="lobby-leave">{status === "pending" ? tr("meetings.leave") : tr("common.back")}</Button>
+        {status === "pending" && !meetingEnded && <p className="text-[12.5px] text-subtle" data-testid="lobby-code">{tr("meetings.your_request_code", { code: requestCode(lobbyId) })}</p>}
+        <div className="mt-1 flex flex-wrap gap-2">
+          {!meetingEnded && status === "admitted" && <Button className="max-sm:min-h-11" onClick={onAdmitted} data-testid="lobby-retry-join">Join now</Button>}
+          {!meetingEnded && status === "expired" && <Button className="max-sm:min-h-11" onClick={onAskAgain} data-testid="lobby-ask-again">{tr("meetings.ask_again")}</Button>}
+          <Button className="max-sm:min-h-11" variant={status === "pending" && !meetingEnded ? "ghost" : "secondary"} onClick={onLeave} data-testid="lobby-leave">{status === "pending" && !meetingEnded ? tr("meetings.leave") : tr("common.back")}</Button>
         </div>
       </div>
     </section>
@@ -119,25 +140,27 @@ export function GuestLobby({ token, lobbyId, name, prefs, title, onAdmitted, onL
 }
 
 /** Members in the call: who is waiting, with Admit, Deny and Admit all. A toast announces each new guest. */
-export function LobbyRequests({ meetingId, className }: { meetingId?: string; className?: string }) {
+export function LobbyRequests({ meetingId, roomId, className }: { meetingId?: string; roomId?: string; className?: string }) {
   const qc = useQueryClient();
   const seen = useRef<Set<string> | null>(null);
+  const targetId = roomId ?? meetingId;
+  const endpointBase = roomId ? `/meeting-rooms/${roomId}/lobby` : `/meeting-lobby/${meetingId}`;
+  const key = roomId ? ["room-lobby", roomId] : ["meeting-lobby", meetingId];
   const q = useQuery({
-    queryKey: ["meeting-lobby", meetingId], enabled: !!meetingId, retry: false,
-    queryFn: () => api.get<LobbyList>(`/meeting-lobby/${meetingId}`),
+    queryKey: key, enabled: !!targetId, retry: false,
+    queryFn: () => api.get<LobbyList>(endpointBase),
     refetchInterval: (query) => (query.state.data && !query.state.data.guestsWait ? false : LOBBY_HOST_POLL_MS),
   });
   const decide = useMutation({
-    mutationFn: (b: { lobbyId?: string; all?: boolean; decision: "admit" | "deny" }) => api.post<{ decided: number }>(`/meeting-lobby/${meetingId}/decide`, b),
+    mutationFn: (b: { lobbyId?: string; all?: boolean; decision: "admit" | "deny" }) => api.post<{ decided: number }>(`${endpointBase}/decide`, b),
     onMutate: async (b) => {
       if (b.lobbyId) toast.dismiss(`lobby-${b.lobbyId}`); else for (const id of seen.current ?? []) toast.dismiss(`lobby-${id}`);
-      const key = ["meeting-lobby", meetingId];
       const prev = qc.getQueryData<LobbyList>(key);
       if (prev) qc.setQueryData<LobbyList>(key, { ...prev, waiting: b.all ? [] : prev.waiting.filter((w) => w.id !== b.lobbyId) });
       return { prev };
     },
-    onError: (e, _b, c) => { if (c?.prev) qc.setQueryData(["meeting-lobby", meetingId], c.prev); showError(e as Error); },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["meeting-lobby", meetingId] }),
+    onError: (e, _b, c) => { if (c?.prev) qc.setQueryData(key, c.prev); showError(e as Error); },
+    onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
   const waiting = q.data?.waiting ?? [];
   useEffect(() => {
@@ -208,7 +231,7 @@ export function GuestsWaitSetting({ meetingId, value }: { meetingId: string; val
 }
 
 /** "So far" in the docked call: a compact popover with the same digest, refreshed at most every 30 seconds. */
-export function DockSoFar({ meetingId }: { meetingId: string }) {
+export function DockSoFar({ meetingId, upward = false }: { meetingId: string; upward?: boolean }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -227,12 +250,12 @@ export function DockSoFar({ meetingId }: { meetingId: string }) {
   return (
     <>
       <button ref={btn} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="dock-so-far" aria-haspopup="dialog"
-        aria-label={tr("meetings.so_far")} className={cn("inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:min-w-11 max-sm:justify-center", open && "bg-white/15 text-white")} data-testid="call-dock-so-far">
+        aria-label={tr("meetings.so_far")} className={cn("inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-10 max-sm:min-w-10 max-sm:justify-center", open && "bg-white/15 text-white")} data-testid="call-dock-so-far">
         <IconClock className="h-3.5 w-3.5" aria-hidden /><span className="max-sm:hidden">{tr("meetings.so_far")}</span>
       </button>
       {open && (
         <div id="dock-so-far" ref={panel} tabIndex={-1} role="dialog" aria-label={tr("meetings.so_far_in_this_call")}
-          className="absolute inset-x-2 top-11 z-30 max-h-[calc(100%-3.5rem)] overflow-y-auto rounded-2xl border border-line bg-elevated pb-3 shadow-pop outline-none motion-safe:animate-[fade-in_160ms_ease-out]" data-testid="dock-so-far">
+          className={cn("absolute inset-x-2 z-30 max-h-[70dvh] overflow-y-auto rounded-2xl border border-line bg-elevated pb-3 text-fg shadow-pop outline-none motion-safe:animate-[fade-in_160ms_ease-out]", upward ? "bottom-full mb-2" : "top-11 max-h-[calc(100%-3.5rem)]")} data-testid="dock-so-far">
           <div className="flex items-center justify-between px-4 pt-3">
             <h3 className="text-[13px] font-semibold">{tr("meetings.so_far")}</h3>
             <button type="button" onClick={() => { setOpen(false); btn.current?.focus(); }} aria-label={tr("meetings.close_so_far")} className="rounded-md p-1 text-subtle hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><IconClose className="h-3.5 w-3.5" aria-hidden /></button>

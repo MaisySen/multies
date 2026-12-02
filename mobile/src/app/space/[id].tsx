@@ -10,6 +10,8 @@ import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { m4s } from "@/components/m4-ui";
 import { tick } from "@/lib/haptics";
 import { useSpaceDetail } from "@/lib/mpar5-queries";
+import { openMeeting } from "@/lib/meetings";
+import { API_BASE } from "@/config";
 import { colors, font, space } from "@/theme";
 
 export default function SpaceDetailScreen() {
@@ -101,6 +103,25 @@ export default function SpaceDetailScreen() {
                 ))}
               </InsetGroup>
             ) : null}
+
+            <InsetGroup header="Meeting rooms">
+              {d.rooms.length ? (
+                d.rooms.map((r) => (
+                  <GroupRow
+                    key={r.id}
+                    icon="video"
+                    tile="teal"
+                    label={r.title ?? r.name ?? "Meeting room"}
+                    value={r.active === false ? "Paused" : "Join"}
+                    chevron={r.active !== false}
+                    onPress={r.active === false ? undefined : () => { tick(); void openMeeting(r.joinUrl || `${API_BASE}/app/rooms/${r.id}`); }}
+                    testID={`space-room-${r.id}`}
+                  />
+                ))
+              ) : (
+                <View style={st.emptyRow}><Text style={font.small}>No fixed meeting rooms in this space yet.</Text></View>
+              )}
+            </InsetGroup>
 
             <InsetGroup header="Members">
               {d.members.length ? (

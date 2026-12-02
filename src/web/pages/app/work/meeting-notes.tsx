@@ -68,7 +68,7 @@ function mentionAt(editor: Editor, people: Who[], prev: MentionState | null): Me
 const whoKey = (w: Who | null) => (w ? `${w.type}:${w.id}` : "");
 const dayLabel = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
-export function MeetingNotes({ meetingId }: { meetingId: string }) {
+export function MeetingNotes({ meetingId, compact = false }: { meetingId: string; compact?: boolean }) {
   const qc = useQueryClient();
   const key = ["meeting-notes", meetingId];
   const q = useQuery({ queryKey: key, queryFn: async () => api.get<MeetingNotesView>(`/meeting-notes/${meetingId}`), refetchOnWindowFocus: false });
@@ -93,10 +93,10 @@ export function MeetingNotes({ meetingId }: { meetingId: string }) {
     );
   }
   return (
-    <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-testid="meeting-notes">
+    <div className={compact ? "flex flex-col gap-3" : "mt-4 grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"} data-testid="meeting-notes">
       <NotesEditor meetingId={meetingId} doc={n.doc} people={n.people} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />
       <div className="space-y-4">
-        <ActionItems meetingId={meetingId} view={n} onDone={(v) => qc.setQueryData(key, v)} />
+        <ActionItems meetingId={meetingId} view={n} compact={compact} onDone={(v) => qc.setQueryData(key, v)} />
         <SummaryItems meetingId={meetingId} view={n} onDone={(v) => qc.setQueryData(key, v)} />
       </div>
     </div>
@@ -211,7 +211,7 @@ function NotesBody({ meetingId, doc, people, onSaved, session }: { meetingId: st
   );
 }
 
-function ActionItems({ meetingId, view, onDone }: { meetingId: string; view: MeetingNotesView; onDone: (v: MeetingNotesView) => void }) {
+function ActionItems({ meetingId, view, compact = false, onDone }: { meetingId: string; view: MeetingNotesView; compact?: boolean; onDone: (v: MeetingNotesView) => void }) {
   const projects = useQuery({ queryKey: ["projects"], queryFn: async () => (await api.get<{ projects: { id: string; name: string }[] }>("/projects")).projects });
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [projectId, setProjectId] = useState("");
@@ -246,7 +246,7 @@ function ActionItems({ meetingId, view, onDone }: { meetingId: string; view: Mee
           return (
             <li key={i.key} className="rounded-lg border border-line p-2.5" data-testid="action-item">
               <div className="flex items-start gap-2"><IconCircle className="mt-0.5 h-4 w-4 shrink-0 text-subtle" /><span className="min-w-0 flex-1 text-[13px] font-medium">{i.title}</span></div>
-              <div className="mt-2 grid grid-cols-2 gap-2 pl-6">
+              <div className={compact ? "mt-2 grid grid-cols-1 gap-2 pl-6" : "mt-2 grid grid-cols-2 gap-2 pl-6"}>
                 <Select aria-label={tr("meetings.assignee_for_title", { title: i.title })} className="h-8 text-[12.5px]" value={e.assignee ?? whoKey(i.assignee)} onChange={(ev) => set(i.key, { assignee: ev.target.value })}>
                   <option value="">{tr("meetings.no_one")}</option>
                   {view.people.map((p) => <option key={whoKey(p)} value={whoKey(p)}>{p.name}</option>)}

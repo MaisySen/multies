@@ -397,8 +397,8 @@ export function assertImpersonationAllows(auth: AuthContext, method: string, pat
  * that hold a connection open must also honour `auth.impersonation.mode` (view: receive only). A source sweep
  * (tests/console-impersonation-entrypoints.test.ts) fails when a new file calls resolveAuth directly.
  */
-export async function resolveAuthFor(deps: Deps, headers: Headers, req: { method: string; path: string }): Promise<AuthContext | null> {
-  const auth = await resolveAuth(deps, headers);
+export async function resolveAuthFor(deps: Deps, headers: Headers, req: { method: string; path: string }, opts: { autoJoin?: boolean } = {}): Promise<AuthContext | null> {
+  const auth = await resolveAuth(deps, headers, opts);
   if (auth) assertImpersonationAllows(auth, req.method, req.path);
   return auth;
 }

@@ -11,6 +11,10 @@ import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { m4s } from "@/components/m4-ui";
 import { success, tick } from "@/lib/haptics";
 import { useLobby, usePostLobbyAnnouncement } from "@/lib/mpar5-queries";
+import { openMeeting } from "@/lib/meetings";
+import { openChatUrl } from "@/components/chat";
+import { parseLinks } from "@/lib/linkify";
+import { API_BASE } from "@/config";
 import { shortDate } from "@/lib/format";
 import { colors, font, radius, space } from "@/theme";
 
@@ -84,7 +88,17 @@ export default function LobbyScreen() {
                       <Text style={font.headline}>{a.authorName}</Text>
                       <Text style={font.tiny}>{shortDate(a.createdAt)}</Text>
                     </View>
-                    <Text style={font.body}>{a.body}</Text>
+                    <Text style={font.body} selectable>
+                      {parseLinks(a.body).map((seg, i) =>
+                        seg.kind === "text" ? (
+                          <Text key={i}>{seg.text}</Text>
+                        ) : (
+                          <Text key={i} style={{ color: colors.brand, textDecorationLine: "underline" }} onPress={() => { tick(); void openChatUrl(seg.href); }}>
+                            {seg.label}
+                          </Text>
+                        ),
+                      )}
+                    </Text>
                     {a.channelName ? <Badge label={`#${a.channelName}`} /> : null}
                   </Card>
                   </View>
@@ -110,6 +124,23 @@ export default function LobbyScreen() {
               </InsetGroup>
             ) : null}
 
+            {d.rooms.length ? (
+              <InsetGroup header="Fixed meeting rooms">
+                {d.rooms.map((r) => (
+                  <GroupRow
+                    key={r.id}
+                    icon="video"
+                    tile="teal"
+                    label={r.title ?? r.name ?? "Meeting room"}
+                    value="Join"
+                    chevron
+                    onPress={() => { tick(); void openMeeting(r.joinUrl || `${API_BASE}/app/rooms/${r.id}`); }}
+                    testID={`lobby-room-${r.id}`}
+                  />
+                ))}
+              </InsetGroup>
+            ) : null}
+
             {d.upcomingMeetings.length ? (
               <InsetGroup header="Upcoming meetings">
                 {d.upcomingMeetings.map((m) => (
@@ -118,7 +149,7 @@ export default function LobbyScreen() {
                     icon="video"
                     tile="green"
                     label={m.title}
-                    value={shortDate(m.startAt)}
+                    value={shortDate(m.startsAt ?? m.startAt ?? "")}
                     chevron
                     onPress={() => router.push("/meetings" as never)}
                   />
@@ -128,16 +159,19 @@ export default function LobbyScreen() {
 
             {d.awayToday.length ? (
               <InsetGroup header="Away today">
-                {d.awayToday.map((p) => (
-                  <GroupRow
-                    key={p.userId}
-                    icon="clock"
-                    tile="orange"
-                    label={p.name}
-                    sub={p.note ?? undefined}
-                    value={p.until ? `Until ${p.until}` : "Away"}
-                  />
-                ))}
+                {d.awayToday.map((p) => {
+                  const until = p.endDate ?? p.until;
+                  return (
+                    <GroupRow
+                      key={p.userId}
+                      icon="clock"
+                      tile="orange"
+                      label={p.name}
+                      sub={p.note ?? p.kind ?? undefined}
+                      value={until ? `Until ${until}` : "Away"}
+                    />
+                  );
+                })}
               </InsetGroup>
             ) : null}
           </>

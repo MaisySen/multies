@@ -16,6 +16,7 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LinkedText } from "@/web/components/linked-text";
 import { IconMore, IconPin, IconPlus } from "@/web/components/ui/icons";
 import { CHAT_PLUS_LIMITS as L, DECISION_BLOCK_NEEDS_REASON, DECISION_REASON_PLACEHOLDER, DECISION_RESULT_LABEL, POLL_KIND_LABEL, STANCE_LABEL, type PollKind, type Stance } from "@/shared/chat-plus";
 import { tr } from "@/web/i18n"; // R104B
@@ -243,7 +244,7 @@ export function PollBody({ poll, onChange }: { poll: PollView; onChange: () => v
     <section className="mt-1 max-w-xl rounded-xl border border-line bg-surface p-3" aria-label={`${POLL_KIND_LABEL[poll.kind]}: ${poll.question}`} data-testid="poll-card" data-kind={poll.kind}>
       <header className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="rounded bg-fill px-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">{POLL_KIND_LABEL[poll.kind]}</span>
-        <h3 className="min-w-0 flex-1 text-[14px] font-semibold">{poll.question}</h3>
+        <h3 className="min-w-0 flex-1 text-[14px] font-semibold"><LinkedText text={poll.question} newTabOnly /></h3>
         <span className={cn("text-[11.5px]", poll.open ? "text-subtle" : "text-muted")} data-testid="poll-status">{status}</span>
       </header>
       {(poll.kind === "poll" || poll.kind === "decision") && <ChoiceList poll={poll} act={act} />}
@@ -357,7 +358,7 @@ function Questions({ poll, act }: { poll: PollView; act: Act }) {
                 <span aria-hidden>▲</span>{q.votes}
               </button>
               <div className="min-w-0 flex-1">
-                <p className="text-[13px]">{q.body}</p>
+                <p className="text-[13px]"><LinkedText text={q.body} newTabOnly /></p>
                 <p className="text-[11.5px] text-muted">{q.authorName}{q.answered ? " · answered" : ""}</p>
               </div>
               {poll.canManage && <Button variant="ghost" size="sm" onClick={() => void act(`/chat-plus/questions/${q.id}/answered`, { answered: !q.answered })}>{q.answered ? tr("chat.reopen") : tr("chat.answered")}</Button>}
@@ -418,7 +419,7 @@ export function AnnouncementsFeed({ onOpenMessage }: { onOpenMessage: (channelId
                 <time dateTime={a.message.createdAt}>{mailDate(a.message.createdAt)}</time>
                 {!a.seenByMe && <span className="rounded bg-brand/15 px-1.5 text-[11px] text-brand-hover">{tr("chat.new")}</span>}
               </div>
-              <p className="whitespace-pre-wrap text-[14px]">{a.message.body}</p>
+              <p className="whitespace-pre-wrap break-words text-[14px]"><LinkedText text={a.message.body} /></p>
               <Reactions reactions={(a.message as { reactions?: Reaction[] }).reactions} myId={myId} onToggle={(e) => void react(a.message.id, e)} />
               <div className="mt-2 flex items-center gap-2">
                 <button type="button" className="text-[12px] text-muted hover:text-fg hover:underline" onClick={() => setReceipts(a.message.id)} data-testid="announcement-seen">{tr("chat.seen_by")} {a.seenCount} {tr("chat.of")} {a.audience}</button>

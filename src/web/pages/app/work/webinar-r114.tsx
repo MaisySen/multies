@@ -21,6 +21,8 @@ import { IconDownload, IconVideo } from "@/web/components/ui/icon";
 import { LoadFailure } from "@/web/components/load-error-t1g"; // POL1
 import { usePageTitle } from "@/web/lib/page-title-pol1"; // POL1
 import { Logo } from "@/web/components/logo";
+import { LinkedText } from "@/web/components/linked-text";
+import { CallPipButton } from "./call-dock-r23";
 import { useConfig, useTeam } from "@/web/lib/queries";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-meetings"; // R104B
@@ -277,7 +279,7 @@ function HostChat({ meetingId, d, onChange }: { meetingId: string; d: Live; onCh
         {!d.chat.length && <li className="text-[12.5px] text-subtle">{tr("meetings.no_messages_yet")}</li>}
         {d.chat.map((c) => (
           <li key={c.id} className={cn("group flex items-start gap-2 text-[13px]", c.hidden && "-mx-2 rounded-md border border-dashed border-line-strong px-2 py-1")}>
-            <div className="min-w-0 flex-1"><span className="font-medium">{c.authorName}</span>{c.authorKind === "member" && <span className="ml-1 text-[11px] text-brand-hover">{tr("meetings.host")}</span>} <span className="break-words">{c.body}</span>{c.hidden && <Badge className="ml-1">{tr("meetings.hidden_from_attendees")}</Badge>}</div>
+            <div className="min-w-0 flex-1"><span className="font-medium">{c.authorName}</span>{c.authorKind === "member" && <span className="ml-1 text-[11px] text-brand-hover">{tr("meetings.host")}</span>} <span className="break-words"><LinkedText text={c.body} newTabOnly /></span>{c.hidden && <Badge className="ml-1">{tr("meetings.hidden_from_attendees")}</Badge>}</div>
             {d.canManage && <Button size="sm" variant="ghost" onClick={() => void hide(c.id, !c.hidden)} aria-label={c.hidden ? tr("meetings.show_message") : tr("meetings.hide_message")}>{c.hidden ? tr("meetings.show") : tr("meetings.hide")}</Button>}
           </li>
         ))}
@@ -535,9 +537,14 @@ export function WebinarAttendeePage() {
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="overflow-hidden rounded-xl bg-[#0b0d12]">
           {join ? (
-            <LiveKitRoom serverUrl={join.url} token={join.token} connect audio={join.role === "panelist"} video={join.role === "panelist"} onDisconnected={() => setJoin(null)} data-lk-theme="default" className="h-full">
-              <Stage /><RoomAudioRenderer />
-            </LiveKitRoom>
+            <div className="relative h-full">
+              <LiveKitRoom serverUrl={join.url} token={join.token} connect audio={join.role === "panelist"} video={join.role === "panelist"} onDisconnected={() => setJoin(null)} data-lk-theme="default" className="h-full">
+                <div className="absolute right-2.5 top-2.5 z-20">
+                  <CallPipButton title={s.title} onLeave={() => setJoin(null)} showLabel className="h-8 bg-black/65 px-2.5 text-white hover:bg-black/80" testId="webinar-popout" />
+                </div>
+                <Stage /><RoomAudioRenderer />
+              </LiveKitRoom>
+            </div>
           ) : (
             <div className="flex min-h-60 flex-col items-center justify-center gap-3 p-6 text-center text-white">
               {s.phase === "upcoming" ? <><p className="text-[15px] font-semibold" data-testid="webinar-not-started">{tr("meetings.starts")} {when(s.startsAt)}</p><p className="text-[13px] text-white/70">{tr("meetings.the_stage_opens_15_minutes_before_the_start_you")}</p></>
@@ -585,9 +592,9 @@ function AttendeeQuestions({ token, s, onState }: { token: string; s: AttendeeSt
             <button type="button" onClick={() => void up(x.id)} disabled={x.mine || x.answered || x.hidden} aria-pressed={x.upvoted} aria-label={`Upvote, ${x.votes} so far`}
               className={cn("flex h-9 min-w-9 flex-col items-center justify-center rounded-md text-[12px] font-semibold tabular-nums disabled:opacity-60", x.upvoted ? "bg-brand-soft text-brand-hover" : "bg-fill")}>▲<span>{x.votes}</span></button>
             <div className="min-w-0 flex-1">
-              <p className="break-words text-[13px]">{x.body}</p>
+              <p className="break-words text-[13px]"><LinkedText text={x.body} newTabOnly /></p>
               <p className="text-[11.5px] text-muted">{x.mine ? tr("nav.you") : x.authorName}{x.answered && " · Answered"}{x.hidden && " · Hidden by the host"}</p>
-              {x.answer && <p className="mt-1 rounded-md bg-fill px-2 py-1 text-[12.5px]"><span className="font-medium">{tr("meetings.answer_2")} </span>{x.answer}</p>}
+              {x.answer && <p className="mt-1 rounded-md bg-fill px-2 py-1 text-[12.5px]"><span className="font-medium">{tr("meetings.answer_2")} </span><LinkedText text={x.answer} newTabOnly /></p>}
             </div>
           </li>
         ))}</ul>
@@ -637,7 +644,7 @@ function AttendeeChat({ token, s, onState }: { token: string; s: AttendeeState; 
     <div className="flex h-full flex-col">
       <ul className="flex-1 space-y-2">
         {!s.chat.length && <li className="text-[12.5px] text-subtle">{tr("meetings.no_messages_yet")}</li>}
-        {s.chat.map((c) => <li key={c.id} className="text-[13px]"><span className="font-medium">{c.authorName}</span>{c.host && <span className="ml-1 text-[11px] text-brand-hover">{tr("meetings.host")}</span>} <span className="break-words">{c.body}</span></li>)}
+        {s.chat.map((c) => <li key={c.id} className="text-[13px]"><span className="font-medium">{c.authorName}</span>{c.host && <span className="ml-1 text-[11px] text-brand-hover">{tr("meetings.host")}</span>} <span className="break-words"><LinkedText text={c.body} newTabOnly /></span></li>)}
         <li ref={end} aria-hidden="true" />
       </ul>
       {canSend ? (

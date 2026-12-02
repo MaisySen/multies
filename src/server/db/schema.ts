@@ -5357,6 +5357,19 @@ export const meetingRooms = sqliteTable("meeting_rooms", {
   index("meeting_rooms_org_unit_idx").on(t.orgId, t.unitId),
 ]);
 
+/** Wave M7: waiting room requests for permanent fixed-link meeting rooms when guestLobby is enabled. */
+export const meetingRoomLobby = sqliteTable("meeting_room_lobby", {
+  id: text("id").primaryKey(),
+  roomId: text("room_id").notNull().references(() => meetingRooms.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  guestName: text("guest_name").notNull(),
+  status: text("status", { enum: ["pending", "admitted", "denied"] }).notNull().default("pending"),
+  createdAt: ts("created_at").notNull(),
+  decidedBy: text("decided_by"),
+  decidedAt: ts("decided_at"),
+  roomKey: text("room_key"),
+}, (t) => [index("meeting_room_lobby_room_idx").on(t.roomId, t.status)]);
+
 /** Wave L (MPLAT-9 / MPLAT-11): workspace security, session, and retention policies. */
 export const orgSecurityPolicies = sqliteTable("org_security_policies", {
   orgId: text("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),

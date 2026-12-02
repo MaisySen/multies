@@ -303,7 +303,7 @@ export function AppLayout() {
             )}
             <Link to="/app/settings/account" className={auth0Only ? "inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover" : "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"}>Open Account and security</Link>
             <button className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
-              onClick={async () => { await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login"); }}>
+              onClick={async () => { await leaveCallForAccountChange(); await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login"); }}>
               {tr("common.sign_out")}
             </button>
           </div>
@@ -513,7 +513,7 @@ export function AppLayout() {
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
         {config.data?.navP2 && customiseMounted && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
         {hostsReady && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
-        {hostsReady && <Suspense fallback={null}><CallDockHost /></Suspense>}
+        <Suspense fallback={null}><CallDockHost /></Suspense>
     </div>
   );
 

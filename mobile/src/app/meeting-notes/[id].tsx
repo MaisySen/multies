@@ -53,18 +53,21 @@ export default function MeetingNotesScreen() {
             {n.notes.length ? n.notes.map((a, i) => <Bullet key={i} text={a} />) : <Text style={font.small}>{tr("m.notes.no_notes")}</Text>}
           </Section>
           <Section title={tr("m.notes.actions")} icon="check-square" testID="notes-actions">
-            {n.actionItems.length ? n.actionItems.map((a) => (
+            {n.actionItems.length ? n.actionItems.map((a) => {
+              const assigneeName = typeof a.assignee === "string" ? a.assignee : a.assignee?.name ?? null;
+              return (
               <Pressable key={a.key} disabled={!a.task} onPress={() => { if (a.task) { tick(); router.push(`/task/${a.task.id}`); } }} accessibilityRole={a.task ? "button" : undefined}
                 accessibilityLabel={a.task ? tr("m.notes.open_task_named", { name: a.title }) : a.title}
                 style={({ pressed }) => [st.action, pressed && { backgroundColor: colors.hover }]} testID={`notes-item-${a.key}`}>
                 <Icon name={a.task?.done ? "check-circle" : "circle"} size={20} color={a.task?.done ? colors.ok : colors.subtle} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={st.body}>{a.title || a.text}</Text>
-                  {a.assignee || a.due ? <Text style={st.meta}>{[a.assignee, a.due].filter(Boolean).join(", ")}</Text> : null}
+                  {assigneeName || a.due ? <Text style={st.meta}>{[assigneeName, a.due].filter(Boolean).join(", ")}</Text> : null}
                 </View>
                 {a.task ? <Badge label={a.task.ref} tone="brand" /> : null}
               </Pressable>
-            )) : <Text style={font.small}>{tr("m.notes.no_actions")}</Text>}
+            );
+            }) : <Text style={font.small}>{tr("m.notes.no_actions")}</Text>}
           </Section>
           <Section title={tr("m.notes.transcripts")} icon="message-square" testID="notes-transcripts">
             {rec.isLoading ? <Text style={font.small}>{tr("m.notes.loading")}</Text> : recordings.length ? recordings.map((r) => <Transcript key={r.id} r={r} />)

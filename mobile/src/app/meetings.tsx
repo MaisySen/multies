@@ -13,7 +13,7 @@ import { tr } from "@/i18n";
 export default function Meetings() {
   const q = useMeetings();
   const offline = useOffline();
-  const now = useNow(false);
+  const now = useNow(true);
   const header = <Stack.Screen options={{ title: tr("m.m3x.meetings"), headerRight: () => <IconButton icon="calendar" label={tr("m.cal.title")} onPress={() => router.push("/calendar")} testID="meetings-calendar" /> }} />;
   if (q.isPending) return <>{header}<Loading /></>;
   if (q.error) return <>{header}<EmptyState icon="alert-circle" title={tr("m.m3x.meetings_failed")} body={q.error.message} action={<Button label={tr("common.try_again")} variant="secondary" onPress={() => q.refetch()} />} /></>;
@@ -24,7 +24,7 @@ export default function Meetings() {
       {header}
       {offline ? <Banner text={tr("m.m3x.meetings_offline")} /> : null}
       {!q.data.videoEnabled ? <Banner tone="neutral" icon="info" text={tr("m.m3x.video_off")} /> : null}
-      <StartMeetingButton title={tr("m.m3x.quick_meeting")} testID="start-meeting-now" />
+      <StartMeetingButton title={tr("m.m3x.quick_meeting")} disabled={!q.data.videoEnabled} testID="start-meeting-now" />
       {list.length ? meetingDays(list, now).map((d) => (
         <View key={d.key} style={{ gap: space.sm }}>
           {/* R36: day headers, with a Today pill. */}
@@ -37,7 +37,7 @@ export default function Meetings() {
             <Text style={{ color: colors.subtle, fontSize: 13, lineHeight: lh(18) }}>{tr("m.m3x.n_meetings", { count: d.items.length })}</Text>
             <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong }} />
           </View>
-          {d.items.map((m) => <MeetingCard key={m.id} m={m} now={now} />)}
+          {d.items.map((m) => <MeetingCard key={`${m.id}:${m.startsAt}`} m={m} now={now} />)}
         </View>
       )) : (
         <EmptyState icon="video" art="calendar" title={tr("m.m3x.no_meetings")} body={tr("m.m3x.no_meetings_body")} />
