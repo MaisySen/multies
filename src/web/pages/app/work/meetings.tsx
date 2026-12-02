@@ -297,7 +297,7 @@ export function MeetingsPage() {
   const past = q.data?.meetings.filter((m) => !upcomingIds.has(m.id)) ?? [];
   return (
     <div>
-      <PageHeader title={tr("calendar.meetings")} description={tr("meetings.video_meetings_in_the_browser_started_from_a_thr")} actions={<div className="flex flex-wrap items-center gap-2"><Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(false); setOpen(true); }} data-testid="meeting-schedule"><IconCalendarClock className="h-4 w-4" />{tr("myday.schedule")}</Button>{webinarOn && <Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(true); setOpen(true); }} data-testid="meeting-new-webinar"><IconMegaphone className="h-4 w-4" />{tr("meetings.webinar")}</Button>}<Button className="max-sm:min-h-11" disabled={!!q.data && !q.data.videoEnabled} onClick={() => { setStarting(true); void startMeetingNow(navigate).finally(() => setStarting(false)); }} loading={starting} data-testid="meeting-start-now"><IconVideo className="h-4 w-4" />{tr("meetings.start_now")}</Button></div>} />
+      <PageHeader title={tr("calendar.meetings")} description={tr("meetings.video_meetings_in_the_browser_started_from_a_thr")} actions={<div className="flex flex-wrap items-center gap-2"><Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(false); setOpen(true); }} data-testid="meeting-schedule"><IconCalendarClock className="h-4 w-4" />{tr("myday.schedule")}</Button>{webinarOn && <Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(true); setOpen(true); }} data-testid="meeting-new-webinar"><IconMegaphone className="h-4 w-4" />{tr("meetings.webinar")}</Button>}<Button className="max-sm:min-h-11" onClick={() => { setStarting(true); void startMeetingNow(navigate).finally(() => setStarting(false)); }} loading={starting} data-testid="meeting-start-now"><IconVideo className="h-4 w-4" />{tr("meetings.start_now")}</Button></div>} />
       <CallMinutesUsage className="-mt-3 mb-4" />
       {q.data && !q.data.videoEnabled && <Card className="mb-4 flex items-start gap-3 p-4 text-[13px] text-muted" data-testid="meetings-off"><IconVideoOff className="mt-0.5 h-4 w-4 shrink-0" />{videoOff()}</Card>}
       {q.isPending ? <Skeleton className="h-40" /> : q.error || !q.data ? <Card data-testid="meetings-error"><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : !q.data.meetings.length ? (
@@ -377,7 +377,7 @@ function ScheduleDialog({ open, onClose, onMade, webinar: startAsWebinar = false
     } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onClose={onClose} title={isWebinar ? tr("meetings.schedule_a_webinar") : tr("meetings.schedule_a_meeting")} footer={hasGuests && !isWebinar ? <><Button variant="ghost" onClick={() => void save(false)} loading={busy}>{tr("meetings.save_without_inviting")}</Button><Button onClick={() => void save(true)} loading={busy}>{tr("meetings.save_and_send_invites")}</Button></> : <><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void save(false)} loading={busy}>{isWebinar ? tr("meetings.schedule_a_webinar") : tr("meetings.schedule_a_meeting")}</Button></>}>
+    <Dialog open={open} onClose={onClose} title={isWebinar ? tr("meetings.schedule_a_webinar") : tr("meetings.schedule_a_meeting")} footer={hasGuests && !isWebinar ? <><Button variant="ghost" onClick={() => void save(false)} loading={busy}>{tr("meetings.save_without_inviting")}</Button><Button onClick={() => void save(true)} loading={busy}>{tr("meetings.save_and_send_invites")}</Button></> : <><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void save(false)} loading={busy}>{tr("meetings.save_without_inviting")}</Button></>}>
       <div className="space-y-3">
         <Field label={tr("common.title")}>{(fp) => (<Input {...fp} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={isWebinar ? tr("meetings.webinar") : tr("mywork.meeting")} />)}</Field>
         {webinarOn && (
@@ -483,7 +483,7 @@ export function MeetingPage() {
       </div>
     );
   }
-  if (prejoin) return <div className="py-2">{accountKept}<PreJoin title={m.title} who={{ mode: "member", name: me.data?.user?.name || me.data?.user?.email || "you", workspace: me.data?.organization?.name }} inCall={inCall.data?.participants.map((p) => p.name)} busy={busy} footnote={PREJOIN_NOTE} onJoin={(p) => void enter(p)} onCancel={() => setPrejoin(false)} /></div>;
+  if (prejoin && m.videoEnabled) return <div className="py-2">{accountKept}<PreJoin title={m.title} who={{ mode: "member", name: me.data?.user?.name || me.data?.user?.email || "you", workspace: me.data?.organization?.name }} inCall={inCall.data?.participants.map((p) => p.name)} busy={busy} footnote={PREJOIN_NOTE} onJoin={(p) => void enter(p)} onCancel={() => setPrejoin(false)} /></div>;
   const source = m.source ? (m.source.type === "task" ? { to: `/app/tasks?task=${m.source.id}`, label: tr("meetings.the_task") } : m.source.type === "contact" ? { to: `/app/contacts/${m.source.id}`, label: tr("meetings.the_contact") } : { to: `/app/mail?thread=${m.source.id}`, label: tr("meetings.the_thread") }) : null;
   return (
     <div data-testid="meeting-page">

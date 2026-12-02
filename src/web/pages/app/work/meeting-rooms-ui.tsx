@@ -215,7 +215,7 @@ export function RoomCallPage() {
         title: joined.room.title || q.data?.title || "Meeting room",
         path: `/app/rooms/${id}`,
         kind: "room",
-        returnPath: `/app/rooms/${id}`,
+        returnPath: "/app/meetings",
         join: { url: joined.url, token: joined.token, room: joined.room.id },
         prefs: p,
         view: "full",

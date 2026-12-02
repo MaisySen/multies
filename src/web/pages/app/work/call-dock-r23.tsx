@@ -446,7 +446,7 @@ function DockWindow({ ask, session }: { ask: ReturnType<typeof useCallDock>; ses
     setPhoneCollapsed(false);
     if (docked) {
       setCallView(docked.meetingId, "full");
-      navigate(docked.returnPath || docked.path);
+      navigate(docked.path);
       return;
     }
     const targetPath = call.path;
