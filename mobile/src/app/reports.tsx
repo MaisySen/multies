@@ -5,7 +5,7 @@ import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Card, Loading, Segmented } from "@/components/ui";
+import { Badge, Banner, Card, Loading, Segmented } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ProgressBar, ScreenHeader } from "@/components/m3-ui";
 import { formatDurationHours } from "@/lib/mpar5";
@@ -59,11 +59,16 @@ export default function ReportsScreen() {
           <Loading label="Loading reports" rows={5} variant="task" />
         ) : (
           <>
-            <View style={st.kpiGrid}>
-              <KpiBox label="Open tasks" value={String(r.tasks.open)} />
-              <KpiBox label="Completed" value={String(r.tasks.completedInRange)} tone="ok" />
-              <KpiBox label="Overdue" value={String(r.tasks.overdue)} tone={r.tasks.overdue > 0 ? "bad" : "ok"} />
-              <KpiBox label="Hours logged" value={formatDurationHours(r.time.totalSeconds)} />
+            {workloadQ.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load team workload." /> : null}
+            <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
+              <View style={st.kpiRow}>
+                <KpiBox label="Open tasks" value={String(r.tasks.open)} />
+                <KpiBox label="Completed" value={String(r.tasks.completedInRange)} tone="ok" />
+              </View>
+              <View style={st.kpiRow}>
+                <KpiBox label="Overdue" value={String(r.tasks.overdue)} tone={r.tasks.overdue > 0 ? "bad" : "ok"} />
+                <KpiBox label="Hours logged" value={formatDurationHours(r.time.totalSeconds)} />
+              </View>
             </View>
 
             {r.tasks.byStatus.length ? (
@@ -90,8 +95,8 @@ export default function ReportsScreen() {
                 <Text style={font.headline}>Deals pipeline</Text>
                 <Badge label={r.deals.currency} />
               </View>
-              <Text style={font.body}>Open ({r.deals.openCount}): ${r.deals.openValue.toLocaleString()}</Text>
-              <Text style={font.small}>Won total: ${r.deals.wonValue.toLocaleString()}</Text>
+              <Text style={font.body}>Open ({r.deals.openCount}): {r.deals.currency} {r.deals.openValue.toLocaleString()}</Text>
+              <Text style={font.small}>Won total: {r.deals.currency} {r.deals.wonValue.toLocaleString()}</Text>
             </Card>
 
             {wl?.people?.length ? (
@@ -142,7 +147,7 @@ function KpiBox({ label, value, tone }: { label: string; value: string; tone?: "
 }
 
 const st = StyleSheet.create({
-  kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingHorizontal: space.lg },
-  kpiBox: { width: "48%", gap: 4, padding: space.md },
+  kpiRow: { flexDirection: "row", gap: space.md },
+  kpiBox: { flex: 1, flexBasis: 0, gap: 4, padding: space.md },
   kpiVal: { fontSize: 24, fontWeight: "700", color: colors.fg, fontVariant: ["tabular-nums"] },
 });

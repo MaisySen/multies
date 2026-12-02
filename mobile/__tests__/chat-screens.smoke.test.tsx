@@ -44,7 +44,7 @@ it("chat list shows channels, then DMs, with unread counts and mentions, and ope
   expect(screen.getByLabelText("markets")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("channel-chn_general"));
   expect(mockPush).toHaveBeenCalledWith({ pathname: "/chat/[id]", params: { id: "chn_general" } });
-  await fireEvent.press(screen.getByTestId("new-dm-button"));
+  await fireEvent.press(screen.getByTestId("new-dm"));
   expect(mockPush).toHaveBeenCalledWith("/chat/new");
 });
 

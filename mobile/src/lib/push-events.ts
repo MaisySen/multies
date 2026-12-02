@@ -36,8 +36,7 @@ export function routeForPush(d: PushData): string | null {
   if (d.type === "automation.email" && d.id.startsWith("msg_")) return `/thread/${id}`;
   // Chat pushes carry the chat message id; that screen looks it up and opens the channel (and thread).
   if (d.type.startsWith("chat.")) return `/chat/message/${id}`;
-  // There is no goals screen on the phone yet, so a goal update opens the notifications inbox.
-  if (d.type === "goal.updated") return "/notifications";
+  if (d.type === "goal.updated") return "/goals";
   return null;
 }
 

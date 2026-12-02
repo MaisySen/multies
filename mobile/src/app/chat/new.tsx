@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Button, EmptyState, Field, Icon, Loading } from "@/components/ui";
 import { useChatPeople, useStartDm } from "@/lib/queries";
-import { colors, font, space } from "@/theme";
+import { colors, font, space, TOUCH } from "@/theme";
 import { dmErrorText } from "@/lib/moderation";
 import { tr } from "@/i18n";
 
 /** Start a direct message with one or more teammates. Opens the existing DM if there is one. */
 export default function NewDirectMessage() {
+  const insets = useSafeAreaInsets();
   const people = useChatPeople();
   const start = useStartDm();
   const [picked, setPicked] = useState<string[]>([]);
@@ -23,7 +25,14 @@ export default function NewDirectMessage() {
     onSuccess: ({ channel }) => router.replace({ pathname: "/chat/[id]", params: { id: channel.id } }),
   });
   return (
-    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl * 2 }} keyboardShouldPersistTaps="handled" testID="new-dm-screen">
+    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }} keyboardShouldPersistTaps="handled" testID="new-dm-screen">
+      <Stack.Screen options={{
+        headerLeft: () => (
+          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={tr("common.cancel")} style={{ minHeight: TOUCH, minWidth: TOUCH, justifyContent: "center" }} testID="new-dm-cancel">
+            <Text style={{ color: colors.brand, fontSize: 17 }}>{tr("common.cancel")}</Text>
+          </Pressable>
+        ),
+      }} />
       <Field label={tr("m.chat.to")} placeholder={tr("m.chat.search_your_team")} value={filter} onChangeText={setFilter} autoCapitalize="none" testID="dm-filter" />
       {list.length ? list.map((p) => {
         const on = picked.includes(p.id);

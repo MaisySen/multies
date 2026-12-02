@@ -4,7 +4,7 @@
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, EmptyState, Loading } from "@/components/ui";
+import { Badge, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { m4s } from "@/components/m4-ui";
@@ -16,7 +16,7 @@ export default function SpaceDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const q = useSpaceDetail(id ?? "");
-  const header = <ScreenHeader title={q.data?.unit.name ?? "Team Space"} />;
+  const header = <ScreenHeader title={q.data?.unit.name ?? "Team Space"} back="Spaces" />;
 
   if (q.isError) {
     return (
@@ -40,15 +40,13 @@ export default function SpaceDetailScreen() {
           <Loading label="Loading space" rows={5} variant="task" />
         ) : (
           <>
-            {d.unit.description ? (
-              <View style={st.descBox}>
-                <Text style={font.body}>{d.unit.description}</Text>
-                <View style={{ flexDirection: "row", gap: 6, marginTop: 6 }}>
-                  <Badge label={d.canManage ? "Lead" : d.isMember ? "Member" : "Viewer"} tone="brand" />
-                  <Badge label={`${d.members.length} members`} />
-                </View>
+            <View style={st.descBox}>
+              {d.unit.description ? <Text style={[font.body, { marginBottom: 6 }]}>{d.unit.description}</Text> : null}
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                <Badge label={d.canManage ? "Lead" : d.isMember ? "Member" : "Viewer"} tone="brand" />
+                <Badge label={`${d.members.length} members`} />
               </View>
-            ) : null}
+            </View>
 
             <InsetGroup header="Projects">
               {d.projects.length ? (
@@ -113,11 +111,11 @@ export default function SpaceDetailScreen() {
                     tile="blue"
                     label={m.name || m.email}
                     sub={m.email}
-                    value={m.role}
+                    value={m.role === "owner" ? "Owner" : m.role === "admin" ? "Admin" : m.role === "member" ? "Member" : m.role}
                   />
                 ))
               ) : (
-                <EmptyState icon="users" title="No members yet" body="Add members in Team settings." />
+                <View style={st.emptyRow}><Text style={font.small}>No members yet.</Text></View>
               )}
             </InsetGroup>
           </>

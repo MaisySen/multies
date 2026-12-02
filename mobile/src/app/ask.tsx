@@ -4,7 +4,7 @@
  * with linked source citations, human-approved Action Preview Cards, and Save as Doc.
  */
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
@@ -125,7 +125,7 @@ export default function AskScreen() {
   const prompts = [...(s.prompts?.builtIn ?? []), ...(s.prompts?.mine ?? [])].slice(0, 6);
 
   return (
-    <View style={st.screen} testID="ask-screen">
+    <KeyboardAvoidingView style={st.screen} behavior={Platform.OS === "ios" ? "padding" : undefined} testID="ask-screen">
       {header}
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xl }}>
         {offline ? <Banner text="You are offline. Workspace AI needs a connection." /> : null}
@@ -164,7 +164,7 @@ export default function AskScreen() {
           <View style={{ gap: space.sm }} testID="ask-prompts">
             <Text style={[font.tiny, { color: colors.muted, fontWeight: "600" }]}>TRY ASKING</Text>
             {prompts.map((p) => (
-              <Pressable key={p.id} onPress={() => void send(p.text)} style={st.promptCard} testID={`ask-prompt-${p.id}`}>
+              <Pressable key={p.id} onPress={() => void send(p.text)} accessibilityRole="button" style={st.promptCard} testID={`ask-prompt-${p.id}`}>
                 <Icon name="sparkle" size={16} color={colors.brand} />
                 <View style={{ flex: 1 }}>
                   <Text style={font.headline}>{p.title}</Text>
@@ -211,7 +211,7 @@ export default function AskScreen() {
                       label={tr("m.mpar4.ask_apply")}
                       onPress={() => actions.applyProposal.mutate({ id: p.id })}
                       loading={actions.applyProposal.isPending}
-                      style={{ flex: 1, minHeight: 40 }}
+                      style={{ flex: 1 }}
                       testID={`ask-proposal-apply-${p.id}`}
                     />
                     <Button
@@ -219,7 +219,6 @@ export default function AskScreen() {
                       variant="secondary"
                       onPress={() => actions.dismissProposal.mutate(p.id)}
                       loading={actions.dismissProposal.isPending}
-                      style={{ minHeight: 40 }}
                       testID={`ask-proposal-dismiss-${p.id}`}
                     />
                   </View>
@@ -239,10 +238,10 @@ export default function AskScreen() {
                     <Button
                       label={c.actionLabel || tr("m.mpar4.ask_apply")}
                       onPress={() => actions.applyCard.mutate({ id: c.id })}
-                      style={{ flex: 1, minHeight: 40 }}
+                      style={{ flex: 1 }}
                       testID={`ask-card-apply-${c.id}`}
                     />
-                    <Button label={tr("m.mpar4.ask_dismiss")} variant="secondary" onPress={() => actions.dismissCard.mutate(c.id)} style={{ minHeight: 40 }} />
+                    <Button label={tr("m.mpar4.ask_dismiss")} variant="secondary" onPress={() => actions.dismissCard.mutate(c.id)} />
                   </View>
                 ) : null}
               </View>
@@ -252,8 +251,8 @@ export default function AskScreen() {
               <Pressable
                 onPress={async () => {
                   try {
-                    const out = await actions.saveToDoc.mutateAsync({ messageId: m.id, share: true });
-                    setStatusNotice(`Saved to Docs (${out.docId}).`);
+                    await actions.saveToDoc.mutateAsync({ messageId: m.id, share: true });
+                    setStatusNotice("Saved to Docs.");
                   } catch (e) {
                     setFormError(e instanceof Error ? e.message : "Could not save doc.");
                   }
@@ -295,7 +294,7 @@ export default function AskScreen() {
           />
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -311,7 +310,7 @@ const st = StyleSheet.create({
   sourcesWrap: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
   sourceChip: { backgroundColor: colors.brandSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill },
   proposalCard: { backgroundColor: colors.elevated, padding: space.md, borderRadius: radius.md, gap: 4, borderWidth: 1, borderColor: colors.lineStrong },
-  saveDocBtn: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: space.sm },
+  saveDocBtn: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: space.sm },
   composer: { backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.xs },
   input: { flex: 1, minHeight: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.bg, color: colors.fg, paddingHorizontal: space.md, fontSize: 15 },
 });

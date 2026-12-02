@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar, Banner, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, SectionTitle } from "@/components/ui";
+import { useCollapse } from "@/components/chrome";
 import { NotificationBell } from "@/components/notification-bell";
 import { useChatChannels } from "@/lib/queries";
 import { useOffline } from "@/lib/offline";
@@ -18,31 +19,34 @@ export default function Chat() {
   const offline = useOffline();
   const { mode } = useSession();
   const insets = useSafeAreaInsets();
-  const header = <LargeTitle title={tr("m.chat.chat")} top={insets.top} right={(
+  const collapse = useCollapse();
+  const header = <LargeTitle title={tr("m.chat.chat")} top={insets.top} collapsed={collapse.collapsed} right={(
     <>
       <NotificationBell />
       <IconButton icon="edit" label={tr("m.chat.new_message")} onPress={() => router.push("/chat/new")} testID="new-dm" />
     </>
   )} />;
-  if (q.isPending) return <>{header}<Loading label={tr("m.chat.loading_chat")} /></>;
-  if (q.error) return <>{header}<EmptyState icon="alert-circle" title={tr("m.chat.couldn_t_load_chat")} body={q.error.message} action={<Button label={tr("m.chat.try_again")} variant="secondary" onPress={() => q.refetch()} />} /></>;
+  if (q.isPending) return <View style={{ flex: 1, backgroundColor: colors.bg }}>{header}<Loading label={tr("m.chat.loading_chat")} /></View>;
+  if (q.error) return <View style={{ flex: 1, backgroundColor: colors.bg }}>{header}<EmptyState icon="alert-circle" title={tr("m.chat.couldn_t_load_chat")} body={q.error.message} action={<Button label={tr("m.chat.try_again")} variant="secondary" onPress={() => q.refetch()} />} /></View>;
   const { channels, dms } = groupChannels(q.data);
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: space.xxl * 2 }} testID="chat-list"
-      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {header}
-      {offline ? <Banner text={tr("m.chat.you_re_offline_this_is_the_chat_list_saved_on_th")} /> : null}
-      {mode === "sample" ? <Text style={[font.tiny, { marginHorizontal: space.lg, marginTop: space.md }]}>{tr("m.chat.sample_workspace_messages_you_send_stay_on_this")}</Text> : null}
-      <SectionTitle>{tr("m.chat.channels")}</SectionTitle>
-      {channels.length ? channels.map((c) => <ChannelRow key={c.id} c={c} />) : <Text style={[font.small, { marginHorizontal: space.lg }]}>{tr("m.chat.no_channels_yet_make_one_on_the_web")}</Text>}
-      <SectionTitle>{tr("m.chat.direct_messages")}</SectionTitle>
-      {dms.length ? dms.map((c) => <ChannelRow key={c.id} c={c} />) : (
-        <Text style={[font.small, { marginHorizontal: space.lg }]}>{tr("m.chat.no_direct_messages_yet")}</Text>
-      )}
-      <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg }}>
-        <Button label={tr("m.chat.new_message")} icon="edit" variant="secondary" onPress={() => router.push("/chat/new")} testID="new-dm-button" />
-      </View>
-    </ScrollView>
+      <ScrollView {...collapse.scrollProps} contentContainerStyle={{ paddingBottom: space.xxl * 2 }} testID="chat-list"
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />}>
+        {offline ? <Banner text={tr("m.chat.you_re_offline_this_is_the_chat_list_saved_on_th")} /> : null}
+        {mode === "sample" ? <Text style={[font.tiny, { marginHorizontal: space.lg, marginTop: space.md }]}>{tr("m.chat.sample_workspace_messages_you_send_stay_on_this")}</Text> : null}
+        <SectionTitle>{tr("m.chat.channels")}</SectionTitle>
+        {channels.length ? channels.map((c) => <ChannelRow key={c.id} c={c} />) : <Text style={[font.small, { marginHorizontal: space.lg }]}>{tr("m.chat.no_channels_yet_make_one_on_the_web")}</Text>}
+        <SectionTitle>{tr("m.chat.direct_messages")}</SectionTitle>
+        {dms.length ? dms.map((c) => <ChannelRow key={c.id} c={c} />) : (
+          <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
+            <Text style={font.small}>{tr("m.chat.no_direct_messages_yet")}</Text>
+            <Button label={tr("m.chat.new_message")} icon="edit" variant="secondary" onPress={() => router.push("/chat/new")} testID="new-dm-button" />
+          </View>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 

@@ -133,8 +133,9 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
         const on = o.id === value;
         return (
           <Pressable key={o.id} onPress={() => onChange(o.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={o.label} hitSlop={4}
-            style={[styles.segment, { minHeight: TOUCH }, on && { backgroundColor: colors.hover }]}>
-            <Text style={{ color: on ? colors.fg : colors.muted, fontWeight: on ? "600" : "500", fontSize: 14 }}>{o.label}</Text>
+            style={[styles.segment, on && { backgroundColor: colors.hover }]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2}
+              style={{ color: on ? colors.fg : colors.muted, fontWeight: on ? "600" : "500", fontSize: 14 }}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -252,11 +253,10 @@ export function LargeTitle({ title, subtitle, right, top = 0, collapsed = false 
   // R34: once the list scrolls, the large title folds into a compact, translucent bar with a hairline edge.
   if (collapsed) {
     return (
-      <View testID="large-title-collapsed" style={{ paddingTop: top, paddingHorizontal: space.md, height: top + 48, flexDirection: "row", alignItems: "center", gap: space.sm,
+      <View testID="large-title-collapsed" style={{ paddingTop: top, paddingLeft: space.lg, paddingRight: space.sm, minHeight: top + 48, flexDirection: "row", alignItems: "center", gap: space.sm,
         backgroundColor: hasBarBlur() ? withAlpha(colors.surface, 0.55) : colors.surface, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth, opacity: 0.98 }}>
         <BarBlur />
-        <View style={{ flex: 1 }} />
-        <Text style={[font.headline, { position: "absolute", left: 96, right: 96, top: top + 13, textAlign: "center" }]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
+        <Text style={[font.headline, { flex: 1 }]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
         {right ? <View style={{ flexDirection: "row", alignItems: "center" }}>{right}</View> : null}
       </View>
     );
@@ -283,7 +283,7 @@ export const styles = StyleSheet.create({
   button: { minHeight: TOUCH + 4, borderRadius: radius.md, paddingHorizontal: space.lg, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm, borderWidth: 1 },
   buttonText: { fontSize: 16, fontWeight: "600" },
   iconButton: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, alignItems: "center", justifyContent: "center" },
-  iconBadge: { position: "absolute", top: 9, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.bad, borderWidth: 2, borderColor: colors.bg },
+  iconBadge: { position: "absolute", top: 9, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.bad, borderWidth: 1.5, borderColor: colors.surface },
   label: { color: colors.muted, fontSize: 14, fontWeight: "500" },
   input: { minHeight: TOUCH + 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface, color: colors.fg, paddingHorizontal: space.md, fontSize: 16 },
   error: { color: colors.bad, fontSize: 13 },
@@ -295,7 +295,7 @@ export const styles = StyleSheet.create({
   tile: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
   emptyIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandSoft, alignItems: "center", justifyContent: "center", marginBottom: space.xs },
   segmented: { flexDirection: "row", gap: 4, padding: 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
-  segment: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  segment: { flex: 1, minHeight: TOUCH, paddingHorizontal: 6, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   chip: { flexDirection: "row", gap: 6, alignItems: "center", minHeight: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.lineStrong },
   banner: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 10 },
   section: { color: colors.subtle, fontSize: 13, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.6, marginTop: space.xl, marginBottom: space.sm, marginHorizontal: space.lg },

@@ -5,7 +5,7 @@
 import { Alert, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
+import { Badge, Banner, Button, Card, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { useAccountSecurity } from "@/lib/mpar5-queries";
@@ -72,6 +72,9 @@ export default function SecurityDevicesScreen() {
           <Loading label="Loading security status" rows={4} variant="task" />
         ) : (
           <>
+            {mfa.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load two-step sign-in status." /> : null}
+            {passkeys.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load passkeys." /> : null}
+            {sessions.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load signed-in devices." /> : null}
             <View testID="sec-mfa-card">
             <Card style={{ marginHorizontal: space.lg, gap: space.sm }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -95,7 +98,8 @@ export default function SecurityDevicesScreen() {
                     tile="indigo"
                     label={method.name || method.type}
                     sub={method.createdAt ? `Added ${shortDate(method.createdAt)}` : method.type}
-                    value="Remove"
+                    chevron={false}
+                    right={<Text style={{ color: colors.bad, fontSize: 15, fontWeight: "600" }}>Remove</Text>}
                     onPress={() => {
                       warning();
                       Alert.alert("Remove method?", method.name || method.type, [
@@ -125,7 +129,9 @@ export default function SecurityDevicesScreen() {
                   />
                 ))
               ) : (
-                <EmptyState icon="key" title="No passkeys registered" body="Passkeys added with your identity provider appear here." />
+                <View style={{ padding: space.lg }}>
+                  <Text style={font.small}>No passkeys registered yet.</Text>
+                </View>
               )}
             </InsetGroup>
 
@@ -136,8 +142,10 @@ export default function SecurityDevicesScreen() {
                   icon="smartphone"
                   tile={ses.current ? "green" : "gray"}
                   label={ses.userAgent || "Unknown device"}
-                  sub={`${ses.ipAddress || "Unknown IP"} | Active ${shortDate(ses.updatedAt)}`}
-                  value={ses.current ? "This device" : "Sign out"}
+                  sub={`${ses.ipAddress || "Unknown IP"} · Active ${shortDate(ses.updatedAt)}`}
+                  value={ses.current ? "This device" : undefined}
+                  chevron={false}
+                  right={!ses.current ? <Text style={{ color: colors.bad, fontSize: 15, fontWeight: "600" }}>Sign out</Text> : undefined}
                   onPress={
                     ses.current
                       ? undefined

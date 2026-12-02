@@ -3,6 +3,12 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.22 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 2 Dec 2026
+
+- Cleaner navigation and zero duplicate buttons: merged overlapping More menu links, opened single-page sections like Settings directly, registered missing signed-in screens, and removed duplicate headers and CTAs across Tasks, Chat, Helpdesk, Account, Team, and Domains.
+- Working Connections and Settings flows: fixed in-app OAuth reconnect with confirmation prompts for disconnects, added mailbox sync and reconnect actions, rebuilt Settings with grouped rows, and fixed Community rules and Admin Console deep links.
+- Consistent mobile UI and keyboard handling: unified Social tabs into one strip, replaced raw modal overlays with safe-area sheets, fixed double padding and dark-mode button contrast, and added keyboard avoidance across reply and composer screens.
+
 ## 1.10.21 (OTA, runs on Android versionCode 16 and iOS build 20), 2 Dec 2026
 
 - Tasks overhaul on mobile: Space, Project and Sprint switcher, custom project statuses, inline quick-add, Filter/Group/Sort/Saved Views sheet, one-tap row quick actions, multi-select bulk actions, and pull-to-refresh on Board view.

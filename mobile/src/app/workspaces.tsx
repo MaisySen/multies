@@ -57,8 +57,8 @@ export default function Workspaces() {
             <Pressable key={w.id} onPress={() => open(w)} disabled={!!busy} testID={`workspace-${w.id}`}
               accessibilityRole="button" accessibilityState={{ selected: on, busy: busy === w.id }} accessibilityLabel={`${w.name}, ${ROLE[w.role] ?? w.role}${on ? ", open now" : ""}`}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.md, minHeight: TOUCH + 12, backgroundColor: pressed ? colors.hover : colors.surface, borderTopWidth: i === 0 ? 0 : 0.5, borderTopColor: colors.line })}>
-              <View style={{ width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: on ? colors.brand : colors.brandSoft }}>
-                <Text style={{ color: on ? "#fff" : colors.brand, fontWeight: "700", fontSize: 14 }}>{w.name.slice(0, 1).toUpperCase()}</Text>
+              <View style={{ width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: on ? colors.brandFill : colors.brandSoft }}>
+                <Text style={{ color: on ? colors.brandFg : colors.brand, fontWeight: "700", fontSize: 14 }}>{w.name.slice(0, 1).toUpperCase()}</Text>
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ color: colors.fg, fontSize: 16, fontWeight: on ? "600" : "400" }} numberOfLines={1}>{w.name}</Text>
@@ -70,7 +70,7 @@ export default function Workspaces() {
         })}
       </View>
       {error ? <Text style={{ color: colors.bad, fontSize: 14, marginHorizontal: space.sm }} accessibilityLiveRegion="polite" testID="workspace-switch-error">{error}</Text> : null}
-      <Text style={[font.small, { marginHorizontal: space.sm }]}>Tap a workspace to open it on this phone. Your other devices stay where they are. To make a new workspace or invite people, use Multies on the web.</Text>
+      <Text style={[font.small, { marginHorizontal: space.sm }]}>Tap a workspace to open it on this phone. Your other devices stay where they are. To create a new workspace, use Multies on the web.</Text>
     </ScrollView>
   );
 }

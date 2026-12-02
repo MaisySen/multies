@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
-import { Alert, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { success, warning } from "@/lib/haptics";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Field } from "@/components/ui";
 import { useAssignees, useProjects, useTaskMutations } from "@/lib/queries";
 import { parseQuickAdd, quickAddToTask } from "@/lib/quick-add";
 import { isAgentLike, pickable } from "@/lib/assignees"; // Round 2 (PR 23)
-import { colors, font, space } from "@/theme";
+import { colors, font, space, TOUCH } from "@/theme";
 
 export default function NewTask() {
+  const insets = useSafeAreaInsets();
   const { create } = useTaskMutations();
   const projects = useProjects();
   const assignees = useAssignees();
@@ -35,7 +37,14 @@ export default function NewTask() {
     if (router.canGoBack()) router.back(); else router.replace("/tasks" as never);
   };
   return (
-    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
+      <Stack.Screen options={{
+        headerLeft: () => (
+          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Cancel" style={{ minHeight: TOUCH, minWidth: TOUCH, justifyContent: "center" }} testID="new-task-cancel">
+            <Text style={{ color: colors.brand, fontSize: 17 }}>Cancel</Text>
+          </Pressable>
+        ),
+      }} />
       <Field label="Title" testID="task-title" value={title} onChangeText={(v) => { setTitle(v); if (error) setError(null); }} autoFocus placeholder="Call Jordan tomorrow 3pm #ops !high" returnKeyType="done" onSubmitEditing={save} />
       {parsed.chips.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: -space.sm }} testID="quick-add-chips" accessibilityLabel={`Understood: ${parsed.chips.map((c) => c.text).join(", ")}`}>

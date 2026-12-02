@@ -66,6 +66,7 @@ export function notificationTarget(n: AppNotification, webBase: string): Notific
       case "chat_message": return { kind: "route", href: { pathname: "/chat/message/[id]", params: { id } } };
       case "approval": return { kind: "route", href: { pathname: "/approval/[id]", params: { id } } };
       case "message": return { kind: "route", href: { pathname: "/thread/[id]", params: { id } } };
+      case "goal": return { kind: "route", href: { pathname: "/goals" } };
     }
   }
   if (n.link && n.link.startsWith("/")) return { kind: "web", url: `${webBase}${n.link}` };

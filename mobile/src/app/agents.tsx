@@ -4,7 +4,7 @@
 import { Alert, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
+import { Badge, Banner, Button, Card, EmptyState, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { tick } from "@/lib/haptics";
@@ -66,6 +66,7 @@ export default function AgentsScreen() {
           </View>
         </View>
 
+        {members.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load workspace agent members." /> : null}
         {inboxes.isPending ? (
           <Loading label="Loading agents" rows={4} variant="task" />
         ) : !inboxList.length && !memberList.length ? (
@@ -87,10 +88,11 @@ export default function AgentsScreen() {
                       {a.address ? <Text style={font.small}>{a.address}</Text> : null}
                       {a.description ? <Text style={font.small}>{a.description}</Text> : null}
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                        <Text style={font.tiny}>Approval: {a.approvalMode ?? "always"}{a.pendingApprovals ? ` | ${a.pendingApprovals} waiting` : ""}</Text>
+                        <Text style={font.tiny}>Approval: {a.approvalMode ?? "always"}{a.pendingApprovals ? ` · ${a.pendingApprovals} waiting` : ""}</Text>
                         <Button
                           label={isPaused ? "Resume" : "Pause"}
                           variant="secondary"
+                          loading={toggleInbox.isPending && toggleInbox.variables?.id === a.id}
                           onPress={() => flipInbox(a.id, isPaused)}
                           testID={`agent-toggle-${a.id}`}
                         />
@@ -112,7 +114,11 @@ export default function AgentsScreen() {
                     label={m.name}
                     sub={m.title ?? m.email}
                     value={m.paused ? "Paused" : "Active"}
-                    onPress={() => flipMember(m.userId, !!m.paused)}
+                    toggle={{
+                      value: !m.paused,
+                      disabled: toggleMember.isPending && toggleMember.variables?.userId === m.userId,
+                      onChange: () => flipMember(m.userId, !!m.paused),
+                    }}
                     testID={`team-agent-${m.userId}`}
                   />
                 ))}

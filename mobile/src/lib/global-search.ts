@@ -85,6 +85,8 @@ export type PhoneTarget =
  * Reads the result's web link (the server's `url`) and finds the phone screen for it. Mail opens the thread, tasks the
  * task, docs the doc reader, chat the channel, contacts the contact; anything else opens on the web.
  */
+const DOC_STATIC = new Set(["links", "help-center", "sites"]);
+
 export function phoneTarget(item: Pick<SearchItem, "type" | "id" | "url">): PhoneTarget {
   const url = item.url || "";
   const [path, qs = ""] = url.split("?");
@@ -96,7 +98,7 @@ export function phoneTarget(item: Pick<SearchItem, "type" | "id" | "url">): Phon
   const id = seg[2] ? decodeURIComponent(seg[2]) : "";
   if (area === "mail" && params.get("m")) return { kind: "screen", pathname: "/thread/[id]", params: { id: params.get("m")! } };
   if (area === "tasks" && params.get("task")) return { kind: "screen", pathname: "/task/[id]", params: { id: params.get("task")! } };
-  if (area === "docs" && id) return { kind: "screen", pathname: "/doc/[id]", params: { id } };
+  if (area === "docs" && id && !DOC_STATIC.has(id)) return { kind: "screen", pathname: "/doc/[id]", params: { id } };
   if (area === "chat" && id) return { kind: "screen", pathname: "/chat/[id]", params: { id } };
   if (area === "contacts" && id && id !== "invoices") return { kind: "screen", pathname: "/contact/[id]", params: { id } };
   // MPAR2: deals open the deal, invoices the invoice; any other page the app has a screen for opens that screen.

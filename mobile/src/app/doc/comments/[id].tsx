@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
-import { Badge, Button, EmptyState, Loading } from "@/components/ui";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Badge, Button, EmptyState, IconButton, Loading } from "@/components/ui";
 import { useSession } from "@/lib/session";
 import { useWebConfig } from "@/lib/web-config";
 import { useOffline } from "@/lib/offline";
@@ -16,6 +17,7 @@ import { colors, radius, space } from "@/theme";
  */
 export default function DocComments() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
   const { me } = useSession();
   const cfg = useWebConfig();
   const on = !!me?.organization && !!cfg.data?.docsPlus;
@@ -88,6 +90,7 @@ export default function DocComments() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
+      <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={() => router.back()} testID="comments-close" /> }} />
       <ScrollView contentContainerStyle={{ paddingVertical: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />}>
         <Text style={st.header} accessibilityRole="header">Team, {data.team.length}</Text>
@@ -102,7 +105,7 @@ export default function DocComments() {
           </>
         ) : null}
       </ScrollView>
-      <View style={st.composer}>
+      <View style={[st.composer, { paddingBottom: Math.max(space.md, insets.bottom) }]}>
         {problem ? <Text style={{ color: colors.bad, fontSize: 14 }} accessibilityLiveRegion="polite" testID="comment-problem">{problem}</Text> : null}
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
           <TextInput value={text} onChangeText={setText} placeholder="Add a comment for the team" placeholderTextColor={colors.subtle} multiline maxLength={COMMENT_MAX}

@@ -13,7 +13,7 @@ import { Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { useCounts } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import { useNavMenu } from "@/lib/nav-menu-queries";
-import { colorFor, countOf, countText, iconFor, nativeRoute, sectionExtras } from "@/lib/nav-menu";
+import { colorFor, countOf, countText, dedupeSectionPages, iconFor, nativeRoute, sectionExtras } from "@/lib/nav-menu";
 import { useWebConfig } from "@/lib/web-config";
 import { openWebPage } from "@/lib/web-open";
 import { FEATURES } from "@/config";
@@ -51,14 +51,14 @@ export default function MoreSection() {
   // M3 (1.10.11): pages with an app screen first; pages that only exist on the web sit in their own group at the end,
   // said plainly, and open inside the app with a Done button. No "All of" row: everything the section has is listed.
   const mailSetup = s.id === "workspace" ? (q.data?.menu.mailSetup ?? []).map((m) => ({ to: m.to, label: m.label, icon: m.label === "Routing" ? "automations" : m.label.toLowerCase() })) : [];
-  const all = [...s.pages, ...mailSetup.filter((m) => !s.pages.some((p) => p.to === m.to))];
+  const all = dedupeSectionPages([...s.pages, ...mailSetup.filter((m) => !s.pages.some((p) => p.to === m.to))], { tasks: FEATURES.tasks });
   const isNative = (to: string) => !!nativeRoute(to, { tasks: FEATURES.tasks });
   const native = all.filter((p) => isNative(p.to));
   const webOnly = all.filter((p) => !isNative(p.to));
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID={`more-section-${s.id}`}>
       <ScreenHeader title={tl("nav", s.label)} back={tr("nav.more")} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}>
         {native.length ? (
           <InsetGroup>
             {native.map((p) => {

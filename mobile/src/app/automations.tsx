@@ -27,7 +27,7 @@ export default function Automations() {
   });
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="automations-screen">{header}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl }}
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={colors.muted} />}>
         {!list.length ? <EmptyState icon="zap" title="No automations yet" body="Rules that do work for you, like making a task from a client email, show here." /> : (
           <InsetGroup footer="Turn a rule off here to pause it. Agent runs shows what your agents did.">

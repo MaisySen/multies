@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
-import { Button, EmptyState, Loading, Segmented } from "@/components/ui";
+import { Button, EmptyState, IconButton, Loading, Segmented } from "@/components/ui";
 import { useSession } from "@/lib/session";
 import { success, warning } from "@/lib/haptics";
 import { DEFAULT_EXPIRY, EXPIRY_CHOICES, linkLine, noAccess, type Expiry, type ShareLink } from "@/lib/docs";
@@ -15,6 +16,7 @@ import { colors, radius, space } from "@/theme";
  */
 export default function DocShare() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
   const { me } = useSession();
   const member = !!me?.organization;
   const q = useShareLinks(id, member);
@@ -44,7 +46,8 @@ export default function DocShare() {
   ]);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl * 2 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }}>
+      <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={() => router.back()} testID="share-close" /> }} />
       <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>Anyone with the link can read this doc without signing in. Comments stay private.</Text>
       {!data.allowShareLinks ? (
         <Text style={{ color: colors.fg, fontSize: 16 }} testID="share-off">An admin turned share links off for this workspace.</Text>

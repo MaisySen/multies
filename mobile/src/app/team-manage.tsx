@@ -2,14 +2,18 @@
  * MPAR5: Team Management screen. Inspect workspace members, pending invites, seats, and invite teammates.
  */
 import { useState } from "react";
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Icon, Loading, Segmented } from "@/components/ui";
+import { Badge, Button, Card, IconButton, Loading, Segmented } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { Sheet } from "@/components/mpar3-ui";
 import { useTeamManagement } from "@/lib/mpar5-queries";
 import { success, tick, warning } from "@/lib/haptics";
 import { colors, font, radius, space } from "@/theme";
+
+const ROLE_LABEL: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member" };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function TeamManageScreen() {
   const insets = useSafeAreaInsets();
@@ -21,11 +25,7 @@ export default function TeamManageScreen() {
   const header = (
     <ScreenHeader
       title="Team"
-      right={
-        <Pressable onPress={() => setInviteOpen(true)} hitSlop={8} testID="team-invite-open">
-          <Icon name="plus" size={22} color={colors.brand} />
-        </Pressable>
-      }
+      right={<IconButton icon="plus" label="Invite teammate" onPress={() => setInviteOpen(true)} testID="team-invite-open" />}
     />
   );
 
@@ -64,14 +64,14 @@ export default function TeamManageScreen() {
           <Loading label="Loading team" rows={5} variant="task" />
         ) : (
           <>
-            <Card style={{ marginHorizontal: space.lg, marginTop: space.sm, gap: space.sm }}>
+            <Card style={{ marginHorizontal: space.lg, marginTop: space.sm, gap: 4 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                 <Text style={font.headline}>Workspace Roster</Text>
                 {d.seats ? (
                   <Badge label={`${d.seats.used}${d.seats.limit ? ` / ${d.seats.limit}` : ""} seats`} tone="brand" />
                 ) : null}
               </View>
-              <Button label="Invite teammate" icon="plus" onPress={() => setInviteOpen(true)} testID="team-invite-btn" />
+              <Text style={font.small}>Tap + above to invite a teammate.</Text>
             </Card>
 
             <InsetGroup header={`Members (${d.members.length})`}>
@@ -81,8 +81,8 @@ export default function TeamManageScreen() {
                   icon="user"
                   tile={m.role === "owner" ? "orange" : m.role === "admin" ? "purple" : "blue"}
                   label={m.name || m.email}
-                  sub={m.title ? `${m.title} | ${m.email}` : m.email}
-                  value={m.role}
+                  sub={m.title ? `${m.title} · ${m.email}` : m.email}
+                  value={ROLE_LABEL[m.role] ?? m.role}
                 />
               ))}
             </InsetGroup>
@@ -95,8 +95,9 @@ export default function TeamManageScreen() {
                     icon="mail"
                     tile="teal"
                     label={inv.email}
-                    sub={`Role: ${inv.role}`}
-                    value="Revoke"
+                    sub={`Role: ${ROLE_LABEL[inv.role] ?? inv.role}`}
+                    chevron={false}
+                    right={<Text style={{ color: colors.bad, fontSize: 15, fontWeight: "600" }}>Revoke</Text>}
                     onPress={() => {
                       warning();
                       Alert.alert("Revoke invitation?", inv.email, [
@@ -104,57 +105,60 @@ export default function TeamManageScreen() {
                         {
                           text: "Revoke",
                           style: "destructive",
-                          onPress: () => q.revokeInvite.mutate(inv.id, { onError: (e) => Alert.alert("Error", e.message) }),
+                          onPress: () => q.revokeInvite.mutate(inv.id, { onSuccess: () => success(), onError: (e) => Alert.alert("Error", e.message) }),
                         },
                       ]);
                     }}
                   />
                 ))
               ) : (
-                <EmptyState icon="mail" title="No pending invites" body="Invite new people above." />
+                <View style={{ padding: space.lg }}>
+                  <Text style={font.small}>No pending invites. Tap + above to invite teammates.</Text>
+                </View>
               )}
             </InsetGroup>
           </>
         )}
       </ScrollView>
 
-      <Modal visible={inviteOpen} animationType="slide" transparent onRequestClose={() => setInviteOpen(false)}>
-        <Pressable style={st.backdrop} onPress={() => setInviteOpen(false)}>
-          <Pressable style={[st.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-            <View style={st.header}>
-              <Text style={font.heading}>Invite teammate</Text>
-              <Pressable onPress={() => setInviteOpen(false)} hitSlop={10}>
-                <Icon name="x" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="teammate@company.com"
-              placeholderTextColor={colors.subtle}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              style={st.input}
-              testID="team-invite-email"
-            />
-            <Segmented
-              label="Role"
-              value={role}
-              options={[{ id: "member", label: "Member" }, { id: "admin", label: "Admin" }]}
-              onChange={(v) => setRole(v)}
-            />
-            <Button label="Send invitation" onPress={sendInvite} loading={q.invite.isPending} disabled={!email.trim().includes("@")} testID="team-invite-submit" />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Sheet
+        visible={inviteOpen}
+        title="Invite teammate"
+        onClose={() => setInviteOpen(false)}
+        footer={
+          <Button
+            label="Send invitation"
+            onPress={sendInvite}
+            loading={q.invite.isPending}
+            disabled={!EMAIL_RE.test(email.trim())}
+            testID="team-invite-submit"
+          />
+        }
+        testID="team-invite-sheet"
+      >
+        <TextInput
+          value={email}
+          onChangeText={setEmail}
+          placeholder="teammate@company.com"
+          placeholderTextColor={colors.subtle}
+          accessibilityLabel="Teammate email"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          style={st.input}
+          testID="team-invite-email"
+        />
+        <Segmented
+          label="Role"
+          value={role}
+          options={[{ id: "member", label: "Member" }, { id: "admin", label: "Admin" }]}
+          onChange={(v) => setRole(v)}
+        />
+      </Sheet>
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, gap: space.md },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   input: {
     color: colors.fg, fontSize: 15, minHeight: 44, paddingHorizontal: space.md,
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated,

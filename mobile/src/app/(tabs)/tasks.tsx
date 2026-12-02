@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Animated, FlatList, Modal, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Animated, FlatList, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, EmptyState, Icon, Loading, Segmented } from "@/components/ui";
+import { Badge, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, Segmented } from "@/components/ui";
+import { useCollapse } from "@/components/chrome";
+import { NotificationBell } from "@/components/notification-bell";
+import { Sheet } from "@/components/mpar3-ui";
 import { TaskActions, type TaskActionField } from "@/components/task-actions";
 import { TimerChip } from "@/components/timer";
 import { useAssignees, useProjects, useTaskMutations, useTasks } from "@/lib/queries";
@@ -29,16 +32,16 @@ import {
   sortTasks,
   type Task,
 } from "@/lib/tasks";
-import { isAgentLike } from "@/lib/assignees";
 import { kv } from "@/lib/kv";
 import { loadLastQuery, normaliseQuery, QUERY_SUGGESTIONS, queryErrorText, saveLastQuery, toggleTerm } from "@/lib/task-query";
 import { haptic, success, tick, warning } from "@/lib/haptics";
 import { SPRING, animateList, useReduceMotion } from "@/lib/motion";
+import { tr } from "@/i18n";
 import type { Priority, TaskQuery, TaskStatus } from "@/api/types";
-import { colors, font, hairline, radius, shadow, space, TOUCH } from "@/theme";
+import { colors, font, radius, shadow, space, TOUCH } from "@/theme";
 
 type ViewMode = "list" | "board";
-type QuickFilter = "all" | "open" | "mine" | "urgent" | "overdue" | "unassigned";
+type QuickFilter = "all" | "open" | "urgent" | "overdue" | "unassigned";
 type GroupBy = "none" | "status" | "priority" | "project";
 type SortBy = "default" | "due" | "priority" | "title";
 
@@ -53,7 +56,6 @@ const PRIORITY_COLOR: Record<Priority, string> = {
 const QUICK_FILTERS: { id: QuickFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "open", label: "Open" },
-  { id: "mine", label: "My tasks" },
   { id: "urgent", label: "Urgent only" },
   { id: "overdue", label: "Overdue" },
   { id: "unassigned", label: "Unassigned" },
@@ -78,6 +80,7 @@ const todayIsoDay = () => new Date().toISOString().slice(0, 10);
 export default function TasksScreen() {
   const params = useLocalSearchParams<{ projectId?: string; spaceId?: string }>();
   const insets = useSafeAreaInsets();
+  const collapse = useCollapse();
 
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [spaceId, setSpaceId] = useState<string | null>(params.spaceId ?? null);
@@ -102,10 +105,15 @@ export default function TasksScreen() {
   const [menuTask, setMenuTask] = useState<Task | null>(null);
   const [actionField, setActionField] = useState<TaskActionField | null>(null);
 
-  useEffect(() => {
+  const [syncedParams, setSyncedParams] = useState<{ projectId?: string; spaceId?: string }>(() => ({
+    projectId: params.projectId,
+    spaceId: params.spaceId,
+  }));
+  if (params.projectId !== syncedParams.projectId || params.spaceId !== syncedParams.spaceId) {
+    setSyncedParams({ projectId: params.projectId, spaceId: params.spaceId });
     if (params.projectId) setProjectId(params.projectId);
     if (params.spaceId) setSpaceId(params.spaceId);
-  }, [params.projectId, params.spaceId]);
+  }
 
   useEffect(() => {
     loadLastQuery(kv()).then((saved) => {
@@ -116,32 +124,28 @@ export default function TasksScreen() {
   const spacesQ = useSpaces();
   const projectsQ = useProjects();
   const assigneesQ = useAssignees();
-  const allProjects = (projectsQ.data ?? []) as ProjectWithMeta[];
+  const allProjects = useMemo(() => (projectsQ.data ?? []) as ProjectWithMeta[], [projectsQ.data]);
 
   const visibleProjects = useMemo(
     () => (spaceId ? allProjects.filter((p) => p.unitId === spaceId) : allProjects),
     [allProjects, spaceId],
   );
 
-  useEffect(() => {
-    if (spaceId && projectId && !visibleProjects.some((p) => p.id === projectId)) {
-      setProjectId(null);
-      setSprintFilter(null);
-    }
-  }, [spaceId, projectId, visibleProjects]);
+  const effectiveProjectId = spaceId && projectId && !visibleProjects.some((p) => p.id === projectId) ? null : projectId;
+  const effectiveSprintFilter = effectiveProjectId ? sprintFilter : null;
 
   const activeProject = useMemo(
-    () => (projectId ? allProjects.find((p) => p.id === projectId) ?? null : null),
-    [allProjects, projectId],
+    () => (effectiveProjectId ? allProjects.find((p) => p.id === effectiveProjectId) ?? null : null),
+    [allProjects, effectiveProjectId],
   );
 
-  const sprintsQ = useSprints(projectId);
+  const sprintsQ = useSprints(effectiveProjectId);
   const projectSprints = useMemo(
-    () => (projectId ? (sprintsQ.data ?? []).filter((s) => s.projectId === projectId) : []),
-    [sprintsQ.data, projectId],
+    () => (effectiveProjectId ? (sprintsQ.data ?? []).filter((s) => s.projectId === effectiveProjectId) : []),
+    [sprintsQ.data, effectiveProjectId],
   );
 
-  const viewsQ = useSavedTaskViews(projectId);
+  const viewsQ = useSavedTaskViews(effectiveProjectId);
   const viewMut = useSavedTaskViewMutations();
   const { update, create } = useTaskMutations();
   const bulkMut = useBulkTaskMutations();
@@ -149,13 +153,12 @@ export default function TasksScreen() {
   // Never send unitId to GET /api/tasks (unknownTaskParams rejects it with 400).
   const apiFilter = useMemo<TaskQuery>(() => {
     const f: TaskQuery & { sprintId?: string } = {};
-    if (projectId) f.projectId = projectId;
-    if (projectId && sprintFilter) f.sprintId = sprintFilter;
-    if (quickFilter === "mine") f.assignee = "me";
+    if (effectiveProjectId) f.projectId = effectiveProjectId;
+    if (effectiveProjectId && effectiveSprintFilter) f.sprintId = effectiveSprintFilter;
     if (quickFilter === "unassigned") f.assignee = "none";
     if (activeQuery) f.q = activeQuery;
     return f;
-  }, [projectId, sprintFilter, quickFilter, activeQuery]);
+  }, [effectiveProjectId, effectiveSprintFilter, quickFilter, activeQuery]);
 
   const tasksQ = useTasks(apiFilter);
   const rawTasks = useMemo(() => tasksQ.data ?? [], [tasksQ.data]);
@@ -252,12 +255,12 @@ export default function TasksScreen() {
     const title = inlineTitle.trim();
     if (!title) return;
     tick();
-    const fallbackProject = projectId ?? visibleProjects[0]?.id ?? allProjects[0]?.id;
+    const fallbackProject = effectiveProjectId ?? visibleProjects[0]?.id ?? allProjects[0]?.id;
     create.mutate(
       {
         title,
         ...(fallbackProject ? { projectId: fallbackProject } : {}),
-        ...(sprintFilter && sprintFilter !== "none" ? { sprintId: sprintFilter } : {}),
+        ...(effectiveSprintFilter && effectiveSprintFilter !== "none" ? { sprintId: effectiveSprintFilter } : {}),
       },
       {
         onSuccess: () => { setInlineTitle(""); success(); },
@@ -329,7 +332,7 @@ export default function TasksScreen() {
     viewMut.create.mutate(
       {
         name,
-        projectId,
+        projectId: effectiveProjectId,
         view: viewMode,
         filters: {
           filter: quickFilter,
@@ -352,7 +355,7 @@ export default function TasksScreen() {
     void tasksQ.refetch();
     void projectsQ.refetch();
     void spacesQ.refetch();
-    if (projectId) void sprintsQ.refetch();
+    if (effectiveProjectId) void sprintsQ.refetch();
   };
 
   const openTaskMenu = (task: Task, initial: TaskActionField | null = null) => {
@@ -386,38 +389,15 @@ export default function TasksScreen() {
 
   const queryErr = tasksQ.error ? queryErrorText(tasksQ.error, activeQuery) : null;
   const activeSpaceName = spaceId ? spacesQ.data?.find((s) => s.unit.id === spaceId)?.unit.name : null;
+  const viewCustomized = groupBy !== "status" || sortBy !== "default" || quickFilter !== "all";
 
-  const listHeader = (
+  const scopeControls = (
     <View style={st.controls}>
       <TimerChip />
 
-      {/* View toggle + View options + Select */}
-      <View style={st.topActionsRow}>
-        <View style={{ flex: 1 }}>
-          <Segmented label="Task layout" value={viewMode} options={[{ id: "list", label: "List" }, { id: "board", label: "Board" }]}
-            onChange={(v) => { tick(); setViewMode(v); }} />
-        </View>
-        <Pressable
-          testID="tasks-options-btn"
-          accessibilityRole="button"
-          accessibilityLabel="Filter, group, sort and saved views"
-          onPress={() => { tick(); setOptionsOpen(true); }}
-          style={[st.iconChip, (groupBy !== "status" || sortBy !== "default" || quickFilter !== "all") && st.iconChipActive]}
-        >
-          <Icon name="sliders" size={16} color={(groupBy !== "status" || sortBy !== "default" || quickFilter !== "all") ? colors.brand : colors.fg} />
-          <Text style={[st.iconChipText, (groupBy !== "status" || sortBy !== "default" || quickFilter !== "all") && { color: colors.brand }]}>View</Text>
-        </Pressable>
-        <Pressable
-          testID="tasks-select-toggle"
-          accessibilityRole="button"
-          accessibilityLabel={selectMode ? "Done selecting" : "Select tasks"}
-          onPress={() => { tick(); selectMode ? exitSelectMode() : setSelectMode(true); }}
-          style={[st.iconChip, selectMode && st.iconChipActive]}
-        >
-          <Icon name="check-square" size={16} color={selectMode ? colors.brand : colors.fg} />
-          <Text style={[st.iconChipText, selectMode && { color: colors.brand }]}>{selectMode ? "Done" : "Select"}</Text>
-        </Pressable>
-      </View>
+      {/* Layout switch */}
+      <Segmented label="Task layout" value={viewMode} options={[{ id: "list", label: "List" }, { id: "board", label: "Board" }]}
+        onChange={(v) => { tick(); setViewMode(v); }} />
 
       {/* Space switcher */}
       {(spacesQ.data?.length ?? 0) > 0 ? (
@@ -434,27 +414,33 @@ export default function TasksScreen() {
       {/* Project switcher */}
       {visibleProjects.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.pillStrip} testID="tasks-project-switcher">
-          <SwitchPill label={activeSpaceName ? `All in ${activeSpaceName}` : "All projects"} active={!projectId}
+          <SwitchPill label={activeSpaceName ? `All in ${activeSpaceName}` : "All projects"} active={!effectiveProjectId}
             onPress={() => { tick(); setProjectId(null); setSprintFilter(null); }} testID="project-pill-all" />
           {visibleProjects.map((p) => (
-            <SwitchPill key={p.id} label={`${p.key} ${p.name}`} dotColor={p.color} active={projectId === p.id}
-              onPress={() => { tick(); setProjectId(projectId === p.id ? null : p.id); setSprintFilter(null); }}
+            <SwitchPill key={p.id} label={`${p.key} ${p.name}`} dotColor={p.color} active={effectiveProjectId === p.id}
+              onPress={() => { tick(); setProjectId(effectiveProjectId === p.id ? null : p.id); setSprintFilter(null); }}
               testID={`project-pill-${p.id}`} />
           ))}
         </ScrollView>
       ) : null}
 
       {/* Sprint switcher */}
-      {projectId && projectSprints.length > 0 ? (
+      {effectiveProjectId && projectSprints.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.pillStrip} testID="tasks-sprint-switcher">
-          <SwitchPill label="All sprints" active={!sprintFilter} onPress={() => { tick(); setSprintFilter(null); }} testID="sprint-pill-all" />
-          <SwitchPill label="Backlog" active={sprintFilter === "none"} onPress={() => { tick(); setSprintFilter(sprintFilter === "none" ? null : "none"); }} testID="sprint-pill-backlog" />
+          <SwitchPill label="All sprints" active={!effectiveSprintFilter} onPress={() => { tick(); setSprintFilter(null); }} testID="sprint-pill-all" />
+          <SwitchPill label="Backlog" active={effectiveSprintFilter === "none"} onPress={() => { tick(); setSprintFilter(effectiveSprintFilter === "none" ? null : "none"); }} testID="sprint-pill-backlog" />
           {projectSprints.map((sp) => (
-            <SwitchPill key={sp.id} label={sp.status === "active" ? `${sp.name} (Active)` : sp.name} active={sprintFilter === sp.id}
-              onPress={() => { tick(); setSprintFilter(sprintFilter === sp.id ? null : sp.id); }} testID={`sprint-pill-${sp.id}`} />
+            <SwitchPill key={sp.id} label={sp.status === "active" ? `${sp.name} (Active)` : sp.name} active={effectiveSprintFilter === sp.id}
+              onPress={() => { tick(); setSprintFilter(effectiveSprintFilter === sp.id ? null : sp.id); }} testID={`sprint-pill-${sp.id}`} />
           ))}
         </ScrollView>
       ) : null}
+    </View>
+  );
+
+  const listHeader = (
+    <View style={st.listControls}>
+      {scopeControls}
 
       {/* Inline quick-add */}
       <View style={st.quickAddRow}>
@@ -471,14 +457,10 @@ export default function TasksScreen() {
           style={st.quickAddInput}
         />
         {inlineTitle.trim().length > 0 ? (
-          <Pressable testID="tasks-quick-add-submit" onPress={submitQuickAdd} accessibilityRole="button" accessibilityLabel="Add task" style={st.quickAddBtn}>
+          <Pressable testID="tasks-quick-add-submit" onPress={submitQuickAdd} accessibilityRole="button" accessibilityLabel="Add task" hitSlop={8} style={st.quickAddBtn}>
             <Text style={{ color: colors.brandFg, fontWeight: "700", fontSize: 13 }}>Add</Text>
           </Pressable>
-        ) : (
-          <Pressable testID="tasks-new-full" onPress={() => router.push("/task/new")} accessibilityRole="button" accessibilityLabel="Full new task form" style={st.moreNewBtn}>
-            <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 13 }}>Details</Text>
-          </Pressable>
-        )}
+        ) : null}
       </View>
 
       {/* Search / query bar + suggestion chips */}
@@ -497,7 +479,7 @@ export default function TasksScreen() {
           style={st.searchInput}
         />
         {draftQuery.length > 0 ? (
-          <Pressable onPress={clearQuery} hitSlop={8} accessibilityLabel="Clear search" testID="task-query-clear">
+          <Pressable onPress={clearQuery} hitSlop={10} accessibilityLabel="Clear search" testID="task-query-clear">
             <Icon name="x" size={16} color={colors.muted} />
           </Pressable>
         ) : null}
@@ -508,10 +490,10 @@ export default function TasksScreen() {
           <SwitchPill key={s.term} label={s.label} active={activeQuery.toLowerCase().includes(s.term.toLowerCase())}
             onPress={() => toggleQueryChip(s.term)} />
         ))}
-        {QUICK_FILTERS.map((f) => (
-          <SwitchPill key={f.id} label={f.label} active={quickFilter === f.id}
-            onPress={() => { tick(); setQuickFilter(f.id); }} testID={`tasks-filter-${f.id}`} />
-        ))}
+        {quickFilter !== "all" ? (
+          <SwitchPill label={`${QUICK_FILTERS.find((f) => f.id === quickFilter)?.label ?? quickFilter} ×`} active
+            onPress={() => { tick(); setQuickFilter("all"); }} testID="tasks-active-filter-clear" />
+        ) : null}
       </ScrollView>
 
       {queryErr ? (
@@ -526,7 +508,33 @@ export default function TasksScreen() {
   const selectedProjectStatuses = menuTask?.projectId ? projectMap.get(menuTask.projectId)?.statuses : undefined;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }} testID="tasks-screen">
+    <View style={{ flex: 1, backgroundColor: colors.bg }} testID="tasks-screen">
+      <LargeTitle
+        title={tr("nav.tasks")}
+        subtitle={activeProject ? activeProject.name : activeSpaceName ?? undefined}
+        top={insets.top}
+        collapsed={viewMode === "list" && collapse.collapsed}
+        right={(
+          <>
+            <IconButton
+              icon="sliders"
+              label="View options"
+              badge={viewCustomized}
+              onPress={() => { tick(); setOptionsOpen(true); }}
+              testID="tasks-options-btn"
+            />
+            <IconButton
+              icon={selectMode ? "x" : "check-square"}
+              label={selectMode ? "Done selecting" : "Select tasks"}
+              color={selectMode ? colors.brand : colors.fg}
+              onPress={() => { tick(); if (selectMode) exitSelectMode(); else setSelectMode(true); }}
+              testID="tasks-select-toggle"
+            />
+            <NotificationBell />
+            <IconButton icon="plus" label="New task" onPress={() => router.push("/task/new")} testID="tasks-new-full" />
+          </>
+        )}
+      />
       {tasksQ.isPending && !rawTasks.length ? (
         <>
           {listHeader}
@@ -534,12 +542,9 @@ export default function TasksScreen() {
         </>
       ) : viewMode === "board" ? (
         <View style={{ flex: 1 }}>
-          <ScrollView
-            style={{ maxHeight: 280, flexGrow: 0 }}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}
-          >
-            {listHeader}
-          </ScrollView>
+          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+            {scopeControls}
+          </View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -560,7 +565,7 @@ export default function TasksScreen() {
                   refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}
                 >
                   {col.items.length === 0 ? (
-                    <Text style={[font.tiny, { padding: space.md, textAlign: "center" }]}>Pull down to refresh</Text>
+                    <Text style={[font.tiny, { padding: space.md, textAlign: "center" }]}>No tasks</Text>
                   ) : null}
                   {col.items.map((item) => {
                     const due = dueLabel(item.due);
@@ -575,10 +580,10 @@ export default function TasksScreen() {
                       >
                         <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={2}>{item.title}</Text>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                          <Text style={font.tiny} numberOfLines={1}>{item.ref}{item.assignee ? ` | ${item.assignee.name}` : ""}</Text>
+                          <Text style={font.tiny} numberOfLines={1}>{item.ref}{item.assignee ? ` · ${item.assignee.name}` : ""}</Text>
                           {due ? <Text style={[font.tiny, { color: due.tone === "bad" ? colors.bad : due.tone === "warn" ? colors.warn : colors.muted }]}>{due.text}</Text> : null}
                         </View>
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                           <MiniAction icon="refresh-cw" label={item.statusName || col.title} onPress={() => openTaskMenu(item, "status")} />
                           <MiniAction icon="flag" label={item.priority === "none" ? "Prio" : item.priority} onPress={() => openTaskMenu(item, "priority")} />
                           {!col.statusId ? (
@@ -601,6 +606,7 @@ export default function TasksScreen() {
         <SectionList
           sections={groupedSections}
           keyExtractor={(t) => t.id}
+          {...collapse.scrollProps}
           ListHeaderComponent={listHeader}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}
           contentContainerStyle={{ paddingBottom: space.xxl * 2 + (selectMode ? 84 : 0) }}
@@ -620,6 +626,7 @@ export default function TasksScreen() {
         <FlatList
           data={tasks}
           keyExtractor={(t) => t.id}
+          {...collapse.scrollProps}
           ListHeaderComponent={listHeader}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}
           contentContainerStyle={{ paddingBottom: space.xxl * 2 + (selectMode ? 84 : 0), flexGrow: 1 }}
@@ -627,7 +634,7 @@ export default function TasksScreen() {
           ListEmptyComponent={
             <View testID="tasks-empty">
               <EmptyState icon="check-circle" title={quickFilter === "open" ? "Everything's done" : "No matching tasks"}
-                body={activeQuery ? "Try a simpler query or clear the filters." : "Quick-add a task above or tap Details."}
+                body={activeQuery ? "Try a simpler query or clear the filters." : "Quick-add a task above or tap + to add details."}
                 action={<Button label="New task" icon="plus" onPress={() => router.push("/task/new")} testID="tasks-empty-new" />} />
             </View>
           }
@@ -636,7 +643,7 @@ export default function TasksScreen() {
 
       {/* Multi-select Bulk Action Bar */}
       {selectMode ? (
-        <View style={[st.bulkBar, { paddingBottom: Math.max(insets.bottom, 10) }]} testID="tasks-bulk-bar">
+        <View style={[st.bulkBar, { paddingBottom: space.md }]} testID="tasks-bulk-bar">
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
             <Text style={[font.heading, { fontSize: 15 }]}>
               {selectedIds.length} selected
@@ -667,104 +674,81 @@ export default function TasksScreen() {
         </View>
       ) : null}
 
-      {/* Filter / Group / Sort / Saved Views Modal */}
-      <Modal visible={optionsOpen} animationType="slide" transparent onRequestClose={() => setOptionsOpen(false)}>
-        <Pressable style={st.modalBackdrop} onPress={() => setOptionsOpen(false)}>
-          <Pressable style={[st.modalSheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-            <View style={st.modalHeader}>
-              <Text style={font.heading}>View options</Text>
-              <Pressable onPress={() => setOptionsOpen(false)} hitSlop={10} testID="options-close">
-                <Icon name="x" size={20} color={colors.muted} />
+      {/* Filter / Group / Sort / Saved Views Sheet */}
+      <Sheet visible={optionsOpen} title="View options" onClose={() => setOptionsOpen(false)} testID="tasks-options-sheet">
+        <View style={{ gap: space.xs }}>
+          <Text style={st.sectionLabel}>FILTER</Text>
+          <View style={st.wrapRow}>
+            {QUICK_FILTERS.map((f) => (
+              <SwitchPill key={f.id} label={f.label} active={quickFilter === f.id}
+                onPress={() => setQuickFilter(f.id)} testID={`tasks-filter-${f.id}`} />
+            ))}
+          </View>
+        </View>
+        <View style={{ gap: space.xs }}>
+          <Text style={st.sectionLabel}>GROUP BY</Text>
+          <View style={st.wrapRow}>
+            {GROUP_OPTIONS.map((g) => (
+              <SwitchPill key={g.id} label={g.label} active={groupBy === g.id}
+                onPress={() => setGroupBy(g.id)} testID={`group-${g.id}`} />
+            ))}
+          </View>
+        </View>
+        <View style={{ gap: space.xs }}>
+          <Text style={st.sectionLabel}>SORT BY</Text>
+          <View style={st.wrapRow}>
+            {SORT_OPTIONS.map((s) => (
+              <SwitchPill key={s.id} label={s.label} active={sortBy === s.id}
+                onPress={() => setSortBy(s.id)} testID={`sort-${s.id}`} />
+            ))}
+          </View>
+        </View>
+        <View style={{ gap: space.sm }}>
+          <Text style={st.sectionLabel}>SAVED VIEWS</Text>
+          {(viewsQ.data ?? []).map((v) => (
+            <View key={v.id} style={st.savedViewRow}>
+              <Pressable style={{ flex: 1, paddingVertical: 6 }} onPress={() => applySavedView(v)} testID={`saved-view-${v.id}`}>
+                <Text style={font.body}>{v.name}</Text>
+                <Text style={font.tiny}>{v.view}{v.shared ? " · Shared" : ""}</Text>
               </Pressable>
+              <IconButton icon="trash-2" label={`Delete ${v.name}`} color={colors.muted} onPress={() => viewMut.remove.mutate(v.id)} />
             </View>
-            <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: space.lg }}>
-              <View style={{ gap: space.xs }}>
-                <Text style={st.sectionLabel}>FILTER</Text>
-                <View style={st.wrapRow}>
-                  {QUICK_FILTERS.map((f) => (
-                    <SwitchPill key={f.id} label={f.label} active={quickFilter === f.id}
-                      onPress={() => setQuickFilter(f.id)} />
-                  ))}
-                </View>
-              </View>
-              <View style={{ gap: space.xs }}>
-                <Text style={st.sectionLabel}>GROUP BY</Text>
-                <View style={st.wrapRow}>
-                  {GROUP_OPTIONS.map((g) => (
-                    <SwitchPill key={g.id} label={g.label} active={groupBy === g.id}
-                      onPress={() => setGroupBy(g.id)} testID={`group-${g.id}`} />
-                  ))}
-                </View>
-              </View>
-              <View style={{ gap: space.xs }}>
-                <Text style={st.sectionLabel}>SORT BY</Text>
-                <View style={st.wrapRow}>
-                  {SORT_OPTIONS.map((s) => (
-                    <SwitchPill key={s.id} label={s.label} active={sortBy === s.id}
-                      onPress={() => setSortBy(s.id)} testID={`sort-${s.id}`} />
-                  ))}
-                </View>
-              </View>
-              <View style={{ gap: space.sm }}>
-                <Text style={st.sectionLabel}>SAVED VIEWS</Text>
-                {(viewsQ.data ?? []).map((v) => (
-                  <View key={v.id} style={st.savedViewRow}>
-                    <Pressable style={{ flex: 1, paddingVertical: 6 }} onPress={() => applySavedView(v)} testID={`saved-view-${v.id}`}>
-                      <Text style={font.body}>{v.name}</Text>
-                      <Text style={font.tiny}>{v.view}{v.shared ? " | Shared" : ""}</Text>
-                    </Pressable>
-                    <Pressable onPress={() => viewMut.remove.mutate(v.id)} hitSlop={8} accessibilityLabel={`Delete ${v.name}`}>
-                      <Icon name="trash-2" size={16} color={colors.muted} />
-                    </Pressable>
-                  </View>
-                ))}
-                <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 4 }}>
-                  <TextInput
-                    value={newViewName}
-                    onChangeText={setNewViewName}
-                    placeholder="Save current view as..."
-                    placeholderTextColor={colors.subtle}
-                    style={[st.searchInput, { flex: 1, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, paddingHorizontal: 10, minHeight: 40 }]}
-                    testID="save-view-name"
-                  />
-                  <Button label="Save" onPress={saveCurrentView} disabled={!newViewName.trim()} loading={viewMut.create.isPending} testID="save-view-btn" />
-                </View>
-              </View>
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+          ))}
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 4 }}>
+            <TextInput
+              value={newViewName}
+              onChangeText={setNewViewName}
+              placeholder="Save current view as..."
+              placeholderTextColor={colors.subtle}
+              style={[st.searchInput, { flex: 1, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, paddingHorizontal: 10, minHeight: 40 }]}
+              testID="save-view-name"
+            />
+            <Button label="Save" onPress={saveCurrentView} disabled={!newViewName.trim()} loading={viewMut.create.isPending} testID="save-view-btn" />
+          </View>
+        </View>
+      </Sheet>
 
-      {/* Bulk attribute picker modal */}
-      <Modal visible={!!bulkSheet} animationType="fade" transparent onRequestClose={() => setBulkSheet(null)}>
-        <Pressable style={st.modalBackdrop} onPress={() => setBulkSheet(null)}>
-          <Pressable style={[st.modalSheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-            <View style={st.modalHeader}>
-              <Text style={font.heading}>
-                {bulkSheet === "status" ? "Set status" : bulkSheet === "priority" ? "Set priority" : "Assign to"}
-              </Text>
-              <Pressable onPress={() => setBulkSheet(null)} hitSlop={10}>
-                <Icon name="x" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-            <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: 6 }}>
-              {bulkSheet === "status" && STATUSES.map((s) => (
-                <SheetPickRow key={s.id} label={s.label} onPress={() => runBulkPatch({ status: s.id }, "set status")} />
-              ))}
-              {bulkSheet === "priority" && PRIORITIES.map((p) => (
-                <SheetPickRow key={p.id} label={p.label} onPress={() => runBulkPatch({ priority: p.id }, "set priority")} />
-              ))}
-              {bulkSheet === "assignee" && [
-                { id: "none", label: "Unassigned" },
-                ...(assigneesQ.data ?? []).map((a) => ({ id: a.id, label: a.type === "agent" ? `${a.name} (AI)` : a.name })),
-              ].map((opt) => (
-                <SheetPickRow key={opt.id} label={opt.label}
-                  onPress={() => runBulkPatch({ assignee: opt.id === "none" ? null : opt.id }, "assign tasks")} />
-              ))}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {/* Bulk attribute picker sheet */}
+      <Sheet
+        visible={!!bulkSheet}
+        title={bulkSheet === "status" ? "Set status" : bulkSheet === "priority" ? "Set priority" : "Assign to"}
+        onClose={() => setBulkSheet(null)}
+        testID="tasks-bulk-sheet"
+      >
+        {bulkSheet === "status" && STATUSES.map((s) => (
+          <SheetPickRow key={s.id} label={s.label} onPress={() => runBulkPatch({ status: s.id }, "set status")} />
+        ))}
+        {bulkSheet === "priority" && PRIORITIES.map((p) => (
+          <SheetPickRow key={p.id} label={p.label} onPress={() => runBulkPatch({ priority: p.id }, "set priority")} />
+        ))}
+        {bulkSheet === "assignee" && [
+          { id: "none", label: "Unassigned" },
+          ...(assigneesQ.data ?? []).map((a) => ({ id: a.id, label: a.type === "agent" ? `${a.name} (AI)` : a.name })),
+        ].map((opt) => (
+          <SheetPickRow key={opt.id} label={opt.label}
+            onPress={() => runBulkPatch({ assignee: opt.id === "none" ? null : opt.id }, "assign tasks")} />
+        ))}
+      </Sheet>
 
       <TaskActions
         task={menuTask}
@@ -811,7 +795,7 @@ function SwitchPill({
 
 function MiniAction({ icon, label, onPress, testID }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; onPress: () => void; testID?: string }) {
   return (
-    <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityLabel={label} hitSlop={7}
       style={({ pressed }) => [st.miniBtn, pressed && { backgroundColor: colors.hover }]}>
       <Icon name={icon} size={12} color={colors.muted} />
       <Text style={st.miniBtnText} numberOfLines={1}>{label}</Text>
@@ -915,20 +899,19 @@ function TaskRow({
           <Text style={[font.body, done && { textDecorationLine: "line-through", color: colors.subtle }]} numberOfLines={2}>
             {item.title}
           </Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            {item.assignee ? (
-              <Text style={font.tiny}>{item.assignee.name}</Text>
-            ) : null}
-            {item.checklist && item.checklist.total > 0 ? <Text style={font.tiny}>{`${item.checklist.done}/${item.checklist.total}`}</Text> : null}
-            {item.subtasks.total > 0 ? <Text style={font.tiny}>{`${item.subtasks.done}/${item.subtasks.total} sub`}</Text> : null}
-            {item.labels.slice(0, 2).map((l) => <Badge key={l} label={l} />)}
-          </View>
+          {(item.checklist && item.checklist.total > 0) || item.subtasks.total > 0 || item.labels.length > 0 ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              {item.checklist && item.checklist.total > 0 ? <Text style={font.tiny}>{`${item.checklist.done}/${item.checklist.total}`}</Text> : null}
+              {item.subtasks.total > 0 ? <Text style={font.tiny}>{`${item.subtasks.done}/${item.subtasks.total} sub`}</Text> : null}
+              {item.labels.slice(0, 2).map((l) => <Badge key={l} label={l} />)}
+            </View>
+          ) : null}
           {!selectMode ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
               <MiniAction icon="circle" label={item.statusName || (done ? "Done" : "Open")} onPress={() => onQuickAction("status")} testID={`task-quick-status-${item.id}`} />
               <MiniAction icon="flag" label={prioInfo?.label ?? "Priority"} onPress={() => onQuickAction("priority")} testID={`task-quick-priority-${item.id}`} />
               <MiniAction icon="calendar" label={due ? due.text : "Due date"} onPress={() => onQuickAction("due")} testID={`task-quick-due-${item.id}`} />
-              <MiniAction icon="user" label={item.assignee ? item.assignee.name.split(" ")[0] : "Assign"} onPress={() => onQuickAction("assignee")} testID={`task-quick-assignee-${item.id}`} />
+              <MiniAction icon="user" label={item.assignee ? item.assignee.name : "Assign"} onPress={() => onQuickAction("assignee")} testID={`task-quick-assignee-${item.id}`} />
             </View>
           ) : null}
         </View>
@@ -954,17 +937,11 @@ function useRefIfReduced() {
 }
 
 const st = StyleSheet.create({
-  controls: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs, gap: space.sm },
-  topActionsRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  iconChip: {
-    flexDirection: "row", alignItems: "center", gap: 5, minHeight: 36, paddingHorizontal: 10,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
-  },
-  iconChipActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
-  iconChipText: { color: colors.fg, fontSize: 13, fontWeight: "600" },
+  controls: { gap: space.sm },
+  listControls: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs, gap: space.sm },
   pillStrip: { flexDirection: "row", gap: 6, paddingVertical: 2 },
   pill: {
-    flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, minHeight: 34,
+    flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, minHeight: 38,
     borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
   },
   pillActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
@@ -977,25 +954,24 @@ const st = StyleSheet.create({
   },
   quickAddInput: { flex: 1, color: colors.fg, fontSize: 15, paddingVertical: 8 },
   quickAddBtn: { backgroundColor: colors.brandFill, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill },
-  moreNewBtn: { paddingHorizontal: 8, paddingVertical: 6 },
   searchRow: {
     flexDirection: "row", alignItems: "center", gap: space.sm,
     backgroundColor: colors.elevated, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 40,
   },
   searchInput: { flex: 1, color: colors.fg, fontSize: 14, paddingVertical: 6 },
-  rowWrap: { borderBottomWidth: hairline, borderColor: colors.line },
+  rowWrap: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   rowMain: { flexDirection: "row", alignItems: "flex-start", gap: space.md, paddingHorizontal: space.lg, paddingVertical: 12, minHeight: TOUCH },
   checkTouch: { minWidth: 28, minHeight: 28, alignItems: "center", justifyContent: "center", marginTop: 2 },
   prioDot: { width: 8, height: 8, borderRadius: 4, marginTop: 8 },
   miniBtn: {
-    flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4,
-    borderRadius: radius.pill, backgroundColor: colors.elevated, borderWidth: hairline, borderColor: colors.line,
+    flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, minHeight: 30,
+    borderRadius: radius.pill, backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
-  miniBtnText: { color: colors.muted, fontSize: 11, fontWeight: "600" },
+  miniBtnText: { color: colors.muted, fontSize: 12, fontWeight: "600" },
   groupHeader: {
     flexDirection: "row", alignItems: "center", gap: 8,
     paddingHorizontal: space.lg, paddingVertical: 8, backgroundColor: colors.bg,
-    borderBottomWidth: hairline, borderColor: colors.line,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
   },
   column: { width: 278, backgroundColor: colors.elevated, borderRadius: radius.lg, padding: space.md, gap: space.sm, maxHeight: "100%" },
   colHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingBottom: 4 },
@@ -1007,16 +983,10 @@ const st = StyleSheet.create({
   },
   bulkBtn: {
     flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 12, minHeight: 38, borderRadius: radius.pill,
+    paddingHorizontal: 12, minHeight: 40, borderRadius: radius.pill,
     borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated,
   },
   bulkBtnText: { color: colors.fg, fontSize: 13, fontWeight: "600" },
-  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
-  modalSheet: {
-    backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
-    padding: space.lg, gap: space.md,
-  },
-  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   sectionLabel: { ...font.tiny, fontWeight: "700", color: colors.muted, letterSpacing: 0.6 },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   savedViewRow: {

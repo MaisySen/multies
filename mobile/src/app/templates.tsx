@@ -2,11 +2,12 @@
  * MPAR5: Workspace Templates screen. Filter by Project/Task/Doc and launch a template natively.
  */
 import { useState } from "react";
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Icon, Loading, Segmented } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Loading, Segmented } from "@/components/ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { Sheet } from "@/components/mpar3-ui";
 import { m4s } from "@/components/m4-ui";
 import type { TemplateItem } from "@/lib/mpar5";
 import { useTemplates } from "@/lib/mpar5-queries";
@@ -14,6 +15,7 @@ import { success, tick } from "@/lib/haptics";
 import { colors, font, radius, space } from "@/theme";
 
 type FilterKind = "all" | "project" | "task" | "doc";
+const KIND_LABEL: Record<string, string> = { project: "Project", task: "Task", doc: "Doc" };
 
 export default function TemplatesScreen() {
   const insets = useSafeAreaInsets();
@@ -44,8 +46,10 @@ export default function TemplatesScreen() {
           success();
           setSelected(null);
           setCustomName("");
-          if (res?.task?.id) router.push(`/task/${res.task.id}` as never);
-          else if (res?.doc?.id) router.push(`/doc/${res.doc.id}` as never);
+          const r = res as { task?: { id: string }; doc?: { id: string }; project?: { id: string } } | undefined;
+          if (r?.task?.id) router.push(`/task/${r.task.id}` as never);
+          else if (r?.doc?.id) router.push(`/doc/${r.doc.id}` as never);
+          else if (r?.project?.id) router.push(`/tasks?projectId=${r.project.id}` as never);
           else router.push("/tasks" as never);
         },
         onError: (e) => Alert.alert("Couldn't apply template", e.message),
@@ -83,11 +87,11 @@ export default function TemplatesScreen() {
             <Card style={{ gap: 6 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <Text style={[font.headline, { flex: 1 }]}>{t.name}</Text>
-                <Badge label={t.kind} tone="brand" />
+                <Badge label={KIND_LABEL[t.kind] ?? t.kind} tone="brand" />
               </View>
               {t.description ? <Text style={font.small}>{t.description}</Text> : null}
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                <Text style={font.tiny}>{t.category || "Workspace"}{t.builtIn ? " | Built-in" : ""}</Text>
+                <Text style={font.tiny}>{t.category || "Workspace"}{t.builtIn ? " · Built-in" : ""}</Text>
                 <Button label="Use template" variant="secondary" onPress={() => { setSelected(t); setCustomName(t.name); }} testID={`tpl-use-${t.id}`} />
               </View>
             </Card>
@@ -96,36 +100,29 @@ export default function TemplatesScreen() {
         )}
       </ScrollView>
 
-      <Modal visible={!!selected} animationType="fade" transparent onRequestClose={() => setSelected(null)}>
-        <Pressable style={st.backdrop} onPress={() => setSelected(null)}>
-          <Pressable style={[st.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-            <View style={st.header}>
-              <Text style={font.heading}>Use {selected?.kind ?? ""} template</Text>
-              <Pressable onPress={() => setSelected(null)} hitSlop={10}>
-                <Icon name="x" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-            <Text style={font.small}>{selected?.description || selected?.name}</Text>
-            <TextInput
-              value={customName}
-              onChangeText={setCustomName}
-              placeholder="Name (optional)"
-              placeholderTextColor={colors.subtle}
-              style={st.input}
-              testID="tpl-name-input"
-            />
-            <Button label="Create now" onPress={applyTemplate} loading={q.useTpl.isPending} testID="tpl-confirm-btn" />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Sheet
+        visible={!!selected}
+        title={`Use ${selected?.kind ? KIND_LABEL[selected.kind] ?? selected.kind : ""} template`}
+        onClose={() => setSelected(null)}
+        footer={<Button label="Create now" onPress={applyTemplate} loading={q.useTpl.isPending} testID="tpl-confirm-btn" />}
+        testID="tpl-sheet"
+      >
+        <Text style={font.small}>{selected?.description || selected?.name}</Text>
+        <TextInput
+          value={customName}
+          onChangeText={setCustomName}
+          placeholder="Name (optional)"
+          placeholderTextColor={colors.subtle}
+          accessibilityLabel="Template name"
+          style={st.input}
+          testID="tpl-name-input"
+        />
+      </Sheet>
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, gap: space.md },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   input: {
     color: colors.fg, fontSize: 15, minHeight: 44, paddingHorizontal: space.md,
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated,

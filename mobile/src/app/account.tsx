@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/m3-ui";
 import { InsetGroup, GroupRow } from "@/components/grouped";
 import { Button, Field } from "@/components/ui";
@@ -21,6 +22,7 @@ const errText = (e: unknown, fallback: string) => {
  * here: its page opens in the in-app browser instead.
  */
 export default function AccountScreen() {
+  const insets = useSafeAreaInsets();
   const { me, mode } = useSession();
   const full = useMeFull();
   const user = full.data?.user ?? me?.user;
@@ -66,8 +68,8 @@ export default function AccountScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="account-screen">
       <ScreenHeader title={tr("m.account.title")} back={tr("nav.settings")} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled">
-        <View style={st.card}>
+      <ScrollView contentContainerStyle={{ paddingTop: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled">
+        <View style={[st.card, { marginHorizontal: space.lg }]}>
           <Text style={st.h} accessibilityRole="header">{tr("m.account.your_name")}</Text>
           <Field label={tr("common.name")} value={name} onChangeText={setName} autoComplete="name" textContentType="name" maxLength={100} testID="account-name" editable={!sample} />
           <Text style={st.sub}>{tr("m.account.email_line", { email: user?.email ?? "" })}</Text>
@@ -75,7 +77,7 @@ export default function AccountScreen() {
           <Button label={tr("common.save")} onPress={onSaveName} loading={saveName.isPending} disabled={sample || !cleanName(name) || cleanName(name) === user?.name} variant="secondary" testID="account-name-save" />
         </View>
 
-        <View style={st.card}>
+        <View style={[st.card, { marginHorizontal: space.lg }]}>
           <Text style={st.h} accessibilityRole="header">{tr("common.password")}</Text>
           {hasPw ? (
             <>
@@ -99,7 +101,7 @@ export default function AccountScreen() {
           <GroupRow label={tr("settings.time_zone")} value={zone ?? tr("m.account.workspace_zone")} icon="clock" tile="indigo" />
           {phoneZone && phoneZone !== zone && !sample ? <GroupRow label={tr("m.account.use_phone_zone", { zone: phoneZone })} icon="smartphone" tile="blue" onPress={useZone} testID="account-zone" /> : null}
           <GroupRow label={tr("appearance.language")} icon="globe" tile="blue" onPress={() => router.push("/language")} chevron testID="account-language" />
-          <GroupRow label={tr("m.account.devices_and_two_step")} icon="shield" tile="green" onPress={() => router.push("/security-devices" as never)} chevron testID="account-web" />
+          {hasPw ? <GroupRow label={tr("m.account.devices_and_two_step")} icon="shield" tile="green" onPress={() => router.push("/security-devices" as never)} chevron testID="account-web" /> : null}
         </InsetGroup>
       </ScrollView>
       </KeyboardAvoidingView>

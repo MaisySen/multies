@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { Pressable, Switch, Text, View } from "react-native";
-import { tl, tr } from "@/i18n";
 import { ActionSheet } from "./action-sheet";
-import { Row, SectionTitle } from "./ui";
+import { GroupRow, InsetGroup } from "./grouped";
+import { tl, tr } from "@/i18n";
 import { MAIL_SWIPE_CHOICES, SWIPE_SLOTS, TASK_SWIPE_CHOICES, setPrefs, usePrefs, type MailSwipe, type SwipeSet, type TaskSwipe } from "@/lib/prefs";
 import { tick } from "@/lib/haptics";
-import { colors, space } from "@/theme";
 
 type Slot = keyof SwipeSet<string>;
 type Picking = { list: "mail" | "tasks"; slot: Slot } | null;
@@ -30,28 +28,30 @@ export function GestureSettings() {
 
   return (
     <>
-      {/* MPAR2 (MB-362): a tap anywhere on the row toggles; screen readers and keyboards keep using the switch itself. */}
-      <Pressable onPress={() => { const v = !prefs.haptics; setPrefs({ haptics: v }); if (v) tick(); }} accessible={false} focusable={false}
-        style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, minHeight: 52, gap: space.md }} testID="haptics-setting">
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: colors.fg, fontSize: 16 }} nativeID="haptics-label">{tr("m.swipe.haptics")}</Text>
-          <Text style={{ color: colors.subtle, fontSize: 13 }}>{tr("m.swipe.haptics_note")}</Text>
-        </View>
-        <Switch value={prefs.haptics} onValueChange={(v) => { setPrefs({ haptics: v }); if (v) tick(); }} accessibilityLabel={tr("m.swipe.haptics")} aria-labelledby="haptics-label"
-          trackColor={{ true: colors.brandFill, false: colors.elevated }} testID="haptics-switch" />
-      </Pressable>
+      <InsetGroup>
+        <GroupRow
+          label={tr("m.swipe.haptics")}
+          sub={tr("m.swipe.haptics_note")}
+          icon="zap"
+          tile="purple"
+          testID="haptics"
+          toggle={{ value: prefs.haptics, onChange: (v) => { setPrefs({ haptics: v }); if (v) tick(); } }}
+        />
+      </InsetGroup>
 
-      <SectionTitle>{tr("m.swipe.on_mail")}</SectionTitle>
-      {SWIPE_SLOTS.map((s) => (
-        <Row key={`mail-${s.id}`} icon={s.id.startsWith("right") ? "corner-up-right" : "corner-up-left"} label={L(s.label)} value={label("mail", prefs.mailSwipes[s.id])}
-          onPress={() => setPicking({ list: "mail", slot: s.id })} testID={`swipe-mail-${s.id}`} />
-      ))}
-      <SectionTitle>{tr("m.swipe.on_tasks")}</SectionTitle>
-      {SWIPE_SLOTS.map((s) => (
-        <Row key={`tasks-${s.id}`} icon={s.id.startsWith("right") ? "corner-up-right" : "corner-up-left"} label={L(s.label)} value={label("tasks", prefs.taskSwipes[s.id])}
-          onPress={() => setPicking({ list: "tasks", slot: s.id })} testID={`swipe-tasks-${s.id}`} />
-      ))}
-      <Text style={{ color: colors.subtle, fontSize: 13, marginHorizontal: space.lg, marginTop: space.xs }}>{tr("m.swipe.long_note")}</Text>
+      <InsetGroup header={tr("m.swipe.on_mail")}>
+        {SWIPE_SLOTS.map((s) => (
+          <GroupRow key={`mail-${s.id}`} icon={s.id.startsWith("right") ? "corner-up-right" : "corner-up-left"} tile="blue" label={L(s.label)} value={label("mail", prefs.mailSwipes[s.id])}
+            onPress={() => setPicking({ list: "mail", slot: s.id })} testID={`swipe-mail-${s.id}`} />
+        ))}
+      </InsetGroup>
+
+      <InsetGroup header={tr("m.swipe.on_tasks")} footer={tr("m.swipe.long_note")}>
+        {SWIPE_SLOTS.map((s) => (
+          <GroupRow key={`tasks-${s.id}`} icon={s.id.startsWith("right") ? "corner-up-right" : "corner-up-left"} tile="orange" label={L(s.label)} value={label("tasks", prefs.taskSwipes[s.id])}
+            onPress={() => setPicking({ list: "tasks", slot: s.id })} testID={`swipe-tasks-${s.id}`} />
+        ))}
+      </InsetGroup>
 
       <ActionSheet visible={!!picking} title={slotLabel} subtitle={picking?.list === "mail" ? tr("m.swipe.mail") : tr("m.swipe.tasks")} testID="swipe-picker"
         options={choices.map((c) => ({ id: c.id, label: L(c.label), selected: c.id === current }))} onSelect={pick} onClose={() => setPicking(null)} />

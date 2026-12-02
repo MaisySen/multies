@@ -76,7 +76,7 @@ describe("MPAR5 Overhaul & Parity", () => {
   });
 
   it("maps every MPAR5 web path and dynamic space route natively", () => {
-    const paths: [string, string][] = [
+    const paths: [string, string | null][] = [
       ["/app/spaces", "/spaces"],
       ["/app/spaces/unit_ops", "/space/unit_ops"],
       ["/app/lobby", "/lobby"],
@@ -85,7 +85,7 @@ describe("MPAR5 Overhaul & Parity", () => {
       ["/app/agents", "/agents"],
       ["/app/ai-control", "/ai-control"],
       ["/app/templates", "/templates"],
-      ["/app/tools/templates", "/templates"],
+      ["/app/tools/templates", null],
       ["/app/docs/links", "/link-library"],
       ["/app/social/library", "/social?tab=library"],
       ["/app/social/analytics", "/social?tab=analytics"],
@@ -95,8 +95,8 @@ describe("MPAR5 Overhaul & Parity", () => {
       ["/app/settings/domains", "/domains"],
       ["/app/domains", "/domains"],
       ["/app/settings/admin", "/admin-console"],
-      ["/app/settings/delegations", "/admin-console"],
-      ["/app/settings/sso", "/admin-console"],
+      ["/app/settings/delegations", "/admin-console?tab=delegations"],
+      ["/app/settings/sso", "/admin-console?tab=sso"],
       ["/app/settings/security", "/security-devices"],
       ["/app/settings/account", "/security-devices"],
     ];

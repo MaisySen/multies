@@ -38,9 +38,9 @@ export default function ExpenseScreen() {
   });
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="expense-screen">{header}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl }}
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={colors.muted} />}>
-        <View style={{ paddingTop: space.lg, gap: space.sm }}>
+        <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.sm }}>
           <Text style={font.title} accessibilityRole="header" numberOfLines={2}>{expenseTitle(e)}</Text>
           <Text style={[font.headline, { color: colors.muted }]}>{cents(e.totalCents, e.currency ?? "AUD")}</Text>
           <View style={{ flexDirection: "row" }}><Badge label={st.label} tone={st.tone} /></View>
@@ -57,7 +57,7 @@ export default function ExpenseScreen() {
         {e.status === "rejected" && e.rejectReason ? (
           <InsetGroup header="Why it was rejected"><GroupRow label={e.rejectReason} sub={e.decidedByName ? `By ${e.decidedByName}` : null} /></InsetGroup>
         ) : null}
-        <View style={{ gap: space.sm, marginTop: space.xl }}>
+        <View style={{ paddingHorizontal: space.lg, gap: space.sm, marginTop: space.xl }}>
           {canSubmit(e) ? <Button label="Submit for approval" loading={act.isPending} onPress={() => run("submit")} testID="expense-submit" /> : null}
           {e.own && e.status === "submitted" ? <Button label="Withdraw" variant="secondary" loading={act.isPending} onPress={() => run("withdraw")} testID="expense-withdraw" /> : null}
           {e.own && !canSubmit(e) && (e.status === "draft" || e.status === "rejected") && !reading(e)

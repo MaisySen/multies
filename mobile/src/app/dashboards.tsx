@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, IconButton, Loading } from "@/components/ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { Hero, m4s } from "@/components/m4-ui";
 import { success, tick } from "@/lib/haptics";
@@ -24,7 +24,19 @@ export default function DashboardsScreen() {
   }, [activeId, dashboards]);
 
   const dataQ = useDashboardData(activeId);
-  const header = <ScreenHeader title="Dashboards" />;
+  const createStarter = () => {
+    tick();
+    mut.createStarter.mutate(undefined, {
+      onSuccess: (r) => { success(); if (r?.dashboard?.id) setActiveId(r.dashboard.id); },
+      onError: (e) => Alert.alert("Couldn't create dashboard", e.message),
+    });
+  };
+  const header = (
+    <ScreenHeader
+      title="Dashboards"
+      right={<IconButton icon="plus" label="New starter dashboard" onPress={createStarter} testID="dashboards-new-starter" />}
+    />
+  );
 
   if (listQ.isError) {
     return (
@@ -34,14 +46,6 @@ export default function DashboardsScreen() {
       </View>
     );
   }
-
-  const createStarter = () => {
-    tick();
-    mut.createStarter.mutate(undefined, {
-      onSuccess: (r) => { success(); if (r?.dashboard?.id) setActiveId(r.dashboard.id); },
-      onError: (e) => Alert.alert("Couldn't create dashboard", e.message),
-    });
-  };
 
   return (
     <View style={m4s.screen} testID="dashboards-screen">
@@ -80,6 +84,10 @@ export default function DashboardsScreen() {
                   <Pressable
                     key={d.id}
                     testID={`dash-tab-${d.id}`}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={d.name}
+                    hitSlop={4}
                     onPress={() => { tick(); setActiveId(d.id); }}
                     style={[st.tab, selected && st.tabActive]}
                   >
@@ -89,9 +97,9 @@ export default function DashboardsScreen() {
               })}
             </ScrollView>
 
-            <Button label="New starter dashboard" variant="secondary" icon="plus" onPress={createStarter} loading={mut.createStarter.isPending} testID="dashboards-new-starter" />
-
-            {dataQ.isPending ? (
+            {dataQ.isError ? (
+              <Problem q={dataQ} what="Dashboard widgets" testID="dashboards-data" />
+            ) : dataQ.isPending ? (
               <Loading label="Computing widgets" rows={3} variant="task" />
             ) : dataQ.data ? (
               <View style={{ gap: space.md }}>
@@ -102,14 +110,21 @@ export default function DashboardsScreen() {
                 {dataQ.data.widgets.map((w, idx) => {
                   const payload = (w.data ?? {}) as Record<string, unknown>;
                   const title = String(payload.label ?? payload.title ?? dataQ.data?.dashboard.widgets[idx]?.title ?? `Widget ${idx + 1}`);
-                  const value = payload.value !== undefined ? String(payload.value) : payload.count !== undefined ? String(payload.count) : "Ready";
+                  const value =
+                    payload.value !== undefined
+                      ? String(payload.value)
+                      : payload.count !== undefined
+                        ? String(payload.count)
+                        : typeof payload.total === "number"
+                          ? String(payload.total)
+                          : "No data";
                   const unit = payload.unit ? ` ${String(payload.unit)}` : "";
                   return (
                     <View key={w.id} testID={`dash-widget-${w.id}`}>
                     <Card style={{ gap: 6 }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                         <Text style={font.small}>{title}</Text>
-                        <Badge label={w.type} />
+                        <Badge label={w.type.replace(/_/g, " ")} />
                       </View>
                       {w.error ? (
                         <Text style={{ color: colors.bad, fontSize: 13 }}>{w.error}</Text>
@@ -133,7 +148,7 @@ export default function DashboardsScreen() {
 
 const st = StyleSheet.create({
   tab: {
-    paddingHorizontal: 14, minHeight: 36, justifyContent: "center",
+    paddingHorizontal: 14, minHeight: 40, justifyContent: "center",
     borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
   },
   tabActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },

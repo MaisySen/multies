@@ -23,7 +23,8 @@ export function CommandSheet() {
   const reduce = useReduceMotion();
   const files = useFilesAccess();
   // M1: Files only where the web has it on and the session is a workspace member.
-  const all = useMemo(() => commandsFor(["go", "app"]).filter((c) => c.id !== "files" || files.on), [files.on]);
+  // M6: hide redundant "docs" command since "go-d" ("Go to Docs") opens native /docs directly.
+  const all = useMemo(() => commandsFor(["go", "app"]).filter((c) => c.id !== "docs" && (c.id !== "files" || files.on)), [files.on]);
   const list = useMemo(() => searchCommands(q, all), [q, all]);
   const handlers = useMemo(() => createHandlers({
     navigate: (href) => router.push(href as never),
