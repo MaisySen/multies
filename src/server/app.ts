@@ -22,6 +22,7 @@ import { jsonLogger, requestIdFrom } from "./lib/logger";
 import { runWithRequestCaller } from "./lib/request-caller";
 import { rateLimit } from "./lib/rate-limit";
 import { accountRoutes } from "./routes/account";
+import { appFeedbackRoutes } from "./routes/app-feedback";
 import { contactFormRoutes } from "./routes/contact";
 import { adminRoutes } from "./routes/admin";
 import { appConfigRoutes } from "./routes/app-config-r29b";
@@ -633,6 +634,7 @@ export function createApp(deps: Deps) {
   app.route("/api/mnet", mnetRoutes());
   app.route("/api/ai-control", aiControlRoutes()); // MPLAT-32
   app.route("/api/account", accountRoutes());
+  app.route("/api/feedback", appFeedbackRoutes());
   app.route("/api/contact", contactFormRoutes());
   // OPS1 security: the older operator API keeps only the reads something still calls (the nav badge's report count,
   // the scripts' health and the runbooks' status). Every change moved to /api/console; any other /api/admin path is 404.

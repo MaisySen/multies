@@ -36,7 +36,7 @@ export function ApprovalsView({ stacked = false }: { stacked?: boolean }) {
         data={rows ?? []}
         {...collapse.scrollProps}
         keyExtractor={(a) => a.id}
-        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
         ListHeaderComponent={
           <View style={{ gap: space.md, marginBottom: space.sm }}>
             <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>Messages your agents want to send. Nothing leaves until someone approves it.</Text>

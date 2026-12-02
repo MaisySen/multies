@@ -22,6 +22,7 @@ const ConsoleFlagsPage = lazyPage(() => import("./flags"), "ConsoleFlagsPage");
 const ConsoleSystemPage = lazyPage(() => import("./system"), "ConsoleSystemPage");
 const ConsoleMobilePage = lazyPage(() => import("./mobile"), "ConsoleMobilePage");
 const ConsoleAnnouncementsPage = lazyPage(() => import("./announcements"), "ConsoleAnnouncementsPage");
+const ConsoleFeedbackPage = lazyPage(() => import("./feedback"), "ConsoleFeedbackPage");
 const ConsoleOperatorsPage = lazyPage(() => import("./operators"), "ConsoleOperatorsPage");
 const ConsoleAuditPage = lazyPage(() => import("./audit"), "ConsoleAuditPage");
 
@@ -45,6 +46,7 @@ export function ConsoleRouter() {
         <Route path="system" element={<ConsoleSystemPage />} />
         <Route path="mobile" element={<ConsoleMobilePage />} />
         <Route path="announcements" element={<ConsoleAnnouncementsPage />} />
+        <Route path="feedback" element={<ConsoleFeedbackPage />} />
         <Route path="operators" element={<ConsoleOperatorsPage />} />
         <Route path="audit" element={<ConsoleAuditPage />} />
         <Route path="*" element={<NotFound />} />

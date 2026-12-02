@@ -48,6 +48,7 @@ export const READ_PERMISSIONS = [
   "metrics.read",
   "mobile.read",
   "announcements.read",
+  "feedback.read",
   "audit.read",
 ] as const;
 
@@ -57,6 +58,7 @@ const SUPPORT_HELP = [
   "users.sessions", // revoke sessions
   "users.unlock", // clear a sign in lockout
   "users.verify", // mark an address confirmed
+  "feedback.manage", // triage and annotate in-app founder feedback
 ] as const;
 
 const SUPPORT_ENFORCE = [

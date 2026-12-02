@@ -5565,3 +5565,26 @@ export const workSyncRuns = sqliteTable("work_sync_runs", {
   index("work_sync_runs_conn_idx").on(t.connectionId, t.startedAt),
   index("work_sync_runs_org_idx").on(t.orgId, t.startedAt),
 ]);
+
+/** Wave M8: in-app founder feedback, feature wishes, and bug notes submitted by signed-in users. */
+export const appFeedback = sqliteTable("app_feedback", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull(),
+  userId: text("user_id").notNull(),
+  userEmail: text("user_email").notNull(),
+  userName: text("user_name"),
+  kind: text("kind", { enum: ["feedback", "wish", "bug"] }).notNull().default("feedback"),
+  rating: integer("rating"),
+  message: text("message").notNull(),
+  pagePath: text("page_path"),
+  platform: text("platform", { enum: ["web", "ios", "android"] }).notNull().default("web"),
+  appVersion: text("app_version"),
+  status: text("status", { enum: ["new", "reviewed", "planned", "done", "archived"] }).notNull().default("new"),
+  operatorNote: text("operator_note"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: integer("reviewed_at"),
+  createdAt: integer("created_at").notNull(),
+}, (t) => [
+  index("app_feedback_status_created_idx").on(t.status, t.createdAt),
+  index("app_feedback_org_created_idx").on(t.orgId, t.createdAt),
+]);

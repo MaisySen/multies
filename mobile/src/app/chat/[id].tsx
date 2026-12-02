@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { router, Stack, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, IconButton, Loading } from "@/components/ui";
 import { HiddenMessagesRow, PersonSafetySheet, useSafety } from "@/components/moderation";
 import { canBlockAuthor, filterBlocked, userIdOf } from "@/lib/moderation";
@@ -20,6 +21,7 @@ import { tr } from "@/i18n";
 /** One channel or DM: messages oldest first, kept fresh while open, marked read as you read. */
 export default function ChannelScreen() {
   const { id, thread } = useLocalSearchParams<{ id: string; thread?: string }>();
+  const insets = useSafeAreaInsets();
   const { api, me, mode } = useSession();
   const meId = memberId(me?.user.id);
   const channel = useChatChannel(id);
@@ -115,7 +117,7 @@ export default function ChannelScreen() {
           : <ChatMessageRow m={item.m} grouped={item.grouped} meId={meId} sample={mode === "sample"} onLongPress={setMenu} onOpenThread={openThread} />}
       />
       {otherBlocked ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: colors.line, padding: space.lg, gap: space.sm, alignItems: "center" }} testID="dm-blocked-bar">
+        <View style={{ borderTopWidth: 1, borderTopColor: colors.line, padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), gap: space.sm, alignItems: "center" }} testID="dm-blocked-bar">
           <Text style={font.small}>{tr("m.chat.you_blocked_name_you_won_t_see_their_messages", { name: other?.name ?? "them" })}</Text>
           <Button label={tr("m.chat.unblock")} variant="secondary" onPress={() => other && safety.unblock(other.userId)} testID="dm-unblock" />
         </View>

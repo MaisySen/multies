@@ -17,9 +17,10 @@ import { AiSidecarHost } from "@/web/components/ai-sidecar-host"; // Wave K1: la
 import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
 const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
 import { OPEN_CUSTOMISE_MENU_EVENT } from "@/web/lib/customise-menu";
-import { OPEN_SHORTCUTS_EVENT, openAiSidecar, openPalette, openShortcutsSheet } from "@/web/lib/shortcut-events";
+import { OPEN_FEEDBACK_EVENT, OPEN_SHORTCUTS_EVENT, openAiSidecar, openFeedbackDialog, openPalette, openShortcutsSheet } from "@/web/lib/shortcut-events";
 import { useAfterFirstPaint } from "@/web/lib/after-first-paint";
 const ShortcutsHost = lazyPage(() => import("@/web/components/shortcuts-sheet"), "ShortcutsHost", { quiet: true }); // R30
+const FeedbackHost = lazyPage(() => import("@/web/components/feedback-dialog"), "FeedbackHost", { quiet: true });
 import { PhoneTabBar } from "@/web/components/phone-tab-bar"; // R46 mobile web
 import { watchKeyboardInset } from "@/web/lib/keyboard-inset"; // R49 mobile web
 // R31 / R40: the call dock, timer chip, menu customisation, desktop resizable panels and onboarding load on demand.
@@ -159,14 +160,20 @@ export function AppLayout() {
   const qc = useQueryClient();
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const painted = useAfterFirstPaint();
   const [shortcutsTriggered, setShortcutsTriggered] = useState(false);
   const tourStore = useTourStore();
   const hasMe = !!me.data;
   useEffect(() => {
     const onCustomise = () => setCustomiseMounted(true);
+    const onFeedback = () => setFeedbackOpen(true);
     window.addEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
-    return () => { window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise); };
+    window.addEventListener(OPEN_FEEDBACK_EVENT, onFeedback);
+    return () => {
+      window.removeEventListener(OPEN_CUSTOMISE_MENU_EVENT, onCustomise);
+      window.removeEventListener(OPEN_FEEDBACK_EVENT, onFeedback);
+    };
   }, []);
   useEffect(() => {
     if (shortcutsTriggered || painted) return;
@@ -336,6 +343,9 @@ export function AppLayout() {
           <MenuItem icon={<IconKeyboard />} onSelect={openShortcutsSheet}>{tr("common.keyboard_shortcuts")}</MenuItem>
           {tours.on && <MenuItem icon={<IconFlag />} onSelect={resumeChecklist}>{tr("common.get_started")}</MenuItem>}{/* R130 */}
           {tours.on && <MenuItem icon={<IconMapPin />} onSelect={openToursList}>{tr("shell.tours")}</MenuItem>}
+          <MenuItem icon={<IconMessageCircle />} onSelect={openFeedbackDialog} data-testid="menu-send-feedback">
+            Send feedback / Wish
+          </MenuItem>
           <MenuItem icon={<IconZap />} onSelect={() => { whatsNew.markSeen(); navigate("/changelog"); }}>
             What's new
             {whatsNew.unread && <span className="ml-auto flex items-center" data-testid="whats-new-dot"><span className="h-2 w-2 rounded-full bg-brand" aria-hidden /><span className="sr-only">(new)</span></span>}
@@ -511,6 +521,7 @@ export function AppLayout() {
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
+        {feedbackOpen && <Suspense fallback={null}><FeedbackHost open={feedbackOpen} onOpenChange={setFeedbackOpen} /></Suspense>}
         {config.data?.navP2 && customiseMounted && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
         {hostsReady && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
         <Suspense fallback={null}><CallDockHost /></Suspense>

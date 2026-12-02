@@ -2163,7 +2163,15 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
   {
     "name": "0203_meeting_room_lobby",
     "statements": [
-      "CREATE TABLE IF NOT EXISTS `meeting_room_lobby` (\n  `id` text PRIMARY KEY NOT NULL,\n  `room_id` text NOT NULL REFERENCES `meeting_rooms`(`id`) ON DELETE CASCADE,\n  `org_id` text NOT NULL REFERENCES `organizations`(`id`) ON DELETE CASCADE,\n  `guest_name` text NOT NULL,\n  `status` text NOT NULL DEFAULT 'pending',\n  `created_at` integer NOT NULL,\n  `decided_by` text,\n  `decided_at` integer,\n  `room_key` text\n);\nCREATE INDEX IF NOT EXISTS `meeting_room_lobby_room_idx` ON `meeting_room_lobby` (`room_id`, `status`);"
+      "CREATE TABLE IF NOT EXISTS `meeting_room_lobby` (\r\n  `id` text PRIMARY KEY NOT NULL,\r\n  `room_id` text NOT NULL REFERENCES `meeting_rooms`(`id`) ON DELETE CASCADE,\r\n  `org_id` text NOT NULL REFERENCES `organizations`(`id`) ON DELETE CASCADE,\r\n  `guest_name` text NOT NULL,\r\n  `status` text NOT NULL DEFAULT 'pending',\r\n  `created_at` integer NOT NULL,\r\n  `decided_by` text,\r\n  `decided_at` integer,\r\n  `room_key` text\r\n);\r\nCREATE INDEX IF NOT EXISTS `meeting_room_lobby_room_idx` ON `meeting_room_lobby` (`room_id`, `status`);"
+    ]
+  },
+  {
+    "name": "0204_app_feedback",
+    "statements": [
+      "CREATE TABLE IF NOT EXISTS `app_feedback` (\n  `id` text PRIMARY KEY NOT NULL,\n  `org_id` text NOT NULL,\n  `user_id` text NOT NULL,\n  `user_email` text NOT NULL,\n  `user_name` text,\n  `kind` text NOT NULL DEFAULT 'feedback',\n  `rating` integer,\n  `message` text NOT NULL,\n  `page_path` text,\n  `platform` text NOT NULL DEFAULT 'web',\n  `app_version` text,\n  `status` text NOT NULL DEFAULT 'new',\n  `operator_note` text,\n  `reviewed_by` text,\n  `reviewed_at` integer,\n  `created_at` integer NOT NULL\n);",
+      "CREATE INDEX IF NOT EXISTS `app_feedback_status_created_idx` ON `app_feedback` (`status`, `created_at`);",
+      "CREATE INDEX IF NOT EXISTS `app_feedback_org_created_idx` ON `app_feedback` (`org_id`, `created_at`);"
     ]
   }
 ];
