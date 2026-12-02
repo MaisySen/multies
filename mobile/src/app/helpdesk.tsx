@@ -5,9 +5,9 @@ import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Chip, EmptyState, Loading } from "@/components/ui";
+import { Badge, Button, Chip, EmptyState, IconButton, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
-import { GlassPill, Hero } from "@/components/m4-ui";
+import { Hero } from "@/components/m4-ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { tr } from "@/i18n";
 import { tick } from "@/lib/haptics";
@@ -39,9 +39,9 @@ export default function HelpdeskScreen() {
     <ScreenHeader
       title={tr("m.mpar4.helpdesk_title")}
       right={
-        <GlassPill
-          label={tr("m.mpar4.help_center_title")}
+        <IconButton
           icon="life-buoy"
+          label={tr("m.mpar4.help_center_title")}
           onPress={() => router.push("/help-center" as never)}
           testID="hd-help-center-btn"
         />
@@ -103,25 +103,26 @@ export default function HelpdeskScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         refreshControl={<RefreshControl refreshing={ticketsQ.isRefetching} onRefresh={() => { void ticketsQ.refetch(); }} tintColor={colors.brand} />}
       >
-        <Hero
-          title={tr("m.mpar4.helpdesk_title")}
-          subtitle={`${data.counts.open} open, ${data.counts.breaching} SLA breaching`}
-        >
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.chips}>
-            {TICKET_VIEWS.map((v) => (
-              <Chip
-                key={v}
-                label={VIEW_LABELS[v]}
-                count={countFor(v)}
-                selected={view === v}
-                onPress={() => {
-                  tick();
-                  setView(v);
-                }}
-              />
-            ))}
-          </ScrollView>
-        </Hero>
+        <View style={{ paddingHorizontal: space.lg }}>
+          <Hero
+            title={tr("m.mpar4.helpdesk_title")}
+            subtitle={`${data.counts.open} open, ${data.counts.breaching} SLA breaching`}
+          />
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.chips}>
+          {TICKET_VIEWS.map((v) => (
+            <Chip
+              key={v}
+              label={VIEW_LABELS[v]}
+              count={countFor(v)}
+              selected={view === v}
+              onPress={() => {
+                tick();
+                setView(v);
+              }}
+            />
+          ))}
+        </ScrollView>
 
         {data.tickets.length === 0 ? (
           <View style={{ padding: space.lg }}>
@@ -135,7 +136,7 @@ export default function HelpdeskScreen() {
           <InsetGroup header={`${VIEW_LABELS[view]} tickets (${data.tickets.length})`}>
             {data.tickets.map((t) => {
               const sla = slaBadge(t.sla);
-              const sub = `${t.requester.name}${t.requester.email ? ` <${t.requester.email}>` : ""} | ${t.kind.toUpperCase()}`;
+              const sub = `${t.requester.name}${t.requester.email ? ` <${t.requester.email}>` : ""} · ${t.kind.toUpperCase()}`;
               return (
                 <GroupRow
                   key={t.id}
@@ -157,16 +158,7 @@ export default function HelpdeskScreen() {
           </InsetGroup>
         )}
 
-        <InsetGroup header="Self-service">
-          <GroupRow
-            label={tr("m.mpar4.help_center_title")}
-            sub="Review knowledge base articles and public Q&A"
-            icon="globe"
-            tile="blue"
-            onPress={() => router.push("/help-center" as never)}
-            testID="hd-goto-help-center"
-          />
-        </InsetGroup>
+
       </ScrollView>
     </View>
   );

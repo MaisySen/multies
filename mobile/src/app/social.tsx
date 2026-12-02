@@ -6,7 +6,8 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as DocumentPicker from "expo-document-picker";
 import { InsetGroup, GroupRow, g } from "@/components/grouped";
-import { Badge, Banner, Button, Chip, EmptyState, Icon, Segmented, Skeleton } from "@/components/ui";
+import { Badge, Banner, Button, Chip, EmptyState, Icon, IconButton, Segmented, Skeleton } from "@/components/ui";
+import { Problem } from "@/components/m3-ui";
 import { LinkText, NetworkMark, plainError, postTime, SocialToastHost, TargetRow, useKeyboardLift } from "@/components/social";
 import { readBase64 } from "@/lib/chat-files";
 import { toNumber } from "@/lib/native-number";
@@ -29,16 +30,23 @@ import { inboxOff, useSocialInbox } from "@/lib/social-queries";
 import { useSocialAnalytics, useSocialLibrary } from "@/lib/mpar5-queries";
 import { shortDate } from "@/lib/format";
 
-const TABS: { id: SocialTab; label: string }[] = [{ id: "posts", label: "Posts" }, { id: "inbox", label: "Inbox" }, { id: "new", label: "New post" }, { id: "accounts", label: "Accounts" }];
+const TABS: { id: SocialTab; label: string }[] = [
+  { id: "posts", label: "Posts" },
+  { id: "inbox", label: "Inbox" },
+  { id: "new", label: "New post" },
+  { id: "accounts", label: "Accounts" },
+  { id: "library", label: "Library" },
+  { id: "analytics", label: "Analytics" },
+];
 const isTab = (t: string | undefined): t is SocialTab =>
   t === "posts" || t === "inbox" || t === "new" || t === "accounts" || t === "library" || t === "analytics";
 
 /**
- * Social on the phone: Posts, New post and Accounts, the same three places as the web's Social area.
+ * Social on the phone: Posts, Inbox, New post, Accounts, Library and Analytics.
  *
  * 1.10.6 layout rule (the 1.10.5 cards slid under a large title): this screen has a fixed standard header, a pinned
- * bar under it (the three parts, and the filters on Posts) that never scrolls, and one scrolling list below it with
- * its own insets. Nothing else scrolls. A test guards it (__tests__/social-1106.test.tsx).
+ * bar under it (the unified tab bar, and the filters on Posts) that never scrolls, and one scrolling list below it
+ * with its own insets. Nothing else scrolls. A test guards it (__tests__/social-1106.test.tsx).
  */
 export default function Social() {
   const params = useLocalSearchParams<{ tab?: string }>();
@@ -51,10 +59,21 @@ export default function Social() {
   const posts = useSocialPosts(available);
   const wanted = useSyncExternalStore(subscribeSocialTab, currentSocialTab, currentSocialTab);
   // Another screen can ask for a part (the screen after posting opens Posts or New post), and so can a link.
-  const [seen, setSeen] = useState(wanted?.n ?? 0);
-  if (wanted && wanted.n !== seen) { setSeen(wanted.n); setTab(wanted.tab); if (wanted.tab === "posts") setFilter("all"); }
-  const [param, setParam] = useState(params.tab);
-  if (params.tab !== param) { setParam(params.tab); if (isTab(params.tab)) setTab(params.tab); }
+  const seen = useRef(wanted?.n ?? 0);
+  useEffect(() => {
+    if (wanted && wanted.n !== seen.current) {
+      seen.current = wanted.n;
+      setTab(wanted.tab);
+      if (wanted.tab === "posts") setFilter("all");
+    }
+  }, [wanted]);
+  const lastParam = useRef(params.tab);
+  useEffect(() => {
+    if (params.tab !== lastParam.current) {
+      lastParam.current = params.tab;
+      if (isTab(params.tab)) setTab(params.tab);
+    }
+  }, [params.tab]);
   // 1.10.8: the Inbox part shows only where the server has the Social inbox for this workspace.
   const inbox = useSocialInbox(inboxFilter, available);
   const inboxOn = !(inbox.error && inboxOff(inbox.error));
@@ -63,7 +82,11 @@ export default function Social() {
 
   if (status.isPending) return <View style={{ flex: 1, backgroundColor: colors.bg }} testID="social-loading"><PostSkeletons /></View>;
   if (status.error || !available) {
-    return <EmptyState icon="send" title="Social posting isn't on here yet" body="Once it is switched on for this workspace, you can post to your pages and profiles from here and from multies.si." />;
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg, justifyContent: "center" }}>
+        <EmptyState icon="send" title="Social posting isn't on here yet" body="Once it is switched on for this workspace, you can post to your pages and profiles from here and from multies.si." />
+      </View>
+    );
   }
   const canManage = !!status.data?.canManage;
   const list = posts.data ?? [];
@@ -71,11 +94,25 @@ export default function Social() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="social">
       <View style={styles.pinned} testID="social-pinned">
-        <Segmented label="Social" value={shown} options={tabs} onChange={(v) => { tick(); clearSocialToast(); setTab(v); }} />
-        <View style={{ flexDirection: "row", gap: 6 }} testID="social-extra-tabs">
-          <FilterChip label="Library" selected={shown === "library"} onPress={() => { tick(); setTab("library"); }} testID="social-tab-library" />
-          <FilterChip label="Analytics" selected={shown === "analytics"} onPress={() => { tick(); setTab("analytics"); }} testID="social-tab-analytics" />
-        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} accessibilityRole="tablist" accessibilityLabel="Social" testID="social-tabs">
+          {tabs.map((t) => {
+            const active = shown === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => { tick(); clearSocialToast(); setTab(t.id); }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={t.label}
+                hitSlop={2}
+                testID={`social-tab-${t.id}`}
+                style={({ pressed }) => [styles.tabPill, active && styles.tabPillActive, pressed && !active && { backgroundColor: colors.hover }]}
+              >
+                <Text style={[styles.tabPillText, active && styles.tabPillTextActive]} numberOfLines={1}>{t.label}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
         {shown === "inbox" ? <InboxFilters value={inboxFilter} onChange={setInboxFilter} counts={inbox.data?.counts} /> : null}
         {shown === "posts" ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, flexGrow: 1 }} accessibilityLabel="Filter posts" testID="social-filters">
@@ -511,7 +548,20 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
     );
   };
 
+  const confirmDelete = (id: string, name: string) => {
+    warning();
+    Alert.alert("Remove from library?", name, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: () => q.remove.mutate(id, { onError: (e) => Alert.alert("Couldn't remove", plainError(e)) }),
+      },
+    ]);
+  };
+
   if (q.isPending) return <PostSkeletons />;
+  if (q.isError) return <Problem q={q} what="Library" testID="social-library" />;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="never"
@@ -535,9 +585,7 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={[font.headline, { flex: 1 }]}>{item.title}</Text>
               {canManage ? (
-                <Pressable onPress={() => { warning(); q.remove.mutate(item.id); }} hitSlop={8}>
-                  <Icon name="trash-2" size={16} color={colors.bad} />
-                </Pressable>
+                <IconButton icon="trash-2" label={`Delete ${item.title}`} color={colors.bad} onPress={() => confirmDelete(item.id, item.title)} />
               ) : null}
             </View>
             {item.caption ? <Text style={font.body}>{item.caption}</Text> : null}
@@ -556,6 +604,7 @@ function SocialAnalyticsTab() {
   const a = q.data;
 
   if (q.isPending) return <PostSkeletons />;
+  if (q.isError) return <Problem q={q} what="Social analytics" testID="social-analytics" />;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="never"
@@ -568,15 +617,15 @@ function SocialAnalyticsTab() {
         label={q.syncNow.isPending ? "Syncing metrics..." : "Refresh metrics"}
         variant="secondary"
         icon="refresh-cw"
-        onPress={() => q.syncNow.mutate(undefined, { onSuccess: () => success() })}
+        onPress={() => q.syncNow.mutate(undefined, { onSuccess: () => success(), onError: (e) => Alert.alert("Couldn't sync metrics", plainError(e)) })}
         loading={q.syncNow.isPending}
         testID="social-sync-metrics"
       />
       {a?.totals ? (
         <View style={styles.card}>
           <Text style={font.headline}>Reach & Engagement</Text>
-          <Text style={font.body}>Posts: {a.totals.posts ?? 0} | Impressions: {(a.totals.impressions ?? 0).toLocaleString()}</Text>
-          <Text style={font.small}>Engagements: {(a.totals.engagements ?? 0).toLocaleString()} | Clicks: {(a.totals.clicks ?? 0).toLocaleString()}</Text>
+          <Text style={font.body}>Posts: {a.totals.posts ?? 0} · Impressions: {(a.totals.impressions ?? 0).toLocaleString()}</Text>
+          <Text style={font.small}>Engagements: {(a.totals.engagements ?? 0).toLocaleString()} · Clicks: {(a.totals.clicks ?? 0).toLocaleString()}</Text>
           {a.lastSyncedAt ? <Text style={font.tiny}>Synced {shortDate(a.lastSyncedAt)}</Text> : null}
         </View>
       ) : null}
@@ -586,7 +635,7 @@ function SocialAnalyticsTab() {
             <Text style={font.headline}>{n.network}</Text>
             <Badge label={`${n.posts} posts`} />
           </View>
-          <Text style={font.small}>{n.impressions.toLocaleString()} impressions | {n.engagements.toLocaleString()} engagements</Text>
+          <Text style={font.small}>{n.impressions.toLocaleString()} impressions · {n.engagements.toLocaleString()} engagements</Text>
         </View>
       ))}
     </ScrollView>
@@ -602,7 +651,11 @@ const postsTo = (app: string) => { const t = SOCIAL_NETWORKS[app]?.target; retur
 
 const styles = StyleSheet.create({
   pinned: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.sm, gap: space.sm, backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, zIndex: 1 },
-  filter: { flexGrow: 1, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 34, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  tabPill: { minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
+  tabPillActive: { backgroundColor: colors.brandFill, borderColor: colors.brandFill },
+  tabPillText: { color: colors.muted, fontSize: 14, fontWeight: "600" },
+  tabPillTextActive: { color: colors.brandFg },
+  filter: { flexGrow: 1, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: space.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   thumb: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.elevated },
   smallThumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.elevated },

@@ -153,18 +153,18 @@ describe("sample notifications", () => {
     expect(notificationTarget(n({ entityType: "chat_message", entityId: "m1" }), web)).toEqual({ kind: "route", href: { pathname: "/chat/message/[id]", params: { id: "m1" } } });
     expect(notificationTarget(n({ entityType: "approval", entityId: "apr_1" }), web)).toMatchObject({ href: { pathname: "/approval/[id]" } });
     expect(notificationTarget(n({ entityType: "message", entityId: "msg_1" }), web)).toMatchObject({ href: { pathname: "/thread/[id]" } });
-    expect(notificationTarget(n({ entityType: "goal", entityId: "g1", link: "/app/goals/g1" }), web)).toEqual({ kind: "web", url: "https://example.au/app/goals/g1" });
+    expect(notificationTarget(n({ entityType: "goal", entityId: "g1", link: "/app/goals/g1" }), web)).toEqual({ kind: "route", href: { pathname: "/goals" } });
     expect(notificationTarget(n({}), web)).toEqual({ kind: "none" });
     expect(orderedCategories({ zeta: { inApp: true, push: true }, chat: { inApp: true, push: true }, mention: { inApp: true, push: true } })).toEqual(["mention", "chat", "zeta"]);
   });
 });
 
 describe("chat and goal pushes", () => {
-  it("route to the message resolver and the inbox, on the chat channel", () => {
+  it("route to the message resolver and the goals screen", () => {
     expect(routeForPush({ type: "chat.mention", id: "cmsg_1" })).toBe("/chat/message/cmsg_1");
     expect(routeForPush({ type: "chat.reply", id: "cmsg_2" })).toBe("/chat/message/cmsg_2");
     expect(routeForPush({ type: "chat.dm", id: "cmsg_3" })).toBe("/chat/message/cmsg_3");
-    expect(routeForPush({ type: "goal.updated", id: "g1" })).toBe("/notifications");
+    expect(routeForPush({ type: "goal.updated", id: "g1" })).toBe("/goals");
     expect(channelFor("chat.dm")).toBe("chat");
     expect(fallbackText("chat.reply").title).toBe("New reply in a thread");
   });

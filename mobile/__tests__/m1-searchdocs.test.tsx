@@ -36,6 +36,10 @@ const mockCopy = jest.fn(async (_s: string) => true);
 jest.mock("expo-clipboard", () => ({ setStringAsync: (s: string) => mockCopy(s) }));
 const mockOpen = jest.fn(async (_u: string) => ({ type: "dismiss" }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: (u: string) => mockOpen(u), openAuthSessionAsync: jest.fn(), maybeCompleteAuthSession: jest.fn() }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: { children: ReactNode }) => children,
+}));
 
 configure({ asyncUtilTimeout: 10_000 });
 jest.setTimeout(60_000);

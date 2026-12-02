@@ -3,10 +3,11 @@
  * to open destination, pull to refresh, and native Create Short Link modal.
  */
 import { useState } from "react";
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { Sheet } from "@/components/mpar3-ui";
 import { GlassPill, Hero, m4s as st, TintIcon } from "@/components/m4-ui";
 import { haptic, success, tick } from "@/lib/haptics";
 import { openWeb } from "@/lib/web-open";
@@ -67,46 +68,44 @@ export default function Links() {
         )}
       </ScrollView>
 
-      <Modal visible={createOpen} animationType="slide" transparent onRequestClose={() => setCreateOpen(false)}>
-        <Pressable style={ms.backdrop} onPress={() => setCreateOpen(false)}>
-          <Pressable style={[ms.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-            <View style={ms.header}>
-              <Text style={font.heading}>Create short link</Text>
-              <Pressable onPress={() => setCreateOpen(false)} hitSlop={10} testID="links-modal-close">
-                <Icon name="x" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-            <TextInput
-              value={url}
-              onChangeText={setUrl}
-              placeholder="Destination URL (https://...)"
-              placeholderTextColor={colors.subtle}
-              autoCapitalize="none"
-              keyboardType="url"
-              style={ms.input}
-              testID="links-new-url"
-            />
-            <TextInput
-              value={code}
-              onChangeText={setCode}
-              placeholder="Custom slug (optional)"
-              placeholderTextColor={colors.subtle}
-              autoCapitalize="none"
-              style={ms.input}
-              testID="links-new-code"
-            />
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="Title (optional)"
-              placeholderTextColor={colors.subtle}
-              style={ms.input}
-              testID="links-new-title"
-            />
-            <Button label="Create short link" onPress={submitCreate} loading={createMut.isPending} disabled={!url.trim()} testID="links-new-submit" />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Sheet
+        visible={createOpen}
+        title="Create short link"
+        onClose={() => setCreateOpen(false)}
+        footer={<Button label="Create short link" onPress={submitCreate} loading={createMut.isPending} disabled={!url.trim()} testID="links-new-submit" />}
+        testID="links-modal"
+      >
+        <TextInput
+          value={url}
+          onChangeText={setUrl}
+          placeholder="Destination URL (https://...)"
+          placeholderTextColor={colors.subtle}
+          accessibilityLabel="Destination URL"
+          autoCapitalize="none"
+          keyboardType="url"
+          style={ms.input}
+          testID="links-new-url"
+        />
+        <TextInput
+          value={code}
+          onChangeText={setCode}
+          placeholder="Custom slug (optional)"
+          placeholderTextColor={colors.subtle}
+          accessibilityLabel="Custom slug"
+          autoCapitalize="none"
+          style={ms.input}
+          testID="links-new-code"
+        />
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          placeholder="Title (optional)"
+          placeholderTextColor={colors.subtle}
+          accessibilityLabel="Link title"
+          style={ms.input}
+          testID="links-new-title"
+        />
+      </Sheet>
     </View>
   );
 }
@@ -136,9 +135,6 @@ function LinkRow({ l, last }: { l: ShortLink; last: boolean }) {
 }
 
 const ms = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, gap: space.md },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   input: {
     color: colors.fg, fontSize: 15, minHeight: 44, paddingHorizontal: space.md,
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated,

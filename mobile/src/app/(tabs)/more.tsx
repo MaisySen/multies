@@ -9,10 +9,16 @@ import { Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View 
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, LargeTitle, Skeleton, TILE } from "@/components/ui";
+import { useCollapse } from "@/components/chrome";
+import { NotificationBell } from "@/components/notification-bell";
 import { useCounts } from "@/lib/queries";
+import { useSession } from "@/lib/session";
+import { useWebConfig } from "@/lib/web-config";
+import { openWebPage } from "@/lib/web-open";
 import { useHiddenSections, useNavMenu, type MenuProblem } from "@/lib/nav-menu-queries";
-import { canHide, colorFor, countText, iconFor, sectionCount, type MenuSection } from "@/lib/nav-menu";
+import { canHide, colorFor, countText, iconFor, nativeRoute, sectionCount, singlePageTarget, type MenuSection } from "@/lib/nav-menu";
 import { tick } from "@/lib/haptics";
+import { FEATURES } from "@/config";
 import { colors, font, radius, space, TOUCH , lh } from "@/theme";
 import { isDevanagari, tl, tr } from "@/i18n";
 
@@ -59,8 +65,11 @@ function Tile({ s, n, width, editing, hidden, onPress, onToggle }: {
 export default function More() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const { transport } = useSession();
   const q = useNavMenu();
   const counts = useCounts();
+  const cfg = useWebConfig();
+  const collapse = useCollapse();
   const { hidden, toggle, reset } = useHiddenSections();
   const [editing, setEditing] = useState(false);
   const cols = columnsFor(width);
@@ -71,19 +80,35 @@ export default function More() {
   const shown = editing ? all : all.filter((s) => !canHide(s.id) || !hidden.includes(s.id));
   const liveCounts = state?.problem === "offline" ? null : counts.data;
 
-  const right = state && all.length ? (
-    <View style={{ flexDirection: "row", gap: space.sm }}>
-      {editing && hidden.length ? <Button label={tr("m.more.reset")} variant="secondary" onPress={reset} testID="more-reset" accessibilityHint={tr("m.more.shows_every_section_again")} /> : null}
-      <Button label={editing ? tr("m.more.done") : tr("m.more.edit")} variant={editing ? "primary" : "secondary"} onPress={() => setEditing((v) => !v)} testID="more-edit"
-        accessibilityHint={editing ? undefined : tr("m.more.choose_which_sections_show_here")} />
+  const right = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+      {!editing ? <NotificationBell /> : null}
+      {state && all.length && editing && hidden.length ? (
+        <Button label={tr("m.more.reset")} variant="secondary" onPress={reset} testID="more-reset" accessibilityHint={tr("m.more.shows_every_section_again")} />
+      ) : null}
+      {state && all.length ? (
+        <Button label={editing ? tr("m.more.done") : tr("m.more.edit")} variant={editing ? "primary" : "secondary"} onPress={() => setEditing((v) => !v)} testID="more-edit"
+          accessibilityHint={editing ? undefined : tr("m.more.choose_which_sections_show_here")} />
+      ) : null}
     </View>
-  ) : null;
+  );
+
+  const openSection = (s: MenuSection) => {
+    const dest = singlePageTarget(s, cfg.data as Record<string, unknown> | undefined, state?.menu.mailSetup, FEATURES.tasks);
+    if (dest.kind === "direct") {
+      const native = nativeRoute(dest.to, { tasks: FEATURES.tasks });
+      if (native) router.push(native as never);
+      else openWebPage(transport, dest.to).catch(() => {});
+    } else {
+      router.push({ pathname: "/more/[section]", params: { section: s.id } });
+    }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="more-screen">
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+      <LargeTitle title={tr("m.more.more")} top={insets.top} collapsed={collapse.collapsed} right={right} subtitle={editing ? tr("m.more.tap_a_section_to_hide_or_show_it") : null} />
+      <ScrollView {...collapse.scrollProps} contentContainerStyle={{ paddingBottom: space.xxl * 2 }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); counts.refetch(); }} tintColor={colors.muted} />}>
-        <LargeTitle title={tr("m.more.more")} top={insets.top} right={right} subtitle={editing ? tr("m.more.tap_a_section_to_hide_or_show_it") : null} />
         {q.isPending ? (
           <View testID="more-loading" accessibilityLabel={tr("m.more.loading_your_menu")} accessible style={{ flexDirection: "row", flexWrap: "wrap", gap, paddingHorizontal: space.lg, paddingTop: space.sm }}>
             {Array.from({ length: 9 }, (_, i) => <Skeleton key={i} width={tileW} height={96} radius={radius.lg} />)}
@@ -106,7 +131,7 @@ export default function More() {
               {shown.map((s) => (
                 <Tile key={s.id} s={s} n={sectionCount(s, liveCounts)} width={tileW} editing={editing} hidden={hidden.includes(s.id)}
                   onToggle={() => toggle(s.id)}
-                  onPress={() => router.push({ pathname: "/more/[section]", params: { section: s.id } })} />
+                  onPress={() => openSection(s)} />
               ))}
             </View>
             {!editing && hidden.length ? (

@@ -4,7 +4,7 @@
  */
 import { Alert, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
+import { Badge, Banner, Button, Card, EmptyState, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { success, tick, warning } from "@/lib/haptics";
@@ -14,7 +14,7 @@ import { colors, font, space } from "@/theme";
 export default function AiControlScreen() {
   const insets = useSafeAreaInsets();
   const { control, trust, setTrust, toggleItem, pauseAll } = useAiControl();
-  const header = <ScreenHeader title="AI Control Center" />;
+  const header = <ScreenHeader title="AI Control" />;
 
   if (control.isError && trust.isError) {
     return (
@@ -61,6 +61,8 @@ export default function AiControlScreen() {
           />
         }
       >
+        {trust.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load Workspace AI switch." /> : null}
+        {control.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load AI inventory." /> : null}
         {t ? (
           <InsetGroup header="Workspace AI Trust">
             <GroupRow

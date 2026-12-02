@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "./session";
 import { keys } from "./queries";
+import { signInInBrowser, socialKeys } from "./social-queries";
 import type { Task, TaskCreate } from "@/api/types";
 import type { ConnectedAccountView } from "./social";
 import type { ConnectionView } from "./mail-connect";
@@ -16,7 +17,6 @@ import type {
   AgentInboxItem,
   AiControlSummary,
   AiTrustState,
-  AppConnectionAccount,
   Auth0MfaStatusResponse,
   BulkTaskPatch,
   DashboardDataResponse,
@@ -450,7 +450,7 @@ export function useTeamManagement() {
 }
 
 export function useConnectionsHub() {
-  const { transport } = useSession();
+  const { api, transport } = useSession();
   const qc = useQueryClient();
   const mailConns = useQuery({
     queryKey: keys.connections,
@@ -469,14 +469,24 @@ export function useConnectionsHub() {
     retry,
   });
   const reconnectApp = useMutation({
-    mutationFn: (id: string) => transport.request("POST", `/apps/accounts/${enc(id)}/reconnect`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts }),
+    mutationFn: async (id: string) => {
+      const r = await api.reconnectApp(id);
+      await signInInBrowser(r.redirectUrl);
+      try { return (await api.confirmApp(id)).account; } catch { return null; }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts });
+      void qc.invalidateQueries({ queryKey: socialKeys.accounts });
+      void qc.invalidateQueries({ queryKey: socialKeys.health });
+    },
   });
   const disconnectApp = useMutation({
     mutationFn: (id: string) => transport.request("DELETE", `/apps/accounts/${enc(id)}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts });
-      qc.invalidateQueries({ queryKey: mpar5Keys.appStatus });
+      void qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts });
+      void qc.invalidateQueries({ queryKey: socialKeys.accounts });
+      void qc.invalidateQueries({ queryKey: socialKeys.health });
+      void qc.invalidateQueries({ queryKey: mpar5Keys.appStatus });
     },
   });
   return { mailConns, appStatus, appAccounts, reconnectApp, disconnectApp };

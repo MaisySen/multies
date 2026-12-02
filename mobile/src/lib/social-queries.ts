@@ -146,7 +146,7 @@ export const currentSocialToast = () => toast;
 export const APPS_RETURN = `${API_BASE}/app/settings/apps`;
 
 /** Opens a sign in page in the in-app browser and waits until it closes or comes back to Multies. */
-async function signInInBrowser(url: string) {
+export async function signInInBrowser(url: string) {
   try { await WebBrowser.openAuthSessionAsync(url, APPS_RETURN); }
   catch { await WebBrowser.openBrowserAsync(url); }
 }

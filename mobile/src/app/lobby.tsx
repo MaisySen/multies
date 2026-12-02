@@ -2,7 +2,7 @@
  * MPAR5: Company Lobby showing announcements, post composer, upcoming meetings, spaces, and who is away.
  */
 import { useState } from "react";
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -46,10 +46,11 @@ export default function LobbyScreen() {
   };
 
   return (
-    <View style={m4s.screen} testID="lobby-screen">
+    <KeyboardAvoidingView style={m4s.screen} behavior={Platform.OS === "ios" ? "padding" : undefined} testID="lobby-screen">
       {header}
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl, gap: space.md }}
+        keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
       >
         {q.isPending || !d ? (
@@ -64,6 +65,7 @@ export default function LobbyScreen() {
                   onChangeText={setDraft}
                   placeholder="Share an update with the whole workspace..."
                   placeholderTextColor={colors.subtle}
+                  accessibilityLabel="Announcement text"
                   multiline
                   style={st.input}
                   testID="lobby-compose-input"
@@ -141,7 +143,7 @@ export default function LobbyScreen() {
           </>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

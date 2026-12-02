@@ -3,10 +3,9 @@
  * article publish/draft toggles, and community Q&A moderation and answers).
  */
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
-import { InsetGroup } from "@/components/grouped";
 import { GlassPill, Hero } from "@/components/m4-ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { tr } from "@/i18n";
@@ -56,7 +55,7 @@ export default function HelpCenterScreen() {
   const questions = questionsQ.data ?? [];
 
   return (
-    <View style={st.screen} testID="help-center-screen">
+    <KeyboardAvoidingView style={st.screen} behavior={Platform.OS === "ios" ? "padding" : undefined} testID="help-center-screen">
       {header}
       <View style={st.tabs}>
         {([
@@ -93,31 +92,33 @@ export default function HelpCenterScreen() {
           />
         }
       >
-        <Hero
-          title={info.name || tr("m.mpar4.help_center_title")}
-          subtitle={info.on ? `${articles.length} articles, ${questions.length} community questions` : "Portal is currently offline"}
-        >
-          {info.url ? (
-            <View style={st.heroActions}>
-              <GlassPill
-                label="Open portal"
-                icon="external-link"
-                onPress={() => {
-                  if (info.url) void openInApp(info.url);
-                }}
-                testID="hc-open-url"
-              />
-              <GlassPill
-                label="Share link"
-                icon="send"
-                onPress={() => {
-                  if (info.url) void Share.share({ message: info.url, url: info.url });
-                }}
-                testID="hc-share-url"
-              />
-            </View>
-          ) : null}
-        </Hero>
+        <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}>
+          <Hero
+            title={info.name || tr("m.mpar4.help_center_title")}
+            subtitle={info.on ? `${articles.length} articles, ${questions.length} community questions` : "Portal is currently offline"}
+          >
+            {info.url ? (
+              <View style={st.heroActions}>
+                <GlassPill
+                  label="Open portal"
+                  icon="external-link"
+                  onPress={() => {
+                    if (info.url) void openInApp(info.url);
+                  }}
+                  testID="hc-open-url"
+                />
+                <GlassPill
+                  label="Share link"
+                  icon="send"
+                  onPress={() => {
+                    if (info.url) void Share.share({ message: info.url, url: info.url });
+                  }}
+                  testID="hc-share-url"
+                />
+              </View>
+            ) : null}
+          </Hero>
+        </View>
 
         {tab === "articles" ? (
           articles.length === 0 ? (
@@ -125,7 +126,8 @@ export default function HelpCenterScreen() {
               <EmptyState icon="doc" title="No articles yet" body="Publish help articles on web to appear here." />
             </View>
           ) : (
-            <InsetGroup header={`${tr("m.mpar4.help_center_articles")} (${articles.length})`}>
+            <View style={st.sectionWrap}>
+              <Text style={st.sectionLabel}>{`${tr("m.mpar4.help_center_articles")} (${articles.length})`}</Text>
               {articles.map((a) => {
                 const isPublished = a.status === "published";
                 return (
@@ -133,7 +135,7 @@ export default function HelpCenterScreen() {
                     <View style={st.rowBetween}>
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text style={st.itemTitle} testID={`hc-article-${a.id}`}>{a.title}</Text>
-                        <Text style={st.itemSub}>/{a.slug}{typeof a.views === "number" ? ` | ${a.views} views` : ""}</Text>
+                        <Text style={st.itemSub}>/{a.slug}{typeof a.views === "number" ? ` · ${a.views} views` : ""}</Text>
                       </View>
                       <Badge label={a.status} tone={isPublished ? "ok" : "neutral"} />
                     </View>
@@ -144,10 +146,13 @@ export default function HelpCenterScreen() {
                           label={isPublished ? tr("m.mpar4.sites_unpublish") : tr("m.mpar4.sites_publish")}
                           variant={isPublished ? "secondary" : "primary"}
                           onPress={() =>
-                            actions.updateArticle.mutate({
-                              id: a.id,
-                              status: isPublished ? "draft" : "published",
-                            })
+                            actions.updateArticle.mutate(
+                              {
+                                id: a.id,
+                                status: isPublished ? "draft" : "published",
+                              },
+                              { onError: (e) => Alert.alert("Couldn't update article", e.message) },
+                            )
                           }
                           testID={`hc-article-toggle-${a.id}`}
                         />
@@ -156,14 +161,15 @@ export default function HelpCenterScreen() {
                   </Card>
                 );
               })}
-            </InsetGroup>
+            </View>
           )
         ) : questions.length === 0 ? (
           <View style={{ padding: space.lg }}>
             <EmptyState icon="life-buoy" title="No questions yet" body="Customer Q&A submissions appear here for moderation and answers." />
           </View>
         ) : (
-          <InsetGroup header={`${tr("m.mpar4.help_center_questions")} (${questions.length})`}>
+          <View style={st.sectionWrap}>
+            <Text style={st.sectionLabel}>{`${tr("m.mpar4.help_center_questions")} (${questions.length})`}</Text>
             {questions.map((q) => {
               const answering = replyOpenId === q.id;
               return (
@@ -177,14 +183,19 @@ export default function HelpCenterScreen() {
                   </View>
                   <Text style={st.itemBody}>{q.body}</Text>
                   <Text style={st.itemSub}>
-                    {q.answerCount ?? 0} answers{q.acceptedAnswerId ? " | Accepted" : ""}
+                    {q.answerCount ?? 0} answers{q.acceptedAnswerId ? " · Accepted" : ""}
                   </Text>
                   {info.canManage ? (
                     <View style={st.actionRow}>
                       {q.status !== "published" ? (
                         <Button
                           label="Publish"
-                          onPress={() => actions.moderateQuestion.mutate({ id: q.id, status: "published" })}
+                          onPress={() =>
+                            actions.moderateQuestion.mutate(
+                              { id: q.id, status: "published" },
+                              { onError: (e) => Alert.alert("Couldn't publish question", e.message) },
+                            )
+                          }
                           testID={`hc-q-publish-${q.id}`}
                         />
                       ) : null}
@@ -192,7 +203,12 @@ export default function HelpCenterScreen() {
                         <Button
                           label="Hide"
                           variant="secondary"
-                          onPress={() => actions.moderateQuestion.mutate({ id: q.id, status: "hidden" })}
+                          onPress={() =>
+                            actions.moderateQuestion.mutate(
+                              { id: q.id, status: "hidden" },
+                              { onError: (e) => Alert.alert("Couldn't hide question", e.message) },
+                            )
+                          }
                           testID={`hc-q-hide-${q.id}`}
                         />
                       ) : null}
@@ -230,6 +246,7 @@ export default function HelpCenterScreen() {
                                 setReplyOpenId(null);
                                 setAnswerText("");
                               },
+                              onError: (e) => Alert.alert("Couldn't post answer", e.message),
                             },
                           );
                         }}
@@ -242,10 +259,10 @@ export default function HelpCenterScreen() {
                 </Card>
               );
             })}
-          </InsetGroup>
+          </View>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -266,7 +283,9 @@ const st = StyleSheet.create({
   tabText: { fontSize: 14, fontWeight: "600", color: colors.muted },
   tabTextActive: { color: colors.brandHover },
   heroActions: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, marginTop: space.xs },
-  itemCard: { padding: space.md, gap: space.xs, marginHorizontal: space.sm, marginVertical: space.xs },
+  sectionWrap: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.sm },
+  sectionLabel: { fontSize: 12, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase", color: colors.muted, paddingHorizontal: space.xs },
+  itemCard: { padding: space.md, gap: space.xs },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: space.sm },
   itemTitle: { fontSize: 16, fontWeight: "700", color: colors.fg },
   itemSub: { fontSize: 12, color: colors.muted },

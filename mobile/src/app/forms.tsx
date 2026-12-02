@@ -31,7 +31,7 @@ export default function Forms() {
   }
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="forms-screen">{header}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl }}
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={colors.muted} />}>
         <InsetGroup>
           {forms.map((f) => (

@@ -1,4 +1,4 @@
-import { Row, SectionTitle } from "@/components/ui";
+import { GroupRow, InsetGroup } from "@/components/grouped";
 import { useOta } from "@/lib/ota/provider";
 import type { OtaStatus } from "@/lib/ota/controller";
 /** What the Check for updates row says for each state. */
@@ -21,12 +21,11 @@ export function UpdateRows() {
   const { state, controller } = ota;
   const busy = state.status === "checking" || state.status === "downloading" || state.status === "installing";
   return (
-    <>
-      <SectionTitle>Updates</SectionTitle>
-      <Row tile="green" icon="refresh-cw" label="Check for updates" value={updateStatusLabel(state.status)} onPress={busy ? undefined : () => { void controller.checkNow(); }} testID="check-updates" />
+    <InsetGroup header="Updates">
+      <GroupRow tile="green" icon="refresh-cw" label="Check for updates" value={updateStatusLabel(state.status)} onPress={busy ? undefined : () => { void controller.checkNow(); }} testID="check-updates" />
       {state.status === "ready" ? (
-        <Row tile="blue" icon="download" label="Restart to update" onPress={() => { void controller.restartNow(); }} testID="restart-to-update" />
+        <GroupRow tile="blue" icon="download" label="Restart to update" onPress={() => { void controller.restartNow(); }} testID="restart-to-update" />
       ) : null}
-    </>
+    </InsetGroup>
   );
 }

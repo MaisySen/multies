@@ -120,19 +120,28 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="deal/[id]" options={{ headerLargeTitle: false, title: "Deal" }} />
         <Stack.Screen name="expenses" options={{ headerLargeTitle: false, title: "Expenses" }} />
         <Stack.Screen name="expense/[id]" options={{ headerLargeTitle: false, title: "Expense" }} />
-        <Stack.Screen name="more/[section]" options={{ headerLargeTitle: false, title: "More" }} />
-        <Stack.Screen name="settings" options={{ title: "Settings" }} />
-        <Stack.Screen name="review" options={{ title: "Approvals" }} />
-        <Stack.Screen name="goals" options={{ title: "Goals" }} />
-        <Stack.Screen name="security" options={{ title: "Lock Multies" }} />
-        <Stack.Screen name="invoices" options={{ title: "Invoices" }} />
-        <Stack.Screen name="invoice/[id]" options={{ title: "Invoice" }} />
-        <Stack.Screen name="scheduling" options={{ title: "Scheduling" }} />
-        <Stack.Screen name="links" options={{ title: "Links" }} />
-        <Stack.Screen name="forms" options={{ title: "Forms" }} />
-        <Stack.Screen name="form/[id]" options={{ title: "Responses" }} />
-        <Stack.Screen name="time" options={{ title: "Time" }} />
-        <Stack.Screen name="automations" options={{ title: "Automations" }} />
+        <Stack.Screen name="more/[section]" options={{ headerShown: false, title: "More" }} />
+        <Stack.Screen name="settings" options={{ headerShown: false, title: "Settings" }} />
+        <Stack.Screen name="account" options={{ headerShown: false, title: "Account" }} />
+        <Stack.Screen name="billing" options={{ headerShown: false, title: "Plan and usage" }} />
+        <Stack.Screen name="get-started" options={{ headerShown: false, title: "Get started" }} />
+        <Stack.Screen name="language" options={{ headerShown: false, title: "Language" }} />
+        <Stack.Screen name="appearance" options={{ headerShown: false, title: "Appearance" }} />
+        <Stack.Screen name="calendar" options={{ headerShown: false, title: "Calendar" }} />
+        <Stack.Screen name="calendar-settings" options={{ headerShown: false, title: "Calendar settings" }} />
+        <Stack.Screen name="one-inbox" options={{ headerShown: false, title: "One inbox" }} />
+        <Stack.Screen name="meeting-notes/[id]" options={{ headerShown: false, title: "Meeting notes" }} />
+        <Stack.Screen name="review" options={{ headerShown: false, title: "Approvals" }} />
+        <Stack.Screen name="goals" options={{ headerShown: false, title: "Goals" }} />
+        <Stack.Screen name="security" options={{ headerShown: false, title: "Lock Multies" }} />
+        <Stack.Screen name="invoices" options={{ headerShown: false, title: "Invoices" }} />
+        <Stack.Screen name="invoice/[id]" options={{ headerShown: false, title: "Invoice" }} />
+        <Stack.Screen name="scheduling" options={{ headerShown: false, title: "Scheduling" }} />
+        <Stack.Screen name="links" options={{ headerShown: false, title: "Links" }} />
+        <Stack.Screen name="forms" options={{ headerShown: false, title: "Forms" }} />
+        <Stack.Screen name="form/[id]" options={{ headerShown: false, title: "Responses" }} />
+        <Stack.Screen name="time" options={{ headerShown: false, title: "Time" }} />
+        <Stack.Screen name="automations" options={{ headerShown: false, title: "Automations" }} />
         <Stack.Screen name="docs" options={{ headerLargeTitle: false, title: "Docs" }} />
         <Stack.Screen name="doc/[id]" options={{ title: "" }} />
         <Stack.Screen name="doc/comments/[id]" options={{ presentation: "modal", title: "Comments" }} />
@@ -166,18 +175,18 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="free-address" options={{ title: "Free address" }} />
         <Stack.Screen name="mail-settings" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.fg }, title: "Mail" }} />
         <Stack.Screen name="mail-rule/[id]" options={{ title: "Rule" }} />
-        <Stack.Screen name="ask" options={{ title: "Workspace AI" }} />
-        <Stack.Screen name="contracts" options={{ title: "Contracts" }} />
-        <Stack.Screen name="contract/[id]" options={{ title: "Contract" }} />
-        <Stack.Screen name="booking-poll/[id]" options={{ title: "Time poll" }} />
-        <Stack.Screen name="booking-event/[id]" options={{ title: "Event" }} />
-        <Stack.Screen name="tables" options={{ title: "Tables" }} />
-        <Stack.Screen name="table/[id]" options={{ title: "Table" }} />
-        <Stack.Screen name="sites" options={{ title: "Sites" }} />
-        <Stack.Screen name="site-page/[id]" options={{ title: "Page" }} />
-        <Stack.Screen name="helpdesk" options={{ title: "Helpdesk" }} />
-        <Stack.Screen name="ticket/[id]" options={{ title: "Ticket" }} />
-        <Stack.Screen name="help-center" options={{ title: "Help Center" }} />
+        <Stack.Screen name="ask" options={{ headerShown: false, title: "Workspace AI" }} />
+        <Stack.Screen name="contracts" options={{ headerShown: false, title: "Contracts" }} />
+        <Stack.Screen name="contract/[id]" options={{ headerShown: false, title: "Contract" }} />
+        <Stack.Screen name="booking-poll/[id]" options={{ headerShown: false, title: "Time poll" }} />
+        <Stack.Screen name="booking-event/[id]" options={{ headerShown: false, title: "Event" }} />
+        <Stack.Screen name="tables" options={{ headerShown: false, title: "Tables" }} />
+        <Stack.Screen name="table/[id]" options={{ headerShown: false, title: "Table" }} />
+        <Stack.Screen name="sites" options={{ headerShown: false, title: "Sites" }} />
+        <Stack.Screen name="site-page/[id]" options={{ headerShown: false, title: "Page" }} />
+        <Stack.Screen name="helpdesk" options={{ headerShown: false, title: "Helpdesk" }} />
+        <Stack.Screen name="ticket/[id]" options={{ headerShown: false, title: "Ticket" }} />
+        <Stack.Screen name="help-center" options={{ headerShown: false, title: "Help Center" }} />
         <Stack.Screen name="spaces" options={{ headerShown: false, title: "Team Spaces" }} />
         <Stack.Screen name="space/[id]" options={{ headerShown: false, title: "Space" }} />
         <Stack.Screen name="lobby" options={{ headerShown: false, title: "Company Lobby" }} />

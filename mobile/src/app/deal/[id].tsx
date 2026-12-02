@@ -41,8 +41,8 @@ export default function DealScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="deal-screen">
       <Stack.Screen options={{ title: "Deal" }} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl }}>
-        <View style={{ paddingTop: space.lg, gap: space.xs }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}>
+        <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.xs }}>
           <Text style={font.title} accessibilityRole="header" numberOfLines={3}>{d.title}</Text>
           <Text style={[font.headline, { color: colors.muted }]}>{money(d.value, d.currency)}</Text>
         </View>
@@ -60,7 +60,7 @@ export default function DealScreen() {
             {d.company ? <GroupRow label={d.company.name} icon="briefcase" tile="gray" /> : null}
           </InsetGroup>
         ) : null}
-        <View style={{ marginTop: space.xl }}>
+        <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
           <Button label="Move to another stage" icon="move" variant="secondary" loading={move.isPending} onPress={() => setPicking(true)} testID="deal-move" />
         </View>
       </ScrollView>

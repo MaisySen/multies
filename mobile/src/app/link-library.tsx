@@ -2,10 +2,11 @@
  * MPAR5: Docs Plus Link Library. Browse saved web bookmarks, search, save new links, share, or remove.
  */
 import { useState } from "react";
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Icon, IconButton, Loading } from "@/components/ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { Sheet } from "@/components/mpar3-ui";
 import { m4s } from "@/components/m4-ui";
 import { useLinkLibrary } from "@/lib/mpar5-queries";
 import { openWeb } from "@/lib/web-open";
@@ -25,9 +26,7 @@ export default function LinkLibraryScreen() {
     <ScreenHeader
       title="Link Library"
       right={
-        <Pressable onPress={() => setAddOpen(true)} hitSlop={8} testID="lib-add-open">
-          <Icon name="plus" size={22} color={colors.brand} />
-        </Pressable>
+        <IconButton icon="plus" label="Save link" onPress={() => setAddOpen(true)} testID="lib-add-open" />
       }
     />
   );
@@ -113,20 +112,29 @@ export default function LinkLibraryScreen() {
                 </View>
               ) : null}
               <View style={{ flexDirection: "row", gap: 12, marginTop: 4 }}>
-                <Pressable onPress={() => openWeb(item.url)} hitSlop={6}>
-                  <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 13 }}>Open</Text>
+                <Pressable onPress={() => openWeb(item.url)} accessibilityRole="button" hitSlop={6} style={st.rowAction}>
+                  <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 14 }}>Open</Text>
                 </Pressable>
-                <Pressable onPress={() => { tick(); void Share.share({ message: item.url, url: item.url }).catch(() => {}); }} hitSlop={6}>
-                  <Text style={{ color: colors.fg, fontWeight: "600", fontSize: 13 }}>Share</Text>
+                <Pressable onPress={() => { tick(); void Share.share({ message: item.url, url: item.url }).catch(() => {}); }} accessibilityRole="button" hitSlop={6} style={st.rowAction}>
+                  <Text style={{ color: colors.fg, fontWeight: "600", fontSize: 14 }}>Share</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
                     warning();
-                    q.remove.mutate(item.id, { onError: (e) => Alert.alert("Couldn't remove link", e.message) });
+                    Alert.alert("Delete saved link?", item.title || item.url, [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Delete",
+                        style: "destructive",
+                        onPress: () => q.remove.mutate(item.id, { onError: (e) => Alert.alert("Couldn't remove link", e.message) }),
+                      },
+                    ]);
                   }}
+                  accessibilityRole="button"
                   hitSlop={6}
+                  style={st.rowAction}
                 >
-                  <Text style={{ color: colors.bad, fontWeight: "600", fontSize: 13 }}>Delete</Text>
+                  <Text style={{ color: colors.bad, fontWeight: "600", fontSize: 14 }}>Delete</Text>
                 </Pressable>
               </View>
             </Card>
@@ -135,25 +143,20 @@ export default function LinkLibraryScreen() {
         )}
       </ScrollView>
 
-      <Modal visible={addOpen} animationType="slide" transparent onRequestClose={() => setAddOpen(false)}>
-        <Pressable style={st.backdrop} onPress={() => setAddOpen(false)}>
-          <Pressable style={[st.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-            <View style={st.header}>
-              <Text style={font.heading}>Save link to library</Text>
-              <Pressable onPress={() => setAddOpen(false)} hitSlop={10}>
-                <Icon name="x" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-            <TextInput value={url} onChangeText={setUrl} placeholder="https://..." placeholderTextColor={colors.subtle}
-              autoCapitalize="none" keyboardType="url" style={st.input} testID="lib-new-url" />
-            <TextInput value={title} onChangeText={setTitle} placeholder="Title (optional)" placeholderTextColor={colors.subtle}
-              style={st.input} testID="lib-new-title" />
-            <TextInput value={note} onChangeText={setNote} placeholder="Note for team (optional)" placeholderTextColor={colors.subtle}
-              style={st.input} testID="lib-new-note" />
-            <Button label="Save link" onPress={saveNew} loading={q.save.isPending} disabled={!url.trim()} testID="lib-new-submit" />
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Sheet
+        visible={addOpen}
+        title="Save link to library"
+        onClose={() => setAddOpen(false)}
+        footer={<Button label="Save link" onPress={saveNew} loading={q.save.isPending} disabled={!url.trim()} testID="lib-new-submit" />}
+        testID="lib-sheet"
+      >
+        <TextInput value={url} onChangeText={setUrl} placeholder="https://..." placeholderTextColor={colors.subtle}
+          accessibilityLabel="Link URL" autoCapitalize="none" keyboardType="url" style={st.input} testID="lib-new-url" />
+        <TextInput value={title} onChangeText={setTitle} placeholder="Title (optional)" placeholderTextColor={colors.subtle}
+          accessibilityLabel="Link title" style={st.input} testID="lib-new-title" />
+        <TextInput value={note} onChangeText={setNote} placeholder="Note for team (optional)" placeholderTextColor={colors.subtle}
+          accessibilityLabel="Team note" style={st.input} testID="lib-new-note" />
+      </Sheet>
     </View>
   );
 }
@@ -163,9 +166,7 @@ const st = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: space.sm,
     backgroundColor: colors.elevated, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 40,
   },
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, gap: space.md },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  rowAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
   input: {
     color: colors.fg, fontSize: 15, minHeight: 44, paddingHorizontal: space.md,
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated,

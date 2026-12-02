@@ -25,7 +25,7 @@ export const COMMAND_IDS = [
   "go-i", "go-t", "go-d", "go-c", "go-m", "go-n",
   // App actions
   "compose", "new-task", "search-mail", "runs", "tools", "settings", "social-new", "social", "social-inbox", "files", "docs", "contacts", "visits",
-  "ask", "contracts", "tables", "sites", "helpdesk",
+  "ask", "contracts", "tables", "sites", "helpdesk", "links", "calendar", "spaces", "connections",
   // Task actions (long-press on a task row)
   "task-status", "task-assignee", "task-priority", "task-label", "task-due",
   // Mail actions (long-press and swipe on a mail row)
@@ -61,6 +61,10 @@ export const COMMANDS: Command[] = [
   { id: "tables", title: "Tables", scope: "app", icon: "columns", keywords: ["spreadsheet", "database", "rows", "fields"] },
   { id: "sites", title: "Sites", scope: "app", icon: "globe", keywords: ["website", "pages", "publish", "comments"] },
   { id: "helpdesk", title: "Helpdesk", scope: "app", icon: "life-buoy", keywords: ["tickets", "support", "sla", "help"] },
+  { id: "links", title: "Short links", scope: "app", icon: "link", keywords: ["url", "shortener", "clicks"] },
+  { id: "calendar", title: "Calendar", scope: "app", icon: "calendar", keywords: ["schedule", "agenda", "events"] },
+  { id: "spaces", title: "Team Spaces", scope: "app", icon: "users", keywords: ["departments", "teams", "units"] },
+  { id: "connections", title: "Connections", scope: "app", icon: "link", keywords: ["apps", "integrations", "imap", "oauth"] },
   { id: "settings", title: "Settings", scope: "app", icon: "settings", keywords: ["preferences", "account", "version"] },
 
   { id: "task-status", title: "Change status", scope: "task", icon: "check-circle", web: ["S"], keywords: ["move", "done"] },
@@ -189,6 +193,10 @@ export function createHandlers(d: CommandDeps): Record<CommandId, CommandHandler
     tables: () => d.navigate("/tables"),
     sites: () => d.navigate("/sites"),
     helpdesk: () => d.navigate("/helpdesk"),
+    links: () => d.navigate("/links"),
+    calendar: () => d.navigate("/calendar"),
+    spaces: () => d.navigate("/spaces"),
+    connections: () => d.navigate("/connections"),
     "task-status": task("status"),
     "task-assignee": task("assignee"),
     "task-priority": task("priority"),

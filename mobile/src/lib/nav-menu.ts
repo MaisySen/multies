@@ -5,8 +5,7 @@
  * When the server has no menu (an older server, an error, offline with nothing saved) the app shows FALLBACK_MENU:
  * only what the app itself can open today.
  */
-import type { IconName } from "@/components/ui";
-import type { TileColor } from "@/components/ui";
+import type { IconName, TileColor } from "@/components/ui";
 import type { Counts } from "./counts";
 
 export interface MenuPage { to: string; label: string; icon: string; count?: string; whenUsed?: string }
@@ -109,14 +108,19 @@ const NATIVE: Record<string, string> = {
   "/app/people": "/people", "/app/goals": "/goals", "/app/forms": "/forms", "/app/time": "/time", "/app/automations": "/automations",
   "/app/triage": "/notifications", "/app/inbox": "/inbox", "/app/tools/convert": "/tools",
   "/app/social/inbox": "/social?tab=inbox", "/app/social/posts": "/social?tab=posts", "/app/social/new": "/social?tab=new", "/app/social/accounts": "/social?tab=accounts",
+  "/app/mailboxes": "/email-setup",
   "/app/settings/mail": "/mail-settings", "/app/settings/mailboxes": "/email-setup",
+  "/app/settings/billing": "/billing",
+  "/app/settings/notifications": "/notification-settings",
+  "/app/settings/appearance": "/appearance",
+  "/app/settings/mail-archive": "/mail-archive",
   // M4: invoices (read, share, pay state), the booking page with upcoming bookings, short links.
   "/app/contacts/invoices": "/invoices", "/app/scheduling": "/scheduling", "/app/tools/links": "/links",
   // MPAR3 (1.10.15): Calendar with its settings, and One inbox.
   "/app/calendar": "/calendar", "/app/settings/calendar": "/calendar-settings", "/app/one-inbox": "/one-inbox",
   // MPAR4: Workspace AI Ask, Contracts, Tables, Sites, Helpdesk, Help Center.
   "/app/ai": "/ask", "/app/tools/ask": "/ask",
-  "/app/tools/contracts": "/contracts", "/app/tools/templates": "/templates", "/app/templates": "/templates",
+  "/app/tools/contracts": "/contracts", "/app/templates": "/templates",
   "/app/tables": "/tables",
   "/app/docs/sites": "/sites",
   "/app/inbox/helpdesk": "/helpdesk", "/app/docs/help-center": "/help-center",
@@ -129,7 +133,9 @@ const NATIVE: Record<string, string> = {
   "/app/settings/team": "/team-manage",
   "/app/settings/connections": "/connections", "/app/settings/apps": "/connections",
   "/app/settings/domains": "/domains", "/app/domains": "/domains",
-  "/app/settings/admin": "/admin-console", "/app/settings/delegations": "/admin-console", "/app/settings/sso": "/admin-console",
+  "/app/settings/admin": "/admin-console",
+  "/app/settings/delegations": "/admin-console?tab=delegations",
+  "/app/settings/sso": "/admin-console?tab=sso",
   "/app/settings/security": "/security-devices", "/app/settings/account": "/security-devices",
 };
 /** The app screen for a web page, or null when it opens on the web. Tasks needs the app's tasks switch. */
@@ -145,6 +151,41 @@ export function nativeRoute(to: string, opts: { tasks: boolean } = { tasks: true
   const spc = /^\/app\/spaces\/([^/]+)$/.exec(path);
   if (spc) return `/space/${spc[1]}`;
   return NATIVE[path] ?? null;
+}
+
+/**
+ * Canonical native destination used to detect duplicate buttons that open the exact same mobile screen
+ * (for example /app/social and /app/social/posts both land on the Posts tab of /social).
+ */
+export function canonicalNativeTarget(to: string, opts: { tasks: boolean } = { tasks: true }): string | null {
+  const n = nativeRoute(to, opts);
+  if (!n) return null;
+  return n === "/social" ? "/social?tab=posts" : n;
+}
+
+/**
+ * Deduplicate pages in a More section by canonical mobile destination (not raw web URL), so two rows like
+ * Connections (/app/settings/apps and /app/settings/connections) or Mail / Shared inbox never open the same screen twice.
+ */
+export function dedupeSectionPages<T extends { to: string; label: string }>(pages: readonly T[], opts: { tasks: boolean } = { tasks: true }): T[] {
+  const hasSocialPosts = pages.some((p) => p.to.split(/[?#]/)[0].replace(/\/+$/, "") === "/app/social/posts");
+  const seenNative = new Set<string>();
+  const seenWeb = new Set<string>();
+  const out: T[] = [];
+  for (const p of pages) {
+    const cleanTo = p.to.split(/[?#]/)[0].replace(/\/+$/, "") || "/app";
+    if (cleanTo === "/app/social" && hasSocialPosts) continue;
+    const canon = canonicalNativeTarget(p.to, opts);
+    if (canon) {
+      if (seenNative.has(canon)) continue;
+      seenNative.add(canon);
+    } else {
+      if (seenWeb.has(cleanTo)) continue;
+      seenWeb.add(cleanTo);
+    }
+    out.push(p);
+  }
+  return out;
 }
 
 /** The number a count key names in GET /api/counts ("mail.inbox", "triage"). 0 when missing. */
@@ -186,6 +227,7 @@ export function withUsed(m: NavMenu, used: Record<string, boolean>): NavMenu {
  */
 export function sectionExtras(sectionId: string, flags: Record<string, unknown> | null | undefined, have: readonly string[]): MenuPage[] {
   const on = (k: string) => !!flags && flags[k] === true;
+  const notExplicitlyOff = (k: string) => !flags || flags[k] !== false;
   const out: MenuPage[] = [];
   if (sectionId === "home") {
     out.push({ to: "/app/lobby", label: "Company Lobby", icon: "lobby" });
@@ -193,7 +235,6 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
   }
   if (sectionId === "tasks") {
     out.push({ to: "/app/calendar", label: "Calendar", icon: "calendar" });
-    out.push({ to: "/app/spaces", label: "Team Spaces", icon: "spaces" });
     out.push({ to: "/app/templates", label: "Templates", icon: "templates" });
   }
   if (sectionId === "mail") {
@@ -211,11 +252,11 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
   if (sectionId === "tools" && on("contractsR108")) out.push({ to: "/app/tools/contracts", label: "Contracts", icon: "reports" });
   if (sectionId === "docs") {
     if (on("tablesR125")) out.push({ to: "/app/tables", label: "Tables", icon: "columns" });
-    out.push({ to: "/app/docs/links", label: "Link Library", icon: "library" });
+    if (notExplicitlyOff("docsPlus")) out.push({ to: "/app/docs/links", label: "Link Library", icon: "library" });
   }
   if (sectionId === "social") {
-    out.push({ to: "/app/social/library", label: "Library", icon: "library" });
-    out.push({ to: "/app/social/analytics", label: "Analytics", icon: "analytics" });
+    if (notExplicitlyOff("socialP2")) out.push({ to: "/app/social/library", label: "Library", icon: "library" });
+    if (notExplicitlyOff("socialP2b")) out.push({ to: "/app/social/analytics", label: "Analytics", icon: "analytics" });
   }
   if (sectionId === "contacts") {
     out.push({ to: "/app/people", label: "Team", icon: "people" }); // M3: was only in Settings
@@ -229,5 +270,29 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
     out.push({ to: "/app/settings/admin", label: "Admin Console", icon: "admin" });
     out.push({ to: "/app/settings/security", label: "Security & Devices", icon: "security" });
   }
-  return out.filter((p) => !have.includes(p.to));
+  const haveNative = new Set(have.map((h) => canonicalNativeTarget(h)).filter((x): x is string => !!x));
+  return out.filter((p) => {
+    if (have.includes(p.to)) return false;
+    const canon = canonicalNativeTarget(p.to);
+    return !canon || !haveNative.has(canon);
+  });
+}
+
+/**
+ * Resolves whether tapping a More grid tile should open a single native screen directly (saving a redundant
+ * intermediate menu tap) or push `/more/[section]` to choose between multiple distinct pages.
+ */
+export function singlePageTarget(
+  s: MenuSection,
+  cfgFlags: Record<string, unknown> | undefined,
+  mailSetup: readonly { to: string; label: string }[] | undefined,
+  tasksOn: boolean,
+): { kind: "direct"; to: string } | { kind: "section" } {
+  // Workspace Settings (`settings.tsx`) already hosts every setting screen in one clean grouped list.
+  if (s.id === "workspace") return { kind: "direct", to: "/app/settings" };
+  const extras = sectionExtras(s.id, cfgFlags, s.pages.map((p) => p.to));
+  const combined = [...s.pages, ...extras, ...(s.id === "workspace" && mailSetup ? mailSetup : [])];
+  const deduped = dedupeSectionPages(combined, { tasks: tasksOn });
+  if (deduped.length === 1) return { kind: "direct", to: deduped[0]!.to };
+  return { kind: "section" };
 }

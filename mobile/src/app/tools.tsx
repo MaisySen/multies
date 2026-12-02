@@ -7,11 +7,18 @@ import { MailMergeEntry } from "@/components/m1-more";
 import { useTools } from "@/lib/queries";
 import { useOffline } from "@/lib/offline";
 import { useSession } from "@/lib/session";
+import { toolFeatureOn, useWebConfig } from "@/lib/web-config";
 import { buildEntries, entriesForFile, noRunsLine, recentEntries, resetWhen, runsLeft, runsLeftLabel, searchEntries, sectionsOf, type Entry } from "@/lib/tool-directory";
 import { dropCarried, peekCarried, recentKeys, rememberRecent, useSavedRun } from "@/lib/tool-run";
 import { nativeRoute } from "@/lib/nav-menu";
 import { mb } from "@/lib/tools";
-import { colors, radius, space, TOUCH } from "@/theme";
+import { colors, font, radius, space, TOUCH } from "@/theme";
+
+const SMART_NATIVE: Record<string, string> = {
+  ask: "/ask",
+  contracts: "/contracts",
+  expenses: "/expenses",
+};
 
 /**
  * Tools P2 on the phone: the same Tools as the web, laid out for a thumb. Search at the top, the runs left line,
@@ -21,6 +28,7 @@ import { colors, radius, space, TOUCH } from "@/theme";
  */
 export default function Tools() {
   const q = useTools();
+  const webCfg = useWebConfig();
   const offline = useOffline();
   const { api, mode } = useSession();
   const [query, setQuery] = useState("");
@@ -34,7 +42,11 @@ export default function Tools() {
   // A sleeping document engine starts waking as soon as Tools opens (one cheap check; older servers have no route).
   useEffect(() => { if (mode === "live") api.toolsWarm().catch(() => {}); }, [api, mode]);
 
-  const entries = useMemo(() => (q.data ? buildEntries(q.data) : []), [q.data]);
+  const hideMailMergeEntry = toolFeatureOn(webCfg.data, "merge_plus_r109");
+  const entries = useMemo(() => {
+    const all = q.data ? buildEntries(q.data) : [];
+    return hideMailMergeEntry ? all.filter((e) => e.key !== "merge_mail") : all;
+  }, [q.data, hideMailMergeEntry]);
   const shown = useMemo(() => {
     const base = carried ? entriesForFile(entries, carried.name, carried.type) : entries;
     return searchEntries(base, query);
@@ -59,8 +71,13 @@ export default function Tools() {
   const left = runsLeft(q.data.usage, q.data.limits);
   const open = (e: Entry) => {
     void rememberRecent(e.key).then(setUsed);
+    const smart = SMART_NATIVE[e.key];
+    if (smart) {
+      router.push(smart as never);
+      return;
+    }
     if (e.web) {
-      const n = nativeRoute(e.web);
+      const n = e.web.includes("#") ? null : nativeRoute(e.web);
       if (n) router.push(n as never);
       else openOnWeb(e.web);
       return;
@@ -77,6 +94,30 @@ export default function Tools() {
       <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
         <ToolSearch value={query} onChange={setQuery} />
         <MailMergeEntry hidden={!!query} />
+        {!query ? (
+          <Pressable
+            onPress={() => router.push("/links")}
+            accessibilityRole="button"
+            accessibilityLabel="Short links and branded redirects"
+            testID="tools-short-links"
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: space.md,
+              minHeight: TOUCH,
+              padding: space.md,
+              borderRadius: radius.md,
+              backgroundColor: pressed ? colors.bg : colors.elevated,
+            })}
+          >
+            <Icon name="link" size={20} color={colors.brand} />
+            <View style={{ flex: 1 }}>
+              <Text style={font.headline}>Short links</Text>
+              <Text style={font.small}>Create and manage branded redirects</Text>
+            </View>
+            <Icon name="chevron-right" size={18} color={colors.subtle} />
+          </Pressable>
+        ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: left.left === 0 ? colors.bad : left.left <= 3 ? colors.warn : colors.ok }} />
           <Text style={{ color: left.left === 0 ? colors.bad : colors.muted, fontSize: 14, fontWeight: "500" }} testID="tools-usage">{runsLeftLabel(left)}</Text>

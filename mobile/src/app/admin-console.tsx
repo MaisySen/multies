@@ -3,8 +3,9 @@
  */
 import { useState } from "react";
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Card, EmptyState, Loading, Segmented } from "@/components/ui";
+import { Banner, Card, EmptyState, Loading, Segmented } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { useWorkspaceAdmin } from "@/lib/mpar5-queries";
@@ -12,10 +13,22 @@ import { success, tick, warning } from "@/lib/haptics";
 import { colors, font, space } from "@/theme";
 
 type AdminTab = "overview" | "policies" | "delegations" | "sso";
+const MFA_SCOPE_LABEL: Record<string, string> = { off: "Off", admins: "Admins only", all: "Everyone" };
+
+function parseAdminTab(raw?: string): AdminTab {
+  if (raw === "policies" || raw === "delegations" || raw === "sso") return raw;
+  return "overview";
+}
 
 export default function AdminConsoleScreen() {
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<AdminTab>("overview");
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [selectedTab, setSelectedTab] = useState<{ param?: string; tab: AdminTab }>(() => ({
+    param: params.tab,
+    tab: parseAdminTab(params.tab),
+  }));
+  const tab: AdminTab = selectedTab.param === params.tab ? selectedTab.tab : parseAdminTab(params.tab);
+  const setTab = (next: AdminTab) => setSelectedTab({ param: params.tab, tab: next });
   const { overview, orgInfo, policies, delegations, ssoProviders, scimTokens, updatePolicy, revokeDelegation } = useWorkspaceAdmin();
   const header = <ScreenHeader title="Admin Console" />;
 
@@ -79,28 +92,36 @@ export default function AdminConsoleScreen() {
           <Loading label="Loading console" rows={4} variant="task" />
         ) : tab === "overview" ? (
           <>
+            {overview.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load workspace overview." /> : null}
             {org?.organization ? (
               <Card style={{ marginHorizontal: space.lg, gap: 4 }}>
                 <Text style={font.headline}>{org.organization.name}</Text>
                 <Text style={font.small}>Plan: {org.plan?.name ?? "Standard"}</Text>
               </Card>
             ) : null}
-            <View style={st.grid}>
-              <StatCard label="Members" value={String(ov?.membersCount ?? org?.usage?.members ?? 0)} />
-              <StatCard label="Mailboxes" value={String(ov?.mailboxesCount ?? org?.usage?.mailboxes ?? 0)} />
-              <StatCard label="Domains" value={String(ov?.domainsCount ?? org?.usage?.domains ?? 0)} />
-              <StatCard label="Delegations" value={String(ov?.delegationsCount ?? dels.length)} />
+            <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
+              <View style={st.gridRow}>
+                <StatCard label="Members" value={String(ov?.membersCount ?? org?.usage?.members ?? 0)} />
+                <StatCard label="Mailboxes" value={String(ov?.mailboxesCount ?? org?.usage?.mailboxes ?? 0)} />
+              </View>
+              <View style={st.gridRow}>
+                <StatCard label="Domains" value={String(ov?.domainsCount ?? org?.usage?.domains ?? 0)} />
+                <StatCard label="Delegations" value={String(ov?.delegationsCount ?? dels.length)} />
+              </View>
             </View>
           </>
         ) : tab === "policies" ? (
-          pol ? (
+          policies.isError ? (
+            <Banner tone="warn" icon="alert-circle" text="Couldn't load workspace security policies." />
+          ) : pol ? (
             <InsetGroup header="Workspace Security Policy">
               <GroupRow
                 icon="shield"
                 tile="green"
                 label="Require Two-Step Sign-In"
-                sub="Tap to cycle: Off, Admins, All"
-                value={pol.mfaScope}
+                sub="Tap to cycle: Off, Admins, Everyone"
+                value={MFA_SCOPE_LABEL[pol.mfaScope] ?? pol.mfaScope}
+                chevron={false}
                 onPress={cycleMfaScope}
                 testID="admin-policy-mfa"
               />
@@ -136,35 +157,46 @@ export default function AdminConsoleScreen() {
             <EmptyState icon="shield" title="Policies unavailable" body="Workspace admin permission is required to view policies." />
           )
         ) : tab === "delegations" ? (
-          <InsetGroup header={`Shared Mailbox Delegations (${dels.length})`}>
-            {dels.length ? (
-              dels.map((d) => (
-                <GroupRow
-                  key={`${d.mailboxId}-${d.userId}`}
-                  icon="mail"
-                  tile="blue"
-                  label={d.mailboxAddress || d.mailboxId}
-                  sub={d.userName || d.userEmail || d.userId}
-                  value="Revoke"
-                  onPress={() => {
-                    warning();
-                    Alert.alert("Revoke delegation?", `${d.userEmail || d.userId} -> ${d.mailboxAddress || d.mailboxId}`, [
-                      { text: "Keep", style: "cancel" },
-                      {
-                        text: "Revoke",
-                        style: "destructive",
-                        onPress: () => revokeDelegation.mutate({ mailboxId: d.mailboxId, userId: d.userId }),
-                      },
-                    ]);
-                  }}
-                />
-              ))
-            ) : (
-              <EmptyState icon="mail" title="No delegations" body="Mailbox delegations granted by admins appear here." />
-            )}
-          </InsetGroup>
+          <>
+            {delegations.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load mailbox delegations." /> : null}
+            <InsetGroup header={`Shared Mailbox Delegations (${dels.length})`}>
+              {dels.length ? (
+                dels.map((d) => (
+                  <GroupRow
+                    key={`${d.mailboxId}-${d.userId}`}
+                    icon="mail"
+                    tile="blue"
+                    label={d.mailboxAddress || d.mailboxId}
+                    sub={d.userName || d.userEmail || d.userId}
+                    chevron={false}
+                    right={<Text style={{ color: colors.bad, fontSize: 15, fontWeight: "600" }}>Revoke</Text>}
+                    onPress={() => {
+                      warning();
+                      Alert.alert("Revoke delegation?", `${d.userEmail || d.userId} -> ${d.mailboxAddress || d.mailboxId}`, [
+                        { text: "Keep", style: "cancel" },
+                        {
+                          text: "Revoke",
+                          style: "destructive",
+                          onPress: () =>
+                            revokeDelegation.mutate(
+                              { mailboxId: d.mailboxId, userId: d.userId },
+                              { onSuccess: () => success(), onError: (e) => Alert.alert("Couldn't revoke delegation", e.message) },
+                            ),
+                        },
+                      ]);
+                    }}
+                  />
+                ))
+              ) : (
+                <View style={st.emptyRow}>
+                  <Text style={font.small}>No mailbox delegations granted by admins yet.</Text>
+                </View>
+              )}
+            </InsetGroup>
+          </>
         ) : (
           <>
+            {ssoProviders.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load SSO providers." /> : null}
             <InsetGroup header={`SSO Providers (${ssos.length})`}>
               {ssos.length ? (
                 ssos.map((s) => (
@@ -178,7 +210,9 @@ export default function AdminConsoleScreen() {
                   />
                 ))
               ) : (
-                <EmptyState icon="lock" title="No SSO configured" body="Enterprise SAML or OIDC providers show here." />
+                <View style={st.emptyRow}>
+                  <Text style={font.small}>No enterprise SAML or OIDC providers configured yet.</Text>
+                </View>
               )}
             </InsetGroup>
             <InsetGroup header={`SCIM Provisioning Tokens (${scims.length})`}>
@@ -187,7 +221,9 @@ export default function AdminConsoleScreen() {
                   <GroupRow key={tk.id} icon="key" tile="gray" label={tk.name} value={tk.prefix ?? "Active"} />
                 ))
               ) : (
-                <Card style={{ marginHorizontal: space.lg }}><Badge label="No SCIM tokens created" /></Card>
+                <View style={st.emptyRow}>
+                  <Text style={font.small}>No SCIM provisioning tokens created yet.</Text>
+                </View>
               )}
             </InsetGroup>
           </>
@@ -199,7 +235,7 @@ export default function AdminConsoleScreen() {
 
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <Card style={{ width: "48%", gap: 4, padding: space.md }}>
+    <Card style={{ flex: 1, flexBasis: 0, gap: 4, padding: space.md }}>
       <Text style={font.tiny}>{label}</Text>
       <Text style={{ fontSize: 24, fontWeight: "700", color: colors.fg, fontVariant: ["tabular-nums"] }}>{value}</Text>
     </Card>
@@ -207,5 +243,6 @@ function StatCard({ label, value }: { label: string; value: string }) {
 }
 
 const st = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingHorizontal: space.lg },
+  gridRow: { flexDirection: "row", gap: space.md },
+  emptyRow: { padding: space.lg },
 });
