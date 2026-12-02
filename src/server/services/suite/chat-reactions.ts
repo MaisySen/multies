@@ -205,7 +205,7 @@ export const CALL_DEDUPE_MS = 60_000;
  */
 async function findCallCardMessage(deps: Deps, a: SuiteActor, channelId: string, meetingId: string) {
   const card = await deps.db.select({ id: chatMessages.id }).from(chatMessages)
-    .where(and(eq(chatMessages.orgId, a.orgId), eq(chatMessages.channelId, channelId), isNull(chatMessages.parentId), isNull(chatMessages.deletedAt), sql`${chatMessages.body} like ${`%${meetingId}%`}`))
+    .where(and(eq(chatMessages.orgId, a.orgId), eq(chatMessages.channelId, channelId), isNull(chatMessages.parentId), isNull(chatMessages.deletedAt), containsText(chatMessages.body, meetingId)))
     .orderBy(desc(chatMessages.createdAt)).limit(1).get();
   if (!card) return null;
   const { getMeeting } = await import("./meetings");

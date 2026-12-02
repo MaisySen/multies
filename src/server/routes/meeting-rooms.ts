@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context";
-import { parseBody, requireAuth, resolveAuth } from "../middleware";
+import { parseBody, requireAuth, resolveAuthFor } from "../middleware";
 import { HttpError } from "../lib/errors";
 import { RateLimiter } from "../lib/rate-limit";
 import {
@@ -72,7 +72,7 @@ export function publicMeetingRoomRoutes() {
   const joins = new RateLimiter(60, 10 * 60_000);
   return new Hono<AppEnv>()
     .get("/:orgSlug/:slug", async (c) => {
-      const viewer = await resolveAuth(c.var.deps, c.req.raw.headers, { autoJoin: false }).catch(() => null);
+      const viewer = await resolveAuthFor(c.var.deps, c.req.raw.headers, { method: c.req.method, path: c.req.path }, { autoJoin: false }).catch(() => null);
       return c.json({ room: await publicRoomInfo(c.var.deps, c.req.param("orgSlug"), c.req.param("slug"), viewer) });
     })
     .post("/:orgSlug/:slug/lobby", async (c) => {
