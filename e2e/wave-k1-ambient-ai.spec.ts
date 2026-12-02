@@ -72,14 +72,14 @@ test("Wave K1: Cmd+. AI sidecar, My Work AI Brief, Doc BubbleMenu (+ Task & Ask 
 
     // 3. Selection BubbleMenu: + Task and inline Ask AI.
     const prose = page.locator(".mm-prose").first();
-    await prose.click();
+    await prose.locator("p").first().click();
     await page.keyboard.press("Control+a");
     const bubble = page.getByTestId("doc-bubble-menu");
     await expect(bubble).toBeVisible({ timeout: 10_000 });
 
     await page.getByTestId("bubble-create-task").click();
     await expect(page.getByText(/Created [A-Z0-9]+-\d+/)).toBeVisible({ timeout: 15_000 });
-    await prose.click();
+    await prose.locator("p").first().click();
     await page.keyboard.press("Control+a");
     await expect(bubble).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("bubble-ask-ai").click({ timeout: 5000 });

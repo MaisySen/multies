@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { makeTestApp, Client } from "./helpers";
 
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -7,8 +7,8 @@ let c: Client;
 type Call = { url: string; body: Record<string, unknown> };
 let calls: Call[];
 
-function fakeOpenAi(target: typeof ctx, answer: (url: string, body: Record<string, unknown>) => Response) {
-  target.deps.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+function fakeOpenAi(answer: (url: string, body: Record<string, unknown>) => Response) {
+  ctx.deps.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     calls.push({ url, body });
@@ -18,21 +18,30 @@ function fakeOpenAi(target: typeof ctx, answer: (url: string, body: Record<strin
 
 const KEY = "sk-test-0123456789abcdefWXYZ";
 
-beforeEach(async () => {
-  ctx = await makeTestApp();
+beforeAll(async () => {
+  ctx = await makeTestApp({ ASK_TD1: "on", AI_CONNECT_AI2: "on", AI_KEY_FALLBACK: "on" });
+  ctx.deps.ai = { run: async () => ({ response: "Clear rewritten sentence." }) } as never;
   c = new Client(ctx.app);
   await c.signup("owner@acme.io");
+});
+
+beforeEach(async () => {
   calls = [];
+  await c.put("/api/ai-trust", { enabled: true });
 });
 
 describe("Wave K1 POST /api/ai/doc-assist", () => {
   it("fences doc title, selection, and surrounding context across actions and strips markdown wrappers", async () => {
-    await c.put("/api/ai/key", { provider: "openai", apiKey: KEY });
-    fakeOpenAi(ctx, () =>
-      Response.json({
-        choices: [{ message: { content: "```markdown\n- Ship Q3 spec\n- Confirm dates\n```" } }],
-      }),
+    fakeOpenAi((url) =>
+      url.includes("/models")
+        ? Response.json({ data: [{ id: "gpt-4o-mini" }] })
+        : Response.json({
+            choices: [{ message: { content: "```markdown\n- Ship Q3 spec\n- Confirm dates\n```" } }],
+          }),
     );
+    const saved = await c.put("/api/ai/key", { provider: "openai", apiKey: KEY });
+    expect(saved.status).toBe(200);
+    calls = [];
 
     for (const [action, selection, instruction] of [
       ["improve", "We should maybe launch next week.", undefined],
@@ -63,19 +72,14 @@ describe("Wave K1 POST /api/ai/doc-assist", () => {
   });
 
   it("rejects empty inputs with 422 and refuses calls with 409 ai_off when workspace AI is disabled", async () => {
-    const td = await makeTestApp({ ASK_TD1: "on" });
-    const tc = new Client(td.app);
-    await tc.signup("owner@acme.io");
-    await tc.put("/api/ai/key", { provider: "openai", apiKey: KEY });
-
-    const bad = await tc.post("/api/ai/doc-assist", { action: "improve" });
+    const bad = await c.post("/api/ai/doc-assist", { action: "improve" });
     expect(bad.status).toBe(422);
 
-    const off = await tc.put("/api/ai-trust", { enabled: false });
+    const off = await c.put("/api/ai-trust", { enabled: false });
     expect(off.status).toBe(200);
 
-    fakeOpenAi(td, () => Response.json({ choices: [{ message: { content: "Should not run" } }] }));
-    const blocked = await tc.post("/api/ai/doc-assist", {
+    fakeOpenAi(() => Response.json({ choices: [{ message: { content: "Should not run" } }] }));
+    const blocked = await c.post("/api/ai/doc-assist", {
       action: "improve",
       selection: "Some text",
     });
@@ -85,20 +89,16 @@ describe("Wave K1 POST /api/ai/doc-assist", () => {
   });
 
   it("propagates fallback info when built-in AI stands in for a refused own key", async () => {
-    const fb = await makeTestApp({ AI_CONNECT_AI2: "on", AI_KEY_FALLBACK: "on" });
-    fb.deps.ai = { run: async () => ({ response: "Clear rewritten sentence." }) } as never;
-    const fc = new Client(fb.app);
-    await fc.signup("owner@acme.io");
-    fakeOpenAi(fb, (url) =>
+    fakeOpenAi((url) =>
       url.includes("/models")
         ? Response.json({ data: [{ id: "gpt-4o-mini" }] })
         : Response.json({ choices: [{ message: { content: "ok" } }] }),
     );
-    const conn = await fc.post("/api/ai/connect", { provider: "openai", apiKey: KEY });
+    const conn = await c.post("/api/ai/connect", { provider: "openai", apiKey: KEY });
     expect(conn.status).toBe(200);
 
-    fakeOpenAi(fb, () => new Response('{"error":"invalid_api_key"}', { status: 401 }));
-    const r = await fc.post("/api/ai/doc-assist", {
+    fakeOpenAi(() => new Response('{"error":"invalid_api_key"}', { status: 401 }));
+    const r = await c.post("/api/ai/doc-assist", {
       action: "improve",
       selection: "Text that needs clarity.",
     });

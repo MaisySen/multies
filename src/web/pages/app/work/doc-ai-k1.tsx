@@ -219,6 +219,7 @@ export function DocBubbleMenu({
       void qc.invalidateQueries({ queryKey: ["tasks"] });
       void qc.invalidateQueries({ queryKey: ["projects"] });
       void qc.invalidateQueries({ queryKey: ["backlinks"] });
+      editor?.commands.setTextSelection(snap.to);
       setSnap(null);
       toast.success(`Created ${r.task.ref}`, {
         action: { label: "Open", onClick: () => navigate(`/app/tasks?view=list&task=${encodeURIComponent(r.task.id)}`) },
