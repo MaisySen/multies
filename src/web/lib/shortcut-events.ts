@@ -9,3 +9,16 @@ export const OPEN_PALETTE_EVENT = "multies:palette";
 export function openPalette(page?: string) {
   window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT, { detail: { page } }));
 }
+
+/** Wave K1: the persistent Cmd+J AI sidecar opens from anywhere over the current page. */
+export const OPEN_AI_SIDECAR_EVENT = "multies:ai-sidecar";
+export interface AiSidecarOpenDetail {
+  about?: string;
+  title?: string;
+  prompt?: string;
+  autoSubmit?: boolean;
+  toggle?: boolean;
+}
+export function openAiSidecar(detail?: AiSidecarOpenDetail) {
+  window.dispatchEvent(new CustomEvent(OPEN_AI_SIDECAR_EVENT, { detail }));
+}

@@ -9,6 +9,7 @@ export const SLASH_GROUPS: SlashGroup[] = ["Basic", "Lists", "Media", "Embeds"];
 
 export type SlashAction =
   | { kind: "paragraph" }
+  | { kind: "ai" }
   | { kind: "heading"; level: 1 | 2 | 3 }
   | { kind: "bulletList" } | { kind: "orderedList" } | { kind: "taskList" }
   | { kind: "blockquote" } | { kind: "codeBlock" } | { kind: "horizontalRule" }
@@ -23,6 +24,7 @@ export interface SlashItem { id: string; label: string; hint: string; group: Sla
 /** Every block the doc editor supports (StarterKit, to-do lists, R32 tables, images and callouts, and the page link picker). */
 export const SLASH_ITEMS: SlashItem[] = [
   { id: "text", label: "Text", hint: "Plain paragraph", group: "Basic", keywords: ["paragraph", "plain", "body"], action: { kind: "paragraph" } },
+  { id: "ai", label: "Ask AI to write", hint: "Draft, summarize or brainstorm inline", group: "Basic", keywords: ["ai", "write", "draft", "generate", "assistant", "sparkle", "summarize"], action: { kind: "ai" } },
   { id: "h1", label: "Heading 1", hint: "Big section title", group: "Basic", keywords: ["title", "h1", "header"], markdown: "#", action: { kind: "heading", level: 1 } },
   { id: "h2", label: "Heading 2", hint: "Medium section title", group: "Basic", keywords: ["subtitle", "h2", "header"], markdown: "##", action: { kind: "heading", level: 2 } },
   { id: "h3", label: "Heading 3", hint: "Small section title", group: "Basic", keywords: ["h3", "header"], markdown: "###", action: { kind: "heading", level: 3 } },
