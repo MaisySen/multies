@@ -65,6 +65,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   thread_mention: "You were mentioned on a thread",
   "task.assigned": "A task was assigned to you",
   "chat.mention": "You were mentioned in chat",
+  "call.started": "Incoming call",
 };
 
 /** The path a click opens. Mirrors linkFor in notify.ts for the types phones also get. */
@@ -73,7 +74,7 @@ export function webPushUrl(e: WebPushEvent): string {
   if (e.type === "message.received") return `/app/mail?m=${id}`;
   if (e.type === "thread_mention") return e.mid ? `/app/inbox?thread=${id}&m=${encodeURIComponent(e.mid)}` : `/app/inbox?thread=${id}`;
   if (e.type.startsWith("task") || e.type.startsWith("comment")) return `/app/tasks?task=${id}`;
-  if (e.type.startsWith("chat")) return "/app/chat";
+  if (e.type.startsWith("chat") || e.type === "call.started") return "/app/chat";
   if (e.type.startsWith("approval")) return "/app/approvals";
   if (e.type.startsWith("meeting")) return `/app/meetings/${id}`;
   if (e.type.startsWith("goal")) return `/app/goals?goal=${id}`;

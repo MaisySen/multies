@@ -12,8 +12,11 @@ import { showError } from "@/web/lib/show-error";
 import { mailDate } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
+import { useDialogs } from "@/web/components/ui/confirm";
 import { useConfig } from "@/web/lib/queries";
 import { LiveCallCard, openCallDock } from "./call-r23";
+import { getCallSession } from "@/web/lib/call-session-meet";
+import { isSafeHttpUrl } from "@/shared/linkify";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-chat"; // R104B
 
@@ -89,12 +92,35 @@ export function Reactions({ reactions, myId, onToggle }: { reactions: Reaction[]
 // ---------------------------------------------------------------- calls
 
 const CALL_RE = /^Started a call\. Join: (\S*?(\/app\/meetings\/[A-Za-z0-9_-]+))/;
+const GUEST_LINE_RE = /(?:^|\n)Guests join here: (\S+)/;
+
+/** Extracts call path and optional guest join URL from a call card message, verifying origin. */
+export function parseCallCard(body: string): { path: string; guestUrl: string | null } | null {
+  const m = CALL_RE.exec(body);
+  if (!m) return null;
+  const rawJoin = m[1];
+  const path = m[2];
+  if (!rawJoin.startsWith("/")) {
+    if (!isSafeHttpUrl(rawJoin)) return null;
+    if (typeof window !== "undefined") {
+      try {
+        if (new URL(rawJoin).origin !== window.location.origin) return null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  const g = GUEST_LINE_RE.exec(body)?.[1] ?? null;
+  const guestUrl = g && (g.startsWith("/m/") || isSafeHttpUrl(g)) ? g : null;
+  return { path, guestUrl };
+}
+
 /** The meeting page of a call card message, or null for any other message. */
-export const callPath = (body: string) => CALL_RE.exec(body)?.[2] ?? null;
+export const callPath = (body: string) => parseCallCard(body)?.path ?? null;
 
 /** The call card; round 23 adds live presence and the docked window (call-r23.tsx). */
-export function CallCard({ path, by, at, channelId }: { path: string; by: string; at: string; channelId?: string }) {
-  return <LiveCallCard path={path} by={by} at={at} channelId={channelId} />;
+export function CallCard({ path, guestUrl, by, at, channelId }: { path: string; guestUrl?: string | null; by: string; at: string; channelId?: string }) {
+  return <LiveCallCard path={path} guestUrl={guestUrl} by={by} at={at} channelId={channelId} />;
 }
 
 /** One tap: makes the meeting, posts the join card, and takes the caller into the call. */
@@ -102,17 +128,27 @@ export function CallButton({ channelId, onStarted }: { channelId: string; onStar
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const config = useConfig();
+  const { confirm, dialogs } = useDialogs();
   const start = async () => {
     setBusy(true);
     try {
       const r = await api.post<{ meeting: { id: string; title: string; videoEnabled?: boolean } }>(`/chat/channels/${channelId}/call`, {});
       await onStarted();
+      const active = getCallSession();
+      if (active && active.meetingId !== r.meeting.id) {
+        if (!(await confirm({ title: "Switch active call?", description: "Leave your current call and join this call?", confirmLabel: "Switch call" }))) return;
+      }
       // Round 23: with video on, the call docks over the app so chat stays readable; otherwise the meeting page.
       if (r.meeting.videoEnabled && (config.data as { meetings?: boolean } | undefined)?.meetings) openCallDock({ meetingId: r.meeting.id, title: r.meeting.title, path: `/app/meetings/${r.meeting.id}` });
       else navigate(`/app/meetings/${r.meeting.id}`);
     } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
-  return <Button variant="ghost" size="icon" aria-label={tr("chat.start_a_call")} title={tr("chat.start_a_call")} loading={busy} onClick={() => void start()} data-testid="chat-call"><IconVideo className="h-4 w-4" /></Button>;
+  return (
+    <>
+      {dialogs}
+      <Button variant="ghost" size="icon" aria-label={tr("chat.start_a_call")} title={tr("chat.start_a_call")} loading={busy} onClick={() => void start()} data-testid="chat-call"><IconVideo className="h-4 w-4" /></Button>
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- search

@@ -12,6 +12,7 @@ import { Button } from "@/web/components/ui/button";
 import { Skeleton } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
 import { minutesLabel, shouldShowSoFar } from "@/web/lib/prejoin-prefs";
+import { LinkedText } from "@/web/components/linked-text";
 import { MeetingNotes } from "./meeting-notes";
 
 export interface SoFar {
@@ -101,13 +102,13 @@ export function SoFarView({ data, onWrite, writing, written, writeError }: { dat
       {data.notes && (data.notes.headings.length > 0 || data.notes.notes.length > 0 || data.notes.agenda.length > 0) && (
         <Section icon={<IconHash className="h-3.5 w-3.5" aria-hidden />} title={tr("meetings.in_the_notes")}>
           {data.notes.headings.length > 0 && <p className="text-[13px] text-muted">{data.notes.headings.join(" · ")}</p>}
-          {[...data.notes.agenda, ...data.notes.notes].slice(0, 8).map((l, i) => <p key={i} className="mt-1 text-[13px]">{l}</p>)}
+          {[...data.notes.agenda, ...data.notes.notes].slice(0, 8).map((l, i) => <p key={i} className="mt-1 text-[13px]"><LinkedText text={l} newTabOnly /></p>)}
         </Section>
       )}
       {open.length > 0 && <Section icon={<IconCheckCircle className="h-3.5 w-3.5" aria-hidden />} title={tr("meetings.to_dos")}><Todos todos={open} /></Section>}
       <Section icon={<IconGavel className="h-3.5 w-3.5" aria-hidden />} title={tr("meetings.decisions")}>
         {data.decisions.length ? (
-          <ul className="space-y-1.5 text-[13px]">{data.decisions.map((d, i) => <li key={i}>{d.text} <span className="text-[12px] text-subtle">{d.by}</span></li>)}</ul>
+          <ul className="space-y-1.5 text-[13px]">{data.decisions.map((d, i) => <li key={i}><LinkedText text={d.text} newTabOnly /> <span className="text-[12px] text-subtle">{d.by}</span></li>)}</ul>
         ) : <p className="text-[13px] text-muted">{tr("meetings.none_yet_start_a_chat_line_with_decision_to_add")}</p>}
       </Section>
       {onWrite && data.canWriteSummary && (
@@ -128,8 +129,8 @@ function GuestNotesView({ token }: { token: string }) {
   return (
     <div className="space-y-2 p-4 text-[13px]" data-testid="guest-notes">
       <p className="text-[11.5px] text-subtle">{tr("meetings.read_only")}</p>
-      {n.agenda.length > 0 && <div><h3 className="font-semibold">{tr("calendar.agenda")}</h3>{n.agenda.map((l, i) => <p key={i}>{l}</p>)}</div>}
-      {n.notes.length > 0 && <div><h3 className="font-semibold">{tr("meetings.notes")}</h3>{n.notes.map((l, i) => <p key={i}>{l}</p>)}</div>}
+      {n.agenda.length > 0 && <div><h3 className="font-semibold">{tr("calendar.agenda")}</h3>{n.agenda.map((l, i) => <p key={i}><LinkedText text={l} newTabOnly /></p>)}</div>}
+      {n.notes.length > 0 && <div><h3 className="font-semibold">{tr("meetings.notes")}</h3>{n.notes.map((l, i) => <p key={i}><LinkedText text={l} newTabOnly /></p>)}</div>}
       {n.todos.length > 0 && <div><h3 className="mb-1 font-semibold">{tr("meetings.action_items")}</h3><Todos todos={n.todos} /></div>}
     </div>
   );
@@ -196,7 +197,7 @@ export function CallSidePanel({ meetingId, guestToken, member, tab, onClose, so 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === "live" ? (member && meetingId ? <MeetingLivePanel meetingId={meetingId} isAdmin={false} /> : null)
           : tab === "notes"
-          ? (member && meetingId ? <div className="p-2"><MeetingNotes meetingId={meetingId} /></div> : guestToken ? <GuestNotesView token={guestToken} /> : null)
+          ? (member && meetingId ? <div className="p-2"><MeetingNotes meetingId={meetingId} compact /></div> : guestToken ? <GuestNotesView token={guestToken} /> : null)
           : so.data ? <SoFarView data={so.data} onWrite={() => write.mutate()} writing={write.isPending} written={written} writeError={write.error ? errorMessage(write.error) : null} />
           : so.error ? <p className="p-4 text-[13px] text-muted">{(so.error as Error).message}</p>
           : <div className="space-y-2 p-4"><Skeleton className="h-5" /><Skeleton className="h-16" /><Skeleton className="h-16" /></div>}

@@ -369,7 +369,17 @@ export interface ChatChannel {
   lastMessage: { id: string; preview: string; authorName: string } | null; createdAt: string; joined?: boolean;
 }
 export interface ChatMention { type: "member" | "agent" | "channel"; id: string; name: string }
-export interface ChatLink { type: "task" | "thread" | "doc"; id: string; ref: string | null; title: string; /** For a thread: its newest message, which is what the mail screen opens. */ messageId?: string }
+export interface ChatLink {
+  type: "task" | "thread" | "doc" | "project" | "contact" | "deal" | "meeting" | "form" | "invoice";
+  id: string;
+  ref: string | null;
+  title: string;
+  /** For a thread: its newest message, which is what the mail screen opens. */
+  messageId?: string;
+  state?: "restricted" | "deleted";
+  url?: string;
+  subtitle?: string;
+}
 export interface ChatAttachment { id: string; filename: string; contentType: string; size: number; /** A signed link that works without a session for at least 15 minutes. */ url?: string }
 export interface ChatMessage {
   id: string; channelId: string; parentId: string | null; author: { type: "member" | "agent" | "guest"; id: string; name: string };
@@ -382,7 +392,7 @@ export interface ChatSend { body: string; parentId?: string; attachments?: { fil
 
 /** What a push from the server carries: an event type and an id, nothing else. */
 export type PushType = "message.received" | "approval.requested" | "task.assigned" | "task.commented" | "task.email_reply" | "task.due_soon" | "automation.status" | "automation.email"
-  | "chat.mention" | "chat.dm" | "chat.reply" | "goal.updated";
+  | "chat.mention" | "chat.dm" | "chat.reply" | "call.started" | "meeting.booked" | "meeting.booking_cancelled" | "goal.updated";
 export interface PushData { type: PushType | string; id: string; /** A mail thread mention: the newest message in the thread, which the thread screen opens. */ mid?: string }
 
 // ---------------------------------------------------------------- kept in step with the API spec

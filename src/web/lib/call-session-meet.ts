@@ -14,7 +14,7 @@
  * it. This file is the state only, with no video code, so it is unit tested on its own (tests/meet-fix-pol6.test.ts);
  * call-session-room.tsx connects it to LiveKit.
  */
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { JoinPrefs } from "./prejoin-prefs";
 
 export type CallView = "full" | "dock";
@@ -36,8 +36,21 @@ export interface CallSession<C extends CallConnection = CallConnection> {
   prefs?: JoinPrefs;
   view: CallView;
   state: CallState;
+  /** First connected wall-clock timestamp (ms), preserved across dock/full switches and reconnects. */
+  connectedAt?: number | null;
   error?: string;
   connection: C;
+}
+
+const pipCleanups = new Set<() => void>();
+export function registerCallPipCleanup(fn: () => void): () => void {
+  pipCleanups.add(fn);
+  return () => { pipCleanups.delete(fn); };
+}
+function runPipCleanups() {
+  for (const fn of pipCleanups) {
+    try { fn(); } catch { /* ignore */ }
+  }
 }
 
 let current: CallSession | null = null;
@@ -63,8 +76,9 @@ export function startCallSession<C extends CallConnection>(s: Omit<CallSession<C
   const same = sessionFor(s.meetingId);
   if (same) { if (same.view !== s.view) setCallView(s.meetingId, s.view); return { session: current!, started: false, replaced: null }; }
   const replaced = current;
-  if (replaced) safeDisconnect(replaced.connection);
-  current = { ...s, state: s.state ?? "connecting" };
+  if (replaced) { runPipCleanups(); safeDisconnect(replaced.connection); }
+  const initialState = s.state ?? "connecting";
+  current = { ...s, state: initialState, connectedAt: s.connectedAt ?? (initialState === "connected" ? Date.now() : null) };
   emit();
   return { session: current, started: true, replaced };
 }
@@ -72,8 +86,30 @@ export function startCallSession<C extends CallConnection>(s: Omit<CallSession<C
 /** Connection news from the video service. Ignored once the session is gone or replaced. */
 export function setCallState(connection: CallConnection, state: CallState, error?: string) {
   if (!current || current.connection !== connection || (current.state === state && current.error === error)) return;
-  current = { ...current, state, error };
+  const connectedAt = state === "connected" ? (current.connectedAt ?? Date.now()) : current.connectedAt ?? null;
+  current = { ...current, state, connectedAt, error };
   emit();
+}
+
+export function formatCallElapsed(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+/** Persistent call elapsed timer backed by session.connectedAt (survives full <-> dock switches). */
+export function useCallElapsed(connectedAt?: number | null): string {
+  const [fallbackStart] = useState(() => Date.now());
+  const start = connectedAt ?? fallbackStart;
+  const [sec, setSec] = useState(() => Math.max(0, Math.floor((Date.now() - start) / 1000)));
+  useEffect(() => {
+    setSec(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    const id = window.setInterval(() => setSec(Math.max(0, Math.floor((Date.now() - start) / 1000))), 1000);
+    return () => window.clearInterval(id);
+  }, [start]);
+  return formatCallElapsed(sec);
 }
 
 export function setCallView(meetingId: string, view: CallView) {
@@ -87,6 +123,7 @@ export function endCallSession(meetingId?: string): CallSession | null {
   if (!current || (meetingId && current.meetingId !== meetingId)) return null;
   const ended = current;
   current = null;
+  runPipCleanups();
   safeDisconnect(ended.connection);
   emit();
   return ended;

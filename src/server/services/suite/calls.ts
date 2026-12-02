@@ -5,7 +5,7 @@
  */
 import { and, desc, eq, gte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { chatMembers, meetings, members } from "../../db/schema";
+import { chatMembers, meetingRooms, meetings, members } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import type { SuiteActor } from "./common";
 import { guestChannel, visibleChannel, type GuestViewer } from "./chat";
@@ -301,8 +301,16 @@ export async function disconnectFromCalls(deps: Deps, orgId: string, identity: s
   const live = await deps.db.select({ room: meetings.room }).from(meetings)
     .where(and(eq(meetings.orgId, orgId), isNull(meetings.deletedAt), eq(meetings.status, "scheduled"), or(gte(meetings.startsAt, since), isNotNull(meetings.recurrence)), lt(meetings.startsAt, new Date(deps.now().getTime() + CALL_WINDOW_MS))))
     .limit(50).all();
+  const fixedRooms = await deps.db.select({ room: meetingRooms.roomName }).from(meetingRooms)
+    .where(and(eq(meetingRooms.orgId, orgId), eq(meetingRooms.active, true)))
+    .limit(50).all();
+  const seenRooms = new Set<string>();
   let n = 0;
-  for (const m of live) if (await removeFromRoom(deps, m.room, identity)) n++;
+  for (const m of [...live, ...fixedRooms]) {
+    if (seenRooms.has(m.room)) continue;
+    seenRooms.add(m.room);
+    if (await removeFromRoom(deps, m.room, identity)) n++;
+  }
   return n;
 }
 

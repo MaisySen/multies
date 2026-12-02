@@ -12,9 +12,17 @@ import { cn } from "@/web/lib/cn";
 import { loadPrefs, roomMedia, type JoinPrefs } from "@/web/lib/prejoin-prefs";
 import { endCallSession, getCallSession, sessionFor, setCallState, startCallSession, type CallJoin, type CallSession, type CallView } from "@/web/lib/call-session-meet";
 
+const leftTimers = new Map<string, number>();
+
 /** Tells the server this app left the call, a moment after hanging up, so an empty room ends the call once. */
 export function reportLeft(meetingId: string) {
-  window.setTimeout(() => { void api.post(`/chat/calls/${meetingId}/left`, {}).catch(() => undefined); }, 2500);
+  const prev = leftTimers.get(meetingId);
+  if (prev !== undefined) window.clearTimeout(prev);
+  const t = window.setTimeout(() => {
+    leftTimers.delete(meetingId);
+    void api.post(`/chat/calls/${meetingId}/left`, {}).catch(() => undefined);
+  }, 2500);
+  leftTimers.set(meetingId, t);
 }
 
 function stopLocalRoomTracks(room: Room) {
@@ -36,6 +44,11 @@ export function beginCall(o: {
   prefs?: JoinPrefs;
   view: CallView;
 }): CallSession {
+  const pendingTimer = leftTimers.get(o.meetingId);
+  if (pendingTimer !== undefined) {
+    window.clearTimeout(pendingTimer);
+    leftTimers.delete(o.meetingId);
+  }
   const existing = sessionFor(o.meetingId);
   if (existing) return startCallSession({ ...o, connection: existing.connection }).session;
   const media = roomMedia(o.prefs ?? loadPrefs());

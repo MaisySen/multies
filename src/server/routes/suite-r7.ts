@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { TD2_FIELD_TYPES, type FormFieldType } from "@/shared/form-logic";
 import { z } from "zod";
 import type { AppEnv } from "../context";
-import { parseBody, parseQuery, requireAdmin, requireAuth } from "../middleware";
+import { parseBody, parseQuery, requireAdmin, requireAuth, resolveAuth } from "../middleware";
 import { addEntry, deleteEntry, listEntries, runningTimer, startTimer, stopTimer, timesheet, updateEntry } from "../services/suite/time";
 import { entriesCsv } from "../services/suite/tasks-plus-r95";
 import { createForm, deleteForm, getForm, listForms, publicForm, submitForm, updateForm } from "../services/suite/forms";
@@ -155,7 +155,10 @@ export function publicRoutes() {
       try { const ec = c.executionCtx; defer = (p) => ec.waitUntil(p); } catch { defer = undefined; }
       return c.json(await submitForm(c.var.deps, c.req.param("slug"), raw.answers ?? {}, { ip: c.var.ip, turnstileToken: raw.turnstileToken, honeypot: raw.website, elapsedMs: typeof raw.elapsedMs === "number" ? raw.elapsedMs : undefined, hidden, shield: shield.success ? shield.data : undefined, defer, td7: { access: raw.td7Access, resume: raw.td7Resume } }));
     })
-    .get("/meetings/:token", async (c) => c.json({ meeting: await guestInfo(c.var.deps, c.req.param("token")) }))
+    .get("/meetings/:token", async (c) => {
+      const viewer = await resolveAuth(c.var.deps, c.req.raw.headers, { autoJoin: false }).catch(() => null);
+      return c.json({ meeting: await guestInfo(c.var.deps, c.req.param("token"), viewer) });
+    })
     .post("/meetings/:token/join", async (c) => {
       const b = await parseBody(c, z.object({ name: z.string().max(60), lobbyId: z.string().max(64).optional() }));
       return c.json(await guestJoin(c.var.deps, c.req.param("token"), b.name, b.lobbyId));

@@ -439,11 +439,25 @@ async function guestRow(deps: Deps, token: string) {
   return m;
 }
 
-/** What the guest page shows before joining: no ids, no guest list. */
-export async function guestInfo(deps: Deps, token: string) {
+/** What the guest page shows before joining: no ids, no guest list (except memberPath for authenticated members). */
+export async function guestInfo(deps: Deps, token: string, viewer?: { orgId: string; userId?: string; role?: string } | null) {
   const m = await guestRow(deps, token);
   const org = await deps.db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, m.orgId)).get();
-  return { title: m.title, startsAt: m.startsAt.toISOString(), durationMin: m.durationMin, status: shownStatus(m, deps.now()), host: org?.name ?? "", videoEnabled: meetingsEnabled(deps), guestsWait: m.guestLobby };
+  let memberPath: string | undefined;
+  if (viewer && viewer.orgId === m.orgId) {
+    const ok = await assertMeetingVisible(deps, { orgId: viewer.orgId, userId: viewer.userId ?? "", role: (viewer.role ?? "member") as SuiteActor["role"], email: "", name: "" }, m).then(() => true, () => false);
+    if (ok) memberPath = `/app/meetings/${m.id}`;
+  }
+  return {
+    title: m.title,
+    startsAt: m.startsAt.toISOString(),
+    durationMin: m.durationMin,
+    status: shownStatus(m, deps.now()),
+    host: org?.name ?? "",
+    videoEnabled: meetingsEnabled(deps),
+    guestsWait: m.guestLobby,
+    ...(memberPath ? { memberPath } : {}),
+  };
 }
 
 export async function guestJoin(deps: Deps, token: string, name: string, lobbyId?: string) {

@@ -2,15 +2,23 @@
  * Wave K (MPLAT-7): Fixed-link meeting rooms backed by LiveKit.
  * Permanent named rooms that never auto-expire after a single scheduled meeting.
  */
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte, isNull } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { meetingRooms, orgUnitMembers, orgUnits, organizations } from "../../db/schema";
+import { meetingRoomLobby, meetingRooms, orgUnitMembers, orgUnits, organizations } from "../../db/schema";
 import { newId, randomToken } from "../../lib/crypto";
+import { inIds } from "../../lib/sql-chunks";
 import { badRequest, conflict, forbidden, HttpError, notFound } from "../../lib/errors";
+import { audit } from "../audit";
 import { isWorkspaceAdminRole } from "@/shared/roles";
 import type { MeetingRoomView } from "@/shared/team-spaces";
-import type { SuiteActor } from "./common";
+import { assertWritable, type SuiteActor } from "./common";
 import { livekitToken, meetingsEnabled, minutesLeftForRoomPublic } from "./meetings";
+import { removeFromRoomWhere } from "./calls";
+import {
+  ADMISSION_MAX_MS, cleanGuestName, guestIdentityPrefix, guestJoinIdentity,
+  LOBBY_MAX_PENDING, LOBBY_TTL_MS, lobbyAllowed, newRoomKey, sameGuestName,
+  type LobbyDecision, type LobbyStatus,
+} from "./meeting-lobby-r32";
 
 export type { MeetingRoomView };
 
@@ -219,7 +227,7 @@ async function resolvePublicRoom(deps: Deps, orgSlug: string, slug: string) {
   return { org, room };
 }
 
-export async function publicRoomInfo(deps: Deps, orgSlug: string, slug: string) {
+export async function publicRoomInfo(deps: Deps, orgSlug: string, slug: string, viewer?: { orgId: string } | null) {
   const { org, room } = await resolvePublicRoom(deps, orgSlug, slug);
   return {
     title: room.title,
@@ -228,18 +236,133 @@ export async function publicRoomInfo(deps: Deps, orgSlug: string, slug: string) 
     active: !!room.active,
     guestLobby: !!room.guestLobby,
     videoEnabled: meetingsEnabled(deps),
+    ...(viewer && viewer.orgId === room.orgId ? { memberPath: `/app/rooms/${room.id}` } : {}),
   };
 }
 
-export async function publicRoomJoin(deps: Deps, orgSlug: string, slug: string, name: string) {
+function roomAdmissionCurrent(r: { status: string; decidedAt: Date | null }, now: Date): boolean {
+  if (r.status !== "admitted" || !r.decidedAt) return false;
+  return now.getTime() - r.decidedAt.getTime() <= ADMISSION_MAX_MS;
+}
+
+async function ensureRoomLobbyKey(deps: Deps, lobbyId: string) {
+  await deps.db.update(meetingRoomLobby).set({ roomKey: newRoomKey() }).where(and(eq(meetingRoomLobby.id, lobbyId), isNull(meetingRoomLobby.roomKey)));
+  const row = await deps.db.select({ roomKey: meetingRoomLobby.roomKey }).from(meetingRoomLobby).where(eq(meetingRoomLobby.id, lobbyId)).get();
+  return row?.roomKey ?? newRoomKey();
+}
+
+async function admittedRoomGuest(deps: Deps, room: typeof meetingRooms.$inferSelect, lobbyId: string | undefined) {
+  if (!room.guestLobby) return null;
+  if (!lobbyId) throw new HttpError(403, "lobby_required", "Ask to join first. Someone in the room lets you in.");
+  const r = await deps.db.select({ status: meetingRoomLobby.status, name: meetingRoomLobby.guestName, decidedAt: meetingRoomLobby.decidedAt, roomKey: meetingRoomLobby.roomKey })
+    .from(meetingRoomLobby).where(and(eq(meetingRoomLobby.id, lobbyId), eq(meetingRoomLobby.roomId, room.id))).get();
+  if (!r) throw new HttpError(403, "lobby_required", "Ask to join first. Someone in the room lets you in.");
+  if (r.status === "denied") throw new HttpError(403, "lobby_denied", "The host didn't let you in to this room.");
+  if (r.status !== "admitted") throw new HttpError(403, "lobby_waiting", "Waiting for the host to let you in.");
+  if (!roomAdmissionCurrent(r, deps.now())) throw new HttpError(403, "lobby_required", "Ask to join again. Someone in the room lets you in.");
+  return { name: r.name, roomKey: r.roomKey ?? (await ensureRoomLobbyKey(deps, lobbyId)) };
+}
+
+export async function askToJoinRoom(deps: Deps, orgSlug: string, slug: string, rawName: unknown, ip: string, previousLobbyId?: unknown) {
+  const { room } = await resolvePublicRoom(deps, orgSlug, slug);
+  if (!room.active) throw new HttpError(409, "room_inactive", "This meeting room is currently paused.");
+  const name = cleanGuestName(rawName);
+  if (!name) throw new HttpError(422, "validation_failed", "Enter your name before joining (up to 60 characters).");
+  if (!room.guestLobby) return { lobbyId: null, status: "admitted" as LobbyStatus, waitingRoom: false };
+  const now = deps.now();
+  const prev = typeof previousLobbyId === "string" && /^rlb_[A-Za-z0-9]{1,40}$/.test(previousLobbyId)
+    ? await deps.db.select().from(meetingRoomLobby).where(and(eq(meetingRoomLobby.id, previousLobbyId), eq(meetingRoomLobby.roomId, room.id))).get()
+    : undefined;
+  if (prev) {
+    const fresh = now.getTime() - prev.createdAt.getTime() <= LOBBY_TTL_MS;
+    if (roomAdmissionCurrent(prev, now)) return { lobbyId: prev.id, status: "admitted" as LobbyStatus, waitingRoom: true };
+    if (prev.status === "pending" && fresh && sameGuestName(prev.guestName, name)) return { lobbyId: prev.id, status: "pending" as LobbyStatus, waitingRoom: true };
+  }
+  if (!lobbyAllowed(ip || "unknown", now.getTime())) throw new HttpError(429, "rate_limited", "Too many requests to join from here. Wait a few minutes and try again.");
+  const pending = await deps.db.select({ id: meetingRoomLobby.id }).from(meetingRoomLobby)
+    .where(and(eq(meetingRoomLobby.roomId, room.id), eq(meetingRoomLobby.status, "pending"), gte(meetingRoomLobby.createdAt, new Date(now.getTime() - LOBBY_TTL_MS))))
+    .limit(LOBBY_MAX_PENDING).all();
+  if (pending.length >= LOBBY_MAX_PENDING) throw new HttpError(429, "lobby_full", "The waiting room is full. Try again in a few minutes.");
+  const id = `rlb_${randomToken(18).replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`;
+  await deps.db.insert(meetingRoomLobby).values({ id, roomId: room.id, orgId: room.orgId, guestName: name, status: "pending", createdAt: now, roomKey: newRoomKey() });
+  if (prev?.status === "pending") {
+    await deps.db.update(meetingRoomLobby).set({ status: "denied", decidedBy: "guest:asked_again", decidedAt: now })
+      .where(and(eq(meetingRoomLobby.id, prev.id), eq(meetingRoomLobby.status, "pending")));
+  }
+  return { lobbyId: id, status: "pending" as LobbyStatus, waitingRoom: true };
+}
+
+export async function roomLobbyStatus(deps: Deps, orgSlug: string, slug: string, lobbyId: string) {
+  const { room } = await resolvePublicRoom(deps, orgSlug, slug);
+  const r = await deps.db.select().from(meetingRoomLobby).where(and(eq(meetingRoomLobby.id, lobbyId), eq(meetingRoomLobby.roomId, room.id))).get();
+  if (!r) throw notFound("Request");
+  const now = deps.now();
+  const expired = (r.status === "pending" && now.getTime() - r.createdAt.getTime() > LOBBY_TTL_MS) || (r.status === "admitted" && !roomAdmissionCurrent(r, now));
+  return { status: (expired ? "expired" : r.status) as LobbyStatus | "expired", name: r.guestName, roomActive: !!room.active };
+}
+
+export async function listRoomLobby(deps: Deps, actor: SuiteActor, roomId: string) {
+  const r = await deps.db.select().from(meetingRooms).where(and(eq(meetingRooms.orgId, actor.orgId), eq(meetingRooms.id, roomId))).get();
+  if (!r) throw notFound("Meeting room");
+  const since = new Date(deps.now().getTime() - LOBBY_TTL_MS);
+  const rows = await deps.db.select().from(meetingRoomLobby)
+    .where(and(eq(meetingRoomLobby.roomId, r.id), eq(meetingRoomLobby.status, "pending"), gte(meetingRoomLobby.createdAt, since)))
+    .orderBy(asc(meetingRoomLobby.createdAt)).limit(LOBBY_MAX_PENDING).all();
+  return { meetingId: r.id, guestsWait: !!r.guestLobby, waiting: rows.map((w) => ({ id: w.id, name: w.guestName, status: w.status, askedAt: w.createdAt.toISOString() })) };
+}
+
+export async function decideRoomLobby(deps: Deps, actor: SuiteActor, roomId: string, input: { lobbyId?: string; all?: boolean; decision: LobbyDecision }, ip?: string | null) {
+  assertWritable(actor);
+  const r = await deps.db.select().from(meetingRooms).where(and(eq(meetingRooms.orgId, actor.orgId), eq(meetingRoomLobby ? meetingRooms.id : meetingRooms.id, roomId))).get();
+  if (!r) throw notFound("Meeting room");
+  if (input.decision === "remove" && (input.all || !input.lobbyId)) throw new HttpError(422, "validation_failed", "Say which guest to remove.");
+  const status: LobbyStatus = input.decision === "admit" ? "admitted" : "denied";
+  const who = actor.agentId ? `agent:${actor.agentId}` : `member:${actor.userId}`;
+  const now = deps.now();
+  const since = new Date(now.getTime() - LOBBY_TTL_MS);
+  let ids: string[];
+  if (input.all) {
+    ids = (await deps.db.select({ id: meetingRoomLobby.id }).from(meetingRoomLobby)
+      .where(and(eq(meetingRoomLobby.roomId, r.id), eq(meetingRoomLobby.status, "pending"), gte(meetingRoomLobby.createdAt, since)))
+      .limit(LOBBY_MAX_PENDING).all()).map((x) => x.id);
+  } else {
+    if (!input.lobbyId) throw new HttpError(422, "validation_failed", "Say which guest to let in.");
+    ids = [input.lobbyId];
+  }
+  const where = input.decision === "remove"
+    ? and(eq(meetingRoomLobby.roomId, r.id), inIds(meetingRoomLobby.id, ids), eq(meetingRoomLobby.status, "admitted"))
+    : and(eq(meetingRoomLobby.roomId, r.id), inIds(meetingRoomLobby.id, ids), eq(meetingRoomLobby.status, "pending"));
+  const changed = ids.length ? await deps.db.update(meetingRoomLobby).set({ status, decidedBy: who, decidedAt: now }).where(where).returning({ id: meetingRoomLobby.id, roomKey: meetingRoomLobby.roomKey }) : [];
+  if (input.decision === "remove" && changed.length) {
+    const keys = changed.map((c) => c.roomKey).filter((k): k is string => !!k);
+    if (keys.length) await removeFromRoomWhere(deps, r.roomName, (id) => keys.some((k) => id.startsWith(guestIdentityPrefix(k))));
+  }
+  if (changed.length) {
+    await audit(deps.db, {
+      orgId: actor.orgId,
+      actorUserId: actor.userId,
+      actorEmail: actor.email ?? undefined,
+      action: `room.lobby.${input.decision}`,
+      targetType: "meeting_room",
+      targetId: r.id,
+      metadata: { ids: changed.map((c) => c.id), count: changed.length },
+      ip,
+    });
+  }
+  return { decided: changed.length, ids: changed.map((c) => c.id) };
+}
+
+export async function publicRoomJoin(deps: Deps, orgSlug: string, slug: string, name: string, lobbyId?: string) {
   const { org, room } = await resolvePublicRoom(deps, orgSlug, slug);
   if (!room.active) throw new HttpError(409, "room_inactive", "This meeting room is currently paused.");
-  const clean = name.trim().slice(0, 60);
+  const admitted = await admittedRoomGuest(deps, room, lobbyId);
+  const clean = (admitted?.name ?? name).trim().slice(0, 60);
   if (!clean) throw new HttpError(422, "validation_failed", "Enter your name before joining.");
   await minutesLeftForRoomPublic(deps, { orgId: room.orgId, room: room.roomName });
+  const identity = admitted ? guestJoinIdentity(admitted.roomKey) : `guest-${guestSlugToken(6)}`;
   return {
     title: room.title,
     host: org.name,
-    ...(await livekitToken(deps, room.roomName, { identity: `guest-${guestSlugToken(6)}`, name: clean, host: false, publish: true })),
+    ...(await livekitToken(deps, room.roomName, { identity, name: clean, host: false, publish: true })),
   };
 }

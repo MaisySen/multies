@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
-import { timeAgo, tz } from "@/web/lib/format";
+import { timeAgo, tz, zonedDateTime } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { Button, ButtonLink } from "@/web/components/ui/button";
@@ -593,7 +593,7 @@ export function SpaceDetailPage() {
                   {cal.data.meetings.map((m) => (
                     <li key={m.id} className="rounded-lg border border-line p-2.5">
                       <Link to={`/app/meetings/${m.id}`} className="font-medium hover:text-brand-hover">{m.title}</Link>
-                      <div className="text-[12px] text-muted">{m.startsAt.slice(0, 16).replace("T", " ")}</div>
+                      <div className="text-[12px] text-muted">{zonedDateTime(m.startsAt)}</div>
                     </li>
                   ))}
                   {!cal.data.meetings.length && <li className="text-[12.5px] text-muted">None in window.</li>}

@@ -15,6 +15,7 @@ import { Skeleton } from "@/web/components/ui/misc";
 import { shortDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
+import { LinkedText } from "@/web/components/linked-text";
 import type { PortalItem, PortalPerson } from "@/shared/client-portal";
 import {
   AREA_LABEL, LEVEL_LABEL, PORTAL_AREAS, PORTAL_LEVELS, type PortalArea, type PortalLevel, type Td9AccessHistory, type Td9Comment, type Td9Milestone, type Td9Recipient,
@@ -151,7 +152,7 @@ function CommentList({ comments, onDelete }: { comments: Td9Comment[]; onDelete:
           <div className="flex items-center gap-2 text-[12px] text-muted"><span className="font-medium text-fg">{c.author.name}</span>{c.author.client && <span>Client</span>}<span>· {timeAgo(c.at)}</span>
             {c.canDelete && <button type="button" onClick={() => onDelete(c)} className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-hover hover:text-fg" aria-label="Delete comment"><IconTrash className="h-3.5 w-3.5" /></button>}
           </div>
-          <p className="whitespace-pre-wrap break-words text-[13.5px]">{c.body}</p>
+          <p className="whitespace-pre-wrap break-words text-[13.5px]"><LinkedText text={c.body} /></p>
           {c.privateLabel && <p className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-accent" data-testid="td9-private-label"><IconLock className="h-3.5 w-3.5" />{c.privateLabel}</p>}
         </li>
       ))}

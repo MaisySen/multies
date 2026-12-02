@@ -27,6 +27,7 @@ import {
 import { ChannelChip } from "./channels-ui";
 import { chatQuery, closedWindowCopy, fileTooBig, fillTemplate, mergeByDate, sizeLabel, windowPill } from "@/web/lib/chat-channels";
 import { LoadFailure } from "@/web/components/load-error-t1g";
+import { LinkedText } from "@/web/components/linked-text";
 export { mergeByDate };
 import type { InboxView } from "./inbox-assign";
 import { tr } from "@/web/i18n"; // R104B
@@ -336,7 +337,7 @@ function Bubble({ m, active, onToggle, conversationId }: { m: ChatMessage; activ
             <span className="min-w-0"><span className="block truncate font-medium">{m.media.filename || tr("nav.file")}</span><span className="block text-[11px] opacity-75">{sizeLabel(m.media.size)}</span></span>
           </a>
         )}
-        {m.text && !(isImage && m.kind === "image" && !m.text) && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
+        {m.text && !(isImage && m.kind === "image" && !m.text) && <p className="whitespace-pre-wrap break-words"><LinkedText text={m.text} onDark={out && !failed && !draft} /></p>}
         {!m.text && !m.media && m.kind !== "text" && <p className="italic opacity-75">{m.kind === "unsupported" ? tr("chat.a_message_this_inbox_can_t_show_yet") : tr("chat.a_kind_message", { kind: m.kind })}</p>}
         <span className={cn("mt-0.5 flex items-center justify-end gap-1 text-[11px]", out && !failed && !draft ? "text-white/75" : "text-subtle")}>
           {out && !draft && m.agent && <span className="flex items-center gap-0.5 truncate"><IconAgent className="h-3 w-3" aria-hidden />{m.agent.name} ·</span>}
@@ -540,7 +541,7 @@ function NotesSheet({ open, onClose, conversationId }: { open: boolean; onClose:
           : !q.data.notes.length ? <p className="text-sm text-muted">{tr("chat.no_notes_yet")}</p>
           : q.data.notes.map((n) => (
             <div key={n.id} className="rounded-xl bg-[#FFF8E1] px-3.5 py-2.5 text-[14px] text-[#3D3200] dark:bg-[#3A3214] dark:text-[#F5E9B8]">
-              <p className="whitespace-pre-wrap break-words">{n.body}</p>
+              <p className="whitespace-pre-wrap break-words"><LinkedText text={n.body} /></p>
               <p className="mt-1 text-[11px] opacity-70">{n.author.name} · {mailDate(n.createdAt)}</p>
             </div>
           ))}

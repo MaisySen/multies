@@ -129,6 +129,12 @@ export function endpoints(t: Transport) {
     counts: (opts?: RequestOptions) => t.request<Counts>("GET", "/counts", undefined, opts),
     chatPeople: () => t.request<{ people: ChatPerson[] }>("GET", "/chat/people"),
     startDm: (userIds: string[]) => t.request<{ channel: ChatChannel }>("POST", "/chat/dms", { userIds }),
+    startChannelCall: (channelId: string) =>
+      t.request<{ meeting: { id: string; title: string; joinUrl: string; videoEnabled?: boolean }; message: ChatMessage; joined: boolean }>(
+        "POST",
+        `/chat/channels/${encodeURIComponent(channelId)}/call`,
+        {},
+      ),
     chatMessageToTask: (id: string, input: { title?: string; projectId?: string } = {}) => t.request<{ task: Task }>("POST", `/chat/messages/${encodeURIComponent(id)}/task`, input),
     // R35: report and block (App Store guideline 1.2). See lib/moderation.ts for the contract.
     report: (input: ReportInput) => t.request<{ id: string; status: "open" }>("POST", "/reports", input),

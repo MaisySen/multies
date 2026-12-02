@@ -132,7 +132,7 @@ export function icsProblem(url: string): string | null {
 
 // ---------------------------------------------------------------- meeting notes and transcripts
 
-export interface NotesActionItem { key: string; text: string; title: string; assignee: string | null; due: string | null; task: { id: string; ref: string; title: string; done: boolean } | null }
+export interface NotesActionItem { key: string; text: string; title: string; assignee: string | { type?: string; id?: string; name: string } | null; due: string | null; task: { id: string; ref: string; title: string; done: boolean } | null }
 export interface MeetingNotes {
   meeting: { id: string; title: string; startsAt: string; endsAt: string; status: string; invitees: string[]; joinUrl: string; recurrence: string | null };
   timeZone: string;

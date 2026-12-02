@@ -1,13 +1,13 @@
 import { calFmt } from "./mpar3";
 import type { ChatChannel, ChatLink, ChatMention, ChatMessage, ChatPerson } from "@/api/types";
 import { LOCALE } from "./format";
+import { isSafeHttpUrl, parseLinks, type MultiesLink } from "./linkify";
 import { tr } from "@/i18n";
 
 /**
  * Team chat helpers. Message bodies are plain text with a small markup, the same in every client:
- *   <@member:ID> or <@agent:ID> mentions a person or an agent, <!channel> mentions the channel,
- *   <#task:ID>, <#thread:ID> and <#doc:ID> link a task, an email thread or a doc.
- * The server sends `mentions` and `links` already resolved with names and titles.
+ *   <@member:ID> or <@agent:ID> mentions a person or an agent, <!channel> / <!here> mentions the channel,
+ *   <#task:ID>, <#thread:ID>, <#doc:ID>, and TD5 record tokens link items, plus plain http(s)/www links.
  */
 
 /** How often the app asks for news, from the API contract: unread counts every 15 s, the open channel every 4 s. */
@@ -16,18 +16,33 @@ export const CHAT_POLL = { unreadMs: 15_000, channelMs: 4_000 } as const;
 export type Segment =
   | { kind: "text"; text: string }
   | { kind: "mention"; text: string; mention: ChatMention | null; self: boolean }
-  | { kind: "link"; text: string; link: ChatLink | null };
+  | { kind: "link"; text: string; link: ChatLink | null }
+  | { kind: "url"; text: string; href: string; multies: MultiesLink | null };
 
-const TOKEN = /<@(member|agent):([^>\s]+)>|<!channel>|<#(task|thread|doc):([^>\s]+)>/g;
+const TOKEN = /<@(member|agent):([^>\s]+)>|<!(channel|here)>|<#(task|thread|doc|project|contact|deal|meeting|form|invoice):([^>\s]+)>/g;
 
-/** Splits a body into plain text, "@Name" mentions and linked items, ready to draw. */
+function pushParsedText(out: Segment[], raw: string) {
+  if (!raw) return;
+  const parsed = parseLinks(raw);
+  if (!parsed.length) {
+    out.push({ kind: "text", text: raw });
+    return;
+  }
+  for (const s of parsed) {
+    if (s.kind === "text") out.push({ kind: "text", text: s.text });
+    else out.push({ kind: "url", text: s.label, href: s.href, multies: s.multies });
+  }
+}
+
+/** Splits a body into plain text, "@Name" mentions, linked items, and clickable URLs. */
 export function segments(m: Pick<ChatMessage, "body" | "mentions" | "links">, meId?: string | null): Segment[] {
   const out: Segment[] = [];
   let last = 0;
+  TOKEN.lastIndex = 0;
   for (const hit of m.body.matchAll(TOKEN)) {
     const at = hit.index ?? 0;
-    if (at > last) out.push({ kind: "text", text: m.body.slice(last, at) });
-    if (hit[0] === "<!channel>") {
+    if (at > last) pushParsedText(out, m.body.slice(last, at));
+    if (hit[3]) {
       out.push({ kind: "mention", text: "@channel", mention: m.mentions.find((x) => x.type === "channel") ?? { type: "channel", id: "channel", name: "channel" }, self: true });
     } else if (hit[1]) {
       const type = hit[1] as "member" | "agent";
@@ -35,16 +50,35 @@ export function segments(m: Pick<ChatMessage, "body" | "mentions" | "links">, me
       const mention = m.mentions.find((x) => x.type === type && (x.id === id || x.id === `${type}:${id}`)) ?? null;
       out.push({ kind: "mention", text: `@${mention?.name ?? (type === "agent" ? "an agent" : "someone")}`, mention, self: !!meId && type === "member" && (meId === `member:${id}` || meId === id) });
     } else {
-      const type = hit[3] as ChatLink["type"];
-      const id = hit[4];
-      const link = m.links.find((x) => x.type === type && x.id === id) ?? null;
-      // Inline the short form (the ref, such as OPS-3); the chip under the message carries the full title.
-      out.push({ kind: "link", text: link ? link.ref ?? link.title : type === "task" ? tr("m.chat.a_task") : type === "thread" ? tr("m.chat.an_email") : tr("m.chat.a_doc"), link });
+      const type = hit[4] as ChatLink["type"];
+      const id = hit[5];
+      const link = m.links.find((x) => x.type === type && (x.id === id || x.ref === id)) ?? null;
+      const fallback = type === "task" ? tr("m.chat.a_task") : type === "thread" ? tr("m.chat.an_email") : type === "doc" ? tr("m.chat.a_doc") : type;
+      const text = link?.state === "restricted" ? "Restricted item"
+        : link?.state === "deleted" ? "Deleted item"
+        : link ? (link.ref ?? link.title)
+        : fallback;
+      out.push({ kind: "link", text, link });
     }
     last = at + hit[0].length;
   }
-  if (last < m.body.length) out.push({ kind: "text", text: m.body.slice(last) });
+  if (last < m.body.length) pushParsedText(out, m.body.slice(last));
   return out;
+}
+
+const CALL_RE = /^Started a call\. Join: (\S*?(\/app\/meetings\/[A-Za-z0-9_-]+))/;
+const GUEST_LINE_RE = /(?:^|\n)Guests join here: (\S+)/;
+
+/** Parses a chat call card message body, or returns null for normal messages. */
+export function parseCallMessage(body: string): { path: string; joinUrl: string; guestUrl: string | null } | null {
+  const m = CALL_RE.exec(body);
+  if (!m) return null;
+  const joinUrl = m[1];
+  const path = m[2];
+  if (!joinUrl.startsWith("/") && !isSafeHttpUrl(joinUrl)) return null;
+  const g = GUEST_LINE_RE.exec(body)?.[1] ?? null;
+  const guestUrl = g && (g.startsWith("/m/") || isSafeHttpUrl(g)) ? g : null;
+  return { path, joinUrl, guestUrl };
 }
 
 /** The body as plain words, for previews and notifications. */

@@ -86,7 +86,7 @@ export interface TeamSpaceDetail {
   mailboxes: { id: string; address: string; displayName?: string | null }[];
   projects: ProjectWithMeta[];
   goals: { id: string; name: string; progress?: number; health?: string | null }[];
-  rooms: { id: string; name: string }[];
+  rooms: { id: string; title?: string; name?: string; active?: boolean; joinUrl?: string; publicUrl?: string }[];
   files: { id: string; name: string; mime?: string | null }[];
   canReadDrive: boolean;
   announcements: LobbyAnnouncement[];
@@ -106,9 +106,9 @@ export interface LobbyAnnouncement {
 export interface LobbyData {
   announcements: LobbyAnnouncement[];
   spaces: TeamSpaceSummary[];
-  rooms: { id: string; name: string; unitId?: string | null }[];
-  upcomingMeetings: { id: string; title: string; startAt: string; endAt?: string | null }[];
-  awayToday: { userId: string; name: string; until?: string | null; note?: string | null }[];
+  rooms: { id: string; title?: string; name?: string; active?: boolean; joinUrl?: string; publicUrl?: string; unitId?: string | null }[];
+  upcomingMeetings: { id: string; title: string; startsAt?: string; startAt?: string; endAt?: string | null; durationMin?: number }[];
+  awayToday: { userId: string; name: string; endDate?: string; until?: string | null; kind?: string; note?: string | null }[];
   videoEnabled: boolean;
   canPostAnnouncement: boolean;
 }

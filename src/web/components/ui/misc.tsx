@@ -2,6 +2,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { IconCheck, IconCopy } from "./icon";
 import { cn } from "@/web/lib/cn";
 import { InSettings, SettingsEmbed, Skeleton } from "./entry-primitives";
+import { toast } from "sonner";
 import { toastSuccess } from "@/web/lib/toast-lazy";
 import { tr } from "@/web/i18n"; // POL5 (MB-363)
 
@@ -47,10 +48,14 @@ export function CopyButton({ value, label, className, toastText }: { value: stri
     <button
       type="button"
       onClick={async () => {
-        try { await navigator.clipboard.writeText(value); } catch { /* clipboard blocked */ }
-        if (toastText) toastSuccess(toastText);
-        setDone(true);
-        setTimeout(() => setDone(false), 1400);
+        try {
+          await navigator.clipboard.writeText(value);
+          if (toastText) toastSuccess(toastText);
+          setDone(true);
+          setTimeout(() => setDone(false), 1400);
+        } catch {
+          toast.error("Couldn't copy to clipboard");
+        }
       }}
       className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill px-2 text-xs text-muted transition-colors hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:px-3", className)}
       aria-label={done ? tr("common.copied") : label ? tr("common.label_to_clipboard", { label }) : tr("common.copy_aria")}

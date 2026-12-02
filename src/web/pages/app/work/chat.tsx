@@ -1,12 +1,12 @@
 /** Team chat: channels and direct messages, threads, @mentions, files, and links into tasks and mail. */
 import { NoChatArt } from "@/web/components/illustrations";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { CatchupCard } from "@/web/components/catchup-card"; // R31
 import { chatPollMs, useLiveChat, useOutbox } from "@/web/lib/live-chat"; // R32
 import { ChatLiveLine } from "./chat-live-r32"; // R32
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconAgent, IconAttachment, IconBack, IconBlock, IconChat, IconClose, IconDocs, IconFlag, IconHash, IconInbox, IconLink, IconLock, IconMail, IconMore, IconPin, IconPinOff, IconPlus, IconSend, IconTasks, IconTeam, IconGlobe, IconVolume } from "@/web/components/ui/icon";
+import { IconAgent, IconAttachment, IconBack, IconBlock, IconChat, IconClose, IconDocs, IconFlag, IconHash, IconInbox, IconLink, IconLock, IconMail, IconMore, IconPin, IconPinOff, IconPlus, IconSend, IconTasks, IconTeam, IconGlobe, IconVideo, IconVolume } from "@/web/components/ui/icon";
 import { ChatLangLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -26,14 +26,17 @@ import { messageActions } from "@/web/lib/message-actions";
 import { useCompactActions, useLongPress } from "@/web/lib/use-compact";
 import { MessageActionSheet, copyText } from "./chat-actions-r25";
 import { useProjects } from "./data";
-import { CallHeaderStatus } from "./call-r23";
+import { CallHeaderStatus, openCallDock } from "./call-r23";
 import { PendingBubbles } from "./chat-pending-r33";
 import { newClientMsgId, pendingFor } from "@/web/lib/chat-outbox";
 import { BlockedHiddenRow, useModeration } from "./report-sheet-r35"; // R35: report and block
 import { AnnouncementsFeed, AnnouncementsNav, ChatPlusAdd, MoveToTopic, PollCard, TopicBar, useChatPlus, type Topic } from "./chat-plus-r96"; // R96
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
 import { useMentionPicker, useMentionsOn } from "@/web/components/mentions-td5"; // TD5
-import { CallButton, CallCard, ChatSearch, JumpToUnread, ReactionPicker, Reactions, callPath, flashMessage, useFirstUnread, type ChatSearchResult, type Reaction } from "./chat-r20";
+import { extractMultiesJoinLinks, LinkedText } from "@/web/components/linked-text";
+import { rewriteTaskRefsOutsideUrls } from "@/shared/linkify";
+import { getCallSession } from "@/web/lib/call-session-meet";
+import { CallButton, CallCard, ChatSearch, JumpToUnread, ReactionPicker, Reactions, flashMessage, parseCallCard, useFirstUnread, type ChatSearchResult, type Reaction } from "./chat-r20";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-chat"; // R104B
 
@@ -57,30 +60,93 @@ const TOKEN_RE_TD5 = /(<@(?:member|agent):[A-Za-z0-9_-]+>|<#(?:task|thread|doc|p
 
 const isFromOutside = (body: string) => body.startsWith("[External form submission]");
 
-/** Message text with mentions as names and links as chips. Never renders HTML from the message. */
+/** Message text with mentions as names, clickable URLs, and links as chips. Never renders HTML from the message. */
 function Body({ m }: { m: ChatMessage }) {
   const on = useMentionsOn();
+  const cfg = useConfig();
+  const { confirm, dialogs } = useDialogs();
+  const videoEnabled = !!(cfg.data as { meetings?: boolean } | undefined)?.meetings;
   if (isFromOutside(m.body)) {
-    const hasUrl = /https?:\/\//i.test(m.body);
+    const hasUrl = /(?:https?:\/\/|www\.)/i.test(m.body);
     return (
       <div>
-        <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.body}</p>
+        <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
+          <LinkedText text={m.body} outside />
+        </p>
         {hasUrl && <p className="mt-1 text-[11.5px] text-muted" data-testid="from-outside-link-warning">From outside: links in this message are not clickable.</p>}
       </div>
     );
   }
   const parts = m.body.split(on ? TOKEN_RE_TD5 : TOKEN_RE);
+  const joinLinks = extractMultiesJoinLinks(m.body);
   return (
-    <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
-      {parts.map((p, i) => {
-        const mention = p.match(/^<@(member|agent):(.+)>$/);
-        if (mention) { const who = m.mentions.find((x) => x.type === mention[1] && x.id === mention[2]); return <span key={i} className="rounded bg-brand/15 px-1 font-medium text-brand-hover">@{who?.name ?? "someone"}</span>; }
-        if (/^<!(channel|here)>$/.test(p)) return <span key={i} className="rounded bg-warn/15 px-1 font-medium text-warn">@channel</span>;
-        const link = on ? p.match(/^<#(task|thread|doc|project|contact|deal|meeting|form|invoice):(.+)>$/) : p.match(/^<#(task|thread|doc):(.+)>$/);
-        if (link) { const l = m.links.find((x) => x.type === link[1] && (x.id === link[2] || x.ref === link[2])); return l ? <LinkChip key={i} l={l} /> : <span key={i}>{link[1]}</span>; }
-        return <span key={i}>{p}</span>;
-      })}
-    </p>
+    <div>
+      <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
+        {parts.map((p, i) => {
+          const mention = p.match(/^<@(member|agent):(.+)>$/);
+          if (mention) { const who = m.mentions.find((x) => x.type === mention[1] && x.id === mention[2]); return <span key={i} className="rounded bg-brand/15 px-1 font-medium text-brand-hover">@{who?.name ?? "someone"}</span>; }
+          if (/^<!(channel|here)>$/.test(p)) return <span key={i} className="rounded bg-warn/15 px-1 font-medium text-warn">@channel</span>;
+          const link = on ? p.match(/^<#(task|thread|doc|project|contact|deal|meeting|form|invoice):(.+)>$/) : p.match(/^<#(task|thread|doc):(.+)>$/);
+          if (link) { const l = m.links.find((x) => x.type === link[1] && (x.id === link[2] || x.ref === link[2])); return l ? <LinkChip key={i} l={l} /> : <span key={i}>{link[1]}</span>; }
+          return <LinkedText key={i} text={p} />;
+        })}
+      </p>
+      {joinLinks.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="chat-meeting-links">
+          {joinLinks.map((jl) => {
+            if (jl.kind === "meeting" && videoEnabled) {
+              return (
+                <button
+                  key={jl.path}
+                  type="button"
+                  onClick={() => {
+                    void (async () => {
+                      const active = getCallSession();
+                      if (active && active.meetingId !== jl.id) {
+                        if (!(await confirm({ title: "Switch active call?", description: "Leave your current call and join this meeting?", confirmLabel: "Switch call" }))) return;
+                      }
+                      openCallDock({ meetingId: jl.id, title: "Meeting", path: jl.path });
+                    })();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/10 px-2.5 py-1 text-[12.5px] font-medium text-brand-hover hover:bg-brand/15"
+                  data-testid="chat-inline-join-meeting"
+                >
+                  <IconVideo className="h-3.5 w-3.5" aria-hidden />
+                  <span>Join meeting</span>
+                </button>
+              );
+            }
+            if (jl.path.startsWith("/app/")) {
+              return (
+                <Link
+                  key={jl.path}
+                  to={jl.path}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/10 px-2.5 py-1 text-[12.5px] font-medium text-brand-hover hover:bg-brand/15"
+                  data-testid="chat-inline-open-room"
+                >
+                  <IconVideo className="h-3.5 w-3.5" aria-hidden />
+                  <span>{jl.kind === "room" ? "Join room" : "Open meeting"}</span>
+                </Link>
+              );
+            }
+            return (
+              <a
+                key={jl.path}
+                href={jl.path}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/10 px-2.5 py-1 text-[12.5px] font-medium text-brand-hover hover:bg-brand/15"
+                data-testid="chat-inline-open-public-call"
+              >
+                <IconVideo className="h-3.5 w-3.5" aria-hidden />
+                <span>{jl.kind === "public-room" ? "Open room link" : "Open guest meeting"}</span>
+              </a>
+            );
+          })}
+        </div>
+      )}
+      {dialogs}
+    </div>
   );
 }
 
@@ -105,7 +171,7 @@ function LinkChip({ l }: { l: ChatMessage["links"][number] }) {
 
 function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onReact, onReport, onBlock, onMove, myId, mine, inThread, role }: { m: ChatMessage; onMove?: () => void; mine: boolean; inThread?: boolean; onThread?: () => void; onTask: () => void; onTriage?: () => void; onEdit: () => void; onDelete: () => void; onPin?: () => void; onReact: (emoji: string) => void; onReport?: () => void; onBlock?: () => void; myId?: string; role?: string | null }) {
   const taskLinks = m.links.filter((l) => l.type === "task");
-  const call = m.deleted ? null : callPath(m.body);
+  const call = m.deleted ? null : parseCallCard(m.body);
   // R25 wave 2: on phones and touch screens one More button (or a long press) opens the actions as a sheet.
   const compact = useCompactActions();
   const [sheet, setSheet] = useState(false);
@@ -138,12 +204,12 @@ function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onRea
             </button>
           )}
         </div>
-        {m.deleted ? <p className="text-[13px] italic text-subtle">{tr("chat.message_deleted")}</p> : call ? <CallCard path={call} by={m.author.name} at={m.createdAt} channelId={m.channelId} /> : m.poll ? <PollCard pollId={m.poll.id} version={m.updatedAt} /> : <Body m={m} />}
+        {m.deleted ? <p className="text-[13px] italic text-subtle">{tr("chat.message_deleted")}</p> : call ? <CallCard path={call.path} guestUrl={call.guestUrl} by={m.author.name} at={m.createdAt} channelId={m.channelId} /> : m.poll ? <PollCard pollId={m.poll.id} version={m.updatedAt} /> : <Body m={m} />}
         {langOn && !m.deleted && <ChatLangLazy id={m.id} text={preview(m)} request={langReq} onHandled={() => setLangReq(null)} />}
         {m.attachments.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-2">
             {m.attachments.map((f) => (
-              <li key={f.id}><a href={`/api/chat/files/${f.id}`} className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[12.5px] hover:border-line-strong"><IconAttachment className="h-3.5 w-3.5" aria-hidden />{f.filename} <span className="text-subtle">{formatBytes(f.size)}</span></a></li>
+              <li key={f.id}><a href={`/api/chat/files/${f.id}`} target="_blank" rel="noopener noreferrer" download={f.filename} className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[12.5px] hover:border-line-strong"><IconAttachment className="h-3.5 w-3.5" aria-hidden />{f.filename} <span className="text-subtle">{formatBytes(f.size)}</span></a></li>
             ))}
           </ul>
         )}
@@ -177,8 +243,12 @@ function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onRea
 /** One line of a message for previews: mentions and links as plain words. */
 const preview = (m: ChatMessage) => {
   const names = new Map(m.mentions.map((x) => [`${x.type}:${x.id}`, x.name]));
-  const links = new Map(m.links.map((l) => [`${l.type}:${l.id}`, l.ref ?? l.title]));
-  return m.body.replace(TOKEN_RE, (t) => {
+  const links = new Map<string, string>();
+  for (const l of m.links) {
+    links.set(`${l.type}:${l.id}`, l.ref ?? l.title);
+    if (l.ref) links.set(`${l.type}:${l.ref}`, l.ref);
+  }
+  return m.body.replace(TOKEN_RE_TD5, (t) => {
     const inner = t.slice(2, -1);
     if (t.startsWith("<@")) return `@${names.get(inner) ?? "someone"}`;
     if (t.startsWith("<#")) return links.get(inner) ?? "a link";
@@ -252,7 +322,7 @@ function Composer({ people, placeholder, onSend, testId, onType }: { people: Per
     let body = on ? picker.toTokens(text) : text;
     for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) body = body.split(`@${p.name}`).join(`<@${p.id}>`);
     if (/(^|\s)@(channel|here)\b/.test(body)) body = body.replace(/(^|\s)@(channel|here)\b/g, "$1<!channel>");
-    body = body.replace(/(^|[\s(])([A-Z][A-Z0-9]{1,5}-\d{1,6})\b/g, "$1<#task:$2>");
+    body = rewriteTaskRefsOutsideUrls(body);
     setBusy(true);
     try { await onSend(body, files); setText(""); setFiles([]); setPicked([]); picker.reset(); } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
@@ -285,6 +355,7 @@ export function ChatPage() {
   const moderation = useModeration(); // R35: report and block
   const { id: channelId } = useParams();
   const [params, setParams] = useSearchParams();
+  const loc = useLocation();
   const threadId = params.get("thread");
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -387,15 +458,15 @@ export function ChatPage() {
     if (r.channelId === current?.id && flashMessage(r.id)) return;
     navigate(`/app/chat/${r.channelId}?m=${r.id}`);
   };
-  const jumpTo = params.get("m");
+  const jumpTo = params.get("m") || params.get("message") || (loc.hash.startsWith("#m-") ? loc.hash.slice(3) : null);
   // R100b: open at the newest message and stay there while cards and pictures load (not one screen above it).
   const stick = useStickToBottom(scrollBox, scrollContent, `${current?.id ?? ""}:${topicId ?? ""}`, !!jumpTo);
   useEffect(() => { if (!jumpTo) stick.toEnd(); }, [lastId]); // eslint-disable-line react-hooks/exhaustive-deps -- only when a new message arrives
   useEffect(() => {
     if (!jumpTo || !messages.data) return;
     stick.release();
-    if (!flashMessage(jumpTo)) setParams((p) => { p.delete("m"); p.set("thread", jumpTo); return p; }, { replace: true });
-    else setParams((p) => { p.delete("m"); return p; }, { replace: true });
+    if (!flashMessage(jumpTo)) setParams((p) => { p.delete("m"); p.delete("message"); p.set("thread", jumpTo); return p; }, { replace: true });
+    else setParams((p) => { p.delete("m"); p.delete("message"); return p; }, { replace: true });
   }, [jumpTo, messages.data, setParams, stick]);
   /** Scrolls to a pinned message when it is on screen, otherwise opens it beside the channel. */
   const openPin = (m: ChatMessage) => {

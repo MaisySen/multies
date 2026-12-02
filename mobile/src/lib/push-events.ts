@@ -34,8 +34,9 @@ export function routeForPush(d: PushData): string | null {
   if (d.type === "approval.requested") return d.id ? `/approval/${id}` : "/review";
   if (d.type.startsWith("task.")) return `/task/${id}`;
   if (d.type === "automation.email" && d.id.startsWith("msg_")) return `/thread/${id}`;
-  // Chat pushes carry the chat message id; that screen looks it up and opens the channel (and thread).
-  if (d.type.startsWith("chat.")) return `/chat/message/${id}`;
+  // Chat & call pushes carry the chat message id; that screen looks it up and opens the channel (and thread).
+  if (d.type.startsWith("chat.") || d.type === "call.started") return `/chat/message/${id}`;
+  if (d.type === "meeting.booked" || d.type === "meeting.booking_cancelled") return "/meetings";
   if (d.type === "goal.updated") return "/goals";
   return null;
 }
@@ -43,7 +44,7 @@ export function routeForPush(d: PushData): string | null {
 export interface PushText { title: string; body: string; channel: "mail" | "approvals" | "tasks" | "chat" }
 
 export function channelFor(type: string): PushText["channel"] {
-  if (type.startsWith("chat.")) return "chat";
+  if (type.startsWith("chat.") || type === "call.started") return "chat";
   if (type === "thread_mention") return "mail";
   return type.startsWith("approval") ? "approvals" : type.startsWith("message") || type.startsWith("mail") ? "mail" : "tasks";
 }
@@ -63,6 +64,9 @@ export function fallbackText(type: string): PushText {
     case "thread_mention": return { title: "You were mentioned on an email thread", body: "Tap to open the thread.", channel };
     case "chat.dm": return { title: "New direct message", body: "Tap to read it.", channel };
     case "chat.reply": return { title: "New reply in a thread", body: "Tap to read it.", channel };
+    case "call.started": return { title: "Incoming call", body: "Tap to join.", channel };
+    case "meeting.booked": return { title: "New meeting booked", body: "Tap to view meetings.", channel };
+    case "meeting.booking_cancelled": return { title: "Meeting cancelled", body: "Tap to view meetings.", channel };
     case "goal.updated": return { title: "A goal was updated", body: "Tap to see your notifications.", channel };
     case "automation.status": return { title: "An automation needs a look", body: "Open Multies on the web to check it.", channel };
     default: return { title: "Multies", body: "Something new is waiting for you.", channel };
@@ -90,9 +94,16 @@ export async function describePush(api: Api | null, d: PushData): Promise<PushTe
       if (!a) return base;
       return { ...base, body: clip(`"${a.subject}" to ${a.to[0] ?? "a customer"}. Tap to review.`) };
     }
-    if (d.type.startsWith("chat.")) {
+    if (d.type.startsWith("chat.") || d.type === "call.started") {
       const { message: m, channel: c } = await api.chatMessage(d.id);
       const where = channelTitle(c);
+      if (d.type === "call.started") {
+        return {
+          ...base,
+          title: c.kind === "dm" ? `${m.author.name} is calling you` : `${m.author.name} started a call in ${where}`,
+          body: "Tap to join.",
+        };
+      }
       const title = d.type === "chat.mention" ? `${m.author.name} mentioned you in ${where}`
         : d.type === "chat.dm" ? m.author.name
         : `${m.author.name} replied in ${where}`;

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
-import { timeAgo } from "@/web/lib/format";
+import { timeAgo, zonedDateTime } from "@/web/lib/format";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Button, ButtonLink } from "@/web/components/ui/button";
@@ -200,7 +200,7 @@ export function LobbyPage() {
                   {d.upcomingMeetings.map((m) => (
                     <li key={m.id} className="py-2">
                       <Link to={`/app/meetings/${m.id}`} className="font-medium hover:text-brand-hover">{m.title}</Link>
-                      <div className="text-[12px] text-muted">{m.startsAt.slice(0, 16).replace("T", " ")} · {m.durationMin}m</div>
+                      <div className="text-[12px] text-muted">{zonedDateTime(m.startsAt)} · {m.durationMin}m</div>
                     </li>
                   ))}
                 </ul>

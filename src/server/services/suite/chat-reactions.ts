@@ -21,7 +21,7 @@ import { actorOf, assertWritable, type SuiteActor } from "./common";
 import { getChannel, guestChannel, plainText, postMessage, presentedMessage, visibleChannel, type ChatLink, type GuestViewer, type Mention } from "./chat";
 import { reactionsFor, type ReactionSummary } from "./chat-reaction-summary";
 import { publishChat, type ChannelAudienceRow } from "../../realtime/publish";
-import { notifyCallStarted } from "./calls";
+import { notifyCallStarted, channelCallStatus } from "./calls";
 import { containsText } from "../../lib/like-search";
 import { notBlockedBy } from "./reports-r35"; // R35: blocked people's messages stay out
 
@@ -167,6 +167,12 @@ export async function startChannelCall(deps: Deps, a: SuiteActor, channelId: str
   if (isKey(a) || !a.userId) throw new HttpError(403, "forbidden", "People start calls from chat. Agents can schedule meetings with create_meeting.");
   const c = await visibleChannel(deps, a, channelId);
   if (c.archived) throw new HttpError(409, "archived", "This channel is archived. Unarchive it to start a call.");
+  // Round 21 + M7: if a call is already live in this channel, join it rather than splitting participants.
+  const active = await channelCallStatus(deps, a, c.id).catch(() => null);
+  if (active?.live) {
+    const liveCard = await findCallCardMessage(deps, a, c.id, active.live.meetingId);
+    if (liveCard) return { ...liveCard, joined: true };
+  }
   // Round 21: two people pressing Call at once join one meeting. One UPDATE claims the channel's
   // call slot when no call started here in the last CALL_DEDUPE_MS; whoever loses the claim gets
   // the call that won (its join card, found by time). Cost: the chat_channels row for the claim.
@@ -197,12 +203,24 @@ export const CALL_DEDUPE_MS = 60_000;
  * opened. The winner may still be making it, so this waits up to about 3 seconds. Null when the
  * claimed call never finished or its card or meeting is gone, so the caller starts a fresh one.
  */
+async function findCallCardMessage(deps: Deps, a: SuiteActor, channelId: string, meetingId: string) {
+  const card = await deps.db.select({ id: chatMessages.id }).from(chatMessages)
+    .where(and(eq(chatMessages.orgId, a.orgId), eq(chatMessages.channelId, channelId), isNull(chatMessages.parentId), isNull(chatMessages.deletedAt), sql`${chatMessages.body} like ${`%${meetingId}%`}`))
+    .orderBy(desc(chatMessages.createdAt)).limit(1).get();
+  if (!card) return null;
+  const { getMeeting } = await import("./meetings");
+  const meeting = await getMeeting(deps, a, meetingId).catch(() => null);
+  const message = await presentedMessage(deps, a.orgId, card.id);
+  if (!meeting || !message) return null;
+  return { meeting: { id: meeting.id, title: meeting.title, joinUrl: meeting.joinUrl, videoEnabled: meeting.videoEnabled }, message };
+}
+
 async function recentCall(deps: Deps, a: SuiteActor, channelId: string, since: Date) {
   for (let i = 0; i < 12; i++) {
     const card = await deps.db.select({ id: chatMessages.id, body: chatMessages.body }).from(chatMessages)
       .where(and(eq(chatMessages.orgId, a.orgId), eq(chatMessages.channelId, channelId), isNull(chatMessages.parentId), gt(chatMessages.createdAt, since), isNull(chatMessages.deletedAt), sql`${chatMessages.body} like ${CALL_PREFIX + "%"}`))
       .orderBy(desc(chatMessages.createdAt)).limit(1).get();
-    const meetingId = card?.body.match(/\/app\/meetings\/([A-Za-z0-9_]+)/)?.[1];
+    const meetingId = card?.body.match(/\/app\/meetings\/([A-Za-z0-9_-]+)/)?.[1];
     if (card && meetingId) {
       const { getMeeting } = await import("./meetings");
       const meeting = await getMeeting(deps, a, meetingId).catch(() => null);

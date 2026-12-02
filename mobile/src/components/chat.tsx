@@ -1,27 +1,137 @@
 import { useState } from "react";
-import { Alert, Modal, Platform, Pressable, Share, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Modal, Platform, Pressable, Share, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { Avatar, Icon, IconButton, type IconName } from "@/components/ui";
+import { Avatar, Badge, Icon, IconButton, type IconName } from "@/components/ui";
 import { API_BASE } from "@/config";
 import { bytes } from "@/lib/format";
 import { CHAT_FILES_PER_MESSAGE, linkStillGood, pickChatFiles, progressLabel, sendErrorText, toOutgoing, type OutgoingFile, type PickedFile } from "@/lib/chat-files";
 import { useSession } from "@/lib/session";
-import { encodeMentions, filterPeople, insertMention, linkLabel, mentionQuery, messageTime, plainText, segments } from "@/lib/chat";
+import { encodeMentions, filterPeople, insertMention, linkLabel, mentionQuery, messageTime, parseCallMessage, plainText, segments } from "@/lib/chat";
+import { classifyMultiesLink, extractMultiesJoinLinks } from "@/lib/linkify";
+import { openMeeting } from "@/lib/meetings";
 import type { ChatAttachment, ChatLink, ChatMessage, ChatPerson } from "@/api/types";
 import { colors, font, radius, space, TOUCH } from "@/theme";
 import { useReduceMotion } from "@/lib/motion";
-import { thud } from "@/lib/haptics";
-import { openInApp } from "@/lib/web-open";
+import { success, thud, tick } from "@/lib/haptics";
+import { openAppPath, openInApp } from "@/lib/web-open";
 import { tr } from "@/i18n";
 
-const LINK_ICON: Record<ChatLink["type"], IconName> = { task: "check-square", thread: "mail", doc: "file-text" };
+function linkIcon(type: ChatLink["type"]): IconName {
+  if (type === "task") return "check-square";
+  if (type === "thread") return "mail";
+  if (type === "doc") return "file-text";
+  if (type === "meeting") return "video";
+  return "link";
+}
 
-/** Opens what a chip points at: a task or an email thread in the app, a doc on the web. */
+/** Opens what a chip points at: native screen when supported, else signed in web view. */
 export function openLink(l: ChatLink) {
+  if (l.state) return;
   if (l.type === "task") router.push({ pathname: "/task/[id]", params: { id: l.id } });
   else if (l.type === "thread") router.push({ pathname: "/thread/[id]", params: { id: l.messageId ?? l.id } });
-  else router.push({ pathname: "/doc/[id]", params: { id: l.id } }); // M3: docs read in the app
+  else if (l.type === "doc") router.push({ pathname: "/doc/[id]", params: { id: l.id } });
+  else if (l.type === "meeting") router.push({ pathname: "/meeting-notes/[id]", params: { id: l.id } });
+  else if (l.type === "project") router.push({ pathname: "/tasks", params: { projectId: l.id } } as never);
+  else if (l.url) void openAppPath(l.url);
+}
+
+/** Opens a URL tapped in chat: Multies calls in system browser, app routes natively/signed-in, external https in-app. */
+export async function openChatUrl(href: string): Promise<void> {
+  const m = classifyMultiesLink(href);
+  if (m) {
+    if (m.kind === "meeting" || m.kind === "room" || m.kind === "guest-meeting" || m.kind === "public-room") {
+      await openMeeting(`${API_BASE.replace(/\/+$/, "")}${m.path}`);
+      return;
+    }
+    await openAppPath(m.path);
+    return;
+  }
+  if (/^https:\/\//i.test(href)) {
+    await openInApp(href);
+    return;
+  }
+  if (/^http:\/\//i.test(href)) {
+    await Linking.openURL(href).catch(() => {});
+  }
+}
+
+export function CallCard({ call, authorName }: { call: { path: string; joinUrl: string; guestUrl: string | null }; authorName: string }) {
+  const [copied, setCopied] = useState(false);
+  const copyGuest = () => {
+    if (!call.guestUrl) return;
+    tick();
+    void Clipboard.setStringAsync(call.guestUrl).then(() => {
+      success();
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }).catch(() => {});
+  };
+  return (
+    <View
+      testID="chat-call-card"
+      style={{
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.brandLine,
+        backgroundColor: colors.brandSoft,
+        padding: space.md,
+        gap: 8,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.brandFill, alignItems: "center", justifyContent: "center" }}>
+          <Icon name="video" size={16} color={colors.brandFg} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.fg, fontSize: 15, fontWeight: "700" }}>Video call</Text>
+          <Text style={font.tiny}>Started by {authorName}</Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Pressable
+          onPress={() => { tick(); void openMeeting(call.joinUrl); }}
+          accessibilityRole="button"
+          accessibilityLabel="Join call"
+          testID="chat-call-join"
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            minHeight: 40,
+            paddingHorizontal: 14,
+            borderRadius: radius.pill,
+            backgroundColor: pressed ? colors.hover : colors.brandFill,
+          })}
+        >
+          <Icon name="video" size={15} color={colors.brandFg} />
+          <Text style={{ color: colors.brandFg, fontSize: 14, fontWeight: "700" }}>Join call</Text>
+        </Pressable>
+        {call.guestUrl ? (
+          <Pressable
+            onPress={copyGuest}
+            accessibilityRole="button"
+            accessibilityLabel="Copy guest link"
+            testID="chat-call-copy-guest"
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 40,
+              paddingHorizontal: 12,
+              borderRadius: radius.pill,
+              borderWidth: 1,
+              borderColor: colors.lineStrong,
+              backgroundColor: pressed ? colors.hover : colors.surface,
+            })}
+          >
+            <Icon name="link" size={14} color={colors.fg} />
+            <Text style={{ color: colors.fg, fontSize: 13, fontWeight: "600" }}>{copied ? "Copied guest link" : "Guest link"}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
 }
 
 /** The file address on the server. The signed link opens in the system browser with no sign in; older servers send none. */
@@ -31,14 +141,15 @@ export function fileUrl(a: ChatAttachment) {
 }
 
 export function LinkChip({ link }: { link: ChatLink }) {
-  const label = linkLabel(link);
-  const kind = link.type === "task" ? tr("m.chat.task") : link.type === "thread" ? tr("m.chat.email") : tr("m.chat.doc");
+  const label = link.state === "restricted" ? "Restricted item" : link.state === "deleted" ? "Deleted item" : linkLabel(link);
+  const kind = link.type === "task" ? tr("m.chat.task") : link.type === "thread" ? tr("m.chat.email") : link.type === "doc" ? tr("m.chat.doc") : link.type;
   return (
-    <Pressable onPress={() => openLink(link)} accessibilityRole="button" accessibilityLabel={`${kind}: ${label}`} testID={`chip-${link.type}-${link.id}`}
+    <Pressable disabled={!!link.state} onPress={() => openLink(link)} accessibilityRole="button" accessibilityLabel={`${kind}: ${label}`} testID={`chip-${link.type}-${link.id}`}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%", minHeight: 34, paddingHorizontal: 10, borderRadius: radius.pill,
-        borderWidth: 1, borderColor: colors.brandLine, backgroundColor: pressed ? colors.hover : colors.brandSoft })}>
-      <Icon name={LINK_ICON[link.type]} size={14} color={colors.brand} />
-      <Text style={{ color: colors.fg, fontSize: 14, fontWeight: "500", flexShrink: 1 }} numberOfLines={1}>{label}</Text>
+        borderWidth: 1, borderColor: link.state ? colors.line : colors.brandLine, backgroundColor: link.state ? colors.surface : pressed ? colors.hover : colors.brandSoft })}>
+      <Icon name={linkIcon(link.type)} size={14} color={link.state ? colors.subtle : colors.brand} />
+      <Text style={{ color: link.state ? colors.muted : colors.fg, fontSize: 14, fontWeight: "500", flexShrink: 1, fontStyle: link.state ? "italic" : "normal" }} numberOfLines={1}>{label}</Text>
+      {link.subtitle && !link.state ? <Badge label={link.subtitle} /> : null}
     </Pressable>
   );
 }
@@ -83,6 +194,8 @@ export function ChatMessageRow({ m, meId, sample, onLongPress, onOpenThread, sho
   grouped?: boolean;
 }) {
   const parts = segments(m, meId);
+  const call = m.deleted ? null : parseCallMessage(m.body);
+  const joinLinks = m.deleted || call ? [] : extractMultiesJoinLinks(m.body);
   const agent = m.author.type === "agent";
   return (
     <Pressable onLongPress={() => { thud(); onLongPress?.(m); }} delayLongPress={350} testID={`chat-msg-${m.id}`}
@@ -97,13 +210,38 @@ export function ChatMessageRow({ m, meId, sample, onLongPress, onOpenThread, sho
           {m.author.type === "guest" ? <Text style={{ color: colors.warn, fontSize: 12, fontWeight: "600" }}>{tr("m.chat.guest")}</Text> : null}
           <Text style={font.tiny}>{messageTime(m.createdAt)}{m.editedAt ? " (edited)" : ""}</Text>
         </View>}
-        {m.deleted ? <Text style={[font.small, { fontStyle: "italic" }]}>{tr("m.chat.this_message_was_deleted")}</Text> : (
+        {m.deleted ? <Text style={[font.small, { fontStyle: "italic" }]}>{tr("m.chat.this_message_was_deleted")}</Text> : call ? (
+          <CallCard call={call} authorName={m.author.name} />
+        ) : (
           <Text style={font.body} selectable>
             {parts.map((s, i) => s.kind === "text" ? <Text key={i}>{s.text}</Text>
               : s.kind === "mention" ? <Text key={i} style={{ color: colors.brand, fontWeight: "600", backgroundColor: s.self ? colors.brandSoft : undefined }}>{s.text}</Text>
-              : <Text key={i} style={{ color: colors.brand }} onPress={s.link ? () => openLink(s.link!) : undefined}>{s.text}</Text>)}
+              : s.kind === "url" ? <Text key={i} style={{ color: colors.brand, textDecorationLine: "underline" }} onPress={() => { tick(); void openChatUrl(s.href); }}>{s.text}</Text>
+              : <Text key={i} style={{ color: colors.brand }} onPress={s.link && !s.link.state ? () => openLink(s.link!) : undefined}>{s.text}</Text>)}
           </Text>
         )}
+        {joinLinks.length ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {joinLinks.map((jl) => (
+              <Pressable
+                key={jl.path}
+                onPress={() => { tick(); void openMeeting(`${API_BASE.replace(/\/+$/, "")}${jl.path}`); }}
+                accessibilityRole="button"
+                accessibilityLabel={jl.kind === "room" || jl.kind === "public-room" ? "Join room" : "Join meeting"}
+                testID="chat-inline-join"
+                style={({ pressed }) => ({
+                  flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: radius.pill,
+                  borderWidth: 1, borderColor: colors.brandLine, backgroundColor: pressed ? colors.hover : colors.brandSoft,
+                })}
+              >
+                <Icon name="video" size={14} color={colors.brand} />
+                <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "600" }}>
+                  {jl.kind === "room" || jl.kind === "public-room" ? "Join room" : "Join meeting"}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         {m.links.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{m.links.map((l) => <LinkChip key={`${l.type}:${l.id}`} link={l} />)}</View> : null}
         {m.attachments.length ? <View style={{ gap: 6 }}>{m.attachments.map((a) => <AttachmentRow key={a.id} a={a} messageId={m.id} sample={sample} />)}</View> : null}
         {showReplies && m.replyCount > 0 ? (

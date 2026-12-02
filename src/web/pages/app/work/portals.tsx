@@ -18,6 +18,7 @@ import { initials, shortDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { portalInviteThrottledNote, taskStateLabel, type PortalDetail, type PortalItem, type PortalSummary } from "@/shared/client-portal";
 import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
+import { LinkedText } from "@/web/components/linked-text";
 import { AccessDialog, FileProjectSelect, ItemThreadDialog, MilestonesDialog, PickTd9, type Td9PickKind } from "./portal-td9"; // TD9
 import { IconClipboardList, IconLock, IconProject, IconReceipt } from "@/web/components/ui/icon"; // TD9
 
@@ -344,7 +345,7 @@ function MessagesTab({ d, refresh }: TabProps) {
           {d.messages.map((m) => (
             <li key={m.id} className={cn("max-w-[85%] rounded-2xl border px-3.5 py-2", m.fromClient ? "self-start border-line bg-elevated" : "self-end border-accent/30 bg-accent/10")}>
               <div className="text-[11.5px] text-muted">{m.author} · {timeAgo(m.at)}</div>
-              <div className="whitespace-pre-wrap break-words text-[13.5px]">{m.body}</div>
+              <div className="whitespace-pre-wrap break-words text-[13.5px]"><LinkedText text={m.body} /></div>
             </li>
           ))}
         </ol>
