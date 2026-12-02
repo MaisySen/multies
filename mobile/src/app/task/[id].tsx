@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Badge, Banner, Button, EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { GROUP, GroupRow, InsetGroup } from "@/components/grouped";
 import { ActionSheet, type SheetOption } from "@/components/action-sheet";
@@ -24,6 +25,7 @@ import type { AssigneeId, Task, TaskPatch } from "@/api/types";
 import { colors, font, radius, space } from "@/theme";
 
 export default function TaskDetail() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useTask(id);
   const people = useAssignees();
@@ -90,7 +92,7 @@ export default function TaskDetail() {
   const doneCount = d.subtasks.filter((s) => s.status === "done").length;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl * 2 }} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl * 2 }} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
       <Stack.Screen options={{ title: t.ref }} />
       {offline ? <Banner text="You're offline. This is the copy saved on this phone." /> : null}
       <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>

@@ -228,6 +228,8 @@ export function endpoints(t: Transport) {
     deleteMailRule: (id: string) => t.request<{ deleted: true }>("DELETE", `/mail/rules/${encodeURIComponent(id)}`),
     testMailRule: (input: { mailboxId: string; match: "all" | "any"; conditions: RuleInput["conditions"] }) => t.request<RuleTestResult>("POST", "/mail/rules/test", input),
     runMailRuleRecent: (id: string) => t.request<{ ran: number; matched: number }>("POST", `/mail/rules/${encodeURIComponent(id)}/run-recent`, {}),
+    submitFeedback: (input: { kind: "feedback" | "wish" | "bug"; rating?: number | null; message: string; pagePath?: string | null; platform: "web" | "ios" | "android"; appVersion?: string | null }) =>
+      t.request<{ ok: true; id: string; createdAt: number }>("POST", "/feedback", input),
   };
 }
 

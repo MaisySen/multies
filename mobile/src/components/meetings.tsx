@@ -42,9 +42,9 @@ export function MeetingCard({ m, now }: { m: Meeting; now: number }) {
     <View style={{ flexDirection: "row", backgroundColor: colors.surface, borderRadius: 12, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: live ? colors.brandLine : colors.line, ...shadow }}
       accessible={false} testID={`meeting-${m.id}`}>
       <View style={{ width: 4, backgroundColor: bar }} />
-      <View style={{ width: 72, paddingVertical: space.md, paddingLeft: space.md, gap: 2 }}>
-        <Text style={{ color: colors.fg, fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{meetingTime(m.startsAt)}</Text>
-        <Text style={{ color: colors.subtle, fontSize: 13 }}>{tr("m.cal.n_min", { n: m.durationMin })}</Text>
+      <View style={{ width: 90, paddingVertical: space.md, paddingLeft: space.md, paddingRight: space.sm, gap: 2 }}>
+        <Text style={{ color: colors.fg, fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] }} numberOfLines={1}>{meetingTime(m.startsAt)}</Text>
+        <Text style={{ color: colors.subtle, fontSize: 13 }} numberOfLines={1}>{tr("m.cal.n_min", { n: m.durationMin })}</Text>
       </View>
       <View style={{ flex: 1, paddingVertical: space.md, paddingRight: space.md, gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>

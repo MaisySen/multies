@@ -24,6 +24,7 @@ import { systemRoutes } from "./system";
 import { metricsRoutes } from "./metrics";
 import { mobileRoutes } from "./mobile";
 import { announcementsRoutes } from "./announcements";
+import { consoleFeedbackRoutes } from "./feedback";
 
 /** OPS1 security (L4): `auth` is written back once the console resolved the session, so app.ts's access log names who asked. */
 type ParentVars = { deps: AppEnv["Variables"]["deps"]; ip: string; requestId: string; log: AppEnv["Variables"]["log"]; auth?: AppEnv["Variables"]["auth"] };
@@ -48,6 +49,7 @@ export const CONSOLE_AREAS = {
   "/metrics": metricsRoutes,
   "/mobile": mobileRoutes,
   "/announcements": announcementsRoutes,
+  "/feedback": consoleFeedbackRoutes,
 } as const;
 
 /** The console router. Paths are absolute (/api/console/...), as app.ts forwards the original request. */

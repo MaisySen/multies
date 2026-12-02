@@ -569,6 +569,7 @@ export default function TasksScreen() {
                   ) : null}
                   {col.items.map((item) => {
                     const due = dueLabel(item.due);
+                    const prioInfo = PRIORITIES.find((p) => p.id === item.priority);
                     const isSelected = selectedIds.includes(item.id);
                     return (
                       <Pressable
@@ -585,7 +586,7 @@ export default function TasksScreen() {
                         </View>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                           <MiniAction icon="refresh-cw" label={item.statusName || col.title} onPress={() => openTaskMenu(item, "status")} />
-                          <MiniAction icon="flag" label={item.priority === "none" ? "Prio" : item.priority} onPress={() => openTaskMenu(item, "priority")} />
+                          <MiniAction icon="flag" label={item.priority === "none" ? "Prio" : (prioInfo?.label ?? item.priority)} onPress={() => openTaskMenu(item, "priority")} />
                           {!col.statusId ? (
                             <MiniAction icon="arrow-right" label={moveLabel(item.status)} onPress={() => {
                               const next = nextStatus(item.status);

@@ -5,7 +5,7 @@
 import type { IconComponent } from "@/web/components/ui/icon";
 import {
   IconActivity, IconAgent, IconBuilding, IconCode, IconCreditCard, IconDashboard, IconFlag, IconMail, IconMegaphone,
-  IconServer, IconShieldAlert, IconSmartphone, IconUserCog, IconUser, IconWorkflow,
+  IconMessageCircle, IconServer, IconShieldAlert, IconSmartphone, IconUserCog, IconUser, IconWorkflow,
 } from "@/web/components/ui/icon";
 import type { Permission } from "@/shared/operator-permissions";
 
@@ -27,6 +27,7 @@ export const CONSOLE_NAV: ConsoleNavGroup[] = [
     { to: "/console/developer", label: "Developer platform", icon: IconCode, permission: "developer.read" },
     { to: "/console/mobile", label: "Mobile app", icon: IconSmartphone, permission: "mobile.read" },
     { to: "/console/announcements", label: "Announcements", icon: IconMegaphone, permission: "announcements.read" },
+    { to: "/console/feedback", label: "Feedback inbox", icon: IconMessageCircle, permission: "feedback.read" },
   ] },
   { label: "Platform", items: [
     { to: "/console/moderation", label: "Moderation", icon: IconShieldAlert, permission: "moderation.read" },

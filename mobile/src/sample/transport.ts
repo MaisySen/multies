@@ -289,6 +289,9 @@ export class SampleTransport implements Transport {
         if (agent) agent.pendingApprovals = Math.max(0, agent.pendingApprovals - 1);
         return json({ approval: a });
       }
+      case "POST /feedback": {
+        return json({ ok: true, id: `fb_s${this.seq++}`, createdAt: Date.now() });
+      }
       default:
         throw new ApiError(404, "not_found", `The sample workspace doesn't cover ${method} ${path}.`);
     }

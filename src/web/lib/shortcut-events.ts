@@ -22,3 +22,9 @@ export interface AiSidecarOpenDetail {
 export function openAiSidecar(detail?: AiSidecarOpenDetail) {
   window.dispatchEvent(new CustomEvent(OPEN_AI_SIDECAR_EVENT, { detail }));
 }
+
+/** Wave M8: the in-app founder feedback & wish box opens from the account menu or Cmd+K palette. */
+export const OPEN_FEEDBACK_EVENT = "multies:feedback";
+export function openFeedbackDialog() {
+  window.dispatchEvent(new CustomEvent(OPEN_FEEDBACK_EVENT));
+}

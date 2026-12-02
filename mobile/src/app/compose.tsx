@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { Button, Chip, Field } from "@/components/ui";
@@ -23,6 +24,7 @@ import { toolFeatureOn, useWebConfig } from "@/lib/web-config";
 import { tick, success } from "@/lib/haptics";
 
 export default function Compose() {
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ replyTo?: string; forward?: string; to?: string; subject?: string; restore?: string; all?: string; tools?: string }>();
   // A message taken back with Undo comes back exactly as it was.
   const [parked] = useState(() => (params.restore ? takeParkedDraft() : null));
@@ -167,7 +169,7 @@ export default function Compose() {
         headerLeft: () => <Button variant="ghost" label={tr("m.compose.cancel")} onPress={discard} />,
         headerRight: () => <Button label={tr("m.compose.send")} icon="send" onPress={submit} testID="send" style={{ minHeight: 44, paddingHorizontal: 14 }} />,
       }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled">
         {mailboxes.length > 1 ? (
           <View style={{ gap: 6 }}>
             <Text style={{ color: colors.muted, fontSize: 14, fontWeight: "500" }}>{tr("m.compose.from")}</Text>

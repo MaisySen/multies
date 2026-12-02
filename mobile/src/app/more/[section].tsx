@@ -57,7 +57,7 @@ export default function MoreSection() {
   const webOnly = all.filter((p) => !isNative(p.to));
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID={`more-section-${s.id}`}>
-      <ScreenHeader title={tl("nav", s.label)} back={tr("nav.more")} />
+      <ScreenHeader title={tl("nav", s.label)} back={tr("nav.more")} fallbackRoute="/more" />
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}>
         {native.length ? (
           <InsetGroup>

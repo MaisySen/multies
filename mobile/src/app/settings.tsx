@@ -21,6 +21,7 @@ import { checklistVisible } from "@/lib/mpar2";
 import { useToursMe } from "@/lib/mpar2-queries";
 import { currentVersionFacts, updateDetail, versionLabel } from "@/lib/app-version";
 import { UpdateRows } from "@/components/update-rows";
+import { FeedbackSheet } from "@/components/feedback-sheet";
 import { GestureSettings } from "@/components/gesture-settings";
 import { getLockSettings } from "@/lib/app-lock";
 import { openWeb } from "@/lib/web-open";
@@ -42,6 +43,7 @@ export default function Settings() {
   const version = currentVersionFacts();
   const [push, setPush] = useState<PushState | null>(null);
   const [allowed, setAllowed] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => { permissionGranted().then(setAllowed).catch(() => {}); }, []);
   // R37: "Unlock with Face ID" (or fingerprint), off by default; shows only where the phone supports it.
   const [lockOn, setLockOn] = useState(false);
@@ -148,6 +150,7 @@ export default function Settings() {
       </InsetGroup>
 
       <InsetGroup header={tr("m.settings.help_and_legal")}>
+        <GroupRow tile="brand" icon="message-circle" label="Send feedback / Wish" sub="Tell the founder what to build or fix next" onPress={() => setFeedbackOpen(true)} testID="settings-send-feedback" />
         <GroupRow tile="green" icon="activity" label={tr("m.settings.service_status")} onPress={() => open(LINKS.status)} />
         <GroupRow tile="blue" icon="lock" label={tr("m.settings.privacy_policy")} onPress={() => open(LINKS.privacy)} />
         <GroupRow tile="gray" icon="file-text" label={tr("m.settings.terms_of_service")} onPress={() => open(LINKS.terms)} />
@@ -166,6 +169,7 @@ export default function Settings() {
         <Text style={[font.tiny, { textAlign: "center", marginTop: space.xs }]} testID="app-update">{updateDetail(version)}</Text>
       ) : null}
     </ScrollView>
+    <FeedbackSheet visible={feedbackOpen} onClose={() => setFeedbackOpen(false)} pagePath="/settings" />
     </View>
   );
 }

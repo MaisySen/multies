@@ -133,7 +133,7 @@ export function ChecklistSection({ taskId, readOnly, onDragChange }: { taskId: s
       {!readOnly ? (
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-end" }}>
           <View style={{ flex: 1 }}>
-            <Field label="Add an item" value={draft} onChangeText={setDraft} onSubmitEditing={add} returnKeyType="done" blurOnSubmit={false} testID="checklist-input" />
+            <Field label="Add an item" placeholder="Add a checklist item" value={draft} onChangeText={setDraft} onSubmitEditing={add} returnKeyType="done" blurOnSubmit={false} testID="checklist-input" />
           </View>
           <Button label="Add" variant="secondary" onPress={add} disabled={!cleanItemTitle(draft)} style={{ minHeight: 48 }} testID="checklist-add" />
         </View>

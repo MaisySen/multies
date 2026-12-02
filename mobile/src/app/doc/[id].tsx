@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, EmptyState, Icon, Skeleton } from "@/components/ui";
 import { DocBlocks } from "@/components/doc-reader";
 import { API_BASE } from "@/config";
@@ -15,6 +16,7 @@ import { colors, space } from "@/theme";
  * workspace), a read only share link, and Open on the web for editing.
  */
 export default function DocReader() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { transport, me } = useSession();
   const member = !!me?.organization;
@@ -48,7 +50,7 @@ export default function DocReader() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: "" }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl * 2, gap: space.lg }}
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl * 2, gap: space.lg }}
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />} testID="doc-reader">
         <View style={{ gap: space.xs }}>
           <Text style={st.title} accessibilityRole="header" selectable>{untitled(d.title)}</Text>

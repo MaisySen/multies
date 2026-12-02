@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Linking, Modal, Platform, Pressable, Share, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { Avatar, Badge, Icon, IconButton, type IconName } from "@/components/ui";
 import { API_BASE } from "@/config";
@@ -263,6 +264,7 @@ export function MessageMenu({ m, onClose, onReply, onMakeTask, busy, onReport, o
   /** R35: report and block (guideline 1.2). onBlock is passed only when the author can be blocked (someone else, not an agent). */
   onReport?: (m: ChatMessage) => void; onBlock?: (m: ChatMessage) => void;
 }) {
+  const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
   if (!m) return null;
   const item = (icon: IconName, label: string, run: () => void, testID: string, danger = false) => (
@@ -275,7 +277,7 @@ export function MessageMenu({ m, onClose, onReply, onMakeTask, busy, onReport, o
   return (
     <Modal transparent animationType={reduceMotion ? "none" : "slide"} visible onRequestClose={onClose}>
       <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" }} onPress={onClose} accessibilityLabel={tr("m.chat.close_menu")}>
-        <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingBottom: space.xl, paddingTop: space.sm }} accessibilityViewIsModal>
+        <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingBottom: Math.max(insets.bottom, space.xl), paddingTop: space.sm }} accessibilityViewIsModal>
           <Text style={[font.small, { paddingHorizontal: space.lg, paddingVertical: space.sm }]} numberOfLines={2}>{m.author.name}: {plainText(m)}</Text>
           {item("check-square", busy ? tr("m.chat.making_task") : tr("m.chat.make_task"), () => onMakeTask(m), "menu-make-task")}
           {onReply && !m.parentId ? item("corner-down-right", tr("m.chat.reply_in_thread"), () => { onClose(); onReply(m); }, "menu-reply") : null}
@@ -299,6 +301,7 @@ export function Composer({ people, placeholder, onSend, sending, testID = "compo
   onSend: (body: string, files?: OutgoingFile[], onProgress?: (fraction: number) => void) => Promise<unknown>;
   sending?: boolean; testID?: string; allowFiles?: boolean;
 }) {
+  const insets = useSafeAreaInsets();
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<ChatPerson[]>([]);
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -339,7 +342,7 @@ export function Composer({ people, placeholder, onSend, sending, testID = "compo
     }
   };
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.bg }}>
+    <View style={{ borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.bg, paddingBottom: insets.bottom }}>
       {matches.length ? (
         <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line }} accessibilityLabel={tr("m.chat.people_to_mention")}>
           {matches.map((p) => (

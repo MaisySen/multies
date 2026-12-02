@@ -47,7 +47,7 @@ function canGoBack(): boolean {
  * chevron (or Home when the screen was opened straight from a link or a notification, so there is always a way out),
  * then the large title in the same type as the tab screens (Mail, More). Swipe back still works on iPhone.
  */
-export function ScreenHeader({ title, right, back = tr("m.common.back"), testID }: { title: string; right?: ReactNode; back?: string; testID?: string }) {
+export function ScreenHeader({ title, right, back = tr("m.common.back"), fallbackRoute = "/today", testID }: { title: string; right?: ReactNode; back?: string; fallbackRoute?: string; testID?: string }) {
   const insets = useSafeAreaInsets();
   const pushed = canGoBack();
   return (
@@ -55,11 +55,11 @@ export function ScreenHeader({ title, right, back = tr("m.common.back"), testID 
       <Stack.Screen options={{ headerShown: false, title }} />
       <View style={{ paddingTop: insets.top, backgroundColor: colors.bg }} testID={testID ?? "screen-header"}>
         <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: space.xs }}>
-          <Pressable testID="screen-back" accessibilityRole="button" accessibilityLabel={pushed ? tr("m.common.back_to_back", { back: back === tr("m.common.back") || back === "Back" ? "the previous screen" : back }) : tr("m.m3x.back_today")}
-            onPress={() => { if (pushed) router.back(); else router.replace("/today"); }} hitSlop={8}
+          <Pressable testID="screen-back" accessibilityRole="button" accessibilityLabel={pushed ? tr("m.common.back_to_back", { back: back === tr("m.common.back") || back === "Back" ? "the previous screen" : back }) : fallbackRoute === "/more" ? back : tr("m.m3x.back_today")}
+            onPress={() => { if (pushed) router.back(); else router.replace(fallbackRoute as never); }} hitSlop={8}
             style={({ pressed }) => ({ minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", gap: 2, paddingRight: space.sm, opacity: pressed ? 0.5 : 1 })}>
-            <Icon name={pushed ? "chevron-left" : "home"} size={pushed ? 26 : 20} color={colors.brand} />
-            <Text style={{ color: colors.brand, fontSize: 17, marginLeft: pushed ? 0 : 4 }}>{pushed ? back : tr("m.common.today")}</Text>
+            <Icon name={pushed ? "chevron-left" : fallbackRoute === "/more" ? "chevron-left" : "home"} size={pushed || fallbackRoute === "/more" ? 26 : 20} color={colors.brand} />
+            <Text style={{ color: colors.brand, fontSize: 17, marginLeft: pushed || fallbackRoute === "/more" ? 0 : 4 }}>{pushed || fallbackRoute === "/more" ? back : tr("m.common.today")}</Text>
           </Pressable>
           <View style={{ flex: 1 }} />
           {right ? <View style={{ flexDirection: "row", alignItems: "center", paddingRight: space.sm }}>{right}</View> : null}

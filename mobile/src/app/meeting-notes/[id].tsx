@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { Badge, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { colors, font, lh, radius, space, TOUCH } from "@/theme";
@@ -17,6 +18,7 @@ import { isOff, useMeetingNotes, useMeetingRecordings } from "@/lib/mpar3-querie
  * doc opens there in the in-app browser.
  */
 export default function MeetingNotesScreen() {
+  const insets = useSafeAreaInsets();
   const { id = "" } = useLocalSearchParams<{ id: string }>();
   const q = useMeetingNotes(id);
   const rec = useMeetingRecordings(id);
@@ -29,7 +31,7 @@ export default function MeetingNotesScreen() {
       {q.isLoading ? <Loading label={tr("m.notes.loading")} rows={5} variant="task" /> : q.error && !n ? (isOff(q.error)
         ? <EmptyState icon="file-text" title={tr("m.notes.off_title")} body={tr("m.notes.off_body")} />
         : <Problem q={q} what={tr("m.notes.title")} testID="notes-problem" />) : n ? (
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl }}
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }}
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); void rec.refetch(); }} />}>
           <View style={{ gap: 4 }}>
             <Text style={font.heading} accessibilityRole="header" testID="notes-meeting-title">{n.meeting.title}</Text>
