@@ -87,7 +87,7 @@ import { toursRoutes } from "./routes/tours-r130"; // R130
 import { PLANS } from "@/shared/plans";
 import { inviteRoutes, teamRoutes } from "./routes/team";
 import { billingRoutes, providerWebhookRoutes } from "./routes/billing";
-import { mailAccessRoutes } from "./routes/mail-access";
+import { mailAccessRoutes, mailAutoconfigRoutes } from "./routes/mail-access";
 import { mailScheduleRoutes } from "./routes/mail-schedules";
 import { epicRoutes } from "./routes/suite-r21-types";
 import { sprintRoutes } from "./routes/sprints";
@@ -311,7 +311,7 @@ export function createApp(deps: Deps) {
     await next();
     const p = c.req.path;
     if (p === "/widget.js" || p === "/forms-embed.js") return; // R119 chat script, R93 form bubble: load on other sites (own headers)
-    const set = p === "/share/snapchat" && deps.config.socialP3R132 ? snapHeaders : p === "/api/v1/reference" ? docsHeaders : p.startsWith("/api/campaign-public/") ? campaignPublicHeaders : p.startsWith("/api/") || p.startsWith("/.well-known/") ? apiHeaders : p.startsWith("/f/") ? formPageHeaders : PRIVATE_PAGE_PATH.test(p) ? privatePageHeaders : pageHeaders;
+    const set = p === "/share/snapchat" && deps.config.socialP3R132 ? snapHeaders : p === "/api/v1/reference" ? docsHeaders : p.startsWith("/api/campaign-public/") ? campaignPublicHeaders : p.startsWith("/api/") || p.startsWith("/.well-known/") || p.toLowerCase().startsWith("/autodiscover/") ? apiHeaders : p.startsWith("/f/") ? formPageHeaders : PRIVATE_PAGE_PATH.test(p) ? privatePageHeaders : pageHeaders;
     for (const [k, v] of Object.entries(set)) c.res.headers.set(k, v);
     if (p === "/auth/mobile/web") { c.res.headers.set("referrer-policy", "no-referrer"); c.res.headers.set("cache-control", "no-store"); c.res.headers.set("content-security-policy", apiHeaders["content-security-policy"]); } // MH1: a bodiless redirect: the code never leaks onward or into a cache, and the strictest policy (nothing may load)
     if (p.startsWith("/api/ai/oauth/")) c.res.headers.set("referrer-policy", "no-referrer"); // AI2 (MB-322): the OpenRouter sign in start and callback carry a state and a code; neither may leak onward
@@ -821,6 +821,7 @@ export function createApp(deps: Deps) {
   app.route("/api/oauth", oauthRoutes());
   app.on(["GET", "HEAD", "PROPFIND", "OPTIONS"], ["/.well-known/caldav", "/.well-known/carddav"], davWellKnown); // R99
   app.route("/.well-known", oauthWellKnownRoutes());
+  app.route("/", mailAutoconfigRoutes());
   app.route("/api/agents", agentRoutes());
   app.route("/api/approvals", approvalRoutes());
   app.route("/api/ai", aiRoutes());
