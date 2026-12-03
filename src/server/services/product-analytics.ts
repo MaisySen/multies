@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { AppEnv, Deps } from "../context";
 import { organizations } from "../db/schema";
 import { isAnalyticsEvent, sanitizeProps, type AnalyticsAction, type AnalyticsEventName } from "@/shared/product-analytics";
+import { isMarketingFunnelEvent, sanitizeFunnelProps, type MarketingFunnelEvent } from "@/shared/marketing-funnel";
 
 /**
  * ANALYTICS-PH: server side of product usage analytics (see src/shared/product-analytics.ts for the rules).
@@ -110,6 +111,42 @@ export async function captureEvents(deps: Deps, input: { orgId: string; userId?:
     return batch.length;
   } catch (err) {
     deps.log?.warn("analytics.capture_failed", { error: String(err).slice(0, 200) });
+    return 0;
+  }
+}
+
+/**
+ * Anonymous homepage funnel events (no org, no user, no PII).
+ * Uses a daily rotating distinct id so PostHog can count volume without profiling people.
+ */
+export async function captureMarketingFunnel(
+  deps: Deps,
+  events: Array<{ name: MarketingFunnelEvent; props?: Record<string, string> }>,
+): Promise<number> {
+  const cfg = deps.config.productAnalytics;
+  if (!cfg) return 0;
+  try {
+    const clean = events.filter((e) => isMarketingFunnelEvent(e.name)).slice(0, 20);
+    if (!clean.length) return 0;
+    const day = deps.now().toISOString().slice(0, 10);
+    const distinct = `mkt_${await hashId(cfg.hashKey, "user", `funnel:${day}`)}`;
+    const timestamp = new Date().toISOString();
+    const batch = clean.map((e) => ({
+      event: e.name,
+      distinct_id: distinct,
+      timestamp,
+      properties: {
+        ...sanitizeFunnelProps(e.props),
+        $lib: "multies-marketing",
+        $process_person_profile: false,
+        $geoip_disable: true,
+        $ip: null,
+      },
+    }));
+    await transport(`${cfg.host}/batch/`, JSON.stringify({ api_key: cfg.key, historical_migration: false, batch }));
+    return batch.length;
+  } catch (err) {
+    deps.log?.warn("analytics.funnel_failed", { error: String(err).slice(0, 200) });
     return 0;
   }
 }

@@ -6,7 +6,7 @@
  * security contact). Claims that could not be verified are left out, not guessed.
  */
 
-export const TRUST_UPDATED = "30 November 2026";
+export const TRUST_UPDATED = "3 December 2026";
 // One public contact for everything (owner approved review, 30 October 2026). security@multies.si also
 // routes to the team inbox and stays in security.txt as a second contact.
 export const SECURITY_EMAIL = "contact@fintex.au";

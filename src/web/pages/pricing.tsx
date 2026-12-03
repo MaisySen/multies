@@ -32,7 +32,7 @@ const FAQ: { q: string; a: string }[] = [
   { q: "Why do small totals bill yearly?", a: "A card payment in Australia costs about 1.7 percent plus 30 cents, so a A$1 monthly charge would lose a third to fees. When your add-ons come to less than A$5 a month we charge once a year, at ten times the monthly price. At A$5 or more you choose monthly or yearly." },
   // R62: the offers come from src/shared/offers.ts, the same source as the terms, billing settings and llms.txt.
   { q: "Is paying yearly cheaper?", a: OFFER_COPY.yearly },
-  { q: "Is there a launch offer?", a: OFFER_COPY.launch },
+  { q: "Is there a launch offer?", a: `${OFFER_COPY.launch} ${OFFER_COPY.launchEligibility}` },
   { q: "Can I earn credit by referring a business?", a: OFFER_COPY.referral },
   { q: "What are agent inboxes?", a: "Email addresses for AI agents. Create one with a single API call or from an MCP client, read threads as JSON, get new mail by webhook or a live stream, and send with caps and an optional human approval step. Every action is in the audit log." },
   // R60 (trust): the facts come from src/shared/residency.ts, the same source as /trust and /privacy.

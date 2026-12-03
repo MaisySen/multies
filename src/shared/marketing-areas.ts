@@ -29,7 +29,7 @@ export const AREAS: readonly MarketingArea[] = [
     headline: "Email on the domain you already own.",
     intro: "Give everyone a real mailbox at your business name, share sales@ and support@ as a team, and see every DNS record checked live so your mail lands in inboxes.",
     points: [
-      { t: "Mailboxes and aliases", b: "Real inboxes for people and aliases for roles. Keep your domain where it is registered: you add a few records and we check each one for you." },
+      { t: "Mailboxes and aliases", b: "Real inboxes for people and aliases for roles. Keep your domain where it is registered: connect supported registrars via Domain Connect or add the DNS records we check live, and export autoconfig profiles for Apple Mail, Outlook, or Thunderbird." },
       { t: "A shared team inbox", b: "Assign threads, leave private notes and see who is replying. Helpdesk mode turns the shared inbox into tickets, with a chat box for your website." },
       { t: "Signed properly", b: "Every domain gets its own DKIM key, live DNS checks, bounce handling and DMARC reports, so your mail reaches inboxes rather than spam." },
       { t: "Rules, labels and snooze", b: "Sort mail with rules, snooze what can wait, and find any message with search that forgives typos." },
@@ -83,7 +83,7 @@ export const AREAS: readonly MarketingArea[] = [
       { t: "Diagrams and whiteboards", b: "Draw diagrams and mind maps, sketch on a whiteboard, and present any doc full screen." },
       { t: "A public help center", b: "Publish a knowledge base and questions and answers for your customers on the web." },
       { t: "Contract templates", b: "Plain words templates with a guided interview, then send the contract to sign." },
-      { t: "Ask your workspace", b: "Ask a question and get an answer that cites only the mail, docs and tasks you can open." },
+      { t: "Ask your workspace", b: "Ask a question in the AI sidecar and get an answer that cites only the mail, docs, and tasks you can open, or draft and refine doc sections inline." },
       { t: "Link library and web clipper", b: "Save links and public pages for your team in one library." },
     ],
     where: "Docs in the left menu.",
@@ -112,7 +112,7 @@ export const AREAS: readonly MarketingArea[] = [
     headline: "Meet without leaving the conversation.",
     intro: "Start a video meeting from the email, task or contact it is about. Guests join from a link in their browser, with nothing to install.",
     points: [
-      { t: "Start from a thread", b: "Start or schedule a meeting from an email, a task or a contact, and the calendar invite goes out from your own address." },
+      { t: "Start from a thread", b: "Start or schedule a meeting from an email, a task, or a chat message with reliable room links and a floating PiP call bar while you work elsewhere, and send calendar invites from your own address." },
       { t: "Guests join in the browser", b: "People outside your team join from a link, with no account and nothing to install." },
       { t: "Recordings and notes", b: "Record a call for a transcript and summary, kept with the task or contact it belongs to." },
       { t: "Action items from meetings", b: "Get suggested action items with an owner and a due date, then accept, edit or discard each one before it becomes a task. Follow up emails stay drafts until you send them." },

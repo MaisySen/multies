@@ -169,7 +169,7 @@ describe("billing with Stripe", () => {
     expect((await ctx.db.query.organizations.findFirst())!.pastDueSince).toBeNull();
     const receipt = ctx.outbound.sent.find((m) => m.subject.startsWith("Receipt MM-0009"))!;
     expect(receipt.html).toContain("Payment received: A$12.00");
-    expect(receipt.html).toContain("Line amounts are excl. GST.");
+    expect(receipt.html).toContain("Line amounts are before tax.");
     expect(receipt.html).toContain("Includes GST");
     expect(receipt.html).toContain("Multies Pro");
     expect((await a.post("/api/mail/send", { mailboxId: box.id, to: ["x@example.com"], subject: "Hi", text: "Hi" })).body.error.code).not.toBe("payment_required");

@@ -20,6 +20,7 @@ import { cleanLocale, guessCountry } from "@/shared/locale";
 import { signInDestination } from "@/web/lib/pending-invite";
 import { passkeyMessage, passkeysSupported, signInWithPasskey, wasCancelled } from "@/web/lib/passkeys-des1";
 import { tr } from "@/web/i18n"; // R104
+import { trackFunnel } from "@/web/lib/marketing-funnel";
 
 /** Where people land after signing in (round 21): My Work, what is waiting on them today. */
 export const HOME = "/app/my-work";
@@ -542,6 +543,7 @@ export function EmailVerifiedPage() {
 export function SignupPage() {
   const providers = useAuthProviders();
   const [params] = useSearchParams();
+  useEffect(() => { trackFunnel("signup_page_view", { source: "signup" }); }, []);
   if (providers.data?.idp && !providers.data.password) {
     return (
       <div className={card}>
@@ -571,6 +573,7 @@ function LocalSignup({ idp }: { idp: boolean }) {
       name: b.name, timezone: zone, locale, workspaceTimezone: zone,
       company: b.organization.trim() || undefined, country: guessCountry(locale, zone) ?? undefined,
     }).catch(() => undefined);
+    trackFunnel("workspace_created", { source: "signup", cta: "create_account" });
     return null;
   }, { thanks: true });
   const [params] = useSearchParams();
