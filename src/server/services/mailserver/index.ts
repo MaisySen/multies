@@ -46,6 +46,8 @@ export function mailAccessSettings(deps: Deps) {
     missing: c.missing,
     imap: { host: c.clientHost, port: c.imapPort, security: "ssl" as const },
     smtp: { host: c.clientHost, port: c.smtpPort, security: c.smtpSecurity },
+    autoconfigPath: "/.well-known/autoconfig/mail/config-v1.1.xml",
+    autodiscoverPath: "/autodiscover/autodiscover.xml",
   };
 }
 
@@ -84,6 +86,21 @@ export async function ensureServerAccount(deps: Deps, orgId: string, mailboxId: 
 
 export function presentAppPassword(p: typeof appPasswords.$inferSelect) {
   return { id: p.id, mailboxId: p.mailboxId, name: p.name, hint: p.hint, createdAt: p.createdAt, createdByUserId: p.createdByUserId };
+}
+
+export async function getMailboxForProfile(deps: Deps, auth: AuthContext, mailboxId: string) {
+  const { m, domainName } = await mailboxWithDomain(deps, auth.orgId, mailboxId);
+  await assertMailboxAccess(deps.db, auth, mailboxId);
+  if (await isPersonalOwner(deps.db, auth, mailboxId) === false) {
+    throw forbidden("Only the person this mailbox belongs to can download a mail profile for it.");
+  }
+  return {
+    id: m.id,
+    address: m.address,
+    displayName: m.displayName,
+    localPart: m.localPart,
+    domainName,
+  };
 }
 
 export async function listAppPasswords(deps: Deps, auth: AuthContext, mailboxId: string) {

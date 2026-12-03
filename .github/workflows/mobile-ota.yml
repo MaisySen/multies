@@ -1,0 +1,138 @@
+# On-demand over-the-air (OTA) mobile update via EAS Update.
+# Runs mobile typecheck/lint/tests, verifies native runtime fingerprints match the live store builds
+# (store/android-builds.json), and publishes to preview or production. Never touches native code.
+name: Mobile OTA
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "OTA target channel (preview first, then production)"
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
+        required: true
+      rollout:
+        description: "Rollout percentage for EAS Update"
+        type: choice
+        options:
+          - "100"
+          - "50"
+          - "10"
+        default: "100"
+        required: true
+      message:
+        description: "Optional OTA release note (defaults to latest commit summary)"
+        type: string
+        default: ""
+        required: false
+      dry_run:
+        description: "Run checks and fingerprint guard only without publishing"
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  ota:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+      - run: npm run check
+      - run: node scripts/whats-new.js --check
+      - run: npm run export:web
+
+      - name: Verify native runtime fingerprint matches live store builds
+        run: |
+          node -e '
+            const fs = require("fs");
+            const { execFileSync } = require("child_process");
+            const builds = JSON.parse(fs.readFileSync("store/android-builds.json", "utf8")).builds;
+            const latestCode = Object.keys(builds).map(Number).sort((a, b) => b - a)[0];
+            const expectedAndroid = builds[String(latestCode)].runtimeVersion;
+            const gen = (platform) => {
+              const out = execFileSync("npx", ["expo-updates", "fingerprint:generate", "--platform", platform], { encoding: "utf8" });
+              return JSON.parse(out.slice(out.indexOf("{"))).hash;
+            };
+            const androidFp = gen("android");
+            const iosFp = gen("ios");
+            console.log(`Generated fingerprints: android=${androidFp}, ios=${iosFp}`);
+            console.log(`Live Play store runtime (versionCode ${latestCode}): ${expectedAndroid}`);
+            if (androidFp !== expectedAndroid) {
+              console.error(`ERROR: Android fingerprint ${androidFp} does not match store build ${latestCode} (${expectedAndroid}). Cut a new store build instead of OTA.`);
+              process.exit(1);
+            }
+          '
+
+      - name: Publish EAS Update
+        env:
+          OTA_CHANNEL: ${{ inputs.channel }}
+          OTA_ROLLOUT: ${{ inputs.rollout }}
+          OTA_MESSAGE: ${{ inputs.message }}
+          OTA_DRY_RUN: ${{ inputs.dry_run }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ "$OTA_DRY_RUN" = "true" ]; then
+            echo "Dry run requested: checks and fingerprint guard passed. Skipping EAS Update publish."
+            exit 0
+          fi
+
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "ERROR: EXPO_TOKEN repository secret is not set. Add EXPO_TOKEN under GitHub Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          MSG="$OTA_MESSAGE"
+          if [ -z "$MSG" ]; then
+            MSG="$(git log -1 --format=%s | cut -c1-200)"
+          fi
+
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ -n "$ASC_KEY_P8" ]; then
+            SECRETS_DIR="$RUNNER_TEMP/multies-secrets"
+            mkdir -p "$SECRETS_DIR"
+            printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$SECRETS_DIR/play-service-account.json"
+            printf '%s' "$ASC_KEY_P8" > "$SECRETS_DIR/AuthKey_GQ43YP4N5K.p8"
+            chmod 600 "$SECRETS_DIR/play-service-account.json" "$SECRETS_DIR/AuthKey_GQ43YP4N5K.p8"
+            export MULTIES_SECRETS_DIR="$SECRETS_DIR"
+            node scripts/ota-publish.js "$OTA_CHANNEL" --rollout "$OTA_ROLLOUT" --message "$MSG"
+            exit 0
+          fi
+
+          # Load channel build env vars (EXPO_PUBLIC_API_BASE, EXPO_PUBLIC_FEATURE_PUSH_SERVER) from eas.json
+          node -e '
+            const fs = require("fs");
+            const eas = JSON.parse(fs.readFileSync("eas.json", "utf8"));
+            const env = (eas.build[process.env.OTA_CHANNEL] || {}).env || {};
+            const lines = Object.entries(env).map(([k, v]) => `${k}=${String(v)}`);
+            if (lines.length) fs.appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n");
+          '
+
+          ROLLOUT_ARGS=""
+          if [ "$OTA_ROLLOUT" -lt 100 ] 2>/dev/null; then
+            ROLLOUT_ARGS="--rollout-percentage $OTA_ROLLOUT"
+          fi
+
+          # shellcheck disable=SC2086
+          npx --yes eas-cli@latest update \
+            --channel "$OTA_CHANNEL" \
+            --environment "$OTA_CHANNEL" \
+            --message "$MSG" \
+            --non-interactive \
+            --json $ROLLOUT_ARGS

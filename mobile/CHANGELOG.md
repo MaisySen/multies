@@ -3,6 +3,12 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.23 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 3 Dec 2026
+
+- Meetings, calls and chat links: smoother video call and picture-in-picture controls, clearer participant status, and reliable handling when opening Multies meeting rooms and app links shared inside chat.
+- Android layout and safe-area polish: kept chat composers, menus, email compose, task details, docs and meeting notes clear of the system navigation bar, widened meeting times to stop awkward wrapping, capitalized Tasks Board priorities, added checklist placeholders, and fixed More section back navigation.
+- Founder feedback box: send feature wishes, bug reports, or quick ratings straight from Settings, Help and legal.
+
 ## 1.10.22 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 2 Dec 2026
 
 - Cleaner navigation and zero duplicate buttons: merged overlapping More menu links, opened single-page sections like Settings directly, registered missing signed-in screens, and removed duplicate headers and CTAs across Tasks, Chat, Helpdesk, Account, Team, and Domains.

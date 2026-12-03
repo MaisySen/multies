@@ -68,19 +68,19 @@ function Connected({ access }: { access: MailAccess }) {
           {(p) => <Select {...p} value={mailboxId} onChange={(e) => setMailboxId(e.target.value)}>{mailboxes.data.map((m) => <option key={m.id} value={m.id}>{m.address}</option>)}</Select>}
         </Field>
       </Section>
-      {mailbox && <ServerSettings access={access} username={mailbox.address} />}
+      {mailbox && <ServerSettings access={access} mailboxId={mailbox.id} username={mailbox.address} />}
       {mailbox && <AppPasswords mailboxId={mailbox.id} address={mailbox.address} />}
     </div>
   );
 }
 
-function ServerSettings({ access, username }: { access: MailAccess; username: string }) {
+function ServerSettings({ access, mailboxId, username }: { access: MailAccess; mailboxId: string; username: string }) {
   const rows = [
     { kind: "Incoming (IMAP)", ...access.imap },
     { kind: "Outgoing (SMTP)", ...access.smtp },
   ];
   return (
-    <Section title="Server settings" description="Most apps fill these in from your address. If yours asks, use these.">
+    <Section title="Server settings" description="Most mail apps fill these in automatically from your email address. If yours asks, use these settings or download an Apple Mail profile.">
       <div className="grid gap-x-8 sm:grid-cols-2">
         {rows.map((r) => (
           <div key={r.kind} className="border-t border-line py-3">
@@ -94,6 +94,18 @@ function ServerSettings({ access, username }: { access: MailAccess; username: st
         <dt className="text-muted">User name</dt><dd className="inline-flex items-center gap-1.5"><code className="font-mono text-[12.5px]">{username}</code><CopyButton value={username} /></dd>
         <dt className="text-muted">Password</dt><dd>An app password from below. Your Multies password does not work in mail apps.</dd>
       </dl>
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-3">
+        <a
+          href={`/api/mail-access/mailboxes/${encodeURIComponent(mailboxId)}/profile.mobileconfig`}
+          download
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-fg hover:bg-hover"
+          data-testid="apple-mail-profile-download"
+        >
+          <IconDevices className="h-3.5 w-3.5 text-muted" aria-hidden />
+          Download Apple Mail profile
+        </a>
+        <span className="text-xs text-muted">Thunderbird and Outlook discover these settings automatically via autoconfig / autodiscover.</span>
+      </div>
     </Section>
   );
 }
