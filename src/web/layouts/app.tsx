@@ -423,6 +423,15 @@ export function AppLayout() {
         </div>
       )}
       <div className="shrink-0 border-t border-line p-3">
+        <button
+          type="button"
+          onClick={() => { setDrawer(false); openFeedbackDialog(); }}
+          data-testid="drawer-send-feedback"
+          className="mb-2 flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2 text-left text-[13.5px] font-medium text-fg transition-colors hover:bg-hover"
+        >
+          <IconMessageCircle className="h-4 w-4 shrink-0 text-brand-hover" aria-hidden />
+          <span>Send feedback / Wish</span>
+        </button>
         {accountMenu(<button className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-hover" data-testid="sidebar-account">
             <span className="relative shrink-0"><Avatar label={initials(user.name)} className="h-7 w-7" />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span>
             <div className="min-w-0 flex-1">
@@ -464,6 +473,16 @@ export function AppLayout() {
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
             <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1">
               <ChecklistRing />
+              <button
+                type="button"
+                onClick={() => openFeedbackDialog()}
+                data-testid="topbar-feedback"
+                title="Send feedback or a feature wish"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium text-fg transition-colors hover:bg-hover"
+              >
+                <IconMessageCircle className="h-3.5 w-3.5 text-brand-hover" aria-hidden />
+                <span className="@max-[44rem]:sr-only">Feedback</span>
+              </button>
               {!!config.data?.askR110 && (
                 <button
                   type="button"
@@ -490,6 +509,15 @@ export function AppLayout() {
           {barTitle && <span className="pointer-events-none absolute left-1/2 top-[env(safe-area-inset-top)] flex h-12 max-w-[46%] -translate-x-1/2 animate-fade-in items-center text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
           <div className="ml-auto flex shrink-0 items-center">
             <ChecklistRing />
+            <button
+              type="button"
+              onClick={() => openFeedbackDialog()}
+              className="hidden h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg md:grid"
+              aria-label="Send feedback or wish"
+              data-testid="topbar-feedback-mobile"
+            >
+              <IconMessageCircle className="h-5 w-5" />
+            </button>
             {!!config.data?.askR110 && (
               <button type="button" onClick={() => openAiSidecar({ toggle: true })} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label="Open AI sidecar" data-testid="topbar-ai-sidecar-mobile"><IconSparkle className="h-5 w-5" /></button>
             )}
