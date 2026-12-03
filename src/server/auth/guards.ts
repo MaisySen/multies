@@ -93,26 +93,46 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
       throw err;
     }
     const orgId = newId("org");
+    const personalSlug = `personal-${s.user.id}`;
     // No zone is assumed: UTC until onboarding saves the person's own (from their browser). The
     // country starts from the edge's guess (Cloudflare's CF-IPCountry) when it is a real country.
     const edgeCountry = (headers.get("cf-ipcountry") ?? "").toUpperCase();
+    const wsValues = {
+      name: autoWorkspaceName(s.user.name, s.user.email), // R56 (MB-248): never the raw email
+      timezone: DEFAULT_TIMEZONE,
+      country: isCountry(edgeCountry) ? edgeCountry : DEFAULT_COUNTRY,
+    };
     await db.insert(organizations).values({
-      id: orgId, name: autoWorkspaceName(s.user.name, s.user.email), slug: orgId, // R56 (MB-248): never the raw email
-      timezone: DEFAULT_TIMEZONE, country: isCountry(edgeCountry) ? edgeCountry : DEFAULT_COUNTRY,
-    });
+      id: orgId, slug: personalSlug, ...wsValues,
+    }).onConflictDoNothing();
+    let targetOrg = await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.slug, personalSlug)).get();
+    let created = targetOrg?.id === orgId;
+    if (!created && targetOrg) {
+      // Safety: if the user previously transferred and left their original personal workspace,
+      // never re-attach them to someone else's workspace.
+      const existingMembers = await db.select({ userId: members.userId }).from(members).where(eq(members.organizationId, targetOrg.id)).all();
+      if (existingMembers.length > 0 && !existingMembers.some((m) => m.userId === s.user.id)) {
+        await db.insert(organizations).values({ id: orgId, slug: orgId, ...wsValues });
+        targetOrg = { id: orgId };
+        created = true;
+      }
+    }
+    const resolvedOrgId = targetOrg?.id ?? orgId;
     const memberId = newId("mem");
-    await db.insert(members).values({ id: memberId, organizationId: orgId, userId: s.user.id, role: "owner", createdAt: deps.now() });
-    member = (await db.select().from(members).where(eq(members.id, memberId)).get())!;
+    await db.insert(members).values({ id: memberId, organizationId: resolvedOrgId, userId: s.user.id, role: "owner", createdAt: deps.now() }).onConflictDoNothing();
+    member = (await db.select().from(members).where(and(eq(members.organizationId, resolvedOrgId), eq(members.userId, s.user.id))).get())!;
     requireSso = false;
-    await audit(db, { orgId, actorUserId: s.user.id, actorEmail: s.user.email, action: "account.created" });
-    // R62: came through a referral link (the web app keeps the code in a cookie until sign up). Only on this path,
-    // and only when the cookie is there: one indexed read and one write. Never blocks sign in.
-    // The module loads only then, so sign in and every signed in request load nothing new.
-    const cookie = rawHeaders.get("cookie") ?? "";
-    if (cookie.includes(`${REFERRAL_COOKIE}=`)) {
-      const ref = await import("../services/billing/referrals");
-      const refCode = ref.referralCodeFromCookie(cookie);
-      if (refCode) await ref.recordReferralSignup(deps, { orgId, userId: s.user.id, email: s.user.email, code: refCode });
+    if (created) {
+      await audit(db, { orgId: resolvedOrgId, actorUserId: s.user.id, actorEmail: s.user.email, action: "account.created" });
+      // R62: came through a referral link (the web app keeps the code in a cookie until sign up). Only on this path,
+      // and only when the cookie is there: one indexed read and one write. Never blocks sign in.
+      // The module loads only then, so sign in and every signed in request load nothing new.
+      const cookie = rawHeaders.get("cookie") ?? "";
+      if (cookie.includes(`${REFERRAL_COOKIE}=`)) {
+        const ref = await import("../services/billing/referrals");
+        const refCode = ref.referralCodeFromCookie(cookie);
+        if (refCode) await ref.recordReferralSignup(deps, { orgId: resolvedOrgId, userId: s.user.id, email: s.user.email, code: refCode });
+      }
     }
   }
   // Round 2 (PR 23): a paused member (an AI agent member, or the twin of a paused agent) has no session either, as its
