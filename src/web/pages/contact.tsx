@@ -58,14 +58,14 @@ export function ContactUsPage() {
       <p className="text-xs uppercase tracking-wide text-subtle">Contact</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">{migration ? "Book a migration call" : "Talk to us"}</h1>
       <p className="mt-2 text-muted">{migration
-        ? "Tell us your firm name, how many people use email today, and where mail lives now. A founder replies within one business day (Sydney time) to book the 30-minute call."
+        ? "Tell us your business name, how many people use email today, and where mail lives now. We reply within one business day (Sydney time) to book a 30-minute call."
         : "Questions, a demo for your team, or help moving your mail. A person reads every message and replies within one business day (Sydney time)."}</p>
       <form onSubmit={submit} className="mt-8 space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6" noValidate data-testid="contact-form">
         {error && <div role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2.5 text-sm text-bad" data-testid="contact-error">{error}</div>}
         <Field label="Your name" error={fields.name}>{(p) => <Input {...p} name="name" autoComplete="name" required maxLength={100} />}</Field>
         <Field label="Email" error={fields.email}>{(p) => <Input {...p} name="email" type="email" autoComplete="email" inputMode="email" placeholder="you@company.com" required maxLength={254} />}</Field>
         <Field label="Company" hint="Optional.">{(p) => <Input {...p} name="company" autoComplete="organization" maxLength={120} />}</Field>
-        <Field label="Message" error={fields.message}>{(p) => <Textarea {...p} name="message" rows={6} required maxLength={5000} defaultValue={migration ? "We would like white-glove mail migration for our firm. People using email today: \nCurrent mail provider: \nDomain: \nPreferred call times (Sydney): " : undefined} />}</Field>
+        <Field label="Message" error={fields.message}>{(p) => <Textarea {...p} name="message" rows={6} required maxLength={5000} defaultValue={migration ? "We would like help moving our team's mail to Multies. People using email today: \nCurrent mail provider: \nDomain: \nPreferred call times (Sydney): " : undefined} />}</Field>
         <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
           <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
         </div>

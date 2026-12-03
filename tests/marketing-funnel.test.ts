@@ -35,6 +35,7 @@ describe("marketing funnel", () => {
     expect(landing).toContain("hero-email");
     expect(landing).toContain("LiveProduct");
     expect(landing).toContain("proof-strip");
+    expect(landing).toContain("AreaGrid");
     expect(landing).toContain("GetTheApp");
     expect(landing).not.toContain("concierge");
     expect(readFileSync("src/web/components/live-product.tsx", "utf8")).toContain("hero-demo-explorer");

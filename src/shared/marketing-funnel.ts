@@ -50,10 +50,10 @@ export const ACTIVATION_DEFINITION =
   `First email sent (own domain or test address; product action ${ACTIVATION_EMAIL_ACTION}) and one cross-feature action ` +
   `(${ACTIVATION_CROSS_ACTIONS.join(", ")}) within ${ACTIVATION_WINDOW_DAYS} days of signup.`;
 
-/** Stack maths on the homepage: 5-person firm, per year, prices checked 29 November 2026. Re-check before launch and quarterly. */
+/** Stack maths on the homepage: 5-person team, per year, prices checked 29 November 2026. Re-check before launch and quarterly. */
 export const STACK_MATHS_CHECKED = "29 November 2026";
 export const STACK_MATHS_ROWS: { product: string; perYear: string; note?: string }[] = [
-  { product: "Multies Free", perYear: "A$0", note: "Whole business · mail, tasks, invoices, signing" },
+  { product: "Multies Free", perYear: "A$0", note: "Whole business · mail, tasks, docs, chat, meetings, invoices, signing" },
   { product: "Zoho Workplace Standard", perYear: "A$264", note: "Email and docs" },
   { product: "Fastmail Standard", perYear: "A$450", note: "Email" },
   { product: "Google Workspace Starter", perYear: "A$594", note: "Email and docs; ex-GST on rival's page" },

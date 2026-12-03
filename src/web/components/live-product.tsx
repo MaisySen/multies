@@ -6,8 +6,10 @@ import { cn } from "@/web/lib/cn";
 const AREAS = [
   { id: "mail", label: "Mail", alt: "Multies mail: inbox and an open thread." },
   { id: "tasks", label: "Tasks", alt: "Multies tasks: a project board." },
+  { id: "docs", label: "Docs", alt: "Multies docs: collaborative editor and workspace notes." },
+  { id: "meetings", label: "Meetings", alt: "Multies video meeting room." },
   { id: "invoices", label: "Invoices", alt: "Multies invoice with line items." },
-  { id: "agents", label: "Agents", alt: "Multies agent approval screen." },
+  { id: "agents", label: "AI agents", alt: "Multies agent approval screen." },
 ] as const;
 
 type AreaId = (typeof AREAS)[number]["id"];
@@ -40,14 +42,14 @@ export function LiveProduct({
   }, []);
 
   return (
-    <div className="relative mx-auto mt-12 max-w-6xl px-5 pb-6 sm:mt-14" data-testid="hero-demo-frame">
+    <div className="relative mx-auto mt-10 max-w-6xl px-5 pb-6 sm:mt-12" data-testid="hero-demo-frame">
       <div className="mb-3 flex flex-col items-center gap-2 text-center sm:flex-row sm:justify-between sm:text-left">
         <div>
           <h2 id={titleId} className="text-sm font-semibold text-fg">
             A look inside Multies
           </h2>
           <p className="mt-0.5 text-xs text-subtle">
-            Browse real screens. When you are ready, try a sample workspace with nothing of yours stored.
+            Browse real screens across the workspace. When you are ready, open a live sample workspace with nothing of yours stored.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">

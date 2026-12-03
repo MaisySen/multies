@@ -1,61 +1,32 @@
-# Homepage conversion: Week 1 checklist
+# Homepage Conversion: Week 1 Checklist
 
-Prepared 3 December 2026. Design frozen: copy, CTAs, proof, law, and measurement only.
+Prepared 3 December 2026. Reconciled with Multies' full product positioning, Waves K1 and M6-M10 capabilities, and strict `/app` CSP boundaries.
 
 ## Shipped in code
 
-- [x] Product marketing context: `.agents/product-marketing.md`
-- [x] Hero: who / what / price, email field -> `/signup?email=`, Start free, equal-weight demo button
-- [x] Short proof strip (free / per business / keep your domain)
-- [x] Stack maths led by Multies Free A$0 (not a misleading A$36 "total")
-- [x] Hero product surface: guided shot explorer (tabs + real screenshots); live demo opt-in full page only with sample-data banner (no homepage iframe, strict `/app` CSP preserved)
-- [x] FAQ short; self-serve switch with Domain Connect + autoconfig profile downloads; Get the app section preserved
-- [x] Feature catalogue and multi-screenshot sections removed from homepage
-- [x] Remove "excluding GST" from public pricing; Terms section 4 updated (Fintex not GST registered)
-- [x] Marketing funnel beacons: `homepage_view`, `hero_signup_start`, `demo_start`, `signup_page_view`, `workspace_created`
-- [x] Activation definition documented in `src/shared/marketing-funnel.ts` (uses existing `mail_sent` + cross-feature product actions)
-- [x] Sitemap `lastmod` refreshed to 2026-12-03
-- [x] Trust residency check date refreshed to 3 December 2026
+- [x] Product marketing context adapted to Multies' broad small-business and startup audience: `.agents/product-marketing.md`
+- [x] Hero: `One workspace for your team.`, direct work-email field -> `/signup?email=`, Start free, equal-weight live demo button, compact mobile height above the fold
+- [x] Guided 6-tab shot explorer (`src/web/components/live-product.tsx`: Mail, Tasks, Docs, Meetings, Invoices, AI agents) with Desktop/Phone framing and opt-in full-page demo launch (strict `/app` `frame-ancestors 'none'` preserved)
+- [x] Proof strip + restored full-product discovery: `<AreaGrid />`, 4 deep-dive capability pillars (`#mail`, `#work`, `#business`, `#agents`), Oceania Trust section, 4-step switching guide (with Domain Connect + autoconfig profiles + `/contact?topic=migration`), dated A$0 Stack Maths comparison (`tabIndex={0}` accessible scroll region), Pricing cards, comprehensive FAQ, and `<GetTheApp />`
+- [x] Updated pricing/GST clarity ("Prices in AUD. The price is the price.", Terms section 4 updated for non-GST registration, `LAUNCH30` expiry and eligibility published)
+- [x] Cookieless marketing funnel beacons (`POST /api/marketing/funnel`): `homepage_view`, `hero_signup_start`, `demo_start`, `signup_page_view`, `workspace_created`
+- [x] Activation definition documented in `src/shared/marketing-funnel.ts` (`mail_sent` + cross-feature product action within 7 days)
+- [x] Sitemap `lastmod`, Trust check date, and Residency check date refreshed to 3 December 2026; `llms.generated.ts` rebuilt
 
-## Bidur / ops (cannot be done from the repo alone)
+## Ops Checklist (outside the repo)
 
 - [ ] Google Search Console: verify `multies.si`, submit `https://multies.si/sitemap.xml`, request indexing for `/`, `/pricing`, `/features`, `/trust`
-- [ ] Confirm robots.txt and meta robots are not blocking (repo `public/robots.txt` already allows `/`)
-- [x] Re-run `scripts/build-llms.ts` so `llms.generated.ts` picks up AUD pricing wording
-- [ ] Send the three beachhead emails below from the founder address
-- [ ] Confirm ANALYTICS_PH + PostHog secrets are on in production so funnel events land
+- [ ] Confirm `robots.txt` and meta robots match production rules
+- [ ] Confirm `ANALYTICS_PH` and PostHog secrets are configured in production so `/api/marketing/funnel` events record
+- [ ] Keep dated screenshots or PDFs of competitor pricing pages listed in `STACK_MATHS_ROWS` (checked 29 November 2026) and re-check quarterly
 
-## Funnel events (report weekly)
+## Funnel Events
 
 | Event | When | Where |
-|-------|------|--------|
-| `homepage_view` | Landing mounts | `landing.tsx` |
-| `hero_signup_start` | Hero email submit or footer Start free | `landing.tsx` |
-| `demo_start` | Live demo button | `landing.tsx` |
-| `signup_page_view` | `/signup` mounts | `auth.tsx` |
-| `workspace_created` | Local email/password signup completes | `auth.tsx` |
+|-------|------|-------|
+| `homepage_view` | Landing mounts | `src/web/pages/landing.tsx` |
+| `hero_signup_start` | Hero email submit or footer Start free | `src/web/pages/landing.tsx` |
+| `demo_start` | Live demo button | `src/web/pages/landing.tsx` |
+| `signup_page_view` | `/signup` mounts | `src/web/pages/auth.tsx` |
+| `workspace_created` | Local email/password signup completes | `src/web/pages/auth.tsx` |
 | Activation | `mail_sent` + one of `task_created`, `doc_created`, `social_post_created`, `invite_sent` within 7 days | Product analytics actions |
-
-North Star: activated workspaces / homepage visits, by signup cohort.
-
-## Beachhead emails (founder sends)
-
-To: JD Scott + Co; Independent Wealth Advice; Equil Advisory
-Subject: White-glove mail move for your firm (Multies)
-
-```
-Hi {name},
-
-I'm Bidur, founder of Multies (multies.si). We built one workspace for small Sydney practices: mail on your own domain, with tasks, invoices and signing in the same place. Free for three people, priced per business never per seat.
-
-We're hand-migrating our first ten firms. That means we set up DNS, import mail, build your invoice template, and send the first invoice with you on a 30-minute call. In return we ask for an honest quote and logo permission when you're happy.
-
-If useful, reply with a couple of times that work this week (Sydney), or book via https://multies.si/contact?topic=migration
-
-Bidur
-Fintex Australia Pty Ltd
-```
-
-## Evidence file (stack maths)
-
-Keep dated screenshots or PDFs of competitor AU pricing pages (checked 29 November 2026) able to answer a substantiation notice in 21 days. Re-check before any public launch and quarterly.
