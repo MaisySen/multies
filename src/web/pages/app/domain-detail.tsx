@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { appHref } from "@/web/layouts/shell-nav"; // R121: Mail setup lives in Settings when P2 is on
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowLeft, IconCheck, IconChevronDown, IconClose, IconInfo, IconRefresh, IconSpinner, IconWarning } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconArrowUpRight, IconCheck, IconChevronDown, IconClose, IconGlobe, IconInfo, IconRefresh, IconSpinner, IconWarning, IconZap } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
 import { useDomain, useMailboxes, qk } from "@/web/lib/queries";
@@ -20,8 +20,22 @@ import { fetchMailCheck, ProviderSummary, SwitchPlan } from "@/web/components/ma
 import { RecordStatusPill, Stepper } from "@/web/components/premium4-r39"; // R39 premium pass 4
 import { domainSteps, recordPill } from "@/web/lib/premium4-r39";
 
+interface DomainDnsSetup {
+  domain: string;
+  nameservers: string[];
+  provider: { id: string; name: string; dashboardUrl: string } | null;
+  domainConnect: {
+    detected: boolean;
+    providerName: string | null;
+    providerId: string | null;
+    templateSupported: boolean;
+    applyUrl: string | null;
+  };
+}
+
 export function DomainDetailPage() {
   const { id = "" } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: d, isPending, error } = useDomain(id);
   const { data: mailboxes } = useMailboxes(); // R39: the stepper's last step
   const qc = useQueryClient();
@@ -35,6 +49,24 @@ export function DomainDetailPage() {
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Check failed"),
   });
+
+  const dnsSetup = useQuery({
+    queryKey: ["domains", id, "dns-setup"],
+    enabled: !!id && !!d && d.status !== "verified",
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: () => api.get<{ setup: DomainDnsSetup }>(`/domains/${id}/dns-setup`).then((r) => r.setup),
+  });
+
+  // Auto-verify right after returning from Domain Connect Sync UX.
+  useEffect(() => {
+    if (searchParams.get("dc") !== "done" || !d) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("dc");
+    setSearchParams(next, { replace: true });
+    toast.info("Returned from DNS provider. Checking your records...");
+    if (!verify.isPending) verify.mutate();
+  }, [searchParams, setSearchParams, d, verify]);
 
   // While pending, re-check automatically every 30 seconds.
   useEffect(() => {
@@ -77,6 +109,10 @@ export function DomainDetailPage() {
               : <span className="text-muted"> Your nameservers stay where they are: these records work at any DNS provider (GoDaddy, Namecheap, Cloudflare and others).</span>}
           </div>
         </Card>
+      )}
+
+      {d.status !== "verified" && (dnsSetup.data?.provider || dnsSetup.data?.domainConnect.detected) && (
+        <SmartDnsSetupCard setup={dnsSetup.data} />
       )}
 
       {d.status !== "verified" && <SwitchPlanCard name={d.name} />}
@@ -218,6 +254,52 @@ function RecordCell({ label, children, copy }: { label: string; children: React.
       <dt className="mb-1 text-[11px] font-medium uppercase tracking-wide text-subtle">{label}</dt>
       <dd className="flex items-start justify-between gap-3">{children}{copy && <CopyButton value={copy} toastText={`${label} copied`} />}</dd>
     </div>
+  );
+}
+
+function SmartDnsSetupCard({ setup }: { setup: DomainDnsSetup }) {
+  const name = setup.domainConnect.providerName || setup.provider?.name || "your DNS provider";
+  const canAuto = setup.domainConnect.templateSupported && !!setup.domainConnect.applyUrl;
+  return (
+    <Card className="mb-6 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" data-testid="domain-dns-setup">
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden>
+          <IconGlobe className="h-[18px] w-[18px]" />
+        </span>
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-fg">Detected DNS provider: {name}</div>
+          <p className="mt-0.5 text-xs text-muted">
+            {canAuto
+              ? `Sign in with ${name} to add all Multies DNS records automatically and return here.`
+              : `Open ${name} in a new tab to add the records below, then click Check DNS now.`}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {canAuto && setup.domainConnect.applyUrl && (
+          <a
+            href={setup.domainConnect.applyUrl}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-brand-fg hover:bg-brand-hover"
+            data-testid="domain-connect-apply"
+          >
+            <IconZap className="h-3.5 w-3.5" aria-hidden />
+            Auto-configure with {name}
+          </a>
+        )}
+        {setup.provider?.dashboardUrl && (
+          <a
+            href={setup.provider.dashboardUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-fg hover:bg-hover"
+            data-testid="domain-provider-dashboard"
+          >
+            Open {setup.provider.name} DNS
+            <IconArrowUpRight className="h-3.5 w-3.5 text-muted" aria-hidden />
+          </a>
+        )}
+      </div>
+    </Card>
   );
 }
 

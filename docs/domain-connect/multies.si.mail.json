@@ -1,0 +1,43 @@
+{
+  "providerId": "multies.si",
+  "providerName": "Multies",
+  "serviceId": "mail",
+  "serviceName": "Multies Email & Workspace",
+  "version": 1,
+  "logoUrl": "https://multies.si/favicon.svg",
+  "description": "Connects your domain to Multies email with domain ownership verification, inbound routing (MX), SPF merge, DKIM signing, and DMARC protection.",
+  "syncPubKeyDomain": "multies.si",
+  "syncRedirectDomain": "multies.si,app.multies.si",
+  "records": [
+    {
+      "type": "TXT",
+      "host": "_multies",
+      "data": "%VERIFY_TOKEN%",
+      "ttl": 300
+    },
+    {
+      "type": "MX",
+      "host": "@",
+      "pointsTo": "%MX_HOST%",
+      "priority": 10,
+      "ttl": 300
+    },
+    {
+      "type": "SPFM",
+      "host": "@",
+      "spfRules": "include:%SPF_INCLUDE%"
+    },
+    {
+      "type": "TXT",
+      "host": "%DKIM_SELECTOR%._domainkey",
+      "data": "%DKIM_VALUE%",
+      "ttl": 300
+    },
+    {
+      "type": "TXT",
+      "host": "_dmarc",
+      "data": "v=DMARC1; p=quarantine; rua=mailto:%DMARC_RUA%; adkim=r; aspf=r; pct=100",
+      "ttl": 300
+    }
+  ]
+}

@@ -21,4 +21,12 @@ export class NodeResolver implements DnsResolver {
       throw new DnsLookupError(String(err));
     }
   }
+  async ns(name: string): Promise<string[]> {
+    try {
+      return (await dns.resolveNs(name)).map((h) => h.toLowerCase().replace(/\.$/, ""));
+    } catch (err) {
+      if (EMPTY.has((err as NodeJS.ErrnoException).code ?? "")) return [];
+      throw new DnsLookupError(String(err));
+    }
+  }
 }
