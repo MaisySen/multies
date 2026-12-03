@@ -10,6 +10,8 @@ export interface DnsResolver {
   /** TXT records for a name; each record's character-strings are already joined. */
   txt(name: string): Promise<string[]>;
   mx(name: string): Promise<MxRecord[]>;
+  /** NS hostnames for a domain (lowercased, no trailing dot). */
+  ns?(name: string): Promise<string[]>;
 }
 
 const DOH_ENDPOINTS = ["https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"];
@@ -31,7 +33,7 @@ export function parseTxtData(data: string): string {
 export class DohResolver implements DnsResolver {
   constructor(private fetchFn: typeof fetch = (...a) => fetch(...a), private endpoints = DOH_ENDPOINTS, private timeoutMs = 4000) {}
 
-  private async query(name: string, type: "TXT" | "MX"): Promise<DohAnswer[]> {
+  private async query(name: string, type: "TXT" | "MX" | "NS"): Promise<DohAnswer[]> {
     let lastErr: unknown;
     for (const ep of this.endpoints) {
       try {
@@ -44,7 +46,7 @@ export class DohResolver implements DnsResolver {
         const body = (await res.json()) as DohResponse;
         if (body.Status === 3) return []; // NXDOMAIN
         if (body.Status !== 0) throw new DnsLookupError(`DNS status ${body.Status} for ${name}`);
-        const want = type === "TXT" ? 16 : 15;
+        const want = type === "TXT" ? 16 : type === "MX" ? 15 : 2;
         return (body.Answer ?? []).filter((a) => a.type === want);
       } catch (err) {
         lastErr = err;
@@ -63,11 +65,16 @@ export class DohResolver implements DnsResolver {
       return { priority: Number(prio), exchange: (host ?? "").replace(/\.$/, "").toLowerCase() };
     });
   }
+
+  async ns(name: string): Promise<string[]> {
+    return (await this.query(name, "NS")).map((a) => a.data.trim().replace(/\.$/, "").toLowerCase()).filter(Boolean);
+  }
 }
 
 /** In-memory resolver for tests and local experiments. */
 export class StaticResolver implements DnsResolver {
-  constructor(public records: { txt?: Record<string, string[]>; mx?: Record<string, MxRecord[]> } = {}) {}
+  constructor(public records: { txt?: Record<string, string[]>; mx?: Record<string, MxRecord[]>; ns?: Record<string, string[]> } = {}) {}
   async txt(name: string) { return this.records.txt?.[name.toLowerCase()] ?? []; }
   async mx(name: string) { return this.records.mx?.[name.toLowerCase()] ?? []; }
+  async ns(name: string) { return this.records.ns?.[name.toLowerCase()] ?? []; }
 }

@@ -5,6 +5,7 @@ import { parseBody, requireAdmin, requireAuth } from "../middleware";
 import { createDomainSchema } from "@/shared/schemas";
 import { audit } from "../services/audit";
 import { createDomain, deleteDomain, getDomain, listDomains, markVerifyAttempt, presentDomain, setCatchAll, verifyDomain } from "../services/domains";
+import { inspectDomainDnsSetup } from "../services/dns/domain-connect";
 import { RateLimiter } from "../lib/rate-limit";
 import { tooMany } from "../lib/errors";
 
@@ -29,6 +30,12 @@ export function domainRoutes() {
     .get("/:id", async (c) => {
       const d = await getDomain(c.var.deps.db, c.var.auth.orgId, c.req.param("id"));
       return c.json({ domain: presentDomain(d, c.var.deps) });
+    })
+    .get("/:id/dns-setup", async (c) => {
+      const { auth, deps } = c.var;
+      const d = await getDomain(deps.db, auth.orgId, c.req.param("id"));
+      const setup = await inspectDomainDnsSetup(deps, d);
+      return c.json({ setup });
     })
     .post("/:id/verify", async (c) => {
       const { auth, deps } = c.var;
