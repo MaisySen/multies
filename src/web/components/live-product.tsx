@@ -41,16 +41,14 @@ export function LiveProduct({
     return () => mq.removeEventListener("change", apply);
   }, []);
 
+  const current = AREAS.find((a) => a.id === area) ?? AREAS[0];
+
   return (
     <div className="relative mx-auto mt-10 max-w-6xl px-5 pb-6 sm:mt-12" data-testid="hero-demo-frame">
       <div className="mb-3 flex flex-col items-center gap-2 text-center sm:flex-row sm:justify-between sm:text-left">
         <div>
-          <h2 id={titleId} className="text-sm font-semibold text-fg">
-            A look inside Multies
-          </h2>
-          <p className="mt-0.5 text-xs text-subtle">
-            Browse real screens across the workspace. When you are ready, open a live sample workspace with nothing of yours stored.
-          </p>
+          <h2 id={titleId} className="text-sm font-semibold text-fg">A look inside Multies</h2>
+          <p className="mt-0.5 text-xs text-subtle">Browse real screens, or open a sample workspace with nothing stored.</p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <div className="inline-flex rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="Preview layout">
@@ -60,7 +58,7 @@ export function LiveProduct({
                 type="button"
                 onClick={() => setView(mode)}
                 className={cn(
-                  "rounded-md px-2.5 py-1.5 text-xs font-medium capitalize",
+                  "min-h-11 min-w-11 rounded-md px-3 py-1.5 text-xs font-medium capitalize sm:min-h-9",
                   view === mode ? "bg-fill text-fg" : "text-muted hover:text-fg",
                 )}
                 aria-pressed={view === mode}
@@ -74,7 +72,7 @@ export function LiveProduct({
               type="button"
               onClick={onLaunchDemo}
               disabled={demoLoading}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-fg hover:bg-fill disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-fg hover:bg-fill disabled:opacity-60"
               data-testid="hero-launch-demo"
             >
               <IconPlay className="h-3.5 w-3.5 text-brand-hover" aria-hidden />
@@ -93,7 +91,7 @@ export function LiveProduct({
             aria-selected={area === a.id}
             onClick={() => setArea(a.id)}
             className={cn(
-              "shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "min-h-11 min-w-11 shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
               area === a.id ? "bg-fill text-fg" : "text-muted hover:text-fg",
             )}
           >
@@ -117,11 +115,7 @@ export function LiveProduct({
           </div>
         )}
         <div role="tabpanel">
-          {AREAS.map((a) => (
-            <div key={a.id} hidden={area !== a.id} className={area === a.id ? "block" : "hidden"}>
-              <ProductShot name={a.id} alt={a.alt} priority={a.id === "mail"} className="rounded-none border-0 shadow-none" />
-            </div>
-          ))}
+          <ProductShot name={current.id} alt={current.alt} priority={current.id === "mail"} className="rounded-none border-0 shadow-none" />
         </div>
       </div>
 

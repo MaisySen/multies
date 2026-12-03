@@ -5,7 +5,7 @@
 import { WHATS_NEW, type WhatsNewEntry } from "./whats-new";
 
 export const WHATS_NEW_EARLIER: readonly WhatsNewEntry[] = [
-  { id: "2026-10-28-whats-new", date: "2026-10-28", title: "What's new, in the app", body: "The account menu has a What's new item, with a small dot when something new has shipped since you last looked. The same list is on the public changelog page." },
+  { id: "2026-11-03-video-recording-plus", date: "2026-11-03", title: "Pause, speaker view and safer call videos", body: "Pause and resume a call video while everyone sees it is paused, and switch between speaker and gallery view as you record. The chat and transcript save next to the video, and if the tab crashes, Recover last recording brings it back from this device." },
   { id: "2026-11-03-video-recording", date: "2026-11-03", title: "Save a video of your calls", body: "Owners and admins can save a video of the whole call, with every camera, shared screen and voice, straight to their own device. Nothing is uploaded, and everyone in the call sees a Recording banner." },
   { id: "2026-11-03-polish-devices", date: "2026-11-03", title: "Devices, clearer errors and quicker search", body: "Account and security lists every device you are signed in on, even hours after you sign in. Notifications, Billing and Meetings say when they could not load and offer Retry, and Ctrl K finds your contacts by name or email." },
   { id: "2026-11-03-several-pages", date: "2026-11-03", title: "Several Facebook Pages and LinkedIn accounts", body: "Choose which of your Facebook Pages to post to in Social, Accounts, and connect more than one LinkedIn account. Pick each Page or account when you write, and your last choice is remembered." },

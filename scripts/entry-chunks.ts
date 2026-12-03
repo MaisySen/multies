@@ -43,6 +43,7 @@ export function publicSplitSets(root: string) {
     /[\\/]components[\\/]ui[\\/](?:icons[\\/]|icon\.tsx|icon-base\.tsx)$/.test(f)
     || /[\\/]shared[\\/]legal(?:-(?:meta|privacy|terms|aup|dpa))?\.ts$/.test(f)
     || /[\\/]shared[\\/](?:ai-public-copy|residency-answer)\.ts$/.test(f)
+    || /[\\/](?:shared|web[\\/]lib)[\\/]marketing-funnel\.ts$/.test(f)
     || /[\\/]shared[\\/]locale\.ts$/.test(f)
     || /[\\/]web[\\/]lib[\\/]auth-client\.ts$/.test(f)
     || !f.startsWith(src);

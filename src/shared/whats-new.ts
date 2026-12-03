@@ -18,8 +18,8 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
     id: "2026-12-03-domain-connect-calls-ai-feedback",
     date: "2026-12-03",
-    title: "Guided domain setup, Doc AI, and reliable calls",
-    body: "Connect supported domains in a few clicks with Domain Connect and export Apple Mail, Outlook, and Thunderbird autoconfig profiles. Use inline AI writing tools inside docs, stay in calls via floating picture-in-picture controls, and send feedback directly from the web sidebar.",
+    title: "Guided domain setup, Doc AI and reliable calls",
+    body: "Connect supported domains in a few clicks with Domain Connect and export automatic setup profiles for desktop and phone mail apps. Use inline AI writing tools inside docs, stay in calls with floating video controls and send feedback straight from the web sidebar.",
   },
   {
     id: "2026-12-02-mobile-overhaul-and-parity",
@@ -94,10 +94,10 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Buttons, tabs and filters are easier to tap on phones, colours follow your theme in light, dark and Forest, and big numbers read with commas, like 1,500 due today. Rows you add to a table take your typing straight away.",
   },
   {
-    id: "2026-11-03-video-recording-plus",
-    date: "2026-11-03",
-    title: "Pause, speaker view and safer call videos",
-    body: "Pause and resume a call video while everyone sees it is paused, and switch between speaker and gallery view as you record. The chat and transcript save next to the video, and if the tab crashes, Recover last recording brings it back from this device.",
+    id: "2026-10-28-whats-new",
+    date: "2026-10-28",
+    title: "What's new, in the app",
+    body: "The account menu has a What's new item, with a small dot when something new has shipped since you last looked. The same list is on the public changelog page.",
   },
 ];
 

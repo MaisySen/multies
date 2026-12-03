@@ -2,7 +2,6 @@
  * Cookieless marketing funnel beacons from public pages.
  * Honours Do Not Track / Global Privacy Control. Never sends email or other PII.
  */
-import { browserOptedOut } from "@/shared/product-analytics";
 import {
   isMarketingFunnelEvent,
   sanitizeFunnelProps,
@@ -13,10 +12,9 @@ const ENDPOINT = "/api/marketing/funnel";
 
 function optedOut(): boolean {
   if (typeof navigator === "undefined") return true;
-  return browserOptedOut(
-    navigator as Navigator & { globalPrivacyControl?: boolean },
-    typeof window !== "undefined" ? (window as unknown as { doNotTrack?: string }) : undefined,
-  );
+  const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+  const win = typeof window !== "undefined" ? (window as unknown as { doNotTrack?: string }) : undefined;
+  return nav.globalPrivacyControl === true || nav.doNotTrack === "1" || nav.doNotTrack === "yes" || win?.doNotTrack === "1";
 }
 
 /** Fire-and-forget funnel event. Safe to call from click handlers and effects. */
