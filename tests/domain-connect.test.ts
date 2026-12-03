@@ -94,7 +94,9 @@ describe("Domain Connect & NS provider auto-detection", () => {
     expect(rAuto.body.setup.domainConnect.applyUrl).toContain("https://dash.cloudflare.com/domainconnect/v2/domainTemplates/providers/multies.si/services/mail/apply?");
     expect(rAuto.body.setup.domainConnect.applyUrl).toContain("domain=auto.example");
     expect(rAuto.body.setup.domainConnect.applyUrl).toContain(`%2Fapp%2Fdomains%2F${dAuto}%3Fdc%3Ddone`);
-    expect(rAuto.body.setup.domainConnect.applyUrl).toContain("multies-verify%3D");
+    expect(rAuto.body.setup.domainConnect.applyUrl).toContain("verifyToken=");
+    expect(rAuto.body.setup.domainConnect.applyUrl).toContain("dkimSelector=");
+    expect(rAuto.body.setup.domainConnect.applyUrl).toContain("dkimKey=");
 
     // Provider NS dashboard fallback when template returns 404
     const rNc = await c2.get(`/api/domains/${dNc}/dns-setup`);
@@ -119,7 +121,7 @@ describe("Domain Connect & NS provider auto-detection", () => {
       "TXT:_multies",
       "MX:@",
       "SPFM:@",
-      "TXT:%DKIM_SELECTOR%._domainkey",
+      "TXT:%dkimSelector%._domainkey",
       "TXT:_dmarc",
     ]);
   });

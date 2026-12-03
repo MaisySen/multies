@@ -95,19 +95,21 @@ interface DcSettings {
 
 function templateVarsForDomain(d: DomainRow, deps: Deps): Record<string, string> {
   const recs = expectedRecords(d, deps.config);
-  const verifyRec = recs.find((r) => r.id === "ownership");
   const mxRec = recs.find((r) => r.id === "mx");
   const dkimRec = recs.find((r) => r.id === "dkim");
+  const rawDkim = dkimRec?.value ?? "";
+  const pMatch = /(?:^|;\s*)p=([^;\s]+)/i.exec(rawDkim);
+  const dkimKey = pMatch ? pMatch[1] : d.dkimPublicKey;
   const mxHost = mxRec?.values?.[0]?.value ?? mxRec?.value ?? "";
   const spfInclude = deps.config.mail.spfIncludes[0] ?? "";
   const dmarcRua = deps.config.mail.dmarcRua ?? `dmarc@${d.name}`;
   return {
-    VERIFY_TOKEN: verifyRec?.value ?? "",
-    DKIM_SELECTOR: d.dkimSelector,
-    DKIM_VALUE: dkimRec?.value ?? `v=DKIM1; k=rsa; p=${d.dkimPublicKey}`,
-    MX_HOST: mxHost,
-    SPF_INCLUDE: spfInclude,
-    DMARC_RUA: dmarcRua,
+    verifyToken: d.verificationToken,
+    dkimSelector: d.dkimSelector,
+    dkimKey,
+    mxHost,
+    spfInclude,
+    dmarcRua,
   };
 }
 
