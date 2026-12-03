@@ -169,7 +169,7 @@ export default function Compose() {
         headerLeft: () => <Button variant="ghost" label={tr("m.compose.cancel")} onPress={discard} />,
         headerRight: () => <Button label={tr("m.compose.send")} icon="send" onPress={submit} testID="send" style={{ minHeight: 44, paddingHorizontal: 14 }} />,
       }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl + space.xl, gap: space.lg }} keyboardShouldPersistTaps="handled">
         {mailboxes.length > 1 ? (
           <View style={{ gap: 6 }}>
             <Text style={{ color: colors.muted, fontSize: 14, fontWeight: "500" }}>{tr("m.compose.from")}</Text>

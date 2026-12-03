@@ -13,7 +13,7 @@ App name Multies; default language English (Australia) en-AU; App; Free.
 - App icon: store/play/play-icon-512.png (512 x 512)
 - Feature graphic: store/play/feature-graphic-1024x500.png
 - Phone screenshots: store/screenshots/play-phone/ (1080 x 1920)
-- Release notes for 1.8.1 (10): People screen with your team and AI agents. New sign in page with Google, Apple and GitHub. Smaller permission list.
+- Release notes for 1.10.0 (16): Workspace AI assistant, Team Spaces, Approvals queue, Social inbox and posts, Invoices, Calendar, Dashboards, Admin Console, and on-device biometric App Lock.
 
 ### Full description (1951 of 4000)
 

@@ -15,6 +15,8 @@ Apple's bands are 4+, 9+, 13+, 16+ and 18+. Answer every question as below; Appl
 | Medical or treatment information | No |
 | Made for Kids | No |
 
-AI: the app has no AI chat of its own. It shows messages an AI agent the workspace connected wants to send, for a person to approve. That is not messaging between users.
+Updated 4 December 2026.
+
+AI: optional Workspace AI (Ask AI) answers questions using only items the signed-in user can open inside their private workspace, and AI agent drafts wait for a person in Approvals. There is no public AI chat or unrestricted web browsing.
 
 Expected band: 13+ or higher because of messaging, whichever Apple computes. Either is fine for a business app.

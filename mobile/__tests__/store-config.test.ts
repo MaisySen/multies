@@ -1,10 +1,16 @@
 /* Store readiness checks on the app config: versions, iPhone only, export compliance, privacy manifest. */
-import { readFileSync, readdirSync, statSync } from "fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "fs";
 import { join } from "path";
 
 const root = join(__dirname, "..");
 const app = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo;
 const eas = JSON.parse(readFileSync(join(root, "eas.json"), "utf8"));
+
+function pngSize(file: string): { width: number; height: number } {
+  const buf = readFileSync(file);
+  expect(buf.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
 
 function privacyFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -89,6 +95,59 @@ describe("EAS Update config", () => {
     expect(eas.build.preview.channel).toBe("preview");
     expect(eas.build.production.channel).toBe("production");
     expect(eas.build["production-local-credentials"].extends).toBe("production");
+  });
+});
+
+describe("Store submission assets and compliance docs", () => {
+  it("ships store icons and feature graphic at exact required pixel dimensions", () => {
+    const assets: [string, number, number][] = [
+      ["store/icons/app-store-icon-1024.png", 1024, 1024],
+      ["store/play/play-icon-512.png", 512, 512],
+      ["store/play/feature-graphic-1024x500.png", 1024, 500],
+    ];
+    for (const [rel, w, h] of assets) {
+      const full = join(root, rel);
+      expect(existsSync(full)).toBe(true);
+      expect(pngSize(full)).toEqual({ width: w, height: h });
+    }
+  });
+
+  it("ships 7 crisp store screenshots in each target size bucket", () => {
+    const buckets: [string, number, number][] = [
+      ["store/screenshots/ios-6.9", 1320, 2868],
+      ["store/screenshots/ios-6.5", 1284, 2778],
+      ["store/screenshots/play-phone", 1080, 1920],
+    ];
+    for (const [rel, w, h] of buckets) {
+      const dir = join(root, rel);
+      const pngs = readdirSync(dir).filter((f) => f.endsWith(".png"));
+      expect(pngs).toHaveLength(7);
+      for (const f of pngs) {
+        expect(pngSize(join(dir, f))).toEqual({ width: w, height: h });
+      }
+    }
+  });
+
+  it("keeps Android permissions doc in sync with app.json and removes stale 1.8.1 or AI disclaimers", () => {
+    const permsDoc = readFileSync(join(root, "store/google/permissions.md"), "utf8");
+    for (const perm of app.android.permissions as string[]) {
+      const shortName = perm.split(".").pop()!;
+      expect(permsDoc).toContain(shortName);
+    }
+    const blockedStart = permsDoc.indexOf("Blocked with");
+    expect(blockedStart).toBeGreaterThan(-1);
+    expect(permsDoc.slice(blockedStart)).not.toContain("USE_BIOMETRIC");
+
+    for (const rel of ["store/apple/listing.md", "store/google/listing.md", "store/google/permissions.md", "docs/STORE.md"]) {
+      const body = readFileSync(join(root, rel), "utf8");
+      expect(body).not.toMatch(/\b1\.8\.1\b/);
+      expect(body).not.toMatch(/has no AI of its own/i);
+    }
+  });
+
+  it("keeps billing screen strictly read only for Apple Guideline 3.1.1 compliance", () => {
+    const billingSrc = readFileSync(join(root, "src/app/billing.tsx"), "utf8");
+    expect(billingSrc).not.toMatch(/checkout|stripe|multies\.si\/pricing|billing\/portal/i);
   });
 });
 

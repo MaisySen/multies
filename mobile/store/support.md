@@ -1,6 +1,6 @@
 # Multies support
 
-Multies is business email on your own domain, with team chat, tasks and AI agent approvals, for iPhone, Android and the web. It is provided by Fintex Australia Pty Ltd.
+Multies is business email on your own domain, with team chat, tasks, Workspace AI and AI agent approvals, for iPhone, Android and the web. It is provided by Fintex Australia Pty Ltd.
 
 ## Contact
 

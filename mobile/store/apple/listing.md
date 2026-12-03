@@ -28,12 +28,12 @@ Paste these into App Store Connect. Publisher: Fintex Australia Pty Ltd.
 - Marketing URL: https://multies.si
 - Privacy policy URL: https://multies.si/privacy/
 
-## Version 1.8.1
+## Version 1.10.0
 
 - Promotional text (149 of 170): Your business email, team tasks and AI agent approvals in one app. Approve what an agent wants to send before it leaves. No ads, no in-app purchases.
 - Keywords (94 of 100): custom domain,inbox,small business,approvals,AI,team,shared inbox,Australia,timer,CRM,projects
-- What's New: Version 1.8.1: People screen with your team and AI agents. New sign in page with Google, Apple and GitHub. Fixes: smaller permission list.
-- Screenshots: 6.9 inch (1320 x 2868) from store/screenshots/ios-6.9/, 6.5 inch from store/screenshots/ios-6.5/. Made on 24 Oct 2026 from the 1.8.1 web build at phone size with sample data (real screens, not iOS simulator captures). Retake on an iOS simulator through the CI runner once a macOS route is chosen, if Apple asks for device frames that match iOS.
+- What's New: Version 1.10.0: Workspace AI assistant with permission-scoped answers, Team Spaces, Approvals queue, Social inbox and posts, Invoices, Calendar, Dashboards, Admin Console, and on-device biometric App Lock.
+- Screenshots: 6.9 inch (1320 x 2868) from store/screenshots/ios-6.9/, 6.5 inch from store/screenshots/ios-6.5/. Regenerated on 4 December 2026 from the 1.10.x web build at phone size with sample data.
 
 ### Description (1951 of 4000)
 
@@ -91,10 +91,12 @@ Multies is business email hosting for small businesses, with team chat, tasks an
 4. Open a thread and tap Make task. Open Approvals and approve or reject a waiting message. Open Tasks and start a timer. Open Settings, People to see people and AI agents.
 5. Account deletion: Settings, then Delete my account. Type DELETE and confirm. The account and every workspace only that person uses are deleted at once.
 
-Purchases: none. The app shows no prices, plans or upgrade buttons.
+Purchases: none. The app has no in-app purchases, shows no prices or upgrade buttons, and workspace billing is read only on mobile (App Store 3.1.1).
 Sign in: the sign in page offers email and password, plus Google, Apple and GitHub. Sign in with Apple is offered.
+Biometrics: Settings includes an optional local App Lock (Face ID, Touch ID or passcode); biometric checks run strictly on the device and no biometric data leaves the phone.
+Feedback: Settings includes an optional Founder Feedback sheet where signed-in users can send a note and optional rating.
 Encryption: standard HTTPS only (ITSAppUsesNonExemptEncryption is false).
-AI: the app has no AI of its own. A workspace may connect its own AI agent; the app shows what an agent asks to send so a person can approve it.
+AI: AI features are optional and workspace-scoped. Workspace AI (Ask AI) answers questions using only items the signed-in user can open, within a daily allowance or with a workspace's own key. Messages that connected AI agents prepare wait in the Approvals queue until a person approves or rejects them. An admin can switch AI off for the entire workspace at any time.
 ```
 
 ## Pricing and availability

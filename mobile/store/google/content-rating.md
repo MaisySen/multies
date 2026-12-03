@@ -14,4 +14,6 @@ Category: Utility, Productivity, Communication or Other.
 
 Expected before submitting: Everyone, PEGI 3, G, with a Users Interact note.
 
-Result (submitted in Play Console on 25 Oct 2026): IARC 12+. The answers above were entered as written; the higher rating comes from users being able to exchange mail and chat with each other. Answer again if features change.
+Updated 4 December 2026.
+
+Result (submitted in Play Console on 25 Oct 2026): IARC 12+. The answers above remain unchanged: users interact privately inside workspaces via email and team chat; optional Workspace AI answers questions scoped to items the user can open, with no public AI chat or user-facing digital purchases. Answer again if store-visible features change.

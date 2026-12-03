@@ -72,7 +72,7 @@ export default function Settings() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="settings-screen">
     <ScreenHeader title={tr("m.settings.settings")} />
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl + space.xl }}>
       <Card style={{ marginHorizontal: space.lg, marginTop: space.md, flexDirection: "row", gap: space.md, alignItems: "center" }}>
         <Avatar name={me?.user.name || me?.user.email || "?"} size={48} />
         <View style={{ flex: 1, gap: 2 }}>
