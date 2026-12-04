@@ -6,6 +6,26 @@ version. Round dates are UTC. Rounds 1 to 9 were reconstructed from `git log` af
 boundaries are approximate; from round 10 on, this file is updated in the same release.
 
 
+## Waves M7 to M10, Domain Connect, Mail Autoconfig and Feedback Box (2026-12-03)
+
+- Domain Connect and DNS setup (PRs `#107`, `#108`): Automatic nameserver provider detection, 1-click Domain Connect setup flow, and template/variable sync with upstream `Domain-Connect/Templates` PR `#3644`.
+- Mail app autoconfig and 1-click OTA workflow (PR `#106`): Apple Mail `.mobileconfig` autoconfig profiles, Exchange/Outlook autodiscover, and a 1-click GitHub Actions workflow for Mobile OTA (`1.10.23`).
+- Android edge-to-edge polish and Founder Feedback Box (PR `#105`, OTA `1.10.23`): In-app Founder Feedback Box (`POST /api/feedback`) in mobile Settings/Help/Legal and Android navigation bar safe-area fixes across chat, compose, tasks, docs, and meetings.
+- Calls, PiP and chat links overhaul (PR `#104`): Upgraded video calls, floating PiP dock, fixed rooms, participant status, and clickable app links inside chat.
+- Auto-deploy enabled: Set `AUTO_DEPLOY=true` so pushes to `main` advance automatically from staging to production once checks pass.
+
+## Wave K1 Ambient AI, Wave M6 Mobile Polish and OTA 1.10.22 (2026-12-02)
+
+- Wave M6 mobile UX and navigation deduplication (PRs `#102`, `#103`, OTA `1.10.22`): Merged overlapping More menu links, registered 9 missing signed-in screens, fixed Connections OAuth reconnect and disconnect confirmation prompts, and rebuilt Settings with grouped rows.
+- Wave K1 ambient AI sidecar and calm chrome (PR `#101`): Added the ambient AI sidecar, inline Doc AI editing, calm interface chrome, mobile width parity, and `44px` touch targets.
+- iOS TestFlight build `21` (PR `#100`): Submitted `1.10.0` build `21` with embedded `1.10.21` and updated `ws`/`miniflare` overrides to `8.23.1`.
+
+## Waves 1 to 4 Web Overhaul, Auth0 MFA Parity and Mobile MPAR5 (2026-12-02)
+
+- Mobile Tasks overhaul and 14 new native MPAR5 screens (PR `#96`, OTA `1.10.21` in PRs `#98`, `#99`): Space/Project/Sprint switching, inline quick add, Filter/Group/Sort/Saved Views, visible row quick actions, bulk updates, custom Board columns, Notifications inset fixes, plus native screens for Team Spaces, Company Lobby, Dashboards, Reports, AI Agents, AI Control Center, Templates, Link Library, Social Library/Analytics, Team, Connections, Domains, Admin Console, and Two-Step Security. Also switched `TIKTOK_MODE` to `"production"`.
+- Auth0 MFA & Passkeys parity (PR `#95`): Synced MFA and passkey management with Auth0 Management API v2, added `amr`/`auth_time` session tracking and `?stepup=mfa` step-up, and prevented split-brain local passkeys on Auth0-only deployments.
+- Web overhaul Wave 1 and What's New (PRs `#94`, `#97`): Unified Settings & nav discoverability, top-bar Ask AI (`/app/ai`), `@agent` DMs + typing indicators, Video Calls & PiP overhaul, Web Tasks viewport lock, and public/in-app What's New translations (`en`, `ne`, `hi`).
+
 ## MB-8 Create a personal or a shared address on a linked domain (2026-11-29)
 
 - Before this fix, every address that an admin created on a linked domain was a shared inbox (team mailbox). Owners and admins could open it. There was no way to create a private address for one person.

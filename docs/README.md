@@ -9,6 +9,8 @@
 | How we build and release | [sdlc.md](sdlc.md) |
 | Release handover and status, 28 November 2026 | [handover-2026-11-28.md](handover-2026-11-28.md) |
 | Release handover and status, 29 November 2026 | [handover-2026-11-29.md](handover-2026-11-29.md) |
+| Release handover and status, 30 November 2026 | [handover-2026-11-30.md](handover-2026-11-30.md) |
+| Release handover and status, 3 December 2026 | [handover-2026-12-03.md](handover-2026-12-03.md) |
 | Worker and browser release checks | [worker-release-safety.md](worker-release-safety.md) |
 | Tests and how to run them | [testing.md](testing.md) |
 | Runbooks | [deploy](runbooks/deploy.md), [rollback](runbooks/rollback.md), [incident response](runbooks/incident-response.md), [Sentry triage](runbooks/sentry-triage.md), [database backup and restore](runbooks/db-backup-restore.md), [domain and DNS](runbooks/domain-dns.md), [operator console](runbooks/operator-console.md) |
