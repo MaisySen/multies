@@ -14,7 +14,7 @@ Updated 4 December 2026. Follows the Fintex publishing playbook; store copy and 
 | Apple team | B85KQRQZW7 |
 | App Store Connect API key | Key ID GQ43YP4N5K, Issuer de0b7491-5b63-4b19-b34f-f7cea7fe5395, Admin |
 | Native store binary versions | 1.10.0 (`ios.buildNumber` 20 local / TestFlight build 21 uploaded, `android.versionCode` 16) |
-| Production OTA JS stream | 1.10.23+ (production channel; compatible with native runtimes `fe703a98` iOS and `5c9046a2` Android) |
+| Production OTA JS stream | 1.10.24+ (production channel; compatible with native runtimes `fe703a98` iOS and `5c9046a2` Android) |
 | Android SDK | target 36, minSdk 24, compile 37 |
 | Guideline 3.1.1 (IAP) | Zero in-app purchases (`mobile/src/app/billing.tsx` is read only, no purchase or web checkout links) |
 | Copyright | © 2026 Fintex Australia Pty Ltd |

@@ -3,6 +3,11 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.24 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 4 Dec 2026
+
+- Team Spaces and Settings polish: fixed singular and plural counts across Team Spaces cards and widened Settings value labels so language names fit cleanly on smaller screens.
+- Android system navigation spacing: added extra bottom safe-area scroll room on Compose and Settings above 3-button Android navigation bars.
+
 ## 1.10.23 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 3 Dec 2026
 
 - Meetings, calls and chat links: smoother video call and picture-in-picture controls, clearer participant status, and reliable handling when opening Multies meeting rooms and app links shared inside chat.
