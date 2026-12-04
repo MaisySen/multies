@@ -26,6 +26,7 @@ describe("ANALYTICS-PH config", () => {
     expect(productAnalyticsConfig({ ...ON, POSTHOG_KEY: "nope" })).toBeNull();
     expect(productAnalyticsConfig({ ...ON, ANALYTICS_HASH_KEY: "short" })).toBeNull();
     expect(productAnalyticsConfig({ ...ON, POSTHOG_HOST: "http://eu.i.posthog.com" })).toBeNull();
+    expect(productAnalyticsConfig({ ANALYTICS_PH: "on", POSTHOG_KEY: KEY, ANALYTICS_HASH_KEY: HASH })).toMatchObject({ key: KEY, host: "https://us.i.posthog.com" });
     expect(productAnalyticsConfig(ON)).toMatchObject({ key: KEY, host: "https://eu.i.posthog.com" });
     expect(loadConfig({}).productAnalytics).toBeNull();
   });

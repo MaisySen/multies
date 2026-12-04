@@ -24,7 +24,7 @@ export function productAnalyticsConfig(env: Record<string, string | undefined>):
   if (!on(env.ANALYTICS_PH)) return null;
   const key = env.POSTHOG_KEY?.trim() ?? "";
   const hashKey = env.ANALYTICS_HASH_KEY?.trim() ?? "";
-  let host = (env.POSTHOG_HOST?.trim() || "https://eu.i.posthog.com").replace(/\/+$/, "");
+  let host = (env.POSTHOG_HOST?.trim() || "https://us.i.posthog.com").replace(/\/+$/, "");
   try { if (new URL(host).protocol !== "https:") return null; } catch { return null; }
   if (!/^phc_[A-Za-z0-9]{20,}$/.test(key) || hashKey.length < 32) return null;
   const exclude = (env.ANALYTICS_EXCLUDE ?? "vv8k").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);

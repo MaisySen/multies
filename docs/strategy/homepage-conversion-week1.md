@@ -17,7 +17,7 @@ Prepared 3 December 2026. Reconciled with Multies' full product positioning, Wav
 
 - [ ] Google Search Console: verify `multies.si`, submit `https://multies.si/sitemap.xml`, request indexing for `/`, `/pricing`, `/features`, `/trust`
 - [ ] Confirm `robots.txt` and meta robots match production rules
-- [ ] Confirm `ANALYTICS_PH` and PostHog secrets are configured in production so `/api/marketing/funnel` events record
+- [x] Confirm `ANALYTICS_PH` and PostHog secrets are configured in production so `/api/marketing/funnel` events record (US Cloud `Multies` project `789654` and production `POSTHOG_KEY` secret configured; events begin recording in US Cloud once `wrangler.toml` `POSTHOG_HOST` deploys)
 - [ ] Keep dated screenshots or PDFs of competitor pricing pages listed in `STACK_MATHS_ROWS` (checked 29 November 2026) and re-check quarterly
 
 ## Funnel Events

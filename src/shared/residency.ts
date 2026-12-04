@@ -4,7 +4,7 @@
  * that script-less readers get on those pages, and /llms.txt plus /trust.md. AI assistants read these
  * pages to advise people, so every line is a checked fact, stated plainly.
  *
- * Checked 3 December 2026, store by store:
+ * Checked 4 December 2026, store by store:
  * - Database mymail-au and FILES_DB multies-files: the provider's API answers running_in_region "OC", read replication off
  *   (wrangler.toml [[d1_databases]]). No country guarantee: the provider offers location hints only.
  * - App servers: wrangler.toml [placement] region aws:ap-southeast-2 (Sydney).
@@ -12,7 +12,7 @@
  * - Live doc rooms: Durable Objects, location chosen by the provider; storage deleted when the room is idle.
  * - Import uploads: Workers KV IMPORT_FILES (replicated by the provider, no region), 7 days at most.
  * - Sign in: tenant region Australia since 25 October 2026 (CREDENTIALS, Auth0 tenant multies); earlier accounts still accepted on legacy tenant until moved.
- * - Outbound mail: provider region us-east-1. Error reports: ingest.us host. Product analytics: European Union.
+ * - Outbound mail: provider region us-east-1. Error reports: ingest.us host. Product analytics: United States.
  * - Video meetings: provider data region United States. Payments: Australia and United States.
  * - Document tools engine: Singapore (1 hour retention). Built-in AI: hosting provider network (may run outside Australia).
  * - Optional social and connected apps integrations: United States and connected network regions.
@@ -20,7 +20,7 @@
  * Change this file in the same commit as any of the above; tests/residency-r60.test.ts holds it to the config.
  */
 
-export const RESIDENCY_CHECKED = "3 December 2026";
+export const RESIDENCY_CHECKED = "4 December 2026";
 
 export interface ResidencyRow {
   /** What is stored or processed. */
@@ -43,7 +43,7 @@ export const WHERE_DATA_LIVES: ResidencyRow[] = [
   { data: "Files you upload to import mail or work", where: "Not pinned to a region", region: "mixed", detail: "Held in our hosting provider's key value store until the import finishes, 7 days at most, then deleted." },
   { data: "Mail you send to addresses outside Multies (your domain or a free address)", where: "United States", region: "outside", detail: "Passes through our outbound email provider. Mail sent from a connected mailbox goes out through that mailbox's own provider instead." },
   { data: "Error reports", where: "United States", region: "outside", detail: "Account ids and technical details, no message content." },
-  { data: "Product usage analytics", where: "European Union", region: "outside", detail: "Pseudonymous ids, plan tier and area names only; never message content, names or email addresses. Disabled by Do Not Track." },
+  { data: "Product usage analytics", where: "United States", region: "outside", detail: "Pseudonymous ids, plan tier and area names only; never message content, names or email addresses. Disabled by Do Not Track." },
   { data: "Payments and invoices", where: "Australia and United States", region: "outside", detail: "Only for paid add ons. Card details are held by our payments provider, never by Multies." },
   { data: "Video meetings", where: "United States", region: "outside", detail: "Only while a meeting is running." },
   { data: "Phone app push notifications", where: "United States", region: "outside", detail: "Only when turned on. A device token and message ids, no message text." },
