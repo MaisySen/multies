@@ -9,7 +9,8 @@ export const MOCK_COMPOSIO_HOST = "composio.mock";
 
 interface MockAccount { id: string; user_id: string; status: string; toolkit: { slug: string }; auth_config: { id: string }; alias: string | null; created_at: string; data: Record<string, unknown> }
 
-const TOOLKITS: Record<string, { auth_schemes: string[]; composio_managed_auth_schemes: string[] }> = {
+interface MockFieldDef { name: string; displayName: string; description: string; type: string; required: boolean }
+const TOOLKITS: Record<string, { auth_schemes: string[]; composio_managed_auth_schemes: string[]; fields?: MockFieldDef[] }> = {
   facebook: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
   instagram: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
   linkedin: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
@@ -17,10 +18,53 @@ const TOOLKITS: Record<string, { auth_schemes: string[]; composio_managed_auth_s
   reddit: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
   gmail: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
   slack: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
-  telegram: { auth_schemes: ["API_KEY"], composio_managed_auth_schemes: [] },
+  github: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  clickup: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  notion: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  linear: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  hubspot: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  googlecalendar: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  discord: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] },
+  dcr_demo_mcp: { auth_schemes: ["DCR_OAUTH"], composio_managed_auth_schemes: [] },
+  telegram: {
+    auth_schemes: ["API_KEY"],
+    composio_managed_auth_schemes: [],
+    fields: [{ name: "bot_token", displayName: "Bot token", description: "Telegram BotFather token", type: "string", required: true }],
+  },
+  jira: {
+    auth_schemes: ["API_KEY"],
+    composio_managed_auth_schemes: [],
+    fields: [
+      { name: "subdomain", displayName: "Atlassian subdomain", description: "Your company.atlassian.net host", type: "string", required: true },
+      { name: "api_token", displayName: "API token", description: "Atlassian API token", type: "string", required: true },
+    ],
+  },
   twitter: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: [] },
   youtube: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"] }, // R132: managed sign in, as on the platform
   google_business_profile: { auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: [] }, // R132: no managed sign in (held)
+};
+
+const MOCK_TOOLS: Record<string, { slug: string; name: string; description: string; input_parameters: Record<string, unknown> }[]> = {
+  github: [
+    { slug: "GITHUB_LIST_REPOS", name: "List repositories", description: "List repositories for the signed-in account.", input_parameters: { type: "object", properties: { per_page: { type: "number" } } } },
+    { slug: "GITHUB_CREATE_ISSUE", name: "Create an issue", description: "Open a GitHub issue in a repository.", input_parameters: { type: "object", properties: { owner: { type: "string" }, repo: { type: "string" }, title: { type: "string" } }, required: ["owner", "repo", "title"] } },
+  ],
+  clickup: [
+    { slug: "CLICKUP_GET_SPACES", name: "List spaces", description: "List ClickUp spaces in a team.", input_parameters: { type: "object", properties: { team_id: { type: "string" } } } },
+    { slug: "CLICKUP_CREATE_TASK", name: "Create task", description: "Create a ClickUp task in a list.", input_parameters: { type: "object", properties: { list_id: { type: "string" }, name: { type: "string" } }, required: ["list_id", "name"] } },
+  ],
+  notion: [
+    { slug: "NOTION_SEARCH_PAGES", name: "Search pages and databases", description: "Search Notion pages and databases.", input_parameters: { type: "object", properties: { query: { type: "string" } } } },
+    { slug: "NOTION_CREATE_PAGE", name: "Create page", description: "Create a page inside a Notion database.", input_parameters: { type: "object", properties: { database_id: { type: "string" }, title: { type: "string" } }, required: ["database_id", "title"] } },
+  ],
+  slack: [
+    { slug: "SLACK_LIST_CHANNELS", name: "List channels", description: "List public and private Slack channels.", input_parameters: { type: "object", properties: { limit: { type: "number" } } } },
+    { slug: "SLACK_SEND_MESSAGE", name: "Send message", description: "Post a message to a Slack channel.", input_parameters: { type: "object", properties: { channel: { type: "string" }, text: { type: "string" } }, required: ["channel", "text"] } },
+  ],
+  telegram: [
+    { slug: "TELEGRAM_GET_ME", name: "Get bot info", description: "Read basic information for this Telegram bot.", input_parameters: { type: "object", properties: {} } },
+    { slug: "TELEGRAM_SEND_MESSAGE", name: "Send message", description: "Send a Telegram message to a chat.", input_parameters: { type: "object", properties: { chat_id: { type: "string" }, text: { type: "string" } }, required: ["chat_id", "text"] } },
+  ],
 };
 
 export interface MockComposioState {
@@ -101,6 +145,14 @@ function execute(state: MockComposioState, slug: string, body: { connected_accou
     case "INSTAGRAM_CREATE_CAROUSEL_CONTAINER": return acct.data.noCarousel ? json({ data: {}, successful: false, error: "carousel refused" }) : Array.isArray(args.children) && args.children.length >= 2 ? ok({ id: nid("car") }) : json({ data: {}, successful: false, error: "needs 2 children" });
     case "INSTAGRAM_CREATE_POST": return ok({ id: nid("igp"), permalink: "https://www.instagram.com/p/mock/" });
     case "REDDIT_CREATE_REDDIT_POST": return ok({ json: { data: { url: "https://www.reddit.com/r/test/comments/mock/" } } });
+    case "GITHUB_LIST_REPOS": return ok({ items: [{ id: 1, full_name: "acme/multies", private: false }] });
+    case "GITHUB_CREATE_ISSUE": return ok({ id: 101, html_url: "https://github.com/acme/multies/issues/101", title: args.title ?? "Issue" });
+    case "CLICKUP_GET_SPACES": return ok({ spaces: [{ id: "sp_1", name: "Platform" }] });
+    case "NOTION_SEARCH_PAGES": return ok({ results: [{ id: "db_1", object: "database", title: [{ plain_text: "Roadmap" }] }] });
+    case "SLACK_LIST_CHANNELS": return ok({ channels: [{ id: "C100", name: "general" }] });
+    case "SLACK_SEND_MESSAGE": return ok({ ts: "1796000000.000100", channel: args.channel ?? "C100" });
+    case "TELEGRAM_GET_ME": return ok({ id: 999, username: "acme_bot" });
+    case "TELEGRAM_SEND_MESSAGE": return ok({ message_id: 42, chat_id: args.chat_id ?? "1" });
     default:
       if (/CREATE|POST|PIN/.test(slug)) return ok({ id: nid("post") });
       return json({ error: { message: "unknown tool" } }, 404);
@@ -174,6 +226,25 @@ function proxy(state: MockComposioState, body: { connected_account_id?: string; 
     return net(404, { error: { code: 404, message: "Not found" } });
   }
   if (u.hostname === "api.pinterest.com") return acct.data.expired ? net(401, { code: 2, message: "Authentication failed." }) : net(200, { username: "acme", account_type: "BUSINESS" });
+  if (u.hostname === "oauth.reddit.com" && u.pathname.endsWith("/api/v1/me")) return acct.data.expired ? net(401, { message: "Unauthorized" }) : net(200, { id: "rd_1", name: "acme_reddit" });
+  if (u.hostname === "api.github.com" && u.pathname === "/user") return acct.data.expired ? net(401, { message: "Bad credentials" }) : net(200, { id: 42, login: "acme-dev", name: "Acme Dev", avatar_url: "https://images.example.com/gh.png" });
+  if (u.hostname === "api.clickup.com") {
+    if (acct.data.expired) return net(401, { err: "Token invalid" });
+    if (u.pathname === "/api/v2/user") return net(200, { user: { id: 10, username: "Ada ClickUp", email: "ada@acme.io" } });
+    if (u.pathname === "/api/v2/team") return net(200, { teams: [{ id: "tm_1", name: "Acme Team" }] });
+    if (/\/team\/[^/]+\/space$/.test(u.pathname)) return net(200, { spaces: [{ id: "sp_1", name: "Engineering" }] });
+    if (/\/space\/[^/]+\/list$/.test(u.pathname)) return net(200, { lists: [{ id: "cu_list_1", name: "Backlog" }] });
+    if (/\/list\/[^/]+\/task$/.test(u.pathname)) return net(200, { tasks: [{ id: "cu_t1", name: "Fix Composio OAuth", status: { status: "in progress" }, priority: { priority: "high" }, url: "https://app.clickup.com/t/cu_t1" }], last_page: true });
+  }
+  if (u.hostname === "api.notion.com") {
+    if (acct.data.expired) return net(401, { message: "API token is invalid." });
+    if (u.pathname === "/v1/users/me") return net(200, { id: "nt_u1", name: "Acme Notion" });
+    if (u.pathname === "/v1/search" && method === "POST") return net(200, { results: [{ id: "11111111111111111111111111111111", object: "database", title: [{ plain_text: "Multies Hub" }] }] });
+    if (/\/v1\/databases\/[^/]+\/query$/.test(u.pathname) && method === "POST") {
+      return net(200, { results: [{ id: "nt_p1", url: "https://notion.so/nt_p1", properties: { Name: { type: "title", title: [{ plain_text: "Ship Connections" }] }, Status: { type: "status", status: { name: "In progress" } } } }], has_more: false, next_cursor: null });
+    }
+  }
+  if (u.hostname === "slack.com" && u.pathname === "/api/auth.test") return acct.data.expired ? net(200, { ok: false, error: "invalid_auth" }) : net(200, { ok: true, user_id: "U1", team_id: "T1", user: "ada", team: "Acme" });
   // SOCFIX: LinkedIn image bytes go to the upload address LinkedIn gave (data.noUpload makes it refuse).
   if (u.hostname === "www.linkedin.com" && u.pathname.startsWith("/dms-uploads/") && method === "PUT") return acct.data.noUpload ? net(400, { message: "upload refused" }) : body.binary_body?.base64 ? net(201, "") : net(400, { message: "no bytes" });
   if (u.hostname === "api.linkedin.com") {
@@ -220,12 +291,26 @@ export function handleMockComposio(state: MockComposioState, req: { method: stri
   if (method === "GET" && (m = path.match(/^\/toolkits\/([\w-]+)$/))) {
     const t = TOOLKITS[m[1]!];
     // Shaped like the live single toolkit read (checked 31 Oct 2026): no auth_schemes field, the ways to sign in
-    // come as composio_managed_auth_schemes and auth_config_details[].mode.
-    return t ? json({ slug: m[1], name: m[1], composio_managed_auth_schemes: t.composio_managed_auth_schemes, auth_config_details: t.auth_schemes.map((mode) => ({ mode })) }) : json({ error: "not found" }, 404);
+    // come as composio_managed_auth_schemes and auth_config_details[].mode (with optional fields for key/custom setup).
+    return t ? json({
+      slug: m[1],
+      name: m[1],
+      composio_managed_auth_schemes: t.composio_managed_auth_schemes,
+      auth_config_details: t.auth_schemes.map((mode) => ({
+        mode,
+        ...(t.fields ? { fields: { connected_account_initiation: { required: t.fields.filter((f) => f.required), optional: t.fields.filter((f) => !f.required) } } } : {}),
+      })),
+    }) : json({ error: "not found" }, 404);
+  }
+  if (method === "GET" && path === "/tools") {
+    const slug = url.searchParams.get("toolkit_slug") ?? "";
+    const q = (url.searchParams.get("search") ?? "").toLowerCase();
+    const list = (MOCK_TOOLS[slug] ?? []).filter((t) => !q || t.slug.toLowerCase().includes(q) || t.name.toLowerCase().includes(q));
+    return json({ items: list });
   }
   if (method === "GET" && path === "/auth_configs") {
     const slug = url.searchParams.get("toolkit_slug");
-    return json({ items: state.authConfigs.filter((c) => c.toolkit === slug).map((c) => ({ id: c.id, toolkit: { slug: c.toolkit }, is_composio_managed: c.managed, auth_scheme: c.scheme, status: "ENABLED" })) });
+    return json({ items: state.authConfigs.filter((c) => c.toolkit === slug).map((c) => ({ id: c.id, toolkit: { slug: c.toolkit }, is_composio_managed: c.managed, auth_scheme: c.scheme, status: "ENABLED" })), next_cursor: null });
   }
   if (method === "POST" && path === "/auth_configs") {
     const slug = String((body.toolkit as { slug?: string })?.slug ?? "");
@@ -234,6 +319,17 @@ export function handleMockComposio(state: MockComposioState, req: { method: stri
     const id = nid("ac");
     state.authConfigs.push({ id, toolkit: slug, managed, scheme: managed ? "OAUTH2" : String(ac?.authScheme ?? "") });
     return json({ toolkit: { slug }, auth_config: { id } }, 201);
+  }
+  if (method === "POST" && path === "/connected_accounts") {
+    const acId = String((body.auth_config as { id?: string })?.id ?? "");
+    const ac = state.authConfigs.find((c) => c.id === acId);
+    if (!ac) return json({ error: "no auth config" }, 400);
+    const conn = (body.connection ?? {}) as { user_id?: string; state?: { val?: Record<string, unknown> } };
+    const userId = String(conn.user_id ?? body.user_id ?? "");
+    const id = nid("ca");
+    const alias = typeof body.alias === "string" && body.alias.trim() ? body.alias.trim().slice(0, 80) : null;
+    state.accounts.set(id, { id, user_id: userId, status: "ACTIVE", toolkit: { slug: ac.toolkit }, auth_config: { id: ac.id }, alias, created_at: new Date().toISOString(), data: { ...(conn.state?.val ?? {}), secret: "mock-secret-token" } });
+    return json(state.accounts.get(id), 201);
   }
   if (method === "POST" && path === "/connected_accounts/link") {
     const ac = state.authConfigs.find((c) => c.id === body.auth_config_id);

@@ -547,9 +547,11 @@ export function useConnectionActions() {
   const { api } = useSession();
   const qc = useQueryClient();
   const sync = useMutation({ mutationFn: (id: string) => api.syncConnection(id), onSettled: () => refreshAddresses(qc) });
+  const verify = useMutation({ mutationFn: (v: { id: string; code: string }) => api.verifyConnection(v.id, v.code), onSuccess: () => refreshAddresses(qc) });
+  const resendVerify = useMutation({ mutationFn: (id: string) => api.resendConnectionCode(id) });
   const remove = useMutation({ mutationFn: (id: string) => api.removeConnection(id), onSuccess: () => refreshAddresses(qc) });
   const reconnect = useMutation({ mutationFn: (v: { id: string; password: string }) => api.reconnect(v.id, v.password), onSuccess: () => refreshAddresses(qc) });
-  return { sync, remove, reconnect };
+  return { sync, verify, resendVerify, remove, reconnect };
 }
 
 /** R26: the name check while typing, 400 ms after the last key, only for names that pass the local rules. */

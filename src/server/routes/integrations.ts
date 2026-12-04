@@ -15,6 +15,16 @@ const social = () => import("../services/integrations/social");
 
 // Built once per isolate (zod schema construction is real CPU on a warm request).
 const ConnectBody = z.object({ app: z.string().regex(/^[a-z0-9_]{1,64}$/) });
+const ConnectFieldsBody = z.object({
+  app: z.string().regex(/^[a-z0-9_]{1,64}$/),
+  fields: z.record(z.string().min(1).max(64), z.string().max(2000)),
+  label: z.string().max(80).nullable().optional(),
+});
+const ConfirmBody = z.object({ replacesAccountId: z.string().max(64).nullable().optional() }).optional();
+const ExecuteToolBody = z.object({
+  toolSlug: z.string().regex(/^[A-Z0-9_]{2,120}$/i),
+  args: z.record(z.string().max(120), z.unknown()).default({}),
+});
 const ImageBody = z.object({ contentType: z.string().max(64), dataB64: z.string().min(1).max(1_400_000) });
 const PostBody = z.object({
   text: z.string().max(6000),
@@ -86,12 +96,38 @@ export function appConnectionRoutes() {
       return c.json({ available: !!c.var.deps.config.integrations.composio, canManage: isAdmin(c.var.auth) });
     })
     .get("/accounts", async (c) => c.json({ accounts: await (await svc()).listAccounts(c.var.deps, c.var.auth) }))
+    .get("/requirements/:app", async (c) => c.json(await (await svc()).inspectConnectRequirements(c.var.deps, c.var.auth, c.req.param("app"))))
     .post("/connect", async (c) => {
       const b = await parseBody(c, ConnectBody);
       return c.json(await (await svc()).startConnect(c.var.deps, c.var.auth, b.app, clientIp(c)), 201);
     })
-    .post("/accounts/:id/confirm", async (c) => c.json({ account: await (await svc()).confirmConnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c)) }))
+    .post("/connect/fields", async (c) => {
+      const b = await parseBody(c, ConnectFieldsBody);
+      return c.json({ account: await (await svc()).connectWithFields(c.var.deps, c.var.auth, b.app, b.fields, b.label, clientIp(c)) }, 201);
+    })
+    .post("/accounts/:id/confirm", async (c) => {
+      let replaces: string | null | undefined;
+      try {
+        const raw = await c.req.json();
+        replaces = ConfirmBody.parse(raw)?.replacesAccountId;
+      } catch { replaces = undefined; }
+      return c.json({ account: await (await svc()).confirmConnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c), replaces) });
+    })
     .post("/accounts/:id/reconnect", async (c) => c.json(await (await svc()).reconnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c))))
+    .post("/accounts/:id/test", async (c) => c.json(await (await svc()).testAccountConnection(c.var.deps, c.var.auth, c.req.param("id"))))
+    .post("/health", async (c) => {
+      const s = await svc();
+      const accounts = await s.listAccounts(c.var.deps, c.var.auth, { readOnly: true });
+      const results = await Promise.all(accounts.slice(0, 20).map((a) => s.testAccountConnection(c.var.deps, c.var.auth, a.id).catch(() => ({
+        ok: a.status === "active", accountId: a.id, app: a.app, status: a.status, code: null, message: a.status === "active" ? "Active" : "Needs attention", profile: null, toolCount: null, checkedAt: c.var.deps.now().toISOString(),
+      }))));
+      return c.json({ results });
+    })
+    .get("/accounts/:id/tools", async (c) => c.json(await (await svc()).listAccountTools(c.var.deps, c.var.auth, c.req.param("id"), c.req.query("q") ?? c.req.query("search"))))
+    .post("/accounts/:id/execute", async (c) => {
+      const b = await parseBody(c, ExecuteToolBody);
+      return c.json(await (await svc()).executeAccountTool(c.var.deps, c.var.auth, c.req.param("id"), b.toolSlug, b.args, clientIp(c)));
+    })
     .delete("/accounts/:id", async (c) => c.json(await (await svc()).disconnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c))))
     .get("/accounts/:id/targets", async (c) => {
       const s = await svc();

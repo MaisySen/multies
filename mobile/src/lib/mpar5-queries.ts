@@ -7,9 +7,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "./session";
 import { keys } from "./queries";
-import { signInInBrowser, socialKeys } from "./social-queries";
+import { APPS_RETURN, SOCIAL_RETURN, signInInBrowser, socialKeys } from "./social-queries";
 import type { Task, TaskCreate } from "@/api/types";
-import type { ConnectedAccountView } from "./social";
+import { canPostTo, type ConnectedAccountView, type DirectStatusResponse } from "./social";
 import type { ConnectionView } from "./mail-connect";
 import type {
   AccountSessionItem,
@@ -396,7 +396,7 @@ export function useSocialLibrary() {
     retry,
   });
   const add = useMutation({
-    mutationFn: (body: { title: string; caption?: string; url?: string }) =>
+    mutationFn: (body: { kind: "image" | "caption" | "hashtags"; name: string; body?: string | null; campaign?: string | null }) =>
       transport.request("POST", "/social/library", body),
     onSuccess: () => qc.invalidateQueries({ queryKey: mpar5Keys.socialLibrary }),
   });
@@ -407,7 +407,7 @@ export function useSocialLibrary() {
   return { ...q, add, remove };
 }
 
-export function useSocialAnalytics(range = "30d") {
+export function useSocialAnalytics(range: "7" | "30" | "90" = "30") {
   const { transport } = useSession();
   const qc = useQueryClient();
   const q = useQuery({
@@ -468,11 +468,25 @@ export function useConnectionsHub() {
     select: (d) => d.accounts ?? [],
     retry,
   });
+  const directStatus = useQuery({
+    queryKey: ["mpar5", "directStatus"],
+    queryFn: () => transport.request<DirectStatusResponse>("GET", "/direct/status"),
+    retry,
+  });
+  const testApp = useMutation({
+    mutationFn: (id: string) => api.testApp(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts }),
+  });
   const reconnectApp = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async (v: string | { id: string; app?: string }) => {
+      const id = typeof v === "string" ? v : v.id;
+      const app = typeof v === "string" ? undefined : v.app;
       const r = await api.reconnectApp(id);
-      await signInInBrowser(r.redirectUrl);
-      try { return (await api.confirmApp(id)).account; } catch { return null; }
+      const returnUrl = app && (canPostTo(app) || app === "youtube") ? SOCIAL_RETURN : APPS_RETURN;
+      await signInInBrowser(r.redirectUrl, returnUrl);
+      const nextId = r.accountId || id;
+      const replaces = nextId !== id ? id : undefined;
+      try { return (await api.confirmApp(nextId, replaces)).account; } catch { return null; }
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts });
@@ -489,7 +503,7 @@ export function useConnectionsHub() {
       void qc.invalidateQueries({ queryKey: mpar5Keys.appStatus });
     },
   });
-  return { mailConns, appStatus, appAccounts, reconnectApp, disconnectApp };
+  return { mailConns, appStatus, appAccounts, directStatus, testApp, reconnectApp, disconnectApp };
 }
 
 export function useDomains() {

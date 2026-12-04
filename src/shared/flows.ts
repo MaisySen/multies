@@ -7,7 +7,7 @@
 export const FLOW_TRIGGERS = ["manual", "task_created", "status_changed", "form_submitted", "booking_made", "page_changed", "feed_item"] as const;
 export type FlowTrigger = (typeof FLOW_TRIGGERS)[number];
 
-export const FLOW_ACTIONS = ["create_task", "notify", "post_to_channel", "send_webhook", "add_to_digest", "set_status", "set_priority", "add_label"] as const;
+export const FLOW_ACTIONS = ["create_task", "notify", "post_to_channel", "send_webhook", "run_app_action", "add_to_digest", "set_status", "set_priority", "add_label"] as const;
 export type FlowAction = (typeof FLOW_ACTIONS)[number];
 /** Actions that change the task that started the run; only task triggers can use them. */
 export const TASK_ONLY_ACTIONS: readonly FlowAction[] = ["set_status", "set_priority", "add_label"];
@@ -35,7 +35,7 @@ export const TRIGGER_LABEL: Record<FlowTrigger, string> = {
 };
 export const ACTION_LABEL: Record<FlowAction, string> = {
   create_task: "Make a task", notify: "Notify people", post_to_channel: "Post in a channel", send_webhook: "Send to a webhook",
-  add_to_digest: "Add to an email digest", set_status: "Move the task", set_priority: "Set priority", add_label: "Add a label",
+  run_app_action: "Run a connected app action", add_to_digest: "Add to an email digest", set_status: "Move the task", set_priority: "Set priority", add_label: "Add a label",
 };
 export const KIND_LABEL: Record<NodeKind, string> = { trigger: "Trigger", condition: "Condition", wait: "Wait", approval: "Approval", action: "Action", stop: "Stop" };
 
@@ -212,6 +212,7 @@ export function validateGraph(g: FlowGraph): GraphProblem[] {
       else if (TASK_ONLY_ACTIONS.includes(a) && t && !TASK_TRIGGERS.includes(t.config.trigger as FlowTrigger)) out.push({ nodeId: n.id, message: `${ACTION_LABEL[a]} works only when a task starts the flow.` });
       if (a === "post_to_channel" && !n.config.channelId) out.push({ nodeId: n.id, message: "Pick a channel to post in." });
       if (a === "send_webhook" && !n.config.endpointId) out.push({ nodeId: n.id, message: "Pick a webhook to send to, or add one in Settings, Connections, Webhooks." });
+      if (a === "run_app_action" && (!n.config.accountId || !n.config.toolSlug)) out.push({ nodeId: n.id, message: "Pick a connected app and action to run." });
     }
     if (n.kind === "condition") {
       const rules = (n.config.rules as ConditionRule[] | undefined) ?? [];

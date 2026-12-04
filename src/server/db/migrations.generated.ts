@@ -2169,9 +2169,16 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
   {
     "name": "0204_app_feedback",
     "statements": [
-      "CREATE TABLE IF NOT EXISTS `app_feedback` (\n  `id` text PRIMARY KEY NOT NULL,\n  `org_id` text NOT NULL,\n  `user_id` text NOT NULL,\n  `user_email` text NOT NULL,\n  `user_name` text,\n  `kind` text NOT NULL DEFAULT 'feedback',\n  `rating` integer,\n  `message` text NOT NULL,\n  `page_path` text,\n  `platform` text NOT NULL DEFAULT 'web',\n  `app_version` text,\n  `status` text NOT NULL DEFAULT 'new',\n  `operator_note` text,\n  `reviewed_by` text,\n  `reviewed_at` integer,\n  `created_at` integer NOT NULL\n);",
+      "CREATE TABLE IF NOT EXISTS `app_feedback` (\r\n  `id` text PRIMARY KEY NOT NULL,\r\n  `org_id` text NOT NULL,\r\n  `user_id` text NOT NULL,\r\n  `user_email` text NOT NULL,\r\n  `user_name` text,\r\n  `kind` text NOT NULL DEFAULT 'feedback',\r\n  `rating` integer,\r\n  `message` text NOT NULL,\r\n  `page_path` text,\r\n  `platform` text NOT NULL DEFAULT 'web',\r\n  `app_version` text,\r\n  `status` text NOT NULL DEFAULT 'new',\r\n  `operator_note` text,\r\n  `reviewed_by` text,\r\n  `reviewed_at` integer,\r\n  `created_at` integer NOT NULL\r\n);",
       "CREATE INDEX IF NOT EXISTS `app_feedback_status_created_idx` ON `app_feedback` (`status`, `created_at`);",
       "CREATE INDEX IF NOT EXISTS `app_feedback_org_created_idx` ON `app_feedback` (`org_id`, `created_at`);"
+    ]
+  },
+  {
+    "name": "0205_work_sync_composio_schedule",
+    "statements": [
+      "-- Wave 4 (Work Sync overhaul): optional Composio OAuth account link and scheduled auto-sync interval.\n\nALTER TABLE `work_sync_connections` ADD `composio_account_id` text;",
+      "ALTER TABLE `work_sync_connections` ADD `sync_interval_minutes` integer DEFAULT 0 NOT NULL;"
     ]
   }
 ];

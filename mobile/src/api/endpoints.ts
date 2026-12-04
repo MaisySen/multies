@@ -169,6 +169,8 @@ export function endpoints(t: Transport) {
     /** Tests again, saves (password encrypted on the server) and starts the first sync. */
     connect: (input: ConnectInput) => t.request<{ connection: ConnectionView }>("POST", "/connections", input),
     syncConnection: (id: string) => t.request<{ result: { stored: number; more: boolean; error: string | null; skipped: string | null }; connection?: ConnectionView }>("POST", `/connections/${encodeURIComponent(id)}/sync`, {}),
+    verifyConnection: (id: string, code: string) => t.request<{ connection: ConnectionView }>("POST", `/connections/${encodeURIComponent(id)}/verify`, { code }),
+    resendConnectionCode: (id: string) => t.request<{ ok: boolean }>("POST", `/connections/${encodeURIComponent(id)}/verify/resend`, {}),
     reconnect: (id: string, password: string) => t.request<{ connection: ConnectionView }>("PUT", `/connections/${encodeURIComponent(id)}`, { password }),
     /** Stops syncing and deletes the stored password. */
     removeConnection: (id: string) => t.request<unknown>("DELETE", `/connections/${encodeURIComponent(id)}`),
@@ -202,8 +204,9 @@ export function endpoints(t: Transport) {
     appAccounts: () => t.request<{ accounts: ConnectedAccountView[] }>("GET", "/apps/accounts"),
     /** Starts a sign in with the network. The phone opens redirectUrl in the browser, then confirms. */
     connectApp: (app: string) => t.request<{ redirectUrl: string; accountId: string }>("POST", "/apps/connect", { app }),
-    confirmApp: (id: string) => t.request<{ account: ConnectedAccountView }>("POST", `/apps/accounts/${encodeURIComponent(id)}/confirm`, {}),
-    reconnectApp: (id: string) => t.request<{ redirectUrl: string }>("POST", `/apps/accounts/${encodeURIComponent(id)}/reconnect`, {}),
+    confirmApp: (id: string, replacesAccountId?: string) => t.request<{ account: ConnectedAccountView }>("POST", `/apps/accounts/${encodeURIComponent(id)}/confirm`, replacesAccountId ? { replacesAccountId } : {}),
+    reconnectApp: (id: string) => t.request<{ redirectUrl: string; accountId?: string }>("POST", `/apps/accounts/${encodeURIComponent(id)}/reconnect`, {}),
+    testApp: (id: string) => t.request<{ ok: boolean; code: string | null; message: string }>("POST", `/apps/accounts/${encodeURIComponent(id)}/test`, {}),
     appTargets: (id: string) => t.request<{ targets: TargetOption[] }>("GET", `/apps/accounts/${encodeURIComponent(id)}/targets`),
     directStatus: () => t.request<DirectStatusResponse>("GET", "/direct/status"),
 

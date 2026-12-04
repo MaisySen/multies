@@ -5536,6 +5536,8 @@ export const workSyncConnections = sqliteTable("work_sync_connections", {
   targetProjectId: text("target_project_id").references(() => projects.id, { onDelete: "set null" }),
   tokenEnc: text("token_enc").notNull(),
   tokenHint: text("token_hint").notNull(),
+  composioAccountId: text("composio_account_id"),
+  syncIntervalMinutes: integer("sync_interval_minutes").notNull().default(0),
   status: text("status", { enum: ["active", "paused", "error"] }).notNull().default("active"),
   lastSyncedAt: integer("last_synced_at"),
   lastError: text("last_error"),

@@ -1495,4 +1495,21 @@ The audit log (Activity, Audit log in the app; `GET /api/v1/agents/{id}/audit`; 
   - Audited Compliance Search (`POST /api/workspace-admin/compliance/search`, `GET /api/workspace-admin/compliance/searches`, `/export`) with required reason and owner notices.
   - Per-workspace OIDC and SAML 2.0 SSO (`GET /api/sso/discover`, `/metadata/:orgSlug`, `/start/:providerId`, `/oidc/:providerId/callback`, `POST /api/sso/saml/:orgSlug/acs`; config under `/api/workspace-admin/sso/providers`) and SCIM 2.0 bearer provisioning (`/api/scim/v2/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`, `/Users`, `/Groups`; tokens under `/api/workspace-admin/scim/tokens`).
 - **Tables R125 Rollup fields**: Computed `"rollup"` columns aggregate linked rows across a `link` field using `rollupOp` (`count`, `count_empty`, `count_not_empty`, `sum`, `avg`, `min`, `max`, `percent_checked`), enforce target table privacy in `present()`, and feed formulas.
-- **Direct ClickUp & Notion live work sync (`/api/work-sync`)**: Workspace admin person-session endpoints (`GET|POST /api/work-sync`, `PATCH|DELETE /api/work-sync/:id`, `GET /api/work-sync/:id/runs`, `POST /api/work-sync/:id/preview`, `POST /api/work-sync/:id/sync`) that store AES-GCM encrypted tokens (`tokenEnc`, returning only 4-character `tokenHint`), allowlist `api.clickup.com` and `api.notion.com`, and sync idempotently by `importKey`.
+- **Direct ClickUp & Notion live work sync (`/api/work-sync`)**: Workspace admin person-session endpoints (`GET|POST /api/work-sync`, `POST /api/work-sync/discover`, `PATCH|DELETE /api/work-sync/:id`, `GET /api/work-sync/:id/runs`, `POST /api/work-sync/:id/test`, `POST /api/work-sync/:id/preview`, `POST /api/work-sync/:id/sync`) that accept either AES-GCM encrypted API tokens (`tokenEnc`, returning only 4-character `tokenHint`) or a connected ClickUp/Notion OAuth account (`composioAccountId`), paginate full ClickUp task lists and Notion databases, support optional scheduled cron sync intervals (`syncIntervalMinutes`, 0 to 1440), allowlist `api.clickup.com` and `api.notion.com`, and sync idempotently by `importKey`.
+
+## Connected Apps, Tool Execution, Xero Multi-Tenant and AI Control (December 2026)
+
+- **Connected app requirements & direct fields (`/api/apps`)**:
+  - `GET /api/apps/requirements/:app`: Returns the connection mode (`oauth_redirect`, `direct_fields`, `direct_social`, or `native`), active auth scheme (`OAUTH2`, `DCR_OAUTH`, `OAUTH1`, `OAUTH1A`, `API_KEY`, `BEARER_TOKEN`, `BASIC`, `BASIC_WITH_JWT`, `GOOGLE_SERVICE_ACCOUNT`, `NO_AUTH`), and any required credential fields (`name`, `label`, `type`, `required`, `description`).
+  - `POST /api/apps/connect/fields`: Workspace admins create non-OAuth app connections directly (`{ app, fields, label? }`) without browser redirects; secret inputs are stripped from API responses.
+  - `POST /api/apps/accounts/:id/confirm`: Accepts optional `{ replacesAccountId }` to clean up superseded connections after re-authentication.
+  - `POST /api/apps/accounts/:id/reconnect`: Starts a re-authentication flow returning `{ redirectUrl, accountId }`.
+- **Connected app health, tool discovery & execution**:
+  - `POST /api/apps/accounts/:id/test` and `POST /api/apps/health`: Probe live account status, refresh stored profile metadata (`integrations_profiles`), and return active tool counts (`{ ok, accountId, app, status, code, message, profile, toolCount, checkedAt }`).
+  - `GET /api/apps/accounts/:id/tools?q=...`: Lists available actions for an active connected account (`slug`, `name`, `description`, `inputParameters`, `readOnly`).
+  - `POST /api/apps/accounts/:id/execute`: Workspace admins execute `{ toolSlug, args }` against an active connected account; rate limits surface as `429 rate_limited`.
+- **Xero multi-tenant accounting (`/api/integrations`)**:
+  - `GET /api/integrations/xero/callback`: Uses the canonical `APP_URL` callback URI and redirects cleanly to `/app/settings/general?xero=failed` on OAuth errors.
+  - `POST /api/integrations/xero/test` and `POST /api/integrations/xero/tenant`: Admins test live Xero tenant connectivity and switch between stored authorized Xero organizations (`tenantId`).
+- **AI & Automation Control Center (`/api/ai-control`)**:
+  - Supports toggling and bulk-pausing `ai_routine` schedules and `work_sync` connections alongside agents, API keys, OAuth grants, flows, mail rules, triggers, webhooks, and incoming hooks.

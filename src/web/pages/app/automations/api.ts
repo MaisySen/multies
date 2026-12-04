@@ -26,6 +26,15 @@ export const useRun = (id: string) => useQuery({ queryKey: flowKeys.run(id), que
 export const useChannels = () => useQuery({ queryKey: ["chat-channels-pick"], staleTime: 60_000, queryFn: async () => ((await api.get<{ channels: { id: string; name: string; isPrivate?: boolean; kind?: string }[] }>("/chat/channels")).channels ?? []).filter((c) => !c.isPrivate && c.kind !== "dm") });
 export const useForms = () => useQuery({ queryKey: ["forms-pick"], staleTime: 60_000, queryFn: async () => (await api.get<{ forms: { id: string; name: string }[] }>("/forms")).forms ?? [] });
 export const useEndpoints = () => useQuery({ queryKey: ["webhook-endpoints-pick"], staleTime: 60_000, retry: false, queryFn: async () => (await api.get<{ endpoints: { id: string; url: string; enabled: boolean; description: string | null }[] }>("/developer/webhooks")).endpoints ?? [] });
+export const useConnectedApps = () => useQuery({
+  queryKey: ["flow-connected-apps-pick"],
+  staleTime: 60_000,
+  retry: false,
+  queryFn: async () => {
+    const res = await api.get<{ configured: boolean; accounts: { id: string; app: string; appName: string; name?: string | null; status: string }[] }>("/apps/accounts");
+    return res.configured ? res.accounts.filter((a) => a.status === "active") : [];
+  },
+});
 
 export const RUN_STATUS: Record<RunStatus, { label: string; tone: "ok" | "warn" | "bad" | "neutral" | "brand" }> = {
   running: { label: "Running", tone: "brand" }, waiting: { label: "Waiting", tone: "neutral" }, waiting_approval: { label: "Needs an OK", tone: "warn" },

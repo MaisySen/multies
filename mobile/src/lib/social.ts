@@ -13,6 +13,8 @@ export interface ConnectedAccountView {
   logo: string | null;
   status: AccountStatus;
   label: string | null;
+  name?: string | null;
+  avatarUrl?: string | null;
   createdAt: string;
 }
 
@@ -27,7 +29,7 @@ export interface SocialNetwork {
 export const SOCIAL_NETWORKS: Record<string, SocialNetwork> = {
   facebook: { app: "facebook", maxChars: 63206, image: "optional", target: { kind: "page", label: "Page" } },
   instagram: { app: "instagram", maxChars: 2200, image: "required", target: null },
-  linkedin: { app: "linkedin", maxChars: 3000, image: "none", target: null },
+  linkedin: { app: "linkedin", maxChars: 3000, image: "optional", target: null },
   pinterest: { app: "pinterest", maxChars: 800, image: "required", target: { kind: "board", label: "Board" } },
   reddit: { app: "reddit", maxChars: 40000, image: "none", target: { kind: "subreddit", label: "Community" } },
   twitter: { app: "twitter", maxChars: 280, image: "none", target: null },
@@ -355,7 +357,7 @@ export function checkedLine(p: SocialPostView, now = Date.now()): string | null 
   return `Checked with ${andList(apps)} ${ago(new Date(Math.max(...times)).toISOString(), now)}`;
 }
 
-/** The one line for a post whose image a network leaves off (LinkedIn today). */
+/** The one line for a post whose image a network leaves off (X and Reddit today). */
 export function imageDropNote(p: SocialPostView): string | null {
   if (!p.imageUrl) return null;
   const apps = [...new Set(p.targets.filter((t) => SOCIAL_NETWORKS[t.app]?.image === "none").map((t) => networkName(t.app)))];

@@ -3,13 +3,13 @@ import { isD1LimitError } from "../lib/d1-limit";
 import { expireApprovals, pruneAgentEvents } from "./agents";
 import { pruneImports } from "./import";
 import { pruneDeliveries, retryDueDeliveries } from "./developer/webhooks";
-import { and, eq, gte, inArray, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Deps } from "../context";
 import type { DB } from "../db";
 import { appSettings } from "../db/schema";
 import { migrationDriver, pendingMigrations } from "../db";
 import { lt } from "drizzle-orm";
-import { agentTriggers, automations, dataMoves, flowDigestItems, flowRuns, flowWatches, jobs, mailboxAccessLog, mailConnections, mailSchedules, organizations, sendApprovals, sessions, socialPosts, verifications, webhookDeliveries } from "../db/schema";
+import { agentTriggers, automations, dataMoves, flowDigestItems, flowRuns, flowWatches, jobs, mailboxAccessLog, mailConnections, mailSchedules, organizations, sendApprovals, sessions, socialPosts, verifications, webhookDeliveries, workSyncConnections } from "../db/schema";
 import { purgeDemoWorkspaces } from "./demo";
 import { recheckStaleDomains, releaseStaleDomainClaims } from "./domains";
 import { checkWriteBudget, optionalWritesPaused } from "./write-budget";
@@ -88,9 +88,10 @@ export async function runMaintenance(deps: Deps, opts: { rotate?: boolean; probe
   const mailSchedules = !has.mailSchedules ? undefined : await step("mail_schedules", async () => (await import("./mail/schedules")).runMailSchedules(deps));
   // R28 (DF-3 slice 3): schedule triggers that are due queue agent runs. One read on a partial index; idle writes nothing.
   const agentTriggersRun = !has.agentTriggers ? undefined : await step("agent_triggers", async () => (await import("./suite/agent-triggers")).runDueTriggers(deps));
-  // R80C: social posts that are due go out (one read on (status, run_at) when none); old post images go once an hour.
-  const socialRun = !has.social || !deps.config.integrations.composio ? undefined : await step("social_posts", async () => (await import("./integrations/social")).runDueSocialPosts(deps));
-  if (inSlot(1) && deps.config.integrations.composio) await step("social_media_prune", async () => (await import("./integrations/social")).pruneSocialMedia(deps));
+  // R80C: social posts that are due go out (Composio or Direct Social); old post images go once an hour.
+  const hasSocialPlatform = !!deps.config.integrations.composio || !!deps.config.direct.threads || deps.config.socialTestNetwork === true;
+  const socialRun = !has.social || !hasSocialPlatform ? undefined : await step("social_posts", async () => (await import("./integrations/social")).runDueSocialPosts(deps));
+  if (inSlot(1) && hasSocialPlatform) await step("social_media_prune", async () => (await import("./integrations/social")).pruneSocialMedia(deps));
   // R90: flows. Waits that are over carry on, a few due page and feed watches are checked, due digests go out. Idle: three reads in the probe, nothing here.
   if (featurePassOn(deps, "flows") && (has.flowRuns || has.flowWatches || has.flowDigests)) await step("flows", async () => {
     const fl = await import("./suite/flows");
@@ -99,9 +100,11 @@ export async function runMaintenance(deps: Deps, opts: { rotate?: boolean; probe
     if (has.flowDigests) await fl.sendDueDigests(deps);
   });
   // R117: evergreen posts fill free slots in the next two days, once an hour (one bounded read when there are none).
-  if (inSlot(1) && deps.config.integrations.composio && featurePassOn(deps, "socialP2")) await step("social_evergreen", async () => (await import("./integrations/social-p2")).runEvergreen(deps));
+  if (inSlot(1) && hasSocialPlatform && featurePassOn(deps, "socialP2")) await step("social_evergreen", async () => (await import("./integrations/social-p2")).runEvergreen(deps));
   // R118: the Social inbox and results, for workspaces that use them (a bounded read when none is due).
   if (inSlot(2) && featureOn(deps, "socialP2b")) await step("social_inbox", async () => (await import("./integrations/social-p2b")).runSocialP2bPass(deps));
+  // Work Sync: scheduled ClickUp/Notion syncs for workspaces that configure an interval.
+  if (has.workSync) await step("work_sync", async () => (await import("./work-sync")).runDueWorkSyncs(deps));
   // R35 (Apple 1.2): mails the operator about open reports at most once per 15 minutes. One read when none are open.
   if (inSlot(3)) await step("ugc_reports_mail", async () => (await import("./suite/reports-r35")).mailOperator(deps));
   // Independent deletes on different tables, sent together rather than one after another.
@@ -167,8 +170,8 @@ export async function pruneMailboxOpens(deps: Deps, limit = 500) {
   return gone.length;
 }
 
-type Waiting = { moves: boolean; jobs: boolean; webhooks: boolean; approvals: boolean; dueSoon: boolean; duePassed: boolean; mailSync: boolean; mailSchedules: boolean; agentTriggers: boolean; social: boolean; flowRuns: boolean; flowWatches: boolean; flowDigests: boolean };
-const ALL_WAITING: Waiting = { moves: true, jobs: true, webhooks: true, approvals: true, dueSoon: true, duePassed: true, mailSync: true, mailSchedules: true, agentTriggers: true, social: true, flowRuns: true, flowWatches: true, flowDigests: true };
+type Waiting = { moves: boolean; jobs: boolean; webhooks: boolean; approvals: boolean; dueSoon: boolean; duePassed: boolean; mailSync: boolean; mailSchedules: boolean; agentTriggers: boolean; social: boolean; flowRuns: boolean; flowWatches: boolean; flowDigests: boolean; workSync: boolean };
+const ALL_WAITING: Waiting = { moves: true, jobs: true, webhooks: true, approvals: true, dueSoon: true, duePassed: true, mailSync: true, mailSchedules: true, agentTriggers: true, social: true, flowRuns: true, flowWatches: true, flowDigests: true, workSync: true };
 
 /**
  * R51 (CPU): one statement that answers, for each step of the maintenance pass that can be idle, whether it has
@@ -202,6 +205,7 @@ export async function probeWaiting(deps: Deps): Promise<Waiting> {
     flowRuns: db.select(one).from(flowRuns).where(and(eq(flowRuns.status, "waiting"), lte(flowRuns.resumeAt, now))).limit(1),
     flowWatches: db.select(one).from(flowWatches).where(lte(flowWatches.nextCheckAt, now)).limit(1),
     flowDigests: db.select(one).from(flowDigestItems).where(and(isNull(flowDigestItems.sentAt), lte(flowDigestItems.sendAt, now))).limit(1),
+    workSync: db.select(one).from(workSyncConnections).where(and(eq(workSyncConnections.status, "active"), gt(workSyncConnections.syncIntervalMinutes, 0))).limit(1),
   };
   const keys = Object.keys(parts) as (keyof Waiting)[];
   try {
@@ -212,7 +216,7 @@ export async function probeWaiting(deps: Deps): Promise<Waiting> {
     const out = {} as Waiting;
     for (const k of keys) out[k] = Number(row[k]) !== 0;
     if (!featureOn(deps, "mailConnect")) out.mailSync = false; // OPS1: the platform wide flag
-    if (!deps.config.integrations.composio) out.social = false;
+    if (!deps.config.integrations.composio && !deps.config.direct.threads && deps.config.socialTestNetwork !== true) out.social = false;
     return out;
   } catch (err) {
     deps.log?.warn("maintenance.probe_failed", { error: err });

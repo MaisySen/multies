@@ -461,6 +461,8 @@ export const ne: Bundle = {
   "aicontrol.kind.flow": "फ्लो",
   "aicontrol.kind.rule": "नियम",
   "aicontrol.kind.trigger": "ट्रिगर",
+  "aicontrol.kind.ai_routine": "AI रुटिन",
+  "aicontrol.kind.work_sync": "वर्क सिंक",
   "aicontrol.kind.webhook": "वेबहुक",
   "aicontrol.kind.incoming_hook": "आगमन हुक",
   "aicontrol.search_aria": "AI र स्वचालन छान्नुहोस्",

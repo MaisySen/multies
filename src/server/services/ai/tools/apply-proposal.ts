@@ -19,6 +19,7 @@ import { DEAL_STAGES, updateDeal, type DealStage } from "../../suite/contacts";
 import { createDoc } from "../../suite/docs";
 import { addComment, createTask, updateTask } from "../../suite/tasks";
 import { createTriageItem } from "../../suite/triage";
+import { executeAccountTool } from "../../integrations/service";
 
 export interface PresentedProposal {
   id: string;
@@ -259,6 +260,19 @@ export async function decideProposal(
           resultId = posted.id;
           resultUrl = `/app/chat?channel=${encodeURIComponent(chId)}&m=${encodeURIComponent(posted.id)}`;
           receiptSummary = "Posted message to channel";
+          break;
+        }
+        case "propose_connected_app_action": {
+          const accountId = String(payload.accountId ?? row.targetId ?? "");
+          const toolSlug = String(payload.toolSlug ?? "");
+          const toolArgs = (payload.args && typeof payload.args === "object" && !Array.isArray(payload.args))
+            ? (payload.args as Record<string, unknown>)
+            : {};
+          const res = await executeAccountTool(deps, actor as unknown as AuthContext, accountId, toolSlug, toolArgs);
+          if (!res.ok) throw new HttpError(502, "app_action_failed", res.error ?? "Connected app action failed.");
+          resultId = accountId;
+          resultUrl = "/app/settings/apps";
+          receiptSummary = `Executed ${toolSlug}`;
           break;
         }
         default:

@@ -13,7 +13,7 @@ import { LoadFailure } from "@/web/components/load-error-t1g";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-admin";
 
-type Kind = "agent" | "agent_member" | "api_key" | "oauth_app" | "flow" | "rule" | "trigger" | "webhook" | "incoming_hook";
+type Kind = "agent" | "agent_member" | "api_key" | "oauth_app" | "flow" | "rule" | "trigger" | "ai_routine" | "work_sync" | "webhook" | "incoming_hook";
 type Category = "all" | "agents" | "keys" | "automation" | "triggers" | "webhooks";
 
 interface AiControlItem {
@@ -54,6 +54,8 @@ function kindLabel(kind: Kind): string {
     case "flow": return tr("aicontrol.kind.flow");
     case "rule": return tr("aicontrol.kind.rule");
     case "trigger": return tr("aicontrol.kind.trigger");
+    case "ai_routine": return tr("aicontrol.kind.ai_routine");
+    case "work_sync": return tr("aicontrol.kind.work_sync");
     case "webhook": return tr("aicontrol.kind.webhook");
     case "incoming_hook": return tr("aicontrol.kind.incoming_hook");
   }
@@ -75,7 +77,7 @@ function matchesCategory(kind: Kind, category: Category): boolean {
     case "all": return true;
     case "agents": return kind === "agent" || kind === "agent_member";
     case "keys": return kind === "api_key" || kind === "oauth_app";
-    case "automation": return kind === "flow" || kind === "rule";
+    case "automation": return kind === "flow" || kind === "rule" || kind === "ai_routine" || kind === "work_sync";
     case "triggers": return kind === "trigger";
     case "webhooks": return kind === "webhook" || kind === "incoming_hook";
   }

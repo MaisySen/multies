@@ -21,16 +21,21 @@ const SECURITY: { id: ConnectSecurity; label: string }[] = [{ id: "tls", label: 
  * screen only asks for a new password for a mailbox already connected.
  */
 export default function ConnectMailbox() {
-  const params = useLocalSearchParams<{ reconnect?: string; email?: string; preset?: string }>();
+  const params = useLocalSearchParams<{ reconnect?: string; verify?: string; email?: string; preset?: string }>();
   const reconnectId = params.reconnect;
   const startPreset = (params.preset && params.preset in CONNECT_PRESETS ? params.preset : presetForEmail(params.email ?? "") ?? "gmail") as ConnectPresetId;
   const [form, setForm] = useState<ConnectForm>(() => ({ ...emptyConnectForm(startPreset), email: params.email ?? "" }));
   const [picked, setPicked] = useState(!!params.preset);
   const [error, setError] = useState<{ text: string; step: "imap" | "smtp" | null } | null>(null);
   const [done, setDone] = useState<ConnectionView | null>(null);
+  const [verifying, setVerifying] = useState<{ id: string; email: string } | null>(
+    () => (params.verify && params.email ? { id: params.verify, email: params.email } : null),
+  );
+  const [verifyCode, setVerifyCode] = useState("");
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   const connect = useConnectMailbox();
-  const { reconnect } = useConnectionActions();
-  const busy = connect.isPending || reconnect.isPending;
+  const { reconnect, verify, resendVerify } = useConnectionActions();
+  const busy = connect.isPending || reconnect.isPending || verify.isPending || resendVerify.isPending;
   const preset = CONNECT_PRESETS[form.preset];
   const set = (patch: Partial<ConnectForm>) => { setForm((f) => ({ ...f, ...patch })); setError(null); };
 
@@ -59,8 +64,72 @@ export default function ConnectMailbox() {
     }
     const r = connectRequest(form);
     if ("error" in r) return setError({ text: r.error, step: null });
-    connect.mutate(r.body, { onSuccess: (x) => setDone(x.connection), onError: fail });
+    connect.mutate(r.body, {
+      onSuccess: (x) => {
+        if (x.connection.status === "verifying") {
+          setVerifying({ id: x.connection.id, email: x.connection.email });
+        } else {
+          setDone(x.connection);
+        }
+      },
+      onError: fail,
+    });
   };
+
+  if (verifying) {
+    return (
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
+        <Stack.Screen options={{ title: "Verify mailbox" }} />
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled" testID="connect-verify">
+          <Banner tone="warn" icon="mail" text={`Multies sent a 6-digit verification code to ${verifying.email}. Enter it below to finish connecting this mailbox.`} />
+          <Field
+            label="6-digit verification code"
+            testID="connect-verify-code"
+            value={verifyCode}
+            onChangeText={(v) => { setVerifyCode(v.replace(/\D+/g, "").slice(0, 6)); setError(null); }}
+            keyboardType="number-pad"
+            autoComplete="one-time-code"
+            placeholder="123456"
+          />
+          {resendMsg ? <Text style={[font.small, { color: colors.ok }]}>{resendMsg}</Text> : null}
+          {error ? (
+            <View style={{ backgroundColor: colors.badSoft, borderRadius: radius.md, padding: space.md }} accessibilityRole="alert" testID="connect-error">
+              <Text style={{ color: colors.bad, fontSize: 15 }}>{error.text}</Text>
+            </View>
+          ) : null}
+          <Button
+            label="Verify mailbox"
+            icon="check-circle"
+            loading={verify.isPending}
+            disabled={busy || verifyCode.trim().length !== 6}
+            onPress={() => {
+              setError(null);
+              verify.mutate(
+                { id: verifying.id, code: verifyCode.trim() },
+                { onSuccess: (r) => setDone(r.connection), onError: fail },
+              );
+            }}
+            testID="connect-verify-submit"
+          />
+          <Button
+            label="Resend code"
+            variant="ghost"
+            disabled={busy}
+            loading={resendVerify.isPending}
+            onPress={() => {
+              setResendMsg(null);
+              setError(null);
+              resendVerify.mutate(verifying.id, {
+                onSuccess: () => setResendMsg("A new verification code was sent."),
+                onError: fail,
+              });
+            }}
+            testID="connect-verify-resend"
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
 
   if (done) {
     return (

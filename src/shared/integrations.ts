@@ -63,6 +63,40 @@ export const APP_NAME_OVERRIDES: Record<string, string> = {
 /** How an app connects here. `ready` connects now; `soon` waits for our own developer app with that network. */
 export type AppAvailability = "ready" | "soon" | "key";
 
+export type AppCapability =
+  | "social_publish"
+  | "social_inbox"
+  | "work_sync"
+  | "ai_tools"
+  | "flow_action"
+  | "native_billing"
+  | "mail_sync";
+
+export const NATIVE_APP_ROUTES: Record<string, { label: string; to: string; capability: AppCapability }> = {
+  xero: { label: "Xero invoices", to: "/app/settings/general#xero", capability: "native_billing" },
+  clickup: { label: "Work Sync", to: "/app/settings/apps#work-sync", capability: "work_sync" },
+  notion: { label: "Work Sync", to: "/app/settings/apps#work-sync", capability: "work_sync" },
+  tiktok: { label: "Social accounts", to: "/app/social/accounts", capability: "social_publish" },
+  threads: { label: "Social accounts", to: "/app/social/accounts", capability: "social_publish" },
+  gmail: { label: "Mail accounts", to: "/app/settings/apps/mail", capability: "mail_sync" },
+  outlook: { label: "Mail accounts", to: "/app/settings/apps/mail", capability: "mail_sync" },
+};
+
+const INBOX_SOCIAL_SLUGS = new Set(["facebook", "instagram", "reddit", "youtube", "threads"]);
+
+export function capabilitiesForApp(slug: string, availability: AppAvailability, canPost: boolean): AppCapability[] {
+  const caps: AppCapability[] = [];
+  if (canPost || slug === "tiktok" || slug === "threads") caps.push("social_publish");
+  if (INBOX_SOCIAL_SLUGS.has(slug)) caps.push("social_inbox");
+  if (slug === "clickup" || slug === "notion") caps.push("work_sync");
+  if (slug === "xero") caps.push("native_billing");
+  if (slug === "gmail" || slug === "outlook") caps.push("mail_sync");
+  if (availability !== "soon" && slug !== "tiktok" && slug !== "threads") {
+    caps.push("ai_tools", "flow_action");
+  }
+  return Array.from(new Set(caps));
+}
+
 export interface AppSummary {
   slug: string;
   name: string;

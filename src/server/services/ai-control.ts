@@ -1,7 +1,7 @@
 import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
 import {
-  agents, agentTriggers, apiKeys, automations, flows, incomingHooks, mailboxes, members, oauthClients, oauthGrants, teamaiRoutines, users, webhookEndpoints,
+  agents, agentTriggers, apiKeys, automations, flows, incomingHooks, mailboxes, members, oauthClients, oauthGrants, teamaiRoutines, users, webhookEndpoints, workSyncConnections,
 } from "../db/schema";
 import { forbidden, HttpError, notFound } from "../lib/errors";
 import { scopeChips } from "../lib/api-scopes";
@@ -19,6 +19,7 @@ export type AiControlKind =
   | "rule"
   | "trigger"
   | "ai_routine"
+  | "work_sync"
   | "webhook"
   | "incoming_hook";
 
@@ -47,6 +48,7 @@ export interface AiControlSummary {
     flowsAndRules: number;
     triggers: number;
     aiRoutines: number;
+    workSync?: number;
     webhooks: number;
   };
   canManage: boolean;
@@ -60,7 +62,7 @@ const iso = (d: Date | string | null | undefined): string | null => {
 const isAdmin = (auth: Pick<AuthContext, "role">) => auth.role === "owner" || auth.role === "admin";
 
 const KIND_LIST: readonly AiControlKind[] = [
-  "agent", "agent_member", "api_key", "oauth_app", "flow", "rule", "trigger", "ai_routine", "webhook", "incoming_hook",
+  "agent", "agent_member", "api_key", "oauth_app", "flow", "rule", "trigger", "ai_routine", "work_sync", "webhook", "incoming_hook",
 ];
 
 export function isAiControlKind(v: string): v is AiControlKind {
@@ -83,6 +85,7 @@ export async function listAiControl(deps: Deps, auth: Pick<AuthContext, "orgId" 
     ruleRows,
     triggerRows,
     routineRows,
+    workSyncRows,
     webhookRows,
     hookRows,
   ] = await Promise.all([
@@ -103,6 +106,7 @@ export async function listAiControl(deps: Deps, auth: Pick<AuthContext, "orgId" 
     db.select().from(automations).where(eq(automations.orgId, orgId)).orderBy(desc(automations.createdAt)).limit(200).all(),
     db.select().from(agentTriggers).where(eq(agentTriggers.orgId, orgId)).orderBy(desc(agentTriggers.createdAt)).limit(200).all(),
     db.select().from(teamaiRoutines).where(eq(teamaiRoutines.orgId, orgId)).orderBy(desc(teamaiRoutines.createdAt)).limit(200).all(),
+    db.select().from(workSyncConnections).where(eq(workSyncConnections.orgId, orgId)).orderBy(desc(workSyncConnections.createdAt)).limit(200).all(),
     db.select().from(webhookEndpoints).where(eq(webhookEndpoints.orgId, orgId)).orderBy(desc(webhookEndpoints.createdAt)).limit(200).all(),
     db.select().from(incomingHooks).where(eq(incomingHooks.orgId, orgId)).orderBy(desc(incomingHooks.createdAt)).limit(200).all(),
   ]);
@@ -112,6 +116,7 @@ export async function listAiControl(deps: Deps, auth: Pick<AuthContext, "orgId" 
   for (const k of keyRows) if (k.createdByUserId) ownerIds.add(k.createdByUserId);
   for (const t of triggerRows) if (t.agentUserId) ownerIds.add(t.agentUserId);
   for (const rt of routineRows) if (rt.ownerUserId || rt.createdBy) ownerIds.add((rt.ownerUserId || rt.createdBy)!);
+  for (const ws of workSyncRows) if (ws.createdBy) ownerIds.add(ws.createdBy);
   for (const h of hookRows) if (h.createdById) ownerIds.add(h.createdById);
 
   const userRows = ownerIds.size
@@ -257,6 +262,19 @@ export async function listAiControl(deps: Deps, auth: Pick<AuthContext, "orgId" 
       pauseMode: "toggle",
       href: "/app/settings/apps/webhooks",
     })),
+    ...workSyncRows.map((ws): AiControlItem => ({
+      id: ws.id,
+      kind: "work_sync",
+      name: ws.name,
+      subtitle: `Work sync (${ws.provider === "clickup" ? "ClickUp" : "Notion"})`,
+      owner: ws.createdBy ? ownerMap.get(ws.createdBy) ?? null : null,
+      scope: `Source ${ws.sourceId}`,
+      lastActionAt: iso(ws.lastSyncedAt != null ? new Date(ws.lastSyncedAt) : null),
+      createdAt: iso(new Date(ws.createdAt)) ?? new Date(0).toISOString(),
+      active: ws.status === "active",
+      pauseMode: "toggle",
+      href: "/app/settings/apps#work-sync",
+    })),
   ];
 
   const active = items.filter((i) => i.active).length;
@@ -271,6 +289,7 @@ export async function listAiControl(deps: Deps, auth: Pick<AuthContext, "orgId" 
       flowsAndRules: flowRows.length + ruleRows.length,
       triggers: triggerRows.length,
       aiRoutines: routineRows.length,
+      workSync: workSyncRows.length,
       webhooks: webhookRows.length + hookRows.length,
     },
     canManage: isAdmin(auth),
@@ -333,6 +352,12 @@ export async function toggleAiControlItem(deps: Deps, auth: Pick<AuthContext, "o
       await db.update(incomingHooks).set({ enabled: active }).where(eq(incomingHooks.id, row.id));
       break;
     }
+    case "work_sync": {
+      const row = await db.select({ id: workSyncConnections.id }).from(workSyncConnections).where(and(eq(workSyncConnections.id, id), eq(workSyncConnections.orgId, orgId))).get();
+      if (!row) throw notFound("Work sync connection");
+      await db.update(workSyncConnections).set({ status: active ? "active" : "paused", updatedAt: now.getTime() }).where(eq(workSyncConnections.id, row.id));
+      break;
+    }
     case "api_key": {
       if (active) throw new HttpError(422, "validation_failed", "Revoked API keys cannot be re-enabled.");
       await deleteApiKey(deps, orgId, id);
@@ -365,7 +390,7 @@ export async function pauseAllAiControl(deps: Deps, auth: Pick<AuthContext, "org
   const orgId = auth.orgId;
   const now = deps.now();
 
-  const [a, am, f, r, t, rt, w, h] = await Promise.all([
+  const [a, am, f, r, t, rt, w, h, ws] = await Promise.all([
     db.update(agents).set({ status: "paused" }).where(and(eq(agents.orgId, orgId), eq(agents.status, "active"))).returning({ id: agents.id }),
     db.update(members).set({ disabledAt: now }).where(and(eq(members.organizationId, orgId), eq(members.kind, "agent"), isNull(members.disabledAt))).returning({ id: members.id }),
     db.update(flows).set({ enabled: false, updatedAt: now }).where(and(eq(flows.orgId, orgId), eq(flows.enabled, true))).returning({ id: flows.id }),
@@ -374,6 +399,7 @@ export async function pauseAllAiControl(deps: Deps, auth: Pick<AuthContext, "org
     db.update(teamaiRoutines).set({ enabled: 0, pausedReason: "Paused by Pause All", updatedAt: now.getTime() }).where(and(eq(teamaiRoutines.orgId, orgId), eq(teamaiRoutines.enabled, 1))).returning({ id: teamaiRoutines.id }),
     db.update(webhookEndpoints).set({ enabled: false }).where(and(eq(webhookEndpoints.orgId, orgId), eq(webhookEndpoints.enabled, true))).returning({ id: webhookEndpoints.id }),
     db.update(incomingHooks).set({ enabled: false }).where(and(eq(incomingHooks.orgId, orgId), eq(incomingHooks.enabled, true))).returning({ id: incomingHooks.id }),
+    db.update(workSyncConnections).set({ status: "paused", updatedAt: now.getTime() }).where(and(eq(workSyncConnections.orgId, orgId), eq(workSyncConnections.status, "active"))).returning({ id: workSyncConnections.id }),
   ]);
 
   const paused = {
@@ -383,9 +409,10 @@ export async function pauseAllAiControl(deps: Deps, auth: Pick<AuthContext, "org
     rules: r.length,
     triggers: t.length,
     aiRoutines: rt.length,
+    workSync: ws.length,
     webhooks: w.length,
     incomingHooks: h.length,
-    total: a.length + am.length + f.length + r.length + t.length + rt.length + w.length + h.length,
+    total: a.length + am.length + f.length + r.length + t.length + rt.length + ws.length + w.length + h.length,
   };
 
   await audit(db, {

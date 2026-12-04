@@ -540,7 +540,7 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
     if (!clean) return;
     tick();
     q.add.mutate(
-      { title: clean, caption: caption.trim() || undefined },
+      { kind: "caption", name: clean, body: caption.trim() || null },
       {
         onSuccess: () => { success(); setTitle(""); setCaption(""); },
         onError: (e) => Alert.alert("Couldn't save template", plainError(e)),
@@ -583,13 +583,13 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
         items.map((item) => (
           <View key={item.id} style={styles.card} testID={`slib-${item.id}`}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Text style={[font.headline, { flex: 1 }]}>{item.title}</Text>
+              <Text style={[font.headline, { flex: 1 }]}>{item.name}</Text>
               {canManage ? (
-                <IconButton icon="trash-2" label={`Delete ${item.title}`} color={colors.bad} onPress={() => confirmDelete(item.id, item.title)} />
+                <IconButton icon="trash-2" label={`Delete ${item.name}`} color={colors.bad} onPress={() => confirmDelete(item.id, item.name)} />
               ) : null}
             </View>
-            {item.caption ? <Text style={font.body}>{item.caption}</Text> : null}
-            {item.url ? <Text style={{ color: colors.brand, fontSize: 13 }}>{item.url}</Text> : null}
+            {item.body ? <Text style={font.body}>{item.body}</Text> : null}
+            {item.imageUrl ? <Text style={{ color: colors.brand, fontSize: 13 }}>{item.imageUrl}</Text> : null}
           </View>
         ))
       )}
@@ -599,9 +599,21 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
 
 function SocialAnalyticsTab() {
   const insets = useSafeAreaInsets();
-  const [range, setRange] = useState<"7d" | "30d" | "90d">("30d");
+  const [range, setRange] = useState<"7" | "30" | "90">("30");
   const q = useSocialAnalytics(range);
   const a = q.data;
+  const rows = a?.rows ?? [];
+  const totalReach = rows.reduce((sum, r) => sum + (r.reach ?? 0), 0);
+  const totalEngagements = rows.reduce((sum, r) => sum + (r.engagement ?? 0), 0);
+  const totalClicks = rows.reduce((sum, r) => sum + (r.clicks ?? 0), 0);
+  const byApp = new Map<string, { label: string; posts: number; reach: number; engagements: number }>();
+  for (const r of rows) {
+    const cur = byApp.get(r.app) ?? { label: r.label, posts: 0, reach: 0, engagements: 0 };
+    cur.posts += 1;
+    cur.reach += r.reach ?? 0;
+    cur.engagements += r.engagement ?? 0;
+    byApp.set(r.app, cur);
+  }
 
   if (q.isPending) return <PostSkeletons />;
   if (q.isError) return <Problem q={q} what="Social analytics" testID="social-analytics" />;
@@ -612,7 +624,7 @@ function SocialAnalyticsTab() {
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
       testID="social-analytics"
     >
-      <Segmented label="Range" value={range} options={[{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }, { id: "90d", label: "90 days" }]} onChange={setRange} />
+      <Segmented label="Range" value={range} options={[{ id: "7", label: "7 days" }, { id: "30", label: "30 days" }, { id: "90", label: "90 days" }]} onChange={setRange} />
       <Button
         label={q.syncNow.isPending ? "Syncing metrics..." : "Refresh metrics"}
         variant="secondary"
@@ -621,21 +633,19 @@ function SocialAnalyticsTab() {
         loading={q.syncNow.isPending}
         testID="social-sync-metrics"
       />
-      {a?.totals ? (
-        <View style={styles.card}>
-          <Text style={font.headline}>Reach & Engagement</Text>
-          <Text style={font.body}>Posts: {a.totals.posts ?? 0} · Impressions: {(a.totals.impressions ?? 0).toLocaleString()}</Text>
-          <Text style={font.small}>Engagements: {(a.totals.engagements ?? 0).toLocaleString()} · Clicks: {(a.totals.clicks ?? 0).toLocaleString()}</Text>
-          {a.lastSyncedAt ? <Text style={font.tiny}>Synced {shortDate(a.lastSyncedAt)}</Text> : null}
-        </View>
-      ) : null}
-      {(a?.byNetwork ?? []).map((n) => (
-        <View key={n.network} style={styles.card}>
+      <View style={styles.card}>
+        <Text style={font.headline}>Reach &amp; Engagement</Text>
+        <Text style={font.body}>Posts: {a?.sent ?? rows.length} · Reach: {totalReach.toLocaleString()}</Text>
+        <Text style={font.small}>Engagements: {totalEngagements.toLocaleString()} · Clicks: {totalClicks.toLocaleString()}</Text>
+        {a?.syncedAt ? <Text style={font.tiny}>Synced {shortDate(a.syncedAt)}</Text> : null}
+      </View>
+      {[...byApp.entries()].map(([appKey, n]) => (
+        <View key={appKey} style={styles.card}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={font.headline}>{n.network}</Text>
+            <Text style={font.headline}>{n.label}</Text>
             <Badge label={`${n.posts} posts`} />
           </View>
-          <Text style={font.small}>{n.impressions.toLocaleString()} impressions · {n.engagements.toLocaleString()} engagements</Text>
+          <Text style={font.small}>{n.reach.toLocaleString()} reach · {n.engagements.toLocaleString()} engagements</Text>
         </View>
       ))}
     </ScrollView>

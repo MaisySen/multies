@@ -9,7 +9,7 @@
  * (contract in src/shared/integrations.ts). Sign in tokens never reach the browser.
  */
 import { lazyPage } from "@/web/components/lazy-page";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -18,19 +18,25 @@ import { cn } from "@/web/lib/cn";
 import { timeAgo } from "@/web/lib/format";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
-import { Input } from "@/web/components/ui/input";
-import { ConfirmDialog } from "@/web/components/ui/confirm";
-import { IconClock, IconDownload, IconKey, IconLock, IconMegaphone, IconMonitor, IconPlug, IconRefresh, IconSearch, IconTrash } from "@/web/components/ui/icon";
-import { APP_GROUPS, SOCIAL_FIRST, type AppAvailability, type AppGroup, type ConnectedAccountView } from "@/shared/integrations";
+import { Dialog } from "@/web/components/ui/dialog";
+import { Field, Input, Textarea } from "@/web/components/ui/input";
+import { ConfirmButton, ConfirmDialog } from "@/web/components/ui/confirm";
+import { IconClock, IconDownload, IconKey, IconLock, IconMegaphone, IconMonitor, IconPlug, IconRefresh, IconSearch, IconTrash, IconWrench } from "@/web/components/ui/icon";
+import { APP_GROUPS, NATIVE_APP_ROUTES, SOCIAL_FIRST, capabilitiesForApp, type AppAvailability, type AppCapability, type AppGroup, type ConnectedAccountView } from "@/shared/integrations";
 import { DIRECT_NAMES, type DirectAccountView, type DirectStatusResponse } from "@/shared/direct-social";
 import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
 
 // R82F (MB-279, MB-280): the two older panes load only when their tab opens, so the Apps tab stays light.
 const MailAccounts = lazyPage(() => import("./connections"), "ConnectionsSettings", { quiet: true });
 const Webhooks = lazyPage(() => import("./work/integrations"), "IntegrationsPage", { quiet: true });
+const WorkSyncLazy = lazyPage(() => import("./work-sync-panel"), "WorkSyncPanel", { quiet: true });
 
-export interface CatalogApp { slug: string; name: string; description: string; group: AppGroup; availability: AppAvailability; canPost: boolean }
+export interface CatalogApp { slug: string; name: string; description: string; group: AppGroup; availability: AppAvailability; canPost: boolean; capabilities?: AppCapability[] }
 interface AppsStatus { available: boolean; canManage: boolean }
+interface RequirementField { name: string; displayName: string; type: string; required: boolean; description?: string; defaultValue?: string }
+interface ConnectRequirements { app: string; appName: string; mode: "oauth_redirect" | "direct_fields" | "direct_social" | "native" | "needs_setup"; scheme: string | null; fields: RequirementField[]; nativeRoute?: string }
+interface AccountTool { slug: string; name: string; description: string; tags?: string[]; parameters: Record<string, unknown>; required: string[] }
+interface TestResultView { ok: boolean; code: string | null; message: string }
 
 export const appsKeys = { status: ["apps", "status"] as const, accounts: ["apps", "accounts"] as const, catalog: ["apps", "catalog"] as const };
 
@@ -235,15 +241,16 @@ export function useConnectReturn(onConnected?: (a: ConnectedAccountView) => void
   const handled = useRef<string | null>(null);
   const id = params.get("connected_account_id");
   const st = params.get("status");
+  const replaces = params.get("replaces");
   const confirming = !!(id || st);
   useEffect(() => {
     const key = `${id ?? ""}:${st ?? ""}`;
     if (!confirming || handled.current === key) return;
     handled.current = key;
-    const clean = () => setParams((p) => { p.delete("connected_account_id"); p.delete("status"); p.delete("app"); return p; }, { replace: true });
+    const clean = () => setParams((p) => { p.delete("connected_account_id"); p.delete("status"); p.delete("app"); p.delete("replaces"); return p; }, { replace: true });
     if (st && st !== "success") { toast.error("The connection was not finished. Try again when you are ready."); clean(); return; }
     if (!id) { clean(); return; }
-    api.post<{ account: ConnectedAccountView }>(`/apps/accounts/${encodeURIComponent(id)}/confirm`)
+    api.post<{ account: ConnectedAccountView }>(`/apps/accounts/${encodeURIComponent(id)}/confirm`, replaces ? { replacesAccountId: replaces } : undefined)
       .then((r) => {
         // SA1: the same account signed in again is one row with a fresh sign in, and the toast says so.
         if (r.account.status === "active" && r.account.warning) toast.message(r.account.warning);
@@ -288,9 +295,16 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
     }, { replace: true });
   }, [q, group, setParams]);
   const [limit, setLimit] = useState(PAGE);
+  const [showSoon, setShowSoon] = useState(false);
+  const [showWorkSync, setShowWorkSync] = useState(() => typeof window !== "undefined" && window.location.hash === "#work-sync");
   const [removing, setRemoving] = useState<ConnectedAccountView | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, TestResultView>>({});
+  const [toolsAccount, setToolsAccount] = useState<ConnectedAccountView | null>(null);
+  const [fieldsReq, setFieldsReq] = useState<ConnectRequirements | null>(null);
+  const [inspectingApp, setInspectingApp] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const catalog = useCatalog(!!q.trim() || group !== "all" || limit > PAGE);
+  const catalog = useCatalog(!!q.trim() || group !== "all" || limit > PAGE || showSoon);
   const navigate = useNavigate();
 
   // "/" jumps to search, the way it does in lists across the app.
@@ -322,6 +336,8 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
 
   // R83: TikTok and Threads connect through our own sign in (apps-direct), not the shared platform.
   const direct = useQuery({ queryKey: ["direct", "status"] as const, queryFn: () => api.get<DirectStatusResponse>("/direct/status"), staleTime: 15_000 });
+  const xeroInfo = useQuery({ queryKey: ["integrations"], queryFn: async () => (await api.get<{ xero: { configured: boolean; connected: boolean; tenantName?: string | null } }>("/integrations")).xero, staleTime: 60_000, retry: false });
+  const workSyncInfo = useQuery({ queryKey: ["work-sync"], queryFn: () => api.get<{ connections: { id: string; provider: string; name: string; status: string }[] }>("/work-sync"), staleTime: 60_000, retry: false });
   const own = useMemo(() => new Map<string, DirectAccountView>((direct.data?.accounts ?? []).map((a) => [a.provider, a])), [direct.data]);
   const ownConnected = useMemo(() => (direct.data?.accounts ?? []).filter((a) => a.connected), [direct.data]);
   const apps = useMemo(() => (catalog.data ?? []).map((a): CatalogApp => {
@@ -331,17 +347,65 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = useMemo(() => {
     const order = new Map<string, number>(SOCIAL_FIRST.map((s, i) => [s, i]));
+    const includeSoon = showSoon || words.length > 0;
     return apps
+      .filter((a) => includeSoon || a.availability !== "soon")
       .filter((a) => group === "all" || a.group === group)
       .filter((a) => !words.length || words.every((w) => `${a.name} ${a.slug} ${a.description}`.toLowerCase().includes(w)))
       .sort((x, y) => (order.get(x.slug) ?? 999) - (order.get(y.slug) ?? 999) || (x.availability === "ready" ? 0 : 1) - (y.availability === "ready" ? 0 : 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apps, group, q]);
-  const counts = useMemo(() => { const c = new Map<string, number>(); for (const a of apps) c.set(a.group, (c.get(a.group) ?? 0) + 1); return c; }, [apps]);
-  useEffect(() => { setLimit(PAGE); }, [q, group]);
+  }, [apps, group, q, showSoon]);
+  const counts = useMemo(() => {
+    const c = new Map<string, number>();
+    const includeSoon = showSoon || words.length > 0;
+    for (const a of apps) if (includeSoon || a.availability !== "soon") c.set(a.group, (c.get(a.group) ?? 0) + 1);
+    return c;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apps, showSoon, q]);
+  useEffect(() => { setLimit(PAGE); }, [q, group, showSoon]);
   // Until the whole catalog is here, the first screen still says how many apps there are in all.
-  const shownCount = !catalog.complete && !q.trim() && group === "all" ? catalog.total : matches.length;
+  const shownCount = !catalog.complete && !q.trim() && group === "all" && !showSoon ? catalog.total : matches.length;
   const more = matches.length > limit || (!catalog.complete && !q.trim() && group === "all" && catalog.total > limit);
+
+  const testAccount = async (a: ConnectedAccountView) => {
+    setTestingId(a.id);
+    try {
+      const r = await api.post<TestResultView>(`/apps/accounts/${encodeURIComponent(a.id)}/test`, {});
+      setTestResults((prev) => ({ ...prev, [a.id]: r }));
+      if (r.ok) toast.success(r.message);
+      else toast.error(r.message);
+    } catch (e) {
+      toast.error(errorMessage(e, "Could not test this connection."));
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const startAppConnect = async (a: CatalogApp) => {
+    if (own.has(a.slug)) {
+      window.location.assign(`/api/connections/oauth/${a.slug}/start`);
+      return;
+    }
+    setInspectingApp(a.slug);
+    try {
+      const req = await api.get<ConnectRequirements>(`/apps/requirements/${encodeURIComponent(a.slug)}`);
+      if (req.mode === "direct_fields") {
+        setFieldsReq(req);
+      } else if (req.mode === "direct_social") {
+        navigate(req.nativeRoute || "/app/social/accounts");
+      } else if (req.mode === "native") {
+        navigate(req.nativeRoute || "/app/settings/general#xero");
+      } else if (req.mode === "needs_setup") {
+        toast.info(`${req.appName} is not ready to connect yet.`);
+      } else {
+        connect.mutate(a.slug);
+      }
+    } catch {
+      connect.mutate(a.slug);
+    } finally {
+      setInspectingApp(null);
+    }
+  };
 
   const connected = accounts.data ?? [];
   return (
@@ -364,16 +428,30 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
             const s = STATUS_COPY[a.status];
             const same = byApp.get(a.app) ?? [];
             const n = same.length > 1 ? same.indexOf(a) + 1 : 0;
+            const acctName = a.name || a.label;
+            const probe = testResults[a.id];
             return (
               <div key={a.id} className="flex flex-wrap items-center gap-3 p-4 md:px-5" data-testid={`account-${a.app}`}>
-                <AppLogo slug={a.app} name={a.appName} />
+                <AccountAvatar account={a} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-medium">{a.appName}{a.label ? <span className="text-muted">, {a.label}</span> : n ? <span className="text-muted">, account {n}</span> : null}</p>
-                  <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted"><Badge tone={s.tone} dot>{s.label}</Badge><span>{a.status === "pending" ? "Started" : "Connected"} {timeAgo(a.createdAt)}</span></p>
+                  <p className="truncate text-[15px] font-medium">{a.appName}{acctName ? <span className="text-muted">, {acctName}</span> : n ? <span className="text-muted">, account {n}</span> : null}</p>
+                  <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+                    <Badge tone={s.tone} dot>{s.label}</Badge>
+                    <span>{a.status === "pending" ? "Started" : "Connected"} {timeAgo(a.createdAt)}</span>
+                    {probe && <Badge tone={probe.ok ? "ok" : "bad"}>{probe.message}</Badge>}
+                  </p>
                   {a.removalStuck && <p className="mt-1 text-[13px] text-warn" data-testid="account-removal-stuck">An older sign in to this account that we couldn't remove for you. Disconnect it here.</p>}
                 </div>
                 {canManage && (
-                  <div className="flex gap-2 max-sm:w-full">
+                  <div className="flex flex-wrap gap-2 max-sm:w-full">
+                    <Button variant="secondary" size="sm" loading={testingId === a.id} onClick={() => void testAccount(a)} aria-label={`Test ${a.appName}`}>
+                      Test
+                    </Button>
+                    {a.status === "active" && (
+                      <Button variant="secondary" size="sm" onClick={() => setToolsAccount(a)} aria-label={`Tools for ${a.appName}`} data-testid={`tools-${a.app}`}>
+                        <IconWrench className="h-3.5 w-3.5" aria-hidden />Tools
+                      </Button>
+                    )}
                     <Button variant={a.status === "active" ? "ghost" : "outline"} size="sm" className="max-sm:flex-1" loading={reconnect.isPending && reconnect.variables === a.id} onClick={() => reconnect.mutate(a.id)} aria-label={a.status === "pending" ? `Finish sign in to ${a.appName}` : `Reconnect ${a.appName}`}>
                       <IconRefresh className="h-4 w-4" aria-hidden />{a.status === "pending" ? "Finish sign in" : "Reconnect"}
                     </Button>
@@ -408,6 +486,43 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
         )}
       </section>
 
+      <section aria-labelledby="apps-workspace-sync" className="space-y-2" id="work-sync">
+        <h2 id="apps-workspace-sync" className="px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Built-in workspace connections</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Card className="flex items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="text-[15px] font-medium">Work Sync (ClickUp &amp; Notion)</p>
+              <p className="text-[13px] text-muted">
+                {workSyncInfo.data?.connections.length ? `${workSyncInfo.data.connections.length} live sync connection(s)` : "Sync lists and databases into Multies projects on demand or on a schedule."}
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setShowWorkSync((v) => !v)}>
+                {showWorkSync ? "Hide setup" : "Configure"}
+              </Button>
+            </div>
+          </Card>
+          {xeroInfo.data?.configured && (
+            <Card className="flex items-center justify-between gap-3 p-4" id="xero">
+              <div className="min-w-0">
+                <p className="text-[15px] font-medium">Xero Accounting</p>
+                <p className="text-[13px] text-muted">
+                  {xeroInfo.data.connected ? `Connected to ${xeroInfo.data.tenantName ?? "Xero"}` : "See unpaid invoices in email reminders."}
+                </p>
+              </div>
+              <Link to="/app/settings/general#xero" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line px-3 text-[13px] font-medium hover:bg-hover">
+                {xeroInfo.data.connected ? "Manage" : "Connect"}
+              </Link>
+            </Card>
+          )}
+        </div>
+        {showWorkSync && (
+          <Suspense fallback={<TabFallback />}>
+            <WorkSyncLazy />
+          </Suspense>
+        )}
+      </section>
+
       <section aria-labelledby="apps-companions">
         <h2 id="apps-companions" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Multies for your devices</h2>
         <Card className="flex flex-wrap items-center gap-3 p-4 md:px-5" data-testid="companion-mousy">
@@ -425,7 +540,13 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
       <section aria-labelledby="apps-all" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 id="apps-all" className="px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Add an app</h2>
-          {catalog.data && <p className="px-1 text-[12.5px] text-subtle" aria-live="polite">{catalog.loadingMore && (q.trim() || group !== "all") ? "Looking through every app" : `${shownCount} ${shownCount === 1 ? "app" : "apps"}`}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12.5px] text-muted">
+              <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--color-brand,#0071e3)]" checked={showSoon} onChange={(e) => setShowSoon(e.target.checked)} />
+              Show coming soon
+            </label>
+            {catalog.data && <p className="px-1 text-[12.5px] text-subtle" aria-live="polite">{catalog.loadingMore && (q.trim() || group !== "all") ? "Looking through every app" : `${shownCount} ${shownCount === 1 ? "app" : "apps"}`}</p>}
+          </div>
         </div>
         <label className="relative block">
           <span className="sr-only">Search apps</span>
@@ -459,8 +580,8 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
               {matches.slice(0, limit).map((a) => (
                 <AppCard key={a.slug} app={a} single={own.has(a.slug)}
                   count={own.has(a.slug) ? (own.get(a.slug)?.connected ? 1 : 0) : byApp.get(a.slug)?.filter((x) => x.status === "active").length ?? 0}
-                  canManage={own.has(a.slug) ? !!direct.data?.canManage : canManage} busy={connect.isPending && connect.variables === a.slug}
-                  onConnect={() => (own.has(a.slug) ? window.location.assign(`/api/connections/oauth/${a.slug}/start`) : connect.mutate(a.slug))} />
+                  canManage={own.has(a.slug) ? !!direct.data?.canManage : canManage} busy={inspectingApp === a.slug || (connect.isPending && connect.variables === a.slug)}
+                  onConnect={() => void startAppConnect(a)} />
               ))}
             </ul>
             {more && (
@@ -474,12 +595,187 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
         title={removing ? `Disconnect ${removing.appName}?` : "Disconnect"}
         description="Multies stops using this account right away. Scheduled posts to it will not go out. You can connect it again any time."
         confirmLabel="Disconnect" />
+      {fieldsReq && (
+        <ConnectFieldsDialog
+          req={fieldsReq}
+          onClose={() => setFieldsReq(null)}
+          onConnected={() => {
+            setFieldsReq(null);
+            void qc.invalidateQueries({ queryKey: appsKeys.accounts });
+          }}
+        />
+      )}
+      {toolsAccount && (
+        <AppToolsDrawer
+          account={toolsAccount}
+          onClose={() => setToolsAccount(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/** In-app connection form for API key, bearer, basic, or custom subdomain apps. */
+function ConnectFieldsDialog({ req, onClose, onConnected }: { req: ConnectRequirements; onClose: () => void; onConnected: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(req.fields.map((f) => [f.name, f.defaultValue ?? ""])),
+  );
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.post("/apps/connect/fields", {
+        app: req.app,
+        fields: values,
+        ...(label.trim() ? { label: label.trim() } : {}),
+      });
+      toast.success(`${req.appName} connected`);
+      onConnected();
+    } catch (err) {
+      toast.error(errorMessage(err, `Could not connect ${req.appName}. Check your credentials.`));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Connect ${req.appName}`}
+      description="Credentials are encrypted on the server and never sent back to the browser."
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="connect-fields-form" disabled={busy}>{busy ? "Connecting..." : "Connect"}</Button></>}
+    >
+      <form id="connect-fields-form" onSubmit={submit} className="space-y-4">
+        <Field label="Account label (optional)">
+          {(p) => <Input {...p} value={label} maxLength={80} placeholder="Workspaces / Team account" onChange={(e) => setLabel(e.target.value)} />}
+        </Field>
+        {req.fields.map((f) => (
+          <Field key={f.name} label={f.displayName} hint={f.description}>
+            {(p) => (
+              <Input
+                {...p}
+                type={f.type === "password" ? "password" : "text"}
+                required={f.required}
+                value={values[f.name] ?? ""}
+                autoComplete="off"
+                onChange={(e) => setValues((prev) => ({ ...prev, [f.name]: e.target.value }))}
+              />
+            )}
+          </Field>
+        ))}
+      </form>
+    </Dialog>
+  );
+}
+
+/** Universal App Drawer: inspect actions on any connected app and test read/write actions safely. */
+function AppToolsDrawer({ account, onClose }: { account: ConnectedAccountView; onClose: () => void }) {
+  const [search, setSearch] = useState("");
+  const [selectedSlug, setSelectedSlug] = useState("");
+  const [argsJson, setArgsJson] = useState("{}");
+  const [output, setOutput] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+
+  const toolsQ = useQuery({
+    queryKey: ["app-account-tools", account.id],
+    queryFn: () => api.get<{ tools: AccountTool[] }>(`/apps/accounts/${encodeURIComponent(account.id)}/tools`),
+  });
+
+  const tools = useMemo(() => toolsQ.data?.tools ?? [], [toolsQ.data?.tools]);
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return term ? tools.filter((t) => `${t.name} ${t.slug} ${t.description}`.toLowerCase().includes(term)) : tools;
+  }, [tools, search]);
+  const selected = tools.find((t) => t.slug === selectedSlug) ?? filtered[0] ?? null;
+  const isRead = selected ? /^(GET|LIST|FETCH|SEARCH|FIND|READ|CHECK|DESCRIBE|LOOKUP)_|_GET_|_LIST_|_SEARCH_/i.test(selected.slug) : false;
+
+  const runSelected = async () => {
+    if (!selected) return;
+    let parsed: Record<string, unknown> = {};
+    try {
+      const raw = JSON.parse(argsJson || "{}");
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) parsed = raw as Record<string, unknown>;
+    } catch {
+      toast.error("Arguments must be a valid JSON object.");
+      return;
+    }
+    setRunning(true);
+    try {
+      const res = await api.post<{ ok: boolean; data: Record<string, unknown>; error: string | null }>(
+        `/apps/accounts/${encodeURIComponent(account.id)}/execute`,
+        { toolSlug: selected.slug, args: parsed },
+      );
+      setOutput(JSON.stringify(res, null, 2));
+      if (res.ok) toast.success(`${selected.name || selected.slug} completed`);
+      else toast.error(res.error || "Action returned an error");
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not run action."));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} title={`${account.appName} tools`} description={account.name || account.label || "Inspect and run available actions on this connection."}>
+      <div className="space-y-4">
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter actions..." />
+        {toolsQ.isPending ? (
+          <Skeleton className="h-24" />
+        ) : toolsQ.isError ? (
+          <LoadErrorInline onRetry={() => toolsQ.refetch()} />
+        ) : !filtered.length ? (
+          <p className="text-sm text-muted">No actions match this filter.</p>
+        ) : (
+          <>
+            <div className="max-h-44 divide-y divide-line overflow-y-auto rounded-lg border border-line">
+              {filtered.slice(0, 40).map((t) => (
+                <button
+                  key={t.slug}
+                  type="button"
+                  onClick={() => { setSelectedSlug(t.slug); setOutput(null); }}
+                  className={cn("block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-hover", selected?.slug === t.slug && "bg-fill")}
+                >
+                  <div className="font-medium text-fg">{t.name || t.slug}</div>
+                  {t.description && <div className="line-clamp-1 text-subtle">{t.description}</div>}
+                </button>
+              ))}
+            </div>
+            {selected && (
+              <div className="space-y-3 rounded-lg border border-line bg-surface p-3">
+                <div className="text-xs">
+                  <span className="font-semibold">{selected.slug}</span>
+                  {selected.required.length > 0 && <span className="ml-2 text-subtle">Required: {selected.required.join(", ")}</span>}
+                </div>
+                <Field label="Arguments (JSON)">
+                  {(p) => <Textarea {...p} rows={3} value={argsJson} onChange={(e) => setArgsJson(e.target.value)} />}
+                </Field>
+                <div className="flex justify-end gap-2">
+                  {isRead ? (
+                    <Button size="sm" loading={running} onClick={() => void runSelected()}>Run read action</Button>
+                  ) : (
+                    <ConfirmButton size="sm" armedLabel="Confirm write action" disabled={running} onConfirm={() => void runSelected()}>Run write action</ConfirmButton>
+                  )}
+                </div>
+              </div>
+            )}
+            {output && (
+              <pre className="max-h-48 overflow-auto rounded-lg bg-fill p-3 text-[11px] leading-relaxed text-fg">{output}</pre>
+            )}
+          </>
+        )}
+      </div>
+    </Dialog>
   );
 }
 
 /** `single`: one account per workspace (our own TikTok and Threads sign in), so a connected card offers no second one. */
 function AppCard({ app, count, canManage, busy, onConnect, single = false }: { app: CatalogApp; count: number; canManage: boolean; busy: boolean; onConnect: () => void; single?: boolean }) {
+  const caps = app.capabilities ?? capabilitiesForApp(app.slug, app.availability, app.canPost);
+  const native = NATIVE_APP_ROUTES[app.slug];
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:border-line-strong" data-testid={`app-${app.slug}`}>
       <div className="flex min-w-0 items-start gap-3">
@@ -496,7 +792,9 @@ function AppCard({ app, count, canManage, busy, onConnect, single = false }: { a
         <span className="min-w-0 truncate whitespace-nowrap text-[12px] text-subtle">
           {app.availability === "key" ? <span className="inline-flex items-center gap-1"><IconKey className="h-3.5 w-3.5" aria-hidden />Uses your own key</span>
             : app.availability === "soon" ? <span className="inline-flex items-center gap-1"><IconClock className="h-3.5 w-3.5" aria-hidden />Coming soon</span>
-            : app.canPost ? <span className="inline-flex items-center gap-1"><IconMegaphone className="h-3.5 w-3.5" aria-hidden />Post from Multies</span> : null}
+            : app.canPost ? <span className="inline-flex items-center gap-1"><IconMegaphone className="h-3.5 w-3.5" aria-hidden />Post from Multies</span>
+            : native ? <span>{native.label}</span>
+            : caps.includes("ai_tools") ? <span>AI &amp; flows ready</span> : null}
         </span>
         {app.availability !== "soon" && canManage && !(single && count > 0) && (
           <Button size="sm" variant={count ? "outline" : "primary"} loading={busy} onClick={onConnect} className="shrink-0" aria-label={count ? `Add another ${app.name} account` : `Connect ${app.name}`}>

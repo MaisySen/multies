@@ -57,7 +57,10 @@ export function importRunnerRoutes() {
 const XERO_STATE = "mymail_xero_state";
 
 export function integrationRoutes() {
-  const redirect = (c: { req: { url: string } }) => `${new URL(c.req.url).origin}/api/integrations/xero/callback`;
+  const redirect = (c: { req: { url: string }; var: { deps: { config: { appUrl?: string } } } }) => {
+    const base = (c.var.deps.config.appUrl || new URL(c.req.url).origin).replace(/\/+$/, "");
+    return `${base}/api/integrations/xero/callback`;
+  };
   return new Hono<AppEnv>()
     .use("*", requireAuth)
     .get("/", async (c) => c.json({ xero: await xero.status(c.var.deps, c.var.auth.orgId) }))
@@ -71,8 +74,17 @@ export function integrationRoutes() {
       deleteCookie(c, XERO_STATE, { path: "/api/integrations/xero" });
       const q = new URL(c.req.url).searchParams;
       if (!state || state !== q.get("state") || !q.get("code")) return c.redirect("/app/settings/general?xero=failed");
-      await xero.connect(c.var.deps, c.var.auth, q.get("code")!, redirect(c));
+      try {
+        await xero.connect(c.var.deps, c.var.auth, q.get("code")!, redirect(c));
+      } catch {
+        return c.redirect("/app/settings/general?xero=failed");
+      }
       return c.redirect("/app/settings/general?xero=connected");
+    })
+    .post("/xero/test", requireAdmin, async (c) => c.json(await xero.testConnection(c.var.deps, c.var.auth.orgId)))
+    .post("/xero/tenant", requireAdmin, async (c) => {
+      const b = await parseBody(c, z.object({ tenantId: z.string().min(1).max(120) }));
+      return c.json(await xero.selectTenant(c.var.deps, c.var.auth, b.tenantId));
     })
     .get("/xero/invoices", async (c) => c.json({ invoices: await xero.unpaidInvoices(c.var.deps, c.var.auth.orgId) }))
     .delete("/xero", requireAdmin, async (c) => { await xero.disconnect(c.var.deps, c.var.auth); return c.json({ ok: true }); });

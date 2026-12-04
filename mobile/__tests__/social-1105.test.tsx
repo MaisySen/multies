@@ -39,7 +39,8 @@ describe("social words", () => {
     expect(whyNot({ app: "linkedin", status: "active" }, "hi", false, { accountId: "a", app: "linkedin", ok: false, code: "no_permission", text: null })).toMatch(/allowed posting/);
     expect(whyNot({ app: "linkedin", status: "active" }, "hi", false, { accountId: "a", app: "linkedin", ok: false, code: "check_failed", text: "x" })).toBeNull();
     expect(whyNot({ app: "youtube", status: "active" }, "hi", false)).toMatch(/not ready/);
-    expect(postNote("linkedin", true)).toMatch(/leaves the image off/);
+    expect(postNote("twitter", true)).toMatch(/leaves the image off/);
+    expect(postNote("linkedin", true)).toBeNull();
     expect(postNote("facebook", true)).toBeNull();
   });
 
@@ -54,7 +55,7 @@ describe("social words", () => {
 
   it("opens the web's current Connections addresses", () => {
     expect(WEB_PAGES.connections).toMatch(/\/app\/settings\/apps\/mail$/);
-    expect(WEB_PAGES.socialAccounts).toMatch(/\/app\/settings\/apps\/social$/);
+    expect(WEB_PAGES.socialAccounts).toMatch(/\/app\/social\/accounts$/);
   });
 });
 

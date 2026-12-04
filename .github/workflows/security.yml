@@ -17,24 +17,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+          fi
+
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CODE="false"
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              docs/*|*.md|.zap/*|brand/*) ;;
+              *) CODE="true"; break ;;
+            esac
+          done < <(git diff --name-only "$BASE" "$HEAD")
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
   semgrep:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Pinned: ubuntu-latest moves to Ubuntu 26 from 19 October 2026.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     container:
       # Review Z10: a version tag (the one the W4 scans ran), so a new Semgrep release cannot change what blocks a push.
       image: semgrep/semgrep:1.187.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # W4: ERROR findings block the push. Weak randomness that matters uses src/shared/random.ts; deliberate
-      # exceptions carry "// nosemgrep: <rule id> (reason)". Paths left out: .semgrepignore.
-      - name: Semgrep, blocking (ERROR findings)
-        run: semgrep scan --metrics=off --severity ERROR --error --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets
-      # The full scan (WARNING and INFO too) is reported, not enforced: printed in the log and kept as SARIF.
-      - name: Semgrep, full report (does not fail the job)
-        if: always()
-        run: |
-          semgrep scan --metrics=off --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets --sarif-output=semgrep.sarif --text || true
+        with:
+          fetch-depth: 1
+      # W4: Single pass produces both SARIF and text, then fails only on ERROR findings. Weak randomness that
+      # matters uses src/shared/random.ts; deliberate exceptions carry "// nosemgrep: <rule id> (reason)".
+      - name: Semgrep scan (single pass, ERROR findings block)
+        run: semgrep scan --metrics=off --config p/owasp-top-ten --config p/typescript --config p/react --config p/nodejsscan --config p/secrets --sarif-output=semgrep.sarif --text
       - name: Keep the full Semgrep report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -43,6 +81,28 @@ jobs:
           path: semgrep.sarif
           if-no-files-found: ignore
           retention-days: 14
+      - name: Enforce Semgrep ERROR gate
+        if: always()
+        run: |
+          test -f semgrep.sarif || { echo "semgrep.sarif missing"; exit 1; }
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("semgrep.sarif"))
+          errors = []
+          for run in data.get("runs", []):
+              for res in run.get("results", []):
+                  if res.get("level") == "error":
+                      loc = (res.get("locations") or [{}])[0].get("physicalLocation", {})
+                      uri = loc.get("artifactLocation", {}).get("uri", "?")
+                      line = loc.get("region", {}).get("startLine", "?")
+                      errors.append(f"{res.get('ruleId', '?')} @ {uri}:{line}")
+          if errors:
+              print("Blocking Semgrep ERROR findings:")
+              for e in errors:
+                  print(" -", e)
+              sys.exit(1)
+          print("Semgrep ERROR gate clean (0 error findings).")
+          PY
 
   gitleaks:
     runs-on: ubuntu-24.04
@@ -51,7 +111,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Cache gitleaks binary
+        id: gl-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/gitleaks-bin
+          key: gitleaks-8.28.0-${{ runner.os }}-${{ runner.arch }}
       - name: gitleaks (committed secrets, whole history)
         run: |
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar xz gitleaks
-          ./gitleaks git --redact --verbose --exit-code 1 .
+          if [ ! -x "$HOME/.cache/gitleaks-bin/gitleaks" ]; then
+            mkdir -p "$HOME/.cache/gitleaks-bin"
+            curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar xz -C "$HOME/.cache/gitleaks-bin" gitleaks
+          fi
+          "$HOME/.cache/gitleaks-bin/gitleaks" git --redact --verbose --exit-code 1 .

@@ -41,14 +41,36 @@ const httpsUrl = (v: unknown): string | null => {
   try { return new URL(s).protocol === "https:" ? s : null; } catch { return null; }
 };
 
-async function proxyJson(ctx: PublishCtx, endpoint: string): Promise<Record<string, unknown> | null> {
-  const r = await proxyCall(ctx, { endpoint, method: "GET" });
+async function proxyJsonCall(
+  ctx: PublishCtx,
+  method: "GET" | "POST",
+  endpoint: string,
+  body?: Record<string, unknown>,
+  throwOnAuth = false,
+): Promise<Record<string, unknown> | null> {
+  const r = await proxyCall(ctx, { endpoint, method, ...(body ? { body } : {}) });
+  if (throwOnAuth && (r.status === 401 || r.status === 403)) {
+    throw new Error(`HTTP ${r.status}: ${r.status === 401 ? "expired / reconnect required" : "permission denied"}`);
+  }
   if (r.status >= 400) return null;
-  return (r.data && typeof r.data === "object" ? r.data : null) as Record<string, unknown> | null;
+  const obj = (r.data && typeof r.data === "object" ? r.data : null) as Record<string, unknown> | null;
+  if (throwOnAuth && obj && obj.ok === false && /invalid_auth|token_revoked|not_authed/i.test(String(obj.error ?? ""))) {
+    throw new Error("401 expired / reconnect required");
+  }
+  return obj;
 }
 
+/** Apps we can actively probe to read a connected account's display name and avatar. */
+export const PROFILE_READER_APPS = new Set([
+  "linkedin", "facebook", "instagram", "pinterest", "reddit", "twitter", "threads",
+  "youtube", "github", "clickup", "notion", "slack", "discord", "linear",
+]);
+
 /** Asks the network who this account is. Null when it cannot say (the caller keeps the connection as it is). */
-export async function readProfile(ctx: PublishCtx, app: string): Promise<AccountProfile | null> {
+export async function readProfile(ctx: PublishCtx, app: string, opts?: { throwOnAuth?: boolean }): Promise<AccountProfile | null> {
+  const throwOnAuth = opts?.throwOnAuth === true;
+  const get = (url: string) => proxyJsonCall(ctx, "GET", url, undefined, throwOnAuth);
+  const post = (url: string, body: Record<string, unknown>) => proxyJsonCall(ctx, "POST", url, body, throwOnAuth);
   switch (app) {
     case "linkedin": {
       const me = (await linkedinGet(ctx, "https://api.linkedin.com/v2/userinfo")) as Record<string, unknown> | null;
@@ -71,28 +93,84 @@ export async function readProfile(ctx: PublishCtx, app: string): Promise<Account
       return { externalId: id, name: user ? `@${user}` : dig(me, ["name"]), avatarUrl: httpsUrl(dig(me, ["profile_picture_url"])) };
     }
     case "pinterest": {
-      const me = await proxyJson(ctx, "https://api.pinterest.com/v5/user_account");
+      const me = await get("https://api.pinterest.com/v5/user_account");
       const id = str(me?.id) ?? str(me?.username);
       if (!id) return null;
       return { externalId: id, name: str(me?.business_name) ?? str(me?.username), avatarUrl: httpsUrl(me?.profile_image) };
     }
     case "reddit": {
-      const me = await proxyJson(ctx, "https://oauth.reddit.com/api/v1/me");
+      const me = await get("https://oauth.reddit.com/api/v1/me");
       const id = str(me?.id) ?? str(me?.name);
       if (!id) return null;
       return { externalId: id, name: str(me?.name) ? `u/${str(me?.name)}` : null, avatarUrl: httpsUrl(me?.icon_img) };
     }
     case "twitter": {
-      const me = (await proxyJson(ctx, "https://api.twitter.com/2/users/me?user.fields=profile_image_url"))?.data as Record<string, unknown> | undefined;
+      const me = (await get("https://api.twitter.com/2/users/me?user.fields=profile_image_url"))?.data as Record<string, unknown> | undefined;
       const id = str(me?.id);
       if (!id) return null;
       return { externalId: id, name: str(me?.username) ? `@${str(me?.username)}` : str(me?.name), avatarUrl: httpsUrl(me?.profile_image_url) };
     }
     case "threads": {
-      const me = await proxyJson(ctx, "https://graph.threads.net/v1.0/me?fields=id,username,threads_profile_picture_url");
+      const me = await get("https://graph.threads.net/v1.0/me?fields=id,username,threads_profile_picture_url");
       const id = str(me?.id);
       if (!id) return null;
       return { externalId: id, name: str(me?.username) ? `@${str(me?.username)}` : null, avatarUrl: httpsUrl(me?.threads_profile_picture_url) };
+    }
+    case "youtube": {
+      const r = await get("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true");
+      const items = Array.isArray(r?.items) ? (r.items as Record<string, unknown>[]) : [];
+      const ch = items[0];
+      const id = str(ch?.id);
+      if (!id) return null;
+      const sn = (ch?.snippet && typeof ch.snippet === "object" ? ch.snippet : {}) as { title?: unknown; thumbnails?: { default?: { url?: unknown } } };
+      return { externalId: id, name: str(sn.title), avatarUrl: httpsUrl(sn.thumbnails?.default?.url) };
+    }
+    case "github": {
+      const me = await get("https://api.github.com/user");
+      const id = str(me?.id) ?? str(me?.login);
+      if (!id) return null;
+      const login = str(me?.login);
+      return { externalId: id, name: str(me?.name) ?? (login ? `@${login}` : null), avatarUrl: httpsUrl(me?.avatar_url) };
+    }
+    case "clickup": {
+      const r = await get("https://api.clickup.com/api/v2/user");
+      const u = (r?.user && typeof r.user === "object" ? r.user : r) as Record<string, unknown> | null;
+      const id = str(u?.id);
+      if (!id) return null;
+      return { externalId: id, name: str(u?.username) ?? str(u?.email), avatarUrl: httpsUrl(u?.profilePicture) };
+    }
+    case "notion": {
+      const me = await get("https://api.notion.com/v1/users/me");
+      const id = str(me?.id);
+      if (!id) return null;
+      const owner = (me?.bot as { owner?: { user?: { name?: unknown } } } | undefined)?.owner?.user;
+      return { externalId: id, name: str(me?.name) ?? str(owner?.name) ?? "Notion workspace", avatarUrl: httpsUrl(me?.avatar_url) };
+    }
+    case "slack": {
+      const r = await get("https://slack.com/api/auth.test");
+      if (r && r.ok === false) return null;
+      const uid = str(r?.user_id);
+      const tid = str(r?.team_id);
+      const id = uid && tid ? `${tid}:${uid}` : uid ?? tid;
+      if (!id) return null;
+      const team = str(r?.team);
+      const user = str(r?.user);
+      return { externalId: id, name: team && user ? `${user} (${team})` : team ?? user, avatarUrl: null };
+    }
+    case "discord": {
+      const me = await get("https://discord.com/api/v10/users/@me");
+      const id = str(me?.id);
+      if (!id) return null;
+      const avatarHash = str(me?.avatar);
+      const avatar = avatarHash ? `https://cdn.discordapp.com/avatars/${encodeURIComponent(id)}/${encodeURIComponent(avatarHash)}.png` : null;
+      return { externalId: id, name: str(me?.global_name) ?? str(me?.username), avatarUrl: httpsUrl(avatar) };
+    }
+    case "linear": {
+      const r = await post("https://api.linear.app/graphql", { query: "{ viewer { id name email avatarUrl } }" });
+      const v = (r?.data as { viewer?: Record<string, unknown> } | undefined)?.viewer;
+      const id = str(v?.id);
+      if (!id) return null;
+      return { externalId: id, name: str(v?.name) ?? str(v?.email), avatarUrl: httpsUrl(v?.avatarUrl) };
     }
     default: return null;
   }
