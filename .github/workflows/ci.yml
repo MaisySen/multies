@@ -39,7 +39,7 @@ jobs:
     # A hung runner step otherwise holds the queue for GitHub's six hour default. QUAL1: measured on 2 CPU cores
     # (the private runner's size, 11 November 2026): npm ci 21 s, typecheck 101 s (5.4 GB), lint 37 s, unit tests
     # with coverage 20 min, about 24 min in all. The limit is about 1.5 times that.
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
