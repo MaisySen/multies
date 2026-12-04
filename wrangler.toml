@@ -147,7 +147,7 @@ APP_MODE = "production"
 # ANALYTICS-PH: internal product usage analytics, on after verifier v9 PASS (1 Nov 2026). POSTHOG_KEY and
 # ANALYTICS_HASH_KEY are secrets; the client workspace is always excluded; "off" switches it off everywhere.
 ANALYTICS_PH = "on"
-POSTHOG_HOST = "https://eu.i.posthog.com"
+POSTHOG_HOST = "https://us.i.posthog.com"
 # Tools (document tools on the private document engine): on in production from R63 (30 October 2026). Set
 # TOOLS_ENABLED = "false" to switch them off everywhere. The engine keys are secrets (DOC_ENGINE_KEY, TOOLS_TOKEN_KEY).
 TOOLS_ENABLED = "true"
@@ -385,9 +385,9 @@ CAMPAIGN_SEND_ALLOW = "@staging-qa.invalid"
 FILES_PLUS_R101 = "on" # R101: Files plus (drive and brand library); prod after the verifier passes
 HELP_CENTER = "on" # R122: help center
 DAV_SYNC_R99 = "on" # R99: calendar and contacts sync (staging)
-# ANALYTICS-PH: internal product usage analytics (POSTHOG_KEY and ANALYTICS_HASH_KEY are secrets; the client workspace is always excluded).
-ANALYTICS_PH = "on"
-POSTHOG_HOST = "https://eu.i.posthog.com"
+# ANALYTICS-PH: internal product usage analytics (Multies PostHog project is production-only, so staging stays off).
+ANALYTICS_PH = "off"
+POSTHOG_HOST = "https://us.i.posthog.com"
 TASKS_PLUS_R95 = "on" # R95: tasks plus (My Day, smart repeat, timesheets, mind map)
 DOC_INBOX_R102 = "on" # R102: smart document inbox (Files > Documents)
 DASHBOARDS_PLUS = "on" # R91

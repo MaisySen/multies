@@ -1,7 +1,7 @@
 export { LEGAL_ENTITY, LEGAL_LINE, LEGAL_LINE_TEXT } from "./legal-entity";
 
 export const LEGAL_EFFECTIVE = "30 October 2026";
-export const LEGAL_UPDATED = "30 November 2026";
+export const LEGAL_UPDATED = "4 December 2026";
 
 export type Block = string | { list: string[] } | { table: string[][] };
 export interface LegalSection { id: string; title: string; body: Block[] }
@@ -19,7 +19,7 @@ export const PROVIDER_CATEGORIES: string[][] = [
   ["Our sign in provider", "Sign in and sign up", "Name, email address, sign in method, second factor enrolment", "Australia; accounts made before 25 October 2026 in the United States until moved"],
   ["Our outbound email provider", "Delivery of mail you send to addresses outside Multies", "Outbound messages and their recipients", "United States"],
   ["Our payments provider", "Payments and invoices for paid add ons", "Billing contact; card details are held by our payments provider, never by us", "Australia and United States"],
-  ["Our product analytics provider", "Product usage analytics for our own team: which parts of Multies are opened and which key actions happen, so we know what to improve", "Pseudonymous ids made with a keyed hash, workspace plan, area and action names; never your content, name or email address", "European Union"],
+  ["Our product analytics provider", "Product usage analytics for our own team: which parts of Multies are opened and which key actions happen, so we know what to improve", "Pseudonymous ids made with a keyed hash, workspace plan, area and action names; never your content, name or email address", "United States"],
   ["Our error monitoring provider", "Error and performance monitoring", "Error reports with account ids; no message content", "United States"],
   ["Our video meetings provider", "Video meetings, only while a meeting is running", "Meeting audio and video, display names", "United States"],
   ["Our push notification provider", "Notifications to the Multies phone apps, only when push notifications are turned on", "Device push token and message ids; no message text", "United States"],
@@ -37,7 +37,7 @@ export const SUBPROCESSORS: string[][] = [
   ["Auth0 (Okta)", "Sign in and sign up", "Name, email address, sign in method, second factor enrolment", "Australia; accounts made before 25 October 2026 in the United States until moved"],
   ["Resend", "Delivery of mail you send to addresses outside Multies", "Outbound messages and their recipients", "United States"],
   ["Stripe", "Payments and invoices for paid add ons", "Billing contact; card details are held by Stripe, never by us", "Australia and United States"],
-  ["PostHog", "Product usage analytics for our own team: which parts of Multies are opened and which key actions happen, so we know what to improve", "Pseudonymous ids made with a keyed hash, workspace plan, area and action names; never your content, name or email address", "European Union"],
+  ["PostHog", "Product usage analytics for our own team: which parts of Multies are opened and which key actions happen, so we know what to improve", "Pseudonymous ids made with a keyed hash, workspace plan, area and action names; never your content, name or email address", "United States"],
   ["Sentry", "Error and performance monitoring", "Error reports with account ids; no message content", "United States"],
   ["LiveKit", "Video meetings, only while a meeting is running", "Meeting audio and video, display names", "United States"],
   ["Expo", "Push notifications to the Multies phone apps, only when push notifications are turned on", "Device push token and message ids; no message text", "United States"],

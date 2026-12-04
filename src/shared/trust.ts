@@ -6,7 +6,7 @@
  * security contact). Claims that could not be verified are left out, not guessed.
  */
 
-export const TRUST_UPDATED = "3 December 2026";
+export const TRUST_UPDATED = "4 December 2026";
 // One public contact for everything (owner approved review, 30 October 2026). security@multies.si also
 // routes to the team inbox and stays in security.txt as a second contact.
 export const SECURITY_EMAIL = "contact@fintex.au";
@@ -39,7 +39,7 @@ export const SUBPROCESSORS: Subprocessor[] = [
   { name: "Our outbound email provider", purpose: "Delivers mail you send to addresses outside Multies", data: "Outbound messages and their recipients", where: "United States", when: "always", env: ["RESEND_API_KEY"] },
   { name: "Our error monitoring provider", purpose: "Error and performance monitoring", data: "Error reports with account ids", where: "United States", when: "always", env: ["SENTRY_DSN_API", "SENTRY_DSN_WEB"] },
   { name: "Our payments provider", purpose: "Payments and invoices for paid add ons", data: "Billing contact; card details are held by our payments provider, never by Multies", where: "Australia and United States", when: "always", env: ["STRIPE_SECRET_KEY"] },
-  { name: "Our product analytics provider", purpose: "Counts which parts of Multies are opened and which key actions happen, so our team knows what to improve", data: "Pseudonymous ids made with a keyed hash, workspace plan, area and action names; never content, names or email addresses", where: "European Union", when: "always", env: ["ANALYTICS_PH", "POSTHOG_KEY", "ANALYTICS_HASH_KEY"] },
+  { name: "Our product analytics provider", purpose: "Counts which parts of Multies are opened and which key actions happen, so our team knows what to improve", data: "Pseudonymous ids made with a keyed hash, workspace plan, area and action names; never content, names or email addresses", where: "United States", when: "always", env: ["ANALYTICS_PH", "POSTHOG_KEY", "ANALYTICS_HASH_KEY"] },
   { name: "Our video meetings provider", purpose: "Video meetings, only while a meeting is running", data: "Meeting audio and video, display names", where: "United States", when: "optional", env: ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"] },
   { name: "A public DNS resolver", purpose: "Second resolver for DNS lookups when our hosting provider's resolver does not answer (domain checks)", data: "Domain names being checked, no personal data", where: "Worldwide", when: "always", env: [] },
   { name: "Our push notification provider", purpose: "Notifications to the Multies phone apps, only when push notifications are turned on", data: "Device push token and message ids, no message text", where: "United States", when: "optional", env: ["PUSH_ENABLED"] },
