@@ -863,7 +863,7 @@ function registerR11Tools(server: McpServer, deps: Deps, actor: Scoped, writable
       deps.db.select({ id: mailConnections.id, provider: mailConnections.provider, email: mailConnections.email, status: mailConnections.status, lastSyncAt: mailConnections.lastSyncAt })
         .from(mailConnections).where(eq(mailConnections.orgId, a.orgId)).orderBy(desc(mailConnections.createdAt)).limit(50).all(),
       deps.config.integrations.composio
-        ? import("../services/integrations/service").then((m) => m.listAccounts(deps, { orgId: a.orgId, userId: a.userId, email: a.email, name: a.name, role: a.role ?? "admin", sessionId: "" })).catch(() => [])
+        ? import("../services/integrations/service").then((m) => m.listAccounts(deps, { orgId: a.orgId, userId: a.userId, email: a.email, name: a.name, role: a.role ?? "member", sessionId: "" }, { readOnly: true })).catch(() => [])
         : Promise.resolve([]),
     ]);
     return {
@@ -892,6 +892,39 @@ function registerR11Tools(server: McpServer, deps: Deps, actor: Scoped, writable
     writable();
     const { createIncomingHook } = await import("../services/suite/integrations");
     return createIncomingHook(deps, a, { name: x.name, action: x.action, config: { projectId: x.projectId, channelId: x.channelId, mapping: x.mapping } }, await mcpCreate("ihk")); // R54 (MB-239)
+  }));
+
+  server.registerTool("list_connected_app_tools", {
+    title: "List connected app tools", annotations: ro,
+    description: "List available actions/tools for a connected external app account returned by list_integrations.",
+    inputSchema: { accountId: z.string().min(1).max(64), search: z.string().max(80).optional() },
+  }, tool(async (x: { accountId: string; search?: string }) => {
+    const { listAccountTools } = await import("../services/integrations/service");
+    const auth = { orgId: a.orgId, userId: a.userId, email: a.email, name: a.name, role: a.role ?? "member", sessionId: "" };
+    return listAccountTools(deps, auth, x.accountId, x.search);
+  }));
+
+  server.registerTool("run_connected_app_tool", {
+    title: "Run a connected app tool", annotations: rw,
+    description: "Execute an action on a connected external app account. Write actions require a write-scoped API key and owner/admin role.",
+    inputSchema: { accountId: z.string().min(1).max(64), toolSlug: z.string().min(2).max(120), arguments: z.record(z.string(), z.unknown()).optional() },
+  }, tool(async (x: { accountId: string; toolSlug: string; arguments?: Record<string, unknown> }) => {
+    const { isReadOnlyToolSlug } = await import("../services/integrations/composio");
+    const { executeAccountTool } = await import("../services/integrations/service");
+    if (!isReadOnlyToolSlug(x.toolSlug)) writable();
+    const auth = { orgId: a.orgId, userId: a.userId, email: a.email, name: a.name, role: a.role ?? "member", sessionId: "" };
+    return executeAccountTool(deps, auth, x.accountId, x.toolSlug, x.arguments ?? {}, { allowMemberRead: true });
+  }));
+
+  server.registerTool("sync_work_connection", {
+    title: "Sync external work connection", annotations: rw,
+    description: "Pull new and updated tasks from a configured ClickUp or Notion Work Sync connection into Multies.",
+    inputSchema: { connectionId: z.string().min(1).max(64) },
+  }, tool(async (x: { connectionId: string }) => {
+    writable();
+    const { syncWorkSyncConnection } = await import("../services/work-sync");
+    const auth = { orgId: a.orgId, userId: a.userId, email: a.email, name: a.name, role: a.role ?? "member", sessionId: "" };
+    return syncWorkSyncConnection(deps, auth, x.connectionId);
   }));
   if (deps.config.schedulingEnabled) {
     server.registerTool("list_bookings", {

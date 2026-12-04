@@ -306,30 +306,37 @@ export function sampleMpar5(now: number): SampleMpar5 {
   const socialLibrary: SocialLibraryItem[] = [
     {
       id: "slib_1",
-      title: "Saturday Marrickville Pour-Over Caption",
-      caption: "Fresh washed Ethiopian single origin pouring from 7am at Stall 14.",
-      url: "https://harbourcoffee.com.au/markets",
-      tags: ["markets", "origin"],
+      kind: "caption",
+      name: "Saturday Marrickville Pour-Over Caption",
+      body: "Fresh washed Ethiopian single origin pouring from 7am at Stall 14.",
+      campaign: "markets",
       createdAt: iso(-60 * 18),
     },
     {
       id: "slib_2",
-      title: "Wholesale Partner Enquiry CTA",
-      caption: "Looking for locally roasted beans for your cafe? Taste samples next Tuesday.",
-      tags: ["wholesale"],
+      kind: "caption",
+      name: "Wholesale Partner Enquiry CTA",
+      body: "Looking for locally roasted beans for your cafe? Taste samples next Tuesday.",
+      campaign: "wholesale",
       createdAt: iso(-60 * 72),
     },
   ];
 
   const socialAnalytics: SocialAnalyticsData = {
-    range: "30d",
-    totals: { posts: 12, impressions: 18420, engagements: 1140, clicks: 328 },
-    byNetwork: [
-      { network: "Instagram", posts: 6, impressions: 10200, engagements: 740 },
-      { network: "LinkedIn", posts: 4, impressions: 5400, engagements: 265 },
-      { network: "Facebook", posts: 2, impressions: 2820, engagements: 135 },
+    range: 30,
+    sent: 12,
+    rows: [
+      { postId: "sp_1", accountId: "app_ig", app: "instagram", label: "Instagram", text: "Single origin pour-over", url: null, sentAt: iso(-60 * 24), reach: 10200, engagement: 740, clicks: 190 },
+      { postId: "sp_2", accountId: "app_li", app: "linkedin", label: "LinkedIn", text: "Wholesale roastery tour", url: null, sentAt: iso(-60 * 48), reach: 5400, engagement: 265, clicks: 94 },
+      { postId: "sp_3", accountId: "app_fb", app: "facebook", label: "Facebook Pages", text: "Weekend market schedule", url: null, sentAt: iso(-60 * 72), reach: 2820, engagement: 135, clicks: 44 },
     ],
-    lastSyncedAt: iso(-22),
+    syncedAt: iso(-22),
+    stale: false,
+    accounts: [
+      { accountId: "app_ig", app: "instagram", label: "@harbourcoffee", supported: true },
+      { accountId: "app_li", app: "linkedin", label: "Harbour Coffee", supported: true },
+      { accountId: "app_fb", app: "facebook", label: "Harbour Coffee", supported: true },
+    ],
   };
 
   const team: TeamOverview = {
@@ -802,15 +809,15 @@ export function mpar5Route(
   // Social Library & Analytics
   if (path === "/social/library" && method === "GET") return { items: s.socialLibrary };
   if (path === "/social/library" && method === "POST") {
-    const b = (body ?? {}) as { title?: string; caption?: string; url?: string };
-    const title = (b.title ?? "").trim();
-    if (!title) throw new ApiError(422, "validation_failed", "Give this template a title.");
+    const b = (body ?? {}) as { kind?: SocialLibraryItem["kind"]; name?: string; body?: string | null; campaign?: string | null };
+    const name = (b.name ?? "").trim();
+    if (!name) throw new ApiError(422, "validation_failed", "Give this template a name.");
     const item: SocialLibraryItem = {
       id: `slib_${++s.seq}`,
-      title,
-      caption: b.caption?.trim() || null,
-      url: b.url?.trim() || null,
-      tags: [],
+      kind: b.kind ?? "caption",
+      name,
+      body: b.body?.trim() || null,
+      campaign: b.campaign?.trim() || null,
       createdAt: nowIso,
     };
     s.socialLibrary.unshift(item);
@@ -821,9 +828,9 @@ export function mpar5Route(
     s.socialLibrary = s.socialLibrary.filter((x) => x.id !== slibDel[1]);
     return { ok: true };
   }
-  if (path === "/social/analytics" && method === "GET") return { ...s.socialAnalytics, range: params.range || "30d" };
+  if (path === "/social/analytics" && method === "GET") return { ...s.socialAnalytics, range: Number(params.range) || 30 };
   if (path === "/social/analytics/sync" && method === "POST") {
-    s.socialAnalytics.lastSyncedAt = nowIso;
+    s.socialAnalytics.syncedAt = nowIso;
     return { ok: true, synced: 3 };
   }
 

@@ -10,7 +10,7 @@ General, AI; it is encrypted at rest.
 
 - URL: `https://multies.si/api/v1/mcp` (your own deployment: `<origin>/api/v1/mcp`)
 - Transport: Streamable HTTP, stateless. Built on the official MCP TypeScript SDK.
-- Tools: 206 (listed below). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
+- Tools: 209 (listed below). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
 
 ## Signing in
 
@@ -236,7 +236,10 @@ Give a mail thread an owner, mark it done, list threads by view and read reply t
 
 | Tool | What it does |
 | --- | --- |
-| `list_integrations` | List integrations |
+| `list_integrations` | List connected external app accounts (`readOnly` view for any workspace caller) |
+| `list_connected_app_tools` | List available actions/tools for an active connected app account (`accountId`, optional `search`) |
+| `run_connected_app_tool` | Execute a connected app action; read-only actions allow member keys while writes require a write-scoped key and owner/admin role |
+| `sync_work_connection` | Pull new and updated tasks from a configured ClickUp or Notion Work Sync connection into Multies |
 | `create_incoming_hook` | Create an incoming webhook |
 
 Agents read only the threads they can open, and anything an agent sends outside Multies still goes

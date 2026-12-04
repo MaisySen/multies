@@ -105,6 +105,13 @@ async function checkReferences(deps: Deps, orgId: string, g: FlowGraph) {
         const e = await deps.db.select({ id: webhookEndpoints.id }).from(webhookEndpoints).where(and(eq(webhookEndpoints.id, String(c.endpointId)), eq(webhookEndpoints.orgId, orgId))).get();
         if (!e) throw bad("That webhook is gone.");
       }
+      if (a === "run_app_action") {
+        if (!c.accountId) continue;
+        if (!deps.config.integrations.composio) throw bad("Connected apps are not enabled on this server.");
+        const { ownAccount, platformForId } = await import("../integrations/service");
+        await ownAccount(platformForId(deps), orgId, String(c.accountId));
+        if (c.toolSlug && !/^[A-Z0-9_]{2,120}$/i.test(String(c.toolSlug))) throw bad("That app action identifier is not valid.");
+      }
       if (a === "notify" && c.to && c.to !== "admins" && c.to !== "assignee") {
         const m = await deps.db.select({ id: members.userId }).from(members).where(and(eq(members.organizationId, orgId), eq(members.userId, String(c.to)))).get();
         if (!m) throw bad("That person is not in this workspace.");
@@ -375,6 +382,37 @@ async function runAction(deps: Deps, f: FlowRow, runId: string, node: FlowNode, 
       const d = await queueDelivery(deps, f.orgId, String(c.endpointId ?? ""), "flow.step", data, `${runId}:${node.id}`);
       if (!d) throw new StepError("The webhook is gone or switched off. Check Settings, Connections, Webhooks.");
       return { input: { endpoint: d.url, event: "flow.step" }, output: { deliveryId: d.id, status: d.status === "delivered" ? "delivered" : "retrying", note: d.status === "delivered" ? "Delivered" : "First try failed; it retries with backoff and shows in the webhook delivery log." } };
+    }
+    case "run_app_action": {
+      const accountId = String(c.accountId ?? "").trim();
+      const toolSlug = String(c.toolSlug ?? "").trim();
+      if (!accountId || !toolSlug) throw new StepError("Pick a connected app and action to run.");
+      let rawArgs: Record<string, unknown> = {};
+      if (typeof c.arguments === "string" && c.arguments.trim()) {
+        try {
+          const parsed = JSON.parse(c.arguments);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) rawArgs = parsed as Record<string, unknown>;
+        } catch {
+          throw new StepError("The action arguments must be valid JSON.");
+        }
+      } else if (c.arguments && typeof c.arguments === "object" && !Array.isArray(c.arguments)) {
+        rawArgs = c.arguments as Record<string, unknown>;
+      }
+      const interp = (v: unknown): unknown => {
+        if (typeof v === "string") return fill(v);
+        if (Array.isArray(v)) return v.map(interp);
+        if (v && typeof v === "object") {
+          const out: Record<string, unknown> = {};
+          for (const [k, val] of Object.entries(v as Record<string, unknown>)) out[k] = interp(val);
+          return out;
+        }
+        return v;
+      };
+      const finalArgs = interp(rawArgs) as Record<string, unknown>;
+      const { executeAccountTool } = await import("../integrations/service");
+      const res = await executeAccountTool(deps, { ...actor, role: actor.role === "owner" || actor.role === "admin" ? actor.role : "admin", sessionId: "" } as never, accountId, toolSlug, finalArgs);
+      if (!res.ok) throw new StepError(res.error ?? "Connected app action failed.");
+      return { input: { accountId, toolSlug, arguments: finalArgs }, output: { ok: true, data: res.data } };
     }
     case "add_to_digest": {
       const every = c.every === "weekly" ? "weekly" : "daily";

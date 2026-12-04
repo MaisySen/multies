@@ -1,3 +1,6 @@
+import { Link } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/web/lib/api";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Button } from "@/web/components/ui/button";
 import { IconPlus, IconTrash } from "@/web/components/ui/icon";
@@ -6,7 +9,7 @@ import {
   type ConditionRule, type FlowAction, type FlowNode, type FlowTrigger,
 } from "@/shared/flows";
 import { useProjects, useAssignees } from "../work/data";
-import { useChannels, useEndpoints, useForms } from "./api";
+import { useChannels, useConnectedApps, useEndpoints, useForms } from "./api";
 
 type Cfg = Record<string, unknown>;
 const s = (v: unknown) => (v === undefined || v === null ? "" : String(v));
@@ -125,6 +128,15 @@ function ActionFields({ c, set, trigger }: { c: Cfg; set: (p: Cfg) => void; trig
   const people = useAssignees();
   const channels = useChannels();
   const endpoints = useEndpoints();
+  const apps = useConnectedApps();
+  const selectedAccountId = s(c.accountId);
+  const appTools = useQuery({
+    queryKey: ["flow-app-tools", selectedAccountId],
+    enabled: action === "run_app_action" && !!selectedAccountId,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => (await api.get<{ tools: { slug: string; name: string }[] }>(`/apps/accounts/${encodeURIComponent(selectedAccountId)}/tools`)).tools ?? [],
+  });
   const taskTrigger = TASK_TRIGGERS.includes(trigger);
   const hint = `Placeholders: ${(TRIGGER_FIELDS[trigger] ?? []).slice(0, 3).map((f) => `{trigger.${f.key}}`).join(", ")}`;
   const projectList = ((projects.data as unknown as { id: string; name: string }[] | { projects?: { id: string; name: string }[] } | undefined) ?? []);
@@ -161,7 +173,48 @@ function ActionFields({ c, set, trigger }: { c: Cfg; set: (p: Cfg) => void; trig
         </>
       )}
       {action === "send_webhook" && (
-        <Field label="Webhook" hint="Sent signed, retried with backoff if the other side is down, and listed in the webhook delivery log." error={endpoints.data && !endpoints.data.length ? "No webhooks yet. Add one in Settings, Connections, Webhooks." : undefined}>{(fp) => <Select {...fp} value={s(c.endpointId)} onChange={(e) => set({ endpointId: e.target.value })}><option value="">Pick a webhook</option>{(endpoints.data ?? []).map((ep) => <option key={ep.id} value={ep.id} disabled={!ep.enabled}>{ep.description || ep.url}{ep.enabled ? "" : " (off)"}</option>)}</Select>}</Field>
+        <>
+          <Field label="Webhook" hint="Sent signed, retried with backoff if the other side is down, and listed in the webhook delivery log." error={endpoints.data && !endpoints.data.length ? "No webhooks yet. Add one in Settings, Connections, Webhooks." : undefined}>{(fp) => <Select {...fp} value={s(c.endpointId)} onChange={(e) => set({ endpointId: e.target.value })}><option value="">Pick a webhook</option>{(endpoints.data ?? []).map((ep) => <option key={ep.id} value={ep.id} disabled={!ep.enabled}>{ep.description || ep.url}{ep.enabled ? "" : " (off)"}</option>)}</Select>}</Field>
+          <p className="text-[12px] text-subtle"><Link className="underline underline-offset-2 hover:text-fg" to="/app/settings/apps/webhooks">Open Webhooks settings</Link></p>
+        </>
+      )}
+      {action === "run_app_action" && (
+        <>
+          <Field label="Connected app" error={apps.data && !apps.data.length ? "No active connected apps yet. Connect one in Settings, Connections." : undefined}>
+            {(fp) => (
+              <Select {...fp} value={selectedAccountId} onChange={(e) => set({ accountId: e.target.value, toolSlug: "" })}>
+                <option value="">Pick a connected app</option>
+                {(apps.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.appName}{a.name ? ` (${a.name})` : ""}</option>)}
+              </Select>
+            )}
+          </Field>
+          {appTools.data?.length ? (
+            <Field label="Action">
+              {(fp) => (
+                <Select {...fp} value={s(c.toolSlug)} onChange={(e) => set({ toolSlug: e.target.value })}>
+                  <option value="">Pick an action</option>
+                  {appTools.data.map((t) => <option key={t.slug} value={t.slug}>{t.name || t.slug}</option>)}
+                </Select>
+              )}
+            </Field>
+          ) : (
+            <Field label="Action identifier" hint="For example SLACK_SEND_MESSAGE or GITHUB_CREATE_ISSUE.">
+              {(fp) => <Input {...fp} value={s(c.toolSlug)} maxLength={120} onChange={(e) => set({ toolSlug: e.target.value.toUpperCase() })} placeholder="SLACK_SEND_MESSAGE" />}
+            </Field>
+          )}
+          <Field label="Action arguments (JSON)" hint={`Optional JSON object. ${hint}`}>
+            {(fp) => (
+              <Textarea
+                {...fp}
+                rows={4}
+                value={typeof c.arguments === "string" ? c.arguments : c.arguments ? JSON.stringify(c.arguments, null, 2) : ""}
+                maxLength={4000}
+                onChange={(e) => set({ arguments: e.target.value })}
+                placeholder={'{\n  "channel": "#ops",\n  "text": "{trigger.title}"\n}'}
+              />
+            )}
+          </Field>
+        </>
       )}
       {action === "add_to_digest" && (
         <>

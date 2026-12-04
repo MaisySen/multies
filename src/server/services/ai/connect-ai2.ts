@@ -367,7 +367,7 @@ export async function connectWithKey(deps: Deps, auth: AuthContext, input: { api
   }
   if (input.model) assertModelId(input.model);
   const model = input.model?.trim() || pickRecommended(provider, models);
-  if (!model) throw badRequest("This server lists no models. Type a model id under Advanced.");
+  if (!model) throw badRequest("This server lists no models. Type a model id, then connect.");
   try { await proveKey(deps.fetch, provider, apiKey, baseUrl, model, live); }
   catch (err) {
     deps.log?.warn("ai2.connect_proof_failed", { provider, code: err instanceof HttpError ? err.code : "unknown" });
@@ -443,6 +443,7 @@ export async function openRouterFinish(deps: Deps, auth: AuthContext, code: stri
   let live = false;
   try { models = await listModels(deps.fetch, "openrouter", key, null); live = true; } catch { /* curated list */ }
   const model = pickRecommended("openrouter", models) ?? AI2_CURATED_MODELS.openrouter[0]!.id;
+  await proveKey(deps.fetch, "openrouter", key, null, model, live);
   await saveAiKey(deps, auth, { provider: "openrouter", apiKey: key, model, via: "oauth" });
   await cacheModels(deps, auth.orgId, { provider: "openrouter", baseUrl: null, keyHint: key.slice(-4) }, models, live);
 }

@@ -4,11 +4,12 @@
  * are permitted), and never exposes external HTTP, webhooks, public links, or exports.
  */
 import type { AiToolDef } from "../providers";
+import { COMPOSIO_TOOLS } from "./composio-tools";
 import { PROPOSAL_TOOLS } from "./proposal-tools";
 import { READ_TOOLS } from "./read-tools";
 import type { ToolContext, WorkspaceTool } from "./types";
 
-const ALL_TOOLS: WorkspaceTool[] = [...READ_TOOLS, ...PROPOSAL_TOOLS];
+const ALL_TOOLS: WorkspaceTool[] = [...READ_TOOLS, ...COMPOSIO_TOOLS, ...PROPOSAL_TOOLS];
 const BY_NAME = new Map<string, WorkspaceTool>(ALL_TOOLS.map((t) => [t.name, t]));
 
 /** Resolves which tool definitions are active for the current run's allowlist. */

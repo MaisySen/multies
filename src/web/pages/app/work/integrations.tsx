@@ -2,8 +2,9 @@
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { IconArrowDownToLine, IconBranch, IconChats, IconHash, IconPlug, IconPlus, IconSheet, IconTeam, IconTrash, IconWebhook, IconWorkflow, IconZap, type IconComponent } from "@/web/components/ui/icon";
+import { IconArrowDownToLine, IconBranch, IconChats, IconHash, IconEdit, IconPlug, IconPlus, IconSheet, IconTeam, IconTrash, IconWebhook, IconWorkflow, IconZap, type IconComponent } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
+import { useMe } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
@@ -31,10 +32,13 @@ const time = (s: string) => new Date(s).toLocaleString(undefined, { day: "numeri
 
 /** R82F (MB-279): `embedded` is the Webhooks tab of Settings, Connections (no page title of its own). */
 export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = {}) {
+  const me = useMe();
+  const isAdmin = me.data?.organization?.role !== "member";
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["connectors"], queryFn: () => api.get<{ catalogue: Connector[]; connections: Connection[] }>("/connectors") });
   const hooks = useQuery({ queryKey: ["incoming-hooks"], queryFn: async () => (await api.get<{ hooks: Hook[] }>("/incoming-hooks")).hooks });
   const [connecting, setConnecting] = useState<Connector | null>(null);
+  const [editing, setEditing] = useState<Connection | null>(null);
   const [creatingHook, setCreatingHook] = useState(false);
   const refresh = () => { qc.invalidateQueries({ queryKey: ["connectors"] }); qc.invalidateQueries({ queryKey: ["incoming-hooks"] }); };
   const byId = new Map((q.data?.catalogue ?? []).map((c) => [c.id, c]));
@@ -78,9 +82,14 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
                     <div className="flex items-center gap-2"><span className="truncate text-sm font-medium">{c.description ?? meta?.name}</span>{!c.enabled && <Badge tone="warn">Paused</Badge>}</div>
                     <div className="truncate text-[12.5px] text-muted">{hostOf(c.url)} · {c.events.length === 1 ? "1 event" : `${c.events.length} events`}{c.disabledReason ? ` · ${c.disabledReason}` : ""}</div>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => test(c)}>Send test</Button>
-                  <Switch checked={c.enabled} onChange={(v) => toggle(c, v)} label={`Send events to ${c.description ?? meta?.name}`} />
-                  <ConfirmButton armedLabel="Disconnect?" aria-label={`Disconnect ${c.description ?? meta?.name}`} onConfirm={() => void remove(c)}><IconTrash className="h-4 w-4" /></ConfirmButton>
+                  {isAdmin && (
+                    <>
+                      <Button size="sm" variant="secondary" onClick={() => test(c)}>Send test</Button>
+                      <Button size="sm" variant="ghost" aria-label={`Edit ${c.description ?? meta?.name}`} onClick={() => setEditing(c)}><IconEdit className="h-4 w-4" /></Button>
+                      <Switch checked={c.enabled} onChange={(v) => toggle(c, v)} label={`Send events to ${c.description ?? meta?.name}`} />
+                      <ConfirmButton armedLabel="Disconnect?" aria-label={`Disconnect ${c.description ?? meta?.name}`} onConfirm={() => void remove(c)}><IconTrash className="h-4 w-4" /></ConfirmButton>
+                    </>
+                  )}
                 </div>
               );
             })}
@@ -100,7 +109,7 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
                   <h3 className="text-sm font-semibold">{c.name}</h3>
                 </div>
                 <p className="mt-2 flex-1 text-[13px] leading-relaxed text-muted">{c.description}</p>
-                <Button className="mt-3 self-start" size="sm" variant="secondary" aria-label={`Connect ${c.name}`} onClick={() => setConnecting(c)}>Connect</Button>
+                {isAdmin && <Button className="mt-3 self-start" size="sm" variant="secondary" aria-label={`Connect ${c.name}`} onClick={() => setConnecting(c)}>Connect</Button>}
               </Card>
             );
           })}
@@ -113,24 +122,25 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
             <h2 id="int-incoming" className="text-[15px] font-semibold">Incoming webhooks</h2>
             <p className="text-[13px] text-muted">A private URL that Zapier, Make, n8n, a website form or a script can post to.</p>
           </div>
-          <Button size="sm" onClick={() => setCreatingHook(true)}><IconPlus className="h-4 w-4" aria-hidden />New incoming webhook</Button>
+          {isAdmin && <Button size="sm" onClick={() => setCreatingHook(true)}><IconPlus className="h-4 w-4" aria-hidden />New incoming webhook</Button>}
         </div>
         {hooks.isLoading ? <Skeleton className="h-16" /> : !hooks.data?.length ? (
           <Card><EmptyState icon={<IconArrowDownToLine />} title="No incoming webhooks" body="Create one to turn posts from other tools into tasks, chat messages or contacts." /></Card>
         ) : (
           <Card className="divide-y divide-line">
-            {hooks.data.map((h) => <HookRow key={h.id} hook={h} onToggle={(v) => toggleHook(h, v)} onDelete={() => removeHook(h)} />)}
+            {hooks.data.map((h) => <HookRow key={h.id} hook={h} isAdmin={isAdmin} onToggle={(v) => toggleHook(h, v)} onDelete={() => removeHook(h)} />)}
           </Card>
         )}
       </section>
 
       {connecting && <ConnectDialog connector={connecting} onClose={() => setConnecting(null)} onDone={refresh} />}
+      {editing && <EditConnectionDialog connection={editing} catalogue={q.data?.catalogue ?? []} onClose={() => setEditing(null)} onDone={refresh} />}
       {creatingHook && <HookDialog onClose={() => setCreatingHook(false)} onDone={refresh} />}
     </div>
   );
 }
 
-function HookRow({ hook: h, onToggle, onDelete }: { hook: Hook; onToggle: (v: boolean) => void; onDelete: () => void }) {
+function HookRow({ hook: h, isAdmin, onToggle, onDelete }: { hook: Hook; isAdmin: boolean; onToggle: (v: boolean) => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
   const last = h.recent[0];
   return (
@@ -142,8 +152,12 @@ function HookRow({ hook: h, onToggle, onDelete }: { hook: Hook; onToggle: (v: bo
         </div>
         {last && <Badge tone={last.ok ? "ok" : "warn"}>{last.ok ? "Working" : `Last call failed (${last.status})`}</Badge>}
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide calls" : "Recent calls"}</Button>
-        <Switch checked={h.enabled} onChange={onToggle} label={`Accept posts for ${h.name}`} />
-        <ConfirmButton armedLabel="Delete?" aria-label={`Delete ${h.name}`} title="Anything still posting to its URL will get an error" onConfirm={onDelete}><IconTrash className="h-4 w-4" /></ConfirmButton>
+        {isAdmin && (
+          <>
+            <Switch checked={h.enabled} onChange={onToggle} label={`Accept posts for ${h.name}`} />
+            <ConfirmButton armedLabel="Delete?" aria-label={`Delete ${h.name}`} title="Anything still posting to its URL will get an error" onConfirm={onDelete}><IconTrash className="h-4 w-4" /></ConfirmButton>
+          </>
+        )}
       </div>
       {open && (
         <ul className="mt-3 space-y-1 rounded-lg bg-fill p-3 text-[12.5px]" aria-label={`Recent calls to ${h.name}`}>
@@ -194,6 +208,60 @@ function ConnectDialog({ connector: c, onClose, onDone }: { connector: Connector
           <legend className="mb-2 text-[13px] font-medium">Events to send</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {c.events.map((ev) => (
+              <label key={ev} className="flex min-h-9 items-center gap-2 text-[13px]">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--color-brand,#0071e3)]" checked={events.includes(ev)} onChange={(e) => setEvents(e.target.checked ? [...events, ev] : events.filter((x) => x !== ev))} />
+                {EVENT_LABEL[ev] ?? ev}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditConnectionDialog({ connection, catalogue, onClose, onDone }: { connection: Connection; catalogue: Connector[]; onClose: () => void; onDone: () => void }) {
+  const meta = connection.connector ? catalogue.find((c) => c.id === connection.connector) : undefined;
+  const allEvents = Array.from(new Set([...(meta?.events ?? Object.keys(EVENT_LABEL)), ...connection.events]));
+  const [url, setUrl] = useState(connection.url);
+  const [name, setName] = useState(connection.description ?? meta?.name ?? "");
+  const [events, setEvents] = useState<string[]>(connection.events);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!events.length) return toast.error("Choose at least one event.");
+    setBusy(true);
+    try {
+      await api.patch(`/connectors/${connection.id}`, {
+        url: url.trim(),
+        name: name.trim() || meta?.name || "Webhook",
+        events,
+      });
+      toast.success("Webhook updated.");
+      onDone();
+      onClose();
+    } catch (err) {
+      showError(err as Error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Edit ${connection.description ?? meta?.name ?? "webhook"}`}
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="edit-conn-form" disabled={busy}>{busy ? "Saving..." : "Save changes"}</Button></>}
+    >
+      <form id="edit-conn-form" onSubmit={submit} className="space-y-4">
+        <Field label="Webhook URL">{(p) => <Input {...p} type="url" required value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" />}</Field>
+        <Field label="Name">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />}</Field>
+        <fieldset>
+          <legend className="mb-2 text-[13px] font-medium">Events to send</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {allEvents.map((ev) => (
               <label key={ev} className="flex min-h-9 items-center gap-2 text-[13px]">
                 <input type="checkbox" className="h-4 w-4 accent-[var(--color-brand,#0071e3)]" checked={events.includes(ev)} onChange={(e) => setEvents(e.target.checked ? [...events, ev] : events.filter((x) => x !== ev))} />
                 {EVENT_LABEL[ev] ?? ev}

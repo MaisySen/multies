@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/web/lib/api";
+import { showError } from "@/web/lib/show-error";
 import { useOpenableMailboxes, useMe } from "@/web/lib/queries";
 import { Badge, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
@@ -66,7 +67,13 @@ export function ImportSection() {
   );
 }
 
-interface XeroInfo { configured: boolean; connected: boolean; tenantName?: string | null }
+interface XeroInfo {
+  configured: boolean;
+  connected: boolean;
+  tenantId?: string | null;
+  tenantName?: string | null;
+  tenants?: { tenantId: string; tenantName: string }[];
+}
 
 /** Xero, when this server has it set up: connect to chase unpaid invoices from the reminder dialog. */
 export function XeroSection() {
@@ -74,13 +81,47 @@ export function XeroSection() {
   const qc = useQueryClient();
   const info = useQuery({ queryKey: ["integrations"], queryFn: async () => (await api.get<{ xero: XeroInfo }>("/integrations")).xero });
   const off = useMutation({ mutationFn: () => api.del("/integrations/xero"), onSuccess: () => qc.invalidateQueries({ queryKey: ["integrations"] }) });
+  const test = useMutation({
+    mutationFn: () => api.post<{ ok: boolean; tenantName: string | null; message: string }>("/integrations/xero/test", {}),
+    onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
+    onError: (e) => showError(e as Error),
+  });
+  const pickTenant = useMutation({
+    mutationFn: (tenantId: string) => api.post("/integrations/xero/tenant", { tenantId }),
+    onSuccess: () => {
+      toast.success("Xero organisation updated");
+      void qc.invalidateQueries({ queryKey: ["integrations"] });
+    },
+    onError: (e) => showError(e as Error),
+  });
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const state = params.get("xero");
+    if (state === "connected") toast.success("Xero connected.");
+    else if (state === "failed") toast.error("Could not finish connecting Xero. Try again.");
+  }, []);
   if (!info.data?.configured) return null;
   const isAdmin = me.data?.organization?.role !== "member";
+  const tenants = info.data.tenants ?? [];
   return (
     <Section id="xero" title="Xero" description="See unpaid invoices when you write a reminder. Multies only reads invoices and contacts.">
       {info.data.connected ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm"><Badge tone="ok" dot>Connected</Badge><span>{info.data.tenantName}</span>
-          {isAdmin && <Button size="sm" variant="ghost" loading={off.isPending} onClick={() => off.mutate()}>Disconnect</Button>}</div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Badge tone="ok" dot>Connected</Badge>
+          {isAdmin && tenants.length > 1 ? (
+            <Select
+              aria-label="Xero organisation"
+              value={info.data.tenantId ?? ""}
+              onChange={(e) => e.target.value && pickTenant.mutate(e.target.value)}
+            >
+              {tenants.map((t) => <option key={t.tenantId} value={t.tenantId}>{t.tenantName}</option>)}
+            </Select>
+          ) : (
+            <span>{info.data.tenantName}</span>
+          )}
+          {isAdmin && <Button size="sm" variant="secondary" loading={test.isPending} onClick={() => test.mutate()}>Test</Button>}
+          {isAdmin && <Button size="sm" variant="ghost" loading={off.isPending} onClick={() => off.mutate()}>Disconnect</Button>}
+        </div>
       ) : isAdmin ? <a className="inline-flex items-center rounded-lg border border-line px-3 py-1.5 text-sm font-medium hover:bg-hover" href="/api/integrations/xero/connect">Connect Xero</a>
         : <p className="text-sm text-muted">An admin can connect Xero.</p>}
     </Section>

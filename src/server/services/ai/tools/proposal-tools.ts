@@ -13,7 +13,7 @@ import type { WorkspaceRole } from "@/shared/roles";
 
 const PROPOSAL_TTL_MS = 24 * 60 * 60_000;
 
-async function createProposalRow(
+export async function createProposalRow(
   ctx: ToolContext,
   opts: {
     toolName: string;

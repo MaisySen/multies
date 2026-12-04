@@ -6,6 +6,13 @@ version. Round dates are UTC. Rounds 1 to 9 were reconstructed from `git log` af
 boundaries are approximate; from round 10 on, this file is updated in the same release.
 
 
+## Connected Apps Overhaul, Work Sync OAuth Bridge and CI Speedups (2026-12-04)
+
+- **Connected apps core runtime and v3 flows**: Added full support for `DCR_OAUTH`, `OAUTH1`/`OAUTH1A`, `API_KEY`, `BEARER_TOKEN`, `BASIC`, `BASIC_WITH_JWT`, and `GOOGLE_SERVICE_ACCOUNT` connection flows (`/api/apps/requirements/:app`, `/api/apps/connect/fields`), custom-first auth config selection, live account probing (`/api/apps/accounts/:id/test`, `/api/apps/health`), universal tool listing and execution (`/api/apps/accounts/:id/tools`, `/api/apps/accounts/:id/execute`), profile readers across GitHub, ClickUp, Notion, Slack, Discord, Linear, and YouTube, `429 rate_limited` propagation, and clean predecessor replacement on reconnect (`?replaces=` / `replacesAccountId`).
+- **Workspace AI, Flows, MCP and AI Control integration**: Added Workspace AI connected-app read/proposal tools (`list_connected_apps`, `run_connected_app_read`, `propose_connected_app_action`), Flows `run_app_action` step validation and `{trigger.*}` interpolation, MCP tools (`list_connected_app_tools`, `run_connected_app_tool`, `sync_work_connection`) with member-safe `list_integrations`, AI Control toggles for `ai_routine` and `work_sync` (`en`, `hi`, `ne`), and OpenRouter key proof checks.
+- **Work Sync pagination, OAuth bridge, Xero multi-tenant and Webhooks**: Added migration `0205_work_sync_composio_schedule.sql`, full ClickUp list and Notion database pagination, OAuth-backed Work Sync (`composioAccountId`), source discovery (`POST /api/work-sync/discover`), connection testing (`POST /api/work-sync/:id/test`), scheduled cron sync intervals (`syncIntervalMinutes`), canonical Xero OAuth callback handling + tenant switching/testing, and admin-only Webhook creation/editing.
+- **Web and mobile parity + CI acceleration**: Upgraded Web Settings > Apps with direct field modals, universal app tool drawers, inline Work Sync and Xero cards, and a normalized catalog (`1680` apps); synced mobile Connections, ConnectMailbox verification, and Social Library/Analytics shapes; and parallelized GitHub Actions CI & Security workflows (`changes` path filters, `fetch-depth: 1`, 4-way sharded unit tests, cached Playwright/Vale/Gitleaks binaries, single-pass Semgrep).
+
 ## Waves M7 to M10, Domain Connect, Mail Autoconfig and Feedback Box (2026-12-03)
 
 - Domain Connect and DNS setup (PRs `#107`, `#108`): Automatic nameserver provider detection, 1-click Domain Connect setup flow, and template/variable sync with upstream `Domain-Connect/Templates` PR `#3644`.

@@ -144,10 +144,11 @@ export const currentSocialToast = () => toast;
 
 /** Where a network sends the browser back after a sign in. Seeing it closes the in-app browser. */
 export const APPS_RETURN = `${API_BASE}/app/settings/apps`;
+export const SOCIAL_RETURN = `${API_BASE}/app/social/accounts`;
 
 /** Opens a sign in page in the in-app browser and waits until it closes or comes back to Multies. */
-export async function signInInBrowser(url: string) {
-  try { await WebBrowser.openAuthSessionAsync(url, APPS_RETURN); }
+export async function signInInBrowser(url: string, returnUrl = APPS_RETURN) {
+  try { await WebBrowser.openAuthSessionAsync(url, returnUrl); }
   catch { await WebBrowser.openBrowserAsync(url); }
 }
 
@@ -169,7 +170,7 @@ export function useSocialActions() {
   const connect = useMutation({
     mutationFn: async (app: string) => {
       const r = await api.connectApp(app);
-      await signInInBrowser(r.redirectUrl);
+      await signInInBrowser(r.redirectUrl, SOCIAL_RETURN);
       try { return (await api.confirmApp(r.accountId)).account; } catch { return null; }
     },
     onSettled: () => refreshSocial(qc),
@@ -178,8 +179,10 @@ export function useSocialActions() {
   const reconnect = useMutation({
     mutationFn: async (accountId: string) => {
       const r = await api.reconnectApp(accountId);
-      await signInInBrowser(r.redirectUrl);
-      try { return (await api.confirmApp(accountId)).account; } catch { return null; }
+      await signInInBrowser(r.redirectUrl, SOCIAL_RETURN);
+      const nextId = r.accountId || accountId;
+      const replaces = nextId !== accountId ? accountId : undefined;
+      try { return (await api.confirmApp(nextId, replaces)).account; } catch { return null; }
     },
     onSettled: () => refreshSocial(qc),
   });

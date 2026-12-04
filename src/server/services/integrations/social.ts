@@ -538,8 +538,24 @@ export function dig(data: unknown, keys: string[], depth = 0): string | null {
 export async function runTool(ctx: PublishCtx, slug: string, args: Record<string, unknown>) { return run(ctx, slug, args); }
 
 async function run(ctx: PublishCtx, slug: string, args: Record<string, unknown>) {
-  const r = await ctx.cp.execute(slug, ctx.accountId, ctx.userId, args);
-  if (!r.ok) throw new PublishError("rejected", platformDetail(r.error) ?? "rejected");
+  let r: { ok: boolean; data: Record<string, unknown>; error: string | null };
+  try {
+    r = await ctx.cp.execute(slug, ctx.accountId, ctx.userId, args);
+  } catch (err) {
+    if (err instanceof IntegrationError) {
+      if (err.code === "not_found") throw new PublishError("account_gone", err.message);
+      if (err.code === "rate_limited") throw new PublishError("rate_limited", err.message);
+      throw new PublishError("unavailable", err.message);
+    }
+    throw new PublishError("unavailable", err instanceof Error ? err.message : String(err));
+  }
+  if (!r.ok) {
+    const detail = platformDetail(r.error) ?? "rejected";
+    if (/expired|invalid.*token|unauthorized|oauth.*session|re-?auth|\b401\b/i.test(detail)) throw new PublishError("reconnect", detail);
+    if (/permission|scope|forbidden|\b403\b/i.test(detail)) throw new PublishError("no_permission", detail);
+    if (/rate.?limit|too many|\b429\b/i.test(detail)) throw new PublishError("rate_limited", detail);
+    throw new PublishError("rejected", detail);
+  }
   return r.data;
 }
 
@@ -810,10 +826,6 @@ export const PUBLISHERS: Record<string, (ctx: PublishCtx) => Promise<PublishResu
     const id = dig(data, ["id"]);
     return { status: "sent", url: id ? `https://x.com/i/web/status/${id}` : null };
   },
-  async threads(ctx) {
-    const data = await run(ctx, "THREADS_CREATE_AND_SHARE_POST", ctx.imageUrl ? { text: ctx.text, media_type: "IMAGE", image_url: ctx.imageUrl } : { text: ctx.text, media_type: "TEXT" });
-    return { status: "sent", url: dig(data, ["permalink"]) };
-  },
 };
 
 /** Sends one claimed post to every target still pending, then settles the post's status. */
@@ -831,8 +843,9 @@ export async function publishPost(deps: Deps, postId: string): Promise<PostStatu
   const imageBodies = ordered.map((m) => ({ b64: m.contentB64, type: m.contentType }));
   const pending = targets.filter((t) => t.status === "pending");
   const needsPlatform = pending.some((t) => !directOf(t.accountId));
-  const cp = needsPlatform ? platform(deps) : (null as unknown as Composio);
-  const userId = needsPlatform ? platformUserId(cp, post.orgId) : "";
+  const hasComposio = !!deps.config.integrations.composio;
+  const cp = needsPlatform && hasComposio ? platform(deps) : (null as unknown as Composio);
+  const userId = cp ? platformUserId(cp, post.orgId) : "";
   const imageUrl = media ? mediaUrl(deps, media) : null;
   const image = media ? { b64: media.contentB64, type: media.contentType } : null;
   const texts = parseJson<Record<string, string>>(post.texts);
@@ -865,6 +878,8 @@ export async function publishPost(deps: Deps, postId: string): Promise<PostStatu
           res = deps.config.socialTestNetwork === true ? await (await import("./social-p2b")).publishTest(deps, post.orgId, post.id, text) : { status: "failed", error: "account_gone" };
         } else if (direct) {
           res = { status: "skipped", error: "not_supported" };
+        } else if (!cp) {
+          res = { status: "failed", error: "unavailable" };
         } else if (isPageKey(t.accountId) && !pageRows.has(t.accountId)) {
           res = { status: "failed", error: "account_gone" };
         } else {
@@ -915,7 +930,6 @@ export async function sendNow(deps: Deps, postId: string): Promise<void> {
 /** The cron pass: due posts (and posts stuck mid send), then old images. Reads first; an idle pass writes nothing. */
 export async function runDueSocialPosts(deps: Deps, opts: { now?: Date; orgId?: string } = {}) {
   const now = opts.now ?? deps.now();
-  if (!deps.config.integrations.composio) return { sent: 0 };
   const scope = opts.orgId ? eq(socialPosts.orgId, opts.orgId) : undefined;
   const due = await deps.db.select({ id: socialPosts.id, status: socialPosts.status }).from(socialPosts)
     .where(and(scope, sql`((${socialPosts.status} = 'scheduled' and ${socialPosts.runAt} <= ${now.getTime()}) or (${socialPosts.status} = 'sending' and ${socialPosts.updatedAt} <= ${now.getTime() - STUCK_MS}))`))
@@ -980,6 +994,38 @@ async function linkedinHealth(ctx: PublishCtx, scope: string | null): Promise<st
   return null;
 }
 
+/** Instagram: active probe via user info read. */
+async function instagramHealth(ctx: PublishCtx): Promise<string | null> {
+  await run(ctx, "INSTAGRAM_GET_USER_INFO", {});
+  return null;
+}
+
+/** Reddit: active probe via oauth.reddit.com/api/v1/me. */
+async function redditHealth(ctx: PublishCtx): Promise<string | null> {
+  const r = await proxy(ctx, { endpoint: "https://oauth.reddit.com/api/v1/me", method: "GET" });
+  if (r.status === 401) return "reconnect";
+  if (r.status === 403) return "no_permission";
+  if (r.status >= 500) return "unavailable";
+  return null;
+}
+
+/** Direct Social links (Threads and TikTok): expiry check. */
+async function directHealthRows(deps: Deps, orgId: string, nowMs: number): Promise<AccountHealthView[]> {
+  const links = await deps.db.select({ provider: directSocialLinks.provider, status: directSocialLinks.status, accessExpiresAt: directSocialLinks.accessExpiresAt })
+    .from(directSocialLinks).where(eq(directSocialLinks.orgId, orgId)).all();
+  return links.map((l) => {
+    const expired = l.status === "expired" || (!!l.accessExpiresAt && l.accessExpiresAt.getTime() <= nowMs);
+    const code = expired ? "reconnect" : null;
+    return {
+      accountId: `direct:${l.provider}`,
+      app: l.provider,
+      ok: !code,
+      code,
+      text: code ? (SOCIAL_HEALTH_COPY[code] ?? null) : null,
+    };
+  });
+}
+
 /**
  * Checks every social account of the workspace without posting anything: the sign in still works, posting is allowed,
  * and (Facebook) a Page can be posted to. Answers are kept 5 minutes per workspace; fresh=true asks again.
@@ -991,11 +1037,15 @@ export async function accountHealth(deps: Deps, auth: AuthContext, opts: { fresh
   if (hit && now - hit.at < (opts.fresh ? 30_000 : HEALTH_TTL_MS)) return hit.rows;
   // R118: the staging only test network has its own health row, and works without the platform.
   const p2b = featureOn(deps, "socialP2b") || deps.config.socialTestNetwork === true ? await import("./social-p2b") : null;
-  const testRows: AccountHealthView[] = deps.config.socialTestNetwork === true && p2b ? await p2b.testHealthRows(deps, auth.orgId) : [];
+  const [testRows, directRows] = await Promise.all([
+    deps.config.socialTestNetwork === true && p2b ? p2b.testHealthRows(deps, auth.orgId) : Promise.resolve([] as AccountHealthView[]),
+    directHealthRows(deps, auth.orgId, now),
+  ]);
   if (!deps.config.integrations.composio) {
-    await p2b?.noteHealth(deps, auth.orgId, testRows).catch(() => undefined);
-    healthCache.set(auth.orgId, { at: now, rows: testRows });
-    return testRows;
+    const baseRows = [...directRows, ...testRows];
+    await p2b?.noteHealth(deps, auth.orgId, baseRows).catch(() => undefined);
+    healthCache.set(auth.orgId, { at: now, rows: baseRows });
+    return baseRows;
   }
   const cp = platform(deps);
   const userId = platformUserId(cp, auth.orgId);
@@ -1008,7 +1058,7 @@ export async function accountHealth(deps: Deps, auth: AuthContext, opts: { fresh
   const reachable = new Map<string, Set<string> | null>();
   const loginCodes = new Map<string, string | null>();
   const extraApps = p3 ? p3SourceApps(p3.p3Flags(deps)) : [];
-  const social = accounts.filter((a) => (a.user_id === undefined || a.user_id === userId) && ((a.toolkit?.slug ?? "") in SOCIAL_NETWORKS || extraApps.includes(a.toolkit?.slug ?? "")));
+  const social = accounts.filter((a) => a.user_id === userId && ((a.toolkit?.slug ?? "") in SOCIAL_NETWORKS || extraApps.includes(a.toolkit?.slug ?? "")));
   const rows = await Promise.all(social.map(async (a): Promise<AccountHealthView> => {
     const app = a.toolkit?.slug ?? "";
     let code: string | null = null;
@@ -1023,7 +1073,9 @@ export async function accountHealth(deps: Deps, auth: AuthContext, opts: { fresh
           const raw = a as unknown as { state?: { val?: { scope?: unknown; scopes?: unknown } } };
           const sc = raw.state?.val?.scope ?? raw.state?.val?.scopes;
           code = await linkedinHealth(ctx, typeof sc === "string" ? sc : Array.isArray(sc) ? sc.join(",") : null);
-        } else if (p3 && app === "youtube") {
+        } else if (app === "instagram") code = await instagramHealth(ctx);
+        else if (app === "reddit") code = await redditHealth(ctx);
+        else if (p3 && app === "youtube") {
           const raw = a as unknown as { state?: { val?: { scope?: unknown; scopes?: unknown } } };
           const sc = raw.state?.val?.scope ?? raw.state?.val?.scopes;
           code = await p3.youtubeHealth(ctx, typeof sc === "string" ? sc : Array.isArray(sc) ? sc.join(",") : null);
@@ -1039,7 +1091,7 @@ export async function accountHealth(deps: Deps, auth: AuthContext, opts: { fresh
     if (app === "facebook" && !reachable.has(a.id)) reachable.set(a.id, null);
     return { accountId: a.id, app, ok: !code, code, text: code ? (SOCIAL_HEALTH_COPY[code] ?? SOCIAL_ERROR_COPY[code] ?? null) : null };
   }));
-  rows.push(...testRows);
+  rows.push(...directRows, ...testRows);
   if (soc1) {
     const pageRows = await soc1.pageHealthRows(deps, auth.orgId, reachable, loginCodes).catch((err) => { deps.log?.warn("social.page_health_failed", { error: err instanceof Error ? err.message.slice(0, 200) : String(err) }); return []; });
     rows.push(...pageRows.map((r) => ({ ...r, text: r.code ? (SOCIAL_HEALTH_COPY[r.code] ?? SOCIAL_ERROR_COPY[r.code] ?? null) : null })));

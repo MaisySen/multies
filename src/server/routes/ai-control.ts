@@ -5,7 +5,7 @@ import { clientIp, parseBody, requireAuth } from "../middleware";
 import { listAiControl, pauseAllAiControl, toggleAiControlItem } from "../services/ai-control";
 
 const ToggleBody = z.object({
-  kind: z.enum(["agent", "agent_member", "api_key", "oauth_app", "flow", "rule", "trigger", "webhook", "incoming_hook"]),
+  kind: z.enum(["agent", "agent_member", "api_key", "oauth_app", "flow", "rule", "trigger", "ai_routine", "work_sync", "webhook", "incoming_hook"]),
   id: z.string().min(1).max(120),
   active: z.boolean(),
 });

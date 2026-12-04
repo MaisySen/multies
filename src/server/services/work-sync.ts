@@ -3,7 +3,7 @@
  * Tokens are encrypted at rest with AES-GCM (encryptSecret), never returned in API responses,
  * only managed by signed-in workspace admins, and strictly call fixed upstream hosts.
  */
-import { and, desc, eq, isNull, max, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, max, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
 import { runBatch } from "../db";
 import { members, projects, tasks, usageCounters, users, workSyncConnections, workSyncRuns } from "../db/schema";
@@ -250,34 +250,128 @@ async function importKeyFor(provider: WorkSyncProvider, sourceId: string, extern
   return `${provider}:${[...hash.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function fetchUpstream(deps: Deps, provider: WorkSyncProvider, sourceId: string, token: string): Promise<NormalizedSyncItem[]> {
-  if (provider === "clickup") {
-    const url = `https://api.clickup.com/api/v2/list/${encodeURIComponent(sourceId)}/task?include_closed=true&subtasks=true&page=0`;
-    const res = await deps.fetch(url, {
-      method: "GET",
-      headers: { Authorization: token, Accept: "application/json" },
-    });
-    if (!res.ok) {
-      throw new HttpError(502, "upstream_error", `ClickUp API returned status ${res.status}. Check the token and List ID.`);
-    }
-    const json = (await res.json()) as unknown;
-    return normalizeClickUpTasks(json);
+type UpstreamAuth =
+  | { kind: "token"; token: string }
+  | { kind: "composio"; orgId: string; accountId: string };
+
+const SYNC_INTERVALS = new Set([0, 15, 60, 360, 1440]);
+const MAX_SYNC_PAGES = 20;
+
+function normalizeInterval(v: unknown): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : 0;
+  return SYNC_INTERVALS.has(n) ? n : 0;
+}
+
+async function resolveComposioAccount(deps: Deps, orgId: string, provider: WorkSyncProvider, accountId: string) {
+  if (!deps.config.integrations.composio) {
+    throw badRequest("External app OAuth is not configured on this server.");
   }
-  const url = `https://api.notion.com/v1/databases/${encodeURIComponent(sourceId)}/query`;
+  const { appLabel, ownAccount, platformForId, statusOf } = await import("./integrations/service");
+  const cp = platformForId(deps);
+  const a = await ownAccount(cp, orgId, accountId);
+  const slug = (a.toolkit?.slug ?? "").toLowerCase();
+  if (slug !== provider) {
+    throw badRequest(`Select an active ${provider === "clickup" ? "ClickUp" : "Notion"} account, not ${appLabel(slug)}.`);
+  }
+  if (statusOf(a.status) !== "active") {
+    throw badRequest(`Your ${provider === "clickup" ? "ClickUp" : "Notion"} connection is not active. Reconnect it in Settings, Connections.`);
+  }
+  return a;
+}
+
+async function upstreamRequest(
+  deps: Deps,
+  provider: WorkSyncProvider,
+  upAuth: UpstreamAuth,
+  url: string,
+  method: "GET" | "POST",
+  body?: Record<string, unknown>,
+): Promise<unknown> {
+  const headers: Record<string, string> = provider === "clickup"
+    ? { Accept: "application/json" }
+    : { "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
+
+  if (upAuth.kind === "composio") {
+    const { platformForId, platformUserId } = await import("./integrations/service");
+    const cp = platformForId(deps);
+    const res = await cp.proxy(upAuth.accountId, platformUserId(cp, upAuth.orgId), {
+      endpoint: url,
+      method,
+      headers,
+      ...(body ? { body } : {}),
+    });
+    if (res.status >= 400) {
+      throw new HttpError(502, "upstream_error", `${provider === "clickup" ? "ClickUp" : "Notion"} API returned status ${res.status}. Reconnect your account or check permissions.`);
+    }
+    return res.data;
+  }
+
+  headers.Authorization = provider === "clickup" ? upAuth.token : `Bearer ${upAuth.token}`;
   const res = await deps.fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Notion-Version": "2022-06-28",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ page_size: 100 }),
+    method,
+    headers,
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!res.ok) {
-    throw new HttpError(502, "upstream_error", `Notion API returned status ${res.status}. Check the integration token and Database ID.`);
+    throw new HttpError(
+      502,
+      "upstream_error",
+      provider === "clickup"
+        ? `ClickUp API returned status ${res.status}. Check the token and List ID.`
+        : `Notion API returned status ${res.status}. Check the integration token and Database ID.`,
+    );
   }
-  const json = (await res.json()) as unknown;
-  return normalizeNotionPages(json);
+  return (await res.json()) as unknown;
+}
+
+async function authForConnection(deps: Deps, conn: typeof workSyncConnections.$inferSelect): Promise<UpstreamAuth> {
+  if (conn.composioAccountId) {
+    return { kind: "composio", orgId: conn.orgId, accountId: conn.composioAccountId };
+  }
+  const token = await decryptSecret(deps.config.appSecret, conn.tokenEnc);
+  return { kind: "token", token };
+}
+
+async function fetchUpstream(
+  deps: Deps,
+  provider: WorkSyncProvider,
+  sourceId: string,
+  upAuth: UpstreamAuth,
+  maxPages = MAX_SYNC_PAGES,
+): Promise<NormalizedSyncItem[]> {
+  if (provider === "clickup") {
+    const all: NormalizedSyncItem[] = [];
+    for (let page = 0; page < maxPages; page++) {
+      const url = `https://api.clickup.com/api/v2/list/${encodeURIComponent(sourceId)}/task?include_closed=true&subtasks=true&page=${page}`;
+      const json = (await upstreamRequest(deps, "clickup", upAuth, url, "GET")) as { tasks?: unknown[]; last_page?: boolean } | null;
+      const rawTasks = Array.isArray(json?.tasks) ? json.tasks : [];
+      if (!rawTasks.length) break;
+      all.push(...normalizeClickUpTasks({ tasks: rawTasks }));
+      if (json?.last_page === true) break;
+      if (json?.last_page === undefined && rawTasks.length < 100) break;
+    }
+    return all;
+  }
+
+  const url = `https://api.notion.com/v1/databases/${encodeURIComponent(sourceId)}/query`;
+  const all: NormalizedSyncItem[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const json = (await upstreamRequest(
+      deps,
+      "notion",
+      upAuth,
+      url,
+      "POST",
+      { page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) },
+    )) as { results?: unknown[]; has_more?: boolean; next_cursor?: string | null } | null;
+    const rawResults = Array.isArray(json?.results) ? json.results : [];
+    if (!rawResults.length) break;
+    all.push(...normalizeNotionPages({ results: rawResults }));
+    if (!json?.has_more || !json?.next_cursor) break;
+    cursor = json.next_cursor;
+  }
+  return all;
 }
 
 function presentConnection(c: typeof workSyncConnections.$inferSelect) {
@@ -292,6 +386,8 @@ function presentConnection(c: typeof workSyncConnections.$inferSelect) {
     sourceId: c.sourceId,
     targetProjectId: c.targetProjectId,
     tokenHint: c.tokenHint,
+    composioAccountId: c.composioAccountId ?? null,
+    syncIntervalMinutes: c.syncIntervalMinutes ?? 0,
     status: c.status,
     lastSyncedAt: c.lastSyncedAt ? new Date(c.lastSyncedAt).toISOString() : null,
     lastError: c.lastError,
@@ -343,22 +439,37 @@ export async function listWorkSyncRuns(deps: Deps, auth: AuthContext, connection
 export async function createWorkSyncConnection(
   deps: Deps,
   auth: AuthContext,
-  input: { provider: WorkSyncProvider; name: string; sourceId: string; token: string; targetProjectId?: string | null },
+  input: {
+    provider: WorkSyncProvider;
+    name: string;
+    sourceId: string;
+    token?: string;
+    composioAccountId?: string | null;
+    syncIntervalMinutes?: number;
+    targetProjectId?: string | null;
+  },
   ip?: string | null,
 ) {
   requireSyncAdmin(auth);
   const name = input.name.trim().slice(0, 120);
   if (!name) throw badRequest("Give the sync connection a name.");
   const sourceId = cleanSourceId(input.provider, input.sourceId);
-  const token = input.token.trim();
-  if (token.length < 8) throw badRequest("Enter a valid API token.");
+  const composioAccountId = input.composioAccountId?.trim() || null;
+  const token = input.token?.trim() ?? "";
+  if (!composioAccountId && token.length < 8) {
+    throw badRequest("Connect an app account or enter a valid API token.");
+  }
+  if (composioAccountId) {
+    await resolveComposioAccount(deps, auth.orgId, input.provider, composioAccountId);
+  }
   if (input.targetProjectId) {
     await getProject(deps, auth.orgId, input.targetProjectId);
   }
+  const syncIntervalMinutes = normalizeInterval(input.syncIntervalMinutes);
   const now = deps.now().getTime();
   const id = newId("wsy");
-  const tokenEnc = await encryptSecret(deps.config.appSecret, token);
-  const tokenHint = token.slice(-4);
+  const tokenEnc = token.length >= 8 ? await encryptSecret(deps.config.appSecret, token) : "";
+  const tokenHint = token.length >= 8 ? token.slice(-4) : "oauth";
   await deps.db.insert(workSyncConnections).values({
     id,
     orgId: auth.orgId,
@@ -368,6 +479,8 @@ export async function createWorkSyncConnection(
     targetProjectId: input.targetProjectId ?? null,
     tokenEnc,
     tokenHint,
+    composioAccountId,
+    syncIntervalMinutes,
     status: "active",
     createdBy: auth.userId,
     createdAt: now,
@@ -380,7 +493,7 @@ export async function createWorkSyncConnection(
     action: "work_sync.created",
     targetType: "work_sync_connection",
     targetId: id,
-    metadata: { provider: input.provider, name },
+    metadata: { provider: input.provider, name, via: composioAccountId ? "oauth" : "token", syncIntervalMinutes },
     ip,
   });
   const row = await deps.db.select().from(workSyncConnections).where(eq(workSyncConnections.id, id)).get();
@@ -391,7 +504,15 @@ export async function updateWorkSyncConnection(
   deps: Deps,
   auth: AuthContext,
   id: string,
-  patch: { name?: string; sourceId?: string; targetProjectId?: string | null; status?: "active" | "paused"; token?: string },
+  patch: {
+    name?: string;
+    sourceId?: string;
+    targetProjectId?: string | null;
+    status?: "active" | "paused";
+    token?: string;
+    composioAccountId?: string | null;
+    syncIntervalMinutes?: number;
+  },
   ip?: string | null,
 ) {
   requireSyncAdmin(auth);
@@ -413,6 +534,24 @@ export async function updateWorkSyncConnection(
     set.targetProjectId = patch.targetProjectId;
   }
   if (patch.status !== undefined) set.status = patch.status;
+  if (patch.syncIntervalMinutes !== undefined) set.syncIntervalMinutes = normalizeInterval(patch.syncIntervalMinutes);
+  if (patch.composioAccountId !== undefined) {
+    const nextAcct = patch.composioAccountId?.trim() || null;
+    if (nextAcct) {
+      await resolveComposioAccount(deps, auth.orgId, cur.provider, nextAcct);
+      set.composioAccountId = nextAcct;
+      if (!cur.tokenEnc) {
+        set.tokenEnc = "";
+        set.tokenHint = "oauth";
+      }
+      set.lastError = null;
+    } else {
+      if (!cur.tokenEnc && !(patch.token && patch.token.trim().length >= 8)) {
+        throw badRequest("Enter an API token before removing the OAuth account link.");
+      }
+      set.composioAccountId = null;
+    }
+  }
   if (patch.token !== undefined) {
     const tok = patch.token.trim();
     if (tok.length < 8) throw badRequest("Enter a valid API token.");
@@ -456,6 +595,102 @@ export async function deleteWorkSyncConnection(deps: Deps, auth: AuthContext, id
   return { ok: true };
 }
 
+export async function discoverWorkSyncSources(
+  deps: Deps,
+  auth: AuthContext,
+  input: { provider: WorkSyncProvider; token?: string; composioAccountId?: string | null; connectionId?: string | null },
+): Promise<{ sources: { id: string; name: string; group?: string }[] }> {
+  requireSyncAdmin(auth);
+  let upAuth: UpstreamAuth;
+  if (input.connectionId) {
+    const conn = await deps.db
+      .select()
+      .from(workSyncConnections)
+      .where(and(eq(workSyncConnections.id, input.connectionId), eq(workSyncConnections.orgId, auth.orgId)))
+      .get();
+    if (!conn) throw notFound("Sync connection");
+    upAuth = await authForConnection(deps, conn);
+  } else if (input.composioAccountId?.trim()) {
+    await resolveComposioAccount(deps, auth.orgId, input.provider, input.composioAccountId.trim());
+    upAuth = { kind: "composio", orgId: auth.orgId, accountId: input.composioAccountId.trim() };
+  } else if (input.token?.trim() && input.token.trim().length >= 8) {
+    upAuth = { kind: "token", token: input.token.trim() };
+  } else {
+    throw badRequest("Connect an app account or enter an API token first.");
+  }
+
+  const sources: { id: string; name: string; group?: string }[] = [];
+  if (input.provider === "clickup") {
+    const teamsRes = (await upstreamRequest(deps, "clickup", upAuth, "https://api.clickup.com/api/v2/team", "GET")) as {
+      teams?: { id?: string | number; name?: string }[];
+    } | null;
+    for (const team of (teamsRes?.teams ?? []).slice(0, 3)) {
+      if (!team.id) continue;
+      const spacesRes = (await upstreamRequest(
+        deps,
+        "clickup",
+        upAuth,
+        `https://api.clickup.com/api/v2/team/${encodeURIComponent(String(team.id))}/space?archived=false`,
+        "GET",
+      ).catch(() => null)) as { spaces?: { id?: string | number; name?: string }[] } | null;
+      for (const space of (spacesRes?.spaces ?? []).slice(0, 8)) {
+        if (!space.id) continue;
+        const spaceLabel = [team.name, space.name].filter(Boolean).join(" / ");
+        const [fl, folders] = await Promise.all([
+          upstreamRequest(deps, "clickup", upAuth, `https://api.clickup.com/api/v2/space/${encodeURIComponent(String(space.id))}/list?archived=false`, "GET").catch(() => null) as Promise<{ lists?: { id?: string | number; name?: string }[] } | null>,
+          upstreamRequest(deps, "clickup", upAuth, `https://api.clickup.com/api/v2/space/${encodeURIComponent(String(space.id))}/folder?archived=false`, "GET").catch(() => null) as Promise<{ folders?: { name?: string; lists?: { id?: string | number; name?: string }[] }[] } | null>,
+        ]);
+        for (const l of fl?.lists ?? []) {
+          if (l.id) sources.push({ id: String(l.id), name: String(l.name ?? l.id), group: spaceLabel });
+        }
+        for (const f of folders?.folders ?? []) {
+          for (const l of f.lists ?? []) {
+            if (l.id) sources.push({ id: String(l.id), name: String(l.name ?? l.id), group: [spaceLabel, f.name].filter(Boolean).join(" / ") });
+          }
+        }
+      }
+    }
+    return { sources: sources.slice(0, 100) };
+  }
+
+  const searchRes = (await upstreamRequest(deps, "notion", upAuth, "https://api.notion.com/v1/search", "POST", {
+    filter: { property: "object", value: "database" },
+    page_size: 50,
+  })) as { results?: { id?: string; title?: { plain_text?: string }[] }[] } | null;
+  for (const dbItem of searchRes?.results ?? []) {
+    if (!dbItem.id) continue;
+    const title = notionRichText(dbItem.title) || dbItem.id;
+    sources.push({ id: dbItem.id.replace(/-/g, ""), name: title });
+  }
+  return { sources: sources.slice(0, 50) };
+}
+
+export async function testWorkSyncConnection(deps: Deps, auth: AuthContext, id: string) {
+  requireSyncAdmin(auth);
+  const conn = await deps.db
+    .select()
+    .from(workSyncConnections)
+    .where(and(eq(workSyncConnections.id, id), eq(workSyncConnections.orgId, auth.orgId)))
+    .get();
+  if (!conn) throw notFound("Sync connection");
+  const now = deps.now().getTime();
+  try {
+    const upAuth = await authForConnection(deps, conn);
+    const items = await fetchUpstream(deps, conn.provider, conn.sourceId, upAuth, 1);
+    await deps.db.update(workSyncConnections).set({ lastError: null, updatedAt: now }).where(eq(workSyncConnections.id, conn.id));
+    return {
+      ok: true,
+      provider: conn.provider,
+      count: items.length,
+      sample: items.slice(0, 5).map((x) => ({ externalId: x.externalId, title: x.title, statusName: x.statusName })),
+    };
+  } catch (err) {
+    const msg = err instanceof HttpError ? err.message : "Failed to connect to upstream provider.";
+    await deps.db.update(workSyncConnections).set({ lastError: msg.slice(0, 400), updatedAt: now }).where(eq(workSyncConnections.id, conn.id));
+    return { ok: false, provider: conn.provider, error: msg };
+  }
+}
+
 export async function previewWorkSyncConnection(deps: Deps, auth: AuthContext, id: string) {
   requireSyncAdmin(auth);
   const conn = await deps.db
@@ -464,8 +699,8 @@ export async function previewWorkSyncConnection(deps: Deps, auth: AuthContext, i
     .where(and(eq(workSyncConnections.id, id), eq(workSyncConnections.orgId, auth.orgId)))
     .get();
   if (!conn) throw notFound("Sync connection");
-  const token = await decryptSecret(deps.config.appSecret, conn.tokenEnc);
-  const items = await fetchUpstream(deps, conn.provider, conn.sourceId, token);
+  const upAuth = await authForConnection(deps, conn);
+  const items = await fetchUpstream(deps, conn.provider, conn.sourceId, upAuth);
   const keys = await Promise.all(items.map((x) => importKeyFor(conn.provider, conn.sourceId, x.externalId)));
   const existing = new Set<string>();
   for (let i = 0; i < keys.length; i += 90) {
@@ -502,14 +737,22 @@ export async function syncWorkSyncConnection(deps: Deps, auth: AuthContext, id: 
     .get();
   if (!conn) throw notFound("Sync connection");
   if (conn.status === "paused") throw badRequest("Resume this sync connection before running a sync.");
+  return syncConnectionRow(deps, auth, actor, conn, ip);
+}
 
+async function syncConnectionRow(
+  deps: Deps,
+  auth: AuthContext,
+  actor: SuiteActor,
+  conn: typeof workSyncConnections.$inferSelect,
+  ip?: string | null,
+) {
   const startedAt = deps.now().getTime();
   const runId = newId("wsr");
-  let token: string;
   let items: NormalizedSyncItem[];
   try {
-    token = await decryptSecret(deps.config.appSecret, conn.tokenEnc);
-    items = await fetchUpstream(deps, conn.provider, conn.sourceId, token);
+    const upAuth = await authForConnection(deps, conn);
+    items = await fetchUpstream(deps, conn.provider, conn.sourceId, upAuth);
   } catch (err) {
     const msg = err instanceof HttpError ? err.message : "Failed to connect to upstream provider.";
     const finishedAt = deps.now().getTime();
@@ -576,10 +819,10 @@ export async function syncWorkSyncConnection(deps: Deps, auth: AuthContext, id: 
   const matchPerson = (hint: string) => byEmail.get(hint.trim().toLowerCase()) ?? null;
 
   const keys = await Promise.all(items.map((it) => importKeyFor(conn.provider, conn.sourceId, it.externalId)));
-  const existingMap = new Map<string, { id: string; title: string; status: SyncCategory; statusId: string; priority: SyncPriority; dueAt: Date | null }>();
+  const existingMap = new Map<string, { id: string; title: string; notes: string | null; status: SyncCategory; statusId: string; priority: SyncPriority; dueAt: Date | null }>();
   for (let i = 0; i < keys.length; i += 90) {
     const found = await deps.db
-      .select({ id: tasks.id, importKey: tasks.importKey, title: tasks.title, status: tasks.status, statusId: tasks.statusId, priority: tasks.priority, dueAt: tasks.dueAt })
+      .select({ id: tasks.id, importKey: tasks.importKey, title: tasks.title, notes: tasks.notes, status: tasks.status, statusId: tasks.statusId, priority: tasks.priority, dueAt: tasks.dueAt })
       .from(tasks)
       .where(and(eq(tasks.orgId, auth.orgId), inIds(tasks.importKey, keys.slice(i, i + 90)), isNull(tasks.deletedAt)));
     for (const r of found) {
@@ -587,6 +830,7 @@ export async function syncWorkSyncConnection(deps: Deps, auth: AuthContext, id: 
         existingMap.set(r.importKey, {
           id: r.id,
           title: r.title,
+          notes: r.notes,
           status: r.status,
           statusId: r.statusId,
           priority: r.priority,
@@ -619,7 +863,8 @@ export async function syncWorkSyncConnection(deps: Deps, auth: AuthContext, id: 
     }
     const targetSt = statusFor(item.category, item.statusName);
     const sameDue = (prev.dueAt?.getTime() ?? null) === (item.due?.getTime() ?? null);
-    const changed = prev.title !== item.title || prev.status !== targetSt.category || prev.priority !== item.priority || !sameDue;
+    const sameNotes = (prev.notes ?? "") === (item.description ?? "");
+    const changed = prev.title !== item.title || !sameNotes || prev.status !== targetSt.category || prev.priority !== item.priority || !sameDue;
     if (!changed) {
       skipped++;
       continue;
@@ -629,6 +874,7 @@ export async function syncWorkSyncConnection(deps: Deps, auth: AuthContext, id: 
       .update(tasks)
       .set({
         title: item.title,
+        notes: item.description,
         statusId: targetSt.id,
         status: targetSt.category,
         priority: item.priority,
@@ -761,4 +1007,45 @@ export async function syncWorkSyncConnection(deps: Deps, auth: AuthContext, id: 
     summary,
     projectId,
   };
+}
+
+/** Runs due scheduled ClickUp/Notion sync connections (bounded per maintenance cron tick). */
+export async function runDueWorkSyncs(deps: Deps, limit = 5): Promise<{ ran: number }> {
+  const nowMs = deps.now().getTime();
+  const candidates = await deps.db
+    .select()
+    .from(workSyncConnections)
+    .where(and(eq(workSyncConnections.status, "active"), gt(workSyncConnections.syncIntervalMinutes, 0)))
+    .limit(limit * 4)
+    .all();
+  const due = candidates.filter((c) => !c.lastSyncedAt || nowMs - c.lastSyncedAt >= c.syncIntervalMinutes * 60_000).slice(0, limit);
+  let ran = 0;
+  for (const conn of due) {
+    const owner = await deps.db
+      .select({ userId: users.id, email: users.email, name: users.name, role: members.role })
+      .from(members)
+      .innerJoin(users, eq(users.id, members.userId))
+      .where(and(eq(members.organizationId, conn.orgId), eq(members.kind, "human")))
+      .limit(1)
+      .get();
+    if (!owner) continue;
+    const auth: AuthContext = {
+      orgId: conn.orgId,
+      userId: owner.userId,
+      email: owner.email,
+      name: owner.name || owner.email,
+      role: owner.role === "member" ? "admin" : owner.role,
+      sessionId: "",
+    };
+    const actor: SuiteActor = {
+      orgId: conn.orgId,
+      userId: owner.userId,
+      email: owner.email,
+      name: owner.name || owner.email,
+      role: auth.role,
+    };
+    await syncConnectionRow(deps, auth, actor, conn, null);
+    ran++;
+  }
+  return { ran };
 }

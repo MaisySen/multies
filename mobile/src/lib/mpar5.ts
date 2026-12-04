@@ -263,29 +263,34 @@ export interface LinkLibraryItem {
 
 export interface SocialLibraryItem {
   id: string;
-  title: string;
-  caption?: string | null;
-  url?: string | null;
-  mediaUrl?: string | null;
-  tags: string[];
+  kind: "image" | "caption" | "hashtags";
+  name: string;
+  body?: string | null;
+  imageUrl?: string | null;
+  campaign?: string | null;
   createdAt: string;
 }
 
+export interface SocialAnalyticsRow {
+  postId: string;
+  accountId: string;
+  app: string;
+  label: string;
+  text: string;
+  url: string | null;
+  sentAt: string;
+  reach: number | null;
+  engagement: number | null;
+  clicks: number | null;
+}
+
 export interface SocialAnalyticsData {
-  range?: string;
-  totals?: {
-    posts?: number;
-    impressions?: number;
-    engagements?: number;
-    clicks?: number;
-  };
-  byNetwork?: {
-    network: string;
-    posts: number;
-    impressions: number;
-    engagements: number;
-  }[];
-  lastSyncedAt?: string | null;
+  range?: number | string;
+  rows?: SocialAnalyticsRow[];
+  sent?: number;
+  syncedAt?: string | null;
+  stale?: boolean;
+  accounts?: { accountId: string; app: string; label: string; supported: boolean }[];
 }
 
 export interface TeamMemberRow {

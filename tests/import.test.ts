@@ -85,7 +85,13 @@ describe("Xero", () => {
     const stateCookie = go.headers.get("set-cookie")!.split(";")[0];
     const back = await ctx.app.request(`/api/integrations/xero/callback?code=abc&state=${state}`, { headers: { host: "localhost", cookie: `${c.cookie}; ${stateCookie}` } });
     expect(back.headers.get("location")).toBe("/app/settings/general?xero=connected");
-    expect((await c.get("/api/integrations")).body.xero).toEqual({ configured: true, connected: true, tenantName: "Bondi Plumbing" });
+    expect((await c.get("/api/integrations")).body.xero).toEqual({
+      configured: true,
+      connected: true,
+      tenantId: "t1",
+      tenantName: "Bondi Plumbing",
+      tenants: [{ tenantId: "t1", tenantName: "Bondi Plumbing" }],
+    });
     expect((await c.get("/api/integrations/xero/invoices")).body.invoices).toEqual([{ invoiceNumber: "INV-1042", customerName: "Tom Nguyen", email: "tom@example.com", amount: 1850, currency: "AUD", dueDate: "2026-10-14" }]);
     // A forged state is refused.
     const bad = await ctx.app.request("/api/integrations/xero/callback?code=abc&state=forged", { headers: { host: "localhost", cookie: `${c.cookie}; ${stateCookie}` } });

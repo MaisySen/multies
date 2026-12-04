@@ -65,7 +65,7 @@ async function sourceAccounts(deps: Deps, orgId: string): Promise<SourceAccount[
         const app = a.toolkit?.slug ?? "";
         // R132: YouTube comments come in too (flag SOCIAL_P3_R132).
         const p3App = deps.config.socialP3R132 === true && app === "youtube";
-        if ((a.user_id === undefined || a.user_id === userId) && (app in SOCIAL_NETWORKS || p3App) && app !== TEST_NETWORK && statusOf(a.status) === "active") {
+        if (a.user_id === userId && (app in SOCIAL_NETWORKS || p3App) && app !== TEST_NETWORK && statusOf(a.status) === "active") {
           out.push({ id: a.id, app, label: a.alias?.trim() || appLabel(app), cp, userId });
         }
       }
@@ -95,10 +95,17 @@ function ctxOf(deps: Deps, a: SourceAccount): PublishCtx {
 }
 
 /** Facebook Pages: the newest message of each conversation and the newest comments on recent Page posts. */
-async function pullFacebook(deps: Deps, a: SourceAccount): Promise<Incoming[]> {
+async function pullFacebook(deps: Deps, orgId: string, a: SourceAccount): Promise<Incoming[]> {
   const ctx = ctxOf(deps, a);
   const now = deps.now();
-  const pages = asArr((await graph(ctx, "GET", "me/accounts?fields=id,name,access_token&limit=5")).data).slice(0, 3);
+  let chosenIds: Set<string> | null = null;
+  if (featureOn(deps, "socialMultiSoc1")) {
+    const { chosenFor } = await import("./social-pages-soc1");
+    const chosen = await chosenFor(deps, orgId, a.id);
+    if (chosen.length) chosenIds = new Set(chosen.map((c) => c.id));
+  }
+  const fetched = asArr((await graph(ctx, "GET", `me/accounts?fields=id,name,access_token&limit=${chosenIds ? 50 : 5}`)).data);
+  const pages = chosenIds ? fetched.filter((p) => chosenIds!.has(asStr(p.id) ?? "")).slice(0, 15) : fetched.slice(0, 3);
   const out: Incoming[] = [];
   for (const p of pages) {
     const pageId = asStr(p.id); const tok = asStr(p.access_token);
@@ -199,7 +206,7 @@ async function pullTest(deps: Deps, orgId: string): Promise<Incoming[]> {
 async function pull(deps: Deps, orgId: string, a: SourceAccount): Promise<Incoming[]> {
   if (a.id === TEST_ACCOUNT_ID) return deps.config.socialTestNetwork === true ? pullTest(deps, orgId) : [];
   if (!a.cp) return [];
-  if (a.app === "facebook") return pullFacebook(deps, a);
+  if (a.app === "facebook") return pullFacebook(deps, orgId, a);
   if (a.app === "instagram") return pullInstagram(deps, a);
   if (a.app === "reddit") return pullReddit(deps, a);
   if (a.app === "youtube" && deps.config.socialP3R132 === true) return (await import("./social-p3")).pullYoutube(ctxOf(deps, a), deps.now());
@@ -705,11 +712,15 @@ export async function syncStats(deps: Deps, orgId: string) {
     .orderBy(desc(socialPostTargets.sentAt)).limit(STATS_PER_PASS).all();
   if (!targets.length) return { fetched: 0 };
   const accounts = await sourceAccounts(deps, orgId);
+  const pageMap = featureOn(deps, "socialMultiSoc1")
+    ? await (await import("./social-pages-soc1")).resolveKeys(deps, orgId, targets.map((t) => t.accountId))
+    : new Map();
   const cache = new Map<string, string>();
   let fetched = 0;
   const touched = new Map<string, string>();
   for (const t of targets) {
-    const a = accounts.find((x) => x.id === t.accountId);
+    const pg = pageMap.get(t.accountId);
+    const a = accounts.find((x) => x.id === (pg ? pg.viaAccountId : t.accountId));
     if (!a) continue;
     try {
       const s = await fetchStats(deps, orgId, a, t, cache);

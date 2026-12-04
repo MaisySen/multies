@@ -27,6 +27,8 @@ export const enAdmin = {
   "aicontrol.kind.flow": "Flow",
   "aicontrol.kind.rule": "Rule",
   "aicontrol.kind.trigger": "Trigger",
+  "aicontrol.kind.ai_routine": "AI routine",
+  "aicontrol.kind.work_sync": "Work sync",
   "aicontrol.kind.webhook": "Webhook",
   "aicontrol.kind.incoming_hook": "Incoming hook",
   "aicontrol.search_aria": "Filter AI and automation",

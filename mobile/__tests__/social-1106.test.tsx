@@ -105,7 +105,8 @@ describe("1.10.6 rules", () => {
   });
 
   it("notes a dropped image, the Today summary and the account chips", () => {
-    expect(imageDropNote(post([fb(), li()], { imageUrl: "https://x/i.png" }))).toBe("LinkedIn posted the text only. It doesn't take images from Multies yet.");
+    expect(imageDropNote(post([fb(), { ...fb(), accountId: "tw1", app: "twitter" }], { imageUrl: "https://x/i.png" }))).toBe("X posted the text only. It doesn't take images from Multies yet.");
+    expect(imageDropNote(post([fb(), li()], { imageUrl: "https://x/i.png" }))).toBeNull();
     expect(imageDropNote(post([fb()], { imageUrl: "https://x/i.png" }))).toBeNull();
     expect(socialSummary([post([fb(), li({ status: "failed" })], { status: "partial" })])).toMatchObject({ failed: 1, title: "1 post needs a look" });
     expect(socialSummary([])?.title).toBe("No posts yet");

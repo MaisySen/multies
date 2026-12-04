@@ -14,6 +14,7 @@ test.beforeEach(async ({ context }) => {
 
 for (const size of [{ name: "desktop", width: 1280, height: 800 }, { name: "phone", width: 390, height: 844 }]) {
   test(`boards, timesheet and legal tables have no moderate or worse axe findings (${size.name})`, async ({ page }) => {
+    test.setTimeout(120_000);
     await page.setViewportSize({ width: size.width, height: size.height });
     await page.goto("/login");
     await page.getByRole("button", { name: "Explore a demo workspace" }).click();

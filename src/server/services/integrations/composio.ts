@@ -6,9 +6,32 @@
 import type { Deps } from "../../context";
 
 export class IntegrationError extends Error {
-  constructor(public code: "not_configured" | "unavailable" | "rejected" | "not_found" | "bad_request", message: string, public status = 0) {
+  constructor(
+    public code: "not_configured" | "unavailable" | "rejected" | "not_found" | "bad_request" | "rate_limited",
+    message: string,
+    public status = 0,
+  ) {
     super(message);
   }
+}
+
+export interface CpField {
+  name: string;
+  displayName?: string;
+  display_name?: string;
+  description?: string;
+  type?: string;
+  required?: boolean;
+  default?: unknown;
+}
+
+export interface CpAuthConfigDetails {
+  mode?: string;
+  name?: string;
+  fields?: {
+    auth_config_creation?: { required?: CpField[]; optional?: CpField[] };
+    connected_account_initiation?: { required?: CpField[]; optional?: CpField[] };
+  };
 }
 
 export interface CpToolkit {
@@ -17,8 +40,8 @@ export interface CpToolkit {
   meta?: { logo?: string; description?: string; categories?: { id?: string; name?: string }[] };
   auth_schemes?: string[];
   composio_managed_auth_schemes?: string[];
-  /** Only on the single toolkit read: one entry per way to sign in. */
-  auth_config_details?: { mode?: string }[];
+  /** Only on the single toolkit read: one entry per way to sign in, plus optional required/optional input fields. */
+  auth_config_details?: CpAuthConfigDetails[];
   no_auth?: boolean;
   deprecated?: unknown;
   is_local_toolkit?: boolean;
@@ -40,7 +63,30 @@ export interface CpAccount {
   state?: { val?: Record<string, unknown> } | null;
 }
 
-export interface CpAuthConfig { id: string; toolkit?: { slug?: string }; is_composio_managed?: boolean; status?: string; auth_scheme?: string }
+export interface CpAuthConfig {
+  id: string;
+  toolkit?: { slug?: string };
+  is_composio_managed?: boolean;
+  status?: string;
+  auth_scheme?: string;
+  authScheme?: string;
+}
+
+export interface CpTool {
+  slug: string;
+  name: string;
+  description: string;
+  inputParameters: Record<string, unknown>;
+  readOnly: boolean;
+  version?: string | null;
+}
+
+const READ_VERB_RE = /(?:^|_)(?:GET|LIST|FIND|SEARCH|FETCH|READ|VIEW|RETRIEVE|WHOAMI|CHECK|INFO|ME|COUNT|QUERY|DESCRIBE|LOOKUP|SHOW)(?:_|$)/i;
+const WRITE_VERB_RE = /(?:^|_)(?:CREATE|UPDATE|DELETE|REMOVE|SEND|POST|PUT|PATCH|WRITE|ADD|SET|ASSIGN|ARCHIVE|CLOSE|INVITE|TRIGGER|RUN|EXECUTE|PUBLISH|UPLOAD|DROP|MERGE|UPSERT|MODIFY|EDIT|REPLY|COMMENT|COMPLETE|START|STOP|CANCEL)(?:_|$)/i;
+
+export function isReadOnlyToolSlug(slug: string): boolean {
+  return READ_VERB_RE.test(slug) && !WRITE_VERB_RE.test(slug);
+}
 
 const DEADLINE_MS = 15_000;
 
@@ -75,6 +121,7 @@ export function composioFrom(deps: Deps) {
       // The platform's own words go to the log (never to the browser): they can name internal ids.
       deps.log?.warn("integrations.http_error", { path, status: res.status, body: text.slice(0, 300) });
       if (res.status === 404) throw new IntegrationError("not_found", "Not found.", 404);
+      if (res.status === 429) throw new IntegrationError("rate_limited", "Too many requests to the connections service. Try again in a moment.", 429);
       if (res.status === 400 || res.status === 422) throw new IntegrationError("bad_request", "The connections service refused that request.", res.status);
       if (res.status === 401 || res.status === 403) throw new IntegrationError("not_configured", "Connections are not set up correctly here.", 503);
       throw new IntegrationError("unavailable", "The connections service had a problem. Try again in a moment.", 503);
@@ -99,14 +146,37 @@ export function composioFrom(deps: Deps) {
       return call<CpToolkit>("GET", `/toolkits/${encodeURIComponent(slug)}`);
     },
     async authConfigs(toolkit: string): Promise<CpAuthConfig[]> {
-      const r = await call<{ items?: CpAuthConfig[] }>("GET", "/auth_configs", { query: { toolkit_slug: toolkit, limit: 50 } });
-      return r.items ?? [];
+      const out: CpAuthConfig[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 5; page++) {
+        const r = await call<{ items?: CpAuthConfig[]; next_cursor?: string | null }>("GET", "/auth_configs", { query: { toolkit_slug: toolkit, limit: 50, cursor } });
+        out.push(...(r.items ?? []));
+        cursor = r.next_cursor ?? undefined;
+        if (!cursor || !r.items?.length) break;
+      }
+      return out;
     },
-    async createAuthConfig(toolkit: string, kind: { managed: true } | { scheme: string }, name: string): Promise<string> {
-      const authConfig = "managed" in kind ? { type: "use_composio_managed_auth", name } : { type: "use_custom_auth", authScheme: kind.scheme, name };
+    async createAuthConfig(toolkit: string, kind: { managed: true } | { scheme: string; credentials?: Record<string, unknown> }, name: string): Promise<string> {
+      const authConfig = "managed" in kind
+        ? { type: "use_composio_managed_auth", name }
+        : { type: "use_custom_auth", authScheme: kind.scheme, credentials: kind.credentials ?? {}, name };
       const r = await call<{ auth_config?: { id?: string } }>("POST", "/auth_configs", { body: { toolkit: { slug: toolkit }, auth_config: authConfig } });
       if (!r.auth_config?.id) throw new IntegrationError("unavailable", "Could not prepare that app.", 503);
       return r.auth_config.id;
+    },
+    async createConnectedAccount(authConfigId: string, userId: string, authScheme: string, fields: Record<string, unknown>, alias?: string | null): Promise<CpAccount> {
+      const trimmedAlias = alias?.trim().slice(0, 80);
+      const r = await call<CpAccount & { connected_account?: CpAccount }>("POST", "/connected_accounts", {
+        body: {
+          auth_config: { id: authConfigId },
+          connection: { user_id: userId, state: { authScheme, val: fields } },
+          user_id: userId,
+          ...(trimmedAlias ? { alias: trimmedAlias } : {}),
+        },
+      });
+      const acct = r?.id ? r : r?.connected_account;
+      if (!acct?.id) throw new IntegrationError("unavailable", "Could not save that connection.", 503);
+      return acct;
     },
     async accounts(userId: string): Promise<CpAccount[]> {
       const out: CpAccount[] = [];
@@ -136,9 +206,32 @@ export function composioFrom(deps: Deps) {
     async remove(id: string): Promise<void> {
       await call<unknown>("DELETE", `/connected_accounts/${encodeURIComponent(id)}`);
     },
-    async execute(slug: string, accountId: string, userId: string, args: Record<string, unknown>): Promise<{ ok: boolean; data: Record<string, unknown>; error: string | null }> {
+    async listTools(toolkitSlug: string, opts: { limit?: number; search?: string } = {}): Promise<CpTool[]> {
+      const r = await call<{
+        items?: {
+          slug?: string;
+          name?: string;
+          description?: string;
+          input_parameters?: Record<string, unknown>;
+          version?: string;
+          no_auth?: boolean;
+        }[];
+      }>("GET", "/tools", { query: { toolkit_slug: toolkitSlug, limit: opts.limit ?? 50, search: opts.search } });
+      return (r.items ?? [])
+        .filter((t) => typeof t.slug === "string" && t.slug)
+        .map((t) => ({
+          slug: t.slug!,
+          name: (typeof t.name === "string" && t.name.trim()) ? t.name.trim() : t.slug!,
+          description: typeof t.description === "string" ? t.description.trim() : "",
+          inputParameters: (t.input_parameters && typeof t.input_parameters === "object") ? t.input_parameters : { type: "object", properties: {} },
+          readOnly: isReadOnlyToolSlug(t.slug!),
+          version: typeof t.version === "string" ? t.version : null,
+        }));
+    },
+    async execute(slug: string, accountId: string, userId: string, args: Record<string, unknown>, opts: { version?: string } = {}): Promise<{ ok: boolean; data: Record<string, unknown>; error: string | null }> {
       const r = await call<{ data?: Record<string, unknown>; successful?: boolean; error?: string | null }>("POST", `/tools/execute/${encodeURIComponent(slug)}`, {
-        body: { connected_account_id: accountId, user_id: userId, arguments: args }, timeoutMs: 30_000,
+        body: { connected_account_id: accountId, user_id: userId, arguments: args, ...(opts.version ? { version: opts.version } : {}) },
+        timeoutMs: 30_000,
       });
       return { ok: r.successful !== false && !r.error, data: r.data ?? {}, error: r.error ?? null };
     },

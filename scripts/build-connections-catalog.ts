@@ -6,11 +6,11 @@
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { APP_NAME_OVERRIDES, SOCIAL_FIRST, canPostTo, groupFor, type AppAvailability, type AppGroup } from "../src/shared/integrations";
+import { APP_NAME_OVERRIDES, SOCIAL_FIRST, canPostTo, capabilitiesForApp, groupFor, type AppAvailability, type AppCapability, type AppGroup } from "../src/shared/integrations";
 
 interface Toolkit { slug: string; name: string; meta?: { description?: string; categories?: { name?: string }[] }; auth_schemes?: string[]; composio_managed_auth_schemes?: string[]; no_auth?: boolean; is_local_toolkit?: boolean }
 
-export interface CatalogEntry { slug: string; name: string; description: string; group: AppGroup; availability: AppAvailability; canPost: boolean; rank: number }
+export interface CatalogEntry { slug: string; name: string; description: string; group: AppGroup; availability: AppAvailability; canPost: boolean; capabilities: AppCapability[]; rank: number }
 
 /** R83: our own TikTok and Threads connectors (src/server/services/direct-social) make these two ready on every host. */
 export const OWN_CONNECTORS = ["tiktok", "threads"] as const;
@@ -94,13 +94,15 @@ export function toEntries(items: Toolkit[]): CatalogEntry[] {
     if (!availability) return;
     const cats = (t.meta?.categories ?? []).map((c) => c.name ?? "").filter(Boolean);
     const social = (SOCIAL_FIRST as readonly string[]).indexOf(t.slug);
+    const canPost = canPostTo(t.slug) && t.slug !== "tiktok";
     out.push({
       slug: t.slug,
       name: APP_NAME_OVERRIDES[t.slug] ?? t.name,
       description: DESCRIPTIONS[t.slug] ?? clean(t.meta?.description ?? "", 140),
       group: social >= 0 ? "social" : groupFor(cats),
       availability,
-      canPost: canPostTo(t.slug),
+      canPost,
+      capabilities: capabilitiesForApp(t.slug, availability, canPost),
       // The platform lists by popularity; social networks we lead with come first.
       rank: social >= 0 ? social : 100 + i,
     });

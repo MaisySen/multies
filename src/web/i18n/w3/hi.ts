@@ -461,6 +461,8 @@ export const hi: Bundle = {
   "aicontrol.kind.flow": "फ़्लो",
   "aicontrol.kind.rule": "नियम",
   "aicontrol.kind.trigger": "ट्रिगर",
+  "aicontrol.kind.ai_routine": "AI रूटीन",
+  "aicontrol.kind.work_sync": "वर्क सिंक",
   "aicontrol.kind.webhook": "वेबहुक",
   "aicontrol.kind.incoming_hook": "आने वाला हुक",
   "aicontrol.search_aria": "AI और ऑटोमेशन फ़िल्टर करें",
