@@ -14,13 +14,16 @@ Must match store/privacy-policy.md, store/apple/app-privacy.md and the code. Upd
 | Personal info: Email address | Yes | No | No | Required | App functionality, Account management |
 | Personal info: User IDs | Yes | No | No | Required | App functionality, Account management |
 | Messages: Emails | Yes | No | No | Required | App functionality |
-| Messages: Other in-app messages (team chat, task comments) | Yes | No | No | Optional | App functionality |
+| Messages: Other in-app messages (team chat, task comments, optional feedback notes) | Yes | No | No | Optional | App functionality |
 | Files and docs: Files and docs (attachments a person adds to chat messages and emails) | Yes | No | No | Optional | App functionality |
 | App info and performance: Diagnostics (server request logs, device type per session, error reports with account ids, no message content) | Yes | No | No | Required | App functionality, Fraud prevention, security, and compliance |
 | Device or other IDs (push token) | Yes | No | No | Optional (only after the person allows notifications) | App functionality |
 | Location (approximate and precise), financial info, health and fitness, photos and videos, audio, calendar, contacts, app activity, web browsing, crash logs | No | | | | |
 
-Files and docs is Yes because chat has a file picker (src/lib/chat-files.ts, up to 5 files of 10 MB per message). Crash logs is No because the app has no crash reporting library; error reports come from the server and are counted under Diagnostics.
+Notes (updated 4 December 2026):
+- Optional biometric App Lock (`USE_BIOMETRIC` via `expo-local-authentication`) runs strictly on device; no biometric data leaves the phone or is collected.
+- Optional Founder Feedback notes (`Settings > Send feedback / Wish`) submit the note and optional rating only when a signed-in user taps Send.
+- Files and docs is Yes because chat has a file picker (src/lib/chat-files.ts, up to 5 files of 10 MB per message). Crash logs is No because the app has no crash reporting library; error reports come from the server and are counted under Diagnostics.
 
 Not shared: mail goes to the recipients a person addresses (user initiated). Cloudflare, Resend, Auth0, Sentry, Stripe and Expo process data for Fintex as service providers, which Play does not count as sharing.
 

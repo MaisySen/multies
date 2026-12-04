@@ -12,6 +12,10 @@ import { tick } from "@/lib/haptics";
 import { useSpaces } from "@/lib/mpar5-queries";
 import { colors, space } from "@/theme";
 
+function countLabel(n: number, one: string, many: string = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export default function SpacesScreen() {
   const insets = useSafeAreaInsets();
   const q = useSpaces();
@@ -55,7 +59,7 @@ export default function SpacesScreen() {
                   icon="users"
                   tile="indigo"
                   label={s.unit.name}
-                  sub={`${s.counts.projects} projects · ${s.counts.channels} channels · ${s.counts.members} people${s.counts.goals ? ` · ${s.counts.goals} goals` : ""}${s.unit.description ? ` · ${s.unit.description}` : ""}`}
+                  sub={`${countLabel(s.counts.projects, "project")} · ${countLabel(s.counts.channels, "channel")} · ${countLabel(s.counts.members, "person", "people")}${s.counts.goals ? ` · ${countLabel(s.counts.goals, "goal")}` : ""}${s.unit.description ? ` · ${s.unit.description}` : ""}`}
                   value={s.isLead ? "Lead" : s.isMember ? "Member" : undefined}
                   chevron
                   onPress={() => { tick(); router.push(`/space/${s.unit.id}` as never); }}

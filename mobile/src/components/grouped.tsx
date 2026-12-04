@@ -99,5 +99,5 @@ export const g = StyleSheet.create({
   bare: { width: GROUP.tile, alignItems: "center" },
   label: { ...font.body, fontSize: 17 },
   sub: { color: colors.subtle, fontSize: 13, lineHeight: 18, marginTop: 2 },
-  value: { color: colors.subtle, fontSize: 17, maxWidth: "45%" },
+  value: { color: colors.subtle, fontSize: 16, maxWidth: "56%", textAlign: "right" },
 });

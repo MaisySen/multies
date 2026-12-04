@@ -1,7 +1,8 @@
 // Store screenshots from the web build with sample data, at the exact pixel sizes the stores ask for.
-// Usage: node scripts/store-screens.mjs http://localhost:8795 store/screenshots
+// Usage: node mobile/scripts/store-screens.mjs http://localhost:8795 mobile/store/screenshots
 import { chromium } from "playwright";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import path from "node:path";
 
 const base = process.argv[2] ?? "http://localhost:8795";
 const out = process.argv[3] ?? "store/screenshots";
@@ -17,10 +18,14 @@ const errors = [];
 for (const size of SIZES) {
   const dir = `${out}/${size.dir}`;
   mkdirSync(dir, { recursive: true });
+  for (const file of readdirSync(dir)) {
+    if (file.endsWith(".png")) rmSync(path.join(dir, file));
+  }
   const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: "en-AU", timezoneId: "Australia/Sydney", colorScheme: "dark" });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(String(e)));
   const byText = (t) => page.getByText(t, { exact: true }).filter({ visible: true }).first();
+  const hasText = (t) => page.getByText(t, { exact: false }).filter({ visible: true }).first();
   const tid = (id) => page.getByTestId(id).filter({ visible: true }).first();
   let n = 0;
   // A real account has no sample banner, so the store images leave it out.
@@ -29,42 +34,40 @@ for (const size of SIZES) {
 
   await page.goto(base); await page.waitForLoadState("networkidle");
   await tid("sample").click();
-  await byText("Wholesale order for Saturday markets").waitFor();
+  await byText("Today").waitFor({ timeout: 10000 });
+  await page.goto(`${base}/inbox`);
+  await byText("Primary").waitFor();
   await shot("inbox");
 
   await byText("Wholesale order for Saturday markets").click();
   await tid("reply").waitFor();
   await shot("thread");
 
-  await page.goto(`${base}/approvals`);
-  await page.waitForTimeout(1200);
+  await page.goto(`${base}/chat`);
+  await hasText("general").waitFor();
+  await hasText("general").click();
+  await hasText("Morning all").waitFor();
+  await shot("chat");
+
+  await page.goto(`${base}/review`);
+  await hasText("Messages your agents want to send").waitFor();
   await shot("approvals");
 
   await page.goto(`${base}/tasks`);
-  await byText("Confirm Saturday wholesale order with Bondi Bakehouse").waitFor();
+  await hasText("Saturday").waitFor();
   await byText("Board").click();
   await page.waitForTimeout(600);
   await shot("tasks-board");
-  await byText("List").click();
-  await page.waitForTimeout(400);
 
-  await byText("Confirm Saturday wholesale order with Bondi Bakehouse").click();
-  await tid("timer-start").click();
-  await tid("timer-elapsed").waitFor();
-  await page.waitForTimeout(3200);
-  await shot("task-timer");
-  await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="custom-fields"]');
-    let p = el?.parentElement;
-    while (p && !(p.scrollHeight > p.clientHeight + 10 && getComputedStyle(p).overflowY !== "visible")) p = p.parentElement;
-    if (el && p) p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - 40;
-  });
-  await shot("task-fields");
+  await page.goto(`${base}/ask`);
+  await hasText("Workspace AI").waitFor();
+  await shot("ask-ai");
 
   await page.goto(`${base}/portfolio`);
-  await byText("Operations").waitFor();
+  await hasText("Operations").waitFor();
   await shot("portfolio");
   await ctx.close();
 }
 console.log("errors:", JSON.stringify(errors.slice(0, 5)));
 await browser.close();
+if (errors.length > 0) process.exit(1);

@@ -1,6 +1,6 @@
 # Multies terms of use
 
-Updated 24 October 2026.
+Updated 4 December 2026.
 
 Multies is provided by Fintex Australia Pty Ltd (ABN 60 688 406 108), New South Wales, Australia. Contact: contact@fintex.au. These terms are between you and Fintex Australia Pty Ltd ("we"). By using Multies you agree to them.
 

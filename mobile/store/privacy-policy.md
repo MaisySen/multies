@@ -1,6 +1,6 @@
 # Multies privacy policy
 
-Updated 24 October 2026.
+Updated 4 December 2026.
 
 Multies is provided by Fintex Australia Pty Ltd (ABN 60 688 406 108), New South Wales, Australia. Contact: contact@fintex.au. In this policy "we" means Fintex Australia Pty Ltd. This policy covers the Multies app for iPhone and Android and the Multies web app at https://multies.si.
 
@@ -10,7 +10,7 @@ Multies is business email on a domain you own, with team chat, tasks, docs and a
 
 - Account details: your name, email address and the sign in method you use (email and password, or Google, Apple or GitHub through our sign in provider). We need these to give you an account. Kept while your account exists.
 - Mail: the messages you send and receive in your workspace, their attachments, folders and flags, and delivery records (sender, recipient, time, result). This is the service itself. Kept until you or your workspace delete it, or the account is deleted.
-- Workspace content: team chat messages, tasks, comments, docs, time entries, contacts you add, and approvals of messages your AI agents want to send. Needed to run these features. Kept until deleted.
+- Workspace content: team chat messages, tasks, comments, docs, time entries, contacts you add, optional feedback notes you submit from Settings, and approvals of messages your AI agents want to send. Needed to run these features. Kept until deleted.
 - Identifiers: your user id and workspace id, so the app can show your data and nobody else's. Kept while your account exists.
 - Push token: only if you allow notifications and push is switched on for the app. It lets us send alerts to your phone. Removed when you sign out, turn push off or delete your account.
 - Security and diagnostic data: IP address, browser or device type for each session, an audit log of changes in your workspace, request logs and error reports. Used to keep accounts safe and to fix errors. Request logs are kept for 30 days. Error reports carry account ids but no message content.
@@ -19,7 +19,7 @@ We do not collect your location, contacts from your phone, photos, camera, micro
 
 ## What stays on your device
 
-Your sign in session is kept in the phone's secure storage. A copy of recent mail, tasks and people is cached on the phone so you can read it with no signal. Signing out or deleting your account removes both from the phone. The "Explore with sample data" mode runs on the phone only and sends nothing to us.
+Your sign in session is kept in the phone's secure storage. If you enable App Lock (Face ID, Touch ID or fingerprint), the biometric check runs strictly on your device through the operating system and we never receive or store biometric data. A copy of recent mail, tasks and people is cached on the phone so you can read it with no signal. Signing out or deleting your account removes both from the phone. The "Explore with sample data" mode runs on the phone only and sends nothing to us.
 
 ## Location
 
@@ -29,9 +29,9 @@ Multies does not use your location.
 
 If you allow notifications, the app registers a push token with our server so we can tell you about new mail, mentions, assignments and approvals. You choose which alerts you get in Settings. We never send marketing pushes.
 
-## AI agents
+## AI features and agents
 
-Multies has no AI of its own in the app. A workspace may connect its own AI agent, or add its own AI provider key in the web app. When it does, the content that workspace chooses to send goes to that provider, on the workspace's own account with them. Messages an agent wants to send wait for a person to approve them.
+AI features in Multies are optional, and a workspace admin can switch AI off for the whole workspace. Built-in Workspace AI gives each workspace a free daily allowance and stops when it is used up without billing you; answers from Ask AI cite only items the person asking is allowed to open. A workspace may also connect its own AI provider key or external AI agents via MCP, under the workspace's own account with that provider. Messages an agent wants to send wait in Approvals for a person to approve them. We do not use your content to train AI models.
 
 ## Who else is involved
 
