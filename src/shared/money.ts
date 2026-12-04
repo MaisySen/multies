@@ -59,5 +59,5 @@ export function localizeStripeText(text: string, currency: string | null | undef
   return text.replace(/(^|[^A-Za-z$])\$(?=\d)/g, (_m, before: string) => `${before}${prefix}`);
 }
 
-/** Said once per billing surface, beside the prices: Multies prices exclude GST. */
-export const EXCL_GST = "excl. GST";
+/** Said once per billing surface beside Multies (Fintex) prices. Fintex is not GST registered. */
+export const EXCL_GST = "in AUD";

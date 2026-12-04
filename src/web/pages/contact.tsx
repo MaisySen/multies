@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { IconMail, IconSend } from "@/web/components/ui/icon";
 import { api, ApiError } from "@/web/lib/api";
 import { LEGAL_ENTITY } from "@/shared/legal-entity";
@@ -20,6 +20,8 @@ function check(v: { name: string; email: string; message: string }): Fields {
 /** Public contact form. Sends to the support address; the thank-you page follows. */
 export function ContactUsPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const migration = params.get("topic") === "migration";
   // WEB1: one public address everywhere, the same before and after the page loads.
   const email = LEGAL_ENTITY.contactEmail;
   const [fields, setFields] = useState<Fields>({});
@@ -54,14 +56,16 @@ export function ContactUsPage() {
   return (
     <article className="mx-auto max-w-xl px-5 pb-24 pt-28">
       <p className="text-xs uppercase tracking-wide text-subtle">Contact</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight">Talk to us</h1>
-      <p className="mt-2 text-muted">Questions, a demo for your team, or help moving your mail. A person reads every message and replies within one business day (Sydney time).</p>
+      <h1 className="mt-2 text-3xl font-semibold tracking-tight">{migration ? "Book a migration call" : "Talk to us"}</h1>
+      <p className="mt-2 text-muted">{migration
+        ? "Tell us your business name, how many people use email today, and where mail lives now. We reply within one business day (Sydney time) to book a 30-minute call."
+        : "Questions, a demo for your team, or help moving your mail. A person reads every message and replies within one business day (Sydney time)."}</p>
       <form onSubmit={submit} className="mt-8 space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6" noValidate data-testid="contact-form">
         {error && <div role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2.5 text-sm text-bad" data-testid="contact-error">{error}</div>}
         <Field label="Your name" error={fields.name}>{(p) => <Input {...p} name="name" autoComplete="name" required maxLength={100} />}</Field>
         <Field label="Email" error={fields.email}>{(p) => <Input {...p} name="email" type="email" autoComplete="email" inputMode="email" placeholder="you@company.com" required maxLength={254} />}</Field>
         <Field label="Company" hint="Optional.">{(p) => <Input {...p} name="company" autoComplete="organization" maxLength={120} />}</Field>
-        <Field label="Message" error={fields.message}>{(p) => <Textarea {...p} name="message" rows={6} required maxLength={5000} />}</Field>
+        <Field label="Message" error={fields.message}>{(p) => <Textarea {...p} name="message" rows={6} required maxLength={5000} defaultValue={migration ? "We would like help moving our team's mail to Multies. People using email today: \nCurrent mail provider: \nDomain: \nPreferred call times (Sydney): " : undefined} />}</Field>
         <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
           <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
         </div>

@@ -542,6 +542,9 @@ export function EmailVerifiedPage() {
 export function SignupPage() {
   const providers = useAuthProviders();
   const [params] = useSearchParams();
+  useEffect(() => {
+    void import("@/web/lib/marketing-funnel").then((m) => m.trackFunnel("signup_page_view", { source: "signup" })).catch(() => undefined);
+  }, []);
   if (providers.data?.idp && !providers.data.password) {
     return (
       <div className={card}>
@@ -571,6 +574,7 @@ function LocalSignup({ idp }: { idp: boolean }) {
       name: b.name, timezone: zone, locale, workspaceTimezone: zone,
       company: b.organization.trim() || undefined, country: guessCountry(locale, zone) ?? undefined,
     }).catch(() => undefined);
+    void import("@/web/lib/marketing-funnel").then((m) => m.trackFunnel("workspace_created", { source: "signup", cta: "create_account" })).catch(() => undefined);
     return null;
   }, { thanks: true });
   const [params] = useSearchParams();

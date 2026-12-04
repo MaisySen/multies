@@ -4,7 +4,7 @@
  * that script-less readers get on those pages, and /llms.txt plus /trust.md. AI assistants read these
  * pages to advise people, so every line is a checked fact, stated plainly.
  *
- * Checked 30 November 2026, store by store:
+ * Checked 3 December 2026, store by store:
  * - Database mymail-au and FILES_DB multies-files: the provider's API answers running_in_region "OC", read replication off
  *   (wrangler.toml [[d1_databases]]). No country guarantee: the provider offers location hints only.
  * - App servers: wrangler.toml [placement] region aws:ap-southeast-2 (Sydney).
@@ -20,7 +20,7 @@
  * Change this file in the same commit as any of the above; tests/residency-r60.test.ts holds it to the config.
  */
 
-export const RESIDENCY_CHECKED = "30 November 2026";
+export const RESIDENCY_CHECKED = "3 December 2026";
 
 export interface ResidencyRow {
   /** What is stored or processed. */

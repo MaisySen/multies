@@ -1,6 +1,6 @@
 /**
- * Plans and add-ons. Prices are in Australian dollars, excluding GST (the Stripe
- * account is Australian).
+ * Plans and add-ons. Prices are in Australian dollars (the Stripe account is Australian).
+ * Fintex is not GST registered, so Multies prices are simply the price.
  *
  * Pricing model (round 5): every business starts on Free, forever, and adds small
  * add-ons priced per business, never per person. The old Pro and Business plans are

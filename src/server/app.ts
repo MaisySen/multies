@@ -1,6 +1,7 @@
 import { mnetRoutes } from "./routes/mnet";
 import { aiControlRoutes } from "./routes/ai-control"; // MPLAT-32
 import { productAnalyticsRoutes } from "./routes/product-analytics";
+import { marketingFunnelRoutes } from "./routes/marketing-funnel";
 import { productAnalyticsActions } from "./services/product-analytics";
 import { docsMarkdown, DOCS_MD_PATHS, llmsFullTxt, llmsTxt, MCP_TOOLS_MD_PATH, versionJson } from "./routes/web-meta-r32";
 import { crmRoutes } from "./routes/crm-r94"; // R94: CRM timeline
@@ -807,6 +808,7 @@ export function createApp(deps: Deps) {
   app.route("/api/invites", inviteRoutes());
   app.route("/api/billing", billingRoutes());
   app.route("/api/analytics", productAnalyticsRoutes()); // ANALYTICS-PH: area opens from the browser
+  app.route("/api/marketing", marketingFunnelRoutes()); // Public cookieless landing funnel beacons
   app.route("/api/mail-access", mailAccessRoutes());
   app.route("/api/mail-schedules", mailScheduleRoutes());
   app.route("/api/sprints", sprintRoutes());
