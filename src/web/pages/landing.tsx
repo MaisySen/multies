@@ -10,6 +10,7 @@ import { GetTheApp } from "@/web/components/get-the-app";
 import { DemoPausedNote } from "@/web/components/demo-paused";
 import { useConfig } from "@/web/lib/queries";
 import { useStartDemo } from "@/web/lib/demo";
+import { OFFER_COPY } from "@/shared/offers";
 import { STACK_MATHS_CHECKED, STACK_MATHS_ROWS } from "@/shared/marketing-funnel";
 import { LANDING_FAQ } from "@/shared/public-faq";
 import { tr } from "@/web/i18n"; // R104
@@ -85,7 +86,10 @@ const steps = [
   { t: "Bring work and AI tools", b: "Import tasks, connect MCP or AI keys, and approve agent sends." },
 ];
 
-const faqs = LANDING_FAQ;
+// Keep the launch code as literal words so pricing-r62 and marketing-funnel hold the page to the real code.
+const faqs = LANDING_FAQ.map((item) => item.q === "Is it really free?"
+  ? { ...item, a: `Yes. One domain, three mailboxes, 3 GB, three agent inboxes, every feature, no card. Add-ons are A$1 to A$3 a month for the whole business. Pay yearly for two months free, or use the code LAUNCH30 for 30 percent off your first 3 months of monthly billing. ${OFFER_COPY.launchEligibility}` }
+  : item);
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

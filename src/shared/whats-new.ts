@@ -19,7 +19,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-05-ios-app-store-live",
     date: "2026-12-05",
     title: "Multies for iPhone is live on the App Store",
-    body: "Download the free Multies iPhone app from the App Store with full inbox, one-inbox triage, tasks, team chat, calls, approvals and workspace controls.",
+    body: "Download the free Multies iPhone app from the App Store with full inbox, unified inbox triage, tasks, team chat, calls, approvals and workspace controls.",
   },
   {
     id: "2026-12-03-domain-connect-calls-ai-feedback",
@@ -94,10 +94,10 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Translate a mail, a doc or a chat message into English, Nepali, Hindi and nine more languages, then switch back to the original with one tap. Read aloud uses your device's own voices, with pause, stop and speed.",
   },
   {
-    id: "2026-11-03-polish-phone-themes",
-    date: "2026-11-03",
-    title: "Easier to tap, clearer in every theme",
-    body: "Buttons, tabs and filters are easier to tap on phones, colours follow your theme in light, dark and Forest, and big numbers read with commas, like 1,500 due today. Rows you add to a table take your typing straight away.",
+    id: "2026-10-28-whats-new",
+    date: "2026-10-28",
+    title: "What's new, in the app",
+    body: "The account menu has a What's new item, with a small dot when something new has shipped since you last looked. The same list is on the public changelog page.",
   },
 ];
 

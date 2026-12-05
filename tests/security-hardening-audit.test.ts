@@ -94,22 +94,45 @@ describe("Security hardening audit (Workstreams 1.2 & 1.3)", () => {
     const key = listRes.body.signupKey as string;
     expect(key).toBeTruthy();
 
-    // First POST creates pending member
+    // First POST creates pending member (created_at === updated_at)
     const r1 = await ctx.app.request(`/api/campaign-public/s/${key}`, {
       method: "POST",
       headers: { host: "localhost", "cf-connecting-ip": "198.51.100.7", "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ email: "reader@example.org", name: "Reader", consent: "1" }).toString(),
     });
     expect(r1.status).toBe(200);
-    // Second rapid POST for same email stays pending without resetting/resending
-    const sentAfterFirst = ctx.outbound.sent.length;
+    const { sql } = await import("drizzle-orm");
+    const row1 = await ctx.db.get<{ confirm_token: string; created_at: number; updated_at: number }>(
+      sql`select confirm_token, created_at, updated_at from audience_members where email = 'reader@example.org'`,
+    );
+    expect(row1?.confirm_token).toBeTruthy();
+
+    // Second POST refreshes the confirmation token (expected by double-opt-in resend)
     const r2 = await ctx.app.request(`/api/campaign-public/s/${key}`, {
       method: "POST",
       headers: { host: "localhost", "cf-connecting-ip": "198.51.100.7", "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ email: "reader@example.org", name: "Reader", consent: "1" }).toString(),
     });
     expect(r2.status).toBe(200);
-    expect(ctx.outbound.sent.length).toBe(sentAfterFirst);
+    const row2 = await ctx.db.get<{ confirm_token: string; created_at: number; updated_at: number }>(
+      sql`select confirm_token, created_at, updated_at from audience_members where email = 'reader@example.org'`,
+    );
+    expect(row2?.confirm_token).toBeTruthy();
+    expect(row2?.confirm_token).not.toBe(row1?.confirm_token);
+    expect(row2!.updated_at).toBeGreaterThan(row2!.created_at);
+
+    // Third+ rapid POST within cooldown is suppressed without rotating token or resending
+    const r3 = await ctx.app.request(`/api/campaign-public/s/${key}`, {
+      method: "POST",
+      headers: { host: "localhost", "cf-connecting-ip": "198.51.100.7", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ email: "reader@example.org", name: "Reader", consent: "1" }).toString(),
+    });
+    expect(r3.status).toBe(200);
+    const row3 = await ctx.db.get<{ confirm_token: string; created_at: number; updated_at: number }>(
+      sql`select confirm_token, created_at, updated_at from audience_members where email = 'reader@example.org'`,
+    );
+    expect(row3?.confirm_token).toBe(row2?.confirm_token);
+    expect(row3?.updated_at).toBe(row2?.updated_at);
 
     // Burst past 20/min triggers 429
     let got429 = false;

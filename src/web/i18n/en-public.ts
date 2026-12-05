@@ -216,6 +216,8 @@ export const enPublic: Bundle = {
   "common.copied": "Copied",
   "common.copy_aria": "Copy to clipboard",
   "common.label_to_clipboard": "{label} to clipboard",
+  "whatsnew.2026-12-05-ios-app-store-live.body": "Download the free Multies iPhone app from the App Store with full inbox, unified inbox triage, tasks, team chat, calls, approvals and workspace controls.",
+  "whatsnew.2026-12-05-ios-app-store-live.title": "Multies for iPhone is live on the App Store",
   "whatsnew.2026-12-03-domain-connect-calls-ai-feedback.body": "Connect supported domains in a few clicks with Domain Connect and export automatic setup profiles for desktop and phone mail apps. Use inline AI writing tools inside docs, stay in calls with floating video controls and send feedback straight from the web sidebar.",
   "whatsnew.2026-12-03-domain-connect-calls-ai-feedback.title": "Guided domain setup, Doc AI and reliable calls",
   "whatsnew.2026-12-02-mobile-overhaul-and-parity.body": "The mobile app now has a faster Tasks screen with Space and Sprint switching, inline quick add, visible row actions and bulk updates, plus a steadier Notifications inbox. Team Spaces, Company Lobby, Dashboards, Reports, AI Control, Admin Console, Connections and Account Security now open natively in the app.",
