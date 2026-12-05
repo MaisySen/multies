@@ -19,6 +19,7 @@ import { useConfig, useDomains, useMe, useOrg, qk } from "@/web/lib/queries";
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { TranslateSettingsLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { Card, CopyButton, Kbd, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { useUndoSeconds } from "@/web/lib/undo-send";
 import { UNDO_SEND_CHOICES } from "@/shared/undo-send";
 import { Button } from "@/web/components/ui/button";
@@ -156,7 +157,7 @@ function ToolsSection() {
   const isAdmin = me.data?.organization?.role !== "member";
   return (
     <Section id="tools" title={tr("settings.tools")} description={tr("settings.compress_merge_convert_and_the_other_document_to")}>
-      {q.isPending ? <Skeleton className="h-6 w-64" /> : (
+      {q.isPending ? <Skeleton className="h-6 w-64" /> : q.isError ? <LoadErrorInline onRetry={() => void q.refetch()} /> : (
         <div className="space-y-2 text-sm">
           <Switch checked={!!q.data?.on} disabled={!isAdmin || m.isPending} onChange={(v) => m.mutate(v)} label={tr("settings.let_people_in_this_workspace_use_tools")} showLabel />
           {!isAdmin && <p className="text-muted">{tr("settings.only_workspace_admins_can_change_this")}</p>}

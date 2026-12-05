@@ -276,16 +276,20 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   const polishOn = usePolishOn();
   const deleteDoc = async () => {
     if (!(await confirm({ ...deleteDocConfirm(tree.data?.tree, id, title), confirmLabel: tr("docs.delete_doc") }))) return;
-    await api.del(`/docs/${id}`);
-    void qc.invalidateQueries({ queryKey: ["docs"] });
-    void qc.invalidateQueries({ queryKey: ["doc-tree"] });
-    void qc.invalidateQueries({ queryKey: ["doc-trash"] });
-    navigate("/app/docs");
-    if (polishOn) {
-      toast.success(`${isBoard ? "Whiteboard" : "Doc"} moved to the trash`, {
-        duration: 10_000,
-        action: { label: "Undo", onClick: () => void restoreDoc(qc, id).then((ok) => { if (ok) { toast.success("Restored"); navigate(`/app/docs/${id}`); } }) },
-      });
+    try {
+      await api.del(`/docs/${id}`);
+      void qc.invalidateQueries({ queryKey: ["docs"] });
+      void qc.invalidateQueries({ queryKey: ["doc-tree"] });
+      void qc.invalidateQueries({ queryKey: ["doc-trash"] });
+      navigate("/app/docs");
+      if (polishOn) {
+        toast.success(`${isBoard ? "Whiteboard" : "Doc"} moved to the trash`, {
+          duration: 10_000,
+          action: { label: "Undo", onClick: () => void restoreDoc(qc, id).then((ok) => { if (ok) { toast.success("Restored"); navigate(`/app/docs/${id}`); } }) },
+        });
+      }
+    } catch (err) {
+      showError(err as Error);
     }
   };
   const status = state === "saving" ? "Saving" : state === "unsaved" ? "Unsaved changes" : state === "conflict" ? "Changed elsewhere. Reload to see the latest." : "Saved";

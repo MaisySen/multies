@@ -157,6 +157,7 @@ function SkillInspectDialog({
   const removeEval = useMutation({
     mutationFn: (evalId: string) => api.del(`/team-ai/instructions/${encodeURIComponent(skill.id)}/evals/${encodeURIComponent(evalId)}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["team-ai", "skill-evals", skill.id] }),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const loadExport = async () => {

@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, requireAuth } from "../middleware";
 import { forbidden } from "../lib/errors";
+import { checkRateLimit } from "../lib/rate-limit";
 import { audit } from "../services/audit";
 import { requireToolFeature } from "../services/tools/features";
 import { toolStateOrOff } from "../services/tools/automation";
@@ -149,6 +150,8 @@ export function campaignPublicRoutes() {
 <button type="submit">Sign up</button></form><p><small>${who}, ${escapeHtml(l.sender_address)}</small></p>`));
     })
     .post("/s/:key", async (c) => {
+      const limited = await checkRateLimit(c, "handoff", `campaign-signup:${c.var.ip}`);
+      if (limited) return limited;
       const l = await C.signupList(c.var.deps, c.req.param("key"));
       if (!l) return c.html(page("Not found", "<h1>This signup form is closed</h1>"), 404);
       const b = await c.req.parseBody().catch(() => ({} as Record<string, unknown>));

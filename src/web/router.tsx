@@ -7,6 +7,7 @@ import { ToolFeatureGate } from "./components/tools/feature-gate"; // R66 (MB-25
 import { movedPath } from "@/shared/moved-path"; // R121
 import { useConfig } from "./lib/queries"; // R121
 import { SettingsEmbed } from "./components/ui/entry-primitives"; // R121
+import { LoadFailure } from "./components/load-error-t1g";
 
 /** R82F (MB-279): an old address that moved; the query and hash ride along (a mailbox sign in comes back with ?connected=). */
 function Moved({ to }: { to: string }) {
@@ -22,6 +23,7 @@ function Moved({ to }: { to: string }) {
 function MovedWhenP2({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const config = useConfig();
+  if (config.isError) return <LoadFailure error={config.error} onRetry={() => void config.refetch()} />;
   if (!config.data) return null; // a moment while the switches load (cached after the first page)
   const to = config.data.navP2 ? movedPath(loc.pathname) : null;
   return to ? <Navigate to={`${to}${loc.search}${loc.hash}`} replace /> : <>{children}</>;
@@ -263,6 +265,7 @@ const DeliverabilityPage = lazyPage(() => import("./pages/app/deliverability"), 
 const StatusPage = lazyPage(() => import("./pages/status"), "StatusPage");
 const ChangelogPage = lazyPage(() => import("./pages/changelog"), "ChangelogPage"); // R53 MB-133
 const MousyPage = lazyPage(() => import("./pages/mousy"), "MousyPage");
+const DownloadPage = lazyPage(() => import("./pages/download"), "DownloadPage");
 const FeaturesIndexPage = lazyPage(() => import("./pages/features"), "FeaturesIndexPage"); // W1
 const FeatureAreaRoute = lazyPage(() => import("./pages/features"), "FeatureAreaRoute"); // W1
 const ThanksPage = lazyPage(() => import("./pages/thanks"), "ThanksPage");
@@ -300,6 +303,8 @@ export const router = createBrowserRouter([
       { path: "/changelog", element: publicPage(<ChangelogPage />) }, // R53: What's new
       { path: "/whats-new", element: publicPage(<ChangelogPage />) }, // W1: the public What's new address
       { path: "/mousy", element: publicPage(<MousyPage />) },
+      { path: "/download", element: publicPage(<DownloadPage />) },
+      { path: "/mobile", element: <Navigate to="/download" replace /> },
       { path: "/features", element: publicPage(<FeaturesIndexPage />) }, // W1
       { path: "/features/:area", element: publicPage(<FeatureAreaRoute />) }, // W1: one page per product area
       { path: "/privacy", element: publicPage(<PrivacyPage />) },

@@ -62,6 +62,7 @@ export const WHATS_NEW_EARLIER: readonly WhatsNewEntry[] = [
   { id: "2026-10-31-docs-visual", date: "2026-10-31", title: "Diagrams and whiteboards in Docs", body: "Draw diagrams, mind maps and whiteboards inside a doc, and present it full screen." },
   { id: "2026-10-31-helpdesk", date: "2026-10-31", title: "Helpdesk mode and website chat", body: "Turn the shared inbox into tickets, and add a chat box to your website that lands in the same inbox." },
   { id: "2026-10-31-links", date: "2026-10-31", title: "Short links and link pages", body: "Make short links on your domain and a simple page of your links." },
+  { id: "2026-10-28-whats-new", date: "2026-10-28", title: "What's new, in the app", body: "The account menu has a What's new item, with a small dot when something new has shipped since you last looked. The same list is on the public changelog page." },
 ];
 
 /**

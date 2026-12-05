@@ -6,7 +6,7 @@
 import { lt } from "drizzle-orm";
 import type { Deps } from "../context";
 import { shieldSpent } from "../db/schema";
-import { hmacSha256Hex, randomToken } from "../lib/crypto";
+import { hmacSha256Hex, randomToken, safeEqual } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
 import {
   SHIELD_DEFAULT_DIFFICULTY, SHIELD_MESSAGE, SHIELD_MIN_FILL_MS, SHIELD_TTL_MS, checkWork, shieldPayload,
@@ -39,7 +39,7 @@ export async function shieldFailure(deps: Deps, form: string, a: ShieldAnswer | 
   const c = a.challenge;
   const { sig, ...rest } = c;
   const want = await hmacSha256Hex(secretOf(deps), shieldPayload(rest));
-  if (typeof sig !== "string" || sig.length !== want.length || sig !== want) return "bad_signature";
+  if (typeof sig !== "string" || !safeEqual(sig, want)) return "bad_signature";
   if (c.form !== form) return "wrong_form";
   const now = deps.now().getTime();
   if (now > c.expiresAt) return "expired";

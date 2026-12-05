@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { IconCheck } from "@/web/components/ui/icon";
 import { ADDON_ORDER, ADDONS, PLANS, YEARLY_BELOW_MONTHLY, formatPlanPrice, yearlyPrice } from "@/shared/plans";
 import { ButtonLink } from "@/web/components/ui/button";
@@ -37,6 +38,10 @@ export function PlanCards({ ctaTo = "/signup", headingLevel = 3 }: { ctaTo?: str
           })}
         </ul>
         <p className="mt-4 text-xs text-subtle">Prices in AUD. The price is the price. Pay yearly and get two months free. Under {formatPlanPrice(YEARLY_BELOW_MONTHLY)} a month in total bills once a year, so one extra domain is {formatPlanPrice(yearlyPrice(ADDONS.domain.priceMonthly))} a year.</p>
+        <p className="mt-3 rounded-lg border border-line bg-fill/50 px-3 py-2 text-xs text-muted">
+          <span className="font-medium text-fg">Need SSO, SCIM, or legal holds?</span> Enterprise is {formatPlanPrice(PLANS.enterprise.priceMonthly)}/mo for up to {PLANS.enterprise.limits.domains} domains and {PLANS.enterprise.limits.seats.toLocaleString()} seats.{" "}
+          <Link to="/contact" className="font-medium text-brand-hover hover:underline">Contact us</Link>.
+        </p>
       </div>
     </div>
   );

@@ -673,7 +673,9 @@ export function MyLearningPage() {
   const me = useMe();
   const role = (me.data as { role?: string } | undefined)?.role;
   usePageTitle(["My learning", "Docs"]); // POL1 (MB-321)
+  if (cfg.isError) return <LoadError onRetry={() => void cfg.refetch()} />;
   if (cfg.isSuccess && !flag) return <EmptyState icon={<IconBook />} title="Courses are not on for this workspace" body="Ask an admin if you expected to see your courses here." />;
+  if (!cfg.data) return <div className="space-y-2" aria-busy="true"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
   const items = q.data?.items ?? [];
   const groups: { title: string; list: typeof items }[] = [
     { title: "Assigned to you", list: items.filter((i) => i.status !== "completed" && i.source === "assigned") },

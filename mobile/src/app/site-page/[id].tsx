@@ -2,7 +2,7 @@
  * MPAR4: Site page detail, metadata editor, and publish/unpublish controls on the phone.
  */
 import { useEffect, useState } from "react";
-import { ScrollView, Share, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, ScrollView, Share, StyleSheet, Switch, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, Field, Loading } from "@/components/ui";
@@ -68,7 +68,7 @@ export default function SitePageDetailScreen() {
             <View style={{ flexDirection: "row", gap: space.sm }}>
               <Button
                 label={tr("m.mpar4.sites_publish")}
-                onPress={() => actions.publishPage.mutate(page.id)}
+                onPress={() => actions.publishPage.mutate(page.id, { onError: (e) => Alert.alert("Couldn't publish page", e.message) })}
                 loading={actions.publishPage.isPending}
                 style={{ flex: 1 }}
                 testID="site-publish-btn"
@@ -77,7 +77,7 @@ export default function SitePageDetailScreen() {
                 <Button
                   label={tr("m.mpar4.sites_unpublish")}
                   variant="secondary"
-                  onPress={() => actions.unpublishPage.mutate(page.id)}
+                  onPress={() => actions.unpublishPage.mutate(page.id, { onError: (e) => Alert.alert("Couldn't unpublish page", e.message) })}
                   style={{ flex: 1 }}
                   testID="site-unpublish-btn"
                 />
@@ -100,7 +100,15 @@ export default function SitePageDetailScreen() {
             </View>
             <Button
               label="Save draft"
-              onPress={() => actions.savePage.mutate({ id: page.id, title, description, commentsOn, membersCanView })}
+              onPress={() =>
+                actions.savePage.mutate(
+                  { id: page.id, title, description, commentsOn, membersCanView },
+                  {
+                    onSuccess: () => Alert.alert("Saved", "Draft changes saved."),
+                    onError: (e) => Alert.alert("Couldn't save draft", e.message),
+                  },
+                )
+              }
               loading={actions.savePage.isPending}
               testID="site-save-draft-btn"
             />

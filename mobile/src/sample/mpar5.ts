@@ -218,8 +218,8 @@ export function sampleMpar5(now: number): SampleMpar5 {
   ];
 
   const teamAgents: TeamAgentItem[] = [
-    { userId: "agt_invoice", name: "Invoice chaser", email: "accounts-agent@harbourcoffee.com.au", title: "Finance Assistant", paused: false },
-    { userId: "agt_support", name: "Support triage", email: "support-agent@harbourcoffee.com.au", title: "Inbox Triage", paused: false },
+    { userId: "agt_invoice", name: "Invoice chaser", title: "Finance Assistant", disabled: false, inbox: { id: "agt_invoice", address: "accounts-agent@harbourcoffee.com.au" } },
+    { userId: "agt_support", name: "Support triage", title: "Inbox Triage", disabled: false, inbox: { id: "agt_support", address: "support-agent@harbourcoffee.com.au" } },
   ];
 
   const aiTrust: AiTrustState = {
@@ -360,16 +360,21 @@ export function sampleMpar5(now: number): SampleMpar5 {
   const domains: DomainItem[] = [
     {
       id: "dom_1",
-      domain: "harbourcoffee.com.au",
-      verified: true,
+      name: "harbourcoffee.com.au",
       status: "verified",
-      mxVerified: true,
-      spfVerified: true,
-      dkimVerified: true,
       records: [
         { type: "MX", host: "@", value: "mx.multies.si", ok: true },
         { type: "TXT", host: "@", value: "v=spf1 include:_spf.multies.si ~all", ok: true },
       ],
+      lastCheck: {
+        checkedAt: iso(-30),
+        verified: true,
+        records: [
+          { id: "mx", status: "pass" },
+          { id: "spf", status: "pass" },
+          { id: "dkim", status: "pass" },
+        ],
+      },
     },
   ];
 
@@ -384,7 +389,7 @@ export function sampleMpar5(now: number): SampleMpar5 {
   };
 
   const delegations: WorkspaceDelegation[] = [
-    { mailboxId: "mbx_hello", mailboxAddress: "hello@harbourcoffee.com.au", userId: "usr_josh", userEmail: "josh@harbourcoffee.com.au", userName: "Josh Tran", role: "send_and_read" },
+    { mailboxId: "mbx_hello", mailboxAddress: "hello@harbourcoffee.com.au", delegateUserId: "usr_josh", delegateEmail: "josh@harbourcoffee.com.au", delegateName: "Josh Tran", level: "send_and_read" },
   ];
 
   const ssoProviders: SsoProviderSummary[] = [
@@ -410,7 +415,7 @@ export function sampleMpar5(now: number): SampleMpar5 {
   ];
 
   const passkeys: PasskeyItem[] = [
-    { id: "pk_1", name: "Galaxy A12s Fingerprint", deviceType: "singleDevice", backedUp: false, createdAt: iso(-60 * 24 * 10), lastUsedAt: iso(-5) },
+    { id: "pk_1", name: "Galaxy A12s Fingerprint", device: "Single device", deviceType: "singleDevice", backedUp: false, createdAt: iso(-60 * 24 * 10), lastUsedAt: iso(-5) },
   ];
 
   return {
@@ -697,7 +702,12 @@ export function mpar5Route(
   const tmAgPatch = /^\/team\/agents\/([^/]+)$/.exec(path);
   if (tmAgPatch && method === "PATCH") {
     const m = s.teamAgents.find((x) => x.userId === tmAgPatch[1]);
-    if (m) m.paused = !!(body as { paused?: boolean })?.paused;
+    if (m) {
+      const b = (body ?? {}) as { disabled?: boolean; paused?: boolean };
+      const next = typeof b.disabled === "boolean" ? b.disabled : !!b.paused;
+      m.disabled = next;
+      m.paused = next;
+    }
     return { agent: m };
   }
   if (path === "/ai-trust" && method === "GET") return s.aiTrust;
@@ -858,20 +868,18 @@ export function mpar5Route(
 
   if (path === "/domains" && method === "GET") return { domains: s.domains };
   if (path === "/domains" && method === "POST") {
-    const domain = String((body as { domain?: string })?.domain ?? "").trim().toLowerCase();
+    const b = (body ?? {}) as { name?: string; domain?: string };
+    const domain = String(b.name ?? b.domain ?? "").trim().toLowerCase();
     if (!domain || !domain.includes(".")) throw new ApiError(422, "validation_failed", "Enter a valid domain name.");
     const d: DomainItem = {
       id: `dom_${++s.seq}`,
-      domain,
-      verified: false,
+      name: domain,
       status: "pending",
-      mxVerified: false,
-      spfVerified: false,
-      dkimVerified: false,
       records: [
         { type: "MX", host: "@", value: "mx.multies.si", ok: false },
         { type: "TXT", host: "@", value: "v=spf1 include:_spf.multies.si ~all", ok: false },
       ],
+      lastCheck: null,
     };
     s.domains.push(d);
     return { domain: d };
@@ -880,12 +888,17 @@ export function mpar5Route(
   if (domVerify && method === "POST") {
     const d = s.domains.find((x) => x.id === domVerify[1]);
     if (d) {
-      d.verified = true;
       d.status = "verified";
-      d.mxVerified = true;
-      d.spfVerified = true;
-      d.dkimVerified = true;
       d.records?.forEach((r) => { r.ok = true; });
+      d.lastCheck = {
+        checkedAt: nowIso,
+        verified: true,
+        records: [
+          { id: "mx", status: "pass" },
+          { id: "spf", status: "pass" },
+          { id: "dkim", status: "pass" },
+        ],
+      };
     }
     return { domain: d };
   }
@@ -900,18 +913,19 @@ export function mpar5Route(
     return {
       organization: { id: "org_sample", name: "Harbour Coffee Co" },
       plan: { name: "Business" },
-      usage: { members: s.team.members.length, mailboxes: 2, domains: s.domains.length },
+      usage: { seats: s.team.members.length, mailboxes: 2, domains: s.domains.length },
     };
   }
   if (path === "/org/admin/overview" && method === "GET") {
     const ov: AdminOverviewData = {
-      membersCount: s.team.members.length,
-      mailboxesCount: 2,
-      domainsCount: s.domains.length,
-      openTasksCount: work.tasks.filter((t) => t.status !== "done").length,
-      offboardingCount: 0,
-      activeSessionsCount: s.accountSessions.length,
-      delegationsCount: s.delegations.length,
+      counts: {
+        members: s.team.members.length,
+        teamMailboxes: 1,
+        personalMailboxes: 1,
+        domains: s.domains.length,
+        openTasks: work.tasks.filter((t) => t.status !== "done").length,
+        activeDelegations: s.delegations.length,
+      },
     };
     return ov;
   }
@@ -923,7 +937,7 @@ export function mpar5Route(
   if (path === "/org/delegations" && method === "GET") return { delegations: s.delegations };
   const delRevoke = /^\/org\/delegations\/([^/]+)\/([^/]+)$/.exec(path);
   if (delRevoke && method === "DELETE") {
-    s.delegations = s.delegations.filter((d) => !(d.mailboxId === delRevoke[1] && d.userId === delRevoke[2]));
+    s.delegations = s.delegations.filter((d) => !(d.mailboxId === delRevoke[1] && (d.delegateUserId ?? d.userId) === delRevoke[2]));
     return { ok: true };
   }
   if (path === "/org/sso/providers" && method === "GET") return { providers: s.ssoProviders };

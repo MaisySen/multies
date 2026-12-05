@@ -2,7 +2,7 @@
  * MPAR4: Workspace Sites hub on the phone (pages, pending comments moderation, and 30-day stats).
  */
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -62,7 +62,12 @@ export default function SitesScreen() {
               <TextInput value={siteSlug} onChangeText={setSiteSlug} placeholder={siteQ.data.suggestedSlug} placeholderTextColor={colors.subtle} autoCapitalize="none" style={st.input} testID="site-start-slug" />
               <Button
                 label="Start site"
-                onPress={() => actions.startSite.mutate({ name: siteName || siteQ.data.orgName || "Our Site", slug: siteSlug || siteQ.data.suggestedSlug })}
+                onPress={() =>
+                  actions.startSite.mutate(
+                    { name: siteName || siteQ.data.orgName || "Our Site", slug: siteSlug || siteQ.data.suggestedSlug },
+                    { onError: (e) => Alert.alert("Couldn't start site", e.message) },
+                  )
+                }
                 testID="site-start-btn"
               />
             </Card>
@@ -115,9 +120,13 @@ export default function SitesScreen() {
                   label="Add page"
                   onPress={async () => {
                     if (!newPageTitle.trim()) return;
-                    const created = await actions.createPage.mutateAsync({ title: newPageTitle.trim() });
-                    setNewPageTitle("");
-                    router.push({ pathname: "/site-page/[id]", params: { id: created.page.id } });
+                    try {
+                      const created = await actions.createPage.mutateAsync({ title: newPageTitle.trim() });
+                      setNewPageTitle("");
+                      router.push({ pathname: "/site-page/[id]", params: { id: created.page.id } });
+                    } catch (e) {
+                      Alert.alert("Couldn't add page", e instanceof Error ? e.message : "Try again.");
+                    }
                   }}
                   testID="site-new-page-btn"
                 />
@@ -152,8 +161,8 @@ export default function SitesScreen() {
                     </View>
                     <Text style={font.body}>{c.body}</Text>
                     <View style={{ flexDirection: "row", gap: space.sm }}>
-                      <Button label="Approve" onPress={() => actions.moderateComment.mutate({ id: c.id, status: "approved" })} style={{ flex: 1 }} testID={`site-cmt-approve-${c.id}`} />
-                      <Button label="Reject" variant="danger" onPress={() => actions.moderateComment.mutate({ id: c.id, status: "rejected" })} style={{ flex: 1 }} testID={`site-cmt-reject-${c.id}`} />
+                      <Button label="Approve" onPress={() => actions.moderateComment.mutate({ id: c.id, status: "approved" }, { onError: (e) => Alert.alert("Couldn't approve comment", e.message) })} style={{ flex: 1 }} testID={`site-cmt-approve-${c.id}`} />
+                      <Button label="Reject" variant="danger" onPress={() => actions.moderateComment.mutate({ id: c.id, status: "rejected" }, { onError: (e) => Alert.alert("Couldn't reject comment", e.message) })} style={{ flex: 1 }} testID={`site-cmt-reject-${c.id}`} />
                     </View>
                   </Card>
                 </View>

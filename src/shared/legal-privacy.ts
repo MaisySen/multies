@@ -115,7 +115,7 @@ export const PRIVACY: LegalDoc = {
     { id: "ai", title: "AI in Multies", body: aiPrivacyBlocks() },
     { id: "networks", title: "Social networks and chat channels you connect", body: [
       "When your workspace connects a social account or a chat channel, Multies exchanges posts, comments and messages with that network for you: Meta for Facebook, Instagram, Messenger and WhatsApp, and LinkedIn or any other network you connect. Only the posts, comments and messages you send or receive there, and the names of the accounts involved, pass between Multies and the network.",
-      "Social posting and the social inbox connect through our connected apps provider, which holds the access the network grants and carries posts, comments and messages between Multies and the network. Chat channels such as WhatsApp connect to Meta directly, and we store the access Meta grants encrypted. Each network's own privacy policy applies to what it holds. An admin can disconnect a network at any time in Settings, Connections.",
+      "Social posting and the social inbox connect through our connected apps provider, which holds the access the network grants and carries posts, comments and messages between Multies and the network. Chat channels such as WhatsApp connect to Meta directly when available and turned on, and we store the access Meta grants encrypted. Each network's own privacy policy applies to what it holds. An admin can disconnect a network at any time in Settings, Connections.",
     ] },
     { id: "demo", title: "Demo and review accounts", body: [
       "Our live demo and the accounts we give app store reviewers use test workspaces filled with made up sample data. They never hold real customer data, and demo workspaces are cleared regularly.",

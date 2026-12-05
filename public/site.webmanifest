@@ -8,6 +8,14 @@
   "background_color": "#F5F5F7",
   "theme_color": "#F5F5F7",
   "lang": "en-AU",
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "itunes",
+      "url": "https://apps.apple.com/us/app/multies/id6826562106",
+      "id": "6826562106"
+    }
+  ],
   "icons": [
     {
       "src": "/icon-192.png",

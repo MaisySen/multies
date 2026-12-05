@@ -10,6 +10,7 @@ import { XMLParser } from "fast-xml-parser";
 import type { Deps } from "../../context";
 import { flows, flowWatches } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
+import { assertPublicHost, UnsafeUrlError } from "../../lib/safe-fetch";
 import { isPublicHost } from "../../lib/ssrf";
 import { changeSummary, diffLines, watchBackoff } from "@/shared/flows";
 import { flagOrgCond, passWorkspaces } from "../console/flags"; // OPS1 feature flags
@@ -62,14 +63,21 @@ async function readCapped(res: Response): Promise<string> {
 
 /** GET with every redirect hop checked against private addresses (at most 3 hops). */
 export async function guardedGet(deps: Deps, raw: string): Promise<{ url: string; status: number; text: string; type: string }> {
-  let url = checkWatchUrl(deps, raw).toString();
+  let parsed = checkWatchUrl(deps, raw);
+  let url = parsed.toString();
   for (let hop = 0; hop < 4; hop++) {
+    if (!allowLocal(deps)) {
+      try { await assertPublicHost(fetcher as typeof fetch, parsed.hostname); }
+      catch (err) { throw new HttpError(422, "validation_failed", err instanceof UnsafeUrlError ? "That address points to a private network. Only public pages can be watched." : "The page could not be reached."); }
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), WATCH_TIMEOUT_MS);
     try {
       const res = await fetcher(url, { redirect: "manual", signal: ctrl.signal, headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/xml;q=0.9,*/*;q=0.5" } });
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        url = checkWatchUrl(deps, new URL(res.headers.get("location")!, url).toString()).toString();
+        await res.body?.cancel().catch(() => undefined);
+        parsed = checkWatchUrl(deps, new URL(res.headers.get("location")!, url).toString());
+        url = parsed.toString();
         continue;
       }
       return { url, status: res.status, text: res.status < 400 ? await readCapped(res) : "", type: res.headers.get("content-type") ?? "" };

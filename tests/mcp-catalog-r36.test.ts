@@ -7,7 +7,7 @@ import { MCP_RECIPES } from "@/shared/mcp-recipes";
 /** R36: the public MCP tool docs are generated from the server, so a tool can't exist without docs. */
 describe("MCP tool catalog", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const server = buildMcpServer({ config: { release: "t" } } as any, { orgId: "o", userId: "u", role: "admin", scope: "full", agentId: null } as any, "https://multies.si") as any;
+  const server = buildMcpServer({ config: { release: "t", schedulingEnabled: true } } as any, { orgId: "o", userId: "u", role: "admin", scope: "full", agentId: null } as any, "https://multies.si") as any;
   const registered = server._registeredTools as Record<string, { inputSchema?: { safeParse: (v: unknown) => { success: boolean; error?: unknown } } }>;
   const catalog = mcpCatalog("t");
 
@@ -40,7 +40,7 @@ describe("MCP tool catalog", () => {
   });
 
   it("serves the catalog as JSON and Markdown without a key", async () => {
-    const ctx = await makeTestApp();
+    const ctx = await makeTestApp({ SCHEDULING_ENABLED: "true" });
     const res = await ctx.app.request("/api/mcp-tools", { headers: { host: "localhost" } });
     expect(res.status).toBe(200);
     const body = await res.json();

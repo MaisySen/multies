@@ -62,9 +62,9 @@ jobs:
           node -e '
             const fs = require("fs");
             const { execFileSync } = require("child_process");
-            const builds = JSON.parse(fs.readFileSync("store/android-builds.json", "utf8")).builds;
-            const latestCode = Object.keys(builds).map(Number).sort((a, b) => b - a)[0];
-            const expectedAndroid = builds[String(latestCode)].runtimeVersion;
+            const androidBuilds = JSON.parse(fs.readFileSync("store/android-builds.json", "utf8")).builds;
+            const latestAndroid = Object.keys(androidBuilds).map(Number).sort((a, b) => b - a)[0];
+            const expectedAndroid = androidBuilds[String(latestAndroid)].runtimeVersion;
             const gen = (platform) => {
               const out = execFileSync("npx", ["expo-updates", "fingerprint:generate", "--platform", platform], { encoding: "utf8" });
               return JSON.parse(out.slice(out.indexOf("{"))).hash;
@@ -72,10 +72,20 @@ jobs:
             const androidFp = gen("android");
             const iosFp = gen("ios");
             console.log(`Generated fingerprints: android=${androidFp}, ios=${iosFp}`);
-            console.log(`Live Play store runtime (versionCode ${latestCode}): ${expectedAndroid}`);
+            console.log(`Live Play store runtime (versionCode ${latestAndroid}): ${expectedAndroid}`);
             if (androidFp !== expectedAndroid) {
-              console.error(`ERROR: Android fingerprint ${androidFp} does not match store build ${latestCode} (${expectedAndroid}). Cut a new store build instead of OTA.`);
+              console.error(`ERROR: Android fingerprint ${androidFp} does not match store build ${latestAndroid} (${expectedAndroid}). Cut a new store build instead of OTA.`);
               process.exit(1);
+            }
+            if (fs.existsSync("store/ios-builds.json")) {
+              const iosBuilds = JSON.parse(fs.readFileSync("store/ios-builds.json", "utf8")).builds;
+              const latestIos = Object.keys(iosBuilds).map(Number).sort((a, b) => b - a)[0];
+              const expectedIos = iosBuilds[String(latestIos)].runtimeVersion;
+              console.log(`Live App Store runtime (build ${latestIos}): ${expectedIos}`);
+              if (iosFp !== expectedIos) {
+                console.error(`ERROR: iOS fingerprint ${iosFp} does not match store build ${latestIos} (${expectedIos}). Cut a new store build instead of OTA.`);
+                process.exit(1);
+              }
             }
           '
 

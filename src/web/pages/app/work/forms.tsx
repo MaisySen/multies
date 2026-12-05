@@ -314,12 +314,9 @@ function ClassicPublicForm() {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [trap, setTrap] = useState("");
-  const [token] = useState<string | undefined>(); // F13: no outside check, so no token is ever set
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const opened = useRef(Date.now());
-  const widget = useRef<HTMLDivElement>(null);
-  const site = q.data?.turnstileSiteKey;
   // F13: no outside human check script runs on the form page (page policy is our own scripts only); the hidden trap
   // field, the timing check, the limits and the Forms plus shield stop spam.
   const f = q.data;
@@ -336,11 +333,10 @@ function ClassicPublicForm() {
       const sendable = Object.fromEntries(Object.entries(answers).filter(([k]) => shown.has(k)));
       // R93: with Forms plus, hidden values from the link and the spam shield ride along.
       const hidden = q.data?.plus ? pickHidden(q.data.plus.hiddenFields, new URLSearchParams(window.location.search)) : undefined;
-      const r = await shield.send((sh) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, website: trap, turnstileToken: token, elapsedMs: Date.now() - opened.current, hidden, shield: sh ? { ...sh, hp: trap } : undefined }));
+      const r = await shield.send((sh) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, website: trap, elapsedMs: Date.now() - opened.current, hidden, shield: sh ? { ...sh, hp: trap } : undefined }));
       setDone(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.fields && Object.keys(e.fields).length) { setErrors(e.fields); focusFirst(e.fields); } else showError(e as Error);
-      window.turnstile?.reset();
     } finally { setBusy(false); }
   };
   const setAnswer = (id: string, v: string | string[]) => { setAnswers((a) => ({ ...a, [id]: v })); if (errors[id]) setErrors((er) => { const n = { ...er }; delete n[id]; return n; }); };
@@ -401,8 +397,7 @@ function ClassicPublicForm() {
               <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
                 <label>Website<input tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} name="website" /></label>
               </div>
-              {site && <div ref={widget} />}
-              <Button type="submit" className="w-full" loading={busy} disabled={!!site && !token}>Send</Button>
+              <Button type="submit" className="w-full" loading={busy}>Send</Button>
               <p data-testid="form-privacy-notice" className="text-center text-[12px] text-subtle">
                 Your submission is sent to {f.workspace} and processed through Multies.{" "}
                 <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-fg">Privacy policy</a>

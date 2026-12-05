@@ -1,5 +1,5 @@
 import { calFmt } from "@/lib/mpar3";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -42,6 +42,7 @@ export default function Today() {
   const mine = useTasks({ assignee: "me" });
   const inbox = useMessages("inbox");
   const qc = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
   const collapse = useCollapse();
   const now = new Date();
   const next = nextMeeting(meetings.data?.meetings, now);
@@ -62,7 +63,16 @@ export default function Today() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <LargeTitle title={tr("m.today.today")} subtitle={date} top={insets.top} collapsed={collapse.collapsed} right={<NotificationBell />} />
       <ScrollView {...collapse.scrollProps} contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: space.xxl * 3 }} testID="today"
-        refreshControl={<RefreshControl refreshing={false} onRefresh={() => { qc.invalidateQueries(); }} tintColor={colors.brand} />}>
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void qc.invalidateQueries().finally(() => setRefreshing(false));
+            }}
+            tintColor={colors.brand}
+          />
+        }>
         <Hero testID="today-hero" title={first ? `${greeting(now)}, ${first}` : greeting(now)}
           subtitle={daySummary(FEATURES.tasks ? b.tasks : 0, next ? `${next.title} ${when}` : null)}>
           <HeroAction icon="compose" label={tr("m.today.write")} onPress={() => go("/compose")} testID="today-compose" />

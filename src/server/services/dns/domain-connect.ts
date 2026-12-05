@@ -1,6 +1,29 @@
 import type { Deps } from "../../context";
 import { domains } from "../../db/schema";
+import { assertPublicHost } from "../../lib/safe-fetch";
 import { expectedRecords } from "./checks";
+
+const DC_MAX_JSON_BYTES = 128 * 1024;
+async function readBoundedJson<T>(res: Response): Promise<T | null> {
+  if (!res.body) return (await res.json()) as T;
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > DC_MAX_JSON_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+  return JSON.parse(new TextDecoder().decode(all)) as T;
+}
 
 type DomainRow = typeof domains.$inferSelect;
 
@@ -137,11 +160,14 @@ export async function inspectDomainDnsSetup(deps: Deps, d: DomainRow): Promise<D
 
   let settings: DcSettings | null = null;
   try {
+    await assertPublicHost(deps.fetch, dcHost);
     const res = await deps.fetch(`https://${dcHost}/v2/${encodeURIComponent(d.name)}/settings`, {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(4000),
+      redirect: "manual",
     });
-    if (res.ok) settings = (await res.json()) as DcSettings;
+    if (res.ok) settings = await readBoundedJson<DcSettings>(res);
+    else await res.body?.cancel().catch(() => undefined);
   } catch {
     settings = null;
   }
@@ -154,11 +180,13 @@ export async function inspectDomainDnsSetup(deps: Deps, d: DomainRow): Promise<D
   const apiBase = settings.urlAPI && isSafeHttpsUrl(settings.urlAPI) ? settings.urlAPI.replace(/\/+$/, "") : `https://${dcHost}`;
   let templateSupported: boolean;
   try {
+    await assertPublicHost(deps.fetch, new URL(apiBase).hostname);
     const tplRes = await deps.fetch(
       `${apiBase}/v2/domainTemplates/providers/${encodeURIComponent(DOMAIN_CONNECT_PROVIDER_ID)}/services/${encodeURIComponent(DOMAIN_CONNECT_SERVICE_ID)}`,
-      { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000) },
+      { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000), redirect: "manual" },
     );
     templateSupported = tplRes.ok;
+    await tplRes.body?.cancel().catch(() => undefined);
   } catch {
     templateSupported = false;
   }

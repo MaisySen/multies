@@ -51,9 +51,9 @@ export const ACTIVATION_DEFINITION =
   `(${ACTIVATION_CROSS_ACTIONS.join(", ")}) within ${ACTIVATION_WINDOW_DAYS} days of signup.`;
 
 /** Stack maths on the homepage: 5-person team, per year, prices checked 29 November 2026. Re-check before launch and quarterly. */
-export const STACK_MATHS_CHECKED = "29 November 2026";
+export const STACK_MATHS_CHECKED = "5 December 2026";
 export const STACK_MATHS_ROWS: { product: string; perYear: string; note?: string }[] = [
-  { product: "Multies Free", perYear: "A$0", note: "Whole business · mail, tasks, docs, chat, meetings, invoices, signing" },
+  { product: "Multies Free + 1 Mailbox pack", perYear: "A$30", note: "Covers up to 8 people (A$0 for up to 3 people) · mail, tasks, docs, chat, meetings, invoices, signing" },
   { product: "Zoho Workplace Standard", perYear: "A$264", note: "Email and docs" },
   { product: "Fastmail Standard", perYear: "A$450", note: "Email" },
   { product: "Google Workspace Starter", perYear: "A$594", note: "Email and docs; ex-GST on rival's page" },

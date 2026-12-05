@@ -7,14 +7,16 @@ import { useSession } from "@/lib/session";
 import { CONFIRM_WORD, confirmTyped, deleteAccountMessage } from "@/lib/delete-account";
 import { LINKS } from "@/config";
 import { colors, font, space } from "@/theme";
+import { ApiError } from "@/api/errors";
 import { openInApp } from "@/lib/web-open";
 
 /** In-app account deletion, which the App Store and Google Play both require. */
 export default function DeleteAccount() {
-  const { deleteAccount, mode, me } = useSession();
+  const { deleteAccount, mode, me, signInWithIdp } = useSession();
   const [typed, setTyped] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [needsReauth, setNeedsReauth] = useState(false);
   const [busy, setBusy] = useState(false);
   const openOnWeb = () => openInApp(LINKS.deleteAccount);
 
@@ -33,13 +35,30 @@ export default function DeleteAccount() {
     );
   }
 
+  const hasPassword = (me?.user as { hasPassword?: boolean } | undefined)?.hasPassword !== false;
   const ready = confirmTyped(typed);
   const run = async () => {
     setError(null);
+    setNeedsReauth(false);
     setBusy(true);
-    try { await deleteAccount(password); }
-    catch (e) { setError(deleteAccountMessage(e)); }
+    try { await deleteAccount(hasPassword ? password : ""); }
+    catch (e) {
+      setError(deleteAccountMessage(e));
+      if (e instanceof ApiError && e.code === "reauth_required") setNeedsReauth(true);
+    }
     finally { setBusy(false); }
+  };
+  const reauthAndRetry = async () => {
+    setBusy(true);
+    try {
+      await signInWithIdp("signin");
+      setNeedsReauth(false);
+      setError(null);
+    } catch (e) {
+      setError(deleteAccountMessage(e));
+    } finally {
+      setBusy(false);
+    }
   };
   const confirm = () => {
     warning();
@@ -58,9 +77,18 @@ export default function DeleteAccount() {
       </InsetGroup>
       <View style={{ paddingHorizontal: space.lg, gap: space.lg }}>
       <Field label={`Type ${CONFIRM_WORD} to confirm`} value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} testID="delete-confirm-word" />
-      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" testID="delete-password" />
-      <Text style={font.tiny}>Signed up with Google? Leave the password empty.</Text>
+      {hasPassword ? (
+        <>
+          <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" testID="delete-password" />
+          <Text style={font.tiny}>Signed in with Google, Apple, or another provider? Leave the password empty.</Text>
+        </>
+      ) : (
+        <Text style={font.tiny}>Signed in with an external provider. Confirm by typing {CONFIRM_WORD} above.</Text>
+      )}
       {error ? <Text style={{ color: colors.bad }} accessibilityRole="alert" testID="delete-error">{error}</Text> : null}
+      {needsReauth ? (
+        <Button variant="secondary" icon="shield" label="Sign in again to verify" onPress={reauthAndRetry} loading={busy} testID="reauth-delete" />
+      ) : null}
       <Button variant="danger" icon="user-x" label="Delete my account" onPress={confirm} loading={busy} disabled={!ready} testID="confirm-delete" />
       <Button variant="ghost" icon="external-link" label="Delete account on the web" onPress={openOnWeb} testID="delete-on-web" />
       </View>

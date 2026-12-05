@@ -959,7 +959,7 @@ function ThreadMessage({ m, defaultOpen }: { m: Message; defaultOpen: boolean })
                 <strong>Delivery {m.deliveryStatus.status === "failed" ? "failed" : m.deliveryStatus.status === "delayed" ? "delayed" : "held"}:</strong>{" "}
                 {m.deliveryStatus.error || "This message has not been accepted by the external mail provider yet."}
               </span>
-              <a href="/app/domains" className="shrink-0 font-medium text-brand-hover hover:underline">Check domains</a>
+              <Link to="/app/domains" className="shrink-0 font-medium text-brand-hover hover:underline">Check domains</Link>
             </div>
           )}
           {m.folder === "sent" && <div className="mb-3"><ReadStatusLine status={(m as { readStatus?: ReadStatus | null }).readStatus} /></div>}

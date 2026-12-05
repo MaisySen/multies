@@ -1,7 +1,7 @@
 /**
  * MPAR4: Booking Plus Event detail & attendee check-in screen.
  */
-import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, Loading } from "@/components/ui";
@@ -50,7 +50,7 @@ export default function BookingEventDetailScreen() {
           <View style={{ flexDirection: "row", gap: space.sm }}>
             <Button label="Share event" variant="secondary" onPress={() => void Share.share({ url: event.url, message: event.url })} style={{ flex: 1 }} />
             {event.status !== "cancelled" ? (
-              <Button label="Cancel event" variant="danger" onPress={() => actions.cancelEvent.mutate(event.id)} style={{ flex: 1 }} testID="event-cancel-btn" />
+              <Button label="Cancel event" variant="danger" onPress={() => actions.cancelEvent.mutate(event.id, { onError: (e) => Alert.alert("Couldn't cancel event", e.message) })} style={{ flex: 1 }} testID="event-cancel-btn" />
             ) : null}
           </View>
         </Card>
@@ -66,7 +66,7 @@ export default function BookingEventDetailScreen() {
               <Button
                 label={t.checkedInAt ? "Undo" : "Check in"}
                 variant={t.checkedInAt ? "secondary" : "primary"}
-                onPress={() => actions.checkInTicket.mutate({ eventId: event.id, ticketId: t.id, code: t.code, undo: !!t.checkedInAt })}
+                onPress={() => actions.checkInTicket.mutate({ eventId: event.id, ticketId: t.id, code: t.code, undo: !!t.checkedInAt }, { onError: (e) => Alert.alert("Check-in failed", e.message) })}
                 testID={`ticket-checkin-${t.id}`}
               />
             </Card>

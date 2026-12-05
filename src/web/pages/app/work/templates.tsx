@@ -10,6 +10,7 @@ import { useDialogs } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { Link } from "react-router";
 import { useConfig } from "@/web/lib/queries";
 import { tr } from "@/web/i18n"; // R104B
@@ -57,7 +58,7 @@ export function TemplatesPage() {
           <Link to="/app/tools/templates?view=contracts" className="shrink-0 text-[13px] font-medium text-brand hover:underline">{tr("docs.open_contracts")}</Link>
         </Card>
       )}
-      {q.isPending ? <Skeleton className="h-64" /> : (
+      {q.isPending ? <Skeleton className="h-64" /> : q.isError ? <LoadError onRetry={() => void q.refetch()} /> : (
         <>
           <h2 className="mb-3 text-[15px] font-semibold">{tr("docs.starter_gallery")}</h2>
           <div className="mm-card-grid">{starters.map(card)}</div>

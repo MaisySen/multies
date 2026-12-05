@@ -151,7 +151,12 @@ export function useSend() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { input: SendInput; idempotencyKey: string }) => api.send(v.input, v.idempotencyKey),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["messages"] }); qc.invalidateQueries({ queryKey: ["thread"] }); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["messages"] });
+      qc.invalidateQueries({ queryKey: ["thread"] });
+      qc.invalidateQueries({ queryKey: keys.counts });
+      qc.invalidateQueries({ queryKey: keys.overview });
+    },
   });
 }
 

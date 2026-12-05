@@ -112,7 +112,7 @@ describe("server push (data only: type and id)", () => {
     expect(fallbackText("thread_mention")).toEqual({ title: "You were mentioned on an email thread", body: "Tap to open the thread.", channel: "mail" });
     expect(routeForPush({ type: "approval.requested", id: "apr_1" })).toBe("/approval/apr_1");
     for (const type of ["task.assigned", "task.commented", "task.email_reply", "task.due_soon"]) expect(routeForPush({ type, id: "tsk_9" })).toBe("/task/tsk_9");
-    expect(routeForPush({ type: "automation.status", id: "aut_1" })).toBeNull();
+    expect(routeForPush({ type: "automation.status", id: "aut_1" })).toBe("/automations");
   });
   it("writes the notification from the fetched item, and falls back when it can't", async () => {
     const a = endpoints(new SampleTransport());

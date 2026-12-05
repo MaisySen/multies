@@ -376,10 +376,13 @@ export default function TasksScreen() {
           if (item.status !== "done") success(); else tick();
           const targetCat: TaskStatus = item.status === "done" ? "todo" : "done";
           const match = statuses.find((s) => s.category === targetCat);
-          update.mutate({
-            id: item.id,
-            patch: match ? { statusId: match.id, status: match.category } : { status: targetCat },
-          });
+          update.mutate(
+            {
+              id: item.id,
+              patch: match ? { statusId: match.id, status: match.category } : { status: targetCat },
+            },
+            { onError: (e) => Alert.alert("Couldn't update task", e.message) },
+          );
         }}
         onQuickAction={(field) => openTaskMenu(item, field)}
         onLongPress={() => { haptic("thud"); openTaskMenu(item, null); }}
@@ -591,7 +594,10 @@ export default function TasksScreen() {
                             <MiniAction icon="arrow-right" label={moveLabel(item.status)} onPress={() => {
                               const next = nextStatus(item.status);
                               if (next === "done") success(); else tick();
-                              update.mutate({ id: item.id, patch: { status: next } });
+                              update.mutate(
+                                { id: item.id, patch: { status: next } },
+                                { onError: (e) => Alert.alert("Couldn't update task", e.message) },
+                              );
                             }} />
                           ) : null}
                         </View>
@@ -712,7 +718,22 @@ export default function TasksScreen() {
                 <Text style={font.body}>{v.name}</Text>
                 <Text style={font.tiny}>{v.view}{v.shared ? " · Shared" : ""}</Text>
               </Pressable>
-              <IconButton icon="trash-2" label={`Delete ${v.name}`} color={colors.muted} onPress={() => viewMut.remove.mutate(v.id)} />
+              <IconButton
+                icon="trash-2"
+                label={`Delete ${v.name}`}
+                color={colors.muted}
+                onPress={() => {
+                  warning();
+                  Alert.alert("Delete saved view?", v.name, [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Delete",
+                      style: "destructive",
+                      onPress: () => viewMut.remove.mutate(v.id, { onError: (e) => Alert.alert("Couldn't delete view", e.message) }),
+                    },
+                  ]);
+                }}
+              />
             </View>
           ))}
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 4 }}>

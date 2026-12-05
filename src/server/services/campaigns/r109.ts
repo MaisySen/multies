@@ -264,6 +264,10 @@ export async function signupSubmit(deps: Deps, l: ListRow, input: { email: strin
   const { unsub, supp } = await blockedAmong(deps, l.org_id, [email]);
   if (supp.has(email)) return { status: "blocked" as const };
   if (ex?.status === "subscribed" && !unsubscribedSince(unsub.get(email), ex.consent_at)) return { status: "already" as const };
+  const PENDING_COOLDOWN_MS = 5 * 60_000;
+  if (ex?.status === "pending" && now - Number(ex.updated_at ?? 0) < PENDING_COOLDOWN_MS) {
+    return { status: "confirm" as const };
+  }
   // Someone who unsubscribed before always confirms by email, even when the list does not ask for it.
   const confirm = !!l.double_opt_in || unsub.has(email) || ex?.status === "unsubscribed";
   const token = confirm ? rand(16) : null;

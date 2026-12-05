@@ -4,7 +4,7 @@
  * with linked source citations, human-approved Action Preview Cards, and Save as Doc.
  */
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
@@ -209,7 +209,7 @@ export default function AskScreen() {
                   <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
                     <Button
                       label={tr("m.mpar4.ask_apply")}
-                      onPress={() => actions.applyProposal.mutate({ id: p.id })}
+                      onPress={() => actions.applyProposal.mutate({ id: p.id }, { onError: (e) => Alert.alert("Couldn't apply change", e.message) })}
                       loading={actions.applyProposal.isPending}
                       style={{ flex: 1 }}
                       testID={`ask-proposal-apply-${p.id}`}
@@ -217,7 +217,7 @@ export default function AskScreen() {
                     <Button
                       label={tr("m.mpar4.ask_dismiss")}
                       variant="secondary"
-                      onPress={() => actions.dismissProposal.mutate(p.id)}
+                      onPress={() => actions.dismissProposal.mutate(p.id, { onError: (e) => Alert.alert("Couldn't dismiss proposal", e.message) })}
                       loading={actions.dismissProposal.isPending}
                       testID={`ask-proposal-dismiss-${p.id}`}
                     />
@@ -237,11 +237,11 @@ export default function AskScreen() {
                   <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
                     <Button
                       label={c.actionLabel || tr("m.mpar4.ask_apply")}
-                      onPress={() => actions.applyCard.mutate({ id: c.id })}
+                      onPress={() => actions.applyCard.mutate({ id: c.id }, { onError: (e) => Alert.alert("Couldn't apply action", e.message) })}
                       style={{ flex: 1 }}
                       testID={`ask-card-apply-${c.id}`}
                     />
-                    <Button label={tr("m.mpar4.ask_dismiss")} variant="secondary" onPress={() => actions.dismissCard.mutate(c.id)} />
+                    <Button label={tr("m.mpar4.ask_dismiss")} variant="secondary" onPress={() => actions.dismissCard.mutate(c.id, { onError: (e) => Alert.alert("Couldn't dismiss card", e.message) })} />
                   </View>
                 ) : null}
               </View>

@@ -2,7 +2,7 @@
 
 ## Standing OTA path (owner OK 2 Nov 2026: "proper ota channel to ota other new stuffs coming through as well")
 
-1. The production channel is the one the store installs read (iOS 1.10.0 build 20 on TestFlight, Android 1.10.0 versionCode 16 on Play; eas.json production profile, channel production). Every phone feature that needs no native change reaches those phones by OTA, with no new store build.
+1. The production channel is the one the store installs read (iOS 1.10.0 live on App Store build 21, Android 1.10.0 versionCode 16 on Play; eas.json production profile, channel production). Every phone feature that needs no native change reaches those phones by OTA, with no new store build.
 2. Every update goes to the preview channel first (npm run ota:preview), is checked on a preview build or the emulator, full jest 0 failures and tsc 0, then the SAME commit goes to production (the guard refuses a commit that was not on preview).
 3. Production starts staged: npm run ota:production -- --rollout 10, watch npm run ota:health and Sentry alert mail for 30 minutes, then npm run ota:promote -- 100.
 4. Same runtime only: the runtime is the fingerprint of the native code. ota-publish.js refuses unless this code's fingerprint equals the runtime of the live store builds. A native change (new native module, permission, SDK bump) changes the fingerprint and needs a store build; batch those (docs/OTA.md, Queued for the next store build).

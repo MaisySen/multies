@@ -67,7 +67,7 @@ describe("scoped tool list: rules", () => {
 
 describe("scoped tool list: keys, MCP and /api/mcp-tools", () => {
   beforeEach(async () => {
-    ctx = await makeTestApp();
+    ctx = await makeTestApp({ SCHEDULING_ENABLED: "true" });
     c = new Client(ctx.app);
     await c.signup("owner@acme.io");
   });

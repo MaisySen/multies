@@ -46,6 +46,14 @@ export function WorkspaceAiPage() {
     queryFn: () => api.get<TeamAiState>("/team-ai/state"),
   });
 
+  if (config.isError) {
+    return (
+      <div className="mx-auto w-full max-w-5xl">
+        <PageHeader title="Workspace AI" description="AI assistant, skills, and scheduled agents." />
+        <LoadFailure error={config.error} onRetry={() => void config.refetch()} />
+      </div>
+    );
+  }
   if (config.data && !askOn && !teamAiOn) {
     return (
       <div className="mx-auto w-full max-w-5xl">
@@ -55,6 +63,14 @@ export function WorkspaceAiPage() {
           title="Workspace AI is not enabled yet"
           body="Ask an administrator to turn on Workspace AI for this workspace."
         />
+      </div>
+    );
+  }
+  if (!config.data) {
+    return (
+      <div className="mx-auto w-full max-w-6xl space-y-4">
+        <PageHeader title="Workspace AI" description="Grounded assistant across Tasks, Mail, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk." />
+        <Skeleton className="h-24 rounded-xl" />
       </div>
     );
   }

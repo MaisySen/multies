@@ -30,7 +30,7 @@ export function ImportSection() {
     mutationFn: () => api.post("/imports", { ...f, mailboxId: f.mailboxId || mailboxes.data?.[0]?.id, ...(f.provider === "imap" ? {} : { sourceHost: undefined }) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["imports"] }); setF({ ...f, appPassword: "" }); toast.success("Import started. You can close this page."); },
   });
-  const cancel = useMutation({ mutationFn: (id: string) => api.post(`/imports/${id}/cancel`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: ["imports"] }) });
+  const cancel = useMutation({ mutationFn: (id: string) => api.post(`/imports/${id}/cancel`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: ["imports"] }), onError: (e) => showError(e as Error) });
   if (!isAdmin || info.data?.enabled === false) return null;
   const provider = info.data?.providers.find((p) => p.id === f.provider);
   return (
@@ -80,7 +80,7 @@ export function XeroSection() {
   const me = useMe();
   const qc = useQueryClient();
   const info = useQuery({ queryKey: ["integrations"], queryFn: async () => (await api.get<{ xero: XeroInfo }>("/integrations")).xero });
-  const off = useMutation({ mutationFn: () => api.del("/integrations/xero"), onSuccess: () => qc.invalidateQueries({ queryKey: ["integrations"] }) });
+  const off = useMutation({ mutationFn: () => api.del("/integrations/xero"), onSuccess: () => qc.invalidateQueries({ queryKey: ["integrations"] }), onError: (e) => showError(e as Error) });
   const test = useMutation({
     mutationFn: () => api.post<{ ok: boolean; tenantName: string | null; message: string }>("/integrations/xero/test", {}),
     onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),

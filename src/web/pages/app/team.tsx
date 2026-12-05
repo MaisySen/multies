@@ -554,6 +554,7 @@ function InviteRow({ inv, onReissued }: { inv: PendingInvite; onReissued: (r: In
   const revoke = useMutation({
     mutationFn: () => api.del(`/team/invites/${inv.id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: qk.team }); toast.success("Invitation revoked"); },
+    onError: (e) => showError(e),
   });
   const resend = useMutation({
     mutationFn: () => api.post<InviteCreated>(`/team/invites/${inv.id}/resend`),

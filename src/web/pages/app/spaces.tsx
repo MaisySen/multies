@@ -99,7 +99,7 @@ export function SpacesIndexPage() {
             <ButtonLink to="/app/lobby" variant="secondary" size="sm">
               <IconMegaphone className="h-4 w-4" />Company lobby
             </ButtonLink>
-            <ButtonLink to="/app/settings/organisation" variant="primary" size="sm">
+            <ButtonLink to="/app/settings/team?tab=structure" variant="primary" size="sm">
               <IconBuilding className="h-4 w-4" />Manage structure
             </ButtonLink>
           </div>
@@ -119,7 +119,7 @@ export function SpacesIndexPage() {
             title="No team spaces yet"
             body="Create departments, teams, or groups in Workspace Settings to give each team its own space."
             action={
-              <ButtonLink to="/app/settings/organisation" size="sm">
+              <ButtonLink to="/app/settings/team?tab=structure" size="sm">
                 <IconPlus className="h-4 w-4" />Open organisation settings
               </ButtonLink>
             }

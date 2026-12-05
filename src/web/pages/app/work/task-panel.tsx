@@ -126,8 +126,13 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
 
   const addSub = async () => {
     if (!sub.trim() || !t) return;
-    await create.mutateAsync({ title: sub, parentId: t.id });
-    setSub(""); await q.refetch();
+    try {
+      await create.mutateAsync({ title: sub, parentId: t.id });
+      setSub("");
+      await q.refetch();
+    } catch {
+      /* create.onError handles notification via showError */
+    }
   };
   const newDoc = async () => {
     if (!t) return;

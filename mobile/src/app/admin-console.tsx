@@ -101,12 +101,12 @@ export default function AdminConsoleScreen() {
             ) : null}
             <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
               <View style={st.gridRow}>
-                <StatCard label="Members" value={String(ov?.membersCount ?? org?.usage?.members ?? 0)} />
-                <StatCard label="Mailboxes" value={String(ov?.mailboxesCount ?? org?.usage?.mailboxes ?? 0)} />
+                <StatCard label="Members" value={String(ov?.counts?.members ?? ov?.membersCount ?? org?.usage?.seats ?? 0)} />
+                <StatCard label="Mailboxes" value={String((ov?.counts ? (ov.counts.teamMailboxes ?? 0) + (ov.counts.personalMailboxes ?? 0) : undefined) ?? ov?.mailboxesCount ?? org?.usage?.mailboxes ?? 0)} />
               </View>
               <View style={st.gridRow}>
-                <StatCard label="Domains" value={String(ov?.domainsCount ?? org?.usage?.domains ?? 0)} />
-                <StatCard label="Delegations" value={String(ov?.delegationsCount ?? dels.length)} />
+                <StatCard label="Domains" value={String(ov?.counts?.domains ?? ov?.domainsCount ?? org?.usage?.domains ?? 0)} />
+                <StatCard label="Delegations" value={String(ov?.counts?.activeDelegations ?? ov?.delegationsCount ?? dels.length)} />
               </View>
             </View>
           </>
@@ -161,32 +161,38 @@ export default function AdminConsoleScreen() {
             {delegations.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load mailbox delegations." /> : null}
             <InsetGroup header={`Shared Mailbox Delegations (${dels.length})`}>
               {dels.length ? (
-                dels.map((d) => (
+                dels.map((d) => {
+                  const delUserId = d.delegateUserId ?? d.userId ?? "";
+                  const delLabel = d.delegateName || d.delegateEmail || d.userName || d.userEmail || delUserId;
+                  const delWho = d.delegateEmail || d.delegateName || d.userEmail || d.userName || delUserId;
+                  return (
                   <GroupRow
-                    key={`${d.mailboxId}-${d.userId}`}
+                    key={`${d.mailboxId}-${delUserId}`}
                     icon="mail"
                     tile="blue"
                     label={d.mailboxAddress || d.mailboxId}
-                    sub={d.userName || d.userEmail || d.userId}
+                    sub={delLabel}
                     chevron={false}
                     right={<Text style={{ color: colors.bad, fontSize: 15, fontWeight: "600" }}>Revoke</Text>}
                     onPress={() => {
+                      if (!delUserId) return;
                       warning();
-                      Alert.alert("Revoke delegation?", `${d.userEmail || d.userId} -> ${d.mailboxAddress || d.mailboxId}`, [
+                      Alert.alert("Revoke delegation?", `${delWho} -> ${d.mailboxAddress || d.mailboxId}`, [
                         { text: "Keep", style: "cancel" },
                         {
                           text: "Revoke",
                           style: "destructive",
                           onPress: () =>
                             revokeDelegation.mutate(
-                              { mailboxId: d.mailboxId, userId: d.userId },
+                              { mailboxId: d.mailboxId, userId: delUserId },
                               { onSuccess: () => success(), onError: (e) => Alert.alert("Couldn't revoke delegation", e.message) },
                             ),
                         },
                       ]);
                     }}
                   />
-                ))
+                  );
+                })
               ) : (
                 <View style={st.emptyRow}>
                   <Text style={font.small}>No mailbox delegations granted by admins yet.</Text>
@@ -215,6 +221,7 @@ export default function AdminConsoleScreen() {
                 </View>
               )}
             </InsetGroup>
+            {scimTokens.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load SCIM provisioning tokens." /> : null}
             <InsetGroup header={`SCIM Provisioning Tokens (${scims.length})`}>
               {scims.length ? (
                 scims.map((tk) => (

@@ -4,7 +4,7 @@
  * and adds Resources, Time Polls, and Events tabs when BOOKING_PLUS is enabled.
  */
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
@@ -125,8 +125,8 @@ export default function Scheduling() {
                     <Text style={font.headline}>{b.title || b.resourceName || "Resource booking"}</Text>
                     <Text style={font.small}>{`${b.resourceName ?? ""} ${b.userName ?? ""}`.trim()}</Text>
                     <View style={{ flexDirection: "row", gap: space.sm }}>
-                      <Button label="Approve" onPress={() => bpActions.decideResourceBooking.mutate({ id: b.id, approve: true })} style={{ flex: 1, minHeight: 38 }} testID={`rb-approve-${b.id}`} />
-                      <Button label="Decline" variant="secondary" onPress={() => bpActions.decideResourceBooking.mutate({ id: b.id, approve: false })} style={{ flex: 1, minHeight: 38 }} testID={`rb-decline-${b.id}`} />
+                      <Button label="Approve" onPress={() => bpActions.decideResourceBooking.mutate({ id: b.id, approve: true }, { onError: (e) => Alert.alert("Couldn't approve booking", e.message) })} style={{ flex: 1, minHeight: 38 }} testID={`rb-approve-${b.id}`} />
+                      <Button label="Decline" variant="secondary" onPress={() => bpActions.decideResourceBooking.mutate({ id: b.id, approve: false }, { onError: (e) => Alert.alert("Couldn't decline booking", e.message) })} style={{ flex: 1, minHeight: 38 }} testID={`rb-decline-${b.id}`} />
                     </View>
                   </Card>
                 ))}
@@ -141,7 +141,7 @@ export default function Scheduling() {
                       <Text style={font.headline}>{b.title || b.resourceName}</Text>
                       <Text style={font.small}>{b.resourceName}</Text>
                     </View>
-                    <Button label="Cancel" variant="secondary" onPress={() => bpActions.cancelResourceBooking.mutate(b.id)} style={{ minHeight: 36 }} testID={`rb-cancel-${b.id}`} />
+                    <Button label="Cancel" variant="secondary" onPress={() => bpActions.cancelResourceBooking.mutate(b.id, { onError: (e) => Alert.alert("Couldn't cancel booking", e.message) })} style={{ minHeight: 36 }} testID={`rb-cancel-${b.id}`} />
                   </Card>
                 ))}
               </View>
@@ -160,7 +160,10 @@ export default function Scheduling() {
                   onPress={() => {
                     const start = new Date(Date.now() + 3_600_000).toISOString();
                     const end = new Date(Date.now() + 7_200_000).toISOString();
-                    bpActions.bookResource.mutate({ resourceId: r.id, startsAt: start, endsAt: end, title: "Mobile booking" });
+                    bpActions.bookResource.mutate(
+                      { resourceId: r.id, startsAt: start, endsAt: end, title: "Mobile booking" },
+                      { onError: (e) => Alert.alert("Couldn't book resource", e.message) },
+                    );
                   }}
                   testID={`resource-book-${r.id}`}
                 />
@@ -179,10 +182,14 @@ export default function Scheduling() {
                   label="Create"
                   onPress={async () => {
                     if (!pollTitle.trim()) return;
-                    const opt1 = new Date(Date.now() + 86_400_000).toISOString();
-                    const opt2 = new Date(Date.now() + 172_800_000).toISOString();
-                    await bpActions.createPoll.mutateAsync({ title: pollTitle.trim(), durationMin: 30, options: [opt1, opt2] });
-                    setPollTitle("");
+                    try {
+                      const opt1 = new Date(Date.now() + 86_400_000).toISOString();
+                      const opt2 = new Date(Date.now() + 172_800_000).toISOString();
+                      await bpActions.createPoll.mutateAsync({ title: pollTitle.trim(), durationMin: 30, options: [opt1, opt2] });
+                      setPollTitle("");
+                    } catch (e) {
+                      Alert.alert("Couldn't create poll", e instanceof Error ? e.message : "Try again.");
+                    }
                   }}
                   testID="poll-create-btn"
                 />

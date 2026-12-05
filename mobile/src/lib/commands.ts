@@ -171,7 +171,7 @@ export function createHandlers(d: CommandDeps): Record<CommandId, CommandHandler
   return {
     "go-i": () => d.navigate("/inbox"),
     "go-t": () => d.navigate("/tasks"),
-    "go-d": () => d.openWeb("/app/docs"),
+    "go-d": () => d.navigate("/docs"),
     "go-c": () => d.navigate("/chat"),
     "go-m": () => d.navigate("/meetings"),
     "go-n": () => d.navigate("/notifications"),

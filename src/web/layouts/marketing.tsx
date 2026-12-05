@@ -106,6 +106,8 @@ export function MarketingLayout() {
               <li><Link to="/check" className="hover:text-fg">{tr("site.check_your_domain")}</Link></li>
               <li><Link to="/status" className="hover:text-fg">{tr("site.system_status")}</Link></li>
               <li><Link to="/whats-new" className="hover:text-fg">{tr("site.what_s_new")}</Link></li>
+              <li><Link to="/download" className="hover:text-fg">Download app</Link></li>
+              <li><Link to="/mousy" className="hover:text-fg">Mousy for Mac</Link></li>
             </ul>
           </div>
           <div>

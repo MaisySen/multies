@@ -5,6 +5,7 @@ import { IconArrowRight, IconSearch } from "@/web/components/ui/icon";
 import { Button, buttonClass } from "@/web/components/ui/button";
 import { LOCALE } from "@/shared/locale";
 import { Input } from "@/web/components/ui/input";
+import { SITE_URL } from "@/web/components/seo-meta";
 import { CopyButton } from "@/web/components/ui/misc";
 import { fetchMailCheck, ProviderSummary, SenderChecks, SwitchPlan } from "@/web/components/mail-check";
 
@@ -25,7 +26,7 @@ export function CheckPage() {
   }
 
   const c = q.data;
-  const shareUrl = c ? `${window.location.origin}/check?domain=${encodeURIComponent(c.domain)}` : "";
+  const shareUrl = c ? `${SITE_URL}/check?domain=${encodeURIComponent(c.domain)}` : "";
   return (
     <article className="mx-auto max-w-3xl px-5 pb-24 pt-28 sm:pt-32">
       <p className="text-xs uppercase tracking-wide text-subtle">Free tool</p>

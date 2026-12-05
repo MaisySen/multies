@@ -200,7 +200,10 @@ export interface TeamAgentItem {
   name: string;
   email?: string;
   title?: string | null;
+  disabled?: boolean;
   paused?: boolean;
+  inbox?: { id?: string; address?: string | null } | null;
+  avatar?: string | null;
   avatarUrl?: string | null;
 }
 
@@ -327,15 +330,24 @@ export interface AppConnectionAccount {
   lastError?: string | null;
 }
 
+export interface DomainRecordCheck {
+  id: string;
+  status: "pass" | "warn" | "fail" | "error" | "pending";
+  found?: string[];
+  message?: string;
+}
+
 export interface DomainItem {
   id: string;
-  domain: string;
-  verified: boolean;
-  status?: string;
+  name: string;
+  domain?: string;
+  status: string;
+  verified?: boolean;
   mxVerified?: boolean;
   spfVerified?: boolean;
   dkimVerified?: boolean;
-  records?: { type: string; host: string; value: string; ok?: boolean }[];
+  records?: { id?: string; type: string; host: string; value: string; ok?: boolean }[];
+  lastCheck?: { checkedAt?: string; verified?: boolean; records?: DomainRecordCheck[] } | null;
 }
 
 export interface WorkspacePolicy {
@@ -349,6 +361,14 @@ export interface WorkspacePolicy {
 }
 
 export interface AdminOverviewData {
+  counts?: {
+    members?: number;
+    teamMailboxes?: number;
+    personalMailboxes?: number;
+    domains?: number;
+    openTasks?: number;
+    activeDelegations?: number;
+  };
   membersCount?: number;
   mailboxesCount?: number;
   domainsCount?: number;
@@ -361,7 +381,11 @@ export interface AdminOverviewData {
 export interface WorkspaceDelegation {
   mailboxId: string;
   mailboxAddress?: string;
-  userId: string;
+  delegateUserId: string;
+  delegateEmail?: string | null;
+  delegateName?: string | null;
+  level?: string;
+  userId?: string;
   userEmail?: string;
   userName?: string | null;
   role?: string;
@@ -412,6 +436,7 @@ export interface AccountSessionItem {
 export interface PasskeyItem {
   id: string;
   name: string;
+  device?: string | null;
   deviceType?: string | null;
   backedUp?: boolean;
   createdAt: string;

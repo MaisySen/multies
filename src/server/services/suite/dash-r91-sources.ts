@@ -11,6 +11,7 @@ import type { Deps } from "../../context";
 import { dashboardSources } from "../../db/schema";
 import { newId } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
+import { assertPublicHost, UnsafeUrlError } from "../../lib/safe-fetch";
 import { isPublicHost } from "../../lib/ssrf";
 import type { SuiteActor } from "./common";
 import { personOf } from "./dashboards";
@@ -73,6 +74,8 @@ export function parseCsv(text: string): { columns: SourceColumn[]; rows: Cell[][
 export async function fetchCsv(deps: Deps, raw: string): Promise<string> {
   let url = checkCsvUrl(raw);
   for (let hop = 0; hop < 4; hop++) {
+    try { await assertPublicHost(deps.fetch, new URL(url).hostname); }
+    catch (err) { throw bad(err instanceof UnsafeUrlError ? "The link must point to a public address." : "The link didn't answer in time."); }
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 10_000);
     let res: Response;
@@ -80,16 +83,17 @@ export async function fetchCsv(deps: Deps, raw: string): Promise<string> {
     catch { clearTimeout(timer); throw bad("The link didn't answer in time. Check it opens without signing in."); }
     if (res.status >= 300 && res.status < 400) {
       clearTimeout(timer);
+      await res.body?.cancel().catch(() => undefined);
       const loc = res.headers.get("location");
       if (!loc || hop === 3) throw bad("The link redirects too many times.");
       url = checkCsvUrl(new URL(loc, url).toString());
       continue;
     }
-    if (!res.ok) { clearTimeout(timer); throw bad(res.status === 401 || res.status === 403 ? "The link needs a sign in. Publish the sheet or share it with anyone who has the link." : "The link didn't return a file."); }
+    if (!res.ok) { clearTimeout(timer); await res.body?.cancel().catch(() => undefined); throw bad(res.status === 401 || res.status === 403 ? "The link needs a sign in. Publish the sheet or share it with anyone who has the link." : "The link didn't return a file."); }
     const type = res.headers.get("content-type") ?? "";
-    if (/html/i.test(type)) { clearTimeout(timer); throw bad("The link opened a web page, not a CSV file. Use the sheet's CSV or publish link."); }
+    if (/html/i.test(type)) { clearTimeout(timer); await res.body?.cancel().catch(() => undefined); throw bad("The link opened a web page, not a CSV file. Use the sheet's CSV or publish link."); }
     const len = Number(res.headers.get("content-length") ?? 0);
-    if (len > MAX_BYTES) { clearTimeout(timer); throw bad("The file is bigger than 1 MB."); }
+    if (len > MAX_BYTES) { clearTimeout(timer); await res.body?.cancel().catch(() => undefined); throw bad("The file is bigger than 1 MB."); }
     const reader = res.body?.getReader();
     if (!reader) { clearTimeout(timer); return await res.text(); }
     const chunks: Uint8Array[] = []; let size = 0;

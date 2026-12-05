@@ -29,6 +29,7 @@ export function InvitePage() {
   const providers = useAuthProviders();
   const idp = !!providers.data?.idp;
   const [going, setGoing] = useState<"signup" | "signin" | null>(null);
+  const [idpError, setIdpError] = useState<string | null>(null);
   const joined = async (name: string) => {
     await settleAfterJoin();
     qc.clear();
@@ -54,7 +55,9 @@ export function InvitePage() {
   useEffect(() => { if (alreadyJoined && invite.data) void joined(invite.data.organization.name); }, [alreadyJoined]); // eslint-disable-line react-hooks/exhaustive-deps
   const startIdp = async (which: "signup" | "signin") => {
     setGoing(which);
-    try { await startIdentitySignIn(which, { next: `/invite/${token}`, email: invite.data?.email }); } catch { setGoing(null); }
+    setIdpError(null);
+    try { await startIdentitySignIn(which, { next: `/invite/${token}`, email: invite.data?.email }); }
+    catch (err) { setIdpError(errorMessage(err as Error)); setGoing(null); }
   };
 
   const card = "rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur";
@@ -107,6 +110,7 @@ export function InvitePage() {
       ) : idp ? (
         // R41 (MB-221): straight to the sign in service with the invited email filled in, and back here joined.
         <>
+          {idpError && <p role="alert" className="mt-4 rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{idpError}</p>}
           <Button size="lg" className="mt-6 w-full" loading={going === (inv.hasAccount ? "signin" : "signup")} onClick={() => startIdp(inv.hasAccount ? "signin" : "signup")} data-testid="invite-primary">
             {inv.hasAccount ? `Sign in and join ${inv.organization.name}` : `Sign up and join ${inv.organization.name}`}
           </Button>

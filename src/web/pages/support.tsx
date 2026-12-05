@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { IconHelp, IconMail, IconSmartphone, IconTrash } from "@/web/components/ui/icon";
 import { useSession } from "@/web/lib/queries";
@@ -17,7 +17,6 @@ function SupportEmail() {
 
 /** Public support page: the support URL given to the App Store and Google Play. */
 export function SupportPage() {
-  useEffect(() => { document.title = "Support | Multies"; }, []);
   return (
     <article className="mx-auto max-w-3xl px-5 pb-24 pt-28">
       <p className="text-xs uppercase tracking-wide text-subtle">Help</p>
@@ -57,7 +56,6 @@ export function SupportPage() {
 
 /** Public account deletion page: the deletion URL given to Google Play and Apple. */
 export function DeleteAccountPage() {
-  useEffect(() => { document.title = "Delete your account | Multies"; }, []);
   // R76: the session probe answers signed-out visitors with null instead of a 401 (no console error), and starts
   // empty on the client as on the prerendered page, so hydration matches.
   const session = useSession();

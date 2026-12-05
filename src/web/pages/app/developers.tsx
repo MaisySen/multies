@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconAgent, IconBook, IconCheck, IconKey, IconPlus, IconSend, IconTrash, IconWebhook, IconWrench } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { api, ApiError } from "@/web/lib/api";
+import { showError } from "@/web/lib/show-error";
 import { useMe } from "@/web/lib/queries";
 import { CopyButton, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
@@ -167,6 +168,7 @@ function ApiKeys() {
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/developer/keys/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["api-keys"] }); toast.success("Key deleted. Requests using it now fail."); },
+    onError: (e) => showError(e as Error),
   });
   const startEdit = (k: ApiKey) => { const p = presetOf(k.scope); setEditPreset(p.preset); setEditPicked(p.picked); setEditHide(!!k.showOnlyUsableTools); setEditing(k); };
   const customEmpty = (p: Preset, list: string[]) => p === "custom" && list.length === 0;
@@ -298,13 +300,26 @@ function EndpointRow({ e }: { e: Endpoint }) {
   const test = useMutation({
     mutationFn: () => api.post<{ delivery: Delivery }>(`/developer/webhooks/${e.id}/test`, {}),
     onSuccess: (r) => { setExpanded(true); qc.invalidateQueries({ queryKey: ["deliveries", e.id] }); if (r.delivery.status === "delivered") toast.success(`Test delivered (${r.delivery.responseStatus})`); else toast.error(r.delivery.lastError ?? "Test failed"); },
+    onError: (err) => showError(err as Error),
   });
-  const reveal = useMutation({ mutationFn: () => api.get<{ secret: string }>(`/developer/webhooks/${e.id}/secret`) });
-  const del = useMutation({ mutationFn: () => api.del(`/developer/webhooks/${e.id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }) });
-  const toggle = useMutation({ mutationFn: () => api.patch(`/developer/webhooks/${e.id}`, { enabled: !e.enabled }), onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }) });
+  const reveal = useMutation({
+    mutationFn: () => api.get<{ secret: string }>(`/developer/webhooks/${e.id}/secret`),
+    onError: (err) => showError(err as Error),
+  });
+  const del = useMutation({
+    mutationFn: () => api.del(`/developer/webhooks/${e.id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+    onError: (err) => showError(err as Error),
+  });
+  const toggle = useMutation({
+    mutationFn: () => api.patch(`/developer/webhooks/${e.id}`, { enabled: !e.enabled }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+    onError: (err) => showError(err as Error),
+  });
   const replay = useMutation({
     mutationFn: () => api.post<{ replayed: number }>(`/developer/webhooks/${e.id}/replay`, {}),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["webhooks"] }); qc.invalidateQueries({ queryKey: ["deliveries", e.id] }); toast.success(r.replayed ? `Sending ${r.replayed} failed ${r.replayed === 1 ? "delivery" : "deliveries"} again` : "No failed deliveries to replay"); },
+    onError: (err) => showError(err as Error),
   });
   const failedCount = deliveries.data?.filter((d) => d.status === "failed").length ?? 0;
   return (

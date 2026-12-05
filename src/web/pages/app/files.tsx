@@ -34,9 +34,9 @@ const dateOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { da
 export function FilesPage() {
   const config = useConfig();
   const tools = useQuery({ queryKey: ["tools"], enabled: !!config.data?.tools, queryFn: () => api.get<ToolsInfo>("/tools"), retry: false });
-  if (config.isPending) return <div className="w-full"><Skeleton className="h-8 w-48" /></div>;
+  if (config.isPending) return <div className="w-full"><PageHeader eyebrow={isNavP2() ? "Docs" : "Tools"} title={tr("nav.files")} /><Skeleton className="h-8 w-48" /></div>;
   if (config.data?.filesPlus) {
-    if (config.data?.tools && tools.isPending) return <div className="w-full"><Skeleton className="h-8 w-48" /></div>;
+    if (config.data?.tools && tools.isPending) return <div className="w-full"><PageHeader eyebrow={isNavP2() ? "Docs" : "Tools"} title={tr("nav.files")} /><Skeleton className="h-8 w-48" /></div>;
     const mailOn = !!tools.data?.features?.includes("folders");
     return <DrivePage mailOn={mailOn} docsOn={!!config.data?.docInbox} attachments={mailOn ? <MailAttachments embedded docsOn={!!config.data?.docInbox} /> : null} />;
   }

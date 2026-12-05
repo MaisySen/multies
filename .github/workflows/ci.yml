@@ -1,6 +1,6 @@
 name: CI
-# This repository is public, so CI runs Playwright E2E across 4 parallel shards alongside Lighthouse CI.
-# Changes detection + parallel lint/typecheck + 4x sharded unit tests + shared build-dist + Playwright cache
+# This repository runs Playwright E2E across 6 parallel shards alongside Lighthouse CI.
+# Changes detection + parallel lint/typecheck + 8x sharded unit tests + shared build-dist + Playwright cache
 # keep PR feedback fast while preserving the exact `check` and `e2e` required status checks.
 on:
   push:
@@ -116,7 +116,12 @@ jobs:
         run: |
           if [ ! -x "$HOME/.cache/vale-bin/vale" ]; then
             mkdir -p "$HOME/.cache/vale-bin"
-            curl -sSfL https://github.com/errata-ai/vale/releases/download/v3.9.1/vale_3.9.1_Linux_64-bit.tar.gz | tar xz -C "$HOME/.cache/vale-bin" vale
+            TMP_VALE="$(mktemp -d)"
+            curl -sSfL https://github.com/errata-ai/vale/releases/download/v3.9.1/vale_3.9.1_Linux_64-bit.tar.gz -o "$TMP_VALE/vale_3.9.1_Linux_64-bit.tar.gz"
+            curl -sSfL https://github.com/errata-ai/vale/releases/download/v3.9.1/vale_3.9.1_checksums.txt -o "$TMP_VALE/checksums.txt"
+            (cd "$TMP_VALE" && grep ' vale_3\.9\.1_Linux_64-bit\.tar\.gz$' checksums.txt | sha256sum -c -)
+            tar xz -f "$TMP_VALE/vale_3.9.1_Linux_64-bit.tar.gz" -C "$HOME/.cache/vale-bin" vale
+            rm -rf "$TMP_VALE"
           fi
           "$HOME/.cache/vale-bin/vale" $(git ls-files '*.md')
       - name: Dependency audit (fails on high or critical in shipped code, critical anywhere)
@@ -150,22 +155,50 @@ jobs:
       - name: Unit and integration tests (shard ${{ matrix.shard }})
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            npm run test:coverage -- --shard=${{ matrix.shard }} --maxWorkers=4
+            npm run test:coverage -- --shard=${{ matrix.shard }} --maxWorkers=4 --reporter=default --reporter=blob --outputFile.blob=blob-reports/blob-${{ strategy.job-index }}.json --coverage.reporter=none --coverage.thresholds.lines=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0 --coverage.thresholds.statements=0
           else
             npx vitest run --shard=${{ matrix.shard }} --maxWorkers=4
           fi
-      - name: Coverage summary
-        if: always() && github.event_name == 'schedule'
-        run: node scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && github.event_name == 'schedule'
         with:
-          name: coverage-${{ strategy.job-index }}
+          name: unit-blob-${{ strategy.job-index }}
+          path: blob-reports/
+          retention-days: 1
+
+  coverage:
+    needs: [changes, unit-shard]
+    if: github.event_name == 'schedule' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unit-blob-*
+          merge-multiple: true
+          path: blob-reports
+      - name: Merge sharded coverage reports and verify thresholds
+        run: npx vitest run --merge-reports=blob-reports --coverage
+      - name: Coverage summary
+        if: always()
+        run: node scripts/coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage
           path: coverage/
           retention-days: 7
 
   check:
-    needs: [changes, lint-and-types, unit-shard]
+    needs: [changes, lint-and-types, unit-shard, coverage]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -178,6 +211,10 @@ jobs:
           fi
           if [ "${{ needs.changes.outputs.code }}" = "true" ] && [ "${{ needs.unit-shard.result }}" != "success" ]; then
             echo "unit-shard=${{ needs.unit-shard.result }}"
+            exit 1
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ needs.changes.outputs.code }}" = "true" ] && [ "${{ needs.coverage.result }}" != "success" ]; then
+            echo "coverage=${{ needs.coverage.result }}"
             exit 1
           fi
 
@@ -218,6 +255,8 @@ jobs:
       - run: npm ci
       - run: npm run build && npm run build:worker
       - run: npm run verify:worker
+      - name: Strip internal source maps before artifact upload
+        run: rm -f dist/web/assets/*.map dist/worker/_worker.js.map
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-dist
@@ -346,6 +385,12 @@ jobs:
           npx --yes @sentry/cli@2 releases new "$RELEASE" -p mymail-api -p mymail-web
           npx --yes @sentry/cli@2 sourcemaps upload --release "$RELEASE" -p mymail-web dist/web/assets
           npx --yes @sentry/cli@2 sourcemaps upload --release "$RELEASE" -p mymail-api dist/worker/_worker.js dist/worker/_worker.js.map
+      - name: Strip internal source maps and snapshot un-carried bundle for production
+        run: |
+          rm -f dist/web/assets/*.map dist/worker/_worker.js.map
+          rm -rf /tmp/worker-build-clean
+          mkdir -p /tmp/worker-build-clean
+          cp -a dist/. /tmp/worker-build-clean/
       # R58: keep the live release's /assets files beside the new ones, so a tab opened before the deploy still loads.
       - name: Carry the previous release's assets (staging)
         run: node scripts/carry-assets.mjs https://mymail-staging.mymail-app.workers.dev dist/worker/assets
@@ -360,7 +405,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: worker-build
-          path: dist/
+          path: /tmp/worker-build-clean/
           # dist/worker/.assetsignore keeps the server bundle out of public assets; artifacts skip dotfiles by default.
           include-hidden-files: true
           retention-days: 7

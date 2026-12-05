@@ -21,6 +21,7 @@ export function deleteAccountMessage(err: unknown): string {
       return `${which} other members. Make someone else an owner on the web first, or remove the other members, then try again.`;
     }
     case "unauthorized": return "Your session has ended. Sign in again, then delete your account.";
+    case "reauth_required": return "For your security, sign in again before deleting your account.";
     case "too_many_requests": return err.message;
   }
   if (err.status >= 500) return "Multies couldn't finish that just now. Try again in a minute, or contact support if it keeps failing.";

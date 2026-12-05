@@ -8,6 +8,7 @@ import { qk, useConfig, useDashboard, useMe } from "@/web/lib/queries";
 import { Suspense } from "react";
 import { lazyPage } from "@/web/components/lazy-page";
 import { api } from "@/web/lib/api";
+import { showError } from "@/web/lib/show-error";
 import { Card, Meter, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { ButtonLink } from "@/web/components/ui/button";
 import { DomainStatusBadge, describeAudit } from "@/web/components/app-bits";
@@ -157,6 +158,7 @@ function GettingStarted({ data }: { data: Dashboard }) {
   const dismiss = useMutation({
     mutationFn: () => api.post("/dashboard/onboarding/dismiss", {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.dashboard }),
+    onError: (e) => showError(e as Error),
   });
   return (
     <Card className="overflow-hidden">

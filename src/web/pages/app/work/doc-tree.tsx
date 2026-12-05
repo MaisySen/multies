@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { cn } from "@/web/lib/cn";
 import { useTrashAction, usePolishOn } from "@/web/components/trash-pol1"; // F13b
 import { IconTrash } from "@/web/components/ui/icon";
@@ -139,7 +140,9 @@ export function DocTreeSidebar({ currentId }: { currentId?: string }) {
         {/* PAR1: the same words as the Docs page's own button (a top level page is a new doc), so it reads the same on a phone. */}
         <button type="button" aria-label={tr("mywork.new_doc")} title={tr("mywork.new_doc")} onClick={() => void addPage(null)} className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"><IconPlus className="h-4 w-4" /></button>
       </div>
-      {q.isPending ? <div className="space-y-2 px-2">{[0, 1, 2].map((i) => <div key={i} className="h-5 animate-pulse rounded bg-elevated" />)}</div> : !tree.length ? (
+      {q.isPending ? <div className="space-y-2 px-2">{[0, 1, 2].map((i) => <div key={i} className="h-5 animate-pulse rounded bg-elevated" />)}</div>
+        : q.isError ? <div className="px-2"><LoadErrorInline onRetry={() => void q.refetch()} /></div>
+        : !tree.length ? (
         <p className="px-2 text-[13px] text-muted">{tr("docs.no_pages_yet")}</p>
       ) : (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>

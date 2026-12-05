@@ -20,6 +20,7 @@ import type { AppEnv, Deps } from "./context";
 import { HttpError, isNoValuesToSet, nothingToChange } from "./lib/errors";
 import { CLIENT_IP_HEADER, clientIp, csrfGuard, requireAuth, stripClientIpHeader } from "./middleware";
 import { jsonLogger, requestIdFrom } from "./lib/logger";
+import { verifySessionCookieToken } from "./lib/crypto";
 import { runWithRequestCaller } from "./lib/request-caller";
 import { rateLimit } from "./lib/rate-limit";
 import { accountRoutes } from "./routes/account";
@@ -366,7 +367,7 @@ export function createApp(deps: Deps) {
   const isV1Public = (p: string) => p === "/api/v1/openapi.json" || p === "/api/v1/reference" || p === "/api/v1/reference.js" || p === "/api/v1/app-config";
   const v1PublicLimiter = rateLimit("api", ipKey);
   app.use("/api/v1/*", async (c, next) => (isV1Public(c.req.path) ? v1PublicLimiter(c, next) : next()));
-  const appLimiter = rateLimit("app", (c) => c.req.header("cookie")?.match(/mymail\.session_token=([^;.]+)/)?.[1]?.slice(0, 24) ?? c.var.ip);
+  const appLimiter = rateLimit("app", async (c) => (await verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret)) ?? c.var.ip);
   app.use("/api/*", async (c, next) => {
     const p = c.req.path;
     if (p.startsWith("/api/auth/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/inbound/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/scim/") || isOAuthPublic(p)) return next();
@@ -444,7 +445,7 @@ export function createApp(deps: Deps) {
     const wantsKey = c.req.query("view") === "key" && !!c.req.header("authorization");
     if (!scopeParam && !wantsKey) {
       c.header("cache-control", "public, max-age=3600");
-      return c.json({ release, endpoint: "/api/v1/mcp", tools: mcpCatalog(release, !!c.var.deps.config.channels?.enabled) });
+      return c.json({ release, endpoint: "/api/v1/mcp", tools: mcpCatalog(release, !!c.var.deps.config.channels?.enabled, !!c.var.deps.config.schedulingEnabled) });
     }
     let scope = scopeParam ?? "full";
     if (wantsKey) {
@@ -455,7 +456,7 @@ export function createApp(deps: Deps) {
       if (!auth) return c.json({ error: { code: "unauthorized", message: "That key or token is not valid." } }, 401);
       scope = auth.scope ?? "full";
     }
-    const view = mcpCatalogView(release, scope, !!c.var.deps.config.channels?.enabled);
+    const view = mcpCatalogView(release, scope, !!c.var.deps.config.channels?.enabled, !!c.var.deps.config.schedulingEnabled);
     if (!view.ok) return c.json({ error: { code: "invalid_scope", message: `Unknown scope: ${view.unknown.join(", ")}.` } }, 422);
     c.header("cache-control", wantsKey ? "private, no-store" : "public, max-age=3600");
     return c.json({ release, endpoint: "/api/v1/mcp", scope: view.scope, total: view.total, tools: view.tools });
@@ -464,7 +465,7 @@ export function createApp(deps: Deps) {
     const { mcpCatalogMarkdown } = await import("./services/developer/mcp-catalog");
     c.header("content-type", "text/markdown; charset=utf-8");
     c.header("cache-control", "public, max-age=3600");
-    return c.body(mcpCatalogMarkdown(c.var.deps.config.release, !!c.var.deps.config.channels?.enabled));
+    return c.body(mcpCatalogMarkdown(c.var.deps.config.release, !!c.var.deps.config.channels?.enabled, !!c.var.deps.config.schedulingEnabled));
   });
   app.get("/healthz", health);
 
@@ -481,6 +482,107 @@ export function createApp(deps: Deps) {
       `Policy: ${deps.config.appUrl}/trust`,
       "",
     ].join("\n"));
+  });
+
+  // Apple Universal Links & WebCredentials (Team B85KQRQZW7, Bundle au.fintex.multies; billing paths excluded per App Store 3.1.1).
+  const appleAppSiteAssociation = {
+    applinks: {
+      details: [{
+        appIDs: ["B85KQRQZW7.au.fintex.multies"],
+        components: [
+          { "/": "/pricing*", exclude: true },
+          { "/": "/app/billing*", exclude: true },
+          { "/": "/app/settings/billing*", exclude: true },
+          { "/": "/checkout*", exclude: true },
+          { "/": "/app/*" },
+          { "/": "/invite/*" },
+        ],
+      }],
+    },
+    webcredentials: { apps: ["B85KQRQZW7.au.fintex.multies"] },
+  };
+  app.get("/.well-known/apple-app-site-association", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(appleAppSiteAssociation);
+  });
+  app.get("/apple-app-site-association", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(appleAppSiteAssociation);
+  });
+
+  // MCP Server Card & A2A Agent Card for automated AI-agent discovery.
+  const siteBase = "https://multies.si";
+  const mcpServerCard = {
+    $schema: "https://modelcontextprotocol.io/schemas/server-card/v1.json",
+    serverInfo: {
+      name: "Multies MCP Server",
+      version: deps.config.release,
+      title: "Multies",
+      description: "Business email on your own domain, shared inboxes, tasks, projects, docs, files, contacts, meetings, invoices, e-signing, and AI agent inboxes.",
+    },
+    transport: {
+      type: "streamable-http",
+      endpoint: `${siteBase}/api/v1/mcp`,
+    },
+    endpoint: `${siteBase}/api/v1/mcp`,
+    capabilities: { tools: { listChanged: false }, resources: false, prompts: false },
+    authentication: {
+      schemes: ["oauth2", "bearer"],
+      oauth2: {
+        protectedResourceMetadata: `${siteBase}/.well-known/oauth-protected-resource`,
+        authorizationServerMetadata: `${siteBase}/.well-known/oauth-authorization-server`,
+      },
+      bearerFormat: "Multies scoped API key",
+    },
+    toolsEndpoint: `${siteBase}/api/mcp-tools`,
+    documentation: {
+      llmsTxt: `${siteBase}/llms.txt`,
+      llmsFullTxt: `${siteBase}/llms-full.txt`,
+      mcpMarkdown: `${siteBase}/developers/mcp.md`,
+      openapi: `${siteBase}/api/v1/openapi.json`,
+      trust: `${siteBase}/trust.md`,
+    },
+  };
+  app.get("/.well-known/mcp/server-card.json", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(mcpServerCard);
+  });
+  app.get("/.well-known/mcp.json", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(mcpServerCard);
+  });
+
+  const agentCard = {
+    name: "Multies",
+    description: "Workspace agent platform and business suite: custom domain email, agent inboxes with human approval, tasks, docs, CRM contacts, invoices, e-signing, and 202+ MCP tools.",
+    url: siteBase,
+    version: deps.config.release,
+    provider: { organization: "Fintex Australia Pty Ltd", url: "https://fintex.au" },
+    documentationUrl: `${siteBase}/developers`,
+    capabilities: { streaming: true, pushNotifications: false, stateTransitionHistory: true },
+    defaultInputModes: ["text/plain", "application/json"],
+    defaultOutputModes: ["text/plain", "application/json", "text/markdown"],
+    interfaces: [
+      { protocol: "mcp-streamable-http", url: `${siteBase}/api/v1/mcp` },
+      { protocol: "rest-openapi-3.1", url: `${siteBase}/api/v1/openapi.json` },
+    ],
+    authentication: {
+      schemes: ["OAuth2", "Bearer"],
+      credentials: `${siteBase}/.well-known/oauth-protected-resource`,
+    },
+    links: {
+      llmsTxt: `${siteBase}/llms.txt`,
+      mcpServerCard: `${siteBase}/.well-known/mcp/server-card.json`,
+      appStore: "https://apps.apple.com/us/app/multies/id6826562106",
+    },
+  };
+  app.get("/.well-known/agent-card.json", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(agentCard);
+  });
+  app.get("/.well-known/agent.json", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.json(agentCard);
   });
   app.get("/api/status", async (c) => {
     const [body, history] = await Promise.all([systemStatus(deps), uptimeHistory(deps).catch(() => null)]);

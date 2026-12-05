@@ -14,6 +14,7 @@
  */
 import { and, count, eq, gte, sql, type SQL } from "drizzle-orm";
 import { firstNameGuess } from "@/shared/person-name";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import type { AuthContext, Deps } from "../context";
 import { aliases, auditLogs, domains, mailboxes, organizations } from "../db/schema";
 import { encryptSecret, generateDkimKeyPair, newId, randomToken } from "../lib/crypto";
@@ -108,7 +109,7 @@ export async function ensurePlatformDomain(deps: Deps, name: string) {
 export const isPlatformDomain = (d: { orgId: string }) => d.orgId === PLATFORM_ORG;
 
 /** What the app shows about free addresses for this person and workspace. Read only. */
-export async function freeAddressInfo(deps: Deps, auth: Pick<AuthContext, "orgId" | "name" | "email">) {
+export async function freeAddressInfo(deps: Deps, auth: Pick<AuthContext, "orgId" | "name" | "email"> & { role?: string }) {
   const domain = deps.config.freeMail.domain;
   if (!domain) return { enabled: false as const };
   const [org, row] = await Promise.all([
@@ -119,11 +120,12 @@ export async function freeAddressInfo(deps: Deps, auth: Pick<AuthContext, "orgId
     ? await deps.db.select({ id: mailboxes.id, address: mailboxes.address, displayName: mailboxes.displayName }).from(mailboxes)
       .where(and(eq(mailboxes.orgId, auth.orgId), eq(mailboxes.domainId, row.id), eq(mailboxes.kind, "person")))
     : [];
+  const canClaim = !auth.role || isWorkspaceAdminRole(auth.role);
   return {
     enabled: true as const,
     domain,
     dailySends: deps.config.freeMail.dailySends,
-    available: !org?.isDemo,
+    available: !org?.isDemo && canClaim,
     suggestion: suggestFreeLocalPart(auth.name, org?.name ?? "", auth.email),
     addresses: taken,
   };

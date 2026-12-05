@@ -19,6 +19,7 @@ import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Card, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input } from "@/web/components/ui/input";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
@@ -64,6 +65,7 @@ function DashboardList() {
       <PageHeader title="Dashboards" description="Your numbers in one place: tasks by status and person, what is due, work done per week, sprints, goals and mail. Worked out fresh each time you open one."
         actions={<div className="flex gap-2">{starter}<Button onClick={() => setNaming(true)}><IconPlus className="h-4 w-4" />New dashboard</Button></div>} />
       {list.isPending ? <div className="grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24" />)}</div>
+        : list.isError ? <LoadError onRetry={() => void list.refetch()} />
         : !list.data?.length ? (
           <EmptyState icon={<IconDashboard className="h-6 w-6" />} title="No dashboards yet"
             body="Start with Team overview (tasks by status and by person, what is due this week and work done per week), or make your own from the widgets you pick."

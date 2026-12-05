@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { Pill } from "@/components/mpar3-ui";
@@ -26,7 +26,7 @@ export default function OneInbox() {
   const run = async (action: "done" | "undone" | "snooze", it: OneItem) => {
     tick();
     try { await act.mutateAsync({ action, items: [it], ...(action === "snooze" ? { preset: "tomorrow" as const } : {}) }); success(); }
-    catch { warning(); }
+    catch (e) { warning(); Alert.alert("Couldn't update item", e instanceof Error ? e.message : "Try again."); }
   };
   const open = (it: OneItem) => { tick(); if (!it.read) act.mutate({ action: "read", items: [it] }); void openAppPath(it.link); };
   return (

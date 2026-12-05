@@ -13,6 +13,7 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, CopyButton, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { IconClose, IconPlus, IconTrash } from "@/web/components/ui/icon";
 
 export type QOp = "is" | "is_not" | "contains" | "gt" | "lt" | "empty" | "not_empty" | "last_days" | "before" | "after";
@@ -59,7 +60,7 @@ export function ShareDialog({ dashboardId, open, onClose }: { dashboardId: strin
   return (
     <Dialog open={open} onClose={onClose} title="Share by link" className="sm:max-w-xl" description="Anyone with the link sees this dashboard's numbers, read only, without signing in. Lists show counts only and people show as Person 1, Person 2, so titles, mail and names stay private.">
       <div className="space-y-6" data-testid="share-dialog">
-        {list.isPending ? <Skeleton className="h-24" /> : !list.data?.canManage ? <Note>Only the owner or a workspace admin can share this dashboard by link.</Note> : (
+        {list.isPending ? <Skeleton className="h-24" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.canManage ? <Note>Only the owner or a workspace admin can share this dashboard by link.</Note> : (
           <>
             {made ? (
               <div className="space-y-2 rounded-lg border border-line p-3" data-testid="share-made">
@@ -115,7 +116,7 @@ export function ReportsDialog({ dashboardId, open, onClose }: { dashboardId: str
     <Dialog open={open} onClose={onClose} title={editing ? (editing === "new" ? "New emailed report" : "Edit report") : "Emailed reports"} className="sm:max-w-xl"
       description={editing ? undefined : "Mail this dashboard's numbers on a schedule, with a PDF and a link. Every email has a one click unsubscribe."}>
       <div data-testid="reports-dialog">
-        {list.isPending ? <Skeleton className="h-24" /> : !list.data?.canManage ? <Note>Only the owner or a workspace admin can schedule reports for this dashboard.</Note>
+        {list.isPending ? <Skeleton className="h-24" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.canManage ? <Note>Only the owner or a workspace admin can schedule reports for this dashboard.</Note>
           : editing ? <ReportForm dashboardId={dashboardId} report={editing === "new" ? null : editing} onDone={async () => { setEditing(null); await refresh(); }} onCancel={() => setEditing(null)} />
           : (
             <div className="space-y-4">
@@ -251,7 +252,7 @@ export function AlertsDialog({ dashboardId, cards, open, presetCard, onClose }: 
           </Section>
         )}
         <Section title="Your alerts">
-          {list.isPending ? <Skeleton className="h-16" /> : !list.data?.alerts.length ? <p className="text-[13px] text-muted">No alerts on this dashboard yet.</p> : (
+          {list.isPending ? <Skeleton className="h-16" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.alerts.length ? <p className="text-[13px] text-muted">No alerts on this dashboard yet.</p> : (
             <ul className="space-y-2">{list.data.alerts.map((a) => (
               <Row key={a.id} testid="alert-row">
                 <div className="min-w-0 flex-1">
@@ -323,7 +324,7 @@ export function SourcesDialog({ open, onClose }: { open: boolean; onClose: () =>
           <div className="flex justify-end"><Button onClick={() => add.mutate()} disabled={!ready || add.isPending}>{add.isPending ? "Reading" : "Add source"}</Button></div>
         </Section>
         <Section title="Sources in this workspace">
-          {list.isPending ? <Skeleton className="h-16" /> : !list.data?.sources.length ? <p className="text-[13px] text-muted">No data sources yet.</p> : (
+          {list.isPending ? <Skeleton className="h-16" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.sources.length ? <p className="text-[13px] text-muted">No data sources yet.</p> : (
             <ul className="space-y-2">{list.data.sources.map((s) => (
               <Row key={s.id} testid="source-row">
                 <div className="min-w-0 flex-1">
@@ -392,7 +393,7 @@ export function QuestionBuilder({ open, initial, onClose, onSave, renderResult }
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => onSave({ question: q, chart, title: title.trim() || undefined })} disabled={incomplete || preview.isError}>{initial ? "Save card" : "Add to dashboard"}</Button></>}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" data-testid="question-builder">
         <div className="min-w-0 space-y-5">
-          {catalog.isPending ? <Skeleton className="h-64" /> : (
+          {catalog.isPending ? <Skeleton className="h-64" /> : catalog.isError ? <LoadError onRetry={() => void catalog.refetch()} /> : (
             <>
               <Field label="Data">{(fp) => (<>
                 <Select {...fp} value={q.table === "source" ? `source:${q.sourceId ?? ""}` : q.table} onChange={(e) => setTable(e.target.value)} aria-label="Data">

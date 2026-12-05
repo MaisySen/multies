@@ -14,6 +14,12 @@ function receiver(statuses: number[] = []) {
   const seen: Captured[] = [];
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(input, init);
+    if (req.url.startsWith("https://cloudflare-dns.com/dns-query")) {
+      return new Response(JSON.stringify({ Answer: [{ type: 1, data: "93.184.216.34" }] }), {
+        status: 200,
+        headers: { "content-type": "application/dns-json" },
+      });
+    }
     seen.push({ url: req.url, headers: Object.fromEntries(req.headers), body: await req.text() });
     return new Response("ok", { status: statuses.shift() ?? 200 });
   };
@@ -174,7 +180,16 @@ describe("outbound webhooks (Standard Webhooks)", () => {
 
   it("keeps dead letters for replay and disables an endpoint that keeps failing", async () => {
     let up = false;
-    const fetchImpl = (async () => new Response("no", { status: up ? 200 : 500 })) as typeof fetch;
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.startsWith("https://cloudflare-dns.com/dns-query")) {
+        return new Response(JSON.stringify({ Answer: [{ type: 1, data: "93.184.216.34" }] }), {
+          status: 200,
+          headers: { "content-type": "application/dns-json" },
+        });
+      }
+      return new Response("no", { status: up ? 200 : 500 });
+    }) as typeof fetch;
     const ctx = await makeTestApp({}, { fetch: fetchImpl });
     let now = Date.now();
     ctx.deps.now = () => new Date(now);

@@ -44,6 +44,12 @@ describe("Domain Connect & NS provider auto-detection", () => {
     });
     const fetchMock = async (input: string | URL | Request) => {
       const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.startsWith("https://cloudflare-dns.com/dns-query")) {
+        return new Response(JSON.stringify({ Answer: [{ type: 1, data: "93.184.216.34" }] }), {
+          status: 200,
+          headers: { "content-type": "application/dns-json" },
+        });
+      }
       if (u.startsWith("https://api.domainconnect.cloudflare.com/v2/auto.example/settings")) {
         return new Response(JSON.stringify({
           providerId: "cloudflare.com",

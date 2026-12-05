@@ -13,6 +13,61 @@ import {
 import { clearAuthCache } from "@/server/auth/guards";
 import { forgetOrgSecurityPolicy } from "@/server/services/workspace-security";
 import type { WorkspaceRole } from "@/shared/roles";
+import { c14nExclusive, parseXmlStrict } from "@/server/lib/saml-xmldsig";
+
+function derTlv(tag: number, content: Uint8Array): Uint8Array<ArrayBuffer> {
+  const len = content.length;
+  const lenBytes = len < 0x80 ? [len] : len <= 0xff ? [0x81, len] : [0x82, len >> 8, len & 0xff];
+  const out = new Uint8Array(new ArrayBuffer(1 + lenBytes.length + len));
+  out[0] = tag;
+  out.set(lenBytes, 1);
+  out.set(content, 1 + lenBytes.length);
+  return out;
+}
+function derSeq(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const body = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) { body.set(p, off); off += p.length; }
+  return derTlv(0x30, body);
+}
+async function createTestRsaIdp() {
+  const kp = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey));
+  const oidSha256Rsa = derSeq([new Uint8Array([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]), new Uint8Array([0x05, 0x00])]);
+  const cn = derSeq([derTlv(0x31, derSeq([new Uint8Array([0x06, 0x03, 0x55, 0x04, 0x03]), derTlv(0x0c, new TextEncoder().encode("IdP"))]))]);
+  const validity = derSeq([derTlv(0x17, new TextEncoder().encode("250101000000Z")), derTlv(0x17, new TextEncoder().encode("350101000000Z"))]);
+  const tbs = derSeq([new Uint8Array([0x02, 0x01, 0x01]), oidSha256Rsa, cn, validity, cn, spki]);
+  const certSig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", kp.privateKey, tbs));
+  const sigBitString = new Uint8Array(1 + certSig.length);
+  sigBitString[0] = 0;
+  sigBitString.set(certSig, 1);
+  const certDer = derSeq([tbs, oidSha256Rsa, derTlv(0x03, sigBitString)]);
+  const certB64 = Buffer.from(certDer).toString("base64");
+  const certPem = `-----BEGIN CERTIFICATE-----\n${certB64}\n-----END CERTIFICATE-----`;
+  return { privateKey: kp.privateKey, certB64, certPem };
+}
+async function signSamlResponse(opts: { privateKey: CryptoKey; certB64: string; issuer: string; recipient: string; audience: string; email: string; id?: string; embeddedCertB64?: string }) {
+  const id = opts.id ?? `_a_${Math.random().toString(36).slice(2, 10)}`;
+  const now = Date.now();
+  const nb = new Date(now - 60_000).toISOString();
+  const noa = new Date(now + 5 * 60_000).toISOString();
+  const bodyBeforeSig = `<saml:Issuer>${opts.issuer}</saml:Issuer>`;
+  const bodyAfterSig = `<saml:Subject><saml:NameID>${opts.email}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData NotOnOrAfter="${noa}" Recipient="${opts.recipient}"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="${nb}" NotOnOrAfter="${noa}"><saml:AudienceRestriction><saml:Audience>${opts.audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>`;
+  const unsignedAssertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${id}" IssueInstant="${nb}" Version="2.0">${bodyBeforeSig}${bodyAfterSig}</saml:Assertion>`;
+  const targetCanon = c14nExclusive(parseXmlStrict(unsignedAssertion));
+  const digestB64 = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(targetCanon))).toString("base64");
+  const signedInfoXml = `<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#${id}"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>${digestB64}</ds:DigestValue></ds:Reference></ds:SignedInfo>`;
+  const siCanon = c14nExclusive(parseXmlStrict(signedInfoXml));
+  const sigB64 = Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", opts.privateKey, new TextEncoder().encode(siCanon))).toString("base64");
+  const sigXml = `<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">${signedInfoXml}<ds:SignatureValue>${sigB64}</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>${opts.embeddedCertB64 ?? opts.certB64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>`;
+  const xml = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_resp_${id}" Version="2.0" IssueInstant="${nb}"><saml:Issuer>${opts.issuer}</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion ID="${id}" IssueInstant="${nb}" Version="2.0">${bodyBeforeSig}${sigXml}${bodyAfterSig}</saml:Assertion></samlp:Response>`;
+  return Buffer.from(xml).toString("base64");
+}
 
 let ipCounter = 100;
 class IpClient extends Client {
@@ -353,6 +408,12 @@ describe("Wave L: MPLAT-11 Policies, Enforced MFA, Sessions, Enterprise SSO & SC
   it("configures Enterprise OIDC & SAML providers, discovers domains, and provisions sessions via SSO callbacks", async () => {
     const fakeFetch: typeof fetch = async (input) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("https://cloudflare-dns.com/dns-query")) {
+        return new Response(JSON.stringify({ Answer: [{ type: 1, data: "93.184.216.34" }] }), {
+          status: 200,
+          headers: { "content-type": "application/dns-json" },
+        });
+      }
       if (url.includes("/token")) {
         return new Response(JSON.stringify({ access_token: "tok_123" }), { status: 200, headers: { "content-type": "application/json" } });
       }
@@ -373,9 +434,9 @@ describe("Wave L: MPLAT-11 Policies, Enforced MFA, Sessions, Enterprise SSO & SC
       domains: ["acme.io"],
       clientId: "ms-client-id",
       clientSecret: "super-secret-value",
-      authorizationUrl: "https://idp.test/authorize",
-      tokenUrl: "https://idp.test/token",
-      userinfoUrl: "https://idp.test/userinfo",
+      authorizationUrl: "https://idp.acme-sso.com/authorize",
+      tokenUrl: "https://idp.acme-sso.com/token",
+      userinfoUrl: "https://idp.acme-sso.com/userinfo",
       jitProvisioning: true,
     });
     expect(oidcRes.status).toBe(201);
@@ -412,15 +473,17 @@ describe("Wave L: MPLAT-11 Policies, Enforced MFA, Sessions, Enterprise SSO & SC
     expect(ssoMeBody.session.loginMethod).toBe(`sso:${oidcRes.body.provider.id}`);
     expect(ssoMeBody.session.ssoBlocked).toBe(false);
 
-    // Configure SAML 2.0 + test SP Metadata XML + ACS POST
+    // Configure SAML 2.0 + test SP Metadata XML + cryptographically signed ACS POST
+    const idp = await createTestRsaIdp();
     const samlRes = await owner.post("/api/org/sso/providers", {
       vendor: "custom",
       protocol: "saml",
       name: "Okta SAML",
       enabled: true,
-      domains: [],
-      samlSsoUrl: "https://okta.test/sso",
-      samlCertPem: "CERTDATA123",
+      domains: ["okta-acme.io"],
+      samlSsoUrl: "https://okta.acme-sso.com/sso",
+      samlEntityId: "https://okta.acme-sso.com/metadata",
+      samlCertPem: idp.certPem,
       jitProvisioning: true,
     });
     expect(samlRes.status).toBe(201);
@@ -429,8 +492,12 @@ describe("Wave L: MPLAT-11 Policies, Enforced MFA, Sessions, Enterprise SSO & SC
     expect(mdRes.status).toBe(200);
     expect(await mdRes.text()).toContain("urn:oasis:names:tc:SAML:2.0:metadata");
 
+    const baseUrl = ctx.deps.config.appUrl.replace(/\/+$/, "");
+    const recipient = `${baseUrl}/api/sso/saml/${orgSlug}/acs`;
+    const audience = `${baseUrl}/api/sso/metadata/${orgSlug}`;
+
     const badXml = Buffer.from(
-      `<samlp:Response><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion><ds:X509Certificate>WRONGCERT</ds:X509Certificate><saml:Subject><saml:NameID>saml@acme.io</saml:NameID></saml:Subject></saml:Assertion></samlp:Response>`,
+      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion><ds:X509Certificate>WRONGCERT</ds:X509Certificate><saml:Subject><saml:NameID>saml@okta-acme.io</saml:NameID></saml:Subject></saml:Assertion></samlp:Response>`,
     ).toString("base64");
     const badAcs = await ctx.app.request(`/api/sso/saml/${orgSlug}/acs`, {
       method: "POST",
@@ -439,9 +506,14 @@ describe("Wave L: MPLAT-11 Policies, Enforced MFA, Sessions, Enterprise SSO & SC
     });
     expect(badAcs.status).toBe(401);
 
-    const goodXml = Buffer.from(
-      `<samlp:Response><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><saml:Assertion><ds:X509Certificate>CERTDATA123</ds:X509Certificate><saml:Subject><saml:NameID>saml.user@acme.io</saml:NameID></saml:Subject></saml:Assertion></samlp:Response>`,
-    ).toString("base64");
+    const goodXml = await signSamlResponse({
+      privateKey: idp.privateKey,
+      certB64: idp.certB64,
+      issuer: "https://okta.acme-sso.com/metadata",
+      recipient,
+      audience,
+      email: "saml.user@okta-acme.io",
+    });
     const goodAcs = await ctx.app.request(`/api/sso/saml/${orgSlug}/acs`, {
       method: "POST",
       headers: { host: "localhost", "content-type": "application/x-www-form-urlencoded" },

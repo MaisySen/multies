@@ -171,7 +171,7 @@ export function useSocialActions() {
     mutationFn: async (app: string) => {
       const r = await api.connectApp(app);
       await signInInBrowser(r.redirectUrl, SOCIAL_RETURN);
-      try { return (await api.confirmApp(r.accountId)).account; } catch { return null; }
+      return (await api.confirmApp(r.accountId)).account;
     },
     onSettled: () => refreshSocial(qc),
   });
@@ -182,7 +182,7 @@ export function useSocialActions() {
       await signInInBrowser(r.redirectUrl, SOCIAL_RETURN);
       const nextId = r.accountId || accountId;
       const replaces = nextId !== accountId ? accountId : undefined;
-      try { return (await api.confirmApp(nextId, replaces)).account; } catch { return null; }
+      return (await api.confirmApp(nextId, replaces)).account;
     },
     onSettled: () => refreshSocial(qc),
   });

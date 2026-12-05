@@ -12,6 +12,7 @@ import { useAccountSecurity } from "@/lib/mpar5-queries";
 import { openWeb } from "@/lib/web-open";
 import { shortDate } from "@/lib/format";
 import { success, tick, warning } from "@/lib/haptics";
+import { ApiError } from "@/api/errors";
 import { colors, font, space } from "@/theme";
 
 export default function SecurityDevicesScreen() {
@@ -73,7 +74,7 @@ export default function SecurityDevicesScreen() {
         ) : (
           <>
             {mfa.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load two-step sign-in status." /> : null}
-            {passkeys.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load passkeys." /> : null}
+            {passkeys.isError && !(passkeys.error instanceof ApiError && passkeys.error.status === 404) ? <Banner tone="warn" icon="alert-circle" text="Couldn't load passkeys." /> : null}
             {sessions.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load signed-in devices." /> : null}
             <View testID="sec-mfa-card">
             <Card style={{ marginHorizontal: space.lg, gap: space.sm }}>
@@ -125,7 +126,7 @@ export default function SecurityDevicesScreen() {
                     tile="purple"
                     label={pk.name}
                     sub={pk.lastUsedAt ? `Last used ${shortDate(pk.lastUsedAt)}` : `Added ${shortDate(pk.createdAt)}`}
-                    value={pk.backedUp ? "Synced" : "Device"}
+                    value={pk.device ?? (pk.backedUp ? "Synced" : "Passkey")}
                   />
                 ))
               ) : (

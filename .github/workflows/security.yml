@@ -121,6 +121,11 @@ jobs:
         run: |
           if [ ! -x "$HOME/.cache/gitleaks-bin/gitleaks" ]; then
             mkdir -p "$HOME/.cache/gitleaks-bin"
-            curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar xz -C "$HOME/.cache/gitleaks-bin" gitleaks
+            TMP_GL="$(mktemp -d)"
+            curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz -o "$TMP_GL/gitleaks_8.28.0_linux_x64.tar.gz"
+            curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_checksums.txt -o "$TMP_GL/checksums.txt"
+            (cd "$TMP_GL" && grep ' gitleaks_8\.28\.0_linux_x64\.tar\.gz$' checksums.txt | sha256sum -c -)
+            tar xz -f "$TMP_GL/gitleaks_8.28.0_linux_x64.tar.gz" -C "$HOME/.cache/gitleaks-bin" gitleaks
+            rm -rf "$TMP_GL"
           fi
           "$HOME/.cache/gitleaks-bin/gitleaks" git --redact --verbose --exit-code 1 .

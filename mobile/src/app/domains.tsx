@@ -62,17 +62,27 @@ export default function DomainsScreen() {
             action={<Button label="Add custom domain" icon="globe" onPress={() => setAddOpen(true)} testID="domains-add-btn" />}
           />
         ) : (
-          domains.map((d) => (
+          domains.map((d) => {
+            const label = d.name || d.domain || "";
+            const isVerified = d.status === "verified" || !!d.verified;
+            const checkPass = (id: "mx" | "spf" | "dkim", legacy?: boolean) => {
+              const hit = d.lastCheck?.records?.find((r) => r.id === id);
+              return hit ? hit.status === "pass" : !!legacy;
+            };
+            const mxOk = checkPass("mx", d.mxVerified);
+            const spfOk = checkPass("spf", d.spfVerified);
+            const dkimOk = checkPass("dkim", d.dkimVerified);
+            return (
             <View key={d.id} testID={`domain-${d.id}`}>
             <Card style={{ gap: space.sm }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <Text style={[font.headline, { flex: 1 }]}>{d.domain}</Text>
-                <Badge label={d.verified ? "Verified" : d.status || "Pending"} tone={d.verified ? "ok" : "warn"} />
+                <Text style={[font.headline, { flex: 1 }]}>{label}</Text>
+                <Badge label={isVerified ? "Verified" : d.status || "Pending"} tone={isVerified ? "ok" : "warn"} />
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                <Badge label={d.mxVerified ? "MX OK" : "MX pending"} tone={d.mxVerified ? "ok" : "neutral"} />
-                <Badge label={d.spfVerified ? "SPF OK" : "SPF pending"} tone={d.spfVerified ? "ok" : "neutral"} />
-                <Badge label={d.dkimVerified ? "DKIM OK" : "DKIM pending"} tone={d.dkimVerified ? "ok" : "neutral"} />
+                <Badge label={mxOk ? "MX OK" : "MX pending"} tone={mxOk ? "ok" : "neutral"} />
+                <Badge label={spfOk ? "SPF OK" : "SPF pending"} tone={spfOk ? "ok" : "neutral"} />
+                <Badge label={dkimOk ? "DKIM OK" : "DKIM pending"} tone={dkimOk ? "ok" : "neutral"} />
               </View>
               {d.records?.slice(0, 4).map((rec, i) => (
                 <View key={`${d.id}-rec-${i}`} style={st.recBox}>
@@ -92,7 +102,7 @@ export default function DomainsScreen() {
                   variant="danger"
                   onPress={() => {
                     warning();
-                    Alert.alert("Remove domain?", d.domain, [
+                    Alert.alert("Remove domain?", label, [
                       { text: "Cancel", style: "cancel" },
                       { text: "Remove", style: "destructive", onPress: () => q.remove.mutate(d.id, { onError: (e) => Alert.alert("Couldn't remove domain", e.message) }) },
                     ]);
@@ -101,7 +111,8 @@ export default function DomainsScreen() {
               </View>
             </Card>
             </View>
-          ))
+            );
+          })
         )}
       </ScrollView>
 

@@ -154,7 +154,7 @@ function Analyses() {
             <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4" data-testid="save-bar">
               {(!open || !open.canEdit) && (
                 <>
-                  <Field label="Name" className="min-w-[12rem] flex-1">{(p) => <Input {...p} value={name || info.title} maxLength={80} onChange={(e) => setName(e.target.value)} />}</Field>
+                  <Field label="Name" className="min-w-[12rem] flex-1">{(p) => <Input {...p} value={name} placeholder={info.title} maxLength={80} onChange={(e) => setName(e.target.value)} />}</Field>
                   <label className="flex h-9 items-center gap-2 text-[13px] text-muted"><Switch checked={share} onChange={setShare} label="Share with the workspace" />Share with the workspace</label>
                 </>
               )}
