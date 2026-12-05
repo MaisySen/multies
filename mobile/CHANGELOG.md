@@ -3,6 +3,11 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.10.25 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 5 Dec 2026
+
+- Complete 108 route parity fixes: fixed domain DNS record verification views, admin console counts and SCIM errors, agent controls and inbox addresses, passkey device labels, and safe delete account reauthentication prompts.
+- Reliable mobile actions and navigation: wrapped all create, update, poll, social, booking, and task actions with clear error alerts, fixed offline config recovery, routed push notifications natively, and connected docs command navigation.
+
 ## 1.10.24 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 4 Dec 2026
 
 - Team Spaces and Settings polish: fixed singular and plural counts across Team Spaces cards and widened Settings value labels so language names fit cleanly on smaller screens.
