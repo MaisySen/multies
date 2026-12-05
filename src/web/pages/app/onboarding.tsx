@@ -145,7 +145,7 @@ function EmailPaths({ onDone }: { onDone: () => void }) {
       </div>
       {domain && (
         <div data-testid="path-free">
-          <FreeAddressCard onDone={onDone} />
+          <FreeAddressCard onOpenInbox={onDone} />
         </div>
       )}
       <Card className="flex items-start gap-3 p-4 sm:p-5" data-testid="path-connect">

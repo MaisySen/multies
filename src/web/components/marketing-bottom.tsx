@@ -66,7 +66,7 @@ export function MarketingBottom() {
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col items-stretch gap-2 sm:items-start sm:p-4">
       {!ack && (
         <div ref={noticeRef} role="region" aria-label={tr("site.cookie_notice")} data-testid="cookie-banner"
-          className="pointer-events-auto mx-3 mb-1 animate-fade-in rounded-2xl border border-line bg-surface/95 p-4 shadow-lg backdrop-blur-xl sm:mx-0 sm:mb-0 sm:max-w-sm">
+          className="pointer-events-auto mx-3 mb-1 rounded-2xl border border-line bg-surface p-4 shadow-lg sm:mx-0 sm:mb-0 sm:max-w-sm">
           <div className="flex items-start gap-3">
             <IconCookie className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
             <p className="flex-1 text-[13px] leading-snug text-muted">

@@ -42,6 +42,9 @@ const VENDOR_GROUPS = [
   { name: "entry-shared", test: (id: string) => SPLIT.entryShared.has(norm(id)) || lib("@tanstack|clsx").test(id), priority: 9, minSize: 0 },
   { name: "marketing-layout", test: (id: string) => SPLIT.marketingLayout.has(norm(id)), priority: 8, minSize: 0 },
   { name: "marketing-shared", test: (id: string) => SPLIT.marketingShared.has(norm(id)), priority: 7, minSize: 0 },
+  { name: "landing-blocks", test: /[\\/](?:shared[\\/](?:get-the-app|marketing-funnel)|web[\\/]components[\\/](?:get-the-app|area-grid))\.tsx?$/, priority: 7, minSize: 0 },
+  { name: "public-facts", test: /[\\/]shared[\\/](?:residency-answer|ai-public-copy)\.ts$/, priority: 7, minSize: 0 },
+  { name: "legal-shared", test: /[\\/](?:shared[\\/]residency|web[\\/]components[\\/]legal-article)\.tsx?$/, priority: 7, minSize: 0 },
   { name: "auth-shared", test: (id: string) => SPLIT.authShared.has(norm(id)), priority: 6, minSize: 0 },
 ];
 

@@ -47,7 +47,7 @@ export const PUBLIC_META: Record<string, PageMeta> = {
   "/dpa": { title: "Data processing agreement | Multies", description: "How Multies processes personal data on behalf of your business." },
   "/support": { title: "Support | Multies", description: "Get help with Multies by email, with answers to common questions about mail, domains and accounts." },
   "/delete-account": { title: "Delete your account | Multies", description: "How to delete your Multies account and data, in the app, on the web or through the API." },
-  "/login": { title: "Sign in | Multies", description: "Sign in to your Multies workspace for mail, tasks, chat and agents.", noindex: true },
+  "/login": { title: "Sign in | Multies", description: "Sign in to your Multies workspace for mail, tasks, chat and agents." },
   "/signup": { title: "Create your free account | Multies", description: "Start with one domain and three mailboxes free, no card needed." },
   "/forgot-password": { title: "Reset your password | Multies", description: "Get a link to set a new Multies password.", noindex: true },
   "/reset-password": { title: "Choose a new password | Multies", description: "Set a new password for your Multies account.", noindex: true },

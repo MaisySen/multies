@@ -4,7 +4,7 @@ import { StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
-import { preloadAuthPages, preloadLanding, preloadMarketing, router } from "./router";
+import { preloadAuthPages, preloadLanding, preloadMarketing, preloadPublicRoute, router } from "./router";
 import { api } from "./lib/api";
 import { queryRetry } from "./lib/load-errors-t1g"; // T1G
 import { configQueryOptions, qk } from "./lib/queries";
@@ -189,6 +189,7 @@ if (beforeRender) void beforeRender.then(render);
 else if (prerenderedPage) {
   const loads: Promise<unknown>[] = [preloadMarketing()];
   if (rootEl.dataset.prerendered === "landing") loads.push(preloadLanding());
+  else loads.push(preloadPublicRoute(window.location.pathname).catch(() => undefined));
   void Promise.all(loads).finally(hydrate);
 }
 else render();

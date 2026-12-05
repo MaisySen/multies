@@ -25,7 +25,7 @@ export function GetTheApp({ headingId = "get-app-title", compact = false }: { he
       </p>
       {(v.onStores || v.beta) && (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row" data-testid="get-the-app-links">
-          {v.appStore && <a href={v.appStore} className={buttonClass("outline", "lg")} rel="noopener"><IconSmartphone className="h-4 w-4" aria-hidden />Download on the App Store</a>}
+          {v.appStore && <a href={v.appStore} target="_blank" rel="noopener noreferrer" data-testid="public-app-store-link" className={buttonClass("outline", "lg")}><IconSmartphone className="h-4 w-4" aria-hidden />Download on the App Store</a>}
           {v.googlePlay && <a href={v.googlePlay} className={buttonClass("outline", "lg")} rel="noopener"><IconSmartphone className="h-4 w-4" aria-hidden />Get it on Google Play</a>}
           {v.beta && (
             <a
