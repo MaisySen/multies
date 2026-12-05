@@ -28,6 +28,12 @@ Paste these into App Store Connect. Publisher: Fintex Australia Pty Ltd.
 - Marketing URL: https://multies.si
 - Privacy policy URL: https://multies.si/privacy/
 
+## Version 1.11.0
+
+- Promotional text (145 of 170): Business email on your own domain, team tasks, chat, calls, and AI agent approvals in one app. Free for small teams, no ads, no in-app purchases.
+- Whats New: Native Universal Links and Android App Links for direct multies.si workspace links, updated Crash Data privacy disclosure, and all 108 route parity fixes for mail, tasks, chat, docs, admin, domains, and AI agents.
+- Note: Support URL (`https://multies.si/support/`), Marketing URL (`https://multies.si`), Keywords, and Description updates apply when submitting `1.11.0` in App Store Connect (Promotional Text and Diagnostics -> Crash Data App Privacy are already live on the listing).
+
 ## Version 1.10.0
 
 - Promotional text (149 of 170): Your business email, team tasks and AI agent approvals in one app. Approve what an agent wants to send before it leaves. No ads, no in-app purchases.

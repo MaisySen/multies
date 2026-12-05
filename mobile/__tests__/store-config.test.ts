@@ -24,11 +24,27 @@ function privacyFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe("store config", () => {
-  it("is version 1.10.0, iOS build 20 and Android versionCode 16 (R37 store build, native batch 1)", () => {
-    expect(app.version).toBe("1.10.0");
-    expect(app.ios.buildNumber).toBe("20");
-    expect(app.android.versionCode).toBe(16);
-    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version).toBe("1.10.0");
+  it("is version 1.11.0, iOS build 22 and Android versionCode 17", () => {
+    expect(app.version).toBe("1.11.0");
+    expect(app.ios.buildNumber).toBe("22");
+    expect(app.android.versionCode).toBe(17);
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version).toBe("1.11.0");
+  });
+
+  it("declares iOS associatedDomains and verified Android App Links excluding web billing paths", () => {
+    expect(app.ios.associatedDomains).toEqual(
+      expect.arrayContaining(["applinks:multies.si", "webcredentials:multies.si"])
+    );
+    const filters = app.android.intentFilters as { action: string; autoVerify?: boolean; data?: { scheme?: string; host?: string; pathPrefix?: string }[] }[];
+    const linkFilter = filters.find((f) => f.action === "VIEW" && f.autoVerify === true);
+    expect(linkFilter).toBeDefined();
+    expect(linkFilter?.data?.some((d) => d.scheme === "https" && d.host === "multies.si")).toBe(true);
+    const prefixes = (linkFilter?.data ?? []).map((d) => d.pathPrefix ?? "");
+    expect(prefixes).toContain("/app/mail");
+    expect(prefixes).toContain("/invite");
+    expect(prefixes).not.toContain("/pricing");
+    expect(prefixes).not.toContain("/checkout");
+    expect(prefixes).not.toContain("/app/billing");
   });
 
   it("talks to multies.si in every build profile, never an old preview or workers.dev host", () => {
@@ -66,6 +82,9 @@ describe("store config", () => {
     expect(app.ios.privacyManifests.NSPrivacyTrackingDomains).toEqual([]);
     const diag = types.find((t) => t.NSPrivacyCollectedDataType === "NSPrivacyCollectedDataTypeOtherDiagnosticData");
     expect(diag?.NSPrivacyCollectedDataTypeLinked).toBe(true);
+    const crash = types.find((t) => t.NSPrivacyCollectedDataType === "NSPrivacyCollectedDataTypeCrashData");
+    expect(crash?.NSPrivacyCollectedDataTypeLinked).toBe(true);
+    expect(crash?.NSPrivacyCollectedDataTypeTracking).toBe(false);
     const reasons = new Map(app.ios.privacyManifests.NSPrivacyAccessedAPITypes.map((a: { NSPrivacyAccessedAPIType: string; NSPrivacyAccessedAPITypeReasons: string[] }) => [a.NSPrivacyAccessedAPIType, a.NSPrivacyAccessedAPITypeReasons]));
     expect(reasons.get("NSPrivacyAccessedAPICategoryUserDefaults")).toContain("CA92.1");
     expect(reasons.get("NSPrivacyAccessedAPICategoryFileTimestamp")).toContain("C617.1");

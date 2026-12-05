@@ -3,7 +3,7 @@
     "name": "Multies",
     "slug": "mymail",
     "scheme": "mymail",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -12,8 +12,12 @@
     "primaryColor": "#0071E3",
     "ios": {
       "bundleIdentifier": "au.fintex.multies",
-      "buildNumber": "20",
+      "buildNumber": "22",
       "supportsTablet": false,
+      "associatedDomains": [
+        "applinks:multies.si",
+        "webcredentials:multies.si"
+      ],
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -87,6 +91,14 @@
             "NSPrivacyCollectedDataTypePurposes": [
               "NSPrivacyCollectedDataTypePurposeAppFunctionality"
             ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeCrashData",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
           }
         ],
         "NSPrivacyAccessedAPITypes": [
@@ -120,7 +132,37 @@
     },
     "android": {
       "package": "au.fintex.multies",
-      "versionCode": 16,
+      "versionCode": 17,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
+          "data": [
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/mail" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/tasks" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/chat" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/docs" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/meetings" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/calendar" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/crm" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/people" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/projects" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/spaces" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/approvals" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/notifications" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/settings" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/join" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/invite" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/b/" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/f/" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/sign/" }
+          ]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#1D1D1F",
         "foregroundImage": "./assets/android-icon-foreground.png",

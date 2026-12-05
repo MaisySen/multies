@@ -15,6 +15,7 @@ Tracking: No. No ads, no analytics or advertising SDK, no data brokers.
 | Identifiers: User ID | Yes | Yes | No | App Functionality |
 | Identifiers: Device ID (push token, only after the person allows notifications and push is on) | Yes | Yes | No | App Functionality |
 | Diagnostics: Other Diagnostic Data (server request logs, device type per session, error reports with account ids, no message content) | Yes | Yes | No | App Functionality |
+| Diagnostics: Crash Data (Sentry crash stack traces linked to user ID for stability fixes, no message content) | Yes | Yes | No | App Functionality |
 | Location, Contacts, Health, Financial Info, Browsing History, Search History, Purchases, Photos or Videos, Audio, Usage Data, Sensitive Info | No | | | |
 
 Notes

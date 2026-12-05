@@ -3,6 +3,11 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.11.0 (Store build, Android versionCode 17 and iOS build 22), 5 Dec 2026
+
+- Native Universal Links and Android App Links: added iOS associated domains (`applinks:multies.si`, `webcredentials:multies.si`) and verified Android HTTPS intent filters for app, invite, booking, form, and signing links while keeping web billing and checkout paths outside the app.
+- Store compliance and crash diagnostics: declared `NSPrivacyCollectedDataTypeCrashData` in the Apple privacy manifest and prepared version `1.11.0` store metadata alongside all 108 route parity fixes.
+
 ## 1.10.25 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 5 Dec 2026
 
 - Complete 108 route parity fixes: fixed domain DNS record verification views, admin console counts and SCIM errors, agent controls and inbox addresses, passkey device labels, and safe delete account reauthentication prompts.

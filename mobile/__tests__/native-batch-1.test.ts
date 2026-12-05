@@ -10,9 +10,9 @@ const app = require("../app.json").expo;
 const pkg = require("../package.json");
 
 describe("R37 native batch 1 (store build 1.10.0)", () => {
-  it("bumps the version and the Android versionCode", () => {
-    expect(app.version).toBe("1.10.0");
-    expect(app.android.versionCode).toBe(16);
+  it("keeps the bumped version and Android versionCode at or above 1.10.0 / 16", () => {
+    expect(app.version).toMatch(/^1\.(1[0-9]|[2-9]\d)\.\d+$/);
+    expect(app.android.versionCode).toBeGreaterThanOrEqual(16);
     expect(app.runtimeVersion).toEqual({ policy: "fingerprint" });
   });
 
