@@ -185,25 +185,27 @@ function sessionVerifyKey(appSecret: string): Promise<CryptoKey> {
 }
 
 /**
- * Verifies a Better Auth signed session cookie (`__Secure-mymail.session_token` or
- * `mymail.session_token`) using HMAC-SHA256 over the token payload. Returns a short
- * bucket identifier on signature validity, or `null` when missing/forged.
+ * Verifies a Better Auth signed session cookie (`__Host-mymail.session_token`,
+ * `__Secure-mymail.session_token`, or `mymail.session_token`) using HMAC-SHA256 over the token payload.
+ * Returns a short bucket identifier on signature validity, or `null` when missing/forged.
  */
 export async function verifySessionCookieToken(
   cookieHeader: string | undefined,
   appSecret: string,
 ): Promise<string | null> {
   if (!cookieHeader || !appSecret) return null;
+  let hostRaw: string | null = null;
   let secureRaw: string | null = null;
   let plainRaw: string | null = null;
   for (const part of cookieHeader.split(";")) {
     const eq = part.indexOf("=");
     if (eq <= 0) continue;
     const name = part.slice(0, eq).trim();
-    if (name === "__Secure-mymail.session_token") secureRaw = part.slice(eq + 1).trim();
+    if (name === "__Host-mymail.session_token") hostRaw = part.slice(eq + 1).trim();
+    else if (name === "__Secure-mymail.session_token") secureRaw = part.slice(eq + 1).trim();
     else if (name === "mymail.session_token") plainRaw = part.slice(eq + 1).trim();
   }
-  const raw = secureRaw ?? plainRaw;
+  const raw = hostRaw ?? secureRaw ?? plainRaw;
   if (!raw) return null;
   let decoded: string;
   try {

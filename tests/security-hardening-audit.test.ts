@@ -234,5 +234,20 @@ describe("Security hardening audit (Workstreams 1.2 & 1.3)", () => {
     );
     expect(chunksAuthed.status).toBe(200);
     expect(chunksAuthed.headers.get("cache-control")).toBe("private, no-store");
+
+    // Production uses __Host-mymail.session_token; ensure it takes precedence over forged plain cookies
+    const hostCookie = await signBetterAuthCookie("sess_host_prod_1234567", secret, "__Host-mymail.session_token");
+    expect(await verifySessionCookieToken(`mymail.session_token=forged.sig; ${hostCookie}`, secret)).toBe("sess_host_prod_1234567");
+    const chunksHostAuthed = await worker.fetch(
+      new Request("https://multies.si/route-chunks.json", { headers: { cookie: `mymail.session_token=forged.sig; ${hostCookie}` } }),
+      mockEnv,
+      mockCtx,
+    );
+    expect(chunksHostAuthed.status).toBe(200);
+
+    // Real Better Auth signup cookie verification
+    const realClient = new Client(ctx.app);
+    await realClient.signup("rc@acme.io", "Route Chunks");
+    expect(await verifySessionCookieToken(realClient.cookie, "t".repeat(40))).toBeTruthy();
   });
 });
