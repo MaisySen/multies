@@ -91,14 +91,15 @@ describe("App Store Universal Links, GEO Discovery, JSON-LD & Marketing Truth", 
     }
   });
 
-  it("matches live pricing limits, add-on range, /security canonical, and /login noindex", () => {
+  it("matches live pricing limits, add-on range, /security canonical, and /login indexability", () => {
     expect(STACK_MATHS_ROWS[0]!.product).toBe("Multies Free");
     expect(STACK_MATHS_ROWS[0]!.perYear).toBe("A$0");
     expect(STACK_MATHS_ROWS[1]!.product).toContain("Mailbox pack");
     expect(STACK_MATHS_ROWS[1]!.perYear).toBe("A$30");
     expect(PUBLIC_META["/pricing"]!.description).toContain("A$1 to A$3");
     expect(canonicalUrl("/security")).toBe("https://multies.si/trust");
-    expect(PUBLIC_META["/login"]!.noindex).toBe(true);
+    expect(PUBLIC_META["/login"]!.noindex).toBeFalsy();
+    expect(PUBLIC_META["/forgot-password"]!.noindex).toBe(true);
   });
 
   it("includes list_bookings in default mcpCatalog matching production", () => {

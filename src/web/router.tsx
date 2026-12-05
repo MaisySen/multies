@@ -3,11 +3,9 @@ import { Navigate, createBrowserRouter, useLocation, useParams } from "react-rou
 import { RouteError } from "./components/route-error";
 import { AuthLayout } from "./layouts/auth";
 import { NotFound } from "./pages/not-found";
-import { ToolFeatureGate } from "./components/tools/feature-gate"; // R66 (MB-259)
 import { movedPath } from "@/shared/moved-path"; // R121
 import { useConfig } from "./lib/queries"; // R121
 import { SettingsEmbed } from "./components/ui/entry-primitives"; // R121
-import { LoadFailure } from "./components/load-error-t1g";
 
 /** R82F (MB-279): an old address that moved; the query and hash ride along (a mailbox sign in comes back with ?connected=). */
 function Moved({ to }: { to: string }) {
@@ -23,7 +21,7 @@ function Moved({ to }: { to: string }) {
 function MovedWhenP2({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const config = useConfig();
-  if (config.isError) return <LoadFailure error={config.error} onRetry={() => void config.refetch()} />;
+  if (config.isError) return <div role="alert" data-testid="load-error-inline" className="p-6 text-sm text-muted">Couldn't load workspace settings. <button type="button" className="ml-2 font-medium text-fg underline" onClick={() => void config.refetch()}>Retry</button></div>;
   if (!config.data) return null; // a moment while the switches load (cached after the first page)
   const to = config.data.navP2 ? movedPath(loc.pathname) : null;
   return to ? <Navigate to={`${to}${loc.search}${loc.hash}`} replace /> : <>{children}</>;
@@ -48,6 +46,7 @@ const AI_FEATURES = ["ask", "translate", "extract", "expenses", "contracts"] as 
 import { AppSkeleton } from "./layouts/app-skeleton";
 import { APP_MOVES, movedTarget } from "@/web/lib/route-moves-qual1"; // QUAL1
 import { lazyPage } from "@/web/components/lazy-page";
+const ToolFeatureGate = lazyPage(() => import("./components/tools/feature-gate"), "ToolFeatureGate"); // R66 (MB-259)
 
 // R25: sign-in and the other public pages load on their own, so the landing page carries none of the
 // auth client and the app carries none of the marketing pages.
@@ -67,11 +66,24 @@ function Landing() {
   const [Loaded] = useState(() => landingModule?.Landing ?? null);
   return Loaded ? <Loaded /> : <LandingLazy />;
 }
-const StartupsPage = lazyPage(() => import("./pages/startups"), "StartupsPage"); // R58 (MB-237)
+function cachedPublic<K extends string, M extends Record<K, () => ReactNode>>(load: () => Promise<M>, name: K) {
+  let cached: (() => ReactNode) | null = null;
+  const preload = () => load().then((m) => { cached = m[name]; return m; });
+  const Lazy = lazyPage(preload, name) as unknown as () => ReactNode;
+  function Cached() {
+    const [Loaded] = useState<(() => ReactNode) | null>(() => cached);
+    return Loaded ? <Loaded /> : <Lazy />;
+  }
+  return { Component: Cached, preload };
+}
+
+const startupsRoute = cachedPublic(() => import("./pages/startups"), "StartupsPage"); // R58 (MB-237)
+const StartupsPage = startupsRoute.Component;
 const switchPages = () => import("./pages/switch"); // R58 (MB-237)
 const SwitchIndexPage = lazyPage(() => switchPages(), "SwitchIndexPage");
 const SwitchPage = lazyPage(() => switchPages(), "SwitchPage");
-const PricingPage = lazyPage(() => import("./pages/pricing"), "PricingPage");
+const pricingRoute = cachedPublic(() => import("./pages/pricing"), "PricingPage");
+const PricingPage = pricingRoute.Component;
 const AgentsDevPage = lazyPage(() => import("./pages/agents"), "AgentsDevPage");
 const McpDocsPage = lazyPage(() => import("./pages/mcp-docs"), "McpDocsPage"); // R36
 const DevelopersPage = lazyPage(() => import("./pages/developers-hub"), "DevelopersPage"); // R76
@@ -262,22 +274,61 @@ const ToursSettings = lazyPage(() => settingsExtra(), "ToursSettings"); // R130
 const ImportSettings = lazyPage(() => settingsExtra(), "ImportSettings"); // R38 move your data
 const DeveloperSettings = lazyPage(() => import("./pages/app/developers"), "DeveloperSettings");
 const DeliverabilityPage = lazyPage(() => import("./pages/app/deliverability"), "DeliverabilityPage");
-const StatusPage = lazyPage(() => import("./pages/status"), "StatusPage");
-const ChangelogPage = lazyPage(() => import("./pages/changelog"), "ChangelogPage"); // R53 MB-133
-const MousyPage = lazyPage(() => import("./pages/mousy"), "MousyPage");
-const DownloadPage = lazyPage(() => import("./pages/download"), "DownloadPage");
+const statusRoute = cachedPublic(() => import("./pages/status"), "StatusPage");
+const StatusPage = statusRoute.Component;
+const changelogRoute = cachedPublic(() => import("./pages/changelog"), "ChangelogPage"); // R53 MB-133
+const ChangelogPage = changelogRoute.Component;
+const mousyRoute = cachedPublic(() => import("./pages/mousy"), "MousyPage");
+const MousyPage = mousyRoute.Component;
+const downloadRoute = cachedPublic(() => import("./pages/download"), "DownloadPage");
+const DownloadPage = downloadRoute.Component;
 const FeaturesIndexPage = lazyPage(() => import("./pages/features"), "FeaturesIndexPage"); // W1
 const FeatureAreaRoute = lazyPage(() => import("./pages/features"), "FeatureAreaRoute"); // W1
 const ThanksPage = lazyPage(() => import("./pages/thanks"), "ThanksPage");
-const CheckPage = lazyPage(() => import("./pages/check"), "CheckPage");
-const TrustPage = lazyPage(() => import("./pages/trust"), "TrustPage");
-const ContactUsPage = lazyPage(() => import("./pages/contact"), "ContactUsPage");
-const SupportPage = lazyPage(() => import("./pages/support"), "SupportPage");
-const DeleteAccountPage = lazyPage(() => import("./pages/support"), "DeleteAccountPage");
-const PrivacyPage = lazyPage(() => import("./pages/legal-privacy"), "PrivacyPage");
-const TermsPage = lazyPage(() => import("./pages/legal-terms"), "TermsPage");
-const AcceptableUsePage = lazyPage(() => import("./pages/legal-aup"), "AcceptableUsePage");
-const DpaPage = lazyPage(() => import("./pages/legal-dpa"), "DpaPage");
+const checkRoute = cachedPublic(() => import("./pages/check"), "CheckPage");
+const CheckPage = checkRoute.Component;
+const trustRoute = cachedPublic(() => import("./pages/trust"), "TrustPage");
+const TrustPage = trustRoute.Component;
+const contactRoute = cachedPublic(() => import("./pages/contact"), "ContactUsPage");
+const ContactUsPage = contactRoute.Component;
+const supportLoader = () => import("./pages/support");
+const supportRoute = cachedPublic(supportLoader, "SupportPage");
+const SupportPage = supportRoute.Component;
+const deleteAccountRoute = cachedPublic(supportLoader, "DeleteAccountPage");
+const DeleteAccountPage = deleteAccountRoute.Component;
+const privacyRoute = cachedPublic(() => import("./pages/legal-privacy"), "PrivacyPage");
+const PrivacyPage = privacyRoute.Component;
+const termsRoute = cachedPublic(() => import("./pages/legal-terms"), "TermsPage");
+const TermsPage = termsRoute.Component;
+const acceptableUseRoute = cachedPublic(() => import("./pages/legal-aup"), "AcceptableUsePage");
+const AcceptableUsePage = acceptableUseRoute.Component;
+const dpaRoute = cachedPublic(() => import("./pages/legal-dpa"), "DpaPage");
+const DpaPage = dpaRoute.Component;
+
+const PUBLIC_PRELOADERS: Record<string, () => Promise<unknown>> = {
+  "/pricing": pricingRoute.preload,
+  "/startups": startupsRoute.preload,
+  "/status": statusRoute.preload,
+  "/whats-new": changelogRoute.preload,
+  "/changelog": changelogRoute.preload,
+  "/mousy": mousyRoute.preload,
+  "/download": downloadRoute.preload,
+  "/check": checkRoute.preload,
+  "/trust": trustRoute.preload,
+  "/security": trustRoute.preload,
+  "/contact": contactRoute.preload,
+  "/support": supportRoute.preload,
+  "/delete-account": deleteAccountRoute.preload,
+  "/privacy": privacyRoute.preload,
+  "/terms": termsRoute.preload,
+  "/acceptable-use": acceptableUseRoute.preload,
+  "/dpa": dpaRoute.preload,
+};
+
+export function preloadPublicRoute(pathname: string): Promise<unknown> {
+  const clean = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
+  return PUBLIC_PRELOADERS[clean]?.() ?? Promise.resolve();
+}
 const InvitePage = lazyPage(() => import("./pages/invite"), "InvitePage");
 const MyWorkPage = lazyPage(() => import("./pages/app/my-work"), "MyWorkPage");
 const TriagePage = lazyPage(() => import("./pages/app/work/triage"), "TriagePage");

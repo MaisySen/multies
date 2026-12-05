@@ -76,6 +76,7 @@ export function publicSplitSets(root: string) {
   const rawMarketing = staticClosure(root, [
     "src/web/components/plan-cards.tsx",
     "src/shared/offers.ts",
+    "src/shared/landing-faq.ts",
   ], stopForMarketing);
   const marketingShared = new Set([...rawMarketing].filter((f) => !stopForMarketing.has(f) && !isIgnored(f)));
 

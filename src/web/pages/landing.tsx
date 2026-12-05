@@ -12,7 +12,7 @@ import { useConfig } from "@/web/lib/queries";
 import { useStartDemo } from "@/web/lib/demo";
 import { OFFER_COPY } from "@/shared/offers";
 import { STACK_MATHS_CHECKED, STACK_MATHS_ROWS } from "@/shared/marketing-funnel";
-import { LANDING_FAQ } from "@/shared/public-faq";
+import { LANDING_FAQ } from "@/shared/landing-faq";
 import { tr } from "@/web/i18n"; // R104
 
 function fireFunnel(name: "hero_signup_start" | "demo_start", props?: Record<string, unknown>) {
