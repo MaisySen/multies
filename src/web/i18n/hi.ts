@@ -972,6 +972,8 @@ export const hi: Bundle = {
   "translate.translate_into": "इसमें अनुवाद करें",
   "translate.translate_into_hint": "जब तक आप वहां दूसरी भाषा न चुनें, मेल, दस्तावेज़ और चैट इसी भाषा में अनुवाद होते हैं।",
   "translate.uses_ai_note": "अनुवाद बिल्ट इन AI का उपयोग करता है और आज के मुफ़्त AI उपयोग में गिना जाता है। पढ़कर सुनाना आपके डिवाइस की अपनी आवाज़ों से होता है और कहीं कुछ नहीं भेजता।",
+  "whatsnew.2026-12-05-ios-app-store-live.body": "पूर्ण इनबॉक्स, एकीकृत इनबॉक्स ट्रियाज, कार्य, टीम चैट, कॉल, स्वीकृतियों और वर्कस्पेस नियंत्रण के साथ App Store से निःशुल्क Multies iPhone ऐप डाउनलोड करें।",
+  "whatsnew.2026-12-05-ios-app-store-live.title": "iPhone के लिए Multies अब App Store पर लाइव है",
   "whatsnew.2026-12-03-domain-connect-calls-ai-feedback.body": "समर्थित डोमेन को Domain Connect से कुछ क्लिक में जोड़ें और डेस्कटॉप व फ़ोन मेल ऐप के लिए स्वचालित सेटअप प्रोफ़ाइल निर्यात करें। दस्तावेज़ों के भीतर इनलाइन AI लेखन टूल उपयोग करें, फ़्लोटिंग वीडियो नियंत्रणों के साथ कॉल में जुड़े रहें और वेब साइडबार से सीधे फ़ीडबैक भेजें।",
   "whatsnew.2026-12-03-domain-connect-calls-ai-feedback.title": "आसान डोमेन सेटअप, Doc AI और भरोसेमंद कॉल",
   "whatsnew.2026-12-02-mobile-overhaul-and-parity.body": "मोबाइल ऐप में अब स्पेस और स्प्रिंट स्विचिंग, इनलाइन त्वरित जोड़, दृश्य पंक्ति क्रियाओं और बल्क अपडेट के साथ तेज़ Tasks स्क्रीन और स्थिर Notifications इनबॉक्स है। Team Spaces, Company Lobby, Dashboards, Reports, AI Control, Admin Console, Connections और Account Security अब ऐप में सीधे नेटिव खुलते हैं।",

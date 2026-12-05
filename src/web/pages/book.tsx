@@ -155,9 +155,12 @@ export function BookingCancelPage() {
   const q = useQuery({ queryKey: ["book", "booking", id], queryFn: () => api.get<{ booking: { startsAt: string; status: string; name: string }; page: { title: string } }>(`/book/bookings/${encodeURIComponent(id)}?t=${encodeURIComponent(token)}`), retry: false });
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const cancel = async () => {
     setBusy(true);
-    try { await api.post(`/book/bookings/${encodeURIComponent(id)}/cancel`, { token }); setCancelled(true); } catch { setBusy(false); }
+    setCancelError(null);
+    try { await api.post(`/book/bookings/${encodeURIComponent(id)}/cancel`, { token }); setCancelled(true); }
+    catch (err) { setCancelError(err instanceof Error ? err.message : "Could not cancel booking. Try again."); setBusy(false); }
   };
   if (q.isLoading) return <Shell><Skeleton className="h-48" /></Shell>;
   if (q.isError || !q.data) return <Shell><Card><EmptyState icon={<IconCalendarX />} title="Booking not found" body="The cancel link may be incomplete. Open it again from your confirmation email." /></Card></Shell>;
@@ -171,7 +174,10 @@ export function BookingCancelPage() {
         {done ? (
           <p className="mt-4 text-sm text-muted">The host has been told. <Link to={`/book/${slug}`} className="text-brand underline">Pick a new time</Link></p>
         ) : (
-          <Button variant="danger" className="mt-5" disabled={busy} onClick={cancel}>{busy ? "Cancelling..." : "Cancel booking"}</Button>
+          <>
+            {cancelError && <p role="alert" className="mt-3 text-sm text-bad">{cancelError}</p>}
+            <Button variant="danger" className="mt-5" disabled={busy} onClick={cancel}>{busy ? "Cancelling..." : "Cancel booking"}</Button>
+          </>
         )}
       </Card>
     </Shell>

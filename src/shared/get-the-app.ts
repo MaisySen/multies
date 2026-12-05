@@ -1,12 +1,8 @@
 /**
- * WEB1: where people get the Multies phone apps, in one place. The public pages (home, support) read only this.
+ * WEB1: where people get the Multies phone apps, in one place. The public pages (home, support, download) read only this.
  *
- * A store badge shows only when its URL is set. Both listings answered 404 on 2 Nov 2026 (the apps are not on the
- * stores yet), so both are null and no dead link is shown. When a listing goes live, paste the real store URL here.
- *
- * The public beta block shows only when publicBeta.visible is true. The TestFlight link is wired but stays hidden
- * until Apple approves the beta review; then flip visible to true (nothing else changes). PAR1: Apple approved the
- * public iPhone beta on 3 Nov 2026, so it is visible. Android has no public beta and its copy is unchanged.
+ * iOS is live on the Apple App Store (id6826562106). Android Play Store listing will be added once published.
+ * publicBeta.visible stays false while public App Store distribution supersedes TestFlight.
  */
 export interface GetTheAppConfig {
   appStoreUrl: string | null;
@@ -15,9 +11,9 @@ export interface GetTheAppConfig {
 }
 
 export const GET_THE_APP: GetTheAppConfig = {
-  appStoreUrl: null,
+  appStoreUrl: "https://apps.apple.com/us/app/multies/id6826562106",
   googlePlayUrl: null,
-  publicBeta: { url: "https://testflight.apple.com/join/RncpPJ1t", visible: true, platform: "iPhone" },
+  publicBeta: { url: "https://testflight.apple.com/join/RncpPJ1t", visible: false, platform: "iPhone" },
 };
 
 /** Only https links to the two app stores and TestFlight are allowed, so a typo cannot point people elsewhere. */

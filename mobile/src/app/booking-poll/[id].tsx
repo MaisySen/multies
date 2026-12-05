@@ -1,7 +1,7 @@
 /**
  * MPAR4: Booking Plus Time Poll detail screen. View option vote counts, close/reopen poll, or pick winning slot.
  */
-import { ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, Loading } from "@/components/ui";
@@ -52,7 +52,7 @@ export default function BookingPollDetailScreen() {
             <Button
               label={poll.status === "open" ? "Close poll" : "Reopen poll"}
               variant="secondary"
-              onPress={() => actions.togglePoll.mutate({ id: poll.id, open: poll.status !== "open" })}
+              onPress={() => actions.togglePoll.mutate({ id: poll.id, open: poll.status !== "open" }, { onError: (e) => Alert.alert("Couldn't update poll", e.message) })}
               testID="poll-toggle-btn"
               style={{ flex: 1 }}
             />
@@ -67,7 +67,7 @@ export default function BookingPollDetailScreen() {
             </View>
             <Text style={font.small}>{`${o.yes} yes votes${o.ifNeeded ? `, ${o.ifNeeded} if needed` : ""}`}</Text>
             {poll.status === "open" ? (
-              <Button label="Pick winning time" onPress={() => actions.pickPollWinner.mutate({ id: poll.id, optionId: o.id })} testID={`poll-pick-${o.id}`} />
+              <Button label="Pick winning time" onPress={() => actions.pickPollWinner.mutate({ id: poll.id, optionId: o.id }, { onError: (e) => Alert.alert("Couldn't pick time", e.message) })} testID={`poll-pick-${o.id}`} />
             ) : null}
           </Card>
         ))}

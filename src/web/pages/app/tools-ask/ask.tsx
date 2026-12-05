@@ -7,6 +7,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } fr
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
+import { toast } from "sonner";
 import { Button } from "@/web/components/ui/button";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
@@ -247,9 +248,10 @@ function AskInner() {
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/ask/threads/${encodeURIComponent(id)}`),
     onSuccess: (_r, id) => { if (id === threadId) setParams({}); void qc.invalidateQueries({ queryKey: ["ask-threads"] }); },
+    onError: (e) => toast.error(errorMessage(e as Error)),
   });
-  const savePrompt = useMutation({ mutationFn: (text: string) => api.post("/ask/prompts", { text }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }) });
-  const dropPrompt = useMutation({ mutationFn: (id: string) => api.del(`/ask/prompts/${encodeURIComponent(id)}`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }) });
+  const savePrompt = useMutation({ mutationFn: (text: string) => api.post("/ask/prompts", { text }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }), onError: (e) => toast.error(errorMessage(e as Error)) });
+  const dropPrompt = useMutation({ mutationFn: (id: string) => api.del(`/ask/prompts/${encodeURIComponent(id)}`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }), onError: (e) => toast.error(errorMessage(e as Error)) });
 
   const submit = () => { const q = question.trim(); if (q.length >= 3 && !ask.isPending) ask.mutate(q); };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } };

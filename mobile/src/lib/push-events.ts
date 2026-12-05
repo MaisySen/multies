@@ -34,6 +34,8 @@ export function routeForPush(d: PushData): string | null {
   if (d.type === "approval.requested") return d.id ? `/approval/${id}` : "/review";
   if (d.type.startsWith("task.")) return `/task/${id}`;
   if (d.type === "automation.email" && d.id.startsWith("msg_")) return `/thread/${id}`;
+  if (d.type === "automation.status") return "/automations";
+  if (d.type.startsWith("social.")) return "/social";
   // Chat & call pushes carry the chat message id; that screen looks it up and opens the channel (and thread).
   if (d.type.startsWith("chat.") || d.type === "call.started") return `/chat/message/${id}`;
   if (d.type === "meeting.booked" || d.type === "meeting.booking_cancelled") return "/meetings";
@@ -68,7 +70,7 @@ export function fallbackText(type: string): PushText {
     case "meeting.booked": return { title: "New meeting booked", body: "Tap to view meetings.", channel };
     case "meeting.booking_cancelled": return { title: "Meeting cancelled", body: "Tap to view meetings.", channel };
     case "goal.updated": return { title: "A goal was updated", body: "Tap to see your notifications.", channel };
-    case "automation.status": return { title: "An automation needs a look", body: "Open Multies on the web to check it.", channel };
+    case "automation.status": return { title: "An automation needs a look", body: "Tap to view automations.", channel };
     default: return { title: "Multies", body: "Something new is waiting for you.", channel };
   }
 }

@@ -200,10 +200,11 @@ describe("digests", () => {
 });
 
 describe("page and feed watches", () => {
+  const dohOk = new Response(JSON.stringify({ Answer: [{ type: 1, data: "93.184.216.34" }] }), { status: 200, headers: { "content-type": "application/dns-json" } });
   const page = (body: string) => new Response(`<html><body><div id="price">${body}</div><p>Other</p></body></html>`, { status: 200, headers: { "content-type": "text/html" } });
   it("the first check learns the page; a change starts the flow with what changed", async () => {
     let body = "Price $10";
-    setWatchFetch(async (url) => (url.endsWith("/robots.txt") ? new Response("User-agent: *\nDisallow: /secret", { status: 200 }) : page(body)));
+    setWatchFetch(async (url) => url.startsWith("https://cloudflare-dns.com/dns-query") ? dohOk.clone() : (url.endsWith("/robots.txt") ? new Response("User-agent: *\nDisallow: /secret", { status: 200 }) : page(body)));
     const id = await makeFlow({ nodes: [N("t", "trigger", { trigger: "page_changed", url: "https://shop.example/item", selector: "#price", every: 60 }), N("a", "action", { action: "post_to_channel", channelId: chan, message: "Changed: {trigger.added}" })], edges: [E("t", "a")] });
     const w = () => ctx.deps.db.select().from(flowWatches).where(eq(flowWatches.flowId, id)).get();
     expect((await checkWatch(ctx.deps, (await w())!, { manual: true })).note).toMatch(/First look/);
@@ -215,7 +216,7 @@ describe("page and feed watches", () => {
     expect((await checkWatch(ctx.deps, (await w())!)).note).toMatch(/polite/);
   });
   it("robots.txt is respected", async () => {
-    setWatchFetch(async (url) => (url.endsWith("/robots.txt") ? new Response("User-agent: *\nDisallow: /secret", { status: 200 }) : page("x")));
+    setWatchFetch(async (url) => url.startsWith("https://cloudflare-dns.com/dns-query") ? dohOk.clone() : (url.endsWith("/robots.txt") ? new Response("User-agent: *\nDisallow: /secret", { status: 200 }) : page("x")));
     const id = await makeFlow({ nodes: [N("t", "trigger", { trigger: "page_changed", url: "https://shop.example/secret/page" }), N("a", "action", { action: "notify" })], edges: [E("t", "a")] });
     const w = (await ctx.deps.db.select().from(flowWatches).where(eq(flowWatches.flowId, id)).get())!;
     await expect(checkWatch(ctx.deps, w, { manual: true })).rejects.toThrow(/robots/);
@@ -226,7 +227,7 @@ describe("page and feed watches", () => {
   it("a feed starts one run per new item, never twice for the same item", async () => {
     let items = ["a"];
     const feed = () => `<rss><channel><title>News</title>${items.map((i) => `<item><guid>${i}</guid><title>Post ${i}</title><link>https://n.example/${i}</link></item>`).join("")}</channel></rss>`;
-    setWatchFetch(async (url) => (url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : new Response(feed(), { status: 200 })));
+    setWatchFetch(async (url) => url.startsWith("https://cloudflare-dns.com/dns-query") ? dohOk.clone() : (url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : new Response(feed(), { status: 200 })));
     const id = await makeFlow({ nodes: [N("t", "trigger", { trigger: "feed_item", url: "https://n.example/feed.xml" }), N("a", "action", { action: "post_to_channel", channelId: chan, message: "New: {trigger.title}" })], edges: [E("t", "a")] });
     const w = () => ctx.deps.db.select().from(flowWatches).where(eq(flowWatches.flowId, id)).get();
     expect((await checkWatch(ctx.deps, (await w())!, { manual: true })).started).toBe(0);

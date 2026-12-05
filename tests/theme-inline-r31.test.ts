@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { THEME_SCRIPT, THEME_SCRIPT_HASH, appCsp } from "@/server/lib/security-headers";
 
 const hashOf = (s: string) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
-const inlineScripts = (html: string) => [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim());
+const inlineScripts = (html: string) => [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*\btype=["']application\/ld\+json["'])[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim());
 
 describe("R31 inline theme script", () => {
   it("the CSP hash is the hash of the script's exact bytes", () => {

@@ -13,6 +13,7 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, Card, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import type { AutomationRecipe, RecipeBlank } from "@/shared/automation-recipes";
 import { useAssignees, useProjects } from "./data";
 
@@ -58,7 +59,7 @@ export function RecipesTab({ rules, onEditRule }: { rules: RuleLike[]; onEditRul
     try { for (const id of r.automationIds) await api.patch(`/automations/${id}`, { enabled: !r.on }); await refresh(); } catch (e) { showError(e as Error); } finally { setBusy(null); }
   };
   if (q.isPending) return <Skeleton className="h-40" />;
-  if (!q.data) return null;
+  if (q.isError || !q.data) return <LoadError onRetry={() => void q.refetch()} />;
   return (
     <div>
       <div className="relative mb-5 max-w-sm">

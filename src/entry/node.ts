@@ -8,6 +8,8 @@ import { MemoryToolFileStore } from "../server/services/tools/p2-bindings";
 import { isKnownPage } from "../shared/known-routes";
 import { movedPath } from "../shared/moved-path"; // R121
 import { canonicalUrl, metaFor, OG_IMAGE, SITE_URL } from "../web/components/seo-meta";
+import { jsonLdForPath } from "../shared/json-ld";
+import { markdownForPublicPage } from "../shared/public-markdown";
 import * as Sentry from "@sentry/node";
 import { sentryPrivacy } from "../shared/sentry-scrub";
 import { S3BodyStore } from "../server/services/storage/body-store";
@@ -51,7 +53,7 @@ import { fakeAiAllowed, fakeAiFetch } from "../server/services/ai/fake-fetch";
 import { nodeBuiltinAi } from "../server/services/ai/node-builtin";
 import { mockComposioAllowed, mockComposioFetch } from "../server/services/integrations/mock"; // R80C: local stand in only
 import { mockDirectAllowed, mockDirectFetch } from "../server/services/direct-social/mock"; // R83: local stand in only
-import { AUTH_SHELL_PATHS, BRAND_CACHE, AUTH_CARD_PATH, loginHtmlFor, originHintsFor, withOriginHints, type LoginPrerender } from "../shared/prerender-shell";
+import { AUTH_SHELL_PATHS, BRAND_CACHE, AUTH_CARD_PATH, loginHtmlFor, originHintsFor, publicHtmlFor, withOriginHints, type LoginPrerender } from "../shared/prerender-shell";
 import { loginVariant } from "../server/auth/config";
 import { featurePassOn, loadFlagOverridesSafe } from "../server/services/console/flags"; // OPS1 feature flags
 
@@ -139,6 +141,14 @@ function withNodePageMeta(html: string, p: string): string {
     .replace(/<meta name="twitter:description" content="[^"]*"/, `<meta name="twitter:description" content="${escAttr(meta.description)}"`)
     .replace(/<meta name="twitter:image" content="[^"]*"/, `<meta name="twitter:image" content="${escAttr(img)}"`);
   if (meta.noindex && !/<meta name="robots"/.test(out)) out = out.replace("</head>", '<meta name="robots" content="noindex" />\n  </head>');
+  if (!meta.noindex) {
+    const ld = jsonLdForPath(p);
+    const extras = [
+      '<link rel="alternate" type="text/plain" href="https://multies.si/llms.txt" title="LLMs summary" />',
+      ...(ld ? [`<script type="application/ld+json">${ld}</script>`] : []),
+    ].join("\n  ");
+    out = out.replace("</head>", `  ${extras}\n  </head>`);
+  }
   return out;
 }
 
@@ -150,10 +160,25 @@ if (existsSync(webRoot)) {
   app.use("/brand/*", async (c, next) => { await next(); if (c.res.status === 200) c.header("cache-control", BRAND_CACHE); });
   // R32: the service worker is always checked for a newer copy.
   app.use("/sw.js", async (c, next) => { await next(); if (c.res.status === 200) c.header("cache-control", "no-cache"); });
+  // GEO: serve Markdown when an AI client asks for text/markdown or <public-route>.md
+  app.use("*", async (c, next) => {
+    if (c.req.method === "GET" && (/\btext\/markdown\b/i.test(c.req.header("accept") ?? "") || c.req.path.endsWith(".md"))) {
+      const md = markdownForPublicPage(c.req.path);
+      if (md !== null) {
+        c.header("content-type", "text/markdown; charset=utf-8");
+        c.header("cache-control", "public, max-age=3600");
+        c.header("vary", "Accept");
+        return c.body(md);
+      }
+    }
+    return next();
+  });
   // R30: "/" gets the landing page prerendered at build time (scripts/prerender-landing.ts) when there is one.
   app.get("/", async (c, next) => {
     const landing = path.join(webRoot, "landing.html");
     if (!existsSync(landing)) return next();
+    c.header("vary", "Accept");
+    c.header("link", '</llms.txt>; rel="alternate"; type="text/plain", </api/v1/openapi.json>; rel="service-desc", </.well-known/mcp/server-card.json>; rel="service-meta"');
     return c.html(withNodePageMeta(readFileSync(landing, "utf8"), "/"));
   });
   app.use("/*", serveStatic({ root: path.relative(process.cwd(), webRoot) }));
@@ -167,7 +192,13 @@ if (existsSync(webRoot)) {
     const file = path.join(webRoot, "auth-login.json");
     try { return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as LoginPrerender) : null; } catch { return null; }
   };
-  const pageHtml = (p: string, search: string) => loginHtmlFor(p, search, AUTH_CARD_PATH.test(p) ? loginPrerender() : null, variant) ?? readFileSync(path.join(webRoot, shellPath(p)), "utf8");
+  const publicPages = (): Record<string, string> | null => {
+    const file = path.join(webRoot, "public-pages.json");
+    try { return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : null; } catch { return null; }
+  };
+  const pageHtml = (p: string, search: string) => loginHtmlFor(p, search, AUTH_CARD_PATH.test(p) ? loginPrerender() : null, variant)
+    ?? publicHtmlFor(p, publicPages())
+    ?? readFileSync(path.join(webRoot, shellPath(p)), "utf8");
   // Redirect legacy /admin bookmarks directly to the /console operator console (preserving query parameters).
   // Semgrep (QUAL1): targets are fixed /console* paths on our own site.
   app.get("*", (c, next) => {
@@ -180,7 +211,15 @@ if (existsSync(webRoot)) {
   // Semgrep (QUAL1): not an open redirect. movedPath answers only for the old mail setup paths, always with a fixed
   // /app/settings/ prefix on our own site; the query string rides along (tests/open-redirect-qual1.test.ts).
   app.get("*", (c, next) => { const moved = config.navP2R121 ? movedPath(c.req.path) : null; return moved ? c.redirect(`${moved}${new URL(c.req.url).search}`, 302) : next(); }); // nosemgrep: ajinabraham.njsscan.redirect.open_redirect.express_open_redirect
-  app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.notFound() : c.html(withNodePageMeta(withOriginHints(pageHtml(c.req.path, new URL(c.req.url).search), hints), c.req.path), isKnownPage(c.req.path) ? 200 : 404)));
+  app.get("*", (c) => {
+    if (c.req.path.startsWith("/api/")) return c.notFound();
+    const meta = metaFor(c.req.path);
+    if (!meta.noindex) {
+      c.header("vary", "Accept");
+      c.header("link", '</llms.txt>; rel="alternate"; type="text/plain", </api/v1/openapi.json>; rel="service-desc", </.well-known/mcp/server-card.json>; rel="service-meta"');
+    }
+    return c.html(withNodePageMeta(withOriginHints(pageHtml(c.req.path, new URL(c.req.url).search), hints), c.req.path), isKnownPage(c.req.path) ? 200 : 404);
+  });
 }
 
 const port = Number(process.env.PORT ?? 8787);

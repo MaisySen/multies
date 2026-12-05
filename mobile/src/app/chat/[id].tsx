@@ -109,7 +109,7 @@ export default function ChannelScreen() {
           <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm, gap: space.sm }}>
             {channel.data?.topic ? <Text style={font.small}>{channel.data.topic}</Text> : null}
             {hidden ? <HiddenMessagesRow /> : null}
-            {feed.data?.hasMore ? <Button label={tr("m.chat.show_earlier_messages")} variant="ghost" loading={earlier.isPending} onPress={() => earlier.mutate()} testID="earlier" /> : null}
+            {feed.data?.hasMore ? <Button label={tr("m.chat.show_earlier_messages")} variant="ghost" loading={earlier.isPending} onPress={() => earlier.mutate(undefined, { onError: (e) => Alert.alert("Couldn't load earlier messages", e.message) })} testID="earlier" /> : null}
           </View>
         }
         ListEmptyComponent={hidden ? undefined : <EmptyState icon="message-circle" title={tr("m.chat.no_messages_yet")} body={tr("m.chat.say_hello_type_to_mention_someone")} />}

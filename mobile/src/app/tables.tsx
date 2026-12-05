@@ -2,7 +2,7 @@
  * MPAR4: Workspace Tables list & creation screen on the phone.
  */
 import { useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -37,9 +37,13 @@ export default function TablesScreen() {
   }
 
   const create = async () => {
-    const res = await actions.createTable.mutateAsync({ title: title.trim() || undefined });
-    setTitle("");
-    router.push({ pathname: "/table/[id]", params: { id: res.table.id } });
+    try {
+      const res = await actions.createTable.mutateAsync({ title: title.trim() || undefined });
+      setTitle("");
+      router.push({ pathname: "/table/[id]", params: { id: res.table.id } });
+    } catch (e) {
+      Alert.alert("Couldn't create table", e instanceof Error ? e.message : "Try again.");
+    }
   };
 
   return (

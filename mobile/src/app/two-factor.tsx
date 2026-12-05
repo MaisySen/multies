@@ -41,7 +41,7 @@ export default function TwoFactor() {
           {backup ? "Enter one of the backup codes you saved when you turned on two step sign in. Each code works once." : "Open your authenticator app and enter the 6 digit code for Multies."}
         </Text>
       </View>
-      <InsetGroup footer={!backup ? "Trusted phones skip the code for 30 days. You can remove them on the web under Security." : undefined}>
+      <InsetGroup footer={!backup ? "Trusted phones skip the code for 30 days. You can review your account devices under Security & Devices." : undefined}>
         <View style={{ padding: space.lg }}>
           <TextInput testID="code" value={code} onChangeText={setCode} autoFocus accessibilityLabel={backup ? "Backup code" : "Code"}
             keyboardType={backup ? "default" : "number-pad"} autoComplete="one-time-code" textContentType="oneTimeCode" autoCapitalize="none"

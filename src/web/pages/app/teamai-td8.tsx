@@ -56,9 +56,11 @@ export function TeamAiPage() {
   const [params, setParams] = useSearchParams();
   const tab = (TABS.find(([t]) => t === params.get("tab"))?.[0] ?? "memory") as Tab;
   const state = useQuery({ queryKey: qk.state, queryFn: () => api.get<TeamAiState>("/team-ai/state"), enabled: on, ...quickRetry });
+  if (config.isError) return <LoadError onRetry={() => void config.refetch()} />;
   if (config.data && !on) {
     return <EmptyState icon={<IconSparkle />} title="Team AI is not available yet" body="It is coming to your workspace soon." />;
   }
+  if (!config.data) return <Loading label="Loading Team AI" />;
   const s = state.data;
   const go = (t: Tab) => setParams(t === "memory" ? {} : { tab: t }, { replace: true });
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {

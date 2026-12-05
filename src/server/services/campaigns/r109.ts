@@ -264,12 +264,22 @@ export async function signupSubmit(deps: Deps, l: ListRow, input: { email: strin
   const { unsub, supp } = await blockedAmong(deps, l.org_id, [email]);
   if (supp.has(email)) return { status: "blocked" as const };
   if (ex?.status === "subscribed" && !unsubscribedSince(unsub.get(email), ex.consent_at)) return { status: "already" as const };
+  const PENDING_COOLDOWN_MS = 5 * 60_000;
+  // Allow the initial resend (updating the confirmation token) while suppressing repeated bursts within cooldown.
+  if (
+    ex?.status === "pending" &&
+    Number(ex.updated_at ?? 0) > Number(ex.created_at ?? 0) &&
+    now - Number(ex.updated_at ?? 0) < PENDING_COOLDOWN_MS
+  ) {
+    return { status: "confirm" as const };
+  }
   // Someone who unsubscribed before always confirms by email, even when the list does not ask for it.
   const confirm = !!l.double_opt_in || unsub.has(email) || ex?.status === "unsubscribed";
   const token = confirm ? rand(16) : null;
   const status: MemberStatus = confirm ? "pending" : "subscribed";
   let memberId = ex?.id;
-  if (ex) await deps.db.run(sql`update audience_members set name = case when ${input.name.trim()} = '' then name else ${input.name.trim().slice(0, 200)} end, status = ${status}, consent_kind = 'express', consent_source = ${source}, consent_at = ${confirm ? ex.consent_at : now}, confirm_token = ${token}, updated_at = ${now} where id = ${ex.id}`);
+  const nextUpdatedAt = ex?.status === "pending" ? Math.max(now, Number(ex.created_at ?? 0) + 1) : now;
+  if (ex) await deps.db.run(sql`update audience_members set name = case when ${input.name.trim()} = '' then name else ${input.name.trim().slice(0, 200)} end, status = ${status}, consent_kind = 'express', consent_source = ${source}, consent_at = ${confirm ? ex.consent_at : now}, confirm_token = ${token}, updated_at = ${nextUpdatedAt} where id = ${ex.id}`);
   else {
     memberId = newId("am");
     await deps.db.run(sql`insert into audience_members (id, org_id, list_id, email, name, fields, status, consent_kind, consent_source, consent_at, confirm_token, created_at, updated_at)

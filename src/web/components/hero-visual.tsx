@@ -22,7 +22,7 @@ export function HeroVisual() {
       <div className="relative overflow-hidden rounded-2xl border border-line-strong bg-surface/90 shadow-[0_40px_120px_-30px_rgb(0_0_0/0.9)] backdrop-blur">
         <div className="flex h-10 items-center gap-2 border-b border-line px-4">
           <span className="h-2.5 w-2.5 rounded-full bg-fill" /><span className="h-2.5 w-2.5 rounded-full bg-fill" /><span className="h-2.5 w-2.5 rounded-full bg-fill" />
-          <div className="mx-auto hidden h-6 w-72 items-center justify-center rounded-md bg-fill/60 text-[11px] text-subtle sm:flex">app.yourcompany.com/mail</div>
+          <div className="mx-auto hidden h-6 w-72 items-center justify-center rounded-md bg-fill/60 text-[11px] text-subtle sm:flex">app.northwind.com/mail</div>
         </div>
         <div className="grid grid-cols-[180px_1fr] text-left max-md:grid-cols-1">
           <aside className="space-y-0.5 border-r border-line p-3 text-[12.5px] max-md:hidden">

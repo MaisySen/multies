@@ -173,3 +173,55 @@ export async function generateDkimKeyPair(): Promise<{ publicKeyB64: string; pri
   const pem = `-----BEGIN PRIVATE KEY-----\n${toB64(pkcs8).match(/.{1,64}/g)!.join("\n")}\n-----END PRIVATE KEY-----\n`;
   return { publicKeyB64: toB64(spki), privateKeyPem: pem };
 }
+
+const sessionVerifyKeys = new Map<string, Promise<CryptoKey>>();
+function sessionVerifyKey(appSecret: string): Promise<CryptoKey> {
+  let k = sessionVerifyKeys.get(appSecret);
+  if (!k) {
+    k = subtle.importKey("raw", enc.encode(appSecret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    sessionVerifyKeys.set(appSecret, k);
+  }
+  return k;
+}
+
+/**
+ * Verifies a Better Auth signed session cookie (`__Secure-mymail.session_token` or
+ * `mymail.session_token`) using HMAC-SHA256 over the token payload. Returns a short
+ * bucket identifier on signature validity, or `null` when missing/forged.
+ */
+export async function verifySessionCookieToken(
+  cookieHeader: string | undefined,
+  appSecret: string,
+): Promise<string | null> {
+  if (!cookieHeader || !appSecret) return null;
+  let secureRaw: string | null = null;
+  let plainRaw: string | null = null;
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq).trim();
+    if (name === "__Secure-mymail.session_token") secureRaw = part.slice(eq + 1).trim();
+    else if (name === "mymail.session_token") plainRaw = part.slice(eq + 1).trim();
+  }
+  const raw = secureRaw ?? plainRaw;
+  if (!raw) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  const dot = decoded.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const token = decoded.slice(0, dot);
+  const sigB64 = decoded.slice(dot + 1);
+  if (!token || !sigB64) return null;
+  try {
+    const sigBytes = fromB64(sigB64);
+    const key = await sessionVerifyKey(appSecret);
+    const ok = await subtle.verify("HMAC", key, sigBytes, enc.encode(token));
+    return ok ? token.slice(0, 24) : null;
+  } catch {
+    return null;
+  }
+}

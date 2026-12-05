@@ -13,7 +13,7 @@ import { useConfig } from "@/web/lib/queries";
 import { authProvidersQuery } from "@/web/lib/auth-providers";
 import { useStartDemo } from "@/web/lib/demo";
 import { DemoPausedNote } from "@/web/components/demo-paused";
-import { SocialSignInButtons } from "@/web/components/social-sign-in";
+import { SOCIAL_LABELS, SocialSignInButtons, visibleSocialConnections } from "@/web/components/social-sign-in";
 import { GitHubLogo, GoogleSignInButton, ProviderButton } from "@/web/components/google-button";
 import { browserTimeZone } from "@/web/lib/format";
 import { cleanLocale, guessCountry } from "@/shared/locale";
@@ -82,6 +82,7 @@ export async function startIdentitySignIn(which: "signin" | "signup", opts: { ne
  */
 function IdentityButtons({ mode, showDivider }: { mode: "signin" | "signup"; showDivider: boolean }) {
   const [params] = useSearchParams();
+  const config = useConfig();
   const [busy, setBusy] = useState<"signin" | "signup" | null>(null);
   const go = async (which: "signin" | "signup") => {
     setBusy(which);
@@ -92,6 +93,10 @@ function IdentityButtons({ mode, showDivider }: { mode: "signin" | "signup"; sho
   const secondary = primary === "signin" ? "signup" : "signin";
   // R40 (MB-213): the sign up heading already says "Create your account"; the button says what it does.
   const label = { signin: tr("auth.continue_with_multies"), signup: tr("auth.sign_up_with_email") };
+  const activeSocials = visibleSocialConnections(config.data?.socialConnections).map((id) => SOCIAL_LABELS[id]);
+  const authMethodHint = activeSocials.length
+    ? `Use your email, a one-time code, a passkey, or your ${activeSocials.join(" or ")} account.`
+    : "Use your email, a one-time code, or a passkey.";
   return (
     <div className="mt-6 space-y-2">
       <Button className="w-full" size="lg" loading={busy === primary} onClick={() => go(primary)} data-testid="idp-primary">{label[primary]}</Button>
@@ -105,12 +110,12 @@ function IdentityButtons({ mode, showDivider }: { mode: "signin" | "signup"; sho
           </summary>
           <div className="space-y-2 pt-2">
             <SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} />
-            <p className="pt-1 text-center text-xs text-subtle">{tr("auth.use_your_email_a_one_time_code_a_passkey_or_your")}</p>
+            <p className="pt-1 text-center text-xs text-subtle">{authMethodHint}</p>
           </div>
         </details>
       ) : <>
         <div className="pt-2"><SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} /></div>
-        <p className="pt-1 text-center text-xs text-subtle">{tr("auth.use_your_email_a_one_time_code_a_passkey_or_your")}</p>
+        <p className="pt-1 text-center text-xs text-subtle">{authMethodHint}</p>
       </>}
       {showDivider && <div className="flex items-center gap-3 pt-2 text-xs text-subtle"><span className="h-px flex-1 bg-line" />or use your password<span className="h-px flex-1 bg-line" /></div>}
     </div>
@@ -345,18 +350,21 @@ function PasskeySignIn() {
 function SignInFailed({ idp }: { idp: boolean }) {
   const [params] = useSearchParams();
   const [busy, setBusy] = useState(false);
+  const [retryErr, setRetryErr] = useState<string | null>(null);
   const reason = params.get("error");
   const text = reason === "verify" ? "We couldn't confirm that link. It may have expired. Sign in and we'll send a new one."
     : reason === "server" ? "We couldn't finish signing you in because Multies was busy. Try again."
     : "We couldn't finish signing you in. Try again.";
   const retry = async () => {
     setBusy(true);
+    setRetryErr(null);
     if (!idp) { window.location.assign(`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`); return; }
-    try { await startIdentitySignIn("signin", { next: params.get("next"), email: params.get("email") }); } catch { setBusy(false); }
+    try { await startIdentitySignIn("signin", { next: params.get("next"), email: params.get("email") }); }
+    catch (err) { setRetryErr(err instanceof Error ? err.message : "Could not reach sign-in provider. Try again."); setBusy(false); }
   };
   return (
     <div role="alert" data-testid="signin-failed" className="mt-4 rounded-xl border border-bad/25 bg-bad-soft px-3.5 py-3 text-sm text-bad">
-      <p>{text}</p>
+      <p>{retryErr ?? text}</p>
       <Button size="sm" variant="secondary" className="mt-2.5" loading={busy} onClick={retry} data-testid="signin-try-again">{tr("common.try_again")}</Button>
     </div>
   );

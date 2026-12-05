@@ -55,7 +55,7 @@ const AgentMessage = z.object({
   text: z.string(), latestText: z.string().openapi({ description: "The new part of the message: quoted history and signature removed." }), html: z.string().nullable(),
   codes: z.array(z.string()).openapi({ description: "One-time codes found in the message. Empty for Multies' own mail (see withheld).", example: ["482913"] }),
   links: z.array(z.string()),
-  withheld: z.literal("platform_mail").optional().openapi({ description: "AIS1: Multies' own mail (an invite, an email confirmation, a password reset). Its text, html, codes and links are hidden from agents and keys; a person reads it in the app." }),
+  withheld: z.literal("platform_mail").optional().openapi({ description: "Multies system mail (an invite, an email confirmation, a password reset). Its text, html, codes and links are withheld from agents and keys; a person reads it in the app." }),
   attachments: z.array(z.object({ id: z.string(), filename: z.string(), contentType: z.string(), sizeBytes: z.number(), url: z.string().nullable() })),
   sentBy: z.object({ type: z.enum(["agent", "person", "external"]), agentId: z.string().optional(), name: z.string().nullable().optional(), userId: z.string().nullable().optional() }),
   auth: z.unknown().nullable(),

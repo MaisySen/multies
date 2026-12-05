@@ -172,7 +172,7 @@ function ArticlesTab({ c, onPublish }: { c: CenterOut; onPublish: () => void }) 
           <tbody className="divide-y divide-line">
             {rows.map((a) => (
               <tr key={a.id} className="transition-colors hover:bg-hover/50">
-                <td className="max-w-0 px-4 py-3"><a className="line-clamp-2 font-medium hover:underline" href={link(a)} target="_blank" rel="noreferrer">{a.title}</a>{a.summary && <p className="truncate text-xs text-muted">{a.summary}</p>}</td>
+                <td className="max-w-0 px-4 py-3">{c.url ? <a className="line-clamp-2 font-medium hover:underline" href={link(a)} target="_blank" rel="noreferrer">{a.title}</a> : <span className="line-clamp-2 font-medium">{a.title}</span>}{a.summary && <p className="truncate text-xs text-muted">{a.summary}</p>}</td>
                 <td className="truncate px-3 py-3 text-muted">{a.categoryId ? catName.get(a.categoryId) ?? "" : <span className="text-subtle">None</span>}</td>
                 <td className="px-3 py-3">{status(a)}</td>
                 <td className="px-3 py-3 whitespace-nowrap text-muted">{helpful(a)}</td>
@@ -186,7 +186,7 @@ function ArticlesTab({ c, onPublish }: { c: CenterOut; onPublish: () => void }) 
       <ul className="grid gap-2 md:hidden" aria-label="Articles">
         {rows.map((a) => (
           <li key={a.id}><Card className="p-4">
-            <a className="font-medium hover:underline" href={link(a)} target="_blank" rel="noreferrer">{a.title}</a>
+            {c.url ? <a className="font-medium hover:underline" href={link(a)} target="_blank" rel="noreferrer">{a.title}</a> : <span className="font-medium">{a.title}</span>}
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">{status(a)}{a.categoryId && <span>{catName.get(a.categoryId)}</span>}<span className="inline-flex items-center gap-1"><IconEye className="h-3.5 w-3.5" aria-hidden />{a.views}</span>{helpful(a)}</div>
             {c.canEdit && <div className="mt-2 border-t border-line pt-2">{actions(a)}</div>}
           </Card></li>

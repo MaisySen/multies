@@ -5,6 +5,7 @@ import { versionPayload } from "@/server/routes/web-meta-r32";
 import { DOCS_MD, LLMS_FULL_TXT, LLMS_TXT } from "@/server/generated/llms.generated";
 import { buildLlms, LINKS, MD_RULE, PUBLIC_DOCS, renderModule, SITE } from "../scripts/build-llms";
 import { WEB_META_PATHS } from "@/server/routes/web-meta-r32";
+import { isKnownPage } from "@/shared/known-routes";
 import { compareRelease, POLL_MS, watchRelease, type VersionInfo } from "@/web/lib/update-check";
 import { firstOpenStatus, snoozePresets } from "@/web/pages/app/work/triage";
 
@@ -92,7 +93,11 @@ describe("R32 llms.txt", () => {
       expect(u.startsWith(SITE + "/")).toBe(true);
       const path = new URL(u).pathname;
       expect([...LINKS.map((l) => l.path), ...PUBLIC_DOCS.map((d) => d.path)]).toContain(path); // R33: the .md docs pages
-      if (path === "/" || path === "/developers/mcp" || path === "/trust" || path === "/privacy") continue; // SPA pages are served by the static assets (R36: the MCP tools page; its .md copy is checked here)
+      const serverServed = path.startsWith("/.well-known/") || path.startsWith("/api/") || path.endsWith(".md") || path === "/llms.txt" || path === "/llms-full.txt";
+      if (!serverServed) {
+        expect(isKnownPage(path), path).toBe(true);
+        continue;
+      }
       const r = await ctx.app.request(path, { headers: { host: "localhost" } });
       expect(r.status, path).toBe(200);
     }

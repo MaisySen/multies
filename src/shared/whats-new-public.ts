@@ -5,6 +5,7 @@
 import { WHATS_NEW, type WhatsNewEntry } from "./whats-new";
 
 export const WHATS_NEW_EARLIER: readonly WhatsNewEntry[] = [
+  { id: "2026-11-03-polish-phone-themes", date: "2026-11-03", title: "Easier to tap, clearer in every theme", body: "Buttons, tabs and filters are easier to tap on phones, colours follow your theme in light, dark and Forest, and big numbers read with commas, like 1,500 due today. Rows you add to a table take your typing straight away." },
   { id: "2026-11-03-video-recording-plus", date: "2026-11-03", title: "Pause, speaker view and safer call videos", body: "Pause and resume a call video while everyone sees it is paused, and switch between speaker and gallery view as you record. The chat and transcript save next to the video, and if the tab crashes, Recover last recording brings it back from this device." },
   { id: "2026-11-03-video-recording", date: "2026-11-03", title: "Save a video of your calls", body: "Owners and admins can save a video of the whole call, with every camera, shared screen and voice, straight to their own device. Nothing is uploaded, and everyone in the call sees a Recording banner." },
   { id: "2026-11-03-polish-devices", date: "2026-11-03", title: "Devices, clearer errors and quicker search", body: "Account and security lists every device you are signed in on, even hours after you sign in. Notifications, Billing and Meetings say when they could not load and offer Retry, and Ctrl K finds your contacts by name or email." },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { appHref } from "@/web/layouts/shell-nav"; // R121: Mail setup lives in Settings when P2 is on
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,6 +58,9 @@ export function DomainDetailPage() {
     queryFn: () => api.get<{ setup: DomainDnsSetup }>(`/domains/${id}/dns-setup`).then((r) => r.setup),
   });
 
+  const verifyRef = useRef(verify);
+  verifyRef.current = verify;
+
   // Auto-verify right after returning from Domain Connect Sync UX.
   useEffect(() => {
     if (searchParams.get("dc") !== "done" || !d) return;
@@ -65,15 +68,17 @@ export function DomainDetailPage() {
     next.delete("dc");
     setSearchParams(next, { replace: true });
     toast.info("Returned from DNS provider. Checking your records...");
-    if (!verify.isPending) verify.mutate();
-  }, [searchParams, setSearchParams, d, verify]);
+    if (!verifyRef.current.isPending) verifyRef.current.mutate();
+  }, [searchParams, setSearchParams, d]);
 
   // While pending, re-check automatically every 30 seconds.
+  const domainId = d?.id;
+  const domainStatus = d?.status;
   useEffect(() => {
-    if (!d || d.status === "verified") return;
-    const t = setInterval(() => { if (!document.hidden && !verify.isPending) verify.mutate(); }, 30_000);
+    if (!domainId || domainStatus === "verified") return;
+    const t = setInterval(() => { if (!document.hidden && !verifyRef.current.isPending) verifyRef.current.mutate(); }, 30_000);
     return () => clearInterval(t);
-  }, [d, verify]);
+  }, [domainId, domainStatus]);
 
   if (error) return <Card className="p-6 text-sm text-bad">{error instanceof ApiError && error.status === 404 ? "This domain doesn't exist in your workspace." : error.message}</Card>;
   if (isPending || !d) return <div className="space-y-4"><Skeleton className="h-8 w-64" /><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>;

@@ -7,7 +7,7 @@ import { SWITCH_SLUGS } from "./switch-sources";
 import { AREA_SLUGS } from "./marketing-areas";
 
 const EXACT = new Set([
-  "/", "/mousy", "/pricing", "/agents", "/developers", "/developers/mcp", "/check", "/trust", "/security", "/status", "/changelog", "/privacy", "/support", "/delete-account", "/terms", "/acceptable-use", "/dpa",
+  "/", "/mousy", "/download", "/mobile", "/pricing", "/agents", "/developers", "/developers/mcp", "/check", "/trust", "/security", "/status", "/changelog", "/privacy", "/support", "/delete-account", "/terms", "/acceptable-use", "/dpa",
   "/login", "/signup", "/forgot-password", "/reset-password", "/email-verified", "/guest", "/thanks", "/contact", "/thank-you", "/oauth/authorize",
   "/mnet/authorize", "/mnet/devices",
 ]);

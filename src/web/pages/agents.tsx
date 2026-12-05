@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { SITE_URL } from "@/web/components/seo-meta";
 import { IconAgent, IconArrowRight, IconCheck, IconClipboardCheck, IconFileCode, IconKey, IconRadio, IconShieldCheck } from "@/web/components/ui/icon";
 import { useState } from "react";
@@ -179,7 +180,7 @@ data: {"type":"message.received","data":{"subject":"Your code",
             </tbody>
           </table>
         </div>
-        <a href="/developers/mcp" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-hover hover:underline">See every tool, with scopes and examples <IconArrowRight className="h-4 w-4" aria-hidden /></a>
+        <Link to="/developers/mcp" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-hover hover:underline">See every tool, with scopes and examples <IconArrowRight className="h-4 w-4" aria-hidden /></Link>
       </section>
 
       <section className="border-t border-line" aria-labelledby="guardrails">
@@ -194,7 +195,7 @@ data: {"type":"message.received","data":{"subject":"Your code",
               </div>
             ))}
           </div>
-          <p className="mt-10 text-sm text-muted">Free: 3 agent inboxes and 3,000 agent messages a month. Each extra agent inbox is A$1 a month and adds 1,000 messages. <a className="text-brand-hover underline underline-offset-2" href="/pricing">See pricing</a>.</p>
+          <p className="mt-10 text-sm text-muted">Free: 3 agent inboxes and 3,000 agent messages a month. Each extra agent inbox is A$1 a month and adds 1,000 messages. <Link className="text-brand-hover underline underline-offset-2" to="/pricing">See pricing</Link>.</p>
         </div>
       </section>
     </>

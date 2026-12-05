@@ -14,6 +14,7 @@ import { Button } from "@/web/components/ui/button";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Select, Textarea, TimeInput } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { AddressCard, useMapsOn } from "./maps-r115"; // R115
 
 type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
@@ -53,9 +54,11 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
     }
   }, [page.isSuccess, page.data, draft]);
 
+  if (config.isError) return <LoadError onRetry={() => void config.refetch()} />;
   if (config.isSuccess && !enabled) {
     return <Card><EmptyState icon={<IconCalendarClock />} title="Booking pages are off" body="Booking pages aren't switched on for this server yet. Ask whoever runs it to switch them on." /></Card>;
   }
+  if (page.isError) return <LoadError onRetry={() => void page.refetch()} />;
   if (!draft) return <Skeleton className="h-64" />;
 
   const set = <K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) => setDraft({ ...draft, [k]: v });
@@ -141,7 +144,8 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
 
       <section aria-labelledby="bk-upcoming" className="space-y-3">
         <h2 id="bk-upcoming" className="text-[15px] font-semibold">Upcoming bookings</h2>
-        {bookings.isLoading ? <Skeleton className="h-16" /> : !bookings.data?.length ? (
+        {bookingPages.isError ? <LoadError onRetry={() => void bookingPages.refetch()} />
+          : bookings.isLoading ? <Skeleton className="h-16" /> : !bookings.data?.length ? (
           <Card><EmptyState icon={<IconCalendarClock />} title="No bookings yet" body="When someone picks a time on your page it shows here and in Meetings." /></Card>
         ) : (
           <Card className="divide-y divide-line">

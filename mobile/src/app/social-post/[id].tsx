@@ -89,7 +89,7 @@ export default function SocialPost() {
               <TargetRow key={`${t.accountId}:${t.target ?? ""}`} t={t} variant="full" canManage={canManage} last={i === post.targets.length - 1}
                 time={t.sentAt ? new Date(t.sentAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : null}
                 textOnly={!!post.imageUrl && SOCIAL_NETWORKS[t.app]?.image === "none"}
-                onReconnect={() => reconnect.mutate(t.accountId)} reconnecting={reconnect.isPending && reconnect.variables === t.accountId}
+                onReconnect={() => reconnect.mutate(t.accountId, { onError: (e) => { warning(); showSocialToast(plainError(e)); } })} reconnecting={reconnect.isPending && reconnect.variables === t.accountId}
                 onRetry={doRetry} retrying={retry.isPending} />
             ))}
           </View>
@@ -98,7 +98,7 @@ export default function SocialPost() {
         {canManage ? (
           <View style={{ gap: space.sm }}>
             {anyFailed ? <Button label="Try again" icon="refresh-cw" variant="secondary" loading={retry.isPending} disabled={offline} onPress={doRetry} testID="post-retry" /> : null}
-            {post.status === "scheduled" ? <Button label="Cancel post" variant="secondary" loading={cancel.isPending} disabled={offline} onPress={() => cancel.mutate(post.id)} testID="post-cancel" /> : null}
+            {post.status === "scheduled" ? <Button label="Cancel post" variant="secondary" loading={cancel.isPending} disabled={offline} onPress={() => cancel.mutate(post.id, { onError: (e) => { warning(); showSocialToast(plainError(e)); } })} testID="post-cancel" /> : null}
             {post.status !== "sending" ? <Button label="Delete post" icon="trash-2" variant="danger" disabled={offline || remove.isPending} onPress={() => setConfirm(true)} testID="post-delete" /> : null}
           </View>
         ) : null}

@@ -1,10 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
+import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
 import type { AuthContext, Deps } from "../context";
 import { domains, members, organizations, orgSsoDomains, orgSsoProviders, sessions, users } from "../db/schema";
 import { authFor } from "../auth";
 import { decryptSecret, encryptSecret, fromB64, hmacSha256Hex, newId, randomToken, safeEqual, toB64 } from "../lib/crypto";
 import { badRequest, conflict, forbidden, HttpError, notFound, planLimit, unauthorized } from "../lib/errors";
 import { requirePerson } from "../lib/actor-kind";
+import { assertPublicHost, checkUrlShape, UnsafeUrlError } from "../lib/safe-fetch";
+import { verifySamlResponse } from "../lib/saml-xmldsig";
 import { audit } from "./audit";
 import { getPlan, assertPlanFeature } from "./plans";
 import { seatsUsed as seatCounts } from "./team";
@@ -151,14 +154,14 @@ function validateUrlOptional(u: string | null | undefined, label: string): strin
   if (!s) return null;
   let parsed: URL;
   try {
-    parsed = new URL(s);
-  } catch {
-    throw badRequest(`${label} must be a valid URL.`);
+    parsed = checkUrlShape(s);
+  } catch (err) {
+    throw badRequest(err instanceof UnsafeUrlError ? `${label} must point to a public https:// host.` : `${label} must be a valid URL.`);
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw badRequest(`${label} must use https:// or http://.`);
+  if (parsed.protocol !== "https:") {
+    throw badRequest(`${label} must use https://.`);
   }
-  return s;
+  return parsed.toString();
 }
 
 function cleanRole(role: string | undefined): string {
@@ -521,7 +524,10 @@ async function resolveOrProvisionSsoMember(
   } catch {
     allowedDomains = [];
   }
-  if (allowedDomains.length && !allowedDomains.includes(domain)) {
+  if (!allowedDomains.length) {
+    throw forbidden("This SSO connection has no verified domains configured. Ask a workspace admin to attach an email domain.");
+  }
+  if (!allowedDomains.includes(domain)) {
     throw forbidden(`Your email domain "${domain}" is not enabled for this SSO connection.`);
   }
 
@@ -541,7 +547,7 @@ async function resolveOrProvisionSsoMember(
       updatedAt: now,
     });
     user = (await deps.db.select().from(users).where(eq(users.id, uid)).get())!;
-  } else if (!user.emailVerified) {
+  } else if (!user.emailVerified && allowedDomains.includes(domain)) {
     await deps.db.update(users).set({ emailVerified: true, updatedAt: deps.now() }).where(eq(users.id, user.id));
   }
 
@@ -603,15 +609,53 @@ async function resolveOrProvisionSsoMember(
   return { userId: user.id, headers: created.headers, orgId: provider.orgId };
 }
 
-function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
-  const parts = jwt.split(".");
-  if (parts.length < 2) return null;
+async function guardedOidcFetch(deps: Deps, rawUrl: string, label: string, init: RequestInit): Promise<Response> {
+  let url: URL;
   try {
-    const b64 = parts[1]!.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (parts[1]!.length % 4)) % 4);
-    return JSON.parse(new TextDecoder().decode(fromB64(b64))) as Record<string, unknown>;
+    url = checkUrlShape(rawUrl);
+    if (url.protocol !== "https:") throw new UnsafeUrlError(`${label} must use https://.`);
+    await assertPublicHost(deps.fetch, url.hostname);
   } catch {
-    return null;
+    throw new HttpError(400, "invalid_sso_url", `${label} must point to a public https:// endpoint.`);
   }
+  const res = await deps.fetch(url.toString(), { ...init, redirect: "manual" });
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel();
+    throw new HttpError(401, "sso_exchange_failed", `${label} attempted an unexpected redirect.`);
+  }
+  return res;
+}
+
+async function resolveOidcJwks(deps: Deps, issuerUrl: string): Promise<{ jwks: JSONWebKeySet; issuer: string }> {
+  const trimmed = issuerUrl.replace(/\/+$/, "");
+  const discRes = await guardedOidcFetch(deps, `${trimmed}/.well-known/openid-configuration`, "OIDC discovery URL", {
+    headers: { accept: "application/json" },
+  });
+  let jwksUri = `${trimmed}/.well-known/jwks.json`;
+  let expectedIssuer = trimmed;
+  if (discRes.ok) {
+    const disc = (await discRes.json()) as { jwks_uri?: string; issuer?: string };
+    if (typeof disc.jwks_uri === "string" && disc.jwks_uri.startsWith("https://")) {
+      jwksUri = disc.jwks_uri;
+    }
+    if (typeof disc.issuer === "string" && disc.issuer.trim()) {
+      expectedIssuer = disc.issuer.trim();
+    }
+  } else {
+    await discRes.body?.cancel();
+  }
+  const jwksRes = await guardedOidcFetch(deps, jwksUri, "OIDC JWKS URL", {
+    headers: { accept: "application/json" },
+  });
+  if (!jwksRes.ok) {
+    await jwksRes.body?.cancel();
+    throw unauthorized("Failed to fetch OIDC signing keys (JWKS).");
+  }
+  const jwks = (await jwksRes.json()) as JSONWebKeySet;
+  if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length === 0) {
+    throw unauthorized("OIDC JWKS endpoint returned no verification keys.");
+  }
+  return { jwks, issuer: expectedIssuer };
 }
 
 export async function completeOidcCallback(
@@ -628,7 +672,7 @@ export async function completeOidcCallback(
   if (!parsed || parsed.pid !== provider.id || parsed.exp < deps.now().getTime()) {
     throw new HttpError(400, "invalid_sso_state", "Sign-in state expired or invalid. Try signing in again.");
   }
-  if (stateCookie && !safeEqual(stateCookie, state)) {
+  if (!stateCookie || !safeEqual(stateCookie, state)) {
     throw new HttpError(400, "invalid_sso_state", "Sign-in state mismatch. Try signing in again.");
   }
   if (!provider.tokenUrl || !provider.clientId) throw badRequest("OIDC provider configuration is incomplete.");
@@ -643,12 +687,13 @@ export async function completeOidcCallback(
     ...(secret ? { client_secret: secret } : {}),
   });
 
-  const tokRes = await deps.fetch(provider.tokenUrl, {
+  const tokRes = await guardedOidcFetch(deps, provider.tokenUrl, "Token URL", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
     body: body.toString(),
   });
   if (!tokRes.ok) {
+    await tokRes.body?.cancel();
     throw new HttpError(401, "sso_exchange_failed", "The identity provider rejected the authorization code.");
   }
   const tokJson = (await tokRes.json()) as { access_token?: string; id_token?: string };
@@ -656,18 +701,39 @@ export async function completeOidcCallback(
   let name: string | undefined;
 
   if (tokJson.id_token) {
-    const claims = decodeJwtPayload(tokJson.id_token);
-    if (claims && typeof claims.email === "string") email = claims.email;
-    if (claims && typeof claims.name === "string") name = claims.name;
+    if (!provider.issuerUrl) {
+      throw unauthorized("OIDC Issuer URL must be configured to verify id_token signatures.");
+    }
+    const { jwks, issuer } = await resolveOidcJwks(deps, provider.issuerUrl);
+    try {
+      const { payload } = await jwtVerify(tokJson.id_token, createLocalJWKSet(jwks), {
+        audience: provider.clientId,
+        issuer,
+        currentDate: deps.now(),
+      });
+      if (payload.email_verified === false) {
+        throw unauthorized("Identity provider account email is not verified.");
+      }
+      if (typeof payload.email === "string") email = payload.email;
+      if (typeof payload.name === "string") name = payload.name;
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw unauthorized("OIDC ID token signature or claims verification failed.");
+    }
   }
   if ((!email || !name) && provider.userinfoUrl && tokJson.access_token) {
-    const uiRes = await deps.fetch(provider.userinfoUrl, {
+    const uiRes = await guardedOidcFetch(deps, provider.userinfoUrl, "Userinfo URL", {
       headers: { authorization: `Bearer ${tokJson.access_token}`, accept: "application/json" },
     });
     if (uiRes.ok) {
-      const ui = (await uiRes.json()) as { email?: string; name?: string; preferred_username?: string };
+      const ui = (await uiRes.json()) as { email?: string; email_verified?: boolean; name?: string; preferred_username?: string };
+      if (ui.email_verified === false) {
+        throw unauthorized("Identity provider account email is not verified.");
+      }
       email = email ?? ui.email ?? ui.preferred_username;
       name = name ?? ui.name;
+    } else {
+      await uiRes.body?.cancel();
     }
   }
   if (!email) throw unauthorized("The identity provider did not provide an email address.");
@@ -680,19 +746,6 @@ export async function completeOidcCallback(
   };
 }
 
-function normalizePemBody(pemOrB64: string): string {
-  return pemOrB64
-    .replace(/-----BEGIN[^-]+-----/g, "")
-    .replace(/-----END[^-]+-----/g, "")
-    .replace(/\s+/g, "");
-}
-
-function xmlTextBetween(xml: string, localName: string): string | null {
-  const re = new RegExp(`<(?:[\\w-]+:)?${localName}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${localName}>`, "i");
-  const m = re.exec(xml);
-  return m ? m[1]!.trim() : null;
-}
-
 export async function completeSamlAcs(
   deps: Deps,
   orgSlugOrId: string,
@@ -701,11 +754,12 @@ export async function completeSamlAcs(
   ip?: string | null,
 ) {
   const org = await deps.db
-    .select({ id: organizations.id })
+    .select({ id: organizations.id, slug: organizations.slug })
     .from(organizations)
     .where(eq(organizations.slug, orgSlugOrId))
     .get();
   const orgId = org?.id ?? orgSlugOrId;
+  const orgSlug = org?.slug ?? orgSlugOrId;
   const provider = await deps.db
     .select()
     .from(orgSsoProviders)
@@ -715,6 +769,9 @@ export async function completeSamlAcs(
     .get();
   if (!provider) throw notFound("SAML SSO provider");
   if (!samlResponseB64) throw badRequest("Missing SAMLResponse payload.");
+  if (!provider.samlCertPem?.trim()) {
+    throw unauthorized("SAML identity provider X.509 certificate is not configured.");
+  }
 
   let xml: string;
   try {
@@ -723,29 +780,16 @@ export async function completeSamlAcs(
   } catch {
     throw badRequest("Malformed SAMLResponse encoding.");
   }
-  if (!/StatusCode\b[^>]*Value="urn:oasis:names:tc:SAML:2\.0:status:Success"/i.test(xml)) {
-    throw unauthorized("SAML response did not indicate Success.");
-  }
 
-  if (provider.samlCertPem) {
-    const certMatch = xmlTextBetween(xml, "X509Certificate");
-    if (certMatch && normalizePemBody(certMatch) !== normalizePemBody(provider.samlCertPem)) {
-      throw unauthorized("SAML response X.509 certificate does not match the configured IdP certificate.");
-    }
-  }
-
-  let email = xmlTextBetween(xml, "NameID");
-  if (!email || !email.includes("@")) {
-    const attrRe = /<(?:[\w-]+:)?Attribute\b[^>]*Name="(?:email|mail|http:\/\/schemas\.xmlsoap\.org\/ws\/2005\/05\/identity\/claims\/emailaddress)"[^>]*>[\s\S]*?<(?:[\w-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[\w-]+:)?AttributeValue>/i;
-    const m = attrRe.exec(xml);
-    if (m) email = m[1]!.trim();
-  }
-  if (!email || !email.includes("@")) {
-    throw unauthorized("SAML assertion is missing an email NameID or email attribute.");
-  }
-
-  const nameAttrRe = /<(?:[\w-]+:)?Attribute\b[^>]*Name="(?:displayName|name|http:\/\/schemas\.xmlsoap\.org\/ws\/2005\/05\/identity\/claims\/name)"[^>]*>[\s\S]*?<(?:[\w-]+:)?AttributeValue\b[^>]*>([^<]+)<\/(?:[\w-]+:)?AttributeValue>/i;
-  const name = nameAttrRe.exec(xml)?.[1]?.trim() ?? null;
+  const base = deps.config.appUrl.replace(/\/+$/, "");
+  const verified = await verifySamlResponse({
+    xml,
+    certPem: provider.samlCertPem,
+    expectedIssuer: provider.samlEntityId,
+    acceptedAudiences: [`${base}/api/sso/metadata/${orgSlug}`, `${base}/api/sso/saml/${orgSlug}`],
+    acceptedRecipients: [`${base}/api/sso/saml/${orgSlug}/acs`, `${base}/api/sso/saml/${orgId}/acs`],
+    nowMs: deps.now().getTime(),
+  });
 
   let next = "/app/my-work";
   if (relayState) {
@@ -753,7 +797,7 @@ export async function completeSamlAcs(
     if (st && st.next) next = safeNextPath(st.next);
   }
 
-  const session = await resolveOrProvisionSsoMember(deps, provider, email, name, ip);
+  const session = await resolveOrProvisionSsoMember(deps, provider, verified.email, verified.name, ip);
   return {
     headers: session.headers,
     orgId: session.orgId,

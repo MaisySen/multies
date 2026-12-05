@@ -106,22 +106,25 @@ export default function AgentsScreen() {
 
             {memberList.length ? (
               <InsetGroup header="Workspace Agent Members">
-                {memberList.map((m) => (
+                {memberList.map((m) => {
+                  const isPaused = typeof m.disabled === "boolean" ? m.disabled : !!m.paused;
+                  return (
                   <GroupRow
                     key={m.userId}
                     icon="cpu"
                     tile="purple"
                     label={m.name}
-                    sub={m.title ?? m.email}
-                    value={m.paused ? "Paused" : "Active"}
+                    sub={m.inbox?.address || m.title || m.email || undefined}
+                    value={isPaused ? "Paused" : "Active"}
                     toggle={{
-                      value: !m.paused,
+                      value: !isPaused,
                       disabled: toggleMember.isPending && toggleMember.variables?.userId === m.userId,
-                      onChange: () => flipMember(m.userId, !!m.paused),
+                      onChange: () => flipMember(m.userId, isPaused),
                     }}
                     testID={`team-agent-${m.userId}`}
                   />
-                ))}
+                  );
+                })}
               </InsetGroup>
             ) : null}
           </>

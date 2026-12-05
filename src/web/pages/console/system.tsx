@@ -102,6 +102,7 @@ function Integrations({ s }: { s: SystemSnapshot }) {
   const webTest = useMutation({
     mutationFn: sendSentryTest,
     onSuccess: (id) => (id ? toast.success("Web test event sent", { description: `Sentry event ${id}` }) : toast("Sentry isn't configured for the web app")),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not send Sentry test event."),
   });
   return (
     <div className="space-y-3">

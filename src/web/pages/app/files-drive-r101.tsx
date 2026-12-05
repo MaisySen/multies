@@ -427,7 +427,7 @@ function DriveEmpty({ view, q, tag, inFolder, canAdd, isAdmin, onUpload, onFolde
 function Thumb({ it, big }: { it: DriveItem; big?: boolean }) {
   const [failed, setFailed] = useState(false);
   const img = it.kind === "file" && previewKind(it.contentType, it.name) === "image" && !failed && it.sizeBytes <= 8 * 1024 * 1024;
-  if (img) return <img src={contentUrl(it.id, { inline: true })} alt="" loading="lazy" onError={() => setFailed(true)} className={cn("shrink-0 rounded-lg bg-fill object-cover", big ? "aspect-[4/3] w-full" : "h-8 w-8")} />;
+  if (img) return <img src={contentUrl(it.id, { inline: true })} alt="" width={big ? 320 : 32} height={big ? 240 : 32} loading="lazy" onError={() => setFailed(true)} className={cn("shrink-0 rounded-lg bg-fill object-cover", big ? "aspect-[4/3] w-full" : "h-8 w-8")} />;
   return <span className={cn("grid shrink-0 place-items-center rounded-lg bg-fill text-muted", big ? "aspect-[4/3] w-full" : "h-8 w-8")}>{iconFor(it, big ? "h-7 w-7" : "h-4 w-4")}</span>;
 }
 
@@ -650,7 +650,7 @@ function FilePreview({ it, isAdmin }: { it: DriveItem; isAdmin: boolean }) {
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-fill text-muted">{iconFor(it, "h-6 w-6")}</span>
           <p className="mt-3 text-[13.5px] font-medium">{it.kind === "folder" ? tr("mail.folder") : kind === "office" ? tr("files.no_preview_for_this_office_file_yet") : tr("files.no_preview_for_this_kind_of_file")}</p>
           <p className="mt-1 text-xs text-subtle">{it.kind === "folder" ? tr("files.open_it_from_the_list_to_see_what_is_inside") : kind === "office" ? tr("files.download_it_or_turn_it_into_a_pdf_in_tools_conve") : tr("files.download_it_to_open_it_on_your_device")}</p>
-          {kind === "office" && <a href="/app/tools/convert" className="mt-3 inline-block text-[13px] text-brand-hover hover:underline">{tr("files.open_convert")}</a>}
+          {kind === "office" && <Link to="/app/tools/convert" className="mt-3 inline-block text-[13px] text-brand-hover hover:underline">{tr("files.open_convert")}</Link>}
         </div>
       )}
       {it.space === "brand" && kind === "image" && <BrandUse it={it} />}

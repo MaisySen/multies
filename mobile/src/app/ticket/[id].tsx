@@ -3,7 +3,7 @@
  * macros, mail thread handoff or web chat reply/internal note, and requester history).
  */
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -80,6 +80,7 @@ export default function TicketDetailScreen() {
           setReplyText("");
           setAsNote(false);
         },
+        onError: (e) => Alert.alert("Couldn't send reply", e.message),
       },
     );
   };
@@ -123,7 +124,7 @@ export default function TicketDetailScreen() {
                 <Pressable
                   onPress={() => {
                     tick();
-                    actions.markRead.mutate(ticket.id);
+                    actions.markRead.mutate(ticket.id, { onError: (e) => Alert.alert("Couldn't mark read", e.message) });
                   }}
                   style={st.inlineBtn}
                   testID="ticket-mark-read"
@@ -144,7 +145,7 @@ export default function TicketDetailScreen() {
                   key={s}
                   onPress={() => {
                     tick();
-                    actions.patchTicket.mutate({ status: s });
+                    actions.patchTicket.mutate({ status: s }, { onError: (e) => Alert.alert("Couldn't update status", e.message) });
                   }}
                   style={[st.pill, active && st.pillActive]}
                   accessibilityRole="button"
@@ -167,7 +168,7 @@ export default function TicketDetailScreen() {
                   key={p}
                   onPress={() => {
                     tick();
-                    actions.patchTicket.mutate({ priority: p });
+                    actions.patchTicket.mutate({ priority: p }, { onError: (e) => Alert.alert("Couldn't update priority", e.message) });
                   }}
                   style={[st.pill, active && st.pillActive]}
                   accessibilityRole="button"
@@ -198,6 +199,7 @@ export default function TicketDetailScreen() {
                         setAsNote(false);
                       }
                     },
+                    onError: (e) => Alert.alert("Couldn't apply macro", e.message),
                   });
                 }}
                 testID={`ticket-macro-${m.id}`}

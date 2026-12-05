@@ -18,7 +18,9 @@ export function GetTheApp({ headingId = "get-app-title", compact = false }: { he
       <p className={compact ? "mt-1.5 text-[14px] text-muted" : "mt-4 max-w-2xl text-[15px] leading-relaxed text-muted"}>
         Multies works in the browser on any phone or computer: sign in at multies.si.{" "}
         {v.onStores
-          ? "The phone app is free, with no purchases."
+          ? v.appStore && !v.googlePlay
+            ? "Multies for iPhone is live on the App Store (free, with no in-app purchases). Android is coming soon."
+            : "The phone app is free, with no purchases."
           : "The iPhone and Android apps are in testing and are not in the stores yet."}
       </p>
       {(v.onStores || v.beta) && (

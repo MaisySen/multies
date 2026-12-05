@@ -64,7 +64,7 @@ describe("R31 command registry", () => {
     h["mail-read"]({ messageId: "m", read: false });
     h["mail-reply"]({ messageId: "m" });
     h["go-d"]({});
-    expect(calls).toEqual([["mail", "unstar", "m"], ["mail", "read", "m"], ["navigate", { pathname: "/compose", params: { replyTo: "m" } }], ["openWeb", "/app/docs"]]);
+    expect(calls).toEqual([["mail", "unstar", "m"], ["mail", "read", "m"], ["navigate", { pathname: "/compose", params: { replyTo: "m" } }], ["navigate", "/docs"]]);
   });
 
   it("menus list registry commands in the agreed order", () => {

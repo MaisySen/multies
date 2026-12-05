@@ -218,7 +218,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
   const discard = () => { const saved = takeAutoDraft(); if (saved && (saved !== initial.draftId || initial.resumed)) void api.del(`/mail/messages/${saved}`).then(refresh, () => {}); onClose(); };
   // Round 22: while a reply is open, teammates in the thread see "replying".
   const presence = useThreadPresence(d.threadId, "replying", d.mailboxId);
-  const close = () => { forgetOpenReply(d.threadId); return dirty && (d.to || d.text.trim() || d.subject) ? saveDraft.mutate() : onClose(); };
+  const close = () => { if (saveDraft.isPending) return; forgetOpenReply(d.threadId); return dirty && (d.to || d.text.trim() || d.subject) ? saveDraft.mutate() : onClose(); };
   // Round 22: saved replies go in at the cursor; the subject fills only when empty.
   const applySnippet = (next: { subject: string; text: string }, cursor: number) => {
     setD((x) => ({ ...x, ...next }));
@@ -240,7 +240,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
         <span className="truncate text-sm font-medium">{d.subject || (d.inReplyToId ? tr("compose.reply") : tr("compose.new_message"))}</span>
         <div className="flex items-center">
           <button className="hidden rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg sm:block" onClick={() => setMinimized((m) => !m)} aria-label={minimized ? tr("compose.expand") : tr("compose.minimize")}><IconMinus className="h-4 w-4" /></button>
-          <button className="inline-flex items-center justify-center rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11 max-sm:rounded-full" onClick={close} aria-label={tr("compose.close_and_save_draft")}><IconClose className="h-4 w-4 max-sm:h-5 max-sm:w-5" /></button>
+          <button disabled={saveDraft.isPending} className="inline-flex items-center justify-center rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-sm:h-11 max-sm:w-11 max-sm:rounded-full" onClick={close} aria-label={tr("compose.close_and_save_draft")}><IconClose className="h-4 w-4 max-sm:h-5 max-sm:w-5" /></button>
           {/* R48 mobile: Send sits top right on a phone, the way native mail apps put it, so the foot row stays one line. */}
           {!minimized && <button type="button" data-testid="compose-send-phone" disabled={!d.to.trim() || !d.mailboxId || !!unverified} onClick={() => send()} aria-label={tr("common.send")}
             className="ml-1 hidden h-11 w-11 place-items-center rounded-full transition-opacity duration-150 disabled:opacity-40 max-sm:grid">

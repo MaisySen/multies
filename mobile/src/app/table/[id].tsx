@@ -2,7 +2,7 @@
  * MPAR4: Workspace Table detail & row editor screen on the phone.
  */
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -65,14 +65,18 @@ export default function TableDetailScreen() {
         }
       }
     }
-    if (editing) {
-      await actions.updateRow.mutateAsync({ id: editing.id, cells, version: editing.version });
-    } else {
-      await actions.createRow.mutateAsync(cells);
+    try {
+      if (editing) {
+        await actions.updateRow.mutateAsync({ id: editing.id, cells, version: editing.version });
+      } else {
+        await actions.createRow.mutateAsync(cells);
+      }
+      setAdding(false);
+      setEditing(null);
+      setDraft({});
+    } catch (e) {
+      Alert.alert("Couldn't save row", e instanceof Error ? e.message : "Try again.");
     }
-    setAdding(false);
-    setEditing(null);
-    setDraft({});
   };
 
   return (
@@ -172,8 +176,12 @@ export default function TableDetailScreen() {
                   label="Delete"
                   variant="danger"
                   onPress={async () => {
-                    await actions.deleteRows.mutateAsync([editing.id]);
-                    setEditing(null);
+                    try {
+                      await actions.deleteRows.mutateAsync([editing.id]);
+                      setEditing(null);
+                    } catch (e) {
+                      Alert.alert("Couldn't delete row", e instanceof Error ? e.message : "Try again.");
+                    }
                   }}
                   testID="table-delete-row-btn"
                 />

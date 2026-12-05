@@ -20,7 +20,7 @@ import { audit } from "../services/audit";
 import { assertMayDeleteMailbox, assignMailboxOwner, createAlias, createMailbox, deleteAlias, deleteMailbox, getMailbox, listAliases, listMailboxes, makeMailboxShared, updateMailbox } from "../services/addresses";
 import { checkMailboxOwner, createDomainSchema, mailboxReplyToSchema } from "@/shared/schemas";
 import { resolveApiKey } from "../services/developer/api-keys";
-import { hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
+import { ALL_SCOPES, hasScope, insufficientScopeBody, isPresetScope, routeScopeForRequest } from "../lib/api-scopes";
 import { checkRateLimit } from "../lib/rate-limit";
 import { resolveOAuthToken } from "../services/developer/oauth";
 import { noteRequestCaller } from "../lib/request-caller";
@@ -117,8 +117,8 @@ const Mailbox = z.object({
   quotaMb: z.number().int(),
   usedBytes: z.number().int(),
   status: z.enum(["active", "suspended"]),
-  type: z.enum(["personal", "shared"]).openapi({ description: "MB-8: personal belongs to ownerUserId and only that person (and the people they share it with) opens it. shared is a team inbox." }),
-  ownerUserId: z.string().nullable().openapi({ description: "MB-8: the owner of a personal mailbox. Null for a shared mailbox." }),
+  type: z.enum(["personal", "shared"]).openapi({ description: "personal belongs to ownerUserId and only that person (and the people they share it with) opens it. shared is a team inbox." }),
+  ownerUserId: z.string().nullable().openapi({ description: "The owner of a personal mailbox. Null for a shared mailbox." }),
   replyTo: z.string().email().nullable().openapi({ example: "support@acme.com", description: "The Reply-To a send from this mailbox carries when the send names none. Null: none." }),
   createdAt: z.string().datetime(),
 }).openapi("Mailbox");
@@ -140,7 +140,7 @@ const Message = MessageSummary.extend({
   cc: z.array(Address), bcc: z.array(Address), replyTo: z.string().nullable(), text: z.string(), html: z.string().nullable(),
   messageIdHeader: z.string().nullable(), sizeBytes: z.number().int(),
   attachments: z.array(z.object({ id: z.string(), filename: z.string(), contentType: z.string(), sizeBytes: z.number().int(), available: z.boolean() })),
-  withheld: z.literal("platform_mail").optional().openapi({ description: "AIS1: Multies' own mail (an invite, an email confirmation, a password reset). Its text, html, codes and links are hidden from keys and agents; a person reads it in the app." }),
+  withheld: z.literal("platform_mail").optional().openapi({ description: "Multies system notifications (an invite, an email confirmation, a password reset). Their text, html, codes and links are withheld from API keys and agents; people read them in the app." }),
 }).openapi("Message");
 
 const SendRequest = z.object({
@@ -254,7 +254,7 @@ const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : nul
 /** Context the parent app set for a request it hands to the lazily built v1 app (see app.ts). */
 export const v1ParentVars = new WeakMap<Request, { deps: AppEnv["Variables"]["deps"]; ip: string; requestId: string; log: AppEnv["Variables"]["log"] }>();
 
-const OPENAPI_DESCRIPTION = "Manage domains, mailboxes and aliases, read mail and send it, give AI agents their own inboxes, and work with tasks, projects, docs, contacts and deals. Agent keys (created with an agent) act only as that agent: they read its threads as JSON and send within its caps and approval rules. Workspace keys can be limited to areas with scopes (mail:read, mail:send, tasks:read, tasks:write, chat, docs, calendar, contacts and admin, each read or write); a call outside them answers 403 insufficient_scope with the scope it needs in `required`. The MCP server is at /api/v1/mcp, and every tool with its scope is listed at /developers/mcp. Webhooks are signed with the Standard Webhooks spec: verify with any Standard Webhooks library and your endpoint's whsec_ secret.";
+const OPENAPI_DESCRIPTION = `Manage domains, mailboxes and aliases, read mail and send it, give AI agents their own inboxes, and work with tasks, projects, docs, contacts and deals. Agent keys (created with an agent) act only as that agent: they read its threads as JSON and send within its caps and approval rules. Workspace keys can be scoped with exact permissions (${ALL_SCOPES.join(", ")}); a call outside granted scopes answers 403 insufficient_scope with the missing permission in \`required\`. The MCP server is at /api/v1/mcp, and every tool with its scope is listed at /developers/mcp. Webhooks are signed with the Standard Webhooks spec: verify with any Standard Webhooks library and your endpoint's whsec_ secret.`;
 /** R46: the placeholder the built spec file carries where the server origin goes. */
 export const OPENAPI_ORIGIN_PLACEHOLDER = "https://origin.invalid";
 /** The v1 OpenAPI 3.1 document as JSON text for one origin (the route and the Worker build both use this). */
@@ -414,8 +414,8 @@ export function v1Routes() {
     request: body(z.object({
       domainId: z.string(), localPart: z.string().min(1).max(64).regex(/^[a-z0-9._+-]+$/i).openapi({ example: "hello" }),
       displayName: z.string().min(1).max(100).openapi({ example: "Acme" }), quotaMb: z.number().int().min(50).optional(),
-      type: z.enum(["personal", "shared"]).optional().openapi({ description: "MB-8: personal (needs ownerUserId) or shared. Default shared." }),
-      ownerUserId: z.string().min(1).max(64).optional().openapi({ description: "MB-8: the person member a personal mailbox belongs to." }),
+      type: z.enum(["personal", "shared"]).optional().openapi({ description: "personal (needs ownerUserId) or shared. Default shared." }),
+      ownerUserId: z.string().min(1).max(64).optional().openapi({ description: "The workspace member a personal mailbox belongs to." }),
     }).superRefine(checkMailboxOwner)),
     responses: { 201: json(Mailbox, "The new mailbox."), 401: errors[401], 404: errors[404], 422: errors[422] } }),
   async (c) => {
@@ -454,7 +454,7 @@ export function v1Routes() {
   });
 
   api.openapi(createRoute({ method: "post", path: "/mailboxes/{id}/assign-owner", tags: ["Mailboxes"], summary: "Assign a shared mailbox to a person",
-    description: "MB-9: converts a shared mailbox into a personal mailbox for one workspace member and removes prior team grants.",
+    description: "Converts a shared mailbox into a personal mailbox for one workspace member and removes prior team grants.",
     security: secured, request: { params: IdParam, ...body(z.object({ ownerUserId: z.string().trim().min(1).max(64) })) },
     responses: { 200: json(Mailbox, "The updated personal mailbox."), 401: errors[401], 404: errors[404], 409: errors[409], 422: errors[422] } }),
   async (c) => {
@@ -465,7 +465,7 @@ export function v1Routes() {
   });
 
   api.openapi(createRoute({ method: "post", path: "/mailboxes/{id}/make-shared", tags: ["Mailboxes"], summary: "Convert a personal mailbox to shared",
-    description: "MB-9: only the personal mailbox owner can convert their personal mailbox into a shared workspace inbox.",
+    description: "Converts a personal mailbox owned by the caller into a shared workspace inbox.",
     security: secured, request: { params: IdParam },
     responses: { 200: json(Mailbox, "The updated shared mailbox."), 401: errors[401], 403: errors[403], 404: errors[404], 409: errors[409] } }),
   async (c) => {
@@ -514,7 +514,7 @@ export function v1Routes() {
     request: { query: z.object({
       mailboxId: z.string().optional(), folder: Folder.optional(), search: z.string().max(200).optional(),
       cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50),
-      split: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/).optional().openapi({ description: "R31: an Inbox tab with folder=inbox: important, other, or one of your split ids (GET /mail/splits)." }),
+      split: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/).optional().openapi({ description: "An Inbox tab with folder=inbox: important, other, or one of your split ids (GET /mail/splits)." }),
     }) },
     responses: { 200: json(z.object({ data: z.array(MessageSummary), nextCursor: z.string().nullable() }), "A page of messages."), 401: errors[401], 404: errors[404], 422: errors[422] } }),
   async (c) => {

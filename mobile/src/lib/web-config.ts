@@ -36,8 +36,8 @@ export function useWebConfig() {
     queryKey: webConfigKey(mode),
     enabled: status === "signedIn",
     queryFn: async (): Promise<WebConfig> => {
-      const live = async () => { try { return ((await transport.request<WebConfig>("GET", "/config")) ?? {}) as WebConfig; } catch { return {} as WebConfig; } };
-      return mode === "sample" ? { ...SAMPLE_WEB_CONFIG, ...(await live()) } : await live();
+      const live = async () => ((await transport.request<WebConfig>("GET", "/config")) ?? {}) as WebConfig;
+      return mode === "sample" ? { ...SAMPLE_WEB_CONFIG, ...(await live().catch(() => ({}))) } : await live();
     },
     staleTime: 10 * 60_000,
     retry: 1,

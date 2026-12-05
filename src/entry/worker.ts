@@ -10,6 +10,8 @@ import { movedPath } from "../shared/moved-path"; // R121
 import { WEB_META_PATHS } from "../server/routes/web-meta-r32"; // R32: /version.json, /llms.txt
 import { isKnownPage } from "../shared/known-routes";
 import { canonicalUrl, metaFor, SITE_URL } from "../web/components/seo-meta";
+import { jsonLdForPath } from "../shared/json-ld";
+import { markdownForPublicPage } from "../shared/public-markdown";
 import { residencyStaticHtml, STATIC_FACTS_PATHS } from "../shared/residency"; // R60 (trust)
 
 const cleanPath = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -29,6 +31,7 @@ import type { Deps, RateLimitBinding } from "../server/context";
 import { API_CSP, EMBED_FORM_PATH, PRIVATE_PAGE_PATH, appCsp, frameableCsp, isHttps, withSecurityHeaders } from "../server/lib/security-headers";
 import { resolveUserContentUrl, userContentHostDecision } from "../server/lib/user-content-origin"; // MPLAT-61
 import { jsonLogger } from "../server/lib/logger";
+import { verifySessionCookieToken } from "../server/lib/crypto";
 import { withAuthRequestState } from "../server/lib/request-state";
 import { S3BodyStore } from "../server/services/storage/body-store";
 import { kvImportFileStore } from "../server/services/data-move/kept-file";
@@ -507,11 +510,32 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
     const res = await chatLiveUpgrade(request, env.CHAT_HUB, deps);
     return res.status === 101 ? res : withSecurityHeaders(res, apiHeaders);
   }
+  if (url.pathname === "/_spec" || url.pathname.startsWith("/_spec/")) {
+    return withSecurityHeaders(new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }), apiHeaders);
+  }
+  if (url.pathname === "/route-chunks.json") {
+    const cookieHeader = request.headers.get("cookie") ?? undefined;
+    if (!cookieHeader) {
+      return withSecurityHeaders(new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }), apiHeaders);
+    }
+    const secret = envVar(env, "APP_SECRET") || (await getReady(env)).deps.config.appSecret;
+    const valid = await verifySessionCookieToken(cookieHeader, secret);
+    if (!valid) {
+      return withSecurityHeaders(new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }), apiHeaders);
+    }
+    const chunksRes = await env.ASSETS.fetch(request);
+    if (chunksRes.status === 404) {
+      return withSecurityHeaders(new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }), apiHeaders);
+    }
+    const nextHeaders = new Headers(chunksRes.headers);
+    nextHeaders.set("cache-control", "private, no-store");
+    return withSecurityHeaders(new Response(chunksRes.body, { status: chunksRes.status, headers: nextHeaders }), apiHeaders);
+  }
   if (url.pathname === "/api/v1/openapi.json" && request.method === "GET") {
     const spec = await builtOpenApi(env, url);
     if (spec) return withSecurityHeaders(spec, apiHeaders);
   }
-  if (url.pathname.startsWith("/api/") || (url.pathname === "/delete-account" && request.method === "POST") /* R83: Threads uninstall and delete callbacks */ || WEB_META_PATHS.has(url.pathname) || url.pathname === "/health" || url.pathname === "/healthz" || url.pathname.startsWith("/cal/") || url.pathname.startsWith("/s/") || url.pathname.startsWith("/help/") /* R122: public help center */ || url.pathname.startsWith("/site/") || url.pathname.startsWith("/share/snapchat") /* R132: Snapchat share page and its copy script (404 from the app while SOCIAL_P3_R132 is off) */ || url.pathname === "/site-assets/comments.js" /* R123: public sites */ || url.pathname === "/site-assets/blog.js" /* R124: blog subscribe box */ || url.pathname.startsWith("/d/") || url.pathname.startsWith("/u/") || url.pathname.startsWith("/x/") /* R88: file requests and secret links */ || url.pathname.startsWith("/l/") || url.pathname.startsWith("/bio/") /* R87: short links and bio pages */ || url.pathname === "/widget.js" || url.pathname === "/forms-embed.js" /* R93 */ || url.pathname.startsWith("/csat/") /* R119: website chat script and the one tap survey */ || url.pathname === "/dav" || url.pathname.startsWith("/dav/") || url.pathname === "/.well-known/caldav" || url.pathname === "/.well-known/carddav" /* R99: CalDAV and CardDAV */ || url.pathname.startsWith("/p/") /* R120: client portal pages */ || (url.pathname.startsWith("/sign/") && await esignOn(env)) /* Tools P2: share and signing pages (R66: /sign is a plain not found page while e-sign is off) */ || url.pathname === "/.well-known/security.txt" || url.pathname.startsWith("/.well-known/oauth-") || url.pathname === "/.well-known/openid-configuration" || url.pathname === "/auth/mobile/web" /* MH1: app to web sign in handoff (404 while MOBILE_WEB_LINK is off) */) {
+  if (url.pathname.startsWith("/api/") || (url.pathname === "/delete-account" && request.method === "POST") /* R83: Threads uninstall and delete callbacks */ || WEB_META_PATHS.has(url.pathname) || url.pathname === "/health" || url.pathname === "/healthz" || url.pathname.startsWith("/cal/") || url.pathname.startsWith("/s/") || url.pathname.startsWith("/help/") /* R122: public help center */ || url.pathname.startsWith("/site/") || url.pathname.startsWith("/share/snapchat") /* R132: Snapchat share page and its copy script (404 from the app while SOCIAL_P3_R132 is off) */ || url.pathname === "/site-assets/comments.js" /* R123: public sites */ || url.pathname === "/site-assets/blog.js" /* R124: blog subscribe box */ || url.pathname.startsWith("/d/") || url.pathname.startsWith("/u/") || url.pathname.startsWith("/x/") /* R88: file requests and secret links */ || url.pathname.startsWith("/l/") || url.pathname.startsWith("/bio/") /* R87: short links and bio pages */ || url.pathname === "/widget.js" || url.pathname === "/forms-embed.js" /* R93 */ || url.pathname.startsWith("/csat/") /* R119: website chat script and the one tap survey */ || url.pathname === "/dav" || url.pathname.startsWith("/dav/") || url.pathname === "/.well-known/caldav" || url.pathname === "/.well-known/carddav" /* R99: CalDAV and CardDAV */ || url.pathname.startsWith("/p/") /* R120: client portal pages */ || (url.pathname.startsWith("/sign/") && await esignOn(env)) /* Tools P2: share and signing pages (R66: /sign is a plain not found page while e-sign is off) */ || url.pathname === "/.well-known/security.txt" || url.pathname === "/.well-known/apple-app-site-association" || url.pathname === "/apple-app-site-association" || url.pathname === "/.well-known/mcp/server-card.json" || url.pathname === "/.well-known/mcp.json" || url.pathname === "/.well-known/agent-card.json" || url.pathname === "/.well-known/agent.json" || url.pathname.startsWith("/.well-known/oauth-") || url.pathname === "/.well-known/openid-configuration" || url.pathname === "/auth/mobile/web" /* MH1: app to web sign in handoff (404 while MOBILE_WEB_LINK is off) */) {
     const { app, deps } = await getReady(env);
     if (deps.config.firstOperatorCommand) {
       const { completeFirstOperatorRecovery } = await import("../server/auth/first-operator-command");
@@ -531,6 +555,19 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
     // The execution context lets a route finish work after its response (c.executionCtx.waitUntil).
     const response = stripUserContentCookies(await app.fetch(request, undefined, ctx as unknown as Parameters<typeof app.fetch>[2]));
     return attachPrivateConsoleVersion(response, privateConsoleVersion(env, request, deps.config.appUrl.replace(/\/$/, "")));
+  }
+  // GEO: serve Markdown when an AI client sends Accept: text/markdown or fetches <public-route>.md
+  if (request.method === "GET" && (/\btext\/markdown\b/i.test(request.headers.get("accept") ?? "") || url.pathname.endsWith(".md"))) {
+    const md = markdownForPublicPage(url.pathname);
+    if (md !== null) {
+      return withSecurityHeaders(
+        new Response(md, {
+          status: 200,
+          headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=3600", vary: "Accept" },
+        }),
+        apiHeaders,
+      );
+    }
   }
   // F13: no analytics beacon host (the page policy names only our own scripts).
   const cspBase = { appUrl: envVar(env, "APP_URL") ?? url.origin, livekitUrl: envVar(env, "LIVEKIT_URL") };
@@ -570,9 +607,14 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
     ? new Response(withOriginHints((AUTH_CARD_PATH.test(url.pathname) && typeof __MYMAIL_LOGIN_PRERENDER__ === "object" ? loginHtmlFor(url.pathname, url.search, __MYMAIL_LOGIN_PRERENDER__, loginCardFor(env)) : null) ?? shellFor(url.pathname, __MYMAIL_SHELL_HTML__, typeof __MYMAIL_LANDING_HTML__ === "string" ? __MYMAIL_LANDING_HTML__ : null, typeof __MYMAIL_AUTH_HTML__ === "string" ? __MYMAIL_AUTH_HTML__ : null, typeof __MYMAIL_PUBLIC_HTML__ === "object" ? __MYMAIL_PUBLIC_HTML__ : null), ""), { headers: { "content-type": "text/html; charset=utf-8" } })
     : await env.ASSETS.fetch(new Request(new URL("/", url), { headers: request.headers }));
   // Unknown pages still get the app (it shows page-not-found) but with a real 404 status.
+  const meta = metaFor(url.pathname);
   const res = withSecurityHeaders(new Response(request.method === "HEAD" ? null : shell.body, { status: isKnownPage(url.pathname) ? 200 : 404, headers: shell.headers }), headers);
   if (embedForm) res.headers.delete("x-frame-options"); // R93
   if (privatePage) res.headers.set("referrer-policy", "no-referrer"); // R112
+  if (!meta.noindex) {
+    res.headers.set("vary", "Accept");
+    res.headers.set("link", '</llms.txt>; rel="alternate"; type="text/plain", </api/v1/openapi.json>; rel="service-desc", </.well-known/mcp/server-card.json>; rel="service-meta"');
+  }
   res.headers.set("cache-control", htmlCacheControl("no-cache"));
   const prerendered = typeof __MYMAIL_PUBLIC_HTML__ === "object" && !!publicHtmlFor(url.pathname, __MYMAIL_PUBLIC_HTML__);
   return request.method === "HEAD" ? res : withPageMeta(res, url.pathname, prerendered);
@@ -590,6 +632,7 @@ function withPageMeta(res: Response, path: string, prerendered = false): Respons
   if (typeof HTMLRewriter === "undefined") return res;
   const meta = metaFor(path);
   const url = `${SITE_URL}${path === "/" ? "/" : path.replace(/\/+$/, "")}`;
+  const ld = !meta.noindex ? jsonLdForPath(path) : null;
   const content = (value: string) => ({ element: (el: RewriterElement) => { el.setAttribute("content", value); } });
   return new HTMLRewriter()
     .on("title", { element: (el) => { el.setInnerContent(meta.title); } })
@@ -604,7 +647,13 @@ function withPageMeta(res: Response, path: string, prerendered = false): Respons
     .on('meta[name="twitter:image"]', content(meta.image ?? `${SITE_URL}/og-image.png`))
     .on('meta[property="og:image:alt"]', content(meta.title))
     .on('link[rel="canonical"]', { element: (el) => { el.setAttribute("href", canonicalUrl(path)); } })
-    .on("head", { element: (el) => { if (meta.noindex) el.append('<meta name="robots" content="noindex" />', { html: true }); } })
+    .on("head", { element: (el) => {
+      if (meta.noindex) el.append('<meta name="robots" content="noindex" />', { html: true });
+      else {
+        el.append('<link rel="alternate" type="text/plain" href="https://multies.si/llms.txt" title="LLMs summary" />', { html: true });
+        if (ld) el.append(`<script type="application/ld+json">${ld}</script>`, { html: true });
+      }
+    } })
     // R60 (trust): residency, safe trial and connections as plain HTML for readers that do not run scripts.
     // R76: a prerendered page already carries its content for those readers; the facts then follow it in <noscript>, so
     // the markup React hydrates is left exactly as the build rendered it.
@@ -774,7 +823,10 @@ export default {
       const eventId = reportException(err, { method: request.method, path: new URL(request.url).pathname, where: "worker.fetch" });
       c.waitUntil(flushReporting());
       if (err instanceof ReportTestError) return Response.json({ error: { code: "report_test", message: "Test error sent to error reporting.", details: { eventId: eventId ?? null } } }, { status: 500 });
-      throw err;
+      return Response.json(
+        { error: { code: "internal", message: "Something went wrong.", details: { eventId: eventId ?? null } } },
+        { status: 500, headers: { "cache-control": "no-store" } },
+      );
     } finally {
       if (reportingClientExists()) c.waitUntil(flushReporting());
     }

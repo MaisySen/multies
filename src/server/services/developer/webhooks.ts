@@ -8,6 +8,7 @@ import type { Deps } from "../../context";
 import { mailboxes, members, users, webhookDeliveries, webhookEndpoints } from "../../db/schema";
 import { sendSystemEmail } from "../system-mail";
 import { decryptSecret, encryptSecret, newId, randomBytes, sha256Hex, toB64 } from "../../lib/crypto";
+import { assertPublicHost } from "../../lib/safe-fetch";
 import { isPublicHost } from "../../lib/ssrf";
 import { requirePerson, type CallerLike } from "../../lib/actor-kind";
 import { badRequest, conflict, HttpError, notFound } from "../../lib/errors";
@@ -225,8 +226,12 @@ async function attempt(deps: Deps, deliveryId: string) {
   let status: number | null = null;
   let error: string | null = null;
   try {
-    // Endpoints saved before a stricter rule are checked again on every attempt.
-    if (deps.config.mode !== "development" && !isPublicHost(new URL(e.url).hostname)) throw new Error("the URL points to a private address");
+    // Endpoints saved before a stricter rule are checked again on every attempt (host + DoH IP check).
+    const targetUrl = new URL(e.url);
+    if (deps.config.mode !== "development") {
+      if (!isPublicHost(targetUrl.hostname)) throw new Error("the URL points to a private address");
+      await assertPublicHost(deps.fetch, targetUrl.hostname);
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
     const res = await deps.fetch(e.url, {
@@ -243,6 +248,7 @@ async function attempt(deps: Deps, deliveryId: string) {
       redirect: "manual",
     }).finally(() => clearTimeout(timer));
     status = res.status;
+    await res.body?.cancel().catch(() => undefined);
     if (res.status < 200 || res.status >= 300) error = `Receiver answered ${res.status}`;
   } catch (err) {
     // OPS1 security: some runtimes put the URL in the fetch error; its path and query can be the secret.

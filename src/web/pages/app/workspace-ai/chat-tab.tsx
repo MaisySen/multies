@@ -511,6 +511,11 @@ export function WorkspaceAiChatTab({
     mutationFn: (patch: { memoryConsent?: boolean; skillId?: string | null }) =>
       api.patch(`/ask/threads/${encodeURIComponent(threadId!)}`, patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-thread", threadId] }),
+    onError: (e, patch) => {
+      toast.error(errorMessage(e));
+      if ("skillId" in patch && thread.data?.thread) setSkillId(thread.data.thread.skillId ?? "");
+      if ("memoryConsent" in patch && thread.data?.thread) setMemoryConsent(thread.data.thread.memoryConsent !== false);
+    },
   });
 
   const removeThread = useMutation({
@@ -519,16 +524,19 @@ export function WorkspaceAiChatTab({
       if (id === threadId) setParams({}, { replace: true });
       void qc.invalidateQueries({ queryKey: ["ask-threads"] });
     },
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const savePrompt = useMutation({
     mutationFn: (text: string) => api.post<{ id: string; title: string; text: string }>("/ask/prompts", { text }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const dropPrompt = useMutation({
     mutationFn: (id: string) => api.del(`/ask/prompts/${encodeURIComponent(id)}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const clearAbout = () => {

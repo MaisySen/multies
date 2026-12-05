@@ -138,6 +138,10 @@ export function sealWorkerRelease({
       errors.push(`HTML content saved under script/style path: ${rel}`);
       continue;
     }
+    if (/\.(?:m?js|css)$/i.test(rel) && buf.toString("utf8").includes("sourceMappingURL=")) {
+      errors.push(`public asset must not reference a source map (sourceMappingURL=): ${rel}`);
+      continue;
+    }
     files[rel] = {
       sha256: sha256Buffer(buf),
       bytes: buf.byteLength,
@@ -261,6 +265,9 @@ export function verifyWorkerRelease({
     }
     if (looksLikeHtmlAsset(rel, buf)) {
       errors.push(`HTML content saved under script/style path: ${rel}`);
+    }
+    if (/\.(?:m?js|css)$/i.test(rel) && buf.toString("utf8").includes("sourceMappingURL=")) {
+      errors.push(`sealed asset must not reference a source map (sourceMappingURL=): ${rel}`);
     }
   }
 

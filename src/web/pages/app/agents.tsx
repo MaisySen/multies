@@ -341,7 +341,7 @@ function Keys({ agentId }: { agentId: string }) {
   const keys = useQuery({ queryKey: ["agents", agentId, "keys"], queryFn: async () => (await api.get<{ keys: AgentKey[] }>(`/agents/${agentId}/keys`)).keys });
   const [secret, setSecret] = useState<string | null>(null);
   const create = useMutation({ mutationFn: () => api.post<{ secret: string }>(`/agents/${agentId}/keys`, {}), onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["agents", agentId, "keys"] }); setSecret(r.secret); }, onError: (e) => showError(e) });
-  const revoke = useMutation({ mutationFn: (id: string) => api.del(`/agents/${agentId}/keys/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["agents", agentId, "keys"] }); toast.success("Key revoked. Requests using it now fail."); } });
+  const revoke = useMutation({ mutationFn: (id: string) => api.del(`/agents/${agentId}/keys/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["agents", agentId, "keys"] }); toast.success("Key revoked. Requests using it now fail."); }, onError: (e) => showError(e) });
   return (
     <Card className="p-5">
       <div className="flex items-center gap-2"><IconKey className="h-4 w-4 text-subtle" aria-hidden /><h2 className="text-sm font-semibold">Agent keys</h2></div>

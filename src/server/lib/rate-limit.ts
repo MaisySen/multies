@@ -131,7 +131,7 @@ export async function checkRateLimit(c: Context<AppEnv>, scope: RateLimitScope, 
  * binding is used when the deployment declares one (RL_AUTH, RL_API, RL_WEBHOOKS,
  * RL_APP in wrangler.toml); otherwise the shared database counter above.
  */
-export function rateLimit(scope: RateLimitScope, keyGenerator: (c: Context<AppEnv>) => string, opts: { countReads?: boolean } = {}): MiddlewareHandler<AppEnv> {
+export function rateLimit(scope: RateLimitScope, keyGenerator: (c: Context<AppEnv>) => string | Promise<string>, opts: { countReads?: boolean } = {}): MiddlewareHandler<AppEnv> {
   let dbLimiter: MiddlewareHandler<AppEnv> | null = null;
   let current: DB | null = null;
   const store = new DbRateLimitStore(() => current!);
@@ -140,7 +140,7 @@ export function rateLimit(scope: RateLimitScope, keyGenerator: (c: Context<AppEn
     const deps = c.var.deps;
     const bound = deps.rateLimiters?.[scope];
     if (bound) {
-      const { success } = await bound.limit({ key: `${scope}:${keyGenerator(c)}` });
+      const { success } = await bound.limit({ key: `${scope}:${await keyGenerator(c)}` });
       if (!success) {
         c.header("retry-after", "60");
         c.var.log?.warn("rate_limited", { scope });
@@ -152,7 +152,7 @@ export function rateLimit(scope: RateLimitScope, keyGenerator: (c: Context<AppEn
     if (!opts.countReads && (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS")) return next();
     current = deps.db;
     dbLimiter ??= rateLimiter<AppEnv>({
-      windowMs: 60_000, limit, standardHeaders: "draft-6", store, keyGenerator: (ctx) => `${scope}:${keyGenerator(ctx)}`,
+      windowMs: 60_000, limit, standardHeaders: "draft-6", store, keyGenerator: async (ctx) => `${scope}:${await keyGenerator(ctx)}`,
       handler: (ctx) => {
         ctx.var.log?.warn("rate_limited", { scope });
         return ctx.json(body, 429);

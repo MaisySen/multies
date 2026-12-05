@@ -280,7 +280,7 @@ export function useAgentsDirectory() {
   });
   const toggleMember = useMutation({
     mutationFn: (v: { userId: string; paused: boolean }) =>
-      transport.request("PATCH", `/team/agents/${enc(v.userId)}`, { paused: v.paused }),
+      transport.request("PATCH", `/team/agents/${enc(v.userId)}`, { disabled: v.paused }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: mpar5Keys.teamAgents });
       qc.invalidateQueries({ queryKey: keys.assignees });
@@ -516,7 +516,7 @@ export function useDomains() {
     retry,
   });
   const add = useMutation({
-    mutationFn: (domain: string) => transport.request("POST", "/domains", { domain }),
+    mutationFn: (domain: string) => transport.request("POST", "/domains", { name: domain }),
     onSuccess: () => qc.invalidateQueries({ queryKey: mpar5Keys.domains }),
   });
   const verify = useMutation({

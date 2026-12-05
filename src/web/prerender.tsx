@@ -24,6 +24,8 @@ import { ContactUsPage } from "./pages/contact";
 import { CheckPage } from "./pages/check";
 import { TrustPage } from "./pages/trust";
 import { FeaturesIndexPage, FeatureAreaPage } from "./pages/features";
+import { MousyPage } from "./pages/mousy";
+import { DownloadPage } from "./pages/download";
 import { AREAS } from "../shared/marketing-areas";
 
 /**
@@ -133,6 +135,8 @@ const PUBLIC_ELEMENTS: Record<string, () => ReactElement> = {
   "/terms": () => <LegalPage slug="terms" />,
   "/acceptable-use": () => <LegalPage slug="acceptable-use" />,
   "/dpa": () => <LegalPage slug="dpa" />,
+  "/mousy": () => <MousyPage />,
+  "/download": () => <DownloadPage />,
 };
 export const PUBLIC_PRERENDER_PATHS = Object.keys(PUBLIC_ELEMENTS);
 

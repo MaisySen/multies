@@ -12,6 +12,7 @@ import { useConfig } from "@/web/lib/queries";
 import { useStartDemo } from "@/web/lib/demo";
 import { OFFER_COPY } from "@/shared/offers";
 import { STACK_MATHS_CHECKED, STACK_MATHS_ROWS } from "@/shared/marketing-funnel";
+import { LANDING_FAQ } from "@/shared/public-faq";
 import { tr } from "@/web/i18n"; // R104
 
 function fireFunnel(name: "hero_signup_start" | "demo_start", props?: Record<string, unknown>) {
@@ -31,7 +32,7 @@ const deeper: { id: string; kicker: string; title: string; body: string; shot?: 
     title: "Email on the domain you already own.",
     body: "Connect registrars with Domain Connect or add the DNS records we check live.",
     points: [
-      "Domain Connect setup, DKIM/SPF/DMARC checks, and app autoconfig profiles.",
+      "Domain Connect setup, live DKIM/SPF/DMARC checks, and clear DNS setup instructions.",
       "Shared team inboxes with assignments, private notes, tickets, and website chat.",
       "Private personal mailboxes kept separate from workspace AI, plus newsletters.",
     ],
@@ -80,26 +81,15 @@ const deeper: { id: string; kicker: string; title: string; body: string; shot?: 
 
 const steps = [
   { t: "Connect your domain", b: "Use Domain Connect or add the DNS records we check live." },
-  { t: "Open your mail apps", b: "Sign in on web or phone, or export autoconfig profiles." },
+  { t: "Open web and phone apps", b: "Sign in on web or the iPhone app, and sync calendar and contacts over DAV." },
   { t: "Invite your team", b: "Three people, mailboxes, and agent inboxes are free." },
   { t: "Bring work and AI tools", b: "Import tasks, connect MCP or AI keys, and approve agent sends." },
 ];
 
-const faqs = [
-  {
-    q: "Will my email break if I switch, or need a domain transfer?",
-    a: "No. Keep your domain where it is registered. Supported registrars connect via Domain Connect, or we read existing records, show what to add (including merged SPF), and check each one live. Move one person first if you prefer.",
-  },
-  // Keep the launch code as literal words so pricing-r62 can hold the page to the real code.
-  {
-    q: "Is it really free?",
-    a: `Yes. One domain, three mailboxes, 3 GB, three agent inboxes, every feature, no card. Add-ons are A$1 to A$3 a month for the whole business. Pay yearly for two months free, or use the code LAUNCH30 for 30 percent off your first 3 months of monthly billing. ${OFFER_COPY.launchEligibility}`,
-  },
-  { q: "Do you reward referrals?", a: OFFER_COPY.referral },
-  { q: "What does AI cost, and are tasks or invoices extra?", a: "Tasks, chat, docs, booking, invoices, signing, and social come with every workspace, Free included. Built in AI includes a free daily allowance that pauses when reached and never bills you, or bring your own key and MCP clients free." },
-  { q: "Can an agent send email without me?", a: "Only if you allow it. New agents require human approval per message, plus daily caps and allowed recipients." },
-  { q: "Where is my email stored, and what if I try it first or leave?", a: "Workspace data lives in our Oceania region with app servers in Sydney, and supporting services listed on our Trust page. Try the 24-hour live demo or a free test address first, or export everything and cancel in one click." },
-];
+// Keep the launch code as literal words so pricing-r62 and marketing-funnel hold the page to the real code.
+const faqs = LANDING_FAQ.map((item) => item.q === "Is it really free?"
+  ? { ...item, a: `Yes. One domain, three mailboxes, 3 GB, three agent inboxes, every feature, no card. Add-ons are A$1 to A$3 a month for the whole business. Pay yearly for two months free, or use the code LAUNCH30 for 30 percent off your first 3 months of monthly billing. ${OFFER_COPY.launchEligibility}` }
+  : item);
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -276,7 +266,7 @@ export function Landing() {
       <section id="stack" className="scroll-mt-20 border-t border-line" aria-labelledby="stack-title">
         <div className="mx-auto max-w-6xl px-5 py-20 sm:py-24">
           <h2 id="stack-title" className="text-3xl font-semibold tracking-tight sm:text-4xl">What a five-person team pays a year for email</h2>
-          <p className="mt-3 max-w-2xl text-muted">Most email suites charge per person, every month. Multies Free is A$0 for the whole business.</p>
+          <p className="mt-3 max-w-2xl text-muted">Most email suites charge per person, every month. Multies Free is A$0 for up to 3 people, or A$30 a year with one Mailbox pack for up to 8 people.</p>
           <div className="mt-8 overflow-x-auto rounded-xl border border-line" tabIndex={0} role="region" aria-labelledby="stack-title">
             <table className="w-full min-w-[28rem] text-left text-sm" data-testid="stack-maths">
               <thead>

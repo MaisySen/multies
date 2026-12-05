@@ -262,14 +262,19 @@ function EditMailboxDialog({ mailbox, onClose }: { mailbox: Mailbox; onClose: ()
   const org = useOrg();
   const maxGb = (org.data?.plan.limits.storagePerMailboxMb ?? 3072) / 1024;
   const invalidate = useInvalidate();
+  const qGb = Number(quota);
+  const validQuota = Number.isFinite(qGb) && qGb >= 0.1 && qGb <= maxGb;
   const m = useMutation({
-    mutationFn: () => api.patch(`/mailboxes/${mailbox.id}`, { displayName, quotaMb: Math.round(Number(quota) * 1024), replyTo: replyTo.trim() || null }),
+    mutationFn: () => {
+      if (!validQuota) throw new Error(`Storage quota must be between 0.1 and ${maxGb} GB.`);
+      return api.patch(`/mailboxes/${mailbox.id}`, { displayName, quotaMb: Math.round(qGb * 1024), replyTo: replyTo.trim() || null });
+    },
     onSuccess: () => { invalidate(); toast.success("Mailbox updated"); onClose(); },
     onError: (e) => showError(e),
   });
   return (
     <Dialog open onClose={onClose} title={`Edit ${mailbox.address}`}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate()}>Save</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} disabled={m.isPending || !validQuota || !displayName.trim()} onClick={() => m.mutate()}>Save</Button></>}>
       <div className="space-y-4">
         <Field label="Display name">{(p) => <Input {...p} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}</Field>
         <Field label="Storage quota (GB)" hint={`Up to ${maxGb} GB on your plan.`}>{(p) => <Input {...p} type="number" min={0.1} max={maxGb} step={0.5} value={quota} onChange={(e) => setQuota(e.target.value)} />}</Field>

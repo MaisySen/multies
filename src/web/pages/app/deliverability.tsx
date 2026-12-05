@@ -137,7 +137,7 @@ function DmarcSection() {
           </>
         )}
       </div>
-      {q.isPending ? <Skeleton className="h-40" /> : !q.data?.reports.length ? (
+      {q.isPending ? <Skeleton className="h-40" /> : q.isError ? <LoadError onRetry={() => void q.refetch()} /> : !q.data?.reports.length ? (
         <Card className="p-5 text-sm text-muted">
           No reports in the last 30 days. Reports arrive by email at the address in your DMARC record's <code className="font-mono text-[12.5px]">rua=</code> tag.
           Point it at a mailbox here, for example <code className="font-mono text-[12.5px]">rua=mailto:dmarc@yourdomain.com</code>, and they are read automatically.
@@ -196,6 +196,7 @@ function SuppressionSection() {
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/deliverability/suppressions/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["deliverability", "suppressions"] }); toast.success("Address unblocked"); },
+    onError: (e) => showError(e as Error),
   });
   return (
     <section aria-labelledby="sup-h">
@@ -207,7 +208,7 @@ function SuppressionSection() {
         {isAdmin && <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />Block an address</Button>}
       </div>
       <Card className="overflow-hidden">
-        {q.isPending ? <Skeleton className="m-4 h-10" /> : !q.data?.length ? (
+        {q.isPending ? <Skeleton className="m-4 h-10" /> : q.isError ? <div className="p-4"><LoadError onRetry={() => void q.refetch()} /></div> : !q.data?.length ? (
           <EmptyState icon={<IconBlock className="h-5 w-5" />} title="Nothing suppressed" body="Hard bounces and spam complaints land here on their own." className="py-10" />
         ) : (
           <ul className="divide-y divide-line">

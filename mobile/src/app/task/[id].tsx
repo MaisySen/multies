@@ -58,7 +58,7 @@ export default function TaskDetail() {
   });
   const del = () => {
     warning();
-    const go = () => m.remove.mutate(t.id, { onSuccess: () => router.back() });
+    const go = () => m.remove.mutate(t.id, { onSuccess: () => router.back(), onError: (e) => Alert.alert("Couldn't delete task", e.message) });
     if (Platform.OS === "web") return go();
     Alert.alert("Delete this task?", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: go }]);
   };
@@ -170,7 +170,7 @@ export default function TaskDetail() {
       </View>
 
       <InsetGroup header={`Subtasks${d.subtasks.length ? `, ${doneCount} of ${d.subtasks.length} done` : ""}`}>
-        {d.subtasks.map((s) => <Subtask key={s.id} s={s} onToggle={() => { if (s.status !== "done") success(); else tick(); m.update.mutate({ id: s.id, patch: { status: s.status === "done" ? "todo" : "done" } }); }} />)}
+        {d.subtasks.map((s) => <Subtask key={s.id} s={s} onToggle={() => { if (s.status !== "done") success(); else tick(); m.update.mutate({ id: s.id, patch: { status: s.status === "done" ? "todo" : "done" } }, { onError: (e) => Alert.alert("Couldn't update subtask", e.message) }); }} />)}
         <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: GROUP.inset, paddingRight: space.sm, minHeight: GROUP.row, gap: space.md }}>
           <Icon name="plus" size={20} color={colors.brand} />
           <TextInput value={subtask} onChangeText={setSubtask} onSubmitEditing={addSubtask} returnKeyType="done" testID="subtask-input" accessibilityLabel="Add a subtask"

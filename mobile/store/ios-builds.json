@@ -1,0 +1,13 @@
+{
+  "note": "Record every iOS native build uploaded to App Store Connect / TestFlight with its runtime fingerprint so CI OTA checks verify both Android and iOS native fingerprints match live store builds.",
+  "builds": {
+    "21": {
+      "version": "1.10.0",
+      "runtimeVersion": "fe703a98e9c589973da00970bfe6a3245f336a96",
+      "channel": "production",
+      "commit": "fa8ef744",
+      "uploaded": "2026-12-02",
+      "track": "appstore"
+    }
+  }
+}

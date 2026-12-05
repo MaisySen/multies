@@ -93,7 +93,7 @@ export default function SocialPosted() {
           {post.targets.map((t, i) => (
             <TargetRow key={`${t.accountId}:${t.target ?? ""}`} t={t} variant="full" canManage={canManage} last={i === post.targets.length - 1}
               textOnly={!!post.imageUrl && SOCIAL_NETWORKS[t.app]?.image === "none"}
-              onReconnect={() => reconnect.mutate(t.accountId)} reconnecting={reconnect.isPending && reconnect.variables === t.accountId}
+              onReconnect={() => reconnect.mutate(t.accountId, { onError: (e) => { warning(); showSocialToast(plainError(e)); } })} reconnecting={reconnect.isPending && reconnect.variables === t.accountId}
               onRetry={doRetry} retrying={retry.isPending} />
           ))}
         </View>

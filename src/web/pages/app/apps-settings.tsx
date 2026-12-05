@@ -109,10 +109,11 @@ export function AppLogo({ slug, name, size = "md" }: { slug: string; name: strin
     return () => io.disconnect();
   }, [near]);
   const dims = size === "sm" ? "h-7 w-7 rounded-md text-[12px]" : size === "lg" ? "h-12 w-12 rounded-xl text-lg" : "h-10 w-10 rounded-lg text-[15px]";
+  const px = size === "sm" ? 28 : size === "lg" ? 48 : 40;
   return (
     <span ref={box} className={cn("relative grid shrink-0 place-items-center overflow-hidden border border-line bg-surface font-semibold text-muted", dims)} aria-hidden>
       {name.slice(0, 1).toUpperCase()}
-      {!failed && near && <img src={`/api/apps/logo/${slug}`} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className="absolute inset-0 h-full w-full bg-surface object-contain p-1.5" />}
+      {!failed && near && <img src={`/api/apps/logo/${slug}`} alt="" width={px} height={px} loading="lazy" decoding="async" onError={() => setFailed(true)} className="absolute inset-0 h-full w-full bg-surface object-contain p-1.5" />}
     </span>
   );
 }
@@ -122,11 +123,13 @@ export function AccountAvatar({ account, size = "md" }: { account: Pick<Connecte
   const [failed, setFailed] = useState(false);
   if (!account.avatarUrl || failed) return <AppLogo slug={account.app} name={account.appName} size={size} />;
   const dims = size === "sm" ? "h-7 w-7" : "h-10 w-10";
+  const px = size === "sm" ? 28 : 40;
+  const badgePx = size === "sm" ? 14 : 18;
   return (
     <span className={cn("relative shrink-0", dims)} aria-hidden data-testid="account-avatar">
-      <img src={account.avatarUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={cn("rounded-full border border-line bg-fill object-cover", dims)} />
+      <img src={account.avatarUrl} alt="" width={px} height={px} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={cn("rounded-full border border-line bg-fill object-cover", dims)} />
       <span className={cn("absolute -bottom-1 -right-1 overflow-hidden rounded-md bg-surface ring-2 ring-surface", size === "sm" ? "h-3.5 w-3.5" : "h-[18px] w-[18px]")}>
-        <img src={`/api/apps/logo/${account.app}`} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
+        <img src={`/api/apps/logo/${account.app}`} alt="" width={badgePx} height={badgePx} loading="lazy" decoding="async" className="h-full w-full object-contain" />
       </span>
     </span>
   );
@@ -531,7 +534,7 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
             <p className="truncate text-[15px] font-medium">Mousy · Hands-free pointing</p>
             <p className="text-[13px] text-muted">A Multies feature for your Mac. Point with your head and pause to click. macOS 15+ and head-tracking headphones required. <Link to="/mousy" className="text-brand underline">Setup and requirements</Link></p>
           </div>
-          <Button variant="outline" size="sm" className="max-sm:w-full" disabled={!MOUSY_DOWNLOAD_URL} onClick={() => { if (MOUSY_DOWNLOAD_URL) window.open(MOUSY_DOWNLOAD_URL, "_blank", "noopener"); }} aria-label="Download Mousy for macOS, ZIP archive">
+          <Button variant="outline" size="sm" className="max-sm:w-full" disabled={!MOUSY_DOWNLOAD_URL} onClick={() => { if (MOUSY_DOWNLOAD_URL) window.open(MOUSY_DOWNLOAD_URL, "_blank", "noopener"); }} aria-label={MOUSY_DOWNLOAD_URL ? "Download Mousy for macOS, ZIP archive" : "Mousy download coming soon"}>
             <IconDownload className="h-4 w-4" aria-hidden />{MOUSY_DOWNLOAD_URL ? "Download" : "Coming soon"}
           </Button>
         </Card>

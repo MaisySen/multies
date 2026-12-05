@@ -4,7 +4,7 @@ Multies is business email on your own domain, with team chat, tasks, Workspace A
 
 ## Contact
 
-Email contact@fintex.au. We answer within two business days, Sydney time.
+Email contact@fintex.au. We answer within one business day, Sydney time.
 
 ## Common questions
 

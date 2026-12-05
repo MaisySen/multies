@@ -5,7 +5,7 @@
  * is stated on screen and on each invoice line. Past runs list with a CSV of each run.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { IconDownload, IconFilePlus, IconSettings, IconTimer, IconWarning } from "@/web/components/ui/icon";
@@ -51,6 +51,7 @@ function useOnline() {
 }
 
 export function BillTimeTab({ ContactPicker }: { ContactPicker: (p: { onPick: (c: { id: string; name: string; email: string }) => void; hint?: string }) => React.ReactElement }) {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const range = useMemo(defaultRange, []);
   const [projectId, setProjectId] = useState(params.get("project") ?? "");
@@ -85,7 +86,7 @@ export function BillTimeTab({ ContactPicker }: { ContactPicker: (p: { onPick: (c
       void qc.invalidateQueries({ queryKey: ["bill-time"] });
       void qc.invalidateQueries({ queryKey: ["invoices", "docs"] });
       void qc.invalidateQueries({ queryKey: ["home-widgets", "billing"] });
-      toast.success("Draft invoice made. Its time is now locked.", { action: { label: "Open invoice", onClick: () => { window.location.assign(`/app/contacts/invoices/${encodeURIComponent(r.docId)}`); } } });
+      toast.success("Draft invoice made. Its time is now locked.", { action: { label: "Open invoice", onClick: () => { navigate(`/app/contacts/invoices/${encodeURIComponent(r.docId)}`); } } });
     },
     onError: (e) => { if (e instanceof ApiError && e.code === "stale") void pv.refetch(); showError(e); },
   });

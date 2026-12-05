@@ -18,14 +18,20 @@ const sitemap = readFileSync("public/sitemap.xml", "utf8");
 const sitemapPaths = [...sitemap.matchAll(/<loc>https:\/\/multies\.si([^<]*)<\/loc>/g)].map((m) => m[1] || "/");
 
 describe("WEB1 Get the app and the public beta slot", () => {
-  it("shows no store link while the listings are not live, and shows the approved iPhone beta (PAR1)", () => {
-    expect(GET_THE_APP.appStoreUrl).toBeNull();
+  it("shows the live iPhone App Store link and keeps the beta slot off by default", () => {
+    expect(GET_THE_APP.appStoreUrl).toBe("https://apps.apple.com/us/app/multies/id6826562106");
     expect(GET_THE_APP.googlePlayUrl).toBeNull();
-    expect(GET_THE_APP.publicBeta.visible).toBe(true);
+    expect(GET_THE_APP.publicBeta.visible).toBe(false);
     expect(GET_THE_APP.publicBeta.url).toBe("https://testflight.apple.com/join/RncpPJ1t");
     const v = getTheAppView();
-    expect(v).toMatchObject({ appStore: null, googlePlay: null, beta: "https://testflight.apple.com/join/RncpPJ1t", betaPlatform: "iPhone", onStores: false });
-    expect(getTheAppView({ ...GET_THE_APP, publicBeta: { ...GET_THE_APP.publicBeta, visible: false } }).beta).toBeNull();
+    expect(v).toMatchObject({
+      appStore: "https://apps.apple.com/us/app/multies/id6826562106",
+      googlePlay: null,
+      beta: null,
+      betaPlatform: "iPhone",
+      onStores: true,
+    });
+    expect(getTheAppView({ ...GET_THE_APP, publicBeta: { ...GET_THE_APP.publicBeta, visible: true } }).beta).toBe(GET_THE_APP.publicBeta.url);
   });
 
   it("shows the beta link once switched on, and store links once set", () => {
@@ -33,7 +39,7 @@ describe("WEB1 Get the app and the public beta slot", () => {
     expect(on.beta).toBe(GET_THE_APP.publicBeta.url);
     const stores = getTheAppView({ ...GET_THE_APP, appStoreUrl: "https://apps.apple.com/app/id1", googlePlayUrl: "https://play.google.com/store/apps/details?id=x" });
     expect(stores.onStores).toBe(true);
-    expect(stores.beta).toBe(GET_THE_APP.publicBeta.url);
+    expect(stores.beta).toBeNull();
   });
 
   it("refuses any link that is not https to the two stores or TestFlight", () => {
@@ -96,8 +102,9 @@ describe("WEB1 What's new and the sitemap", () => {
     for (const id of ["2026-11-02-forms-upgrade", "2026-11-02-ask-v2", "2026-11-01-faster-search", "2026-10-28-whats-new", "2026-11-01-clear-errors", "2026-11-01-forms-plus"]) expect(ids, id).toContain(id);
     expect(new Set(ids).size).toBe(ids.length);
   });
-  it("points /changelog at /whats-new and every other page at itself", () => {
+  it("points /changelog at /whats-new, /security at /trust, and every other page at itself", () => {
     expect(canonicalUrl("/changelog")).toBe(`${SITE_URL}/whats-new`);
+    expect(canonicalUrl("/security")).toBe(`${SITE_URL}/trust`);
     expect(canonicalUrl("/whats-new")).toBe(`${SITE_URL}/whats-new`);
     expect(canonicalUrl("/privacy/")).toBe(`${SITE_URL}/privacy`);
     expect(canonicalUrl("/")).toBe(`${SITE_URL}/`);

@@ -229,7 +229,7 @@ function PostCard({ post, canManage }: { post: SocialPostView; canManage: boolea
       <View style={{ marginTop: 2 }}>
         {post.targets.map((t, i) => (
           <TargetRow key={`${t.accountId}:${t.target ?? ""}`} t={t} variant="compact" canManage={canManage} last={i === post.targets.length - 1}
-            onReconnect={() => reconnect.mutate(t.accountId)} onRetry={doRetry} />
+            onReconnect={() => reconnect.mutate(t.accountId, { onError: (e) => { warning(); Alert.alert("Couldn't reconnect account", plainError(e)); } })} onRetry={doRetry} />
         ))}
       </View>
       {note ? <Pressable onPress={open} accessibilityRole="button" accessibilityHint="Opens the post">
@@ -352,7 +352,7 @@ function NewPostTab({ canManage, offline, onAccounts }: { canManage: boolean; of
               <AccountPick key={a.id} account={a} on={on} why={why} note={note} choice={chosen[a.id] ?? null}
                 onToggle={() => setChosen((c) => { const n = { ...c }; if (n[a.id]) delete n[a.id]; else n[a.id] = { target: null, targetName: null }; return n; })}
                 onTarget={(target, targetName) => setChosen((c) => ({ ...c, [a.id]: { target, targetName } }))}
-                onReconnect={() => reconnect.mutate(a.id)} reconnecting={reconnect.isPending && reconnect.variables === a.id} />
+                onReconnect={() => reconnect.mutate(a.id, { onError: (e) => { warning(); Alert.alert("Couldn't reconnect account", plainError(e)); } })} reconnecting={reconnect.isPending && reconnect.variables === a.id} />
             );
           })}
         </InsetGroup>

@@ -96,8 +96,26 @@ rmSync(publicFile, { force: true });
 const loginFile = path.join(out, "auth-login.json");
 const loginPrerender = existsSync(loginFile) ? JSON.parse(readFileSync(loginFile, "utf8")) : null;
 rmSync(loginFile, { force: true });
-// Browser source maps go to Sentry (CI uploads them from dist/web), not to the public.
-for (const f of readdirSync(path.join(out, "assets"))) if (f.endsWith(".map")) rmSync(path.join(out, "assets", f));
+// Browser source maps go to Sentry (CI uploads them from dist/web), not to the public; strip dangling sourceMappingURL comments too.
+function scrubBuiltAssets(dir: string) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      scrubBuiltAssets(abs);
+    } else if (entry.name.endsWith(".map")) {
+      rmSync(abs);
+    } else if (/\.(?:m?js|css)$/i.test(entry.name)) {
+      const raw = readFileSync(abs, "utf8");
+      if (raw.includes("sourceMappingURL=")) {
+        const cleaned = raw
+          .replace(/^\s*\/\/[#@]\s*sourceMappingURL=.*(?:\r?\n|$)/gm, "")
+          .replace(/\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\//g, "");
+        writeFileSync(abs, cleaned);
+      }
+    }
+  }
+}
+scrubBuiltAssets(path.join(out, "assets"));
 
 // Libraries written for Node (ImapFlow, Nodemailer's composer) import or require bare built-ins ("net",
 // "tls", "events"); on Workers those come from nodejs_compat under their node: names. An ESM bundle has no
@@ -154,6 +172,9 @@ const options = (banner: string): BuildOptions => ({
   plugins: [nodeBuiltins],
   banner: { js: banner },
   minify: true,
+  legalComments: "none",
+  drop: ["debugger"],
+  pure: ["console.debug"],
   // Production builds keep an external map for Sentry and wrangler (never served).
   sourcemap: profile === "preview" ? false : "external",
   alias: { "@": path.join(root, "src"), module: path.join(root, "src/server/shims/module.ts"), "@react-email/code-block": path.join(root, "src/server/shims/empty.ts") },

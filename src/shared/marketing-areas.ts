@@ -29,7 +29,7 @@ export const AREAS: readonly MarketingArea[] = [
     headline: "Email on the domain you already own.",
     intro: "Give everyone a real mailbox at your business name, share sales@ and support@ as a team, and see every DNS record checked live so your mail lands in inboxes.",
     points: [
-      { t: "Mailboxes and aliases", b: "Real inboxes for people and aliases for roles. Keep your domain where it is registered: connect supported registrars via Domain Connect or add the DNS records we check live, and export autoconfig profiles for Apple Mail, Outlook, or Thunderbird." },
+      { t: "Mailboxes and aliases", b: "Real inboxes for people and aliases for roles. Keep your domain where it is registered: connect supported registrars via Domain Connect or add the DNS records we check live, with web, iPhone, and DAV calendar and contacts sync." },
       { t: "A shared team inbox", b: "Assign threads, leave private notes and see who is replying. Helpdesk mode turns the shared inbox into tickets, with a chat box for your website." },
       { t: "Signed properly", b: "Every domain gets its own DKIM key, live DNS checks, bounce handling and DMARC reports, so your mail reaches inboxes rather than spam." },
       { t: "Rules, labels and snooze", b: "Sort mail with rules, snooze what can wait, and find any message with search that forgives typos." },
@@ -181,7 +181,7 @@ export const AREAS: readonly MarketingArea[] = [
       { t: "A sealed signing record", b: "Every signed document comes with a record of who signed and when, and a page anyone can use to check it." },
       { t: "Templates and lists", b: "Save documents as templates and send one to a whole list of people." },
       { t: "Forms that do more", b: "File uploads, signatures, pages with progress and show or hide logic, plus your brand, a close date, an answer limit, a password and save and resume." },
-      { t: "Forms that make tasks", b: "Public forms turn website enquiries into tasks for the right person, with file uploads, signatures, pages with a progress bar and questions that show or hide based on earlier answers." },
+      { t: "Forms that make tasks", b: "Public forms route website enquiries straight into tasks and triage lists for the right person, carrying answers, file uploads, and conditional fields into the workflow." },
     ],
     where: "Docs for signing, and Forms under Work.",
     shotAlt: "The Multies forms page.",

@@ -9,6 +9,7 @@ import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { Sheet } from "@/components/mpar3-ui";
 import { useTeamManagement } from "@/lib/mpar5-queries";
+import { useSession } from "@/lib/session";
 import { success, tick, warning } from "@/lib/haptics";
 import { colors, font, radius, space } from "@/theme";
 
@@ -17,15 +18,20 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function TeamManageScreen() {
   const insets = useSafeAreaInsets();
+  const { me } = useSession();
   const q = useTeamManagement();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"member" | "admin">("member");
 
+  const d = q.data;
+  const myRole = d?.members.find((m) => m.userId === me?.user.id)?.role;
+  const canManage = myRole === "owner" || myRole === "admin";
+
   const header = (
     <ScreenHeader
       title="Team"
-      right={<IconButton icon="plus" label="Invite teammate" onPress={() => setInviteOpen(true)} testID="team-invite-open" />}
+      right={canManage ? <IconButton icon="plus" label="Invite teammate" onPress={() => setInviteOpen(true)} testID="team-invite-open" /> : undefined}
     />
   );
 
@@ -37,8 +43,6 @@ export default function TeamManageScreen() {
       </View>
     );
   }
-
-  const d = q.data;
 
   const sendInvite = () => {
     const clean = email.trim();
@@ -71,7 +75,7 @@ export default function TeamManageScreen() {
                   <Badge label={`${d.seats.used}${d.seats.limit ? ` / ${d.seats.limit}` : ""} seats`} tone="brand" />
                 ) : null}
               </View>
-              <Text style={font.small}>Tap + above to invite a teammate.</Text>
+              <Text style={font.small}>{canManage ? "Tap + above to invite a teammate." : "Only owners and admins can invite teammates."}</Text>
             </Card>
 
             <InsetGroup header={`Members (${d.members.length})`}>

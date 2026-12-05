@@ -41,7 +41,7 @@ not_found_handling = "none"
 # robots.txt goes through the Worker so a NOINDEX host (the preview) can answer Disallow: /.
 # Tools P2: /d/* (share link pages) and /sign/* (signing pages) are answered by the Worker. Staging inherits this.
 # R87: /l/* (short links) and /bio/* (link in bio pages) too. R119: /csat/* (survey) and /widget.js (website chat). R120: /p/* (client portal pages).
-run_worker_first = ["/api/*", "/auth/mobile/*", "/.well-known/*", "/robots.txt", "/cal/*", "/dav", "/dav/*", "/s/*", "/r/*", "/d/*", "/u/*", "/x/*", "/l/*", "/bio/*", "/p/*", "/sign/*", "/site/*", "/book/*", "/f/*", "/health", "/healthz", "/delete-account", "/csat/*", "/widget.js", "/help/*"]
+run_worker_first = ["/api/*", "/auth/mobile/*", "/.well-known/*", "/apple-app-site-association", "/robots.txt", "/_spec/*", "/route-chunks.json", "/cal/*", "/dav", "/dav/*", "/s/*", "/r/*", "/d/*", "/u/*", "/x/*", "/l/*", "/bio/*", "/p/*", "/sign/*", "/site/*", "/book/*", "/f/*", "/health", "/healthz", "/delete-account", "/csat/*", "/widget.js", "/help/*"]
 
 # Workers AI (Tools P2): document features (ask, translate, invoice reading) use the workspace's own
 # AI key first and otherwise this binding, only inside the account's free daily allocation: the AI meter
@@ -151,9 +151,7 @@ POSTHOG_HOST = "https://us.i.posthog.com"
 # Tools (document tools on the private document engine): on in production from R63 (30 October 2026). Set
 # TOOLS_ENABLED = "false" to switch them off everywhere. The engine keys are secrets (DOC_ENGINE_KEY, TOOLS_TOKEN_KEY).
 TOOLS_ENABLED = "true"
-# Tools P2 features (src/shared/tool-features.ts): "all" on staging, only shipped ones on production.
-# Off on production until a lawyer checks the wording (files/plans legal review): merge_mail, the AI
-# features (ask, translate, extract, expenses, contracts) and the attachment index (index, folders).
+# Tools P2 features (src/shared/tool-features.ts): enabled feature list on production & staging.
 # R94: CRM timeline. On after the verifier PASS on staging d006dfd83822 (31 Oct 19:27 UTC).
 CRM_TIMELINE = "on"
 SEARCH_R98 = "on" # R98: search with typo tolerance, filters and instant results (verifier v9 PASS WITH BUGS 1 Nov)
@@ -289,6 +287,10 @@ head_sampling_rate = 1
 [observability.logs]
 enabled = true
 invocation_logs = false
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.05
 
 # Housekeeping, job queue, uptime self check: every 15 minutes (each pass costs database writes,
 # and the account shares one daily write budget across production and staging).
@@ -508,6 +510,10 @@ enabled = true
 [env.staging.observability.logs]
 enabled = true
 invocation_logs = false
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 0.1
 
 # Staging runs every 15 minutes like production (see below).
 [env.staging.triggers]
