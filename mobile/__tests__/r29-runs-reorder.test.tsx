@@ -154,7 +154,7 @@ describe("runs screens", () => {
     transport.runsListMissing = true;
     const Runs = require("@/app/runs").default;
     await wrap(<Runs />);
-    expect(await screen.findByText("Runs list coming soon")).toBeTruthy();
+    expect(await screen.findByText("Agent runs unavailable")).toBeTruthy();
   });
 
   it("shows a run's steps in order and its result", async () => {

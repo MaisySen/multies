@@ -107,7 +107,7 @@ async function checkReferences(deps: Deps, orgId: string, g: FlowGraph) {
       }
       if (a === "run_app_action") {
         if (!c.accountId) continue;
-        if (!deps.config.integrations.composio) throw bad("Connected apps are not enabled on this server.");
+        if (!deps.config.integrations.composio) throw bad("Connected apps are not enabled for this workspace.");
         const { ownAccount, platformForId } = await import("../integrations/service");
         await ownAccount(platformForId(deps), orgId, String(c.accountId));
         if (c.toolSlug && !/^[A-Z0-9_]{2,120}$/i.test(String(c.toolSlug))) throw bad("That app action identifier is not valid.");

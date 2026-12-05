@@ -103,7 +103,7 @@ describe("Social screen", () => {
     const Social = require("@/app/social").default;
     await wrap(<Social />);
     expect(await screen.findByTestId("account-reconnect-instagram")).toBeTruthy();
-    expect(await screen.findByText(/Test mode/)).toBeTruthy();
+    expect(await screen.findByTestId("direct-tiktok")).toBeTruthy();
     expect(screen.getAllByText("@harbourbakery").length).toBe(2);
     expect(screen.getByTestId("connect-pinterest")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("direct-connect-tiktok"));

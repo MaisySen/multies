@@ -92,7 +92,7 @@ export const PLANS: Record<PlanId, Plan> = {
       "Tasks, boards, docs and contacts, with 1,000 automation runs a month",
       "Team chat, goals, templates and repeating tasks",
       "3 GB shared storage",
-      "Webmail on any device, desktop or phone",
+      "Web and iPhone apps included",
       "Bring your own AI: connect any AI app or agent through MCP, free.",
       "3 agent inboxes with API and MCP access",
     ],

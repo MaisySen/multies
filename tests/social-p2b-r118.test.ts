@@ -161,7 +161,7 @@ describe("R118 test network (staging only)", () => {
     const prod = await makeTestApp({ APP_URL: "https://multies.si", SENTRY_ENVIRONMENT: "production", SOCIAL_TEST_NETWORK: "on" });
     const c = new Client(prod.app);
     await c.signup("prod-p2b@acme.io");
-    expect((await c.get("/api/social/test-network")).body).toEqual({ available: false, account: null });
+    expect((await c.get("/api/social/test-network")).status).toBe(404);
     expect((await c.post("/api/social/test-network")).status).toBe(404);
     expect((await c.get("/api/direct/status")).body.test ?? null).toBeNull();
     const r = await c.post("/api/social/posts", { text: "sneaky", targets: [{ accountId: "direct:testnet" }] });

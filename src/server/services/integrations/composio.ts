@@ -92,7 +92,7 @@ const DEADLINE_MS = 15_000;
 
 export function composioFrom(deps: Deps) {
   const cfg = deps.config.integrations.composio;
-  if (!cfg) throw new IntegrationError("not_configured", "Connections are not switched on here.", 503);
+  if (!cfg) throw new IntegrationError("not_configured", "Connected apps are not available right now.", 503);
   const base = `${cfg.baseUrl}/api/v3`;
 
   async function call<T>(method: string, path: string, opts: { query?: Record<string, string | number | undefined>; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
@@ -123,7 +123,7 @@ export function composioFrom(deps: Deps) {
       if (res.status === 404) throw new IntegrationError("not_found", "Not found.", 404);
       if (res.status === 429) throw new IntegrationError("rate_limited", "Too many requests to the connections service. Try again in a moment.", 429);
       if (res.status === 400 || res.status === 422) throw new IntegrationError("bad_request", "The connections service refused that request.", res.status);
-      if (res.status === 401 || res.status === 403) throw new IntegrationError("not_configured", "Connections are not set up correctly here.", 503);
+      if (res.status === 401 || res.status === 403) throw new IntegrationError("not_configured", "Connections could not be authenticated right now.", 503);
       throw new IntegrationError("unavailable", "The connections service had a problem. Try again in a moment.", 503);
     }
     return json as T;

@@ -27,7 +27,7 @@ export type StripeSubscription = Pick<Stripe.Subscription, "id" | "status" | "ca
   discounts?: unknown[] | null;
 };
 
-export const notConnected = () => new HttpError(409, "billing_not_connected", "Billing isn't connected on this deployment. Add-ons apply instantly and nothing is charged.");
+export const notConnected = () => new HttpError(409, "billing_not_connected", "Billing is not active on this workspace. Add-ons apply instantly and nothing is charged.");
 
 /**
  * OPS1: who changes billing and on which workspace. The owner routes pass their own workspace and themselves; the
@@ -94,9 +94,8 @@ async function priceByKey(deps: Deps, stripe: Stripe, key: string, spec: PriceSp
   let id = matches ? current!.id : undefined;
   if (!id) {
     if (!deps.config.billing.testMode) {
-      throw new HttpError(409, "billing_price_missing", current
-        ? `The Stripe price with lookup key ${key} charges a different amount. Run npm run stripe:setup against this account.`
-        : `No Stripe price with lookup key ${key}. Run npm run stripe:setup against this account.`);
+      deps.log?.error?.("billing.price_lookup_failed", { key, wrongAmount: !!current });
+      throw new HttpError(503, "billing_price_missing", "Billing plans are temporarily unavailable. Please try again shortly or contact support.");
     }
     const product = await stripe.products.create({ name: spec.name, metadata: spec.metadata });
     const price = await stripe.prices.create({
@@ -146,9 +145,8 @@ export async function billingOverview(deps: Deps, orgId: string) {
   const monthly = base + ADDON_ORDER.reduce((sum, id) => sum + ADDONS[id].priceMonthly * (addons[id] ?? 0), 0);
   return {
     enabled: deps.config.billing.enabled,
-    missing: deps.config.billing.enabled ? [] : deps.config.billing.missing,
+    missing: [],
     testMode: deps.config.billing.testMode,
-    webhooks: !!deps.config.billing.stripeWebhookSecret,
     plan,
     compPlan: !!org.compPlan,
     addons,

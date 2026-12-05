@@ -86,12 +86,12 @@ export function registerSuiteR7Routes(api: OpenAPIHono<AppEnv>) {
   async (c) => { const a = actor(c); return send(c, await dependenciesOf(c.var.deps, a.orgId, await resolveTaskId(c.var.deps, a.orgId, c.req.valid("param").id))); });
 
   api.openapi(createRoute({ method: "post", path: "/tasks/{id}/dependencies", tags: ["Tasks"], summary: "Mark a task as blocked by another", security: secured,
-    description: "lagDays (optional, R38): whole days to wait after the blocker ends (lag), or a negative number to let the task start that many days before it ends (lead).",
+    description: "lagDays (optional): whole days to wait after the blocker ends (lag), or a negative number to let the task start that many days before it ends (lead).",
     request: { params: Id, ...body(z.object({ blockedBy: z.string().min(1).openapi({ example: "OPS-3" }), lagDays: LagDays.optional().openapi({ example: 2 }) })) }, responses: { 201: json(Any, "The task's dependencies."), 401: errors[401], 404: errors[404], 422: errors[422] } }),
   async (c) => { const b = c.req.valid("json"); return send(c, await addDependency(c.var.deps, actor(c), c.req.valid("param").id, b.blockedBy, b.lagDays), 201); });
 
   api.openapi(createRoute({ method: "patch", path: "/tasks/{id}/dependencies/{blockedBy}", tags: ["Tasks"], summary: "Set the lead or lag on a dependency", security: secured,
-    description: "R38. lagDays: whole days from -365 to 365. Positive waits that many days after the blocker ends; negative lets the task start that many days before. Counted in working days when the project uses working days only.",
+    description: "lagDays: whole days from -365 to 365. Positive waits that many days after the blocker ends; negative lets the task start that many days before. Counted in working days when the project uses working days only.",
     request: { params: Id.extend({ blockedBy: z.string().openapi({ param: { name: "blockedBy", in: "path" } }) }), ...body(DependencyLagBody) }, responses: { 200: json(Any, "The task's dependencies, each with lagDays."), 401: errors[401], 403: errors[403], 404: errors[404], 422: errors[422] } }),
   async (c) => { const p = c.req.valid("param"); return send(c, await setDependencyLag(c.var.deps, actor(c), p.id, p.blockedBy, c.req.valid("json").lagDays)); });
 
@@ -169,7 +169,7 @@ export function registerSuiteR7Routes(api: OpenAPIHono<AppEnv>) {
     request: { params: Id, ...body(z.object({ agentId: z.string().optional() })) }, responses: { 200: json(Any, "sent, or pending_approval with the approval id"), 401: errors[401], 422: errors[422] } }),
   async (c) => send(c, await sendInvites(c.var.deps, await asAgent(c, c.req.valid("json").agentId), c.req.valid("param").id)));
 
-  api.openapi(createRoute({ method: "post", path: "/meetings/{id}/join", tags: ["Meetings"], summary: "A LiveKit token to join", security: secured,
+  api.openapi(createRoute({ method: "post", path: "/meetings/{id}/join", tags: ["Meetings"], summary: "Get a join token for the meeting", security: secured,
     request: { params: Id }, responses: { 200: json(Any, "{ url, token, room }"), 401: errors[401], 503: errors[503] } }),
   async (c) => send(c, await joinMeeting(c.var.deps, actor(c), c.req.valid("param").id)));
 }

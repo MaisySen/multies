@@ -30,7 +30,7 @@ export function mailAccessRoutes() {
       const { deps, auth } = c.var;
       const ms = deps.config.mailServer;
       if (!ms.enabled) {
-        throw new HttpError(409, "mail_server_not_connected", "Mail app access is not set up on this server yet.");
+        throw new HttpError(409, "mail_server_not_connected", "IMAP and SMTP app access is not available for this workspace.");
       }
       const mb = await getMailboxForProfile(deps, auth, c.req.param("id"));
       const body = await buildAppleMailMobileConfig({

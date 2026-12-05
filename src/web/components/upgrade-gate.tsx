@@ -48,11 +48,11 @@ export function UpgradeGate({
       >
         <IconLock className="h-3.5 w-3.5 shrink-0 text-brand-hover" aria-hidden />
         <span className="min-w-0 flex-1">
-          <strong className="font-medium text-fg">{heading}</strong> requires the {required} plan. {body}
+          <strong className="font-medium text-fg">{heading}</strong> is available on an Enterprise plan. {body}
         </span>
         {canOpenBilling ? (
-          <Link to="/app/settings/billing" className="font-medium text-brand-hover underline-offset-2 hover:underline">
-            View billing
+          <Link to="/contact" className="font-medium text-brand-hover underline-offset-2 hover:underline">
+            Contact us
           </Link>
         ) : (
           <span className="text-subtle">Ask your workspace owner or billing admin</span>
@@ -71,20 +71,20 @@ export function UpgradeGate({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-fg">{heading}</h3>
-              <Badge tone="brand">{required} plan</Badge>
+              <Badge tone="brand">{required === "Enterprise" ? "Enterprise" : "Enterprise plan"}</Badge>
             </div>
             <p className="mt-1 text-sm text-muted">{body}</p>
           </div>
         </div>
         {canOpenBilling ? (
           <Link
-            to="/app/settings/billing"
+            to="/contact"
             className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand px-3.5 text-sm font-medium text-white transition-colors hover:bg-brand-press"
           >
-            Upgrade in Billing
+            Contact us
           </Link>
         ) : (
-          <p className="text-xs text-subtle">Ask your workspace owner or billing admin to upgrade.</p>
+          <p className="text-xs text-subtle">Ask your workspace owner or billing admin about upgrading.</p>
         )}
       </div>
     </Card>

@@ -110,7 +110,9 @@ export interface PublicConfig {
   /** R118: the staging only test network is allowed here. */
   socialTestNetwork?: boolean;
   supportEmail?: string;
-  outboundDriver?: string;
+  outboundEnabled?: boolean;
+  mailApps?: boolean;
+  pushServer?: boolean;
   billingEnabled: boolean;
   /** Booking pages (SCHEDULING_ENABLED). */
   scheduling?: boolean;

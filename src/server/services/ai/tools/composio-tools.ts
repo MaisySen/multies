@@ -54,7 +54,7 @@ export const COMPOSIO_TOOLS: WorkspaceTool[] = [
     },
     execute: async (ctx, args) => {
       if (!ctx.deps.config.integrations.composio) {
-        return { configured: false, accounts: [], note: "External app integrations are not configured on this server." };
+        return { configured: false, accounts: [], note: "Connected app integrations are not enabled for this workspace." };
       }
       const auth = authFromCtx(ctx);
       const accounts = await listAccounts(ctx.deps, auth, { readOnly: true });
@@ -100,7 +100,7 @@ export const COMPOSIO_TOOLS: WorkspaceTool[] = [
     },
     execute: async (ctx, args) => {
       if (!ctx.deps.config.integrations.composio) {
-        return { ok: false, error: "External app integrations are not configured on this server." };
+        return { ok: false, error: "Connected app integrations are not enabled for this workspace." };
       }
       const accountId = strArg(args, "accountId", 64);
       const toolSlug = strArg(args, "toolSlug", 120);
@@ -152,7 +152,7 @@ export const COMPOSIO_TOOLS: WorkspaceTool[] = [
     },
     execute: async (ctx, args) => {
       if (!ctx.deps.config.integrations.composio) {
-        return { error: "External app integrations are not configured on this server." };
+        return { error: "Connected app integrations are not enabled for this workspace." };
       }
       const accountId = strArg(args, "accountId", 64);
       const toolSlug = strArg(args, "toolSlug", 120);

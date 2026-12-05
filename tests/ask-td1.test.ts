@@ -146,7 +146,7 @@ describe("TD1 on", () => {
     await turnOn();
     const seen = (await member.get("/api/ai-trust")).body;
     expect(seen).toMatchObject({ on: true, source: "admin", canChange: false });
-    expect(seen.providers.map((p: { name: string }) => p.name)).toContain("Built in AI (Cloudflare Workers AI)");
+    expect(seen.providers.map((p: { name: string }) => p.name)).toContain("Built-in AI");
     expect(seen.providers[0].region).toContain("outside Australia");
     expect((await c.put("/api/ai-trust", { enabled: false })).body.on).toBe(false);
     expect((await ask(member, "anything at all")).status).toBe(409);

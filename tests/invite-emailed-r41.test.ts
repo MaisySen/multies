@@ -13,7 +13,7 @@ describe("R41 invite emailed is the truth", () => {
     const r = await c.post("/api/team/invites", { email: "friend@elsewhere.example", role: "member" });
     expect(r.status).toBe(201);
     expect(sent).toHaveLength(1);
-    expect(r.body).toMatchObject({ emailed: false, emailDetail: "This deployment can't email addresses outside Multies yet." });
+    expect(r.body).toMatchObject({ emailed: false, emailDetail: "External email delivery isn't connected yet." });
     expect(r.body.link).toContain("/invite/");
   });
 

@@ -9,9 +9,9 @@ export type PaletteIcon = React.ComponentType<{ className?: string }>;
  * R59: `flag` names a server switch from /api/config; the page is offered only while it is on.
  * Tools P2: `toolFeature` also needs one of these P2 features in /api/config toolFeatures.
  */
-export interface PalettePage { id: string; label: string; to: string; icon: PaletteIcon; keywords?: string[]; flag?: "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "toursR130" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }
+export interface PalettePage { id: string; label: string; to: string; icon: PaletteIcon; keywords?: string[]; flag?: "mailApps" | "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "toursR130" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }
 export type PaletteActionKind = "navigate" | "shortcuts" | "theme" | "external";
-export interface PaletteAction { id: string; label: string; icon: PaletteIcon; kind: PaletteActionKind; to?: string; keywords?: string[]; flag?: "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }
+export interface PaletteAction { id: string; label: string; icon: PaletteIcon; kind: PaletteActionKind; to?: string; keywords?: string[]; flag?: "mailApps" | "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }
 
 export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-my-work", label: "My Work", to: "/app/my-work", icon: IconToday, keywords: ["today", "due", "home", "mentions"] },
@@ -129,7 +129,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-delegations", label: "Delegations and eDiscovery", to: "/app/settings/delegations", icon: IconKey, keywords: ["delegations", "mailbox sharing", "orphan mailbox", "compliance search", "ediscovery"] }, // Wave L
   { id: "p-sso-scim", label: "Enterprise SSO and SCIM", to: "/app/settings/sso", icon: IconShieldCheck, keywords: ["sso", "saml", "oidc", "microsoft", "google", "okta", "scim"] }, // Wave L
   { id: "p-connections", label: "Mail accounts", to: "/app/settings/apps/mail", icon: IconLink, keywords: ["gmail", "outlook", "imap", "connections", "connected accounts", "mailboxes"] },
-  { id: "p-mail-apps", label: "Mail apps", to: "/app/settings/mail-apps", icon: IconSmartphone, keywords: ["imap", "smtp", "app password", "outlook", "apple mail"] },
+  { id: "p-mail-apps", label: "Mail apps", to: "/app/settings/mail-apps", icon: IconSmartphone, keywords: ["imap", "smtp", "app password", "outlook", "apple mail"], flag: "mailApps" },
   { id: "p-chat-channels", label: "Chat channels", to: "/app/settings/channels", icon: IconChats, keywords: ["whatsapp", "messenger", "instagram", "chat", "connect"], flag: "chatChannels" },
   { id: "p-developers", label: "Developers", to: "/app/settings/developers", icon: IconKey, keywords: ["api", "webhooks", "keys", "mcp"] },
   { id: "p-sign-up-emails", label: "Sign-up emails", to: "/app/settings/sign-up-emails", icon: IconMention, keywords: ["auth emails", "verification", "hook"] },
@@ -163,7 +163,7 @@ export const PALETTE_ACTIONS: PaletteAction[] = [
   { id: "add-mailbox", label: "Create a mailbox", icon: IconPlus, kind: "navigate", to: "/app/mailboxes?add=1" },
   { id: "invite", label: "Invite a teammate", icon: IconAssign, kind: "navigate", to: "/app/settings/team", keywords: ["member", "team"] },
   { id: "api-key", label: "Create an API key", icon: IconKey, kind: "navigate", to: "/app/settings/developers", keywords: ["developer", "token"] },
-  { id: "app-password", label: "Set up Outlook or Apple Mail", icon: IconSmartphone, kind: "navigate", to: "/app/settings/mail-apps", keywords: ["imap", "smtp", "app password", "thunderbird", "phone"] },
+  { id: "app-password", label: "Set up Outlook or Apple Mail", icon: IconSmartphone, kind: "navigate", to: "/app/settings/mail-apps", keywords: ["imap", "smtp", "app password", "thunderbird", "phone"], flag: "mailApps" },
   { id: "tools-compress", label: "Compress PDF", icon: IconWrench, kind: "navigate", to: "/app/tools?op=compress", keywords: ["smaller pdf", "reduce size", "tools"], flag: "tools" },
   { id: "tools-merge", label: "Merge PDFs", icon: IconWrench, kind: "navigate", to: "/app/tools?op=merge", keywords: ["combine pdf", "join pdf", "tools"], flag: "tools" },
   // R82F (MB-275): the PDF jobs people type by name go straight to the tool.

@@ -109,7 +109,7 @@ function EventEditor({ event, onClose, onSaved }: { event: EventRow | null; onCl
           <Switch checked={f.waitlist} onChange={(v) => set("waitlist", v)} label="Waitlist when full" />
         </div>
         <Field label="About (optional)">{(p) => <Textarea {...p} rows={4} value={f.description} onChange={(e) => set("description", e.target.value)} maxLength={5000} />}</Field>
-        <p className="text-[13px] text-subtle">Tickets are free. Paid tickets are not available yet.</p>
+        <p className="text-[13px] text-subtle">Tickets are free.</p>
         {error && <p role="alert" className="text-[14px] text-bad">{error}</p>}
       </form>
     </Dialog>

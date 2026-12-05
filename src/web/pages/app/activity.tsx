@@ -87,6 +87,8 @@ function TableSkeleton() {
   return <Card className="divide-y divide-line">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="flex gap-4 p-4"><Skeleton className="h-4 w-24" /><Skeleton className="h-4 flex-1" /><Skeleton className="h-4 w-16" /></div>)}</Card>;
 }
 
+const providerLabel = (p: string) => ({ cloudflare: "Inbound", resend: "Outbound", internal: "Multies", mymail: "Multies", connected: "Connected mailbox", smtp: "Connected mailbox", imap: "Connected mailbox" }[p] ?? p);
+
 function Deliveries({ direction }: { direction: string }) {
   const q = useCursorList<Delivery>(["deliveries", direction], `/deliveries${direction ? `?direction=${direction}` : ""}`, (r) => (r as { deliveries: Delivery[] }).deliveries);
   const rows = q.data?.pages.flat() ?? [];
@@ -112,7 +114,7 @@ function Deliveries({ direction }: { direction: string }) {
                 </td>
                 <td className="max-w-56 truncate px-4 py-3">{d.subject || <span className="text-subtle">(no subject)</span>}</td>
                 <td className="px-4 py-3"><Badge tone={statusTone[d.status]}>{d.status}</Badge></td>
-                <td className="max-w-72 truncate px-4 py-3 text-xs text-subtle" title={d.detail ?? ""}>{d.provider} · {d.detail}</td>
+                <td className="max-w-72 truncate px-4 py-3 text-xs text-subtle" title={d.detail ?? ""}>{providerLabel(d.provider)} · {d.detail}</td>
               </tr>
             ))}
           </tbody>

@@ -239,9 +239,24 @@ export interface AiControlSummary {
 
 export interface AiTrustState {
   enabled: boolean;
+  on?: boolean;
   provider?: string | null;
   region?: string | null;
   canManage?: boolean;
+  canChange?: boolean;
+  providers?: { use?: string; name?: string; region?: string }[];
+}
+
+export function normalizeAiTrustState(raw: AiTrustState | null | undefined): AiTrustState | undefined {
+  if (!raw) return undefined;
+  const active = raw.providers?.[0];
+  return {
+    ...raw,
+    enabled: typeof raw.on === "boolean" ? raw.on : !!raw.enabled,
+    canManage: typeof raw.canChange === "boolean" ? raw.canChange : raw.canManage,
+    provider: raw.provider ?? active?.name ?? null,
+    region: raw.region ?? active?.region ?? null,
+  };
 }
 
 export interface TemplateItem {

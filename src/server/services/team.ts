@@ -715,10 +715,10 @@ export async function deleteWorkspace(deps: Deps, auth: AuthContext, headers: He
 
 /** R41 (MB-228): a plain reason an invite was not emailed, for the dialog and the API answer. */
 export function inviteNotSentReason(detail: string | undefined) {
-  if (!detail) return "Email delivery isn't connected on this deployment.";
+  if (!detail) return "External email delivery isn't available yet.";
   if (/^Delayed/i.test(detail)) return "The email provider is unavailable right now. We'll keep trying, but share the link to be sure.";
-  if (/^Held/i.test(detail)) return "This deployment can't email addresses outside Multies yet.";
+  if (/^Held/i.test(detail)) return "External email delivery isn't connected yet.";
   if (/demo/i.test(detail)) return "Demo workspaces send no email.";
-  if (/isn't connected/i.test(detail)) return "Email delivery isn't connected on this deployment.";
+  if (/isn't connected|not available/i.test(detail)) return "External email delivery isn't available yet.";
   return "The email provider didn't accept this invite.";
 }

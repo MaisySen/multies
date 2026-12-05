@@ -133,7 +133,7 @@ export function TrustPage() {
           <p className="mt-4 text-[13px] text-subtle">Moving tasks over? See <Link to="/switch" className="text-brand-hover underline underline-offset-2 hover:text-fg">bring your work over</Link>.</p>
         </Section>
 
-        <Section id="connections" icon={IconPlug} title="Connections" intro="What connects today, and what is planned. Planned means not available yet.">
+        <Section id="connections" icon={IconPlug} title="Connections" intro="What connects with Multies today.">
           <ul className="divide-y divide-line">
             {CONNECTIONS.map((c) => (
               <li key={c.name} className="py-3 first:pt-0 last:pb-0">

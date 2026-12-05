@@ -24,7 +24,7 @@ export function mailServerClient(deps: Deps): StalwartClient | null {
 
 function requireClient(deps: Deps): StalwartClient {
   const client = mailServerClient(deps);
-  if (!client) throw new HttpError(409, "mail_server_not_connected", "Mail app access is not set up on this server yet.");
+  if (!client) throw new HttpError(409, "mail_server_not_connected", "IMAP and SMTP app access is not available for this workspace.");
   return client;
 }
 
@@ -33,17 +33,17 @@ export async function viaMailServer<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof StalwartError) throw new HttpError(502, "mail_server_error", e.message);
+    if (e instanceof StalwartError) throw new HttpError(502, "mail_server_error", "Mail server request failed. Please try again.");
     throw e;
   }
 }
 
-/** What a mail app needs, plus whether the server is connected. */
+/** What a mail app needs, plus whether mail app access is enabled. */
 export function mailAccessSettings(deps: Deps) {
   const c = deps.config.mailServer;
+  if (!c.enabled) return { enabled: false as const };
   return {
-    enabled: c.enabled,
-    missing: c.missing,
+    enabled: true as const,
     imap: { host: c.clientHost, port: c.imapPort, security: "ssl" as const },
     smtp: { host: c.clientHost, port: c.smtpPort, security: c.smtpSecurity },
     autoconfigPath: "/.well-known/autoconfig/mail/config-v1.1.xml",

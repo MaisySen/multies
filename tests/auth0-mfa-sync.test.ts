@@ -196,7 +196,7 @@ describe("Wave 2 Auth0 MFA and passkeys parity", () => {
     // Split-brain local passkeys are blocked on Auth0-only deployments
     const pkBlock = await c.post("/api/passkeys/register/options", {});
     expect(pkBlock.status).toBe(400);
-    expect(pkBlock.body.error.code).toBe("auth0_managed_passkeys");
+    expect(pkBlock.body.error.code).toBe("idp_managed_passkeys");
 
     // Enrollment ticket works
     const enrollRes = await c.post("/api/account/auth0-mfa/enroll", {});

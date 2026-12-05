@@ -11,12 +11,12 @@ import { APPS_RETURN, SOCIAL_RETURN, signInInBrowser, socialKeys } from "./socia
 import type { Task, TaskCreate } from "@/api/types";
 import { canPostTo, type ConnectedAccountView, type DirectStatusResponse } from "./social";
 import type { ConnectionView } from "./mail-connect";
+import { normalizeAiTrustState, type AiTrustState } from "./mpar5";
 import type {
   AccountSessionItem,
   AdminOverviewData,
   AgentInboxItem,
   AiControlSummary,
-  AiTrustState,
   Auth0MfaStatusResponse,
   BulkTaskPatch,
   DashboardDataResponse,
@@ -300,11 +300,11 @@ export function useAiControl() {
   });
   const trust = useQuery({
     queryKey: mpar5Keys.aiTrust,
-    queryFn: () => transport.request<AiTrustState>("GET", "/ai-trust"),
+    queryFn: async () => normalizeAiTrustState(await transport.request<AiTrustState>("GET", "/ai-trust"))!,
     retry,
   });
   const setTrust = useMutation({
-    mutationFn: (enabled: boolean) => transport.request<AiTrustState>("PUT", "/ai-trust", { enabled }),
+    mutationFn: async (enabled: boolean) => normalizeAiTrustState(await transport.request<AiTrustState>("PUT", "/ai-trust", { enabled }))!,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: mpar5Keys.aiTrust });
       qc.invalidateQueries({ queryKey: ["ask"] });

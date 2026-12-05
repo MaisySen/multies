@@ -316,7 +316,7 @@ export function accountRoutes() {
       const { auth, deps } = c.var;
       if (!deps.config.auth.auth0) throw notFound("Two-step enrollment");
       const accountId = await findAuth0AccountId(deps, auth.userId);
-      if (!accountId) throw new HttpError(400, "auth0_not_linked", "No Auth0 sign-in is linked to this account.");
+      if (!accountId) throw new HttpError(400, "auth0_not_linked", "No external sign-in is linked to this account.");
       const ticket = deps.config.auth.auth0Management
         ? await createAuth0MfaEnrollmentTicket(deps.config.auth.auth0Management, accountId)
         : null;
@@ -341,7 +341,7 @@ export function accountRoutes() {
         });
       }
       const accountId = await findAuth0AccountId(deps, auth.userId);
-      if (!accountId) throw new HttpError(400, "auth0_not_linked", "No Auth0 sign-in is linked to this account.");
+      if (!accountId) throw new HttpError(400, "auth0_not_linked", "No external sign-in is linked to this account.");
       const removed = await deleteAuth0AuthMethod(deps.config.auth.auth0Management, accountId, methodId);
       if (!removed.ok) {
         throw new HttpError(502, "auth0_delete_failed", "Could not remove that authentication method right now. Please try again.");

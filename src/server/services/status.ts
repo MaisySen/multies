@@ -17,9 +17,15 @@ export interface ComponentStatus { id: string; name: string; state: ComponentSta
 /** "1 message", "2 messages": the one plural rule for the operators' volume lines. */
 export const messagesLine = (n: number) => `${n.toLocaleString("en-AU")} ${n === 1 ? "message" : "messages"}`;
 
-/** The public status body: everything but the operators' mail volume. */
-export function publicStatus<T extends { volume?: unknown }>(body: T): Omit<T, "volume"> {
+/** The public status body: everything but the operators' mail volume and unconfigured optional components. */
+export function publicStatus<T extends { volume?: unknown; components?: ComponentStatus[] }>(body: T): Omit<T, "volume"> {
   const { volume: _volume, ...rest } = body;
+  if (Array.isArray(rest.components)) {
+    return {
+      ...rest,
+      components: rest.components.filter((c) => !(c.id === "mail_apps" && c.state === "not_configured")),
+    } as Omit<T, "volume">;
+  }
   return rest;
 }
 

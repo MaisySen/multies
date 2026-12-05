@@ -189,7 +189,7 @@ async function wasClaimedBefore(deps: Deps, address: string) {
  */
 export async function checkFreeAddress(deps: Deps, localPart: string): Promise<{ address: string | null; available: boolean; problem: string | null }> {
   const domainName = deps.config.freeMail.domain;
-  if (!domainName) return { address: null, available: false, problem: "Free addresses aren't offered on this server. Add your own domain instead." };
+  if (!domainName) return { address: null, available: false, problem: "Free addresses aren't available for this workspace. Add your own domain instead." };
   const local = localPart.trim().toLowerCase();
   const address = `${local}@${domainName}`;
   const problem = freeLocalPartProblem(local);
@@ -204,7 +204,7 @@ export async function checkFreeAddress(deps: Deps, localPart: string): Promise<{
 
 export async function claimFreeAddress(deps: Deps, auth: AuthContext, input: { localPart: string; displayName?: string }, ctx: { ip?: string | null; deviceId?: string | null } = {}) {
   const domainName = deps.config.freeMail.domain;
-  if (!domainName) throw new HttpError(404, "free_mail_off", "Free addresses aren't offered on this server. Add your own domain instead.");
+  if (!domainName) throw new HttpError(404, "free_mail_off", "Free addresses aren't available for this workspace. Add your own domain instead.");
   const org = await deps.db.select().from(organizations).where(eq(organizations.id, auth.orgId)).get();
   if (!org || org.isDemo) throw new HttpError(403, "free_mail_demo", "Sample workspaces can't take a real address. Create a free account first.");
   if (!auth.emailVerified) throw new HttpError(403, "email_unverified", "Confirm your email first, then take your free address.");

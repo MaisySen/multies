@@ -89,7 +89,7 @@ describe("billing when not connected", () => {
     await a.signup();
     const b = await a.get("/api/billing");
     expect(b.body.enabled).toBe(false);
-    expect(b.body.missing).toContain("STRIPE_SECRET_KEY");
+    expect(b.body.missing).toEqual([]);
     expect((await a.post("/api/billing/checkout", { plan: "pro" })).body.error.code).toBe("plan_retired");
     expect((await a.post("/api/org/plan", { plan: "pro" })).status).toBe(200);
     expect((await a.get("/api/billing/invoices")).body.invoices).toEqual([]);
@@ -274,7 +274,7 @@ describe("billing with only a test secret key", () => {
     const ctx = await makeTestApp({ STRIPE_SECRET_KEY: "sk_test_only" }, { fetch: stripe.fetch });
     const a = new Client(ctx.app);
     await a.signup("solo@acme.io");
-    expect((await a.get("/api/billing")).body).toMatchObject({ enabled: true, testMode: true, webhooks: false, plan: { id: "starter", name: "Free" } });
+    expect((await a.get("/api/billing")).body).toMatchObject({ enabled: true, testMode: true, plan: { id: "starter", name: "Free" } });
     // A$1 domain + 2 x A$1 agent inboxes = A$3 a month, under A$5, so it bills yearly: R62, ten months, A$30 a year.
     const co = await a.post("/api/billing/addons", { addons: { domain: 1, agent_inbox: 2 } });
     expect(co.status).toBe(200);

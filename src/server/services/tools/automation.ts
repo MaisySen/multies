@@ -307,7 +307,7 @@ export async function renderTemplate(deps: Deps, auth: Pick<AuthContext, "orgId"
 // ------------------------------------------------------------------ 15: mail merge
 
 function fileStore(deps: Deps) {
-  if (!deps.toolFiles) throw new HttpError(503, "tools_unavailable", "Mail merge isn't set up on this server yet.");
+  if (!deps.toolFiles) throw new HttpError(503, "tools_unavailable", "Mail merge is unavailable right now.");
   return deps.toolFiles;
 }
 

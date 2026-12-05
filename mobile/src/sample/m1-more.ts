@@ -94,7 +94,7 @@ export function m1MoreRoute(s: M1MoreState, method: string, path: string, body: 
     return undefined;
   }
   if (parts[0] === "dav" && parts[1] === "passwords") {
-    const list = () => ({ passwords: s.passwords, server: "https://preview.multies.si/dav/", username: "you@harbourbuild.com.au", max: 10 });
+    const list = () => ({ passwords: s.passwords, server: "https://multies.si/dav/", username: "you@harbourbuild.com.au", max: 10 });
     if (method === "GET" && !parts[2]) return list();
     if (method === "POST" && !parts[2]) {
       s.seq += 1;

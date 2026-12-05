@@ -150,7 +150,7 @@ export function BillingSettings() {
           <IconPlugZap className="mt-0.5 h-5 w-5 shrink-0 text-brand-hover" />
           <div className="text-sm">
             <div className="font-medium">Paid add-ons aren't on sale yet</div>
-            <p className="mt-0.5 text-muted">Add-ons apply instantly and nothing is charged for now.{platformAdmin && b.missing.length ? ` Operator: set ${b.missing.join(", ")} to take payments.` : ""}</p>
+            <p className="mt-0.5 text-muted">Add-ons apply instantly and nothing is charged for now.</p>
           </div>
         </div>
       )}
@@ -381,19 +381,19 @@ function ComparePlans({ open, onClose, limits, planId }: { open: boolean; onClos
           </ul>
         </div>
         <div className="overflow-hidden rounded-xl border border-line">
-          <div className="grid grid-cols-[minmax(0,1fr)_64px_76px] bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted">
+          <div className={cn("grid bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted", planId === "business" ? "grid-cols-[minmax(0,1fr)_64px_76px]" : "grid-cols-[minmax(0,1fr)_76px]")}>
             <span>Capabilities</span>
-            <span className="text-right">Business</span>
+            {planId === "business" && <span className="text-right">Business</span>}
             <span className="text-right">Enterprise</span>
           </div>
           <ul className="divide-y divide-line text-xs">
             {PLAN_FEATURES.map((f) => (
-              <li key={f} className="grid grid-cols-[minmax(0,1fr)_64px_76px] items-center px-3 py-2">
+              <li key={f} className={cn("grid items-center px-3 py-2", planId === "business" ? "grid-cols-[minmax(0,1fr)_64px_76px]" : "grid-cols-[minmax(0,1fr)_76px]")}>
                 <span className="text-fg">
                   {FEATURE_META[f].label}
                   {planHasFeature(planId, f) && <Badge tone="ok" className="ml-2">Included</Badge>}
                 </span>
-                <span className="text-right text-muted">{planHasFeature("business", f) ? "Yes" : "-"}</span>
+                {planId === "business" && <span className="text-right text-muted">{planHasFeature("business", f) ? "Yes" : "-"}</span>}
                 <span className="text-right text-muted">{planHasFeature("enterprise", f) ? "Yes" : "-"}</span>
               </li>
             ))}

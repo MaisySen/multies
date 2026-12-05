@@ -365,9 +365,12 @@ interface InboundKey { id: string; createdAt: string; lastUsedAt: string | null 
 
 function InboundSection() {
   const qc = useQueryClient();
+  const me = useMe();
+  const platformAdmin = !!me.data?.user.platformAdmin;
   const domains = useDomains();
   const hasAutoMx = domains.data?.some((d) => d.records.some((r) => r.type === "MX" && !/\.mx\.cloudflare\.net\.?$/i.test(r.value)));
-  const keys = useQuery({ queryKey: ["inbound-keys"], queryFn: async () => (await api.get<{ keys: InboundKey[] }>("/inbound-keys")).keys });
+  const showOperatorSetup = platformAdmin && !hasAutoMx;
+  const keys = useQuery({ queryKey: ["inbound-keys"], enabled: showOperatorSetup, queryFn: async () => (await api.get<{ keys: InboundKey[] }>("/inbound-keys")).keys });
   const [created, setCreated] = useState<{ id: string; secret: string; webhookUrl: string } | null>(null);
   const create = useMutation({
     mutationFn: () => api.post<{ key: { id: string; secret: string }; webhookUrl: string }>("/inbound-keys"),
@@ -381,14 +384,14 @@ function InboundSection() {
   });
   const webhook = `${window.location.origin}/api/inbound/cloudflare`;
   return (
-    <Section id="inbound" title={tr("settings.inbound_mail")} description={<>{tr("settings.cloudflare_email_routing_receives_your_mail_and")}</>}>
-      {hasAutoMx && (
-        <div className="mb-4 rounded-xl border border-brand/20 bg-brand/5 px-3.5 py-2.5 text-[13px] text-fg" data-testid="inbound-auto-mx-note">
+    <Section id="inbound" title={tr("settings.inbound_mail")} description={hasAutoMx || !platformAdmin ? "Receive mail on your own domain with Multies MX records." : <>{tr("settings.cloudflare_email_routing_receives_your_mail_and")}</>}>
+      {(hasAutoMx || !platformAdmin) && (
+        <div className="rounded-xl border border-brand/20 bg-brand/5 px-3.5 py-2.5 text-[13px] text-fg" data-testid="inbound-auto-mx-note">
           <p className="font-medium">Automatic inbound mail is active</p>
-          <p className="mt-0.5 text-muted">Hosted domains configured with Multies receiving MX records receive mail automatically without deploying a Cloudflare Email Worker.</p>
+          <p className="mt-0.5 text-muted">Hosted domains configured with Multies receiving MX records receive mail automatically.</p>
         </div>
       )}
-      <ol className="space-y-4 text-sm">
+      {showOperatorSetup && <ol className="space-y-4 text-sm">
         <Step n={1} title={tr("settings.point_your_domain_at_cloudflare_email_routing")}>Add the domain on the Domains page and verify MX and SPF. For custom Cloudflare zones without hosted MX, enable <b className="font-medium">Email → Email Routing</b> in Cloudflare.</Step>
         <Step n={2} title={tr("settings.create_a_signing_key")}>
           <div className="mt-2 space-y-2">
@@ -415,7 +418,7 @@ npx wrangler deploy
 npx wrangler secret put MULTIES_KEY_SECRET`}</pre>
           </details>
         </Step>
-      </ol>
+      </ol>}
       <Dialog open={!!created} onClose={() => setCreated(null)} title={tr("settings.your_new_signing_key")} description={tr("settings.copy_the_secret_now_it_won_t_be_shown_again")}
         footer={<Button onClick={() => setCreated(null)}><IconCheck className="h-4 w-4" />{tr("settings.i_ve_saved_it")}</Button>}>
         {created && (
@@ -450,7 +453,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 function OutboundSection() {
   const config = useConfig();
-  const live = config.data?.outboundDriver && config.data.outboundDriver !== "log";
+  const live = !!config.data?.outboundEnabled;
   return (
     <Section title={tr("settings.outbound_mail")} description={tr("settings.how_mail_to_addresses_outside_multies_leaves_the")}>
       <div className={cn("flex gap-3 border-l-2 py-1 pl-4 text-sm", live ? "border-ok" : "border-warn")}>
@@ -458,7 +461,7 @@ function OutboundSection() {
         <div>
           <div className="font-medium">{live ? "Sending to outside addresses is on" : "No email provider connected"}</div>
           <p className="mt-0.5 text-muted">
-            {live ? "Mail to outside addresses goes out once your domain is verified for sending too (the sending service gives you its own SPF and DKIM records). Until then, mail to outside addresses is saved to Sent and marked held in Activity." : "Mail between Multies addresses is delivered instantly. Mail to outside addresses is saved to Sent and logged as queued until the server has an email provider key."}
+            {live ? "Mail to outside addresses goes out once your domain is verified for sending too (the sending service gives you its own SPF and DKIM records). Until then, mail to outside addresses is saved to Sent and marked held in Activity." : "Mail between Multies addresses is delivered instantly. Mail to outside addresses is saved to Sent until external delivery is enabled."}
           </p>
         </div>
       </div>

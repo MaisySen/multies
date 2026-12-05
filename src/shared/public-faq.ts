@@ -8,7 +8,7 @@ export { LANDING_FAQ, type PublicFaqItem } from "./landing-faq";
 export const PRICING_FAQ: readonly PublicFaqItem[] = [
   {
     q: "Is Free really free forever?",
-    a: "Yes. One domain, three mailboxes for three people, 3 GB, mail apps and three agent inboxes, with no card and no trial clock. The limits are in our terms, and if they ever change, existing free workspaces keep what they have.",
+    a: "Yes. One domain, three mailboxes for three people, 3 GB, web and iPhone apps and three agent inboxes, with no card and no trial clock. The limits are in our terms, and if they ever change, existing free workspaces keep what they have.",
   },
   {
     q: "What do tasks, boards, docs and contacts cost?",
@@ -45,7 +45,7 @@ export const PRICING_FAQ: readonly PublicFaqItem[] = [
   },
   {
     q: "Does it connect to my CRM or other tools?",
-    a: "Any CRM or platform that can send or receive webhooks, or has an API, can pass leads to and from Multies today. There is no ready made connector for specific industry platforms. WhatsApp enquiries in the shared inbox are planned and not available yet.",
+    a: "Any CRM or platform that can send or receive webhooks, or has an API, can pass leads to and from Multies today. You can also connect supported apps directly in Settings, Connections.",
   },
   {
     q: "I'm on an older paid plan. What changes?",

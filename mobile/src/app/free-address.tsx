@@ -25,7 +25,7 @@ export default function FreeAddress() {
   if (info.isPending) return <Loading rows={3} />;
   if (info.error) return <EmptyState icon="alert-circle" title="Couldn't load free addresses" body={info.error.message} action={<Button label="Try again" variant="secondary" onPress={() => info.refetch()} />} />;
   const d = info.data;
-  if (!d.enabled) return <EmptyState icon="at-sign" title="No free addresses here" body="This server doesn't offer free addresses. Connect your existing email or add your own domain instead." />;
+  if (!d.enabled) return <EmptyState icon="at-sign" title="Free addresses unavailable" body="Free addresses aren't offered for this workspace. Connect your existing email or add your own domain instead." />;
   const mine = taken ?? d.addresses[0]?.address;
 
   if (mine) {

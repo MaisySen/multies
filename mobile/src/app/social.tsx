@@ -518,7 +518,7 @@ function DirectRow({ d, canManage }: { d: DirectAccountView; canManage: boolean 
   const expired = d.connected && d.status === "expired";
   const sub = d.connected
     ? `${d.username ? `@${d.username}` : d.displayName ?? "Connected"}${expired ? ". Sign in expired." : ""}`
-    : d.testMode ? "Test mode: only approved test accounts can connect for now." : "Not connected";
+    : "Not connected";
   return (
     <GroupRow label={name} sub={sub} testID={`direct-${d.provider}`}
       right={d.connected && !expired

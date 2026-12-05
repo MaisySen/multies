@@ -23,6 +23,7 @@ import { teamHeadline } from "@/web/lib/premium5-r39";
 import { NoContactsArt } from "@/web/components/illustrations";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-admin";
+import { planHasFeature } from "@/shared/plan-features";
 import {
   hasWorkspacePermission,
   INVITABLE_ROLES,
@@ -91,7 +92,8 @@ export function TeamSettings() {
   const myRole = (me.data?.organization?.role ?? "member") as Role;
   const peopleOn = !!useConfig().data?.peopleR126; // R126
   const canManage = isWorkspaceAdminRole(myRole);
-  const canSeeLicences = hasWorkspacePermission(myRole, "billing.read") || hasWorkspacePermission(myRole, "licences.manage");
+  const effectivePlan = me.data?.organization?.effectivePlan ?? me.data?.organization?.plan ?? "starter";
+  const canSeeLicences = (hasWorkspacePermission(myRole, "billing.read") || hasWorkspacePermission(myRole, "licences.manage")) && planHasFeature(effectivePlan, "per_seat_licences");
   const canSeeGuests = hasWorkspacePermission(myRole, "guests.manage_workspace");
   const canManageSso = hasWorkspacePermission(myRole, "security.sso.manage");
   // R41 (MB-220 follow up): the demo can't send invites (the server answers demo_invites_off); say so before anyone tries.

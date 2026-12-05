@@ -34,9 +34,17 @@ export function orgRoutes() {
       const effectivePlan = effectivePlanId(org);
       return c.json({
         organization: {
-          ...org,
-          role: c.var.auth.role,
+          id: org.id,
+          name: org.name,
+          slug: org.slug,
+          plan: org.plan,
           effectivePlan,
+          timezone: org.timezone,
+          country: org.country,
+          requireSso: !!org.requireSso,
+          isDemo: !!org.isDemo,
+          createdAt: org.createdAt,
+          role: c.var.auth.role,
           permissions: permissionsForRole(c.var.auth.role),
           features: featuresForPlan(effectivePlan),
         },
@@ -83,7 +91,7 @@ export function orgRoutes() {
       const { auth, deps } = c.var;
       if (!hasWorkspacePermission(auth.role, "security.sso.manage")) throw forbidden("Only the workspace owner or a security admin can change single sign on enforcement.");
       if (required && !deps.config.auth.auth0 && !deps.config.auth.social.google && !(await hasEnabledWorkspaceSso(deps, auth.orgId))) {
-        throw badRequest("No SSO provider is connected on this workspace or deployment yet.");
+        throw badRequest("No external sign-in method is configured for this workspace yet.");
       }
       await deps.db.update(organizations).set({ requireSso: required }).where(eq(organizations.id, auth.orgId));
       // PRIV1b (P41): apps signed in before enforcement (maybe from a password session) end; the owner's stay.

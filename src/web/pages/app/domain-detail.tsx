@@ -110,8 +110,8 @@ export function DomainDetailPage() {
           <div className="text-fg/85">
             Add these records at your DNS provider, then come back. We pick them up within minutes.
             {d.records.some((r) => r.id === "mx" && /cloudflare/i.test(r.value))
-              ? <span className="text-muted"> On Cloudflare? Turn on <b className="font-medium text-fg">Email Routing</b> for the zone and it adds the MX and SPF records for you.</span>
-              : <span className="text-muted"> Your nameservers stay where they are: these records work at any DNS provider (GoDaddy, Namecheap, Cloudflare and others).</span>}
+              ? <span className="text-muted"> Once these MX and SPF records are saved at your DNS provider, inbound mail routes automatically.</span>
+              : <span className="text-muted"> Your nameservers stay where they are: these records work at any DNS provider.</span>}
           </div>
         </Card>
       )}

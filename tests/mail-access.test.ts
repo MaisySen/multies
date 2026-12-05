@@ -80,7 +80,9 @@ describe("mail app access without a mail server", () => {
     const ctx = await makeTestApp();
     const c = new Client(ctx.app);
     await c.signup();
-    expect((await c.get("/api/mail-access")).body).toMatchObject({ enabled: false, missing: ["STALWART_URL", "STALWART_ADMIN_USER", "STALWART_ADMIN_SECRET"] });
+    const accessRes = (await c.get("/api/mail-access")).body;
+    expect(accessRes).toMatchObject({ enabled: false });
+    expect(accessRes.missing).toBeUndefined();
     const domainId = await verifiedDomain(ctx, c, "acme.io");
     const mailboxId = (await c.post("/api/mailboxes", { domainId, localPart: "ada", displayName: "Ada" })).body.mailbox.id;
     const r = await c.post(`/api/mail-access/mailboxes/${mailboxId}/app-passwords`, { name: "x" });

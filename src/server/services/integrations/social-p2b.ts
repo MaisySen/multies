@@ -609,7 +609,7 @@ function requireTest(deps: Deps) {
 }
 
 export async function testStatus(deps: Deps, auth: AuthContext) {
-  if (deps.config.socialTestNetwork !== true) return { available: false, account: null };
+  requireTest(deps);
   const t = await testAccount(deps, auth.orgId);
   return { available: true, account: t ? { id: TEST_ACCOUNT_ID, name: t.name, broken: t.broken } : null };
 }

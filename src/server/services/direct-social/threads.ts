@@ -20,7 +20,7 @@ const V = "v1.0";
 
 function cfg(deps: Deps) {
   const t = deps.config.direct.threads;
-  if (!t) throw new HttpError(503, "not_configured", "Threads isn't switched on here yet.");
+  if (!t) throw new HttpError(503, "not_configured", "Threads connections are not enabled right now.");
   return t;
 }
 

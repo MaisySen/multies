@@ -70,8 +70,8 @@ export const TaskCreate = z.object({
   fields: FieldValues.optional(),
   repeat: RepeatRule,
   type: z.enum(["task", "story", "bug", "epic"]).optional().openapi({ description: "task (default), story, bug or epic. An item whose parentId is an epic is in that epic." }),
-  sprintId: z.string().max(64).nullable().optional().openapi({ description: "Round 21: put the task in a planned or active sprint of its project." }),
-  points: z.number().min(0).max(1000).nullable().optional().openapi({ description: "Round 21: the estimate, in the project's unit (points or hours)." }),
+  sprintId: z.string().max(64).nullable().optional().openapi({ description: "Put the task in a planned or active sprint of its project." }),
+  points: z.number().min(0).max(1000).nullable().optional().openapi({ description: "The estimate, in the project's unit (points or hours)." }),
 }).openapi("TaskCreate");
 export const TaskFromEmail = z.object({
   messageId: z.string().optional(), threadId: z.string().optional(),
@@ -82,14 +82,14 @@ export const TaskPatch = z.object({
   title: z.string().trim().min(1).max(300).optional(), notes: z.string().max(50_000).optional(), projectId: z.string().optional(),
   statusId: z.string().optional(), status: Category.optional(), assignee: AssigneeRef, assigneeId: AssigneeRef,
   assignees: z.array(z.string().max(80).regex(/^(member|agent):[A-Za-z0-9_-]{1,64}$/)).max(10).optional()
-    .openapi({ description: "R84: everyone on the task, main assignee first (member:<id> or agent:<id>); [] unassigns. Wins over assignee." }),
+    .openapi({ description: "Everyone on the task, main assignee first (member:<id> or agent:<id>); [] unassigns. Wins over assignee." }),
   priority: Priority.optional(), start: date, due: date, labels: z.array(z.string().max(40)).max(20).optional(),
   parentId: z.string().nullable().optional(), position: z.number().finite().optional(),
   fields: FieldValues.optional(),
   repeat: RepeatRule,
   type: z.enum(["task", "story", "bug", "epic"]).optional().openapi({ description: "task, story, bug or epic. An epic can't have a parent; an epic with items keeps its type." }),
-  sprintId: z.string().max(64).nullable().optional().openapi({ description: "Round 21: move to a sprint of the task's project; null moves it to the backlog." }),
-  points: z.number().min(0).max(1000).nullable().optional().openapi({ description: "Round 21: the estimate, in the project's unit (points or hours); null clears it." }),
+  sprintId: z.string().max(64).nullable().optional().openapi({ description: "Move to a sprint of the task's project; null moves it to the backlog." }),
+  points: z.number().min(0).max(1000).nullable().optional().openapi({ description: "The estimate, in the project's unit (points or hours); null clears it." }),
   version: z.number().int().optional().openapi({ description: "Send the version you read to reject the write if someone changed the task since." }),
 }).openapi("TaskPatch");
 export const TaskQuery = z.object({
@@ -100,8 +100,8 @@ export const TaskQuery = z.object({
   sort: z.string().max(80).regex(/^(due|priority|title|created|field:[A-Za-z0-9_-]{1,64})$/).optional().openapi({ description: "due, priority, title, created or field:<fieldId>." }),
   dir: z.enum(["asc", "desc"]).optional(),
   type: z.enum(["task", "story", "bug", "epic"]).optional().openapi({ description: "Only this type: task, story, bug or epic." }),
-  triage: z.enum(["pending"]).optional().openapi({ description: "R21: pending lists only items waiting in Triage; without it they are left out." }),
-  sprintId: z.string().max(64).optional().openapi({ description: "R26 (MB-72): only tasks in this sprint; none lists the backlog (tasks in no sprint)." }),
+  triage: z.enum(["pending"]).optional().openapi({ description: "pending lists only items waiting in Triage; without it they are left out." }),
+  sprintId: z.string().max(64).optional().openapi({ description: "Only tasks in this sprint; none lists the backlog (tasks in no sprint)." }),
 });
 /** R26 (MB-72): GET /tasks answers 400 to a query parameter it does not know, instead of ignoring it. */
 export function unknownTaskParams(query: Record<string, string>, allowed: readonly string[] = Object.keys(TaskQuery.shape)) {
@@ -131,12 +131,12 @@ export const DocCreate = z.object({
   content: z.record(z.string(), z.unknown()).optional().openapi({ description: "A Tiptap (ProseMirror) JSON document." }),
   text: z.string().max(200_000).optional().openapi({ description: "Or plain text: one paragraph per line, # headings and - bullets." }),
   projectId: z.string().nullable().optional(), links: z.array(LinkTarget).max(20).optional(),
-  parentId: z.string().max(64).nullable().optional().openapi({ description: "R24: put the new page under this page in the docs tree." }),
+  parentId: z.string().max(64).nullable().optional().openapi({ description: "Put the new page under this page in the docs tree." }),
 }).openapi("DocCreate");
 export const DocPatch = z.object({
   title: z.string().trim().max(200).optional(), content: z.record(z.string(), z.unknown()).optional(), version: z.number().int().optional(), links: z.array(LinkTarget).max(20).optional(),
   text: z.string().max(200_000).optional().openapi({ description: "Or plain text that replaces the whole body: one paragraph per line, # headings and - bullets." }),
-  ifVersion: z.number().int().optional().openapi({ description: "R28: the version you read. A doc changed since then answers 409 with details.currentVersion. Same as version, or an If-Match header." }),
+  ifVersion: z.number().int().optional().openapi({ description: "The version you read. A doc changed since then answers 409 with details.currentVersion. Same as version, or an If-Match header." }),
 }).openapi("DocPatch");
 /** R28: add to the end of a doc. One of markdown or text. */
 export const DocAppend = z.object({

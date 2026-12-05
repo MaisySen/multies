@@ -134,18 +134,18 @@ describe("recording a call", () => {
     const before = count("meeting_recordings");
     const list = await c.get(`/api/meetings/${meetingId}/recordings`);
     expect(list.body.setup).toMatchObject({ ready: false, code: "recording_needs_ai_key", canConfigure: true });
-    expect(list.body.setup.message).toContain("Add your OpenAI or Groq key in Settings > AI");
+    expect(list.body.setup.message).toContain("Add your OpenAI or Groq key in Settings > General > AI");
     const r = await c.post(`/api/meetings/${meetingId}/recordings`, {});
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("recording_needs_ai_key");
-    expect(r.body.error.message).toBe("Add your OpenAI or Groq key in Settings > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.");
+    expect(r.body.error.message).toBe("Add your OpenAI or Groq key in Settings > General > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.");
     for (const provider of ["anthropic", "openrouter"]) {
       await c.put("/api/ai/key", { provider, apiKey: KEY });
       const w = await c.post(`/api/meetings/${meetingId}/recordings`, {});
       expect(w.status).toBe(409);
       expect(w.body.error.code).toBe("recording_needs_transcribe_key");
       expect(w.body.error.message).toContain("can't transcribe audio");
-      expect(w.body.error.message).toContain("Settings > AI");
+      expect(w.body.error.message).toContain("Settings > General > AI");
     }
     expect(count("meeting_recordings")).toBe(before);
     expect(calls).toHaveLength(0);

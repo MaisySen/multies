@@ -18,10 +18,10 @@ export const NETWORK_CAPS: Record<string, NetworkCaps> = {
   linkedin: caps({ note: "Posting only. LinkedIn shares comments and results only with apps it has reviewed for company pages." }),
   pinterest: caps({ analytics: true }),
   reddit: caps({ comments: true, messages: true, mentions: true }),
-  threads: caps({ analytics: true, note: "Replies come once Threads approves reply access for Multies." }),
-  tiktok: caps({ note: "Videos are posted from the TikTok card. Comments and results are not shared with Multies yet." }),
+  threads: caps({ analytics: true, note: "Publishing and analytics supported." }),
+  tiktok: caps({ note: "Video publishing supported." }),
   twitter: caps({ note: "Posting only." }),
-  youtube: caps({ posts: false, comments: true, note: "Comments on your videos. Uploading videos from Multies comes later." }), // R132
+  youtube: caps({ posts: false, comments: true, note: "Comments on your videos." }), // R132
   testnet: caps({ comments: true, messages: true, mentions: true, analytics: true }),
 };
 

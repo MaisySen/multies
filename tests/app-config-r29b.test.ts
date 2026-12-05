@@ -39,7 +39,7 @@ describe("GET /api/v1/app-config", () => {
 describe("PUT /api/v1/app-config", () => {
   it("is refused without the token, with a wrong token, and when no token is configured", async () => {
     const off = await makeTestApp();
-    expect((await put(off.app, { message: "x" }, TOKEN)).status).toBe(503);
+    expect((await put(off.app, { message: "x" }, TOKEN)).status).toBe(401);
     // R30: with no token at all a guest gets 401 even before the deployment has one (never a 5xx).
     expect((await put(off.app, { message: "x" })).status).toBe(401);
     const { app } = await makeTestApp({ APP_CONFIG_TOKEN: TOKEN });

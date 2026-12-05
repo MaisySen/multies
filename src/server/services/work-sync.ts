@@ -264,7 +264,7 @@ function normalizeInterval(v: unknown): number {
 
 async function resolveComposioAccount(deps: Deps, orgId: string, provider: WorkSyncProvider, accountId: string) {
   if (!deps.config.integrations.composio) {
-    throw badRequest("External app OAuth is not configured on this server.");
+    throw badRequest("Connected app sign-in is not available right now.");
   }
   const { appLabel, ownAccount, platformForId, statusOf } = await import("./integrations/service");
   const cp = platformForId(deps);

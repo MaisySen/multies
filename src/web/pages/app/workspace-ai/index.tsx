@@ -134,7 +134,7 @@ export function WorkspaceAiPage() {
               <IconWarning className="h-4 w-4 shrink-0 text-warn" aria-hidden />
               <span>
                 Your workspace AI key reported an error ({keyProblem}).
-                {routing?.fallbackAvailable ? " Falling back to Built-in Workers AI inside the daily meter." : ""}
+                {routing?.fallbackAvailable ? " Falling back to Built-in AI inside the daily meter." : ""}
               </span>
             </div>
             {isAdmin && (

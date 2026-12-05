@@ -1,7 +1,7 @@
-import { useMe } from "@/web/lib/queries";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconCheck, IconDevices, IconKey, IconPlus, IconTrash } from "@/web/components/ui/icon";
+import { IconCheck, IconDevices, IconKey, IconPlus, IconSmartphone, IconTrash } from "@/web/components/ui/icon";
+import { GET_THE_APP } from "@/shared/get-the-app";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
 import { api, ApiError } from "@/web/lib/api";
@@ -27,19 +27,27 @@ export function MailAppsSettings() {
   if (access.isError && !access.data) {
     return <Section title="Mail apps" description="Outlook, Apple Mail, Thunderbird and phone apps."><LoadError compact onRetry={() => access.refetch()} /></Section>;
   }
-  if (!access.data?.enabled) return <NotConnected missing={access.data?.missing ?? []} />;
+  if (!access.data?.enabled) return <NotConnected />;
   return <Connected access={access.data} />;
 }
 
-function NotConnected({ missing }: { missing: string[] }) {
-  const me = useMe();
+function NotConnected() {
   return (
     <Section title="Mail apps" description="Outlook, Apple Mail, Thunderbird and phone apps.">
       <div className="text-sm">
-        <p className="font-medium">Coming soon</p>
-        <p className="mt-1 text-muted">Reading and sending from mail apps isn't available yet. Use Multies in your browser on any device for now; it works on phones too.</p>
-        {me.data?.user.platformAdmin && (
-          <p className="mt-2 text-[12px] text-subtle">Operator: this needs the Stalwart mail server{missing.length ? ` (${missing.join(", ")})` : ""}.</p>
+        <p className="font-medium">Desktop and IMAP mail apps</p>
+        <p className="mt-1 text-muted">IMAP and SMTP app passwords are not enabled for this workspace. Use Multies on the web or download Multies for iPhone.</p>
+        {GET_THE_APP.appStoreUrl && (
+          <div className="mt-3">
+            <a
+              href={GET_THE_APP.appStoreUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+            >
+              <IconSmartphone className="h-3.5 w-3.5" aria-hidden />Download on the App Store
+            </a>
+          </div>
         )}
       </div>
     </Section>

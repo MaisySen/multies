@@ -156,7 +156,7 @@ export function appConfigRoutes() {
       const given = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       // R30: a caller with no token is refused first (401), so a guest never sees a server error.
       if (!given) return c.json({ error: { code: "unauthorized", message: "A valid app config token is required." } }, 401);
-      if (!token) return c.json({ error: { code: "not_configured", message: "APP_CONFIG_TOKEN is not set on this deployment." } }, 503);
+      if (!token) return c.json({ error: { code: "unauthorized", message: "A valid app config token is required." } }, 401);
       if (!sameSecret(given, token)) return c.json({ error: { code: "unauthorized", message: "A valid app config token is required." } }, 401);
       const p = await parsePatch(c);
       if ("error" in p) return p.error;

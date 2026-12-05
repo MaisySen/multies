@@ -317,7 +317,7 @@ export async function sendMessage(deps: Deps, auth: AuthContext, input: SendMess
   const blocked = await suppressedAmong(db, auth.orgId, external);
   for (const address of blocked.keys()) {
     const detail = blocked.get(address) === "complaint" ? "Not sent: this address marked your mail as spam." : blocked.get(address) === "hard_bounce" ? "Not sent: this address bounced before." : "Not sent: this address is on your suppression list.";
-    await logDelivery(db, { orgId: auth.orgId, messageId: sentId, direction: "outbound", fromAddress: mb.address, toAddress: address, subject: input.subject, status: "suppressed", provider: "mymail", detail });
+    await logDelivery(db, { orgId: auth.orgId, messageId: sentId, direction: "outbound", fromAddress: mb.address, toAddress: address, subject: input.subject, status: "suppressed", provider: "internal", detail });
     result.external.push({ address, status: "failed", detail });
   }
   external.splice(0, external.length, ...external.filter((a) => !blocked.has(a)));

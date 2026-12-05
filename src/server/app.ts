@@ -637,9 +637,11 @@ export function createApp(deps: Deps) {
       socialP2: cf.socialP2,
       // R118: Social inbox, analytics and account health alerts (SOCIAL_P2B); the staging only test network.
       socialP2b: cf.socialP2b,
-      socialTestNetwork: deps.config.socialTestNetwork === true,
+      ...(deps.config.socialTestNetwork ? { socialTestNetwork: true } : {}),
       supportEmail: deps.config.supportEmail,
-      outboundDriver: deps.outbound.name,
+      outboundEnabled: deps.outbound.name !== "log" && deps.outbound.name !== "noop",
+      mailApps: deps.config.mailServer.enabled,
+      pushServer: deps.config.push.enabled,
       billingEnabled: deps.config.billing.enabled,
       mxHosts: deps.config.mail.mxHosts,
       plans: CONFIG_PLANS,
@@ -693,8 +695,8 @@ export function createApp(deps: Deps) {
       reporting: cf.reporting, // R112: anonymous reporting channel and data requests
       socialP3R132: cf.socialP3R132, // R132: Social P3
       socialMultiSoc1: cf.socialMultiSoc1, // SOC1: several Pages and accounts
-      socialYoutubeUploadR132: cf.socialYoutubeUploadR132, // R132 held
-      socialGbpR132: cf.socialGbpR132, // R132 held
+      ...(cf.socialYoutubeUploadR132 ? { socialYoutubeUploadR132: true } : {}),
+      ...(cf.socialGbpR132 ? { socialGbpR132: true } : {}),
       // R59: chat channels (WhatsApp, Messenger, Instagram), CHAT_CHANNELS=on. Off: no pane, menu entry or chat rows.
       chatChannels: cf.chatChannels,
       // R111: mail archive and retention (MAIL_ARCHIVE_R111=on): the Archive and retention pane and Audit log filters.
@@ -708,7 +710,7 @@ export function createApp(deps: Deps) {
       sites: cf.sites, // R123
       blog: cf.blog, // R124: the blog in Sites
       navP2: cf.navP2, // R121: layout plan P2 navigation
-      mnetDeviceBridge: cf.mnetDeviceBridge,
+      ...(cf.mnetDeviceBridge ? { mnetDeviceBridge: true } : {}),
       davSync: cf.davSync,
       // R103: Docs plus (DOCS_PLUS_R103=on).
       docsPlus: cf.docsPlus,

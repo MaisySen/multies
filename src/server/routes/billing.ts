@@ -15,7 +15,14 @@ const Q_BILLING_1 = z.object({ plan: z.enum(["pro", "business"]) });
 
 const wrapStripe = async <T>(fn: () => Promise<T>): Promise<T> => {
   try { return await fn(); } catch (e) {
-    if (isStripeError(e)) throw new HttpError(502, "billing_provider_error", `The payment provider said: ${e.message}`);
+    if (isStripeError(e)) {
+      const cardError = (e as { type?: string }).type === "StripeCardError";
+      throw new HttpError(
+        502,
+        "billing_provider_error",
+        cardError ? e.message : "We couldn't complete that billing request right now. Please try again.",
+      );
+    }
     throw e;
   }
 };

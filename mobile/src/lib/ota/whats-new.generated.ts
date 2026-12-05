@@ -7,8 +7,8 @@ export const WHATS_NEW: Record<string, WhatsNewItem[]> = {
       "body": "Open Multies email, task, chat, doc, invite, booking, form, and signing links straight into the right screen in the app."
     },
     {
-      "title": "Store compliance and reliability",
-      "body": "Updated Apple privacy disclosures for crash diagnostics and included all 108 route parity, DNS, admin, agent, and security fixes."
+      "title": "Production polish and live AI controls",
+      "body": "Fixed live Workspace AI switch state in AI Control, gated admin-only settings cleanly by role, and updated diagnostics disclosures."
     }
   ],
   "1.10.25": [

@@ -6,7 +6,7 @@ Android, CFBundleShortVersionString on iOS).
 ## 1.11.0 (Store build, Android versionCode 17 and iOS build 22), 5 Dec 2026
 
 - Direct links to your workspace: open Multies email, task, chat, doc, invite, booking, form, and signing links straight into the right screen in the app.
-- Store compliance and reliability: updated Apple privacy disclosures for crash diagnostics and included all 108 route parity, DNS, admin, agent, and security fixes.
+- Production polish and live AI controls: fixed live Workspace AI switch state in AI Control, gated admin-only settings cleanly by role, and updated diagnostics disclosures.
 
 ## 1.10.25 (OTA, runs on Android versionCode 16 and iOS builds 20 and 21), 5 Dec 2026
 

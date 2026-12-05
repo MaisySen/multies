@@ -31,7 +31,7 @@ export function webPushEnabled(deps: Deps): boolean {
  * It must go through even when the daily write meter holds back non-essential writes.
  */
 export async function saveSubscription(deps: Deps, auth: { userId: string; orgId: string }, input: { endpoint: string; keys: { p256dh: string; auth: string }; userAgent?: string }) {
-  if (!deps.config.webPush) throw new HttpError(409, "web_push_off", "Browser notifications aren't set up on this server.");
+  if (!deps.config.webPush) throw new HttpError(409, "web_push_off", "Browser notifications aren't available right now.");
   if (!isAllowedEndpoint(input.endpoint)) throw new HttpError(422, "invalid_endpoint", "That isn't a browser push address.");
   const now = deps.now();
   const existing = await deps.db.select({ id: webPushSubscriptions.id }).from(webPushSubscriptions).where(eq(webPushSubscriptions.endpoint, input.endpoint)).get();

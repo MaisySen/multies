@@ -10,18 +10,18 @@ General, AI; it is encrypted at rest.
 
 - URL: `https://multies.si/api/v1/mcp` (your own deployment: `<origin>/api/v1/mcp`)
 - Transport: Streamable HTTP, stateless. Built on the official MCP TypeScript SDK.
-- Tools: 209 (202 active on default production workspaces, plus 7 optional chat-channel tools when CHAT_CHANNELS=on). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
+- Tools: 209 (202 active on default production workspaces, plus 7 optional channel tools when enabled). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
 
 ## Signing in
 
 There are two ways in. Both keep every guardrail: agent approval rules, daily send caps and read only access.
 Neither can loosen them: only a person signed in to Multies lowers an agent's approval rule, send cap or allowed
 recipients, resumes an agent, deletes a paused one or one held under 100 sends a day, or approves an agent's
-waiting message (AIS1). Sign-up emails can't
+waiting message. Sign-up emails can't
 be set to come from an agent's inbox. An older hook that still does can only be switched off, moved to a team
 mailbox or deleted this way: switching it back on, changing its words or links, or a new signing secret needs a person.
 
-### OAuth: add Multies by its URL (round 20)
+### OAuth: add Multies by its URL
 
 Paste `https://multies.si/api/v1/mcp` into the app's "add connector" or "add MCP server" screen.
 The app finds the sign in page on its own, you sign in to Multies, pick a workspace and choose
@@ -55,15 +55,15 @@ The app finds the sign in page on its own, you sign in to Multies, pick a worksp
   out as an agent (pass `agentId`), so guardrails always apply.
 - A **read only** key (or a read only OAuth connection) can call the read tools only.
 
-### Retries (R52)
+### Retries
 
 Send an `Idempotency-Key` header on `POST /api/v1/mcp` to make a tool call safe to retry. A second call with the same key and the same body gets the first answer back, marked `idempotent-replayed: true`, and the tool does not run again (so `create_task` makes one task). The same key with a different call is 422 `idempotency_key_reused`. The JSON-RPC request id is not a replay key: the same id without a key runs again. Calls without a key, reads included, work as before.
 
-R53: a first call that committed and then answered 5xx (or was cut off) is retried with the same key and runs the tool again; the create tools now give it the same id, so the retry answers with the item the first call made and no copy is written. That covers create_task, create_triage_item, message_to_task, duplicate_task (one copy), comment_on_task, create_doc, create_form, create_goal, log_time, start_timer, schedule_meeting, post_message, create_agent_inbox, create_snippet, create_custom_field, create_formula_field, create_rollup_field, add_checklist_items, create_sprint, create_dashboard, create_saved_view, mail_split_create, add_thread_comment and import_file. In a JSON-RPC batch each message gets its own ids, and they stay the same when the batch is retried. Without a key ids are random, as before.
+a first call that committed and then answered 5xx (or was cut off) is retried with the same key and runs the tool again; the create tools now give it the same id, so the retry answers with the item the first call made and no copy is written. That covers create_task, create_triage_item, message_to_task, duplicate_task (one copy), comment_on_task, create_doc, create_form, create_goal, log_time, start_timer, schedule_meeting, post_message, create_agent_inbox, create_snippet, create_custom_field, create_formula_field, create_rollup_field, add_checklist_items, create_sprint, create_dashboard, create_saved_view, mail_split_create, add_thread_comment and import_file. In a JSON-RPC batch each message gets its own ids, and they stay the same when the batch is retried. Without a key ids are random, as before.
 
-R54 adds create_template, use_template (the project, doc or task it makes, without making a project template's fields and tasks again), save_doc_version, start_task_run, add_run_step (a step has no id: a retry whose step already landed answers with that step and logs no second one), create_action_items (one id per item, and the meeting notes get each new line once), add_dashboard_widget, create_report (one report, one mail to the team), create_incoming_hook (the same hook and the same URL, never a second one) and create_agent_trigger (the same trigger and, for a webhook trigger, the same secret). docs_add_block is not on the list: a block has no id of its own, so pass ifVersion and a retry whose first call landed answers version_conflict instead of adding the block twice. add_block (blocking a person) was already safe to repeat. Two tools are exceptions: create_agent_member and create_share_link retried after a server error can make a second agent member or link, because its key or URL is shown once and kept only as a hash. Find the extra one with list_agent_members or list_share_links and remove it (revoke_share_link, or delete the agent member in Settings or with DELETE /api/v1/agent-members/{id}).
+Also supports create_template, use_template (the project, doc or task it makes, without making a project template's fields and tasks again), save_doc_version, start_task_run, add_run_step (a step has no id: a retry whose step already landed answers with that step and logs no second one), create_action_items (one id per item, and the meeting notes get each new line once), add_dashboard_widget, create_report (one report, one mail to the team), create_incoming_hook (the same hook and the same URL, never a second one) and create_agent_trigger (the same trigger and, for a webhook trigger, the same secret). docs_add_block is not on the list: a block has no id of its own, so pass ifVersion and a retry whose first call landed answers version_conflict instead of adding the block twice. add_block (blocking a person) was already safe to repeat. Two tools are exceptions: create_agent_member and create_share_link retried after a server error can make a second agent member or link, because its key or URL is shown once and kept only as a hash. Find the extra one with list_agent_members or list_share_links and remove it (revoke_share_link, or delete the agent member in Settings or with DELETE /api/v1/agent-members/{id}).
 
-R55 adds checklist_item_to_subtask (one subtask, and the item is removed once, even when the first call was cut off between the two) and schedule_send (one scheduled send). Still not on the list: send_email, reply and send_auth_email_test, because mail may already have left (a plain repeat with the key replays the answer); export_workspace, whose retry inside the export interval answers rate_limited and makes no second export; and docs_append, append_to_doc and restore_doc_version, where ifVersion makes a retry answer version_conflict. regenerate_auth_email_secret rotates again on a retry, and the retry's answer carries the secret that works. Tools that match by email or pair (upsert_contact, invite_guest, watch_task, set_task_blocked_by, add_to_epic, react_to_chat_message, add_block) never make a second row.
+Also supports checklist_item_to_subtask (one subtask, and the item is removed once, even when the first call was cut off between the two) and schedule_send (one scheduled send). Still not on the list: send_email, reply and send_auth_email_test, because mail may already have left (a plain repeat with the key replays the answer); export_workspace, whose retry inside the export interval answers rate_limited and makes no second export; and docs_append, append_to_doc and restore_doc_version, where ifVersion makes a retry answer version_conflict. regenerate_auth_email_secret rotates again on a retry, and the retry's answer carries the secret that works. Tools that match by email or pair (upsert_contact, invite_guest, watch_task, set_task_blocked_by, add_to_epic, react_to_chat_message, add_block) never make a second row.
 
 ## Scopes and the full tool list
 
@@ -85,18 +85,18 @@ A key with limited scopes can hide the tools it can't use, so an agent's tool li
 | Tool | What it does |
 | --- | --- |
 | `list_inboxes` | List inboxes |
-| `list_threads` | List threads (R31: `split` narrows to an Inbox tab) |
-| `read_thread` | Read a thread (AIS1: Multies' own mail is `withheld`, as in `wait_for_email`) |
+| `list_threads` | List threads |
+| `read_thread` | Read a thread (Multies' own mail is `withheld`, as in `wait_for_email`) |
 | `search` | Search mail |
 | `search_everything` | One search across mail, tasks (or a key like OPS-12), docs, chat, contacts and deals, grouped by type. Only what the key can open (read only) |
 | `my_work` | What is waiting today: tasks due today and overdue, mentions, threads on my tasks, approvals waiting, today's meetings (read only) |
 | `send_email` | Send an email |
 | `reply` | Reply in a thread |
-| `wait_for_email` | Wait for new email. AIS1: Multies' own mail (invites, confirmations, resets) comes with `withheld: "platform_mail"`, no codes, links or text; mail from anyone else keeps them |
-| `create_agent_inbox` | Create an agent inbox. It starts safe: a person approves every message, 100 sends a day, only the workspace's own verified domains as recipients. `approvalMode` other than `always` answers `person_only`; a person loosens it in the app (AIS1) |
-| `create_agent_member` | Add an AI agent member (no seat, mailbox optional); returns its first key, shown once. Full workspace key (R26) |
-| `set_mailbox_reply_to` | Set a mailbox's default Reply-To, used when a send names none (R25, MB-61) |
-| `snooze_thread` | Snooze a thread until a time (round 20, registered in src/server/routes/mcp-mail-schedule.ts) |
+| `wait_for_email` | Wait for new email. Multies' own mail (invites, confirmations, resets) comes with `withheld: "platform_mail"`, no codes, links or text; mail from anyone else keeps them |
+| `create_agent_inbox` | Create an agent inbox. It starts safe: a person approves every message, 100 sends a day, only the workspace's own verified domains as recipients. `approvalMode` other than `always` answers `person_only`; a person loosens it in the app |
+| `create_agent_member` | Add an AI agent member (no seat, mailbox optional); returns its first key, shown once. Full workspace key |
+| `set_mailbox_reply_to` | Set a mailbox's default Reply-To, used when a send names none |
+| `snooze_thread` | Snooze a thread until a time |
 | `schedule_send` | Send an email later, as an agent; its approval rules apply when it goes |
 | `list_scheduled` | List snoozed threads, scheduled sends and reminders |
 | `cancel_scheduled` | Cancel a scheduled send or reminder, or unsnooze |
@@ -108,19 +108,19 @@ A key with limited scopes can hide the tools it can't use, so an agent's tool li
 | `list_tasks` | List tasks |
 | `get_task` | Get a task |
 | `next_task` | Next task for this agent |
-| `create_task` | Create a task (with `type`, `points` and `sprintId` when wanted). When the project uses Triage (new projects do), the task waits there for a person, also when made from an email or as a subtask (AIS1) |
-| `update_task` | Update a task, including its type, estimate (`points`) and sprint (`sprintId`, null for the backlog). Moving a task from a project with Triage off into one with Triage on answers `person_only` (AIS1) |
-| `bulk_update_tasks` | Change up to 500 tasks at once: status, assignee, priority, dates, labels, type (task, story, bug) or project; moving tasks from a project with Triage off into one with Triage on answers `person_only` (round 21, registered in src/server/routes/mcp-r21-table.ts) |
+| `create_task` | Create a task (with `type`, `points` and `sprintId` when wanted). When the project uses Triage (new projects do), the task waits there for a person, also when made from an email or as a subtask |
+| `update_task` | Update a task, including its type, estimate (`points`) and sprint (`sprintId`, null for the backlog). Moving a task from a project with Triage off into one with Triage on answers `person_only` |
+| `bulk_update_tasks` | Change up to 500 tasks at once: status, assignee, priority, dates, labels, type (task, story, bug) or project; moving tasks from a project with Triage off into one with Triage on answers `person_only` |
 | `comment_on_task` | Comment on a task |
 | `list_projects` | List projects |
-| `set_task_blocked_by` | Set a task as blocked by another; `lagDays` sets a wait after the blocker ends, negative for a lead (R38) |
-| `check_task_schedule` | Date clashes along dependencies: tasks that start before a task they wait on ends, each with `lagDays`, `overlapDays` and `fix { taskId, start, due }`; with `projectId` also the project's schedule rules (R37, R38, `tasks:read`) |
-| `reschedule_task` | Move a task (`start`, `due`) and shift the tasks that wait on it by just enough, keeping their length; `strict: true` moves them all by the same days (R38); `moveDependents: false` moves only this one, `preview: true` changes nothing (R37, `tasks:write`) |
-| `set_project_schedule` | A project's rules for dependency dates: `workingDaysOnly` (with `daysOff`) and `strict` moves (R38, `tasks:write`) |
-| `export_workspace` | Starts a full workspace export and answers `downloadUrl` (a ZIP that works for 24 hours) and `counts` (R38, `admin:read`, owners and admins). AIS1: Multies' own mail (invites, confirmations, resets) is in it with its subject and sender only |
-| `list_data_moves` | The last 50 imports and exports with status, progress and whether each can be undone (R38, `admin:read`) |
-| `import_file` | Brings in a file: `kind` tasks, calendar, contacts, docs or workspace, one step of about 15 seconds; call again with `moveId` while it says stopped. Tasks it brings into a project with Triage on wait there for a person, and `move.triage` is `true` (R38, `admin:write`) |
-| `undo_import` | Removes exactly what one import made (R38, `admin:write`) |
+| `set_task_blocked_by` | Set a task as blocked by another; `lagDays` sets a wait after the blocker ends, negative for a lead |
+| `check_task_schedule` | Date clashes along dependencies: tasks that start before a task they wait on ends, each with `lagDays`, `overlapDays` and `fix { taskId, start, due }`; with `projectId` also the project's schedule rules (`tasks:read`) |
+| `reschedule_task` | Move a task (`start`, `due`) and shift the tasks that wait on it by just enough, keeping their length; `strict: true` moves them all by the same days; `moveDependents: false` moves only this one, `preview: true` changes nothing (`tasks:write`) |
+| `set_project_schedule` | A project's rules for dependency dates: `workingDaysOnly` (with `daysOff`) and `strict` moves (`tasks:write`) |
+| `export_workspace` | Starts a full workspace export and answers `downloadUrl` (a ZIP that works for 24 hours) and `counts` (`admin:read`, owners and admins). Multies' own mail (invites, confirmations, resets) is in it with its subject and sender only |
+| `list_data_moves` | The last 50 imports and exports with status, progress and whether each can be undone (`admin:read`) |
+| `import_file` | Brings in a file: `kind` tasks, calendar, contacts, docs or workspace, one step of about 15 seconds; call again with `moveId` while it says stopped. Tasks it brings into a project with Triage on wait there for a person, and `move.triage` is `true` (`admin:write`) |
+| `undo_import` | Removes exactly what one import made (`admin:write`) |
 | `set_task_repeat` | Make a task repeat |
 | `list_custom_fields` | List a project's custom fields |
 | `create_custom_field` | Add a custom field to a project (any type; formula and rollup take a config) |
@@ -128,14 +128,14 @@ A key with limited scopes can hide the tools it can't use, so an agent's tool li
 | `find_tasks_by_field` | Find tasks by a custom field |
 | `get_portfolio` | Portfolio of all projects |
 | `set_project_health` | Set a project's health |
-| `update_project` | Rename a project or change its key (a key used by another project, any case, is refused with key_taken; R33) |
+| `update_project` | Rename a project or change its key (a key used by another project, any case, is refused with key_taken; ) |
 | `list_guests` | List a project's guests |
 | `invite_guest` | Invite a guest to a project. Nothing is sent until a person confirms it in the project's Guests (`delivery.status: "awaiting_confirmation"`); the agent never gets the guest link. An AI agent's address is refused (`agent_address`) |
-| `list_epics` | List epics with progress: done of total, percent, points when tasks carry points (round 21, registered in src/server/routes/mcp-r21-types.ts) |
-| `get_epic` | One epic with its items and progress (round 21) |
-| `add_to_epic` | Put tasks, stories or bugs in an epic, or take them out with `remove: true` (round 21) |
+| `list_epics` | List epics with progress: done of total, percent, points when tasks carry points |
+| `get_epic` | One epic with its items and progress |
+| `add_to_epic` | Put tasks, stories or bugs in an epic, or take them out with `remove: true` |
 
-Task types (round 21): `create_task`, `update_task` and `list_tasks` take `type`: `task` (the default),
+Task types: `create_task`, `update_task` and `list_tasks` take `type`: `task` (the default),
 `story`, `bug` or `epic`. An item whose parent is an epic is in that epic. An epic can't have a parent,
 an item with a parent can't become an epic, and an epic that still has items keeps its type.
 
@@ -147,15 +147,15 @@ an item with a parent can't become an epic, and an epic that still has items kee
 | `read_doc` | Read a doc |
 | `create_doc` | Create a doc |
 | `append_to_doc` | Add to a doc |
-| `docs_append` | Append markdown to a doc (R28): keeps what is there; `ifVersion` fails with `version_conflict` if the doc changed; a line too complex to format (for example thousands of unmatched runs of backticks) stays plain text |
-| `docs_add_block` | Add a table (`rows`, `header`), an image (`url` https, `alt`) or a callout (`text`, `variant` info, success, warning, danger) to the end of a doc (R32); `ifVersion` as for `docs_append` |
+| `docs_append` | Append markdown to a doc: keeps what is there; `ifVersion` fails with `version_conflict` if the doc changed; a line too complex to format (for example thousands of unmatched runs of backticks) stays plain text |
+| `docs_add_block` | Add a table (`rows`, `header`), an image (`url` https, `alt`) or a callout (`text`, `variant` info, success, warning, danger) to the end of a doc; `ifVersion` as for `docs_append` |
 | `search_contacts` | Search contacts |
 | `contact_timeline` | Contact timeline |
 | `upsert_contact` | Save a contact |
 | `list_forms` | List forms |
 | `create_form` | Create a public form |
-| `form_logic_set` | Set a question's "show if" logic, answer rules and required switch (R31); conditions use earlier questions only |
-| `form_results` | A form's results (R31): total, a summary per question and the newest responses |
+| `form_logic_set` | Set a question's "show if" logic, answer rules and required switch; conditions use earlier questions only |
+| `form_results` | A form's results: total, a summary per question and the newest responses |
 | `list_templates` | List project, task and doc templates |
 | `use_template` | Make a project, task or doc from a template |
 | `create_template` | Create a template from scratch |
@@ -172,20 +172,20 @@ an item with a parent can't become an epic, and an epic that still has items kee
 | `list_goals` | Goals and key results |
 | `create_goal` | Create a goal |
 | `update_key_result` | Record progress on a key result |
-| `list_people` | List people and agents (AIS1: a person member whose address is an AI agent's inbox carries `agentInbox: true`) |
-| `list_agent_members` | AI agent members with avatar, paused state, linked inbox and key count (R26) |
-| `update_agent_member` | Edit an agent member or pause it (its keys are refused until resumed). Full workspace key (R26) |
+| `list_people` | List people and agents (a person member whose address is an AI agent's inbox carries `agentInbox: true`) |
+| `list_agent_members` | AI agent members with avatar, paused state, linked inbox and key count |
+| `update_agent_member` | Edit an agent member or pause it (its keys are refused until resumed). Full workspace key |
 | `list_notifications` | Your notifications |
-| `notification_list` | Your notifications by view: inbox, later (snoozed) or done, with viewCounts (R31) |
-| `get_counts` | Every unread count in one read: mail { inbox, important, other }, chat { unread, mentions }, notifications { unread }, triage, tasks { dueToday, overdue }; tz for due today (R34) |
-| `create_report` | Report a chat message (messageId) or a person (userId) to the Multies team: reason spam, harassment, hate, sexual, violence, self_harm or other; note up to 500. 20 a day (R35) |
-| `list_blocks` | The people you blocked (R35) |
-| `add_block` | Block a person: their chat messages are hidden from you and they can't message you; they aren't told (R35) |
-| `remove_block` | Unblock a person (R35) |
-| `notification_done` | Mark one notification (id) or up to 500 (ids) done (R31) |
-| `notification_undone` | Move a notification back to the Inbox (R31) |
-| `notification_snooze` | Snooze a notification until a time or later_today, tomorrow, next_week (R31) |
-| `catchup_get` | What did I miss: a digest of a channel, task or doc since your last visit (R31) |
+| `notification_list` | Your notifications by view: inbox, later (snoozed) or done, with viewCounts |
+| `get_counts` | Every unread count in one read: mail { inbox, important, other }, chat { unread, mentions }, notifications { unread }, triage, tasks { dueToday, overdue }; tz for due today |
+| `create_report` | Report a chat message (messageId) or a person (userId) to the Multies team: reason spam, harassment, hate, sexual, violence, self_harm or other; note up to 500. 20 a day |
+| `list_blocks` | The people you blocked |
+| `add_block` | Block a person: their chat messages are hidden from you and they can't message you; they aren't told |
+| `remove_block` | Unblock a person |
+| `notification_done` | Mark one notification (id) or up to 500 (ids) done |
+| `notification_undone` | Move a notification back to the Inbox |
+| `notification_snooze` | Snooze a notification until a time or later_today, tomorrow, next_week |
+| `catchup_get` | What did I miss: a digest of a channel, task or doc since your last visit |
 
 ### Chat
 
@@ -201,7 +201,7 @@ an item with a parent can't become an epic, and an epic that still has items kee
 
 ### Triage
 
-New work from mail rules, public forms, incoming hooks, the API or AI apps can wait in Triage before it becomes a task. Read only keys can list; adding needs a write key. Since AIS1 a new project has Triage on, and every task an AI app or a key makes in a project with Triage on waits there: `create_task` (also from an email and as a subtask), `duplicate_task`, `use_template`, `message_to_task`, `checklist_item_to_subtask`, `create_action_items` and `import_file` (also into a new project the import makes). A decision on a task takes its subtasks with it, and undo puts them back. `update_task` and `bulk_update_tasks` can't move a task from a project with Triage off into one with Triage on (`person_only`). A task form made with `create_form` sends its answers to Triage. Only a person turns a project's Triage off. Only a person signed in to Multies decides: `triage_accept`, `triage_decline` and `triage_merge` answer `person_only` for an API key or a connected AI app (AIS1).
+New work from mail rules, public forms, incoming hooks, the API or AI apps can wait in Triage before it becomes a task. Read only keys can list; adding needs a write key. Since a new project has Triage on, and every task an AI app or a key makes in a project with Triage on waits there: `create_task` (also from an email and as a subtask), `duplicate_task`, `use_template`, `message_to_task`, `checklist_item_to_subtask`, `create_action_items` and `import_file` (also into a new project the import makes). A decision on a task takes its subtasks with it, and undo puts them back. `update_task` and `bulk_update_tasks` can't move a task from a project with Triage off into one with Triage on (`person_only`). A task form made with `create_form` sends its answers to Triage. Only a person turns a project's Triage off. Only a person signed in to Multies decides: `triage_accept`, `triage_decline` and `triage_merge` answer `person_only` for an API key or a connected AI app.
 
 | Tool | What it does |
 | --- | --- |
@@ -211,7 +211,7 @@ New work from mail rules, public forms, incoming hooks, the API or AI apps can w
 | `triage_merge` | Merge an item into an existing task (notes as a comment, mail thread moves over) |
 | `create_triage_item` | Put new work in Triage instead of making a task straight away |
 
-### Shared inbox: owners, done and reply times (round 22)
+### Shared inbox: owners, done and reply times
 
 Give a mail thread an owner, mark it done, list threads by view and read reply times. Read only keys can list and read stats; assigning and status need a write key.
 
@@ -266,9 +266,9 @@ admins see it in the app as "via Acme Assistant (connected app)" or "via API key
 sprint, or changed in bulk carries the same `caller` in its history (`get_task`, `activity[].data`).
 See "Audit log: which key or connected app acted" in the REST API reference.
 
-### Sprints (round 21)
+### Sprints
 
-Registered in src/server/routes/mcp-r21-sprints.ts. Read only keys can list and read; the rest need a key that can write.
+ts. Read only keys can list and read; the rest need a key that can write.
 
 | Tool | What it does |
 | --- | --- |
@@ -280,18 +280,18 @@ Registered in src/server/routes/mcp-r21-sprints.ts. Read only keys can list and 
 | `add_to_sprint` | Move up to 500 tasks into a sprint |
 | `remove_from_sprint` | Move tasks back to the backlog |
 
-### Thread notes (round 22)
+### Thread notes
 
-Registered in src/server/routes/mcp-r22-comments.ts. Internal notes on a mail thread: team only, never part of `read_thread` or any mail that is sent. Read only keys can list; adding and deleting need a key that can write. Agent keys write as their agent.
+ts. Internal notes on a mail thread: team only, never part of `read_thread` or any mail that is sent. Read only keys can list; adding and deleting need a key that can write. Agent keys write as their agent.
 
 | Tool | What it does |
 | --- | --- |
 | `list_thread_comments` | A thread's internal notes, oldest first, and the teammates who can be mentioned |
 | `add_thread_comment` | Add a note; "@Full Name" in the text or mentions (user ids or emails) notifies teammates who can open the thread |
 | `delete_thread_comment` | Delete a note (its author, or a workspace key) |
-### Thread presence and shared drafts (round 22)
+### Thread presence and shared drafts
 
-Registered in src/server/routes/mcp-r22-presence.ts. Read only keys can read; `take_over_draft` needs a key that can write and is refused for agent keys. A thread the key can't open answers not found.
+ts. Read only keys can read; `take_over_draft` needs a key that can write and is refused for agent keys. A thread the key can't open answers not found.
 
 | Tool | What it does |
 | --- | --- |
@@ -299,9 +299,9 @@ Registered in src/server/routes/mcp-r22-presence.ts. Read only keys can read; `t
 | `list_thread_drafts` | Draft replies saved in a thread: author, last saved, preview |
 | `take_over_draft` | Become the owner of a teammate's draft reply; they are notified once and their next save of it is refused |
 
-### Saved replies (round 22)
+### Saved replies
 
-Registered in src/server/routes/mcp-r22-snippets.ts. Read only keys and tokens can list and render; `create_snippet` needs a key that can write. Agent keys see shared replies and their own and save as their agent. Variables: `{{first_name}}`, `{{name}}`, `{{email}}` (the recipient), `{{my_name}}`, `{{my_first_name}}`, `{{company}}`, `{{mailbox}}`, `{{date}}`; unknown ones stay as typed.
+ts. Read only keys and tokens can list and render; `create_snippet` needs a key that can write. Agent keys see shared replies and their own and save as their agent. Variables: `{{first_name}}`, `{{name}}`, `{{email}}` (the recipient), `{{my_name}}`, `{{my_first_name}}`, `{{company}}`, `{{mailbox}}`, `{{date}}`; unknown ones stay as typed.
 
 | Tool | What it does |
 | --- | --- |
@@ -309,26 +309,26 @@ Registered in src/server/routes/mcp-r22-snippets.ts. Read only keys and tokens c
 | `render_snippet` | A saved reply's subject and body filled in for a thread (its newest sender; the thread must be one the key can open) or a `to` address. Sends nothing |
 | `create_snippet` | Save a reply: name, body, optional subject, shortcut and `shared` (default true) |
 
-### Bulk mail actions (R32)
+### Bulk mail actions
 
-Registered in src/server/routes/mcp-r32-mail.ts. Same service as the web app's selection bar and `POST /v1/mail/messages/bulk`. Read only keys get 403.
+ts. Same service as the web app's selection bar and `POST /v1/mail/messages/bulk`. Read only keys get 403.
 
 | Tool | What it does |
 | --- | --- |
 | `mail_bulk_action` | One action on up to 500 message ids: read, unread, star, unstar, archive, inbox, spam, trash, delete (forever), move (`to`), snooze (`until` or `preset`) or unsnooze. Inverses undo: inbox undoes archive or trash, unread undoes read, unsnooze undoes snooze |
-| `mail_bulk_job` | Every message in a folder or search (up to 20,000) as one job: read, unread, star, unstar, archive, inbox, spam, trash (delete, undoable), snooze (`snooze_until` or `snooze_preset`; Undo clears it) or move (`to`, a synced folder; R35: Undo moves each message back to the folder it came from). Give your own `job_id`; call again with it to continue until `done` (900 per call). Mail that arrived after `max_received_at` is left alone. `undo: true` puts back exactly what the job changed. AIS1: a `query` from a key, an agent or a connected app never matches Multies' own mail (invites, confirmations, resets), so a count can't guess its text |
+| `mail_bulk_job` | Every message in a folder or search (up to 20,000) as one job: read, unread, star, unstar, archive, inbox, spam, trash (delete, undoable), snooze (`snooze_until` or `snooze_preset`; Undo clears it) or move (`to`, a synced folder; Undo moves each message back to the folder it came from). Give your own `job_id`; call again with it to continue until `done` (900 per call). Mail that arrived after `max_received_at` is left alone. `undo: true` puts back exactly what the job changed. a `query` from a key, an agent or a connected app never matches Multies' own mail (invites, confirmations, resets), so a count can't guess its text |
 
-### Live chat typing (R32)
+### Live chat typing
 
-Registered in src/server/routes/mcp-r32-live.ts.
+ts.
 
 | Tool | What it does |
 | --- | --- |
 | `chat_typing` | Shows "<name> is typing" to people who have the channel open, for about 6 seconds. Call it every 3 seconds or so while writing. Nothing is stored; `sent` is false when called faster than every 3 seconds |
 
-### Task triage queue (R32)
+### Task triage queue
 
-Registered in src/server/routes/mcp-r32-triage.ts. Same service as the Triage page and the v1 triage routes. Over MCP only snooze and unsnooze work: accept, decline, duplicate and restore answer `person_only`, because a person decides Triage in Multies (AIS1).
+ts. Same service as the Triage page and the v1 triage routes. Over MCP only snooze and unsnooze work: accept, decline, duplicate and restore answer `person_only`, because a person decides Triage in Multies.
 
 | Tool | What it does |
 | --- | --- |
@@ -337,7 +337,7 @@ Registered in src/server/routes/mcp-r32-triage.ts. Same service as the Triage pa
 
 ### Chat channels (C1)
 
-Registered in src/server/routes/mcp-c1-chat.ts, under the mail area scopes, and listed only when the server runs with CHAT_CHANNELS=on (R59; off by default). Customer chats from WhatsApp (and later Messenger and Instagram) in the shared inbox; see docs/channels.md. Unless the workspace turns on "Agents may send chat replies without review" (Settings, Channels; off by default), a reply or template sent through these tools is saved as a draft that a person sends or discards in the chat with one tap. Replies written through the API carry the agent's name.
+ts, under the mail area scopes, and listed only when the server runs with CHAT_CHANNELS=on. Customer chats from WhatsApp (and later Messenger and Instagram) in the shared inbox; see docs/channels.md. Unless the workspace turns on "Agents may send chat replies without review" (Settings, Channels; off by default), a reply or template sent through these tools is saved as a draft that a person sends or discards in the chat with one tap. Replies written through the API carry the agent's name.
 
 | Tool | What it does |
 | --- | --- |
@@ -349,9 +349,9 @@ Registered in src/server/routes/mcp-c1-chat.ts, under the mail area scopes, and 
 | `update_chat_conversation` | Assign, set status (open, waiting, done) or labels |
 | `add_chat_note` | Add an internal note the customer never sees |
 
-### Inbox splits and read status (R31)
+### Inbox splits and read status
 
-Registered in src/server/routes/mcp-r31-mail.ts. Splits are a person's own: personal keys and OAuth sign ins (agent keys get 403). Important is mail from people (someone the mailbox wrote to, a teammate, a saved contact, or a reply in a thread the mailbox wrote in, and since R32 a first time sender whose message passed SPF and DKIM) that is not bulk; Other is the rest. `list_threads` takes `split` (`important`, `other` or a split id).
+ts. Splits are a person's own: personal keys and OAuth sign ins (agent keys get 403). Important is mail from people (someone the mailbox wrote to, a teammate, a saved contact, or a reply in a thread the mailbox wrote in, and a first time sender whose message passed SPF and DKIM) that is not bulk; Other is the rest. `list_threads` takes `split` (`important`, `other` or a split id).
 
 | Tool | What it does |
 | --- | --- |
@@ -361,27 +361,27 @@ Registered in src/server/routes/mcp-r31-mail.ts. Splits are a person's own: pers
 | `mail_split_delete` | Remove a split; its mail goes back to Important or Other |
 | `mail_read_status` | Whether a sent message was opened: tracked, opens, firstOpenAt, lastOpenAt (tracked is false when the sender had read status off) |
 
-### Meeting notes (round 23)
+### Meeting notes
 
-Registered in src/server/routes/mcp-r23-notes.ts. Read only keys and tokens can read the notes; `create_action_items` needs a key that can write. Agent keys create tasks as their agent.
+ts. Read only keys and tokens can read the notes; `create_action_items` needs a key that can write. Agent keys create tasks as their agent.
 
 | Tool | What it does |
 | --- | --- |
 | `get_meeting_notes` | A meeting's title, time and attendees with its notes doc as plain structure: agenda lines, notes lines, and action items (title, assignee, due date, and the task once made). `doc` is null before anyone took notes; `summary` is null unless a recording summary exists |
-| `meeting_lobby_list` | The meeting's waiting room: guests from the guest link waiting to be let in (`id`, `name`, `askedAt`), oldest first, and `guestsWait` (R32) |
-| `meeting_lobby_decide` | Admit or deny one waiting guest (`lobbyId`) or everyone waiting (`all: true`); `decision` is `admit` or `deny`, or `remove` (with `lobbyId`) to take back an admission. Audited (R32) |
-| `meeting_summary_so_far` | For a live call or meeting: who is in it and since when, minutes elapsed, the notes doc's headings and to-dos, and decisions said in the call's chat. A deterministic digest labelled "So far" (no model call); `transcript` is always null (R31) |
+| `meeting_lobby_list` | The meeting's waiting room: guests from the guest link waiting to be let in (`id`, `name`, `askedAt`), oldest first, and `guestsWait` |
+| `meeting_lobby_decide` | Admit or deny one waiting guest (`lobbyId`) or everyone waiting (`all: true`); `decision` is `admit` or `deny`, or `remove` (with `lobbyId`) to take back an admission. Audited |
+| `meeting_summary_so_far` | For a live call or meeting: who is in it and since when, minutes elapsed, the notes doc's headings and to-dos, and decisions said in the call's chat. A deterministic digest labelled "So far" (no model call); `transcript` is always null |
 | `create_action_items` | With no `items`: every unchecked action item in the notes that is not a task yet becomes a task. With `items` ({ title, assignee?, due? }): each is added to the notes, then made a task. Items already made are skipped, so a second call creates nothing |
-### Call recordings and transcripts (round 23)
+### Call recordings and transcripts
 
-Registered in src/server/routes/mcp-r23-recordings.ts. Read only: read only keys and tokens can call it. Calls are recorded by a person in the meeting room and transcribed with the workspace's own speech to text key; Multies keeps the text, not the audio.
+ts. Read only: read only keys and tokens can call it. Calls are recorded by a person in the meeting room and transcribed with the workspace's own speech to text key; Multies keeps the text, not the audio.
 
 | Tool | What it does |
 | --- | --- |
 | `get_meeting_transcript` | A meeting's recordings, newest first: status (recording, processing, done or failed), who recorded, duration, the summary, action items `[{ text, assignee, due }]` and the transcript (capped at 200 KB; `truncated` says when it was cut) |
-### Calendar (round 23)
+### Calendar
 
-Registered in src/server/routes/mcp-r23-calendar.ts. Read only; nothing is written.
+ts. Read only; nothing is written.
 
 | Tool | What it does |
 | --- | --- |
@@ -457,36 +457,36 @@ npx @modelcontextprotocol/inspector
 Choose Streamable HTTP and paste the URL. The inspector can run the OAuth sign in, or you can add the
 `Authorization` header with a key.
 
-### Calls in chat (round 23)
+### Calls in chat
 
-Registered in src/server/routes/mcp-r23-calls.ts. Read only. Agents can't start calls (people press Call in chat); they can schedule meetings with `create_meeting`. Keys can't open DMs or private channels, so their calls answer not found.
+ts. Read only. Agents can't start calls (people press Call in chat); they can schedule meetings with `create_meeting`. Keys can't open DMs or private channels, so their calls answer not found.
 
 | Tool | What it does |
 | --- | --- |
 | `get_call_status` | Live status of calls: `channelId` for the calls started in a channel in the last 6 hours (live, waiting or ended, who is in each), or `meetingId` for one meeting; `enabled` is false when video is off |
 | `get_call_minutes` | The workspace's call participant-minutes this month against its cap (`cap` null means no limit; free workspaces get 1,000; new calls are refused once used up, a running call is never cut off) |
 
-### Workload (R24.2)
+### Workload
 
-Registered in src/server/routes/mcp-r24-workload.ts. `get_workload` is read only, so read only keys and tokens can call it, and it writes nothing. `set_weekly_capacity` writes one row and is refused for read only keys.
+ts. `get_workload` is read only, so read only keys and tokens can call it, and it writes nothing. `set_weekly_capacity` writes one row and is refused for read only keys.
 
 | Tool | What it does |
 | --- | --- |
 | `get_workload` | Open tasks and estimates per person (plus Unassigned) per week, Monday first, in points or hours, with a capacity flag (default 20 points or 40 hours a person a week, or pass `capacity`); `overloaded` lists each person and week over capacity, so "who is overloaded next week" is one call with `from` set to next Monday and `weeks` 1; `overdue` holds open tasks due before the range; `includeTasks` adds each cell's tasks. Each person carries `capacity` and `capacitySource` (stored, default or request) |
 | `set_weekly_capacity` | Stores one person's weekly capacity (`person` member:<id> or agent:<id>, `points` and or `hours`; null clears back to the default, a value left out stays). Owners and admins set anyone's, a member their own; `get_workload` then flags over capacity against it |
 
-### Automation recipes (R24.4)
+### Automation recipes
 
-Registered in src/server/routes/mcp-r24-recipes.ts. Listing is read only; turning a recipe on needs a full workspace key (read only keys and tokens and agent keys are refused, like turning on a rule in the app, which is for admins).
+ts. Listing is read only; turning a recipe on needs a full workspace key (read only keys and tokens and agent keys are refused, like turning on a rule in the app, which is for admins).
 
 | Tool | What it does |
 | --- | --- |
 | `list_automation_recipes` | Ready made automation rules by category (Tasks, Mail, Chat, Meetings, Sprints): key, name, description, the rules each makes, the blanks to fill (channel, project, member, members or text) and whether it is on here; `category` narrows the list |
 | `enable_automation_recipe` | Turns a recipe on with its `blanks` (for example `{ channelId }`, or `{ projectId, memberIds }`): makes its rules as normal automations, or switches them back on; channels must be public channels of this workspace and every id must be this workspace's |
 
-### Docs tree and backlinks (R24.5)
+### Docs tree and backlinks
 
-Registered in src/server/routes/mcp-r24-docs.ts. `get_doc_tree` and `get_backlinks` are reads, so read only keys and tokens can call them; `move_doc` needs a write key and writes one row.
+ts. `get_doc_tree` and `get_backlinks` are reads, so read only keys and tokens can call them; `move_doc` needs a write key and writes one row.
 
 | Tool | What it does |
 | --- | --- |
@@ -494,9 +494,9 @@ Registered in src/server/routes/mcp-r24-docs.ts. `get_doc_tree` and `get_backlin
 | `move_doc` | Puts a doc under another page (`parentId`, or null for the top level) and, optionally, right before or after a sibling (`beforeId` or `afterId`); with neither it goes last. A page can't go under itself or its own sub pages |
 | `get_backlinks` | The docs whose body links to a doc or a task (`type` doc or task, `id` an id or a task ref like OPS-12), newest first, each with a short snippet of the text around the link |
 
-### Page history (R39)
+### Page history
 
-Registered in src/server/routes/mcp-r39-doc-versions.ts. `list_doc_versions` and `read_doc_version` are reads (`docs:read`); `save_doc_version` and `restore_doc_version` need `docs:write`. A version is kept when a new editing session starts (10 minutes after the last save, or someone else edits), when someone saves one, and before every restore; the newest 50 unnamed versions per doc are kept, named ones always.
+ts. `list_doc_versions` and `read_doc_version` are reads (`docs:read`); `save_doc_version` and `restore_doc_version` need `docs:write`. A version is kept when a new editing session starts (10 minutes after the last save, or someone else edits), when someone saves one, and before every restore; the newest 50 unnamed versions per doc are kept, named ones always.
 
 | Tool | What it does |
 | --- | --- |
@@ -505,21 +505,21 @@ Registered in src/server/routes/mcp-r39-doc-versions.ts. `list_doc_versions` and
 | `save_doc_version` | Keeps the page as it is now under a `name` (default "Version N"), for example before a big rewrite; never pruned |
 | `restore_doc_version` | Puts a doc back to a version; the page as it is now is saved first, so the restore can be undone. `ifVersion` fails with version_conflict if the doc changed since |
 
-### Dashboards (R24.3)
+### Dashboards
 
-Registered in src/server/routes/mcp-r24-dashboards.ts. `list_dashboards`, `list_dashboard_widget_types` and `get_dashboard_data` read, so read only keys and tokens can call them and they write nothing; `create_dashboard` and `add_dashboard_widget` need a full key or token. A private dashboard is seen only by its owner (a key acts for the person who made it); a dashboard made by an agent key is shared.
+ts. `list_dashboards`, `list_dashboard_widget_types` and `get_dashboard_data` read, so read only keys and tokens can call them and they write nothing; `create_dashboard` and `add_dashboard_widget` need a full key or token. A private dashboard is seen only by its owner (a key acts for the person who made it); a dashboard made by an agent key is shared.
 
 | Tool | What it does |
 | --- | --- |
 | `list_dashboards` | Dashboards you can open (shared ones and your own) with their widget counts |
-| `list_dashboard_widget_types` | R39: every widget type with what it shows, the charts it can use, its default chart and size, its source and each setting with allowed values and the default (`type` for one). Reads no data |
-| `get_dashboard_data` | Every widget's numbers for one dashboard in one call, computed now: counts, tasks grouped by status, person, priority, project, sprint, type or label, due this week and overdue, completed per week (8 weeks), the active sprint's burndown, goal progress, reply times, mail per day (14 days) and workload per person, and the R38 types: calculations with a goal and the change against the previous range, battery, pivot tables, created vs completed, task lists, time tracked and notes; a widget whose saved filter was removed carries an `error` |
+| `list_dashboard_widget_types` | every widget type with what it shows, the charts it can use, its default chart and size, its source and each setting with allowed values and the default (`type` for one). Reads no data |
+| `get_dashboard_data` | Every widget's numbers for one dashboard in one call, computed now: counts, tasks grouped by status, person, priority, project, sprint, type or label, due this week and overdue, completed per week (8 weeks), the active sprint's burndown, goal progress, reply times, mail per day (14 days) and workload per person, and the types: calculations with a goal and the change against the previous range, battery, pivot tables, created vs completed, task lists, time tracked and notes; a widget whose saved filter was removed carries an `error` |
 | `create_dashboard` | Make a dashboard with up to 24 widgets, or `starter: "team"` for Team overview (by status, by person, due this week, completed per week); private unless `shared` |
-| `add_dashboard_widget` | Add one widget at the end: `type`, `groupBy`, `chart`, `size`, and a source (`savedViewId`, or `projectId` with `filters`, or `mailboxId`). R38 types take `range`, `metric`, `op`, `goal` (calculation), `columnBy` (pivot), `sort` (task_list) and `text` (note) |
+| `add_dashboard_widget` | Add one widget at the end: `type`, `groupBy`, `chart`, `size`, and a source (`savedViewId`, or `projectId` with `filters`, or `mailboxId`). types take `range`, `metric`, `op`, `goal` (calculation), `columnBy` (pivot), `sort` (task_list) and `text` (note) |
 
-### Formula and rollup fields (R24.1)
+### Formula and rollup fields
 
-Registered in src/server/routes/mcp-r24-formulas.ts. `get_computed_fields` is a read, so read only keys and tokens can call it; the two create tools need a write key. Values are computed when read and nothing is stored per task.
+ts. `get_computed_fields` is a read, so read only keys and tokens can call it; the two create tools need a write key. Values are computed when read and nothing is stored per task.
 
 | Tool | What it does |
 | --- | --- |
@@ -527,9 +527,9 @@ Registered in src/server/routes/mcp-r24-formulas.ts. `get_computed_fields` is a 
 | `create_formula_field` | Adds a read only formula field, like `{Budget} * 1.1` or `if({points} > 5, "big", "small")`; field names go in braces, built ins are points, due, start, created, completed, status, priority, title and assignee; functions: if, round, floor, ceil, abs, min, max, sum, concat, len, upper, lower, days_between, today, now, date_add, is_empty, coalesce; up to 500 characters; loops between formulas are refused |
 | `create_rollup_field` | Adds a rollup: `source` subtasks, epic_children (an epic's items and their subtasks) or project (one value over the project, shown in its header); `fn` sum, count, count_done, average, min, max or percent_done; `field` points or a number, currency or formula field (not needed for the count functions) |
 
-### Saved views (DF-20)
+### Saved views
 
-Registered in src/server/routes/mcp-views.ts. `list_saved_views` is a read, so read only keys and tokens can call it; the other two need a full key or token. The same views are on REST as GET /api/v1/views, POST /api/v1/views and DELETE /api/v1/views/{id}.
+ts. `list_saved_views` is a read, so read only keys and tokens can call it; the other two need a full key or token. The same views are on REST as GET /api/v1/views, POST /api/v1/views and DELETE /api/v1/views/{id}.
 
 | Tool | What it does |
 | --- | --- |
@@ -537,38 +537,38 @@ Registered in src/server/routes/mcp-views.ts. `list_saved_views` is a read, so r
 | `create_saved_view` | Save a view of tasks: `view` board, list, calendar, timeline, sprints or workload, an optional `projectId`, and `filters` (assignee, status, priority, label, type, due, q); shared unless `shared` is false. One row written |
 | `delete_saved_view` | Remove a saved view by id; tasks are not touched |
 
-### Board swimlanes and column limits (R34, MB-186)
+### Board swimlanes and column limits
 
-Registered in src/server/routes/mcp-r34-board.ts. `get_board_settings` is a read, so read only keys and tokens can call it; `set_board_settings` needs a full key or token. The same settings are on REST as GET and PUT /api/v1/projects/{id}/board.
+ts. `get_board_settings` is a read, so read only keys and tokens can call it; `set_board_settings` needs a full key or token. The same settings are on REST as GET and PUT /api/v1/projects/{id}/board.
 
 | Tool | What it does |
 | --- | --- |
 | `get_board_settings` | A project board's `swimlanes` (none, assignee, epic, priority or project) and `limits` per column: `{ [statusId]: { max, min } }` |
 | `set_board_settings` | Change `swimlanes`, replace the whole `limits` map, or set one column with `column: { id, max, min }` (null clears a side). Whole numbers 1 to 999, min not above max. Cards can still go into a full column; the board shows it as over the limit. One row written |
 
-### Branded auth emails (R25, MB-60)
+### Branded auth emails
 
-Registered in src/server/routes/mcp-r25-authmail.ts. Needs a full workspace key or token (read only keys and tokens get `read_only_key`; agent and agent member keys are refused); another workspace's hook id is not found. The same change is on REST as `PATCH /api/v1/auth-email-hooks/{id}`, and `POST /api/v1/auth-email-hooks/{id}/preview?type=signup` shows the result without sending.
+ts. Needs a full workspace key or token (read only keys and tokens get `read_only_key`; agent and agent member keys are refused); another workspace's hook id is not found. The same change is on REST as `PATCH /api/v1/auth-email-hooks/{id}`, and `POST /api/v1/auth-email-hooks/{id}/preview?type=signup` shows the result without sending.
 
 | Tool | What it does |
 | --- | --- |
 | `update_auth_email_hook` | Set how a Supabase auth email hook's emails look: `branding` with `logoUrl` (https), `brandColor` (#RRGGBB), `replyTo`, `footer`, per type `templates` (signup, invite, magiclink, recovery, email_change, email, reauthentication: `subject`, `intro`, `buttonLabel`) and `secondaryLanguage` (`lang`, the same per type `templates`, `note`), shown under the main text. Plain text only, placeholders `{appName}`, `{code}`, `{email}`. Keys left out stay, null clears one, `branding: null` goes back to the default email. Also `appName` and `from`. One row written |
 
-### Sign-up emails settings (R28)
+### Sign-up emails settings
 
-Registered in src/server/routes/mcp-r28-auth-email-settings.ts, over the same service as Settings, Sign-up emails and `/api/v1/auth-email-settings` (R27), with the same rules: owners, admins and full workspace keys or tokens only (agent keys and agent member keys get `forbidden`), and writes need a full key (read only keys and tokens can get and preview; the rest answer `read_only_key`). The signing secret is in the one answer that made it, never in a later read, the audit log or the logs.
+ts, over the same service as Settings, Sign-up emails and `/api/v1/auth-email-settings`, with the same rules: owners, admins and full workspace keys or tokens only (agent keys and agent member keys get `forbidden`), and writes need a full key (read only keys and tokens can get and preview; the rest answer `read_only_key`). The signing secret is in the one answer that made it, never in a later read, the audit log or the logs.
 
 | Tool | What it does |
 | --- | --- |
-| `get_auth_email_settings` | The settings (`enabled`, `senderName`, `from`, `appName`, `supabaseUrl`, `branding`, `endpointUrl`, `secret: { set, masked }`, `testSendsLeft`, and `fromAllowed`, false when a From saved before AIS1 may no longer send) and the sender mailboxes on verified domains. `settings` is null before the first save. Writes nothing |
+| `get_auth_email_settings` | The settings (`enabled`, `senderName`, `from`, `appName`, `supabaseUrl`, `branding`, `endpointUrl`, `secret: { set, masked }`, `testSendsLeft`, and `fromAllowed`, false when a From saved before may no longer send) and the sender mailboxes on verified domains. `settings` is null before the first save. Writes nothing |
 | `update_auth_email_settings` | Create (`from` and `supabaseUrl` needed the first time; that answer carries `secret` once) or change any of `enabled`, `senderName`, `from`, `appName`, `supabaseUrl`, `branding` (merged, null clears), with the API's validation. Audited; a change that changes nothing writes nothing |
 | `regenerate_auth_email_secret` | A new signing secret, returned once as `secret`; the old one stops working at once. Audited without the value |
 | `preview_auth_email` | The email one `type` would send (signup by default), with a sample link and the code 123456, and unsaved `appName` or `branding` merged in. Nothing sent or stored |
 | `send_auth_email_test` | Sends one `type`, as saved, to your own address (a key's creator for a workspace key) with "Test:" before the subject. At most 5 an hour a workspace, shared with the page and REST (`rate_limited` after). Audited |
 
-### Comments and chat messages: read back, edit, delete (R26, MB-77)
+### Comments and chat messages: read back, edit, delete
 
-Registered in src/server/routes/mcp-r26-comments.ts. Read only keys can list; edits and deletes need a full key. Only the author edits (an agent key edits what its agent wrote); the author, an owner or an admin deletes. The same calls are on REST as `GET /api/v1/tasks/{id}/comments`, `GET|PATCH|DELETE /api/v1/comments/{id}` and `GET|PATCH|DELETE /api/v1/chat/messages/{id}`.
+ts. Read only keys can list; edits and deletes need a full key. Only the author edits (an agent key edits what its agent wrote); the author, an owner or an admin deletes. The same calls are on REST as `GET /api/v1/tasks/{id}/comments`, `GET|PATCH|DELETE /api/v1/comments/{id}` and `GET|PATCH|DELETE /api/v1/chat/messages/{id}`.
 
 | Tool | What it does |
 | --- | --- |
@@ -577,17 +577,17 @@ Registered in src/server/routes/mcp-r26-comments.ts. Read only keys can list; ed
 | `delete_task_comment` | Delete a task comment (author, owner or admin). One row written |
 | `edit_chat_message` | Replace the text of a chat message you posted, same markup as `post_message`; it then shows as edited. One row written |
 | `delete_chat_message` | Delete a chat message (author, owner or admin); replies keep their place |
-### Share links (R26, MB-87)
+### Share links
 
-Registered in src/server/routes/mcp-r26-share.ts. Making or revoking a link needs a full workspace key or token (read only keys and tokens get `read_only_key`); agent keys are refused; another workspace's doc, project or link is not found. The same is on REST as `/api/v1/share-links`.
+ts. Making or revoking a link needs a full workspace key or token (read only keys and tokens get `read_only_key`); agent keys are refused; another workspace's doc, project or link is not found. The same is on REST as `/api/v1/share-links`.
 
 | Tool | What it does |
 | --- | --- |
-| `create_share_link` | Make a read only link anyone can open without signing in: `kind` `doc` (the doc, read only) or `project_board` (columns, card titles, assignee initials, due dates and labels; never notes, comments, files or custom fields). `expiresInDays` 7 or 30 (left out: 30); `null` (never) answers `person_only`, because only a person in Multies makes a link that never expires (AIS1). `showWorkspaceName` (default true). Returns the url once. One row written |
+| `create_share_link` | Make a read only link anyone can open without signing in: `kind` `doc` (the doc, read only) or `project_board` (columns, card titles, assignee initials, due dates and labels; never notes, comments, files or custom fields). `expiresInDays` 7 or 30 (left out: 30); `null` (never) answers `person_only`, because only a person in Multies makes a link that never expires. `showWorkspaceName` (default true). Returns the url once. One row written |
 | `list_share_links` | Active links (not revoked, not expired), newest first; pass `kind` and `targetId` for one doc or project |
 | `revoke_share_link` | Stop a link at once by id; its page then says it is no longer active |
 
-### Checklists inside tasks (R26, MB-85)
+### Checklists inside tasks
 
 | Tool | What it does |
 |---|---|
@@ -598,7 +598,7 @@ Registered in src/server/routes/mcp-r26-share.ts. Making or revoking a link need
 | `delete_checklist_item` | Remove an item from its task's checklist |
 | `checklist_item_to_subtask` | Turn an item into a subtask of its task (same title, assignee and due date) and remove the item |
 
-### Agent runs (R27, DF-3 slice 2)
+### Agent runs
 
 | Tool | What it does |
 |---|---|
@@ -606,9 +606,9 @@ Registered in src/server/routes/mcp-r26-share.ts. Making or revoking a link need
 | `add_run_step` | Log one step in your run: `kind` note, tool, comment or status_change, `text` up to 1,000 characters; 200 steps per run. One row write |
 | `finish_task_run` | Finish with `status` succeeded, failed or cancelled and a `result`; `moveTo` done or review moves the task, `comment` posts the result as your comment. A person's or workspace key can only cancel |
 | `list_task_runs` | With `taskId`: that task's runs with steps and results. Without: runs across the workspace (no steps), by `agentUserId` and `status` (read only keys can call it) |
-| `agent_run_cancel` | R30: cancel a queued or running run (`runId`, `reason?` up to 500 characters, kept as the run's result). A person's key, a full workspace key, or the run's own agent key; another agent's key gets `not_this_agent`. A finished run is refused (`run_finished`); an already cancelled run comes back unchanged with no second audit entry. Writes `agent_run.cancelled`. Same rules as `POST /api/v1/runs/{id}/cancel` |
+| `agent_run_cancel` | cancel a queued or running run (`runId`, `reason?` up to 500 characters, kept as the run's result). A person's key, a full workspace key, or the run's own agent key; another agent's key gets `not_this_agent`. A finished run is refused (`run_finished`); an already cancelled run comes back unchanged with no second audit entry. Writes `agent_run.cancelled`. Same rules as `POST /api/v1/runs/{id}/cancel` |
 
-### Agent run triggers (R28, DF-3 slice 3)
+### Agent run triggers
 
 Admin and full workspace keys only; an agent member's key gets 403.
 
@@ -617,15 +617,15 @@ Admin and full workspace keys only; an agent member's key gets 403.
 | `list_agent_triggers` | The workspace's triggers (at most 20): kind, agent, task or project, next run, last fired, fire count. `agentUserId?` filters |
 | `create_agent_trigger` | Queue runs for an agent member on a schedule (`everyHours` 1 or more, or `dailyAt` HH:MM with `days?` in the workspace zone) or from a signed webhook (the answer holds the URL and the secret, shown once). Target: `taskId`, or `projectId` plus `titleTemplate` ({trigger}, {date}, {datetime}) for a new task each time; `instructions` travel with each run |
 | `delete_agent_trigger` | Delete a trigger (`triggerId`); its webhook stops at once and runs already queued stay |
-| `agent_trigger_history` | R30: a trigger's recent fires and refusals, newest first (`triggerId`, `limit?` 1 to 50, default 20). Each entry: `at`, `outcome` (fired or refused), `source` (schedule, webhook or manual), `reason` and `message` on a refusal, `run { id, taskId, taskRef }`, `actor`, `sampled`. The same rows as `GET /api/v1/agent-triggers/{id}/history`; another workspace's trigger is not found |
+| `agent_trigger_history` | a trigger's recent fires and refusals, newest first (`triggerId`, `limit?` 1 to 50, default 20). Each entry: `at`, `outcome` (fired or refused), `source` (schedule, webhook or manual), `reason` and `message` on a refusal, `run { id, taskId, taskRef }`, `actor`, `sampled`. The same rows as `GET /api/v1/agent-triggers/{id}/history`; another workspace's trigger is not found |
 
-### Task queries (R26, MB-86)
+### Task queries
 
 | Tool | What it does |
 |---|---|
-| `search_tasks` | Find tasks with the task query language, for example `assignee:me status:doing label:bug due:<7d sprint:current -label:wontfix "login page"`. Keys: assignee, status, label, priority, due, sprint, type, project, created, updated, points, has, is, title. A bad query returns an error with the character where it went wrong. R34: OR, AND, NOT, brackets and history (`status WAS doing`, `status CHANGED FROM todo TO doing AFTER -7d BY me`) |
+| `search_tasks` | Find tasks with the task query language, for example `assignee:me status:doing label:bug due:<7d sprint:current -label:wontfix "login page"`. Keys: assignee, status, label, priority, due, sprint, type, project, created, updated, points, has, is, title. A bad query returns an error with the character where it went wrong. OR, AND, NOT, brackets and history (`status WAS doing`, `status CHANGED FROM todo TO doing AFTER -7d BY me`) |
 
-### Task watchers and duplicate (R27)
+### Task watchers and duplicate
 
 | Tool | What it does |
 |---|---|
@@ -636,7 +636,7 @@ Admin and full workspace keys only; an agent member's key gets 403.
 
 `search_tasks` also takes `is:watching` for the tasks you watch.
 
-## Workspace AI and OAuth grant hardening (November 2026)
+## Workspace AI and OAuth grant hardening
 
-- **Unified Workspace Agent (Track 2, PR `#86`)**: The built-in Workspace AI (`/app/ai`, `/api/ask/*`) runs a bounded multi-step tool-calling loop over workspace Mail, Tasks, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk using the workspace's connected AI provider key first (or Workers AI fallback), while keeping write operations behind human-clicked Action Preview Cards and persisting Team AI memory and reusable versioned skills.
-- **OAuth and agent safety (Track 1, PR `#84`)**: Connected AI apps enforce stricter OAuth consent and per-grant limits across devices, filter Multies' own account/reset messages out of AI context and search previews, preserve human-only approval rules for agent guest invites and sends, and support optional expiry (`expiresInDays`) on API keys.
+- **Unified Workspace Agent**: The built-in Workspace AI (`/app/ai`, `/api/ask/*`) runs a bounded multi-step tool-calling loop over workspace Mail, Tasks, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk using the workspace's connected AI provider key first (or built-in AI fallback), while keeping write operations behind human-clicked Action Preview Cards and persisting Team AI memory and reusable versioned skills.
+- **OAuth and agent safety**: Connected AI apps enforce stricter OAuth consent and per-grant limits across devices, filter Multies' own account/reset messages out of AI context and search previews, preserve human-only approval rules for agent guest invites and sends, and support optional expiry (`expiresInDays`) on API keys.

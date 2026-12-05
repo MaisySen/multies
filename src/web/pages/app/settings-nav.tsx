@@ -35,11 +35,11 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
     { to: "/app/settings/mail", label: "Mail routing", icon: IconMail, tint: "#0A84FF", keywords: "inbound outbound forwarding undo send saved replies read status dns", hint: "Undo send, saved replies, forwarding and read receipts" },
     { to: "/app/settings/mail-apps", label: "Mail apps", icon: IconSmartphone, tint: "#32ADE6", keywords: "imap phone desktop app password apple mail", hint: "App passwords and IMAP/SMTP details for desktop and mobile apps" },
     { to: "/app/settings/mail-archive", label: "Archive and retention", icon: IconArchive, tint: "#8E8E93", keywords: "retention keep delete years legal hold ediscovery search export case mbox compliance archive", hint: "Retention policies, legal holds and eDiscovery exports" },
-    { to: "/app/settings/sign-up-emails", label: "Sign-up emails", icon: IconMailCheck, tint: "#AF52DE", keywords: "auth emails branded confirm reset hook secret", hint: "Branded auth emails and custom SMTP/webhook delivery" },
     { to: "/app/settings/import", label: "Import and export", icon: IconDownload, tint: "#636366", keywords: "import export move data backup download zip csv calendar contacts mail tasks from another app undo clickup notion sync work sync", hint: "Sync ClickUp and Notion or move mail, contacts, tasks and calendars into or out of Multies" },
   ] },
   { label: "Build", items: [
     { to: "/app/settings/developers", label: "Developers", icon: IconCode, tint: "#1C1C1E", keywords: "api keys scopes mcp webhooks oauth apps tokens", hint: "API keys, MCP endpoints and OAuth apps" },
+    { to: "/app/settings/sign-up-emails", label: "Sign-up emails", icon: IconMailCheck, tint: "#AF52DE", keywords: "auth emails branded confirm reset hook secret", hint: "Branded auth emails and custom SMTP/webhook delivery" },
   ] },
   // P1 layout: one sidebar. The pages the old Workspace sidebar listed beside Settings are here now.
   { label: "Admin", items: [
@@ -75,8 +75,9 @@ export function paneFor(path: string): Pane {
 }
 
 /** R59: panes tied to a server switch (chat channels, CHAT_CHANNELS) are listed only while it is on. */
-export function panesFor(config: { chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
+export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
   return (p) =>
+    (p.to !== "/app/settings/mail-apps" || !!config?.mailApps) &&
     (p.to !== "/app/settings/admin" || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/sso" || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/delegations" || isWorkspaceAdminRole(role) || hasWorkspacePermission(role, "security.archive.manage")) &&

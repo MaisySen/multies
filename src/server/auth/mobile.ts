@@ -35,7 +35,7 @@ export function multiesAuthPlugin(deps: Deps) {
         body: z.object({ idToken: z.string().min(20).max(8192), nonce: z.string().min(8).max(200).optional() }),
       }, async (ctx) => {
         const idp = deps.config.auth.auth0;
-        if (!idp) throw new APIError("NOT_FOUND", { message: "Sign in with this method is not set up here." });
+        if (!idp) throw new APIError("NOT_FOUND", { message: "Sign in with this method is unavailable." });
         const audience = [idp.nativeClientId, idp.clientId].filter((x): x is string => !!x);
         let claims;
         try {

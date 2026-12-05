@@ -34,7 +34,7 @@ export default function Runs() {
   let body: React.ReactNode;
   if (q.isPending) body = <Loading label="Loading runs" rows={5} />;
   else if (q.error && listNotOnServer(q.error)) {
-    body = <EmptyState icon="cpu" title="Runs list coming soon" body="This list arrives with the next Multies server update. Until then, open a task to see its agent runs." />;
+    body = <EmptyState icon="cpu" title="Agent runs unavailable" body="Open a task to see its agent runs." />;
   } else if (q.error) {
     body = <EmptyState icon="alert-circle" title="Couldn't load runs" body={q.error.message} action={<Button label="Try again" variant="secondary" onPress={() => q.refetch()} />} />;
   } else if (!q.data.length) {

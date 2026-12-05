@@ -9,7 +9,7 @@ const rows = [
 ];
 
 const checks = [
-  { k: "MX", v: "Cloudflare" },
+  { k: "MX", v: "Verified" },
   { k: "SPF", v: "~all, 1 include" },
   { k: "DKIM", v: "2048-bit RSA" },
   { k: "DMARC", v: "p=quarantine" },

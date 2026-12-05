@@ -26,12 +26,8 @@ export function DownloadPage() {
           </p>
           <div className="mt-6 space-y-2">
             {v.appStore ? (
-              <a href={v.appStore} className={buttonClass("primary", "lg", "w-full")} rel="noopener">
+              <a href={v.appStore} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg", "w-full")}>
                 <IconSmartphone className="h-4 w-4" aria-hidden />Download on the App Store
-              </a>
-            ) : v.beta ? (
-              <a href={v.beta} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg", "w-full")}>
-                <IconSmartphone className="h-4 w-4" aria-hidden />Join TestFlight beta
               </a>
             ) : null}
           </div>
@@ -56,9 +52,9 @@ export function DownloadPage() {
           <span className="grid h-10 w-10 place-items-center rounded-lg bg-fill text-fg">
             <IconGlobe className="h-5 w-5" aria-hidden />
           </span>
-          <h2 id="dl-web" className="mt-4 text-xl font-semibold">Web and Android</h2>
+          <h2 id="dl-web" className="mt-4 text-xl font-semibold">Web browser</h2>
           <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">
-            Use Multies directly in any desktop or mobile browser at multies.si, or explore the 24-hour live demo with one click. Android store listing is coming soon.
+            Use Multies directly in any desktop or mobile browser at multies.si, or explore the 24-hour live demo with one click.
           </p>
           <div className="mt-6 flex flex-col gap-2">
             {v.googlePlay ? (

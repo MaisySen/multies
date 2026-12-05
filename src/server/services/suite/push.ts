@@ -24,7 +24,7 @@ export function pushPayload(event: PushEvent) {
 export interface PushEvent { type: string; id: string; mid?: string; /** R32: browsers only (web push shows it; phones never get it). */ title?: string }
 
 export async function registerDevice(deps: Deps, auth: { userId: string; orgId: string }, input: { token: string; platform: "ios" | "android" }) {
-  if (!TOKEN_RE.test(input.token)) throw new HttpError(422, "invalid_push_token", "That isn't an Expo push token.");
+  if (!TOKEN_RE.test(input.token)) throw new HttpError(422, "invalid_push_token", "Invalid push notification token.");
   const now = deps.now();
   await deps.db.insert(pushDevices).values({ token: input.token, userId: auth.userId, orgId: auth.orgId, platform: input.platform, createdAt: now, lastSeenAt: now })
     .onConflictDoUpdate({ target: pushDevices.token, set: { userId: auth.userId, orgId: auth.orgId, platform: input.platform, lastSeenAt: now } });

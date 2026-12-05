@@ -22,7 +22,7 @@ import { randomId } from "@/shared/random";
 
 export const VIDEO_INTRO = "A video of the whole call is saved to this device when you stop. Nothing is uploaded.";
 export const VIDEO_TRANSCRIPT_ON = "A transcript and summary are made too, as with every recording.";
-export const VIDEO_TRANSCRIPT_OFF = "The transcript is off. Add an AI key in Settings > AI to get one with the video.";
+export const VIDEO_TRANSCRIPT_OFF = "The transcript is off. Add an AI key in Settings > General > AI to get one with the video.";
 /** PAR1: the workspace AI switch is off: the video records, nothing goes to an AI provider. */
 export const VIDEO_TRANSCRIPT_AI_OFF = "AI is off for this workspace, so no transcript is made. The video still records.";
 export const VIDEO_BANNER_NOTE = "Everyone in the call sees a Recording banner while you record.";

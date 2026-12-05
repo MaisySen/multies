@@ -84,8 +84,8 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
     id: "2026-11-03-phone-parity",
     date: "2026-11-03",
-    title: "Everything on your phone, and the iPhone beta",
-    body: "Every action from a computer is now in reach on a phone: row actions show without hovering, docs keep less used actions under More, and the task list can be sorted. Saved call videos show their length, and anyone can join the iPhone beta from the home page.",
+    title: "Everything on your phone, and the iPhone app",
+    body: "Every action from a computer is now in reach on a phone: row actions show without hovering, docs keep less used actions under More, and the task list can be sorted. Saved call videos show their length, and anyone can download Multies for iPhone from the home page.",
   },
   {
     id: "2026-11-03-translate-read-aloud",

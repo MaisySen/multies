@@ -19,9 +19,9 @@ export function GetTheApp({ headingId = "get-app-title", compact = false }: { he
         Multies works in the browser on any phone or computer: sign in at multies.si.{" "}
         {v.onStores
           ? v.appStore && !v.googlePlay
-            ? "Multies for iPhone is live on the App Store (free, with no in-app purchases). Android is coming soon."
+            ? "Multies for iPhone is live on the App Store (free, with no in-app purchases)."
             : "The phone app is free, with no purchases."
-          : "The iPhone and Android apps are in testing and are not in the stores yet."}
+          : "Download Multies for iPhone from the App Store or use Multies in your browser."}
       </p>
       {(v.onStores || v.beta) && (
         <div className="mt-4 flex flex-col gap-3 sm:flex-row" data-testid="get-the-app-links">

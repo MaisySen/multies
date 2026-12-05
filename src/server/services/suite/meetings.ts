@@ -320,7 +320,7 @@ export function buildIcs(m: { id: string; title: string; startsAt: Date; duratio
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Multies//Meetings//EN", "CALSCALE:GREGORIAN", `METHOD:${opts.method ?? "REQUEST"}`,
     ...(m.recurrence && m.recurrenceTz ? vtimezone(m.recurrenceTz, m.startsAt) : []),
-    "BEGIN:VEVENT", `UID:${m.id}@mymail`, `SEQUENCE:${opts.sequence ?? 0}`, `DTSTAMP:${icsDate(opts.now)}`, ...(m.recurrence && m.recurrenceTz
+    "BEGIN:VEVENT", `UID:${m.id}@multies.si`, `SEQUENCE:${opts.sequence ?? 0}`, `DTSTAMP:${icsDate(opts.now)}`, ...(m.recurrence && m.recurrenceTz
       ? [`DTSTART;TZID=${m.recurrenceTz}:${icsLocal(m.startsAt, m.recurrenceTz)}`, `DTEND;TZID=${m.recurrenceTz}:${icsLocal(end, m.recurrenceTz)}`, `RRULE:${m.recurrence}`]
       : [`DTSTART:${icsDate(m.startsAt)}`, `DTEND:${icsDate(end)}`]),
     `SUMMARY:${icsText(m.title)}`, `LOCATION:${icsText(opts.guestUrl)}`, `URL:${opts.guestUrl}`,

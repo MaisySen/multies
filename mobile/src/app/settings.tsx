@@ -66,6 +66,8 @@ export default function Settings() {
   const open = (url: string) => openWeb(url); // M3: inside the app, signed in for the web app's pages
   const blockedCount = blocksQ.data?.blocks.length ?? 0;
   const tours = useToursMe();
+  const orgRole = me?.organization?.role;
+  const canSeeAdmin = !orgRole || orgRole === "owner" || orgRole === "admin";
   const used = overview.data?.reduce((n, m) => n + m.usedBytes, 0) ?? 0;
   const pushNote = push?.kind === "allowed" ? push.note : push?.kind === "unsupported" ? push.reason : undefined;
 
@@ -96,7 +98,7 @@ export default function Settings() {
         <GroupRow tile="indigo" icon="briefcase" label={tr("m.settings.workspace")} value={me?.organization?.name} onPress={() => router.push("/workspaces")} testID="workspaces-link" />
         <GroupRow tile="blue" icon="users" label="Team & Invites" onPress={() => router.push("/team-manage" as never)} testID="team-manage-link" />
         <GroupRow tile="teal" icon="link" label="Connections & Apps" onPress={() => router.push("/connections" as never)} testID="connections-link" />
-        <GroupRow tile="purple" icon="shield" label="Admin Console" onPress={() => router.push("/admin-console" as never)} testID="admin-console-link" />
+        {canSeeAdmin ? <GroupRow tile="purple" icon="shield" label="Admin Console" onPress={() => router.push("/admin-console" as never)} testID="admin-console-link" /> : null}
         <GroupRow tile="gray" icon="hard-drive" label={tr("m.settings.storage_used")} value={overview.data ? bytes(used) : undefined} />
       </InsetGroup>
 

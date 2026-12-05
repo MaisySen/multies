@@ -4,7 +4,7 @@
 
 /** Where each AI provider runs, in plain words (shown in Settings > AI so people know where their data goes). */
 export const AI_WHERE: Record<string, { name: string; region: string }> = {
-  builtin: { name: "Built in AI (Cloudflare Workers AI)", region: "Runs in Cloudflare data centres, which may be outside Australia. Not used to train models." },
+  builtin: { name: "Built-in AI", region: "Runs on our hosting provider's network, which may be outside Australia. Not used to train models." },
   openai: { name: "OpenAI", region: "Processed in the United States." },
   anthropic: { name: "Anthropic", region: "Processed in the United States." },
   openrouter: { name: "OpenRouter", region: "Passed on to the model's own provider, mostly in the United States." },

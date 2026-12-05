@@ -129,7 +129,8 @@ export class ResendOutbound implements OutboundProvider {
     if (res.error) {
       if (NEEDS_DOMAIN.test(res.error.message)) return { provider: this.name, status: "queued", detail: NEEDS_DOMAIN_DETAIL };
       const retryable = res.error.name === "rate_limit_exceeded" || res.error.name === "application_error" || res.error.name === "internal_server_error";
-      throw new OutboundError(`Resend rejected the message: ${res.error.message}`, retryable);
+      const cleanMsg = res.error.message.replace(/\bresend\b/gi, "mail provider");
+      throw new OutboundError(`Message delivery was declined: ${cleanMsg}`, retryable);
     }
     return { provider: this.name, status: "sent", providerMessageId: res.data?.id };
   }

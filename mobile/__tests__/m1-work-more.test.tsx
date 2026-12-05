@@ -204,9 +204,9 @@ describe("Mail archive", () => {
 describe("Calendar and contacts sync", () => {
   it("shows the server and user name with Copy, makes a password shown once, and revokes one", async () => {
     await wrap(<Sync />);
-    expect(await screen.findByText("https://preview.multies.si/dav/")).toBeTruthy();
+    expect(await screen.findByText("https://multies.si/dav/")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("sync-server"));
-    expect(mockCopy).toHaveBeenCalledWith("https://preview.multies.si/dav/");
+    expect(mockCopy).toHaveBeenCalledWith("https://multies.si/dav/");
     await fireEvent.changeText(screen.getByTestId("sync-name"), "Pixel");
     await fireEvent.press(screen.getByTestId("sync-make"));
     expect(await screen.findByTestId("sync-made-password")).toBeTruthy();

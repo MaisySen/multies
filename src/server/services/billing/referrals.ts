@@ -87,7 +87,7 @@ export function selfReferralReason(
 
 async function client(deps: Deps): Promise<Stripe> {
   const b = deps.config.billing;
-  if (!b.enabled || !b.stripeSecretKey) throw new HttpError(409, "billing_not_connected", "Billing isn't connected on this deployment.");
+  if (!b.enabled || !b.stripeSecretKey) throw new HttpError(409, "billing_not_connected", "Billing is not active on this workspace.");
   const { stripeClient } = await loadStripe();
   return stripeClient(b.stripeSecretKey, deps.fetch);
 }

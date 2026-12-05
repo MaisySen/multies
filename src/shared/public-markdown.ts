@@ -70,10 +70,10 @@ export function markdownForPublicPage(rawPath: string): string | null {
     return [
       "# Get Multies Apps",
       "",
-      `- **Multies for iPhone (App Store)**: ${GET_THE_APP.appStoreUrl ?? "Coming soon"}`,
+      `- **Multies for iPhone (App Store)**: ${GET_THE_APP.appStoreUrl ?? `${SITE}/download`}`,
       "- **Multies Web App**: https://multies.si/app (works on any desktop or mobile browser)",
       `- **Mousy for macOS**: ${SITE}/mousy (hands-free pointing with head-tracking headphones on macOS 15+)`,
-      "- **Android**: Coming soon to Google Play.",
+      "- **Android and desktop**: Use the Multies Web App at https://multies.si/app.",
       "",
       "The iPhone app is free to download with no in-app purchases.",
       "",

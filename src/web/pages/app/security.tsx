@@ -85,7 +85,7 @@ function ProfileSection() {
   const resend = useMutation({
     mutationFn: () => unwrap(authClient.sendVerificationEmail({ email: me.data!.user.email, callbackURL: "/email-verified" })),
     onSuccess: () => {
-      if (config.data?.outboundDriver !== "log") toast.success("Check your inbox", { description: `We sent a link to ${me.data?.user.email}.` });
+      if (config.data?.outboundEnabled !== false) toast.success("Check your inbox", { description: `We sent a link to ${me.data?.user.email}.` });
       else toast("Email delivery isn't connected yet", { description: "Verification emails go out once an email provider is configured." });
     },
     onError: (e) => showError(e),
@@ -105,7 +105,7 @@ function ProfileSection() {
           </div>
           {sec.data && !sec.data.emailVerified && (
             <p className="text-xs text-subtle">
-              {config.data?.outboundDriver === "log" ? "Verification emails go out once email delivery is connected. " : "Didn't get the email? "}
+              {config.data?.outboundEnabled === false ? "Verification emails go out once email delivery is connected. " : "Didn't get the email? "}
               <button type="button" className="font-medium text-brand-hover hover:underline disabled:opacity-50" disabled={resend.isPending} onClick={() => resend.mutate()}>Send a new link</button>
             </p>
           )}
@@ -243,7 +243,7 @@ function TwoFactorSection() {
             <IconShieldCheck className={`mt-0.5 h-5 w-5 ${a0?.enrolled || a0?.sessionMfaVerified ? "text-ok" : "text-muted"}`} aria-hidden="true" />
             <div className="min-w-0 flex-1 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-fg">Managed by Auth0</span>
+                <span className="font-medium text-fg">Managed at sign-in</span>
                 {a0 && (
                   <Badge tone={a0.enrolled || a0.sessionMfaVerified ? "ok" : "neutral"}>
                     {a0.enrolled || a0.sessionMfaVerified ? "Two-step on" : "Not set up"}
@@ -252,8 +252,8 @@ function TwoFactorSection() {
               </div>
               <p className="mt-0.5 text-muted">
                 {a0?.enrolled || a0?.sessionMfaVerified
-                  ? "Auth0 protects your sign-ins with two-step verification."
-                  : "Set up an authenticator app or passkey in Auth0 to protect your account and meet workspace requirements."}
+                  ? "Your sign-in provider protects your account with two-step verification."
+                  : "Set up an authenticator app or passkey with your sign-in provider to protect your account and meet workspace requirements."}
               </p>
             </div>
           </div>

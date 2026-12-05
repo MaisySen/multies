@@ -33,7 +33,7 @@ function fromB64(b64: string) {
 
 /** Plain words for a sign in the network sent back without a code (TikTok adds error_type, Threads error_reason). */
 export function signInError(p: "tiktok" | "threads", error?: string, errorType?: string, reason?: string): string {
-  if (p === "tiktok" && errorType === "non_sandbox_target") return "TikTok is in test mode. Only approved test accounts can connect until TikTok approves Multies.";
+  if (p === "tiktok" && errorType === "non_sandbox_target") return "This TikTok account couldn't be connected right now. Try again or check account permissions.";
   if (p === "tiktok" && errorType === "scope_not_authorized") return "TikTok didn't allow every permission Multies needs. Connect again and allow every option.";
   if (reason === "user_denied" || (error === "access_denied" && !errorType) || errorType === "user_cancel") return "You cancelled the sign in.";
   return "The sign in didn't finish. Try again.";

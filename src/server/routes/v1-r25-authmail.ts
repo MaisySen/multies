@@ -23,8 +23,8 @@ const send = (c: Context<AppEnv>, data: unknown) => c.json(data as any, 200) as 
 const BRANDING_DOC = "branding: { logoUrl (https only), brandColor (#RRGGBB), replyTo (an email address), footer (one line), templates: { signup | invite | magiclink | recovery | email_change | email | reauthentication: { subject, intro, buttonLabel } }, secondaryLanguage: { lang (e.g. ne), templates (same per type shape), note } }. Text is plain (HTML escaped when sent); placeholders {appName}, {code}, {email}. Keys you leave out stay as they are, null clears one, templates merge per type, branding: null goes back to the default email.";
 
 export const AuthHookPatchBody = z.object({
-  appName: z.string().max(80).optional().openapi({ description: "The product name in subjects and bodies.", example: "Haajir" }),
-  from: z.string().email().optional().openapi({ description: "Send from another mailbox of this workspace.", example: "no-reply@haajir.com" }),
+  appName: z.string().max(80).optional().openapi({ description: "The product name in subjects and bodies.", example: "Acme" }),
+  from: z.string().email().optional().openapi({ description: "Send from another mailbox of this workspace.", example: "no-reply@example.com" }),
   branding: z.record(z.string(), z.unknown()).nullable().optional().openapi({ description: BRANDING_DOC }),
 }).openapi("AuthHookPatch");
 

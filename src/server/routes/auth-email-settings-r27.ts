@@ -37,8 +37,8 @@ const send = (c: Context<AppEnv>, data: unknown) => c.json(data as any, 200) as 
 
 export const AuthEmailSettingsPut = z.object({
   enabled: z.boolean().optional().openapi({ description: "Off: the hook answers 503 and sends nothing." }),
-  senderName: z.string().max(80).nullable().optional().openapi({ description: "The From name. null uses the mailbox's display name.", example: "Haajir" }),
-  from: z.string().email().optional().openapi({ description: "A mailbox on one of the workspace's verified domains.", example: "no-reply@haajir.xyz" }),
+  senderName: z.string().max(80).nullable().optional().openapi({ description: "The From name. null uses the mailbox's display name.", example: "Acme" }),
+  from: z.string().email().optional().openapi({ description: "A mailbox on one of the workspace's verified domains.", example: "no-reply@example.com" }),
   appName: z.string().max(80).optional().openapi({ description: "The product name in subjects and bodies ({appName})." }),
   supabaseUrl: z.string().max(200).optional().openapi({ description: "The Supabase project URL. Needed the first time.", example: "https://abcd1234.supabase.co" }),
   branding: z.record(z.string(), z.unknown()).nullable().optional().openapi({ description: "As in PATCH /auth-email-hooks/{id}: logoUrl, brandColor, replyTo, footer, templates per type { subject, intro, buttonLabel }, secondaryLanguage { lang, templates, note }. Merged; null clears." }),

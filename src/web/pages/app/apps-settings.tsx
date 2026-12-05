@@ -21,9 +21,10 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { ConfirmButton, ConfirmDialog } from "@/web/components/ui/confirm";
-import { IconClock, IconDownload, IconKey, IconLock, IconMegaphone, IconMonitor, IconPlug, IconRefresh, IconSearch, IconTrash, IconWrench } from "@/web/components/ui/icon";
+import { IconDownload, IconKey, IconLock, IconMegaphone, IconMonitor, IconPlug, IconRefresh, IconSearch, IconSmartphone, IconTrash, IconWrench } from "@/web/components/ui/icon";
 import { APP_GROUPS, NATIVE_APP_ROUTES, SOCIAL_FIRST, capabilitiesForApp, type AppAvailability, type AppCapability, type AppGroup, type ConnectedAccountView } from "@/shared/integrations";
 import { DIRECT_NAMES, type DirectAccountView, type DirectStatusResponse } from "@/shared/direct-social";
+import { GET_THE_APP } from "@/shared/get-the-app";
 import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
 
 // R82F (MB-279, MB-280): the two older panes load only when their tab opens, so the Apps tab stays light.
@@ -298,7 +299,6 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
     }, { replace: true });
   }, [q, group, setParams]);
   const [limit, setLimit] = useState(PAGE);
-  const [showSoon, setShowSoon] = useState(false);
   const [showWorkSync, setShowWorkSync] = useState(() => typeof window !== "undefined" && window.location.hash === "#work-sync");
   const [removing, setRemoving] = useState<ConnectedAccountView | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -307,7 +307,7 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
   const [fieldsReq, setFieldsReq] = useState<ConnectRequirements | null>(null);
   const [inspectingApp, setInspectingApp] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const catalog = useCatalog(!!q.trim() || group !== "all" || limit > PAGE || showSoon);
+  const catalog = useCatalog(!!q.trim() || group !== "all" || limit > PAGE);
   const navigate = useNavigate();
 
   // "/" jumps to search, the way it does in lists across the app.
@@ -350,24 +350,22 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = useMemo(() => {
     const order = new Map<string, number>(SOCIAL_FIRST.map((s, i) => [s, i]));
-    const includeSoon = showSoon || words.length > 0;
     return apps
-      .filter((a) => includeSoon || a.availability !== "soon")
+      .filter((a) => a.availability !== "soon")
       .filter((a) => group === "all" || a.group === group)
       .filter((a) => !words.length || words.every((w) => `${a.name} ${a.slug} ${a.description}`.toLowerCase().includes(w)))
       .sort((x, y) => (order.get(x.slug) ?? 999) - (order.get(y.slug) ?? 999) || (x.availability === "ready" ? 0 : 1) - (y.availability === "ready" ? 0 : 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apps, group, q, showSoon]);
+  }, [apps, group, q]);
   const counts = useMemo(() => {
     const c = new Map<string, number>();
-    const includeSoon = showSoon || words.length > 0;
-    for (const a of apps) if (includeSoon || a.availability !== "soon") c.set(a.group, (c.get(a.group) ?? 0) + 1);
+    for (const a of apps) if (a.availability !== "soon") c.set(a.group, (c.get(a.group) ?? 0) + 1);
     return c;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apps, showSoon, q]);
-  useEffect(() => { setLimit(PAGE); }, [q, group, showSoon]);
+  }, [apps, q]);
+  useEffect(() => { setLimit(PAGE); }, [q, group]);
   // Until the whole catalog is here, the first screen still says how many apps there are in all.
-  const shownCount = !catalog.complete && !q.trim() && group === "all" && !showSoon ? catalog.total : matches.length;
+  const shownCount = matches.length;
   const more = matches.length > limit || (!catalog.complete && !q.trim() && group === "all" && catalog.total > limit);
 
   const testAccount = async (a: ConnectedAccountView) => {
@@ -526,17 +524,40 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
         )}
       </section>
 
-      <section aria-labelledby="apps-companions">
+      <section aria-labelledby="apps-companions" className="space-y-2.5">
         <h2 id="apps-companions" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Multies for your devices</h2>
+        {GET_THE_APP.appStoreUrl && (
+          <Card className="flex flex-wrap items-center gap-3 p-4 md:px-5" data-testid="companion-iphone">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-fill text-muted" aria-hidden><IconSmartphone className="h-4 w-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-medium">Multies for iPhone</p>
+              <p className="text-[13px] text-muted">Full workspace parity for mail, tasks, chat, calls, and approvals on iOS. Free on the App Store.</p>
+            </div>
+            <a
+              href={GET_THE_APP.appStoreUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover max-sm:w-full max-sm:justify-center"
+            >
+              <IconDownload className="h-4 w-4" aria-hidden />Download on the App Store
+            </a>
+          </Card>
+        )}
         <Card className="flex flex-wrap items-center gap-3 p-4 md:px-5" data-testid="companion-mousy">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-fill text-muted" aria-hidden><IconMonitor className="h-4 w-4" /></span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-medium">Mousy · Hands-free pointing</p>
             <p className="text-[13px] text-muted">A Multies feature for your Mac. Point with your head and pause to click. macOS 15+ and head-tracking headphones required. <Link to="/mousy" className="text-brand underline">Setup and requirements</Link></p>
           </div>
-          <Button variant="outline" size="sm" className="max-sm:w-full" disabled={!MOUSY_DOWNLOAD_URL} onClick={() => { if (MOUSY_DOWNLOAD_URL) window.open(MOUSY_DOWNLOAD_URL, "_blank", "noopener"); }} aria-label={MOUSY_DOWNLOAD_URL ? "Download Mousy for macOS, ZIP archive" : "Mousy download coming soon"}>
-            <IconDownload className="h-4 w-4" aria-hidden />{MOUSY_DOWNLOAD_URL ? "Download" : "Coming soon"}
-          </Button>
+          {MOUSY_DOWNLOAD_URL ? (
+            <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => window.open(MOUSY_DOWNLOAD_URL, "_blank", "noopener")} aria-label="Download Mousy for macOS, ZIP archive">
+              <IconDownload className="h-4 w-4" aria-hidden />Download
+            </Button>
+          ) : (
+            <Link to="/mousy" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover max-sm:w-full max-sm:justify-center">
+              Learn more
+            </Link>
+          )}
         </Card>
       </section>
 
@@ -544,10 +565,6 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 id="apps-all" className="px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Add an app</h2>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12.5px] text-muted">
-              <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--color-brand,#0071e3)]" checked={showSoon} onChange={(e) => setShowSoon(e.target.checked)} />
-              Show coming soon
-            </label>
             {catalog.data && <p className="px-1 text-[12.5px] text-subtle" aria-live="polite">{catalog.loadingMore && (q.trim() || group !== "all") ? "Looking through every app" : `${shownCount} ${shownCount === 1 ? "app" : "apps"}`}</p>}
           </div>
         </div>
@@ -794,7 +811,6 @@ function AppCard({ app, count, canManage, busy, onConnect, single = false }: { a
       <div className="mt-auto flex items-center justify-between gap-2">
         <span className="min-w-0 truncate whitespace-nowrap text-[12px] text-subtle">
           {app.availability === "key" ? <span className="inline-flex items-center gap-1"><IconKey className="h-3.5 w-3.5" aria-hidden />Uses your own key</span>
-            : app.availability === "soon" ? <span className="inline-flex items-center gap-1"><IconClock className="h-3.5 w-3.5" aria-hidden />Coming soon</span>
             : app.canPost ? <span className="inline-flex items-center gap-1"><IconMegaphone className="h-3.5 w-3.5" aria-hidden />Post from Multies</span>
             : native ? <span>{native.label}</span>
             : caps.includes("ai_tools") ? <span>AI &amp; flows ready</span> : null}

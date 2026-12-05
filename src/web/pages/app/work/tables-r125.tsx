@@ -898,7 +898,7 @@ function FormSetup({ view, fields, onClose, onSave }: { view: View; fields: TFie
         <fieldset><legend className="mb-1 text-[13px] font-medium">Fields on the form</legend>
           {fields.filter((f) => !isComputed(f.type) && f.type !== "attachment").map((f) => <label key={f.id} className="flex min-h-[36px] items-center gap-2 text-[13px]"><input type="checkbox" checked={picked.includes(f.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.id] : p.filter((x) => x !== f.id)))} />{f.name}</label>)}
         </fieldset>
-        <p className="text-[12.5px] text-muted">Anyone who can open this table can send the form. A public link comes later.</p>
+        <p className="text-[12.5px] text-muted">Anyone who can open this table can send the form.</p>
       </div>
     </Dialog>
   );
@@ -918,7 +918,7 @@ function CellInput({ id, field: f, value, onChange, linked, disabled }: { id?: s
     case "date": return <Input id={id} disabled={disabled} placeholder="dd/mm/yyyy" value={s} onChange={(e) => onChange(e.target.value)} />;
     case "number": case "currency": return <Input id={id} disabled={disabled} inputMode="decimal" value={s} placeholder={f.type === "currency" ? "0.00" : ""} onChange={(e) => onChange(e.target.value)} />;
     case "link": return <LinkPicker id={id} field={f} value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} linked={linked} disabled={disabled} />;
-    case "attachment": return <p className="text-[13px] text-muted">Attach files from Files for now.</p>;
+    case "attachment": return <p className="text-[13px] text-muted">Attach files from Files.</p>;
     default: return <Input id={id} disabled={disabled} value={s} type={f.type === "email" ? "email" : f.type === "url" ? "url" : f.type === "phone" ? "tel" : "text"} maxLength={LIMITS.text} onChange={(e) => onChange(e.target.value)} />;
   }
 }

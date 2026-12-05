@@ -23,7 +23,7 @@ export function tiktokScopes(deps: Deps): string[] { return deps.config.direct.t
 
 function cfg(deps: Deps) {
   const t = deps.config.direct.tiktok;
-  if (!t) throw new HttpError(503, "not_configured", "TikTok isn't switched on here yet.");
+  if (!t) throw new HttpError(503, "not_configured", "TikTok connections are not enabled right now.");
   return t;
 }
 
@@ -82,7 +82,7 @@ async function api<T>(deps: Deps, link: LinkRow, path: string, init: { method?: 
     if (code === "spam_risk_too_many_posts" || code === "spam_risk_user_banned_from_posting" || code === "reached_active_user_cap") throw new DirectError("spam_risk", "TikTok limits how many posts an account can make a day. Try again tomorrow.", 429);
     if (res.status === 429 || code === "rate_limit_exceeded") throw new DirectError("rate_limited", "TikTok asked us to slow down. Try again in a few minutes.", 429);
     if (code === "scope_not_authorized") throw new DirectError("expired", "TikTok needs more permission. Connect TikTok again and allow every option.", 409);
-    if (code === "privacy_level_option_mismatch" || code === "unaudited_client_can_only_post_to_private_accounts") throw new DirectError("privacy", code === "privacy_level_option_mismatch" ? "Pick one of the audiences TikTok offers." : "Until TikTok reviews this app, videos can only be posted as Only me, from a private account.", 400);
+    if (code === "privacy_level_option_mismatch" || code === "unaudited_client_can_only_post_to_private_accounts") throw new DirectError("privacy", code === "privacy_level_option_mismatch" ? "Pick one of the audiences TikTok offers." : "This account can currently post only as Only me (private).", 400);
     throw new DirectError(res.status >= 500 ? "unavailable" : "rejected", res.status >= 500 ? "TikTok didn't answer. Try again in a moment." : "TikTok turned that down. Check the video and try again.", res.status >= 500 ? 502 : 400);
   }
   return json.data as T;

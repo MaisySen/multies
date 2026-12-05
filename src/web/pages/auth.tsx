@@ -457,7 +457,7 @@ function LocalForgotPassword() {
   const config = useConfig();
   const [email, setEmail] = useState("");
   const send = useMutation({ mutationFn: async () => { const { authClient, unwrap } = await loadAuthClient(); return unwrap(authClient.requestPasswordReset({ email, redirectTo: "/reset-password" })); } });
-  const deliveryConnected = config.data?.outboundDriver !== "log";
+  const deliveryConnected = config.data?.outboundEnabled !== false;
   if (send.isSuccess) {
     return (
       <div className={card}>
@@ -480,7 +480,7 @@ function LocalForgotPassword() {
         <Field label={tr("common.email")}>{(p) => <Input {...p} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoFocus />}</Field>
         <Button type="submit" className="w-full" size="lg" loading={send.isPending} disabled={!email}>{tr("auth.send_reset_link")}</Button>
       </form>
-      {config.data?.outboundDriver === "log" && <p className="mt-4 text-xs text-subtle">{tr("auth.heads_up_email_delivery_isn_t_connected_on_this")}</p>}
+      {config.data?.outboundEnabled === false && <p className="mt-4 text-xs text-subtle">{tr("auth.heads_up_email_delivery_isn_t_connected_on_this")}</p>}
       <Link to="/login" className="mt-6 flex min-h-11 items-center justify-center text-sm text-muted hover:text-fg">{tr("auth.back_to_sign_in")}</Link>
     </div>
   );

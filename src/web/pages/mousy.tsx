@@ -74,7 +74,7 @@ export function MousyPage() {
         <h2 id="mousy-limits" className="text-lg font-semibold">What this build does, and what still needs testing</h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted">
           <li>The downloadable build passed its automated Mac build and unit tests, including telemetry-privacy tests, plus signing, launch and guided-tour checks on macOS CI. Real head tracking still needs testing with physical headphones on a Mac.</li>
-          <li>This download processes motion on your Mac. Its optional crash reporting and usage diagnostics (Sentry and PostHog, the existing Multies projects) are off by default behind separate toggles in the app's Settings, so nothing is sent unless you opt in. Head-motion data, screen content and keystrokes are never collected. Automatic updates are off.</li>
+          <li>This download processes motion on your Mac. Its optional crash reporting and usage diagnostics are off by default behind separate toggles in the app's Settings, so nothing is sent unless you opt in. Head-motion data, screen content and keystrokes are never collected. Automatic updates are off.</li>
           <li>When replacing this ad-hoc signed app, you may need to remove the old Accessibility entry and grant permission again.</li>
         </ul>
         <details className="mt-5 border-t border-line pt-4 text-sm"><summary className="cursor-pointer font-medium">Verify your download</summary><p className="mt-3 text-muted">SHA-256 of Mousy.app.zip</p><code className="mt-2 block break-all text-xs leading-relaxed text-muted">{MOUSY_SHA256}</code></details>

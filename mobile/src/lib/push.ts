@@ -54,12 +54,12 @@ export async function registerPush(api: Api | null, opts: { prompt?: boolean } =
   if (!granted) return { kind: "denied" };
   const local = (note: string): PushState => ({ kind: "allowed", token: null, registered: false, serverSends: false, note });
   if (!Device.isDevice) return local("Alerts on, while the app is open. Push needs a real phone.");
-  if (!EAS_PROJECT_ID) return local("Alerts on, while the app is open. Push from the server is not set up yet.");
+  if (!EAS_PROJECT_ID) return local("Alerts are on while the app is open.");
   let token: string;
   try {
     token = (await Notifications.getExpoPushTokenAsync({ projectId: EAS_PROJECT_ID })).data;
   } catch {
-    return local("Alerts on, while the app is open. Push credentials are not set up yet.");
+    return local("Alerts are on while the app is open.");
   }
   if (!FEATURES.pushServer || !api) return { kind: "allowed", token, registered: false, serverSends: false, note: "Alerts on, while the app is open." };
   try {
@@ -67,7 +67,7 @@ export async function registerPush(api: Api | null, opts: { prompt?: boolean } =
     await secureStorage.set(PUSH_TOKEN_KEY, token).catch(() => {});
     return {
       kind: "allowed", token, registered: true, serverSends: r.enabled,
-      note: r.enabled ? "Push is on for new mail, approvals, tasks and chat." : "This phone is registered. Push starts when Multies switches it on.",
+      note: r.enabled ? "Push notifications are on for new mail, approvals, tasks and chat." : "Push notifications are turned off for this workspace.",
     };
   } catch {
     return { kind: "allowed", token, registered: false, serverSends: false, note: "Alerts on, while the app is open. Couldn't reach Multies to register this phone." };

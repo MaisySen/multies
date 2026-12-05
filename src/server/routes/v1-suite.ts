@@ -58,13 +58,13 @@ const Task = z.object({
   id: z.string(), ref: z.string().openapi({ example: "OPS-12" }), projectId: z.string(), number: z.number().int(), title: z.string(), notes: z.string(),
   statusId: z.string(), statusName: z.string(), statusColor: z.string(), status: z.enum(["todo", "doing", "done"]),
   assignee: Assignee, assigneeId: z.string().nullable(),
-  assignees: z.array(z.object({ type: z.enum(["member", "agent"]), id: z.string(), name: z.string() }).passthrough()).optional().openapi({ description: "R84: everyone on the task, the main assignee first." }),
+  assignees: z.array(z.object({ type: z.enum(["member", "agent"]), id: z.string(), name: z.string() }).passthrough()).optional().openapi({ description: "Everyone on the task, the main assignee first." }),
   priority: z.enum(["none", "low", "medium", "high", "urgent"]), labels: z.array(z.string()),
   type: z.enum(["task", "story", "bug", "epic"]).openapi({ description: "task, story, bug or epic." }),
   start: z.string().nullable(), due: z.string().nullable(), parentId: z.string().nullable(), position: z.number(),
   source: z.object({ threadId: z.string().nullable(), messageId: z.string().nullable(), from: z.string(), subject: z.string() }).nullable(),
   subtasks: z.object({ total: z.number(), done: z.number() }),
-  checklist: z.object({ total: z.number().int(), done: z.number().int() }).openapi({ description: "R28: checklist progress inside the task (items, and how many are ticked). 0 and 0 when the task has no checklist.", example: { total: 5, done: 3 } }),
+  checklist: z.object({ total: z.number().int(), done: z.number().int() }).openapi({ description: "Checklist progress inside the task (items, and how many are ticked). 0 and 0 when the task has no checklist.", example: { total: 5, done: 3 } }),
   commentCount: z.number(), completedAt: z.string().nullable(),
   createdBy: z.object({ type: z.string(), id: z.string().nullable() }), createdAt: z.string(), updatedAt: z.string(), version: z.number().int(),
   fields: z.record(z.string(), z.unknown()).openapi({ description: "Custom field values by field id. See Field for the value types." }),
@@ -88,12 +88,12 @@ export function registerSuiteRoutes(api: OpenAPIHono<AppEnv>) {
 
   // ---------------------------------------------------------------- tasks
   // R47: cursor paging (each page at most limit tasks, default 500, at most 1000; next is null on the last page).
-  const PAGING = " Paging (R47): every answer carries next, an opaque cursor for the following page, or null on the last page. Send cursor=<next> with the same filters to read on; a page holds at most limit tasks (default 500, at most 1000). Without cursor the first page comes back, as before.";
-  const TaskPageQuery = TaskQuery.extend({ cursor: z.string().max(400).optional().openapi({ description: "R47: the next value from the previous page (same filters)." }) });
-  const TaskPage = z.object({ tasks: z.array(Task), next: z.string().nullable().openapi({ description: "R47: cursor for the following page; null on the last page." }) });
+  const PAGING = " Paging: every answer carries next, an opaque cursor for the following page, or null on the last page. Send cursor=<next> with the same filters to read on; a page holds at most limit tasks (default 500, at most 1000). Without cursor the first page comes back.";
+  const TaskPageQuery = TaskQuery.extend({ cursor: z.string().max(400).optional().openapi({ description: "The next value from the previous page (same filters)." }) });
+  const TaskPage = z.object({ tasks: z.array(Task), next: z.string().nullable().openapi({ description: "Cursor for the following page; null on the last page." }) });
   api.openapi(createRoute({ method: "get", path: "/tasks", tags: tag("Tasks"), summary: "List tasks", security: secured,
-    description: "Filter by project, status group, status, thread, assignee (me, none, member:<id>, agent:<id>), priority, label, due range or text. Subtasks are left out unless parentId or includeSubtasks=true. Filter on custom fields with field.<fieldId>=<value> or field.<fieldId>=<op>:<value>, where op is eq, ne, gt, gte, lt, lte, contains, empty or notempty (for example field.fld_budget=gt:1000). Sort with sort=field:<fieldId> and dir=desc. sprintId=<id> lists one sprint, sprintId=none the backlog. An unknown query parameter answers 400. R26: q takes the task query language, for example q=assignee:me status:doing label:bug due:<7d sprint:current -label:wontfix \"free text\" (keys: assignee, status, label, priority, due, sprint, type, project, created, updated, points, has, is, title). A bad query answers 400 bad_query with details.position, the character where it went wrong." + PAGING,
-    request: { query: TaskPageQuery }, responses: { 200: json(TaskPage, "Tasks, one page."), 400: err("Bad task query (R26): the message names the problem and details.position the character."), 401: errors[401] } }),
+    description: "Filter by project, status group, status, thread, assignee (me, none, member:<id>, agent:<id>), priority, label, due range or text. Subtasks are left out unless parentId or includeSubtasks=true. Filter on custom fields with field.<fieldId>=<value> or field.<fieldId>=<op>:<value>, where op is eq, ne, gt, gte, lt, lte, contains, empty or notempty (for example field.fld_budget=gt:1000). Sort with sort=field:<fieldId> and dir=desc. sprintId=<id> lists one sprint, sprintId=none the backlog. An unknown query parameter answers 400. q takes the task query language, for example q=assignee:me status:doing label:bug due:<7d sprint:current -label:wontfix \"free text\" (keys: assignee, status, label, priority, due, sprint, type, project, created, updated, points, has, is, title). A bad query answers 400 bad_query with details.position, the character where it went wrong." + PAGING,
+    request: { query: TaskPageQuery }, responses: { 200: json(TaskPage, "Tasks, one page."), 400: err("Bad task query: the message names the problem and details.position the character."), 401: errors[401] } }),
   async (c) => {
     strictTaskParams(c.req.query(), Object.keys(TaskPageQuery.shape));
     const { cursor, ...q } = c.req.valid("query");
@@ -200,7 +200,7 @@ export function registerSuiteRoutes(api: OpenAPIHono<AppEnv>) {
   });
 
   api.openapi(createRoute({ method: "patch", path: "/docs/{id}", tags: tag("Docs"), summary: "Update a doc", security: secured,
-    description: "Optimistic version check (R28): send the version you read as ifVersion (or version, or an If-Match header). If the doc changed since, the answer is 409 with details.currentVersion and nothing is written.",
+    description: "Optimistic version check: send the version you read as ifVersion (or version, or an If-Match header). If the doc changed since, the answer is 409 with details.currentVersion and nothing is written.",
     request: { params: Id, ...body(DocPatch) }, responses: { 200: json(z.object({ doc: Doc }), "The doc."), 401: errors[401], 404: errors[404], 409: errors[409], 422: errors[422] } }),
   async (c) => {
     const { ifVersion, version, ...patch } = c.req.valid("json");

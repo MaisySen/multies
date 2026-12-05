@@ -21,7 +21,7 @@ export const enChannels = {
   "social_inbox.search_placeholder": "Search",
   "social_inbox.check_account": "Check the account",
   "social_inbox.empty_title": "Connect an account to see replies here",
-  "social_inbox.empty_body": "Comments and messages from Facebook Pages, Instagram and Reddit land here. LinkedIn, TikTok and X are posting only for now.",
+  "social_inbox.empty_body": "Comments and messages from supported accounts land here.",
   "social_inbox.empty_action": "Go to Accounts",
   "social_inbox.nothing_done_title": "Nothing done yet",
   "social_inbox.nothing_done_body": "Conversations you mark done show here.",

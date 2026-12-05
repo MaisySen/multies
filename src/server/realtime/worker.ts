@@ -33,7 +33,7 @@ export function durableChatLive(ns: unknown): ChatLiveBus | undefined {
 
 /** GET /api/chat/live on Workers. */
 export async function chatLiveUpgrade(request: Request, ns: unknown, deps: Deps): Promise<Response> {
-  if (!isChatHubNamespace(ns)) return Response.json({ error: { code: "live_off", message: "Live chat is not set up on this host." } }, { status: 503 });
+  if (!isChatHubNamespace(ns)) return Response.json({ error: { code: "live_off", message: "Live chat is unavailable right now." } }, { status: 503 });
   const access = await chatLiveAccess(deps, request);
   if (!access.ok) return Response.json({ error: { code: "live_denied", message: access.message } }, { status: access.status });
   const headers = new Headers({ upgrade: "websocket", "x-chat-user": access.userId, "x-chat-session": access.sessionId });

@@ -158,7 +158,7 @@ export const enFinance = {
   "billing3.loading_invoices": "Loading invoices",
   "billing3.pdf": "PDF",
   "billing3.confirm_addons": "Confirm your add-ons",
-  "billing3.confirm_desc": "Stripe prorates the change to the day, so you only pay for what you use.",
+  "billing3.confirm_desc": "Charges are prorated to the day, so you only pay for what you use.",
   "billing3.nothing_due_today": "Nothing is due today.",
   "billing3.confirm_change": "Confirm change",
   "billing3.compare_desc": "Free is the same for every business. Add-ons raise a limit the moment you add them.",

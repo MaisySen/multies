@@ -18,7 +18,7 @@ export type KeptKind = "share" | "sign_source" | "sign_final" | "sign_image" | "
 const mbText = (n: number) => (n >= 1024 * 1024 * 1024 ? `${Math.round(n / (1024 * 1024 * 1024))} GB` : `${Math.round(n / (1024 * 1024))} MB`);
 
 export function keptStore(deps: Deps) {
-  if (!deps.toolFiles) throw new HttpError(503, "tools_unavailable", "File storage is not set up on this deployment.");
+  if (!deps.toolFiles) throw new HttpError(503, "tools_unavailable", "File storage is unavailable right now.");
   return deps.toolFiles;
 }
 

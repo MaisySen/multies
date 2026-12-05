@@ -321,7 +321,7 @@ describe("R83 catalog: TikTok and Threads are ready, Snapchat copy", () => {
 describe("R83 sign in errors come back in plain words", () => {
   it("names TikTok test mode, missing permissions and a cancel", async () => {
     const { signInError } = await import("../src/server/routes/direct-social");
-    expect(signInError("tiktok", "access_denied", "non_sandbox_target")).toMatch(/test mode/);
+    expect(signInError("tiktok", "access_denied", "non_sandbox_target")).toMatch(/couldn't be connected/);
     expect(signInError("tiktok", "access_denied", "scope_not_authorized")).toMatch(/permission/);
     expect(signInError("tiktok", "access_denied")).toBe("You cancelled the sign in.");
     expect(signInError("threads", "access_denied", undefined, "user_denied")).toBe("You cancelled the sign in.");

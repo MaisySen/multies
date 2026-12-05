@@ -38,10 +38,10 @@ export function oauthAvailable(deps: Deps): OAuthProvider[] {
 
 function endpoints(deps: Deps, p: OAuthProvider) {
   const o = deps.config.mailConnect.oauth;
-  if (!o.enabled) throw new HttpError(404, "oauth_off", "Signing in with a provider isn't switched on yet. Use an app password.");
+  if (!o.enabled) throw new HttpError(404, "oauth_off", "Direct provider sign-in isn't available. Use an app password.");
   if (p === "google" && o.google) return { ...GOOGLE, client: o.google };
   if (p === "microsoft" && o.microsoft) return { ...microsoft(o.microsoft.tenant), client: o.microsoft };
-  throw new HttpError(404, "oauth_off", "That provider isn't set up here yet. Use an app password.");
+  throw new HttpError(404, "oauth_off", "That provider isn't available here. Use an app password.");
 }
 
 const redirectUri = (deps: Deps, p: OAuthProvider) => `${deps.config.appUrl}/api/connections/oauth/${p}/callback`;

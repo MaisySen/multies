@@ -113,6 +113,12 @@ const ResetPasswordPage = lazyPage(() => authPages(), "ResetPasswordPage");
 const EmailVerifiedPage = lazyPage(() => authPages(), "EmailVerifiedPage");
 const MnetDevicesPage = lazyPage(() => import("./pages/mnet-devices"), "MnetDevicesPage");
 const MnetAuthorizePage = lazyPage(() => import("./pages/mnet-authorize"), "MnetAuthorizePage");
+function MnetBridgeGate({ children }: { children: ReactNode }) {
+  const config = useConfig();
+  if (config.isPending) return null;
+  if (!config.data?.mnetDeviceBridge) return <NotFound />;
+  return <>{children}</>;
+}
 const OAuthAuthorizePage = lazyPage(() => import("./pages/oauth-authorize"), "OAuthAuthorizePage");
 const AppLayout = lazyPage(() => import("./layouts/app"), "AppLayout");
 // OPS1: the operator console routes live in pages/console/router so visitors never load its route metadata.
@@ -381,8 +387,8 @@ export const router = createBrowserRouter([
       { path: "/forgot-password", element: <ForgotPasswordPage /> },
       { path: "/reset-password", element: <ResetPasswordPage /> },
       { path: "/email-verified", element: <EmailVerifiedPage /> },
-      { path: "/mnet/devices", element: <MnetDevicesPage /> },
-      { path: "/mnet/authorize", element: <MnetAuthorizePage /> },
+      { path: "/mnet/devices", element: <MnetBridgeGate><MnetDevicesPage /></MnetBridgeGate> },
+      { path: "/mnet/authorize", element: <MnetBridgeGate><MnetAuthorizePage /></MnetBridgeGate> },
       { path: "/oauth/authorize", element: <OAuthAuthorizePage /> },
     ],
   },
@@ -500,6 +506,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: page(<GeneralSettings />) },
           { path: "general", element: page(<GeneralSettings />) }, // R38: the phone settings hub opens General here
+          { path: "ai", element: <Moved to="/app/settings#ai" /> },
           { path: "branding", element: page(<BrandingSettings />) }, // R77
           { path: "appearance", element: page(<AppearanceSettings />) }, // R77
           { path: "team", element: page(<TeamSettings />) },

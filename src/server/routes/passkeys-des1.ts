@@ -54,7 +54,7 @@ const who = (c: Context<AppEnv>): Who => {
  */
 function refuseSplitBrainAuth0Passkey(c: Context<AppEnv>) {
   if (!localPasswordEnabled(c.var.deps.config) && !!c.var.deps.config.auth.auth0) {
-    throw new HttpError(400, "auth0_managed_passkeys", "Passkeys are managed in your sign-in provider security settings.");
+    throw new HttpError(400, "idp_managed_passkeys", "Passkeys are managed in your sign-in provider security settings.");
   }
 }
 
