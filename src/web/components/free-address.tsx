@@ -61,7 +61,7 @@ export function FreeAddressCard({ className, compact = false, onDone, onOpenInbo
   const claim = useMutation({
     mutationFn: (localPart: string) => api.post<{ mailbox: { id: string; address: string } }>("/free-address", { localPart }, { headers: deviceId() ? { "x-device-id": deviceId() } : {} }),
     onSuccess: (r) => {
-      for (const k of [freeAddressKey, qk.mailboxes, qk.org, qk.dashboard, qk.overview, qk.me]) qc.invalidateQueries({ queryKey: k });
+      for (const k of [freeAddressKey, qk.mailboxes, qk.org, qk.dashboard, qk.overview]) qc.invalidateQueries({ queryKey: k });
       toast.success(`${r.mailbox.address} is yours`);
       onDone?.(r.mailbox.address);
     },
