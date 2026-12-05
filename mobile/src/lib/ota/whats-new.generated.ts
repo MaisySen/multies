@@ -3,12 +3,12 @@ export type WhatsNewItem = { title: string; body: string };
 export const WHATS_NEW: Record<string, WhatsNewItem[]> = {
   "1.11.0": [
     {
-      "title": "",
-      "body": "Native Universal Links and Android App Links: added iOS associated domains (`applinks:multies.si`, `webcredentials:multies.si`) and verified Android HTTPS intent filters for app, invite, booking, form, and signing links while keeping web billing and checkout paths outside the app."
+      "title": "Direct links to your workspace",
+      "body": "Open Multies email, task, chat, doc, invite, booking, form, and signing links straight into the right screen in the app."
     },
     {
-      "title": "Store compliance and crash diagnostics",
-      "body": "Declared `NSPrivacyCollectedDataTypeCrashData` in the Apple privacy manifest and prepared version `1.11.0` store metadata alongside all 108 route parity fixes."
+      "title": "Store compliance and reliability",
+      "body": "Updated Apple privacy disclosures for crash diagnostics and included all 108 route parity, DNS, admin, agent, and security fixes."
     }
   ],
   "1.10.25": [
