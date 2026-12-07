@@ -113,10 +113,11 @@ export function MeetingSuggestions({ meetingId }: { meetingId: string }) {
     await refresh();
     toast(tr("meetings.suggestion_discarded"), { action: { label: tr("meetings.undo"), onClick: () => void undo([s.id]) } });
   });
-  const undo = async (ids: string[]) => {
-    try { const r = await api.post<{ suggestions: Suggestion[]; undone: string[] }>(`/meeting-td3/${meetingId}/undo`, { ids }); setList(r.suggestions); toast.success(r.undone.length === 1 ? tr("meetings.undone") : tr("meetings.length_undone", { length: r.undone.length })); }
-    catch (e) { showError(e as Error); }
-  };
+  const undo = (ids: string[]) => run(ids.length === 1 ? ids[0] : "undo", async () => {
+    const r = await api.post<{ suggestions: Suggestion[]; undone: string[] }>(`/meeting-td3/${meetingId}/undo`, { ids });
+    setList(r.suggestions);
+    toast.success(r.undone.length === 1 ? tr("meetings.undone") : tr("meetings.length_undone", { length: r.undone.length }));
+  });
   const acceptAll = () => run("all", async () => {
     const r = await api.post<{ accepted: string[]; suggestions: Suggestion[] }>(`/meeting-td3/${meetingId}/accept-all`, {});
     setList(r.suggestions);
@@ -171,7 +172,7 @@ export function MeetingSuggestions({ meetingId }: { meetingId: string }) {
           <Button size="sm" variant="outline" onClick={() => void doSuggest()} loading={busy === "suggest"}>{tr("common.retry")}</Button>
         </div>
       )}
-      {v.ai.message && <p className="mt-2 text-[12.5px] text-muted" data-testid="meeting-suggest-ai-note">{v.ai.message}{v.ai.state === "key_problem" || v.ai.state === "ready" ? <> <Link to={AI_KEY_FIX_PATH} className="font-medium text-brand-hover underline-offset-2 hover:underline">{tr("ai.fix_key")}</Link></> : null}</p>}
+      {v.ai.message && <p className="mt-2 text-[12.5px] text-muted" data-testid="meeting-suggest-ai-note">{v.ai.message}{v.ai.state === "key_problem" || v.ai.state === "ready" ? <> <Link to={AI_KEY_FIX_PATH} className="font-medium text-brand-hover underline underline-offset-2">{tr("ai.fix_key")}</Link></> : null}</p>}
 
       {source === "pasted" && (
         <Textarea className="mt-3 min-h-[120px] text-[13px]" aria-label={tr("meetings.paste_the_transcript_or_notes")} placeholder={tr("meetings.paste_the_transcript_or_notes_from_another_tool")}
@@ -234,10 +235,10 @@ export function MeetingSuggestions({ meetingId }: { meetingId: string }) {
               <IconCheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-good" />
               <div className="min-w-0 flex-1 text-[13px]">
                 <span>{s.title}</span>
-                {s.task && <Link to={`/app/tasks?view=list&task=${s.task.id}`} className="ml-2 text-[12px] text-brand-hover hover:underline">{s.task.ref || tr("meetings.open_task")}</Link>}
+                {s.task && <Link to={`/app/tasks?view=list&task=${s.task.id}`} className="ml-2 text-[12px] text-brand-hover underline underline-offset-2">{s.task.ref || tr("meetings.open_task")}</Link>}
                 {(s.assignee || s.due) && <div className="text-[12px] text-subtle">{[s.assignee?.name, s.due && `due ${dayLabel(s.due)}`].filter(Boolean).join(", ")}</div>}
               </div>
-              {s.canUndo && <Button size="sm" variant="ghost" onClick={() => void undo([s.id])} disabled={off} aria-label={tr("meetings.undo_title", { title: s.title })} data-testid="meeting-suggestion-undo"><IconUndo className="h-4 w-4" />{tr("meetings.undo")}</Button>}
+              {s.canUndo && <Button size="sm" variant="ghost" onClick={() => void undo([s.id])} loading={busy === s.id} disabled={off || (!!busy && busy !== s.id)} aria-label={tr("meetings.undo_title", { title: s.title })} data-testid="meeting-suggestion-undo"><IconUndo className="h-4 w-4" />{tr("meetings.undo")}</Button>}
             </li>
           ))}
         </ul>
@@ -249,7 +250,7 @@ export function MeetingSuggestions({ meetingId }: { meetingId: string }) {
             {discarded.map((s) => (
               <li key={s.id} className="flex items-center gap-2 px-2 text-muted">
                 <span className="min-w-0 flex-1 line-through">{s.title}</span>
-                <Button size="sm" variant="ghost" onClick={() => void undo([s.id])} disabled={off} aria-label={tr("meetings.bring_back_title", { title: s.title })}><IconUndo className="h-4 w-4" />{tr("meetings.bring_back")}</Button>
+                <Button size="sm" variant="ghost" onClick={() => void undo([s.id])} loading={busy === s.id} disabled={off || (!!busy && busy !== s.id)} aria-label={tr("meetings.bring_back_title", { title: s.title })}><IconUndo className="h-4 w-4" />{tr("meetings.bring_back")}</Button>
               </li>
             ))}
           </ul>

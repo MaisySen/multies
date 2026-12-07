@@ -8,6 +8,7 @@ import { IconChevronDown, IconChevronRight, IconDocs, IconLink } from "@/web/com
 import { api } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { SkeletonRows } from "@/web/components/ui/skeleton-rows"; // R30
+import { LoadError } from "@/web/components/load-error-t1g";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-docs"; // R104B
 
@@ -53,6 +54,7 @@ export function GuestBacklinks({ id, onOpen }: { id: string; onOpen: (id: string
     <section className="mt-6 border-t border-line pt-4" aria-label={tr("docs.linked_from")} data-testid="guest-backlinks">
       <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconLink className="h-3.5 w-3.5" />{tr("docs.linked_from")}</h3>
       {q.isPending ? <SkeletonRows rows={3} rowHeight={44} label={tr("docs.loading_docs")} />
+        : q.isError ? <LoadError compact onRetry={() => void q.refetch()} />
         : !list.length ? <p className="text-[13px] text-muted">{tr("docs.no_other_page_in_this_project_links_here_yet")}</p>
           : (
             <ul className="space-y-2">

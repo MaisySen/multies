@@ -8,7 +8,7 @@
  * - the clash sheet: each clash with Fix (moves the late task, and the chain after it, to start the day after), and Fix all.
  * Server: GET /api/tasks/dependencies/check and POST /api/tasks/:id/reschedule (services/suite/dependency-schedule-r37.ts).
  */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
@@ -57,6 +57,16 @@ export function PlannedTimeline({ tasks, projectId, onOpen, onDates, onAdd }: { 
   const [plan, setPlan] = useState<Plan | null>(null);
   const [clashesOpen, setClashesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tipDismissed, setTipDismissed] = useState(false);
+  const [tipEngaged, setTipEngaged] = useState(false);
+  useEffect(() => {
+    if (!tipEngaged || tipDismissed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTipDismissed(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [tipEngaged, tipDismissed]);
   const { rules } = useScheduleRules(projectId); // R38: working days only, and how waiting tasks move
   const refresh = useCallback(() => { void qc.invalidateQueries({ queryKey: ["tasks"] }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: ["task-schedule"] }); }, [qc]);
   useCommandHandlers({ "timeline-clashes": () => setClashesOpen(true) }, true);
@@ -129,7 +139,12 @@ export function PlannedTimeline({ tasks, projectId, onOpen, onDates, onAdd }: { 
         <Button variant="secondary" size="sm" onClick={() => setTodaySignal((n) => n + 1)} data-testid="timeline-today-btn"><IconCalendarDays className="h-3.5 w-3.5" />Today</Button>
         <span className="ml-auto inline-flex flex-wrap items-center gap-2 max-sm:ml-0">
           {check.isPending ? <span className="h-8 w-28 animate-pulse rounded-full bg-fill motion-reduce:animate-none" aria-label="Checking dates" />
-            : clashes.length ? (
+            : check.isError ? (
+              <button type="button" disabled={check.isFetching} onClick={() => void check.refetch()} data-testid="schedule-error-pill"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-bad/20 bg-bad-soft px-3 text-[12.5px] font-medium text-bad transition-colors hover:bg-bad/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+                <IconWarning className="h-3.5 w-3.5" />Couldn&apos;t check dates. Retry
+              </button>
+            ) : clashes.length ? (
               <button type="button" onClick={() => setClashesOpen(true)} data-testid="schedule-clash-pill"
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border border-bad/20 bg-bad-soft px-3 text-[12.5px] font-medium text-bad transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none motion-reduce:hover:scale-100">
                 <IconWarning className="h-3.5 w-3.5" />{clashes.length === 1 ? "1 date clash" : `${clashes.length} date clashes`}
@@ -139,9 +154,21 @@ export function PlannedTimeline({ tasks, projectId, onOpen, onDates, onAdd }: { 
                 <IconCheckCircle className="h-3.5 w-3.5" />Dates line up
               </span>
             ) : null}
-          <span className="group relative inline-flex">
+          <span
+            className="group relative inline-flex"
+            onMouseEnter={() => { setTipEngaged(true); setTipDismissed(false); }}
+            onMouseLeave={() => { setTipEngaged(false); setTipDismissed(false); }}
+            onFocus={() => { setTipEngaged(true); setTipDismissed(false); }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setTipEngaged(false);
+                setTipDismissed(false);
+              }
+            }}
+            onKeyDown={(e) => { if (e.key === "Escape") setTipDismissed(true); }}
+          >
             <button type="button" aria-label="How dependencies work" aria-describedby="timeline-dep-hint" className="grid h-8 w-8 place-items-center rounded-lg text-subtle transition-colors hover:bg-hover hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" data-testid="timeline-dep-info"><IconInfo className="h-4 w-4" /></button>
-            <span id="timeline-dep-hint" role="tooltip" className="pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-64 rounded-[var(--radius-r14)] border border-line bg-elevated p-3 text-[12.5px] leading-5 text-muted opacity-0 shadow-pop transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+            <span id="timeline-dep-hint" role="tooltip" className={cn("pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-64 rounded-[var(--radius-r14)] border border-line bg-elevated p-3 text-[12.5px] leading-5 text-muted opacity-0 shadow-pop transition-opacity duration-150", !tipDismissed && "group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100")}>
               {check.data?.links.length ? `${check.data.links.length} ${check.data.links.length === 1 ? "task waits" : "tasks wait"} on another. ` : "No task waits on another yet. "}
               To make one task wait for another, drag from the end of its bar to the start of the next.
             </span>

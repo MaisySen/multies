@@ -26,8 +26,11 @@ import { announceTaskChange, mayAdopt, useTaskChanges } from "@/web/lib/task-syn
 import { showError } from "@/web/lib/show-error";
 import { toast } from "sonner";
 import { Button } from "@/web/components/ui/button";
+import { useDialogs } from "@/web/components/ui/confirm";
 import { Input, Select } from "@/web/components/ui/input";
-import { Avatar, Badge, Skeleton } from "@/web/components/ui/misc";
+import { Avatar, Badge, EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
+import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { initials, mailDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
@@ -54,8 +57,19 @@ export function describeActivity(a: ActivityEntry) {
   return VERBS[a.verb] ?? a.verb.replace(/_/g, " ");
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const getModalFocusables = (panel: HTMLElement) =>
+  Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.closest("[aria-hidden='true'],[inert]") && el.getClientRects().length > 0,
+  );
+
 /** R79: docked shows the task in the shell's resizable side panel (desktop, the person's View choice), else over the page. */
 export function TaskPanel({ id, onClose, docked = false, page = false }: { id: string; onClose: () => void; docked?: boolean; /** R84: the full task page (/app/tasks/:ref), two columns. */ page?: boolean }) {
+  const isModal = !page && !docked;
+  const panelRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const { confirm, dialogs } = useDialogs();
   const portalTd9 = !!useConfig().data?.portalTd9; // TD9
   const slot = useInspector(docked);
   const q = useTaskDetail(id);
@@ -114,11 +128,57 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
   };
 
   useEffect(() => {
+    if (!isModal) return;
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    const raf = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel || panel.contains(document.activeElement)) return;
+      const first = getModalFocusables(panel)[0];
+      (first ?? panel)?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      const saved = openerRef.current;
+      openerRef.current = null;
+      if (saved?.isConnected) saved.focus();
+    };
+  }, [isModal]);
+
+  useEffect(() => {
     if (page) return; // R84: Esc does not leave the full page
-    const on = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) && !(e.target as HTMLElement | null)?.closest?.('[role="dialog"] [role="dialog"], [aria-haspopup][aria-expanded="true"]')) onClose(); };
+    const on = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape" && !e.defaultPrevented && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) && !(e.target as HTMLElement | null)?.closest?.('[role="dialog"] [role="dialog"], [aria-haspopup][aria-expanded="true"]')) {
+        onClose();
+        return;
+      }
+      if (isModal && e.key === "Tab") {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const focusables = getModalFocusables(panel);
+        if (!focusables.length) {
+          e.preventDefault();
+          panel.focus();
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || !panel.contains(active) || active === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || !panel.contains(active) || active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [onClose, page]);
+  }, [onClose, page, isModal]);
 
   // A repeat change still waiting for its pause goes first (edits to one task go out in order: data.ts).
   const save = (patch: Record<string, unknown>) => { if (!t) return; if (!("repeat" in patch)) flushRepeatSaves(); update.mutate({ id: t.id, patch }, { onSuccess: () => void q.refetch() }); };
@@ -142,9 +202,15 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
     } catch (e) { showError(e as Error); }
   };
 
+  const deleteTask = async () => {
+    if (!t) return;
+    if (!(await confirm({ title: `Delete ${t.ref}?`, description: `Delete "${t.title}"? This can't be undone.`, confirmLabel: "Delete", tone: "danger" }))) return;
+    remove.mutate(t.id, { onSuccess: onClose });
+  };
+
   const panel = (
-    <aside role={page ? "region" : docked ? "complementary" : "dialog"} aria-label={page ? (t ? `${t.ref} ${t.title}` : "Task") : docked ? "Task details" : "Task"} data-keys-pass data-testid={page ? "task-page" : docked ? "task-inspector" : undefined}
-      className={page ? "flex min-h-[calc(100dvh-8rem)] flex-col rounded-xl border border-line bg-surface max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" : docked ? "flex h-full flex-col bg-surface" : "fixed inset-0 z-40 flex flex-col bg-surface sm:inset-y-0 sm:left-auto sm:right-0 sm:w-[520px] sm:border-l sm:border-line sm:shadow-pop"}>
+    <aside ref={panelRef} tabIndex={isModal ? -1 : undefined} role={page ? "region" : docked ? "complementary" : "dialog"} aria-modal={isModal ? "true" : undefined} aria-label={page ? (t ? `${t.ref} ${t.title}` : "Task") : docked ? "Task details" : "Task"} data-keys-pass data-testid={page ? "task-page" : docked ? "task-inspector" : undefined}
+      className={page ? "flex min-h-[calc(100dvh-8rem)] flex-col rounded-xl border border-line bg-surface max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" : docked ? "flex h-full flex-col bg-surface" : "fixed inset-0 z-40 flex flex-col bg-surface focus:outline-none sm:inset-y-0 sm:left-auto sm:right-0 sm:w-[520px] sm:border-l sm:border-line sm:shadow-pop"}>
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4">
         {t ? <span className="font-mono text-[12px] text-subtle">{t.ref}</span> : <Skeleton className="w-16" />}
         {project && <span className="truncate text-[12.5px] text-muted">in {project.name}</span>}
@@ -154,19 +220,36 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {t && !page && <Link to={`/app/tasks/${t.ref}`} aria-label="Open as page" title="Open as page" data-testid="open-task-page" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5"><IconMaximize className="h-4 w-4" /></Link>}
           {t && page && <Link to={`/app/tasks?task=${t.id}`} aria-label="Open in side panel" title="Open in side panel" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5"><IconSidebar className="h-4 w-4" /></Link>}
           {t && (
-            <Menu trigger={<button className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5" aria-label="More"><IconMore className="h-4 w-4" /></button>}>
+            <Menu trigger={<button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5" aria-label="More"><IconMore className="h-4 w-4" /></button>}>
               <MenuItem icon={<IconDocs />} onSelect={newDoc}>New doc for this task</MenuItem>
               <MenuItem icon={<IconVideo />} onSelect={() => void startMeeting({ type: "task", id: t.id }, navigate)}>Start a meeting</MenuItem>
               <MenuItem icon={<IconDocs />} onSelect={() => void api.post("/templates", { kind: "task", fromTaskId: t.id }).then(() => toast.success("Saved as a task template")).catch((e: Error) => showError(e))}>Save as template</MenuItem>
               <MenuItem icon={<IconCopy />} onSelect={() => void duplicate(t.id)}>Duplicate task</MenuItem>
-              <MenuItem icon={<IconTrash />} danger onSelect={() => remove.mutate(t.id, { onSuccess: onClose })}>Delete task</MenuItem>
+              <MenuItem icon={<IconTrash />} danger onSelect={() => void deleteTask()}>Delete task</MenuItem>
             </Menu>
           )}
-          <button onClick={onClose} className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5" aria-label={page ? "Back to tasks" : "Close task"}><IconClose className="h-4 w-4" /></button>
+          <button type="button" onClick={onClose} className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded-md sm:p-1.5" aria-label={page ? "Back to tasks" : "Close task"}><IconClose className="h-4 w-4" /></button>
         </div>
       </div>
       {!t ? (
-        <div className="space-y-3 p-5">{q.error ? <p className="text-sm text-muted">{(q.error as Error).message}</p> : <><Skeleton className="h-7 w-3/4" /><Skeleton className="w-1/2" /><Skeleton className="h-24" /></>}</div>
+        <div className="space-y-3 p-5">
+          {q.error ? (
+            isServerLoadError(q.error) ? (
+              <LoadErrorInline onRetry={() => q.refetch()} />
+            ) : (
+              <EmptyState
+                headingLevel={page ? "h1" : "h2"}
+                title="Task not found"
+                body="It may have been deleted or you don't have access to it."
+                action={page
+                  ? <Link to="/app/tasks" className="text-sm font-medium text-brand hover:underline">Back to tasks</Link>
+                  : <Button type="button" size="sm" variant="secondary" onClick={onClose}>Close</Button>}
+              />
+            )
+          ) : (
+            <><Skeleton className="h-7 w-3/4" /><Skeleton className="w-1/2" /><Skeleton className="h-24" /></>
+          )}
+        </div>
       ) : (
         page ? (
           <div className="grid gap-x-8 px-5 pb-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
@@ -174,7 +257,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {conflict && <ConflictBar onKeepMine={keepMine} onUseTheirs={useTheirs} />}
           <CatchupCard key={`catchup-${t.id}`} type="task" id={t.id} className="mx-0 mb-0 mt-3" />
           <div className="flex items-start gap-2 pt-4">
-            <button className="mt-1.5 text-muted hover:text-ok" aria-label={t.status === "done" ? "Mark as not done" : "Mark as done"} onClick={() => save({ status: t.status === "done" ? "todo" : "done" })}>
+            <button type="button" className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ok" aria-label={t.status === "done" ? "Mark as not done" : "Mark as done"} onClick={() => save({ status: t.status === "done" ? "todo" : "done" })}>
               {t.status === "done" ? <IconCheckCircle className="h-5 w-5 text-ok" /> : <IconCircle className="h-5 w-5" />}
             </button>
             <textarea aria-label="Title" rows={1} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== t.title && void saveText({ title })}
@@ -231,7 +314,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {t.source && (
             <section className="mt-6" aria-label="Email thread">
               <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconMail className="h-3.5 w-3.5" />From email</h3>
+                <h2 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconMail className="h-3.5 w-3.5" />From email</h2>
                 {t.source.messageId && <Link to={`/app/mail?m=${t.source.messageId}`} className="text-[12.5px] text-brand-hover hover:underline">Open thread</Link>}
               </div>
               <p className="mt-1.5 text-[13px] text-muted">{t.source.subject || "(no subject)"} · {t.source.from}</p>
@@ -259,11 +342,11 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           <TaskRuns taskId={t.id} refreshedAt={q.dataUpdatedAt} />
 
           <section className="mt-6" aria-label="Subtasks" hidden={t.type === "epic"}>
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Subtasks {t.subtasks.total > 0 && <span className="font-normal normal-case">{t.subtasks.done} of {t.subtasks.total}</span>}</h3>
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Subtasks {t.subtasks.total > 0 && <span className="font-normal normal-case">{t.subtasks.done} of {t.subtasks.total}</span>}</h2>
             <ul className="mt-2 space-y-1">
               {q.data!.subtasks.map((s: Task) => (
                 <li key={s.id} className="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-hover">
-                  <button aria-label={s.status === "done" ? `Mark ${s.title} as not done` : `Mark ${s.title} as done`} onClick={() => update.mutate({ id: s.id, patch: { status: s.status === "done" ? "todo" : "done" } }, { onSuccess: () => void q.refetch() })}>
+                  <button type="button" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-hover" aria-label={s.status === "done" ? `Mark ${s.title} as not done` : `Mark ${s.title} as done`} onClick={() => update.mutate({ id: s.id, patch: { status: s.status === "done" ? "todo" : "done" } }, { onSuccess: () => void q.refetch() })}>
                     {s.status === "done" ? <IconCheckCircle className="h-4 w-4 text-ok" /> : <IconCircle className="h-4 w-4 text-muted" />}
                   </button>
                   <span className={cn("text-[13px]", s.status === "done" && "text-subtle line-through")}>{s.title}</span>
@@ -281,20 +364,20 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
 
           {q.data!.docs.length > 0 && (
             <section className="mt-6" aria-label="Docs">
-              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Docs</h3>
+              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Docs</h2>
               <ul className="mt-2 space-y-1">{q.data!.docs.map((d) => <li key={d.id}><Link to={`/app/docs/${d.id}`} className="flex items-center gap-2 text-[13px] text-fg hover:underline"><IconDocs className="h-3.5 w-3.5 text-muted" />{d.title}</Link></li>)}</ul>
             </section>
           )}
 
           {q.data!.contacts.length > 0 && (
             <section className="mt-6" aria-label="Contacts">
-              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Contact</h3>
+              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Contact</h2>
               <ul className="mt-2 space-y-1">{q.data!.contacts.map((c) => <li key={c.id}><Link to={`/app/contacts/${c.id}`} className="flex items-center gap-2 text-[13px] hover:underline"><IconUser className="h-3.5 w-3.5 text-muted" />{c.name || c.email}{c.company && <span className="text-subtle">· {c.company.name}</span>}</Link></li>)}</ul>
             </section>
           )}
 
           <section className="mt-6" aria-label="Comments">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Comments</h3>
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Comments</h2>
             <ul className="mt-2 space-y-3">
               {q.data!.comments.map((c) => (
                 <li key={c.id} className="flex gap-2.5">
@@ -311,7 +394,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {portalTd9 && <PrivateComments kind="task" refId={t.id} />} {/* TD9: private comments to one person */}
 
           <section className="mt-6" aria-label="History">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">History</h3>
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">History</h2>
             <ul className="mt-2 space-y-1.5">
               {q.data!.activity.slice(0, 20).map((a) => (
                 <li key={a.id} className="flex items-center gap-2 text-[12.5px] text-muted">
@@ -329,7 +412,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {conflict && <ConflictBar onKeepMine={keepMine} onUseTheirs={useTheirs} />}
           <CatchupCard key={`catchup-${t.id}`} type="task" id={t.id} className="mx-0 mb-0 mt-3" />
           <div className="flex items-start gap-2 pt-4">
-            <button className="mt-1.5 text-muted hover:text-ok" aria-label={t.status === "done" ? "Mark as not done" : "Mark as done"} onClick={() => save({ status: t.status === "done" ? "todo" : "done" })}>
+            <button type="button" className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ok" aria-label={t.status === "done" ? "Mark as not done" : "Mark as done"} onClick={() => save({ status: t.status === "done" ? "todo" : "done" })}>
               {t.status === "done" ? <IconCheckCircle className="h-5 w-5 text-ok" /> : <IconCircle className="h-5 w-5" />}
             </button>
             <textarea aria-label="Title" rows={1} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== t.title && void saveText({ title })}
@@ -380,7 +463,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {t.source && (
             <section className="mt-6" aria-label="Email thread">
               <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconMail className="h-3.5 w-3.5" />From email</h3>
+                <h2 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconMail className="h-3.5 w-3.5" />From email</h2>
                 {t.source.messageId && <Link to={`/app/mail?m=${t.source.messageId}`} className="text-[12.5px] text-brand-hover hover:underline">Open thread</Link>}
               </div>
               <p className="mt-1.5 text-[13px] text-muted">{t.source.subject || "(no subject)"} · {t.source.from}</p>
@@ -408,11 +491,11 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           <TaskRuns taskId={t.id} refreshedAt={q.dataUpdatedAt} />
 
           <section className="mt-6" aria-label="Subtasks" hidden={t.type === "epic"}>
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Subtasks {t.subtasks.total > 0 && <span className="font-normal normal-case">{t.subtasks.done} of {t.subtasks.total}</span>}</h3>
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Subtasks {t.subtasks.total > 0 && <span className="font-normal normal-case">{t.subtasks.done} of {t.subtasks.total}</span>}</h2>
             <ul className="mt-2 space-y-1">
               {q.data!.subtasks.map((s: Task) => (
                 <li key={s.id} className="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-hover">
-                  <button aria-label={s.status === "done" ? `Mark ${s.title} as not done` : `Mark ${s.title} as done`} onClick={() => update.mutate({ id: s.id, patch: { status: s.status === "done" ? "todo" : "done" } }, { onSuccess: () => void q.refetch() })}>
+                  <button type="button" className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-hover" aria-label={s.status === "done" ? `Mark ${s.title} as not done` : `Mark ${s.title} as done`} onClick={() => update.mutate({ id: s.id, patch: { status: s.status === "done" ? "todo" : "done" } }, { onSuccess: () => void q.refetch() })}>
                     {s.status === "done" ? <IconCheckCircle className="h-4 w-4 text-ok" /> : <IconCircle className="h-4 w-4 text-muted" />}
                   </button>
                   <span className={cn("text-[13px]", s.status === "done" && "text-subtle line-through")}>{s.title}</span>
@@ -430,20 +513,20 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
 
           {q.data!.docs.length > 0 && (
             <section className="mt-6" aria-label="Docs">
-              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Docs</h3>
+              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Docs</h2>
               <ul className="mt-2 space-y-1">{q.data!.docs.map((d) => <li key={d.id}><Link to={`/app/docs/${d.id}`} className="flex items-center gap-2 text-[13px] text-fg hover:underline"><IconDocs className="h-3.5 w-3.5 text-muted" />{d.title}</Link></li>)}</ul>
             </section>
           )}
 
           {q.data!.contacts.length > 0 && (
             <section className="mt-6" aria-label="Contacts">
-              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Contact</h3>
+              <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Contact</h2>
               <ul className="mt-2 space-y-1">{q.data!.contacts.map((c) => <li key={c.id}><Link to={`/app/contacts/${c.id}`} className="flex items-center gap-2 text-[13px] hover:underline"><IconUser className="h-3.5 w-3.5 text-muted" />{c.name || c.email}{c.company && <span className="text-subtle">· {c.company.name}</span>}</Link></li>)}</ul>
             </section>
           )}
 
           <section className="mt-6" aria-label="Comments">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Comments</h3>
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Comments</h2>
             <ul className="mt-2 space-y-3">
               {q.data!.comments.map((c) => (
                 <li key={c.id} className="flex gap-2.5">
@@ -460,7 +543,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           {portalTd9 && <PrivateComments kind="task" refId={t.id} />} {/* TD9: private comments to one person */}
 
           <section className="mt-6" aria-label="History">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">History</h3>
+            <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">History</h2>
             <ul className="mt-2 space-y-1.5">
               {q.data!.activity.slice(0, 20).map((a) => (
                 <li key={a.id} className="flex items-center gap-2 text-[12.5px] text-muted">
@@ -474,6 +557,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
         </div>
         )
       )}
+      {dialogs}
     </aside>
   );
   if (docked) return slot ? createPortal(panel, slot) : null;
@@ -498,14 +582,14 @@ function Dependencies({ task, blockedBy, blocking, onChange }: { task: Task; blo
       <span className="font-mono text-[12px] text-subtle">{x.ref}</span>
       <span className={cn("min-w-0 truncate", x.status === "done" && "text-subtle line-through")}>{x.title}</span>
       {link && <span className="ml-auto"><LagChip blockedId={link.blocked} blockerId={link.blocker} lag={(x as Task & { lagDays?: number }).lagDays ?? 0} onSaved={onChange} /></span>}
-      <button className="ml-auto shrink-0 text-subtle opacity-0 hover:text-bad group-hover:opacity-100 focus:opacity-100" aria-label={`Remove dependency on ${x.ref}`} onClick={onRemove}><IconClose className="h-3.5 w-3.5" /></button>
+      <button type="button" className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-subtle opacity-0 hover:text-bad group-hover:opacity-100 focus:opacity-100" aria-label={`Remove dependency on ${x.ref}`} onClick={onRemove}><IconClose className="h-3.5 w-3.5" /></button>
     </li>
   );
   return (
     <section className="mt-6" aria-label="Dependencies" data-testid="dependencies">
       <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconLink className="h-3.5 w-3.5" />Dependencies {open > 0 && <span className="rounded bg-warn/15 px-1.5 py-px text-[11px] font-medium normal-case text-warn">Blocked</span>}</h3>
-        <button className="text-[12.5px] text-brand-hover hover:underline" onClick={() => setAdding((v) => !v)}>Add blocker</button>
+        <h2 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconLink className="h-3.5 w-3.5" />Dependencies {open > 0 && <span className="rounded bg-warn/15 px-1.5 py-px text-[11px] font-medium normal-case text-warn">Blocked</span>}</h2>
+        <button type="button" className="text-[12.5px] text-brand-hover hover:underline" onClick={() => setAdding((v) => !v)}>Add blocker</button>
       </div>
       {adding && (
         <Select aria-label="Blocked by" className="mt-2 h-8 text-[13px]" defaultValue="" onChange={(e) => void add(e.target.value)}>

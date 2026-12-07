@@ -31,7 +31,7 @@ export function TaskList({ tasks, projects, onOpen, onToggle, fields = [], peopl
     {
       id: "done", header: "", enableSorting: false, size: 36,
       cell: ({ row }) => (
-        <button onClick={(e) => { e.stopPropagation(); onToggle(row.original); }} aria-label={row.original.status === "done" ? `Mark ${row.original.title} as not done` : `Mark ${row.original.title} as done`}>
+        <button type="button" onClick={(e) => { e.stopPropagation(); onToggle(row.original); }} aria-label={row.original.status === "done" ? `Mark ${row.original.title} as not done` : `Mark ${row.original.title} as done`}>
           {row.original.status === "done" ? <IconCheckCircle className="h-4 w-4 text-ok" /> : <IconCircle className="h-4 w-4 text-muted" />}
         </button>
       ),
@@ -79,7 +79,7 @@ export function TaskList({ tasks, projects, onOpen, onToggle, fields = [], peopl
                 <th key={h.id} className={cn("px-3 py-2 font-medium", hideOnPhone.has(h.id) && "hidden md:table-cell", h.id === "done" && "w-9")}
                   aria-sort={h.column.getIsSorted() === "asc" ? "ascending" : h.column.getIsSorted() === "desc" ? "descending" : undefined}>
                   {h.column.getCanSort() ? (
-                    <button className="inline-flex items-center gap-1 hover:text-fg" onClick={h.column.getToggleSortingHandler()}>
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-fg" onClick={h.column.getToggleSortingHandler()}>
                       {flexRender(h.column.columnDef.header, h.getContext())}
                       {h.column.getIsSorted() === "asc" ? <IconArrowUp className="h-3 w-3" /> : h.column.getIsSorted() === "desc" ? <IconArrowDown className="h-3 w-3" /> : null}
                     </button>

@@ -31,8 +31,9 @@ export function WorkspaceAiPage() {
   const [params, setParams] = useSearchParams();
   const askOn = !!config.data?.askR110;
   const teamAiOn = !!config.data?.teamaiTd8;
-
-  const activeTab: WorkspaceAiTab = (TABS.find(([id]) => id === params.get("tab"))?.[0] ?? (askOn ? "chat" : "skills")) as WorkspaceAiTab;
+  const visibleTabs = TABS.filter(([id]) => (id === "chat" ? askOn : teamAiOn));
+  const requestedTab = params.get("tab");
+  const activeTab: WorkspaceAiTab = visibleTabs.find(([id]) => id === requestedTab)?.[0] ?? visibleTabs[0]?.[0] ?? "chat";
 
   const askState = useQuery({
     queryKey: ["ask-state"],
@@ -85,7 +86,6 @@ export function WorkspaceAiPage() {
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
-    const visibleTabs = TABS.filter(([id]) => (id === "chat" ? askOn : teamAiOn));
     if (!visibleTabs.length) return;
     const nextTab = visibleTabs[(idx + (e.key === "ArrowRight" ? 1 : visibleTabs.length - 1)) % visibleTabs.length][0];
     selectTab(nextTab);
@@ -96,7 +96,6 @@ export function WorkspaceAiPage() {
   const aiOff = askState.data?.aiOff || (teamState.data ? !teamState.data.ai.on : false);
   const keyProblem = routing?.key?.problem || teamState.data?.ai.keyProblem;
   const isAdmin = askState.data?.canEnable || teamState.data?.isAdmin;
-  const visibleTabs = TABS.filter(([id]) => (id === "chat" ? askOn : teamAiOn));
 
   const providerBadge = () => {
     if (aiOff) return <Badge tone="warn">AI paused</Badge>;
@@ -192,7 +191,7 @@ export function WorkspaceAiPage() {
       )}
 
       <div role="tabpanel" id={`workspace-ai-panel-${activeTab}`} aria-labelledby={`workspace-ai-tab-${activeTab}`}>
-        {activeTab === "chat" && !aiOff && (
+        {activeTab === "chat" && (
           askState.isError && !askState.data ? (
             <LoadFailure error={askState.error} onRetry={() => void askState.refetch()} />
           ) : (

@@ -172,8 +172,8 @@ function NewPostDialog({ open, onClose }: { open: boolean; onClose: () => void }
   });
   return (
     <Dialog open={open} onClose={onClose} title="New post" description="You write the post in the editor next. Nothing is public until you publish."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => m.mutate()} loading={m.isPending}>Create post</Button></>}>
-      <form onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => { if (!m.isPending) m.mutate(); }} loading={m.isPending}>Create post</Button></>}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!m.isPending) m.mutate(); }}>
         <label className={label()} htmlFor="bp-title">Title</label>
         <Input id="bp-title" className="mt-1" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="What we shipped this week" autoFocus />
       </form>
@@ -342,9 +342,11 @@ function PublishDialog({ p, b, onClose, onDone }: { p: PostDetail; b: BlogOut; o
   const [when, setWhen] = useState<"now" | "later">(p.status === "scheduled" ? "later" : "now");
   const [at, setAt] = useState(() => localInput(p.publishAt && p.publishAt > Date.now() ? p.publishAt : Date.now() + 86_400_000));
   const tz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
+  const parsedAt = at ? new Date(at).getTime() : NaN;
+  const badSchedule = !live && when === "later" && (!Number.isFinite(parsedAt) || parsedAt <= Date.now());
   const m = useMutation({
     // The browser turns the local date and time into an exact moment, so the server never guesses a time zone.
-    mutationFn: () => api.post<PublishOut>(`/sites/blog/posts/${p.id}/publish`, { at: !live && when === "later" ? new Date(at).getTime() : null }),
+    mutationFn: () => api.post<PublishOut>(`/sites/blog/posts/${p.id}/publish`, { at: !live && when === "later" ? parsedAt : null }),
     onSuccess: (r) => {
       qc.setQueryData([...KEY, "post", p.id], r.post); onDone(); onClose();
       toast.success(r.post.status === "scheduled" ? `Scheduled for ${fmt(r.post.publishAt!)}` : live ? "Live copy updated" : "Published");
@@ -355,7 +357,7 @@ function PublishDialog({ p, b, onClose, onDone }: { p: PostDetail; b: BlogOut; o
   const n = b.blog?.newsletter;
   return (
     <Dialog open onClose={onClose} title={live ? "Update the live post" : "Publish post"} description={live ? "Visitors see your latest text, title, cover and tags. The publish date stays the same." : undefined}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => m.mutate()} loading={m.isPending} data-testid="publish-confirm">{live ? "Update" : when === "later" ? "Schedule" : "Publish now"}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => { if (!badSchedule && !m.isPending) m.mutate(); }} disabled={badSchedule} loading={m.isPending} data-testid="publish-confirm">{live ? "Update" : when === "later" ? "Schedule" : "Publish now"}</Button></>}>
       {!live && (
         <fieldset className="space-y-2">
           <legend className="sr-only">When</legend>
@@ -364,8 +366,8 @@ function PublishDialog({ p, b, onClose, onDone }: { p: PostDetail; b: BlogOut; o
           {when === "later" && (
             <div className="pl-6">
               <label className="sr-only" htmlFor="pub-at">Date and time</label>
-              <Input id="pub-at" type="datetime-local" value={at} min={localInput(Date.now())} onChange={(e) => setAt(e.target.value)} />
-              <p className="mt-1 text-xs text-subtle">Your time zone: {tz}.</p>
+              <Input id="pub-at" type="datetime-local" value={at} min={localInput(Date.now())} aria-invalid={badSchedule || undefined} aria-describedby="pub-at-hint" onChange={(e) => setAt(e.target.value)} />
+              <p id="pub-at-hint" className={cn("mt-1 text-xs", badSchedule ? "text-bad" : "text-subtle")}>{badSchedule ? "Pick a date and time in the future." : `Your time zone: ${tz}.`}</p>
             </div>
           )}
         </fieldset>

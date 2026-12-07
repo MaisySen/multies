@@ -28,19 +28,27 @@ export function TaskTime({ taskId, total, entries, onChange }: { taskId: string;
   const mine = running.data?.taskId === taskId ? running.data : null;
   const secs = useElapsed(mine);
   const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [minutes, setMinutes] = useState("30");
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
   const add = async () => {
-    try { await api.post("/time", { taskId, minutes: Number(minutes), date, note: note || undefined }); setAdding(false); setNote(""); onChange(); } catch (e) { showError(e as Error); }
+    if (busy) return;
+    setBusy(true);
+    try { await api.post("/time", { taskId, minutes: Number(minutes), date, note: note || undefined }); setAdding(false); setNote(""); onChange(); } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
-  const del = async (id: string) => { try { await api.del(`/time/${id}`); onChange(); } catch (e) { showError(e as Error); } };
+  const del = async (id: string) => {
+    if (deletingId) return;
+    setDeletingId(id);
+    try { await api.del(`/time/${id}`); onChange(); } catch (e) { showError(e as Error); } finally { setDeletingId(null); }
+  };
   const shownTotal = total + (mine ? secs - mine.seconds : 0);
   return (
     <section className="mt-6" aria-label="Time">
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle"><IconClock className="h-3.5 w-3.5" />Time <span className="font-normal normal-case">{hoursText(shownTotal)} logged</span></h3>
-        <button className="text-[12.5px] text-brand-hover hover:underline" onClick={() => setAdding((v) => !v)}>Log time</button>
+        <button type="button" className="text-[12.5px] text-brand-hover hover:underline" onClick={() => setAdding((v) => !v)}>Log time</button>
       </div>
       <div className="mt-2 flex items-center gap-2">
         {mine ? (
@@ -51,11 +59,11 @@ export function TaskTime({ taskId, total, entries, onChange }: { taskId: string;
         {running.data && !mine && <span className="text-[12px] text-subtle">Starting here stops the timer on {running.data.task?.ref}.</span>}
       </div>
       {adding && (
-        <form className="mt-2 grid grid-cols-[80px_140px_1fr_auto] gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <form className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[80px_140px_1fr_auto]" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <Input aria-label="Minutes" type="number" min={1} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} className="h-8 text-[13px]" />
           <Input aria-label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-8 text-[13px]" />
           <Input aria-label="Note" placeholder="What you did (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="h-8 text-[13px]" />
-          <Button size="sm" type="submit">Add</Button>
+          <Button size="sm" type="submit" loading={busy}>Add</Button>
         </form>
       )}
       {entries.length > 0 && (
@@ -65,7 +73,7 @@ export function TaskTime({ taskId, total, entries, onChange }: { taskId: string;
               <span className="w-16 shrink-0 font-mono tabular-nums text-fg">{e.running ? "running" : hoursText(e.seconds)}</span>
               <span className="truncate">{e.person.name}{e.note && ` · ${e.note}`}</span>
               <span className="ml-auto shrink-0 text-subtle">{new Date(e.startedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}</span>
-              {e.billed ? <span className="rounded-full border border-line px-1.5 text-[11px] text-muted" title="On an invoice. Delete or void that invoice to change it.">Billed</span> : !e.running && <button className="opacity-0 group-hover:opacity-100 focus:opacity-100" aria-label="Delete time entry" onClick={() => void del(e.id)}><IconTrash className="h-3.5 w-3.5" /></button>}
+              {e.billed ? <span className="rounded-full border border-line px-1.5 text-[11px] text-muted" title="On an invoice. Delete or void that invoice to change it.">Billed</span> : !e.running && <button type="button" disabled={deletingId === e.id} className="inline-flex min-h-6 min-w-6 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 disabled:pointer-events-none disabled:opacity-40 max-sm:min-h-11 max-sm:min-w-11 max-sm:opacity-100" aria-label="Delete time entry" onClick={() => void del(e.id)}><IconTrash className="h-3.5 w-3.5" /></button>}
             </li>
           ))}
         </ul>
@@ -100,7 +108,12 @@ export function TimesheetPage() {
     for (const e of q.data?.entries ?? []) m.set(e.personId, e.person.name);
     return [...m.entries()];
   }, [q.data]);
-  const del = async (id: string) => { try { await api.del(`/time/${id}`); void qc.invalidateQueries({ queryKey: ["timesheet"] }); } catch (e) { showError(e as Error); } };
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const del = async (id: string) => {
+    if (deletingId) return;
+    setDeletingId(id);
+    try { await api.del(`/time/${id}`); void qc.invalidateQueries({ queryKey: ["timesheet"] }); } catch (e) { showError(e as Error); } finally { setDeletingId(null); }
+  };
   const thisWeek = ymd(startOfWeek(new Date())) === from;
   const myId = me.data?.user.id ? `member:${me.data.user.id}` : "";
   const myTotal = (q.data?.entries ?? []).filter((e) => e.personId === myId).reduce((s, e) => s + e.seconds, 0);
@@ -182,7 +195,7 @@ export function TimesheetPage() {
                 <span className="hidden text-muted sm:inline">{e.person.name}</span>
                 {plus && <EntryExtras entry={e} onChange={refreshSheet} />}
                 <span className="w-20 text-right text-subtle">{new Date(e.startedAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}</span>
-                {e.billed ? <span className="rounded-full border border-line px-1.5 text-[11px] text-muted" title="On an invoice. Delete or void that invoice to change it.">Billed</span> : !e.running && <button className="text-subtle opacity-0 hover:text-bad group-hover:opacity-100 focus:opacity-100" aria-label="Delete entry" onClick={() => void del(e.id)}><IconTrash className="h-4 w-4" /></button>}
+                {e.billed ? <span className="rounded-full border border-line px-1.5 text-[11px] text-muted" title="On an invoice. Delete or void that invoice to change it.">Billed</span> : !e.running && <button type="button" disabled={deletingId === e.id} className="inline-flex min-h-6 min-w-6 items-center justify-center rounded text-subtle opacity-0 transition-opacity hover:text-bad group-hover:opacity-100 focus:opacity-100 disabled:pointer-events-none disabled:opacity-40 max-sm:min-h-11 max-sm:min-w-11 max-sm:opacity-100" aria-label="Delete entry" onClick={() => void del(e.id)}><IconTrash className="h-4 w-4" /></button>}
               </div>
             ))}
           </Card>

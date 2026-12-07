@@ -2,13 +2,16 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconAgent, IconBook, IconCheck, IconKey, IconPlus, IconSend, IconTrash, IconWebhook, IconWrench } from "@/web/components/ui/icon";
 import { toast } from "sonner";
-import { api, ApiError } from "@/web/lib/api";
+import { api, errorMessage } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { useMe } from "@/web/lib/queries";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { CopyButton, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { shortDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { Section } from "./settings";
@@ -22,7 +25,9 @@ interface Delivery { id: string; eventType: string; status: "pending" | "deliver
 
 export function DeveloperSettings() {
   const me = useMe();
-  if (me.data?.organization?.role === "member") {
+  if (me.isPending) return <Skeleton className="h-40 rounded-2xl" />;
+  if (me.isError) return <LoadFailure error={me.error} onRetry={() => void me.refetch()} block />;
+  if (!isWorkspaceAdminRole(me.data?.organization?.role)) {
     return (
       <div className="space-y-6">
         <ConnectedApps />
@@ -96,7 +101,9 @@ function ScopePicker({ preset, picked, onChange }: { preset: Preset; picked: str
       <p className="mt-2 text-xs text-subtle">{preset === "full" ? "Everything a workspace admin can do through the API and MCP." : preset === "read" ? "Reads every area. Any change or send is refused." : "Only the areas you tick. Calls outside them get insufficient_scope."}</p>
       {preset === "custom" ? (
         <div className="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line">
-          {(areas.data ?? []).map((a) => (
+          {areas.isPending ? <Skeleton className="h-40" /> : areas.isError ? (
+            <div className="p-3"><LoadFailure error={areas.error} onRetry={() => void areas.refetch()} /></div>
+          ) : (areas.data ?? []).map((a) => (
             <div key={a.area} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5">
               <div className="min-w-0 basis-full sm:basis-0 sm:flex-1"><p className="text-sm font-medium">{a.label}</p><p className="truncate text-xs text-subtle">{a.note}</p></div>
               <label className="flex min-h-9 items-center gap-1.5 text-[13px]"><input type="checkbox" className="h-4 w-4 accent-brand" checked={set.has(a.read)} onChange={(e) => toggle(a, "read", e.target.checked)} aria-label={`${a.label}: read`} />Read</label>
@@ -106,7 +113,6 @@ function ScopePicker({ preset, picked, onChange }: { preset: Preset; picked: str
               ))}
             </div>
           ))}
-          {areas.isPending ? <Skeleton className="h-40" /> : null}
         </div>
       ) : null}
     </fieldset>
@@ -157,26 +163,31 @@ function ApiKeys() {
   const [hideTools, setHideTools] = useState(true); // AIS1 + R37: on by default for new scoped/read keys
   const [expiry, setExpiry] = useState(""); // Round 2: days until the key ends; "" never
   const [editHide, setEditHide] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<ApiKey | null>(null);
   const create = useMutation({
     mutationFn: () => api.post<{ secret: string }>("/developer/keys", { name, scope: scopeValue(preset, picked), showOnlyUsableTools: preset !== "full" && hideTools, ...(expiry ? { expiresInDays: Number(expiry) } : {}) }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["api-keys"] }); setOpen(false); setName(""); setPreset("read"); setPicked([]); setHideTools(true); setExpiry(""); setSecret(r.secret); },
+    onError: (e) => showError(e as Error),
   });
   const edit = useMutation({
     mutationFn: () => api.patch(`/developer/keys/${editing!.id}`, { scope: scopeValue(editPreset, editPicked), showOnlyUsableTools: editPreset !== "full" && editHide }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["api-keys"] }); setEditing(null); toast.success("Scopes saved. They apply to the next request."); },
+    onError: (e) => showError(e as Error),
   });
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/developer/keys/${id}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["api-keys"] }); toast.success("Key deleted. Requests using it now fail."); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["api-keys"] }); setConfirmDelete(null); toast.success("Key deleted. Requests using it now fail."); },
     onError: (e) => showError(e as Error),
   });
-  const startEdit = (k: ApiKey) => { const p = presetOf(k.scope); setEditPreset(p.preset); setEditPicked(p.picked); setEditHide(!!k.showOnlyUsableTools); setEditing(k); };
+  const startEdit = (k: ApiKey) => { edit.reset(); const p = presetOf(k.scope); setEditPreset(p.preset); setEditPicked(p.picked); setEditHide(!!k.showOnlyUsableTools); setEditing(k); };
   const customEmpty = (p: Preset, list: string[]) => p === "custom" && list.length === 0;
   return (
     <Section title="API keys" description="Give each app or script its own key with only the access it needs, so you can change or delete one without breaking the rest.">
       <div>
         {/* R40: keys as a card list with an icon tile per key, a masked value, and a drawn empty state. */}
-        {keys.isPending ? <Skeleton className="h-24 rounded-2xl" /> : keys.data?.length ? (
+        {keys.isPending ? <Skeleton className="h-24 rounded-2xl" /> : keys.isError ? (
+          <div className="rounded-2xl border border-line bg-surface"><LoadFailure error={keys.error} onRetry={() => void keys.refetch()} block /></div>
+        ) : keys.data?.length ? (
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-1,0_1px_2px_rgb(0_0_0/0.06))]" data-testid="api-key-list">
             {keys.data.map((k) => (
               <li key={k.id} className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3" data-testid="api-key-row">
@@ -195,8 +206,8 @@ function ApiKeys() {
                 </div>
                 <div className="flex items-center gap-1 pl-12 text-xs text-subtle sm:pl-0">
                   <span className="mr-auto whitespace-nowrap sm:mr-1">{k.lastUsedAt ? `Used ${timeAgo(k.lastUsedAt)}` : "Never used"}</span>
-                  {!k.agentId ? <button onClick={() => startEdit(k)} className="rounded-lg px-2.5 py-1.5 font-medium text-brand-hover transition-colors duration-150 hover:bg-hover motion-reduce:transition-none max-sm:min-h-11" aria-label={`Edit scopes of ${k.name}`}>Edit scopes</button> : null}
-                  <button onClick={() => del.mutate(k.id)} className="grid place-items-center rounded-lg p-2 transition-colors duration-150 hover:bg-hover hover:text-bad motion-reduce:transition-none max-sm:min-h-11 max-sm:min-w-11" aria-label={`Delete key ${k.name}`}><IconTrash className="h-4 w-4" /></button>
+                  {!k.agentId ? <button type="button" onClick={() => startEdit(k)} className="rounded-lg px-2.5 py-1.5 font-medium text-brand-hover transition-colors duration-150 hover:bg-hover motion-reduce:transition-none max-sm:min-h-11" aria-label={`Edit scopes of ${k.name}`}>Edit scopes</button> : null}
+                  <button type="button" disabled={del.isPending} onClick={() => setConfirmDelete(k)} className="grid place-items-center rounded-lg p-2 transition-colors duration-150 hover:bg-hover hover:text-bad disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none max-sm:min-h-11 max-sm:min-w-11" aria-label={`Delete key ${k.name}`}><IconTrash className="h-4 w-4" /></button>
                 </div>
               </li>
             ))}
@@ -206,14 +217,14 @@ function ApiKeys() {
             body="Make one key per app or script, with only the access it needs. You see the full key once, then only its first characters." />
         )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />Create API key</Button>
+          <Button size="sm" variant="secondary" onClick={() => { create.reset(); setOpen(true); }}><IconPlus className="h-4 w-4" />Create API key</Button>
           <a href="/developers/mcp" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"><IconBook className="h-4 w-4" />MCP tools and the scope each needs</a>
         </div>
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="New API key"
         footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button loading={create.isPending} disabled={!name.trim() || customEmpty(preset, picked)} onClick={() => create.mutate()}>Create</Button></>}>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !customEmpty(preset, picked)) create.mutate(); }}>
-          <Field label="Name" hint="What will use it, for example: Billing service" error={create.error instanceof ApiError ? create.error.message : undefined}>
+          <Field label="Name" hint="What will use it, for example: Billing service" error={create.error ? errorMessage(create.error) : undefined}>
             {(p) => <Input {...p} autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}
           </Field>
           <ScopePicker preset={preset} picked={picked} onChange={(pr, list) => { if (pr !== preset) setHideTools(pr !== "full"); setPreset(pr); setPicked(list); }} />
@@ -227,8 +238,17 @@ function ApiKeys() {
         footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button loading={edit.isPending} disabled={customEmpty(editPreset, editPicked)} onClick={() => edit.mutate()}>Save scopes</Button></>}>
         <ScopePicker preset={editPreset} picked={editPicked} onChange={(pr, list) => { setEditPreset(pr); setEditPicked(list); }} />
         <div className="mt-4"><ToolListToggle preset={editPreset} picked={editPicked} on={editHide} onChange={setEditHide} /></div>
-        {edit.error instanceof ApiError ? <p className="mt-2 text-sm text-bad">{edit.error.message}</p> : null}
+        {edit.error ? <p className="mt-2 text-sm text-bad" role="alert">{errorMessage(edit.error)}</p> : null}
       </Dialog>
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => { if (!del.isPending) setConfirmDelete(null); }}
+        onConfirm={() => { if (confirmDelete) del.mutate(confirmDelete.id); }}
+        title={confirmDelete ? `Delete API key "${confirmDelete.name}"?` : "Delete API key?"}
+        description="Any app or script using this key will stop working immediately."
+        confirmLabel="Delete key"
+        busy={del.isPending}
+      />
       <Dialog open={!!secret} onClose={() => setSecret(null)} title="Copy your API key" description="It is shown once. Store it in your app's secret settings."
         footer={<Button onClick={() => setSecret(null)}><IconCheck className="h-4 w-4" />Done</Button>}>
         {secret && (
@@ -253,27 +273,31 @@ function Webhooks() {
   const create = useMutation({
     mutationFn: () => api.post<{ secret: string }>("/developer/webhooks", { url, events: picked }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["webhooks"] }); setOpen(false); setUrl(""); setPicked(["*"]); setSecret(r.secret); },
+    onError: (e) => showError(e as Error),
   });
   const toggle = (ev: string) => setPicked((cur) => (ev === "*" ? ["*"] : cur.includes(ev) ? cur.filter((x) => x !== ev) : [...cur.filter((x) => x !== "*"), ev]));
   return (
     <Section title="Webhooks" description="We POST events to your URL, signed with the Standard Webhooks spec. Failed deliveries retry for about nine hours, then wait in the log for you to replay them.">
       <div>
-        {endpoints.isPending ? <Skeleton className="h-24 rounded-2xl" /> : endpoints.data?.length ? (
+        {endpoints.isPending ? <Skeleton className="h-24 rounded-2xl" /> : endpoints.isError ? (
+          <div className="rounded-2xl border border-line bg-surface"><LoadFailure error={endpoints.error} onRetry={() => void endpoints.refetch()} block /></div>
+        ) : endpoints.data?.length ? (
           <div className="overflow-hidden rounded-2xl border border-line bg-surface px-3.5 shadow-[var(--shadow-1,0_1px_2px_rgb(0_0_0/0.06))]" data-testid="webhook-list">{endpoints.data.map((e) => <EndpointRow key={e.id} e={e} />)}</div>
         ) : (
           <EmptyState className="rounded-2xl border border-dashed border-line py-10" icon={<IconWebhook />} title="No endpoints yet"
             body="Add a URL and we send it signed events as they happen, like new mail or a finished task, so your own systems stay in step." />
         )}
-        <Button size="sm" variant="secondary" className="mt-3" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />Add endpoint</Button>
+        <Button size="sm" variant="secondary" className="mt-3" onClick={() => { create.reset(); setOpen(true); }}><IconPlus className="h-4 w-4" />Add endpoint</Button>
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="New webhook endpoint"
         footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button loading={create.isPending} disabled={!url.trim() || !picked.length} onClick={() => create.mutate()}>Add endpoint</Button></>}>
         <div className="space-y-4">
-          <Field label="URL" hint="Must be https and reachable from the internet." error={create.error instanceof ApiError ? create.error.message : undefined}>
+          <Field label="URL" hint="Must be https and reachable from the internet." error={create.error ? errorMessage(create.error) : undefined}>
             {(p) => <Input {...p} autoFocus inputMode="url" placeholder="https://example.com/webhooks/multies" value={url} onChange={(e) => setUrl(e.target.value)} />}
           </Field>
           <fieldset>
             <legend className="mb-2 text-[13px] font-medium">Events</legend>
+            {events.isError ? <div className="mb-2"><LoadFailure error={events.error} onRetry={() => void events.refetch()} /></div> : null}
             <div className="flex flex-wrap gap-2">
               {["*", ...(events.data ?? [])].map((ev) => (
                 <button type="button" key={ev} onClick={() => toggle(ev)} aria-pressed={picked.includes(ev)}
@@ -282,6 +306,7 @@ function Webhooks() {
                 </button>
               ))}
             </div>
+            {events.isPending ? <Skeleton className="mt-2 h-8" /> : null}
           </fieldset>
         </div>
       </Dialog>
@@ -296,6 +321,7 @@ function Webhooks() {
 function EndpointRow({ e }: { e: Endpoint }) {
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const deliveries = useQuery({ queryKey: ["deliveries", e.id], enabled: expanded, queryFn: async () => (await api.get<{ deliveries: Delivery[] }>(`/developer/webhooks/${e.id}/deliveries`)).deliveries });
   const test = useMutation({
     mutationFn: () => api.post<{ delivery: Delivery }>(`/developer/webhooks/${e.id}/test`, {}),
@@ -308,7 +334,7 @@ function EndpointRow({ e }: { e: Endpoint }) {
   });
   const del = useMutation({
     mutationFn: () => api.del(`/developer/webhooks/${e.id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+    onSuccess: () => { setConfirmDelete(false); qc.invalidateQueries({ queryKey: ["webhooks"] }); toast.success("Webhook endpoint deleted"); },
     onError: (err) => showError(err as Error),
   });
   const toggle = useMutation({
@@ -325,7 +351,7 @@ function EndpointRow({ e }: { e: Endpoint }) {
   return (
     <div className="border-b border-line last:border-b-0">
       <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <button className="flex min-w-0 items-center gap-3 text-left" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
+        <button type="button" className="flex min-w-0 items-center gap-3 text-left" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}>
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden><IconWebhook className="h-[18px] w-[18px]" /></span>
           <span className="min-w-0">
             <span className="block truncate font-mono text-[12.5px]">{e.url}</span>
@@ -336,8 +362,8 @@ function EndpointRow({ e }: { e: Endpoint }) {
         </button>
         <div className="flex items-center gap-1 pl-12 sm:pl-0">
           <Button size="sm" variant="ghost" loading={test.isPending} onClick={() => test.mutate()}><IconSend className="h-3.5 w-3.5" />Send test</Button>
-          <Button size="sm" variant="ghost" onClick={() => toggle.mutate()}>{e.enabled ? "Pause" : "Resume"}</Button>
-          <button onClick={() => del.mutate()} className="rounded p-1.5 text-subtle hover:bg-hover hover:text-bad" aria-label={`Delete endpoint ${e.url}`}><IconTrash className="h-3.5 w-3.5" /></button>
+          <Button size="sm" variant="ghost" loading={toggle.isPending} onClick={() => toggle.mutate()}>{e.enabled ? "Pause" : "Resume"}</Button>
+          <button type="button" disabled={del.isPending} onClick={() => setConfirmDelete(true)} className="rounded p-1.5 text-subtle hover:bg-hover hover:text-bad disabled:pointer-events-none disabled:opacity-40 max-sm:min-h-11 max-sm:min-w-11" aria-label={`Delete endpoint ${e.url}`}><IconTrash className="h-3.5 w-3.5" /></button>
         </div>
       </div>
       {expanded && (
@@ -346,7 +372,7 @@ function EndpointRow({ e }: { e: Endpoint }) {
           <div className="text-xs text-muted">Events: <span className="font-mono">{e.events.join(", ")}</span></div>
           <div className="flex items-center gap-2 text-xs">
             {reveal.data ? <><code className="min-w-0 flex-1 break-all font-mono">{reveal.data.secret}</code><CopyButton value={reveal.data.secret} /></>
-              : <button className="font-medium text-brand hover:underline" onClick={() => reveal.mutate()}>Show signing secret</button>}
+              : <button type="button" disabled={reveal.isPending} className="font-medium text-brand hover:underline disabled:pointer-events-none disabled:opacity-40" onClick={() => reveal.mutate()}>{reveal.isPending ? "Loading secret..." : "Show signing secret"}</button>}
           </div>
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
@@ -355,7 +381,9 @@ function EndpointRow({ e }: { e: Endpoint }) {
                 <Button size="sm" variant="ghost" loading={replay.isPending} onClick={() => replay.mutate()}>Replay failed</Button>
               )}
             </div>
-            {deliveries.isPending ? <Skeleton className="h-8" /> : deliveries.data?.length ? (
+            {deliveries.isPending ? <Skeleton className="h-8" /> : deliveries.isError ? (
+              <LoadFailure error={deliveries.error} onRetry={() => void deliveries.refetch()} />
+            ) : deliveries.data?.length ? (
               <ul className="divide-y divide-line rounded-md border border-line">
                 {deliveries.data.map((d) => (
                   <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
@@ -372,6 +400,15 @@ function EndpointRow({ e }: { e: Endpoint }) {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => { if (!del.isPending) setConfirmDelete(false); }}
+        onConfirm={() => del.mutate()}
+        title="Delete webhook endpoint?"
+        description={<span className="break-all">Stop sending events to {e.url}?</span>}
+        confirmLabel="Delete endpoint"
+        busy={del.isPending}
+      />
     </div>
   );
 }
@@ -385,7 +422,7 @@ function ConnectedApps() {
   const revoke = useMutation({
     mutationFn: (id: string) => api.del(`/oauth/grants/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["oauth-grants"] }); toast.success("Disconnected"); },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => showError(e as Error),
   });
   const mcpUrl = `${window.location.origin}/api/v1/mcp`;
   return (
@@ -395,7 +432,9 @@ function ConnectedApps() {
         <CopyButton value={mcpUrl} />
       </div>
       <div className="mt-3" data-testid="connected-apps">
-        {grants.isPending ? <Skeleton className="h-12" /> : grants.data?.length ? grants.data.map((g) => (
+        {grants.isPending ? <Skeleton className="h-12" /> : grants.isError ? (
+          <LoadFailure error={grants.error} onRetry={() => void grants.refetch()} />
+        ) : grants.data?.length ? grants.data.map((g) => (
           <div key={g.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0">
             <div className="flex min-w-0 items-center gap-2.5">
               <IconAgent className="h-4 w-4 shrink-0 text-subtle" aria-hidden />

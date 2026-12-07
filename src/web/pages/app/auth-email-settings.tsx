@@ -16,6 +16,7 @@ import { Button } from "@/web/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { Section } from "./settings";
 
 type Template = { subject?: string; intro?: string; buttonLabel?: string };
@@ -63,7 +64,9 @@ const brandingOf = (d: Draft, types: string[]) => {
 
 export function AuthEmailSettings() {
   const me = useMe();
-  if (me.data?.organization?.role === "member") return <p className="text-sm text-muted">Sign-up emails are managed by workspace admins.</p>;
+  if (me.isPending) return <Skeleton className="h-64" />;
+  if (me.isError) return <LoadError compact onRetry={() => me.refetch()} />;
+  if (!isWorkspaceAdminRole(me.data?.organization?.role)) return <p className="text-sm text-muted">Sign-up emails are managed by workspace admins.</p>;
   return <AuthEmailSettingsForm />;
 }
 

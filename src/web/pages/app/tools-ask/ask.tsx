@@ -39,6 +39,7 @@ interface ThreadRow { id: string; title: string; updatedAt: string }
 export const ASK_NOTE = "AI answers can be wrong. Check the sources.";
 export const TYPE_LABEL: Record<SourceType, string> = { mail: "Email", tasks: "Task", docs: "Doc", contacts: "Contact", deals: "Deal", files: "File", chat: "Chat", notes: "Note" };
 const ring = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+const SHEET_FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Splits an answer into text and [n] citations that link to their source. */
 export function answerParts(answer: string, sources: Source[]): ({ text: string } | { source: Source })[] {
@@ -171,8 +172,8 @@ function Answer({ m, onSaved }: { m: AskMessage; onSaved: (docId: string) => voi
   );
 }
 
-function History({ q, setQ, rows, loading, active, onOpen, onNew, onDelete }: {
-  q: string; setQ: (v: string) => void; rows: ThreadRow[]; loading: boolean; active: string | null; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void;
+function History({ q, setQ, rows, loading, active, onOpen, onNew, onDelete, deletingId }: {
+  q: string; setQ: (v: string) => void; rows: ThreadRow[]; loading: boolean; active: string | null; onOpen: (id: string) => void; onNew: () => void; onDelete: (t: ThreadRow) => void; deletingId?: string | null;
 }) {
   return (
     <div className="space-y-2" data-testid="ask-history">
@@ -188,7 +189,7 @@ function History({ q, setQ, rows, loading, active, onOpen, onNew, onDelete }: {
           {rows.map((t) => (
             <li key={t.id} className={`group flex items-center rounded-lg ${t.id === active ? "bg-hover" : "hover:bg-hover"}`}>
               <button type="button" onClick={() => onOpen(t.id)} className={`min-h-10 min-w-0 flex-1 truncate rounded-lg px-2.5 py-2 text-left text-[13px] text-fg ${ring}`} aria-current={t.id === active ? "true" : undefined} data-testid="ask-history-item">{t.title}</button>
-              <button type="button" onClick={() => onDelete(t.id)} className={`mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-subtle hover:text-fg ${ring}`} aria-label={`Delete “${t.title}”`}><IconClose className="h-3.5 w-3.5" aria-hidden /></button>
+              <button type="button" onClick={() => onDelete(t)} disabled={deletingId === t.id} className={`mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-subtle hover:text-fg disabled:pointer-events-none disabled:opacity-40 ${ring}`} aria-label={`Delete “${t.title}”`}><IconClose className="h-3.5 w-3.5" aria-hidden /></button>
             </li>
           ))}
         </ul>
@@ -221,17 +222,40 @@ function AskInner() {
   useEffect(() => { if (typedQ) setQuestion(typedQ); }, [typedQ]);
   const [notice, setNotice] = useState<{ kind: "limit" | "saved"; docId?: string } | null>(null);
   const [sheet, setSheet] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<ThreadRow | null>(null);
   const historyBtn = useRef<HTMLButtonElement>(null);
+  const closeSheetBtn = useRef<HTMLButtonElement>(null);
+  const sheetPanel = useRef<HTMLDivElement>(null);
   /** Close the history sheet and give focus back to the History button (verifier v13 low: Esc dropped focus to the page). */
   const closeSheet = () => { setSheet(false); requestAnimationFrame(() => historyBtn.current?.focus()); };
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { box.current?.focus(); }, [threadId]);
   useEffect(() => {
     if (!sheet) return;
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") closeSheet(); };
+    const raf = requestAnimationFrame(() => closeSheetBtn.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [sheet]);
+  useEffect(() => {
+    if (!sheet || confirmDelete) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); closeSheet(); return; }
+      if (e.key === "Tab" && sheetPanel.current) {
+        const list = [...sheetPanel.current.querySelectorAll<HTMLElement>(SHEET_FOCUSABLE)].filter((el) => el.offsetParent !== null);
+        if (!list.length) { e.preventDefault(); return; }
+        const first = list[0];
+        const last = list[list.length - 1];
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!activeEl || activeEl === first || !sheetPanel.current.contains(activeEl)) { e.preventDefault(); last.focus(); }
+        } else if (!activeEl || activeEl === last || !sheetPanel.current.contains(activeEl)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sheet]);
+  }, [sheet, confirmDelete]);
 
   const ask = useMutation({
     mutationFn: (q: string) => api.post<{ thread: { id: string }; message: AskMessage; usage: Usage }>("/ask", { question: q, threadId: threadId ?? undefined, about: about ?? undefined }),
@@ -247,7 +271,7 @@ function AskInner() {
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/ask/threads/${encodeURIComponent(id)}`),
-    onSuccess: (_r, id) => { if (id === threadId) setParams({}); void qc.invalidateQueries({ queryKey: ["ask-threads"] }); },
+    onSuccess: (_r, id) => { setConfirmDelete(null); if (id === threadId) setParams({}); void qc.invalidateQueries({ queryKey: ["ask-threads"] }); },
     onError: (e) => toast.error(errorMessage(e as Error)),
   });
   const savePrompt = useMutation({ mutationFn: (text: string) => api.post("/ask/prompts", { text }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["ask-state"] }), onError: (e) => toast.error(errorMessage(e as Error)) });
@@ -260,7 +284,7 @@ function AskInner() {
   const prompts = useMemo(() => [...(state.data?.prompts?.mine ?? []).map((p) => ({ ...p, mine: true })), ...(state.data?.prompts?.builtIn ?? []).map((p) => ({ ...p, mine: false }))], [state.data]);
   const newQuestion = () => { setParams({}); setQuestion(""); setNotice(null); setSheet(false); };
   const openThread = (id: string) => { setParams({ thread: id }); setNotice(null); setSheet(false); };
-  const history = <History q={hq} setQ={setHq} rows={threads.data?.threads ?? []} loading={threads.isPending} active={threadId} onOpen={openThread} onNew={newQuestion} onDelete={(id) => remove.mutate(id)} />;
+  const history = <History q={hq} setQ={setHq} rows={threads.data?.threads ?? []} loading={threads.isPending} active={threadId} onOpen={openThread} onNew={newQuestion} onDelete={setConfirmDelete} deletingId={remove.isPending ? remove.variables : null} />;
 
   const frame = (children: React.ReactNode) => (
     <ToolsFrame entryKey="ask-workspace" title="Ask your workspace" description="Answers from your mail, docs, tasks, contacts, deals, files and chat, with the sources. Only items you can open are used." usage={false} testId="ask-page" wide>
@@ -360,13 +384,23 @@ function AskInner() {
       {!sheet && <aside className="hidden 2xl:block" aria-label="Your questions">{history}</aside>}
       {sheet && (
         <div className="fixed inset-0 z-50 2xl:hidden" role="dialog" aria-modal="true" aria-label="History">
-          <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close history" onClick={closeSheet} />
-          <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-pop sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[360px] sm:rounded-none sm:rounded-l-2xl">
-            <div className="mb-2 flex justify-end"><button type="button" onClick={closeSheet} className={`grid h-10 w-10 place-items-center rounded-lg text-subtle hover:text-fg ${ring}`} aria-label="Close history"><IconClose className="h-4 w-4" aria-hidden /></button></div>
+          <div aria-hidden="true" className="absolute inset-0 bg-black/40" onClick={closeSheet} />
+          <div ref={sheetPanel} className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-pop sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[360px] sm:rounded-none sm:rounded-l-2xl">
+            <div className="mb-2 flex justify-end"><button ref={closeSheetBtn} type="button" onClick={closeSheet} className={`grid h-10 w-10 place-items-center rounded-lg text-subtle hover:text-fg ${ring}`} aria-label="Close history"><IconClose className="h-4 w-4" aria-hidden /></button></div>
             {history}
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => { if (!remove.isPending) setConfirmDelete(null); }}
+        onConfirm={() => { if (confirmDelete && !remove.isPending) remove.mutate(confirmDelete.id); }}
+        busy={remove.isPending}
+        title={confirmDelete ? `Delete “${confirmDelete.title}”?` : "Delete conversation?"}
+        description="This removes the conversation from your Ask history."
+        confirmLabel="Delete"
+        tone="danger"
+      />
     </div>,
   );
 }

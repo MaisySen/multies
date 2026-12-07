@@ -153,6 +153,7 @@ function MemoryTab({ s }: { s: TeamAiState }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: qk.memory, queryFn: () => api.get<{ memory: MemoryEntry[] }>("/team-ai/memory"), ...quickRetry });
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState<{ id: string; kind: "accept" | "edit" | "delete" } | null>(null);
   const { confirm, prompt, dialogs } = useDialogs();
   const refresh = () => qc.invalidateQueries({ queryKey: qk.memory });
   const add = useMutation({
@@ -161,26 +162,32 @@ function MemoryTab({ s }: { s: TeamAiState }) {
     onSuccess: async (m) => { setText(""); document.querySelector<HTMLElement>("[data-testid='memory-input']")?.focus(); await refresh(); toast.success(m.status === "active" ? "Note added" : "Suggestion sent to your admins"); },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); await refresh(); toast.success(done); } catch (e) { toast.error(errorMessage(e)); } };
+  const act = async (id: string, kind: "accept" | "edit" | "delete", fn: () => Promise<unknown>, done: string) => {
+    if (busy?.id === id) return;
+    setBusy({ id, kind });
+    try { await fn(); await refresh(); toast.success(done); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
+  };
   const edit = async (m: MemoryEntry) => {
+    if (busy?.id === m.id) return;
     const v = await prompt({ title: "Edit note", label: "Note", initial: m.text, multiline: true, confirmLabel: "Save" });
-    if (v !== null) await act(() => api.patch(`/team-ai/memory/${encodeURIComponent(m.id)}`, { text: v }), "Note saved");
+    if (v !== null) await act(m.id, "edit", () => api.patch(`/team-ai/memory/${encodeURIComponent(m.id)}`, { text: v }), "Note saved");
   };
   const remove = async (m: MemoryEntry) => {
+    if (busy?.id === m.id) return;
     if (!(await confirm({ title: "Delete this note?", description: "The assistant stops using it at once.", confirmLabel: "Delete", tone: "danger" }))) return;
-    await act(() => api.del(`/team-ai/memory/${encodeURIComponent(m.id)}`), "Note deleted");
+    await act(m.id, "delete", () => api.del(`/team-ai/memory/${encodeURIComponent(m.id)}`), "Note deleted");
   };
   const items = q.data?.memory ?? [];
   return (
     <section aria-label="Memory" className="space-y-4">
       <Card className="p-4">
-        <form onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3) add.mutate(); }}>
+        <form onSubmit={(e) => { e.preventDefault(); if (!add.isPending && text.trim().length >= 3) add.mutate(); }}>
           <Field label={s.isAdmin ? "Add a note the assistant should know" : "Suggest a note for the assistant"} hint={s.isAdmin ? "Facts about your team, like opening hours or how you name projects. The assistant uses only the notes listed here." : "An admin reviews it before the assistant uses it."}>
             {(x) => <Textarea {...x} value={text} onChange={(e) => setText(e.target.value)} maxLength={TEAMAI_CAPS.memoryChars} rows={2} data-testid="memory-input" placeholder="Our support hours are 9 to 5, Monday to Friday" />}
           </Field>
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="text-[12px] text-muted">{text.length} of {TEAMAI_CAPS.memoryChars}</span>
-            <Button type="submit" size="sm" loading={add.isPending} disabled={text.trim().length < 3} data-testid="memory-add">{s.isAdmin ? "Add note" : "Suggest"}</Button>
+            <Button type="submit" size="sm" loading={add.isPending} disabled={add.isPending || text.trim().length < 3} data-testid="memory-add">{s.isAdmin ? "Add note" : "Suggest"}</Button>
           </div>
         </form>
       </Card>
@@ -200,9 +207,9 @@ function MemoryTab({ s }: { s: TeamAiState }) {
                 </div>
                 {(s.isAdmin || (m.mine && m.status === "suggested")) && (
                   <div className="flex shrink-0 gap-1">
-                    {s.isAdmin && m.status === "suggested" && <Button size="sm" variant="secondary" onClick={() => void act(() => api.post(`/team-ai/memory/${encodeURIComponent(m.id)}/accept`), "Note accepted")}>Accept</Button>}
-                    {s.isAdmin && <Button size="sm" variant="ghost" onClick={() => void edit(m)} aria-label={`Edit note: ${m.text.slice(0, 40)}`}>Edit</Button>}
-                    <Button size="sm" variant="ghost" onClick={() => void remove(m)} aria-label={`Delete note: ${m.text.slice(0, 40)}`}>{m.status === "suggested" && !s.isAdmin ? "Withdraw" : "Delete"}</Button>
+                    {s.isAdmin && m.status === "suggested" && <Button size="sm" variant="secondary" loading={busy?.id === m.id && busy.kind === "accept"} disabled={busy?.id === m.id} onClick={() => void act(m.id, "accept", () => api.post(`/team-ai/memory/${encodeURIComponent(m.id)}/accept`), "Note accepted")}>Accept</Button>}
+                    {s.isAdmin && <Button size="sm" variant="ghost" loading={busy?.id === m.id && busy.kind === "edit"} disabled={busy?.id === m.id} onClick={() => void edit(m)} aria-label={`Edit note: ${m.text.slice(0, 40)}`}>Edit</Button>}
+                    <Button size="sm" variant="ghost" loading={busy?.id === m.id && busy.kind === "delete"} disabled={busy?.id === m.id} onClick={() => void remove(m)} aria-label={`Delete note: ${m.text.slice(0, 40)}`}>{m.status === "suggested" && !s.isAdmin ? "Withdraw" : "Delete"}</Button>
                   </div>
                 )}
               </Card>
@@ -247,19 +254,23 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   const q = useQuery({ queryKey: qk.instructions, queryFn: () => api.get<{ instructions: InstructionSet[] }>("/team-ai/instructions"), ...quickRetry });
   const [edit, setEdit] = useState<{ ins: InstructionSet | null } | null>(null);
   const [result, setResult] = useState<RunEntry | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ id: string; kind: "run" | "delete" } | null>(null);
   const { confirm, dialogs } = useDialogs();
   const run = async (i: InstructionSet) => {
-    setBusy(i.id);
+    if (busy?.id === i.id) return;
+    setBusy({ id: i.id, kind: "run" });
     try { const r = await api.post<RunEntry>(`/team-ai/instructions/${encodeURIComponent(i.id)}/run`); setResult(r); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); }
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const remove = async (i: InstructionSet) => {
+    if (busy?.id === i.id) return;
     if (!(await confirm({ title: `Delete ${i.name}?`, confirmLabel: "Delete", tone: "danger" }))) return;
-    try { await api.del(`/team-ai/instructions/${encodeURIComponent(i.id)}`); await qc.invalidateQueries({ queryKey: qk.instructions }); toast.success("Instruction set deleted"); } catch (e) { toast.error(errorMessage(e)); }
+    setBusy({ id: i.id, kind: "delete" });
+    try { await api.del(`/team-ai/instructions/${encodeURIComponent(i.id)}`); await qc.invalidateQueries({ queryKey: qk.instructions }); toast.success("Instruction set deleted"); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const items = q.data?.instructions ?? [];
-  const canRun = s.ai.on && s.ai.source !== "none";
+  const canRun = canRunNow(s.ai);
   return (
     <section aria-label="Instructions" className="space-y-3">
       <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ ins: null })} data-testid="ins-new">New instruction set</Button></div>
@@ -276,9 +287,9 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
                     <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[13px] text-muted">{i.body}</p>
                   </div>
                   <div className="flex shrink-0 gap-1">
-                    <Button size="sm" variant="secondary" loading={busy === i.id} disabled={!canRun} onClick={() => void run(i)} title={canRun ? undefined : "Needs AI on and an AI source"}>Try it</Button>
-                    {i.canEdit && <Button size="sm" variant="ghost" onClick={() => setEdit({ ins: i })} aria-label={`Edit ${i.name}`}>Edit</Button>}
-                    {i.canEdit && <Button size="sm" variant="ghost" onClick={() => void remove(i)} aria-label={`Delete ${i.name}`}>Delete</Button>}
+                    <Button size="sm" variant="secondary" loading={busy?.id === i.id && busy.kind === "run"} disabled={!canRun || busy?.id === i.id} onClick={() => void run(i)} title={canRun ? undefined : "Needs AI on and an AI source"}>Try it</Button>
+                    {i.canEdit && <Button size="sm" variant="ghost" disabled={busy?.id === i.id} onClick={() => setEdit({ ins: i })} aria-label={`Edit ${i.name}`}>Edit</Button>}
+                    {i.canEdit && <Button size="sm" variant="ghost" loading={busy?.id === i.id && busy.kind === "delete"} disabled={busy?.id === i.id} onClick={() => void remove(i)} aria-label={`Delete ${i.name}`}>Delete</Button>}
                   </div>
                 </div>
               </Card>
@@ -367,18 +378,27 @@ function RoutinesTab({ s }: { s: TeamAiState }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: qk.routines, queryFn: () => api.get<{ routines: Routine[] }>("/team-ai/routines"), ...quickRetry });
   const [edit, setEdit] = useState<{ r: Routine | null } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ id: string; kind: "toggle" | "run" | "delete" } | null>(null);
   const { confirm, dialogs } = useDialogs();
   const refresh = async () => { await qc.invalidateQueries({ queryKey: qk.routines }); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); };
-  const toggle = async (r: Routine, enabled: boolean) => { try { await api.patch(`/team-ai/routines/${encodeURIComponent(r.id)}`, { enabled }); await refresh(); } catch (e) { toast.error(errorMessage(e)); } };
+  const toggle = async (r: Routine, enabled: boolean) => {
+    if (busy?.id === r.id) return;
+    setBusy({ id: r.id, kind: "toggle" });
+    try { await api.patch(`/team-ai/routines/${encodeURIComponent(r.id)}`, { enabled }); await refresh(); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
+  };
   const runNow = async (r: Routine) => {
-    setBusy(r.id);
+    if (busy?.id === r.id) return;
+    setBusy({ id: r.id, kind: "run" });
     try { const x = await api.post<RunEntry>(`/team-ai/routines/${encodeURIComponent(r.id)}/run`); await refresh(); if (x.status === "done") toast.success(x.output === "chat" ? "Posted in the channel" : "Draft ready in the run log"); else toast.message(x.reasonText ?? "It did not run"); }
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const remove = async (r: Routine) => {
+    if (busy?.id === r.id) return;
     if (!(await confirm({ title: `Delete ${r.name}?`, description: "Its past runs stay in the run log.", confirmLabel: "Delete", tone: "danger" }))) return;
-    try { await api.del(`/team-ai/routines/${encodeURIComponent(r.id)}`); await refresh(); toast.success("Routine deleted"); } catch (e) { toast.error(errorMessage(e)); }
+    setBusy({ id: r.id, kind: "delete" });
+    try { await api.del(`/team-ai/routines/${encodeURIComponent(r.id)}`); await refresh(); toast.success("Routine deleted"); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const items = q.data?.routines ?? [];
   return (
@@ -405,12 +425,12 @@ function RoutinesTab({ s }: { s: TeamAiState }) {
                 {s.isAdmin && (
                   <div className="flex shrink-0 flex-wrap items-center gap-1">
                     <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-muted">
-                      <Switch checked={r.enabled} onChange={(x) => void toggle(r, x)} label={`${r.name} on`} />
+                      <Switch checked={r.enabled} disabled={busy?.id === r.id} onChange={(x) => void toggle(r, x)} label={`${r.name} on`} />
                       <span>{r.enabled ? "On" : "Off"}</span>
                     </label>
-                    <Button size="sm" variant="secondary" loading={busy === r.id} disabled={!canRunNow(s.ai)} onClick={() => void runNow(r)}>Run now</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEdit({ r })} aria-label={`Edit ${r.name}`}>Edit</Button>
-                    <Button size="sm" variant="ghost" onClick={() => void remove(r)} aria-label={`Delete ${r.name}`}>Delete</Button>
+                    <Button size="sm" variant="secondary" loading={busy?.id === r.id && busy.kind === "run"} disabled={!canRunNow(s.ai) || busy?.id === r.id} onClick={() => void runNow(r)}>Run now</Button>
+                    <Button size="sm" variant="ghost" disabled={busy?.id === r.id} onClick={() => setEdit({ r })} aria-label={`Edit ${r.name}`}>Edit</Button>
+                    <Button size="sm" variant="ghost" loading={busy?.id === r.id && busy.kind === "delete"} disabled={busy?.id === r.id} onClick={() => void remove(r)} aria-label={`Delete ${r.name}`}>Delete</Button>
                   </div>
                 )}
               </Card>
@@ -440,6 +460,7 @@ function RunsTab({ s }: { s: TeamAiState }) {
   }, ...quickRetry });
   const [post, setPost] = useState<RunEntry | null>(null);
   const [channel, setChannel] = useState("");
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const { confirm, dialogs } = useDialogs();
   const doPost = useMutation({
     mutationFn: () => api.post(`/team-ai/runs/${encodeURIComponent(post!.id)}/post`, { channelId: channel }),
@@ -447,8 +468,12 @@ function RunsTab({ s }: { s: TeamAiState }) {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const remove = async (r: RunEntry) => {
+    if (removingId === r.id) return;
     if (!(await confirm({ title: "Delete this run?", confirmLabel: "Delete", tone: "danger" }))) return;
-    try { await api.del(`/team-ai/runs/${encodeURIComponent(r.id)}`); await qc.invalidateQueries({ queryKey: qk.runs }); } catch (e) { toast.error(errorMessage(e)); }
+    setRemovingId(r.id);
+    try { await api.del(`/team-ai/runs/${encodeURIComponent(r.id)}`); await qc.invalidateQueries({ queryKey: qk.runs }); }
+    catch (e) { toast.error(errorMessage(e)); }
+    finally { setRemovingId(null); }
   };
   const items = q.data?.runs ?? [];
   return (
@@ -473,7 +498,7 @@ function RunsTab({ s }: { s: TeamAiState }) {
                     <div className="mt-2 flex flex-wrap gap-1">
                       <CopyButton value={r.result} label="Copy" />
                       <Button size="sm" variant="secondary" onClick={() => { setPost(r); setChannel(""); }}>Post to a channel</Button>
-                      {(s.isAdmin || r.kind === "try") && <Button size="sm" variant="ghost" onClick={() => void remove(r)}>Delete</Button>}
+                      {(s.isAdmin || r.kind === "try") && <Button size="sm" variant="ghost" loading={removingId === r.id} disabled={removingId === r.id} onClick={() => void remove(r)}>Delete</Button>}
                     </div>
                   </details>
                 )}

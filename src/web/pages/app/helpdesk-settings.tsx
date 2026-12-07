@@ -117,14 +117,44 @@ function zones(current: string) {
   const all = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? ["Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Perth", "Asia/Kathmandu", "Europe/London", "America/New_York", "UTC"];
   return all.includes(current) ? all : [current, ...all];
 }
+function isValidIsoDate(s: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 function Hours({ s, ro }: { s: HelpdeskSettings; ro: boolean }) {
   const [h, setH] = useState<BusinessHours>(s.hours);
   const [sla, setSla] = useState<SlaTargets>(s.sla);
+  const [holidaysText, setHolidaysText] = useState(() => s.hours.holidays.join("\n"));
+  const [holidaysTouched, setHolidaysTouched] = useState(false);
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  useEffect(() => {
+    setH(s.hours);
+    setSla(s.sla);
+    setHolidaysText(s.hours.holidays.join("\n"));
+    setHolidaysTouched(false);
+    setSaveAttempted(false);
+  }, [s.hours, s.sla]);
   const save = useSave();
-  const dirty = JSON.stringify([h, sla]) !== JSON.stringify([s.hours, s.sla]);
+  const holidayTokens = holidaysText.split(/\s+/).filter(Boolean);
+  const badHolidays = holidayTokens.filter((x) => !isValidIsoDate(x));
+  const tooManyHolidays = holidayTokens.length > 60;
+  const holidayProblem = badHolidays.length > 0
+    ? `Use YYYY-MM-DD dates like 2026-12-25 (invalid: ${badHolidays.slice(0, 3).join(", ")}).`
+    : tooManyHolidays ? "You can list up to 60 holiday dates." : null;
+  const showHolidayError = (holidaysTouched || saveAttempted) && !!holidayProblem;
+  const nextHours: BusinessHours = { ...h, holidays: holidayTokens.slice(0, 60) };
+  const dirty = JSON.stringify([nextHours, sla]) !== JSON.stringify([s.hours, s.sla]);
   const setDay = (i: number, v: BusinessHours["days"][number]) => setH({ ...h, days: h.days.map((d, j) => (j === i ? v : d)) });
   const bad = h.days.some((d) => d && d.end <= d.start);
   const hours = (m: number) => Math.round((m / 60) * 100) / 100;
+  const onSave = () => {
+    if (holidayProblem) { setSaveAttempted(true); return; }
+    setSaveAttempted(false);
+    save.mutate({ hours: nextHours, sla });
+  };
   return (
     <>
       <Card className="space-y-4 p-5">
@@ -156,8 +186,12 @@ function Hours({ s, ro }: { s: HelpdeskSettings; ro: boolean }) {
           </ul>
         )}
         <label className="block text-sm font-medium">Holidays <span className="font-normal text-muted">(one date per line, like 2026-12-25)</span>
-          <Textarea rows={3} disabled={ro} value={h.holidays.join("\n")} onChange={(e) => setH({ ...h, holidays: e.target.value.split(/\s+/).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(0, 60) })} className="mt-1 font-mono" />
+          <Textarea rows={3} disabled={ro} value={holidaysText} aria-invalid={showHolidayError || undefined}
+            onChange={(e) => setHolidaysText(e.target.value)}
+            onBlur={() => setHolidaysTouched(true)}
+            className="mt-1 font-mono" />
         </label>
+        {showHolidayError && <p className="text-sm text-bad" role="alert">{holidayProblem}</p>}
         {bad && <p className="text-sm text-bad" role="alert">Each open day must close after it opens.</p>}
       </Card>
       <Card className="space-y-4 p-5">
@@ -183,7 +217,7 @@ function Hours({ s, ro }: { s: HelpdeskSettings; ro: boolean }) {
             </tbody>
           </table>
         </div>
-        <SaveBar ro={ro} dirty={dirty && !bad} busy={save.isPending} onSave={() => save.mutate({ hours: h, sla })} />
+        <SaveBar ro={ro} dirty={dirty && !bad && !showHolidayError} busy={save.isPending} onSave={onSave} />
       </Card>
     </>
   );
@@ -276,7 +310,12 @@ function WebsiteChat({ d, ro }: { d: HelpdeskSettingsOut; ro: boolean }) {
   const [domains, setDomains] = useState(d.settings.widget.domains.join("\n"));
   const save = useSave();
   const qc = useQueryClient();
-  const rotate = useMutation({ mutationFn: () => api.post<HelpdeskSettingsOut>("/helpdesk/settings/widget-key"), onSuccess: (x) => { qc.setQueryData(["helpdesk", "settings"], x); toast.success("New snippet ready. Replace it on your site."); }, onError: (e) => toast.error(errorMessage(e)) });
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const rotate = useMutation({
+    mutationFn: () => api.post<HelpdeskSettingsOut>("/helpdesk/settings/widget-key"),
+    onSuccess: (x) => { qc.setQueryData(["helpdesk", "settings"], x); setConfirmRotate(false); toast.success("New snippet ready. Replace it on your site."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   useEffect(() => { setW(d.settings.widget); setDomains(d.settings.widget.domains.join("\n")); }, [d.settings.widget]);
   const next = { ...w, domains: domains.split(/[\s,]+/).filter(Boolean) };
   const dirty = JSON.stringify(next) !== JSON.stringify(d.settings.widget);
@@ -329,9 +368,18 @@ function WebsiteChat({ d, ro }: { d: HelpdeskSettingsOut; ro: boolean }) {
         <div className="flex flex-wrap gap-2">
           <CopyButton value={d.snippet} label="Copy snippet" toastText="Snippet copied" />
           {d.settings.widget.on && <Button size="sm" variant="secondary" onClick={tryHere} disabled={tried}>{tried ? "Open in the corner" : "Try it on this page"}</Button>}
-          {!ro && <Button size="sm" variant="ghost" onClick={() => rotate.mutate()} loading={rotate.isPending}>Make a new snippet</Button>}
+          {!ro && <Button size="sm" variant="ghost" onClick={() => setConfirmRotate(true)} loading={rotate.isPending}>Make a new snippet</Button>}
         </div>
       </Card>
+      <ConfirmDialog
+        open={confirmRotate}
+        onClose={() => { if (!rotate.isPending) setConfirmRotate(false); }}
+        onConfirm={() => rotate.mutate()}
+        busy={rotate.isPending}
+        title="Make a new website chat snippet?"
+        description="Existing snippets embedded on your websites will stop working until you replace them with the new snippet."
+        confirmLabel="Make new snippet"
+      />
     </>
   );
 }

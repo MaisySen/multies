@@ -107,7 +107,7 @@ export function TaskRuns({ taskId, refreshedAt }: { taskId: string; refreshedAt?
 
   return (
     <section className="mt-6" aria-label="Runs" data-testid="task-runs">
-      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Runs <span className="font-normal normal-case">{runs.length}</span></h3>
+      <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Runs <span className="font-normal normal-case">{runs.length}</span></h2>
       <ul className="mt-2 space-y-1">
         {runs.map((r) => {
           const st = STATUS[r.status];

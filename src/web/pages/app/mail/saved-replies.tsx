@@ -123,7 +123,7 @@ export function SavedRepliesButton({ draft, bodyRef, onApply }: { draft: DraftLi
           </ul>
           <div className="flex items-center justify-between border-t border-line px-3 py-2 text-[12px]">
             <span className="text-subtle">Type /shortcut then Tab</span>
-            <Link to="/app/settings#saved-replies" className="flex items-center gap-1 font-medium text-brand-hover hover:underline"><IconSettings2 className="h-3.5 w-3.5" aria-hidden />Manage</Link>
+            <Link to="/app/settings/mail#saved-replies" className="flex items-center gap-1 font-medium text-brand-hover hover:underline"><IconSettings2 className="h-3.5 w-3.5" aria-hidden />Manage</Link>
           </div>
         </div>
       )}

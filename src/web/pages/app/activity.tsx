@@ -4,8 +4,10 @@ import { IconArrowDownLeft, IconArrowRight, IconArrowUpRight, IconDownload, Icon
 import { api } from "@/web/lib/api";
 import type { AuditEntry, Delivery } from "@/web/lib/types";
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Button } from "@/web/components/ui/button";
 import { useConfig, useMe } from "@/web/lib/queries";
+import { hasWorkspacePermission } from "@/shared/roles";
 import { AUDIT_AREAS } from "@/shared/mail-archive";
 import { auditWho } from "@/shared/audit-caller";
 import { Input, Select } from "@/web/components/ui/input";
@@ -22,9 +24,10 @@ export function ActivityPage() {
   const [params, setParams] = useSearchParams();
   const direction = params.get("direction") ?? "";
   const role = useMe().data?.organization?.role;
-  const canExport = role === "owner" || role === "admin";
-  // R39: the audit log is for owners and admins only (the server answers 403 to members).
-  const tab = params.get("tab") === "audit" && canExport ? "audit" : "deliveries";
+  const canViewAudit = hasWorkspacePermission(role, "security.audit.read");
+  const canExport = hasWorkspacePermission(role, "security.audit.export");
+  // R39: the audit log is for roles with security.audit.read (the server answers 403 otherwise).
+  const tab = params.get("tab") === "audit" && canViewAudit ? "audit" : "deliveries";
   // R111: Audit log filters (area, person, dates) while MAIL_ARCHIVE_R111 is on; the export keeps them.
   const filtersOn = !!useConfig().data?.mailArchive;
   const af = new URLSearchParams();
@@ -36,24 +39,24 @@ export function ActivityPage() {
       <PageHeader title="Activity" description="Every message that moved through your domains, and every change anyone made." />
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <div role="tablist" aria-label="Activity type" className="inline-flex rounded-lg bg-fill p-0.5">
-          {([["deliveries", "Delivery log"], ["audit", "Audit log"]] as const).filter(([t]) => t !== "audit" || canExport).map(([t, l]) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === "audit" ? { tab: t } : {})}
-              className={cn("rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors", tab === t ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}>{l}</button>
+          {([["deliveries", "Delivery log"], ["audit", "Audit log"]] as const).filter(([t]) => t !== "audit" || canViewAudit).map(([t, l]) => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setParams(t === "audit" ? { tab: t } : {})}
+              className={cn("rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors max-sm:min-h-11", tab === t ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}>{l}</button>
           ))}
         </div>
         {tab === "deliveries" && (
           <div className="inline-flex rounded-lg border border-line p-0.5 text-[12.5px]">
             {[["", "All"], ["inbound", "Inbound"], ["outbound", "Outbound"]].map(([d, l]) => (
-              <button key={d} onClick={() => setParams(d ? { direction: d } : {})} className={cn("rounded-md px-2.5 py-1", direction === d ? "bg-fill text-fg" : "text-muted hover:text-fg")}>{l}</button>
+              <button key={d} type="button" aria-pressed={direction === d} onClick={() => setParams(d ? { direction: d } : {})} className={cn("rounded-md px-2.5 py-1 max-sm:min-h-11", direction === d ? "bg-fill text-fg" : "text-muted hover:text-fg")}>{l}</button>
             ))}
           </div>
         )}
         {tab === "audit" && canExport && (
           <div className="ml-auto flex gap-2 text-[12.5px]">
-            <a href={`/api/org/audit/export?format=csv${afq ? `&${afq}` : ""}`} download className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 font-medium text-muted hover:bg-hover hover:text-fg">
+            <a href={`/api/org/audit/export?format=csv${afq ? `&${afq}` : ""}`} download className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 font-medium text-muted hover:bg-hover hover:text-fg max-sm:min-h-11">
               <IconDownload className="h-3.5 w-3.5" aria-hidden />Export CSV
             </a>
-            <a href={`/api/org/audit/export?format=json${afq ? `&${afq}` : ""}`} download className="inline-flex items-center rounded-md border border-line px-2.5 py-1 font-medium text-muted hover:bg-hover hover:text-fg">JSON</a>
+            <a href={`/api/org/audit/export?format=json${afq ? `&${afq}` : ""}`} download className="inline-flex items-center justify-center rounded-md border border-line px-2.5 py-1 font-medium text-muted hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:min-w-11">JSON</a>
           </div>
         )}
       </div>
@@ -93,6 +96,7 @@ function Deliveries({ direction }: { direction: string }) {
   const q = useCursorList<Delivery>(["deliveries", direction], `/deliveries${direction ? `?direction=${direction}` : ""}`, (r) => (r as { deliveries: Delivery[] }).deliveries);
   const rows = q.data?.pages.flat() ?? [];
   if (q.isPending) return <TableSkeleton />;
+  if (q.isError && !rows.length) return <Card><LoadError onRetry={() => q.refetch()} /></Card>;
   if (!rows.length) return <Card><EmptyState icon={<IconMail />} title="No deliveries yet" body="Inbound, outbound and forwarded mail will be logged here with its status and the reason behind it." /></Card>;
   return (
     <Card className="overflow-hidden">
@@ -114,13 +118,19 @@ function Deliveries({ direction }: { direction: string }) {
                 </td>
                 <td className="max-w-56 truncate px-4 py-3">{d.subject || <span className="text-subtle">(no subject)</span>}</td>
                 <td className="px-4 py-3"><Badge tone={statusTone[d.status]}>{d.status}</Badge></td>
-                <td className="max-w-72 truncate px-4 py-3 text-xs text-subtle" title={d.detail ?? ""}>{providerLabel(d.provider)} · {d.detail}</td>
+                <td className="max-w-72 truncate px-4 py-3 text-xs text-subtle" title={d.detail ?? ""}>{providerLabel(d.provider)}{d.detail ? ` · ${d.detail}` : ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {q.hasNextPage && <div className="border-t border-line p-2"><Button variant="ghost" className="w-full" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</Button></div>}
+      {q.isFetchNextPageError ? (
+        <div className="border-t border-line p-3"><LoadErrorInline onRetry={() => q.fetchNextPage()} /></div>
+      ) : q.isError ? (
+        <div className="border-t border-line p-3"><LoadErrorInline onRetry={() => q.refetch()} /></div>
+      ) : q.hasNextPage ? (
+        <div className="border-t border-line p-2"><Button variant="ghost" className="w-full" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</Button></div>
+      ) : null}
     </Card>
   );
 }
@@ -129,6 +139,7 @@ function Audit({ query = "" }: { query?: string }) {
   const q = useCursorList<AuditEntry>(["audit", query], `/org/audit${query ? `?${query}` : ""}`, (r) => (r as { entries: AuditEntry[] }).entries);
   const rows = q.data?.pages.flat() ?? [];
   if (q.isPending) return <TableSkeleton />;
+  if (q.isError && !rows.length) return <Card><LoadError onRetry={() => q.refetch()} /></Card>;
   if (!rows.length && query) return <Card><EmptyState icon={<IconFileClock />} title="Nothing matches these filters" body="Try another area, person or date range." /></Card>;
   if (!rows.length) return <Card><EmptyState icon={<IconFileClock />} title="No activity yet" body="Changes to domains, mailboxes, aliases, keys and plans are recorded here." /></Card>;
   return (
@@ -143,7 +154,13 @@ function Audit({ query = "" }: { query?: string }) {
           </div>
         );
       })}
-      {q.hasNextPage && <div className="p-2"><Button variant="ghost" className="w-full" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</Button></div>}
+      {q.isFetchNextPageError ? (
+        <div className="p-3"><LoadErrorInline onRetry={() => q.fetchNextPage()} /></div>
+      ) : q.isError ? (
+        <div className="p-3"><LoadErrorInline onRetry={() => q.refetch()} /></div>
+      ) : q.hasNextPage ? (
+        <div className="p-2"><Button variant="ghost" className="w-full" loading={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>Load more</Button></div>
+      ) : null}
     </Card>
   );
 }

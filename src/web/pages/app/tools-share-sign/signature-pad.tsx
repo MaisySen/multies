@@ -36,8 +36,19 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { defaultName: string
   const [font, setFont] = useState<string>(SIGN_FONTS[0].name);
   const [drawn, setDrawn] = useState(false);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const pts = useRef<{ x: number; y: number }[] | null>(null);
+  const objectUrl = useRef<string | null>(null);
+  const uploadSeq = useRef(0);
+
+  const revokeObjectUrl = () => {
+    if (objectUrl.current) {
+      URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = null;
+    }
+  };
+  useEffect(() => revokeObjectUrl, []);
 
   const reset = () => {
     const c = canvas.current;
@@ -74,7 +85,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { defaultName: string
 
   const pos = (e: React.PointerEvent) => { const r = canvas.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const tab = (m: Mode, label: string) => (
-    <button type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
+    <button type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setUploadError(null); }}
       className={`rounded-lg border px-3 py-1.5 text-sm ${mode === m ? "border-brand bg-brand/5 font-medium" : "border-line hover:bg-hover"}`}>{label}</button>
   );
   return (
@@ -112,16 +123,37 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { defaultName: string
         </div>
       )}
       {mode === "upload" && (
-        <label className="block space-y-1 text-[13px] font-medium">A picture of your signature (PNG or JPG)
-          <input type="file" accept="image/png,image/jpeg" className="block text-sm" onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (!f) return;
-            const img = new Image();
-            img.onload = () => setImage(img);
-            img.src = URL.createObjectURL(f);
-          }} />
-          {image && <img src={image.src} alt="Your signature" className="mt-2 max-h-24 rounded border border-line bg-white p-2" />}
-        </label>
+        <div className="space-y-2">
+          <label className="block space-y-1 text-[13px] font-medium">A picture of your signature (PNG or JPG)
+            <input type="file" accept="image/png,image/jpeg" className="block text-sm" onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const seq = ++uploadSeq.current;
+              const url = URL.createObjectURL(f);
+              const img = new Image();
+              setUploadError(null);
+              img.onload = () => {
+                if (seq !== uploadSeq.current) {
+                  URL.revokeObjectURL(url);
+                  return;
+                }
+                revokeObjectUrl();
+                objectUrl.current = url;
+                setImage(img);
+              };
+              img.onerror = () => {
+                URL.revokeObjectURL(url);
+                if (seq !== uploadSeq.current) return;
+                revokeObjectUrl();
+                setImage(null);
+                setUploadError("Couldn't load that image. Choose a valid PNG or JPG file.");
+              };
+              img.src = url;
+            }} />
+          </label>
+          {uploadError && <p role="alert" className="text-[13px] text-bad">{uploadError}</p>}
+          {image && <img src={image.src} alt="Your signature" className="max-h-24 rounded border border-line bg-white p-2" />}
+        </div>
       )}
     </div>
   );

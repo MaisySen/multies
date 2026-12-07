@@ -12,6 +12,7 @@ import { docsVisualViewExtensions } from "./docs-visual/extensions"; // R89: boa
 import { docBlockSchemaExtensions } from "@/web/lib/docs-blocks-schema"; // R32: tables, images, callouts read here too
 import { IconChat, IconCheckCircle, IconCircle, IconClose, IconLogOut, IconTodo, IconWarning } from "@/web/components/ui/icon";
 import { api, ApiError } from "@/web/lib/api";
+import { LoadError, LoadFailure } from "@/web/components/load-error-t1g";
 import { showError } from "@/web/lib/show-error";
 import { Logo } from "@/web/components/logo";
 import { Button, ButtonLink } from "@/web/components/ui/button";
@@ -74,9 +75,21 @@ function DocView({ id, onClose, onOpen }: { id: string; onClose: () => void; onO
   const q = useQuery({ queryKey: ["guest-doc", id], queryFn: async () => (await api.get<{ doc: { title: string; content: unknown } }>(`/guest/docs/${id}`)).doc });
   const editor = useEditor({ extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), ...docBlockSchemaExtensions().filter((x) => x.name !== "whiteboard" && x.name !== "diagram"), ...docsVisualViewExtensions({ readOnly: true })], editable: false, content: null }, []);
   useEffect(() => { if (editor && q.data) editor.commands.setContent(q.data.content as never); }, [editor, q.data]);
+  if (q.isPending) return (
+    <Card className="p-5" aria-label="Doc" aria-busy="true">
+      <div className="flex items-center justify-between"><Skeleton className="h-6 w-48" /><Button variant="ghost" size="icon" aria-label="Close doc" onClick={onClose}><IconClose className="h-4 w-4" /></Button></div>
+      <Skeleton className="mt-4 h-48 w-full" />
+    </Card>
+  );
+  if (q.isError || !q.data) return (
+    <Card className="p-5" aria-label="Doc">
+      <div className="flex justify-end"><Button variant="ghost" size="icon" aria-label="Close doc" onClick={onClose}><IconClose className="h-4 w-4" /></Button></div>
+      <LoadFailure block error={q.error} onRetry={() => q.refetch()} />
+    </Card>
+  );
   return (
     <Card className="p-5" aria-label="Doc">
-      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{q.data?.title ?? ""}</h2><Button variant="ghost" size="icon" aria-label="Close doc" onClick={onClose}><IconClose className="h-4 w-4" /></Button></div>
+      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{q.data.title}</h2><Button variant="ghost" size="icon" aria-label="Close doc" onClick={onClose}><IconClose className="h-4 w-4" /></Button></div>
       <div className="prose-doc mt-3 text-[14px] leading-relaxed"><EditorContent editor={editor} /></div>
       <GuestBacklinks id={id} onOpen={onOpen} />
       <GuestDocComments docId={id} />
@@ -93,7 +106,13 @@ function TaskView({ id, fields, onClose }: { id: string; fields: CustomField[]; 
     setBusy(true);
     try { await api.post(`/guest/tasks/${id}/comments`, { body: comment }); setComment(""); await q.refetch(); } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
-  if (!q.data) return <Skeleton className="h-64" />;
+  if (q.isPending) return <Skeleton className="h-64" />;
+  if (q.isError || !q.data) return (
+    <Card className="p-5" aria-label="Task">
+      <div className="flex justify-end"><Button variant="ghost" size="icon" aria-label="Close task" onClick={onClose}><IconClose className="h-4 w-4" /></Button></div>
+      <LoadFailure block error={q.error} onRetry={() => q.refetch()} />
+    </Card>
+  );
   const t = q.data.task;
   return (
     <Card className="p-5" aria-label="Task" data-testid="guest-task">
@@ -142,11 +161,23 @@ export function GuestProjectPage() {
       <div className="mx-auto max-w-5xl space-y-4"><Skeleton className="h-9 w-40" /><Skeleton className="h-8 w-72" /><Skeleton className="h-64 rounded-xl" /></div>
     </main>
   );
-  if (!q.data) return (
-    <main className="grid min-h-dvh place-items-center bg-bg px-4 text-fg">
-      <Card className="w-full max-w-sm p-8 text-center shadow-pop"><div className="flex justify-center"><Logo /></div><h1 className="mt-6 text-[17px] font-semibold tracking-tight">You're signed out</h1><p className="mt-1.5 text-[13.5px] text-muted">Open your invite link again, or ask for a new one.</p></Card>
-    </main>
-  );
+  if (q.isError || !q.data) {
+    const signedOut = q.error instanceof ApiError && (q.error.status === 401 || q.error.status === 403);
+    if (signedOut) return (
+      <main className="grid min-h-dvh place-items-center bg-bg px-4 text-fg">
+        <Card className="w-full max-w-sm p-8 text-center shadow-pop"><div className="flex justify-center"><Logo /></div><h1 className="mt-6 text-[17px] font-semibold tracking-tight">You're signed out</h1><p className="mt-1.5 text-[13.5px] text-muted">Open your invite link again, or ask for a new one.</p></Card>
+      </main>
+    );
+    return (
+      <main className="grid min-h-dvh place-items-center bg-bg px-4 text-fg">
+        <h1 className="sr-only">Guest project</h1>
+        <Card className="w-full max-w-sm p-6 text-center shadow-pop">
+          <div className="flex justify-center"><Logo /></div>
+          <LoadError compact className="mt-4" onRetry={() => q.refetch()} />
+        </Card>
+      </main>
+    );
+  }
   const h = q.data;
   const top = h.tasks.filter((t) => !t.parentId);
   const doneCount = top.filter((t) => t.status === "done").length;

@@ -182,26 +182,28 @@ export function ReplyTimesCard() {
         : q.error ? <p className="px-4 py-3 text-[13px] text-bad">{q.error.message}</p>
         : !rows.length ? <p className="px-4 py-3 text-[13px] text-muted">No mail came in over the last 30 days.</p>
         : (
-          <table className="w-full text-[13px]">
-            <thead>
-              <tr className="text-left text-xs text-subtle">
-                <th className="px-4 py-2 font-medium">{groupBy === "mailbox" ? "Mailbox" : "Person"}</th>
-                <th className="px-2 py-2 text-right font-medium">Threads</th>
-                <th className="px-2 py-2 text-right font-medium">Median first reply</th>
-                <th className="px-4 py-2 text-right font-medium">Median to done</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {[...rows, ...(q.data?.total && rows.length > 1 ? [q.data.total] : [])].map((r) => (
-                <tr key={r.key} className={cn(r.key === "all" && "font-semibold")}>
-                  <td className="max-w-[16rem] truncate px-4 py-2 text-fg">{r.label ?? "Unknown"}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{r.threads}</td>
-                  <td className="px-2 py-2 text-right tabular-nums" data-testid="median-first">{formatDuration(r.medianFirstResponseMs)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{formatDuration(r.medianResolutionMs)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px]">
+              <thead>
+                <tr className="text-left text-xs text-subtle">
+                  <th className="px-4 py-2 font-medium">{groupBy === "mailbox" ? "Mailbox" : "Person"}</th>
+                  <th className="px-2 py-2 text-right font-medium">Threads</th>
+                  <th className="px-2 py-2 text-right font-medium">Median first reply</th>
+                  <th className="px-4 py-2 text-right font-medium">Median to done</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {[...rows, ...(q.data?.total && rows.length > 1 ? [q.data.total] : [])].map((r) => (
+                  <tr key={r.key} className={cn(r.key === "all" && "font-semibold")}>
+                    <td className="max-w-[16rem] truncate px-4 py-2 text-fg">{r.label ?? "Unknown"}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{r.threads}</td>
+                    <td className="px-2 py-2 text-right tabular-nums" data-testid="median-first">{formatDuration(r.medianFirstResponseMs)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{formatDuration(r.medianResolutionMs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
     </Card>
   );

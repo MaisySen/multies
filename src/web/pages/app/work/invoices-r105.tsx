@@ -27,6 +27,7 @@ import {
   type DocKind, type PriceMode,
 } from "@/shared/invoices";
 import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
+import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-finance";
@@ -489,12 +490,23 @@ export function InvoiceDocPage() {
   const { id = "" } = useParams();
   const doc = useQuery({ queryKey: ["invoices", "doc", id], queryFn: () => api.get<{ doc: DocFull }>(`/invoices/docs/${id}`) });
   if (doc.isPending) return <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6" aria-busy="true"><Skeleton className="mb-4 h-8 w-64" /><Skeleton className="h-96 w-full rounded-xl" /></div>;
-  if (doc.isError) return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-10 text-center sm:px-6">
-      <p className="text-sm">This document could not be found. It may have been deleted, or you may not have access.</p>
-      <Link to={BASE} className="mt-3 inline-block text-sm font-medium text-fg underline underline-offset-2 hover:no-underline">Back to invoices</Link>
-    </div>
-  );
+  if (doc.isError) {
+    if (isServerLoadError(doc.error)) {
+      return (
+        <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
+          <h1 className="sr-only">Document</h1>
+          <LoadError onRetry={() => doc.refetch()} />
+        </div>
+      );
+    }
+    return (
+      <div className="mx-auto w-full max-w-5xl px-4 py-10 text-center sm:px-6">
+        <h1 className="text-lg font-semibold text-fg">Document not found</h1>
+        <p className="mt-1.5 text-sm text-muted">This document could not be found. It may have been deleted, or you may not have access.</p>
+        <Link to={BASE} className="mt-4 inline-block text-sm font-medium text-fg underline underline-offset-2 hover:no-underline">Back to invoices</Link>
+      </div>
+    );
+  }
   return (
     <>
       {doc.data.doc.status === "draft" ? <DraftEditor key={doc.data.doc.id + doc.data.doc.status} doc={doc.data.doc} /> : <IssuedView doc={doc.data.doc} />}

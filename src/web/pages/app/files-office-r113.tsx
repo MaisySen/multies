@@ -71,6 +71,7 @@ export function OfficeEditorPage() {
   const [state, setState] = useState<SaveState>({ saving: false, conflict: false, dirty: false });
   const builder = useRef<(() => Save) | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [reloading, setReloading] = useState(false);
   const [noteHidden, setNoteHidden] = useState(() => sessionStorage.getItem("office-note-hidden") === "1");
 
   useEffect(() => { if (it) document.title = `${it.name} · Files`; }, [it]);
@@ -110,20 +111,30 @@ export function OfficeEditorPage() {
   }, [save, canEdit]);
 
   const openNewest = async () => {
-    const d = await detail.refetch();
-    const v = d.data?.versions.find((x) => x.current);
-    setBase(v?.id ?? null); setState({ saving: false, conflict: false, dirty: false }); setReloadKey((k) => k + 1);
+    if (reloading || state.saving) return;
+    setReloading(true);
+    try {
+      const d = await detail.refetch();
+      if (d.isError || !d.data) {
+        toast.error("Couldn't load the newest version. Try again.");
+        return;
+      }
+      const v = d.data.versions.find((x) => x.current);
+      setBase(v?.id ?? null); setState({ saving: false, conflict: false, dirty: false }); setReloadKey((k) => k + 1);
+    } finally {
+      setReloading(false);
+    }
   };
 
-  if (config.data && !config.data.officeEditR113) return <Shell><EmptyState icon={<IconInfo className="h-6 w-6" />} title={tr("files.editing_office_files_is_not_on_yet")} body="You can still preview and download this file in Files." action={<BackLink />} /></Shell>;
+  if (config.data && !config.data.officeEditR113) return <Shell><EmptyState headingLevel="h1" icon={<IconInfo className="h-6 w-6" />} title={tr("files.editing_office_files_is_not_on_yet")} body="You can still preview and download this file in Files." action={<BackLink />} /></Shell>;
   if (detail.isError) {
     const status = detail.error instanceof ApiError ? detail.error.status : 0;
-    if (status !== 404 && status !== 403) return <Shell><LoadError onRetry={() => detail.refetch()} /></Shell>; // F12 (MB-299)
-    return <Shell><EmptyState icon={<IconLock className="h-6 w-6" />} title={tr("files.this_file_is_not_available_to_you")} body="It may have been moved to trash, or it is not shared with you." action={<BackLink />} /></Shell>;
+    if (status !== 404 && status !== 403) return <Shell><h1 className="sr-only">Office editor</h1><LoadError onRetry={() => detail.refetch()} /></Shell>; // F12 (MB-299)
+    return <Shell><EmptyState headingLevel="h1" icon={<IconLock className="h-6 w-6" />} title={tr("files.this_file_is_not_available_to_you")} body="It may have been moved to trash, or it is not shared with you." action={<BackLink />} /></Shell>;
   }
 
   if (!it || !kind || !current) {
-    if (it && !kind) return <Shell><EmptyState icon={<IconInfo className="h-6 w-6" />} title={tr("files.no_editor_for_this_kind_of_file")} body="Word (.docx), Excel (.xlsx), CSV and PowerPoint (.pptx) files open here. Download this one to open it on your computer." action={<BackLink />} /></Shell>;
+    if (it && !kind) return <Shell><EmptyState headingLevel="h1" icon={<IconInfo className="h-6 w-6" />} title={tr("files.no_editor_for_this_kind_of_file")} body="Word (.docx), Excel (.xlsx), CSV and PowerPoint (.pptx) files open here. Download this one to open it on your computer." action={<BackLink />} /></Shell>;
     return <Shell><HeaderSkeleton /><Skeleton className="mx-auto mt-4 h-[60vh] w-full max-w-[816px] rounded-xl" /></Shell>;
   }
   const tooBig = it.sizeBytes > capOf(kind);
@@ -141,15 +152,15 @@ export function OfficeEditorPage() {
         <a href={contentUrl(it.id, undefined, true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] text-fg transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11" download>
           <IconDownload className="h-4 w-4" /><span className="max-sm:sr-only">{tr("files.download")}</span>
         </a>
-        {canEdit && !tooBig && !(narrow && (kind === "xlsx" || kind === "csv")) && <Button onClick={() => void save()} disabled={state.saving || !state.dirty} aria-keyshortcuts="Control+S" className="max-sm:h-11">{state.saving ? tr("files.saving") : tr("common.save")}</Button>}
+        {canEdit && !tooBig && !(narrow && (kind === "xlsx" || kind === "csv")) && <Button onClick={() => void save()} disabled={state.saving || reloading || !state.dirty} aria-keyshortcuts="Control+S" className="max-sm:h-11">{state.saving ? tr("files.saving") : tr("common.save")}</Button>}
         {!canEdit && kind !== "pptx" && <span className="inline-flex items-center gap-1 rounded-full bg-fill px-2.5 py-1 text-xs text-muted"><IconLock className="h-3.5 w-3.5" />{tr("files.view_only")}</span>}
       </header>
       {state.conflict && (
         <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-[13px]">
           <IconWarning className="h-4 w-4 text-warn" />
           <span className="min-w-0 flex-1 text-fg">{tr("files.someone_saved_a_newer_version_while_you_were_edi")}</span>
-          <Button size="sm" onClick={() => void save(true)}>{tr("files.save_mine_as_a_new_version")}</Button>
-          <Button size="sm" variant="secondary" onClick={() => void openNewest()}>{tr("files.open_the_newest")}</Button>
+          <Button size="sm" disabled={state.saving || reloading} loading={state.saving} onClick={() => void save(true)}>{tr("files.save_mine_as_a_new_version")}</Button>
+          <Button size="sm" variant="secondary" disabled={state.saving || reloading} loading={reloading} onClick={() => void openNewest()}>{tr("files.open_the_newest")}</Button>
         </div>
       )}
       {!noteHidden && !tooBig && kind !== "pptx" && (

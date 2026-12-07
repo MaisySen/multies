@@ -116,7 +116,7 @@ function GoDialog({ open, link, preset, onClose }: { open: boolean; link: GoLink
   return (
     <Dialog open={open} onClose={onClose} title={link ? `Edit go/${link.name}` : "New go link"} description="A short name your whole workspace can type to open something."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => save.mutate()} disabled={!ready} loading={save.isPending} data-testid="go-save">{link ? "Save" : "Make go link"}</Button></>}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(); }} data-testid="go-dialog">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); }} data-testid="go-dialog">
         <Field label="Name" error={name && !okName ? "Use lowercase letters and numbers, up to 48 characters." : undefined}>{(fp) => (<>
           <div className="flex min-w-0 items-stretch overflow-hidden rounded-lg border border-line-strong bg-surface focus-within:ring-2 focus-within:ring-brand">
             <span className="flex items-center bg-fill px-3 text-[13px] text-muted">go/</span>

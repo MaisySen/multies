@@ -456,7 +456,10 @@ function SettingsDialog({ data, onClose }: { data: SettingsResp; onClose: () => 
               <p className="mt-1 text-[12.5px] text-muted">People in the workspace forward receipts here from their sign in address. Each photo or PDF becomes a draft expense for them.</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="min-w-0 break-all rounded-md bg-fill px-2 py-1 text-[13px]">{current}</code>
-                <Button size="sm" variant="secondary" onClick={() => { void navigator.clipboard?.writeText(current).then(() => toast.success("Copied")); }}><IconCopy className="h-4 w-4" />Copy</Button>
+                <Button size="sm" variant="secondary" onClick={() => {
+                  if (!navigator.clipboard?.writeText) { toast.error("Couldn't copy to clipboard"); return; }
+                  void navigator.clipboard.writeText(current).then(() => toast.success("Copied")).catch(() => toast.error("Couldn't copy to clipboard"));
+                }}><IconCopy className="h-4 w-4" />Copy</Button>
                 <Button size="sm" variant="ghost" onClick={() => setReset(true)}>Make a new address</Button>
               </div>
             </>

@@ -123,7 +123,7 @@ export function AdminConsolePage() {
         </Button>
       </div>
 
-      <div role="tablist" aria-label="Admin Console sections" className="flex w-full overflow-x-auto rounded-lg bg-fill p-0.5 sm:w-fit">
+      <div role="tablist" aria-label="Admin Console sections" className="flex w-full flex-wrap gap-1 rounded-lg bg-fill p-0.5 sm:w-fit sm:flex-nowrap sm:gap-0">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -234,15 +234,17 @@ function OverviewTab({ data, role }: { data: AdminOverview; role: WorkspaceRole 
 
 function PeopleFlowsTab({ role, myId }: { role: WorkspaceRole; myId: string }) {
   const qc = useQueryClient();
+  const canManagePeople = hasWorkspacePermission(role, "team.manage_members");
   const team = useTeam();
   const domains = useDomains();
   const mailboxes = useMailboxes();
-  const unitsQ = useQuery({ queryKey: ["org", "units"], queryFn: () => api.get<{ units: { id: string; name: string; kind: string }[] }>("/org/units") });
-  const offboardingsQ = useQuery({ queryKey: ["org", "offboardings"], queryFn: () => api.get<{ offboardings: OffboardingReceipt[] }>("/org/admin/offboardings") });
+  const unitsQ = useQuery({ queryKey: ["org", "units"], enabled: canManagePeople, queryFn: () => api.get<{ units: { id: string; name: string; kind: string }[] }>("/org/units") });
+  const offboardingsQ = useQuery({ queryKey: ["org", "offboardings"], enabled: canManagePeople, queryFn: () => api.get<{ offboardings: OffboardingReceipt[] }>("/org/admin/offboardings") });
 
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [offboardTarget, setOffboardTarget] = useState<TeamMember | null>(null);
   const [inviteLinkShown, setInviteLinkShown] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState(false);
 
   // Onboard form state
   const [email, setEmail] = useState("");
@@ -263,7 +265,6 @@ function PeopleFlowsTab({ role, myId }: { role: WorkspaceRole; myId: string }) {
   const [revokeSessions, setRevokeSessions] = useState(true);
   const [removeUnits, setRemoveUnits] = useState(true);
 
-  const canManagePeople = hasWorkspacePermission(role, "team.manage_members");
   const humanMembers = (team.data?.members ?? []).filter((m) => m.kind !== "agent");
   const teamMailboxes = teamPickable(mailboxes.data);
   const verifiedDomains = (domains.data ?? []).filter((d) => d.status === "verified");
@@ -285,6 +286,7 @@ function PeopleFlowsTab({ role, myId }: { role: WorkspaceRole; myId: string }) {
       }),
     onSuccess: (res) => {
       setInviteLinkShown(res.link);
+      setCopyError(false);
       setOnboardOpen(false);
       setEmail("");
       setTitle("");
@@ -322,16 +324,30 @@ function PeopleFlowsTab({ role, myId }: { role: WorkspaceRole; myId: string }) {
     setArr(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
   };
 
+  const copyInviteLink = async () => {
+    if (!inviteLinkShown) return;
+    setCopyError(false);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(inviteLinkShown);
+      toast.success("Copied invite link");
+    } catch {
+      setCopyError(true);
+      toast.error("Couldn't copy automatically. Select and copy the link manually.");
+    }
+  };
+
   return (
     <div className="space-y-5">
       {inviteLinkShown && (
         <Card className="border-ok/30 bg-ok-soft p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 text-sm">
+            <div className="min-w-0 flex-1 text-sm">
               <div className="font-medium text-fg">Invite link ready</div>
-              <code className="mt-1 block truncate text-xs text-muted">{inviteLinkShown}</code>
+              <code className={cn("mt-1 block text-xs text-muted", copyError ? "select-all break-all" : "truncate")}>{inviteLinkShown}</code>
+              {copyError && <p className="mt-1 text-xs text-warn" role="status">Clipboard access was blocked. Copy the invite link above manually.</p>}
             </div>
-            <Button size="sm" variant="secondary" onClick={() => { void navigator.clipboard.writeText(inviteLinkShown); toast.success("Copied invite link"); }}>Copy link</Button>
+            <Button size="sm" variant="secondary" onClick={() => void copyInviteLink()}>Copy link</Button>
           </div>
         </Card>
       )}
@@ -375,31 +391,33 @@ function PeopleFlowsTab({ role, myId }: { role: WorkspaceRole; myId: string }) {
         </div>
       </Card>
 
-      <Card className="p-5">
-        <h3 className="text-sm font-semibold">Offboarding audit receipts</h3>
-        {offboardingsQ.isPending ? (
-          <Skeleton className="mt-3 h-16 w-full" />
-        ) : offboardingsQ.isError ? (
-          <LoadFailure error={offboardingsQ.error} onRetry={() => void offboardingsQ.refetch()} block />
-        ) : !offboardingsQ.data.offboardings.length ? (
-          <p className="mt-2 text-xs text-muted">No offboardings recorded yet.</p>
-        ) : (
-          <div className="mt-3 space-y-2 text-xs">
-            {offboardingsQ.data.offboardings.map((o) => (
-              <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3">
-                <div>
-                  <div className="font-medium text-fg">{o.targetName || o.targetEmail} ({o.targetEmail})</div>
-                  <div className="text-muted">
-                    Tasks moved: {o.tasksTransferred} · Deals moved: {o.dealsTransferred} · Sessions revoked: {o.sessionsRevoked} · Orphan mailboxes: {o.orphanMailboxes}
-                    {o.underLegalHold ? " · Legal hold active" : ""}
+      {canManagePeople && (
+        <Card className="p-5">
+          <h3 className="text-sm font-semibold">Offboarding audit receipts</h3>
+          {offboardingsQ.isPending ? (
+            <Skeleton className="mt-3 h-16 w-full" />
+          ) : offboardingsQ.isError ? (
+            <LoadFailure error={offboardingsQ.error} onRetry={() => void offboardingsQ.refetch()} block />
+          ) : !offboardingsQ.data.offboardings.length ? (
+            <p className="mt-2 text-xs text-muted">No offboardings recorded yet.</p>
+          ) : (
+            <div className="mt-3 space-y-2 text-xs">
+              {offboardingsQ.data.offboardings.map((o) => (
+                <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3">
+                  <div>
+                    <div className="font-medium text-fg">{o.targetName || o.targetEmail} ({o.targetEmail})</div>
+                    <div className="text-muted">
+                      Tasks moved: {o.tasksTransferred} · Deals moved: {o.dealsTransferred} · Sessions revoked: {o.sessionsRevoked} · Orphan mailboxes: {o.orphanMailboxes}
+                      {o.underLegalHold ? " · Legal hold active" : ""}
+                    </div>
                   </div>
+                  <span className="text-subtle">{timeAgo(o.createdAt)}</span>
                 </div>
-                <span className="text-subtle">{timeAgo(o.createdAt)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       <Dialog
         open={onboardOpen}

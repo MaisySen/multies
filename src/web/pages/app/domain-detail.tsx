@@ -5,7 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconArrowLeft, IconArrowUpRight, IconCheck, IconChevronDown, IconClose, IconGlobe, IconInfo, IconRefresh, IconSpinner, IconWarning, IconZap } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
-import { useDomain, useMailboxes, qk } from "@/web/lib/queries";
+import { useDomain, useMailboxes, useMe, qk } from "@/web/lib/queries";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { api, ApiError } from "@/web/lib/api";
 import type { Domain } from "@/web/lib/types";
 import type { RecordCheck } from "@/shared/dns";
@@ -309,6 +310,8 @@ function SmartDnsSetupCard({ setup }: { setup: DomainDnsSetup }) {
 }
 
 function CatchAll({ domain }: { domain: Domain }) {
+  const me = useMe();
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const { data: mailboxes } = useMailboxes();
   const qc = useQueryClient();
   const own = (mailboxes ?? []).filter((m) => m.domainId === domain.id);
@@ -322,7 +325,7 @@ function CatchAll({ domain }: { domain: Domain }) {
       <h2 className="text-sm font-semibold">Catch-all</h2>
       <p className="mt-1 text-sm text-muted">Deliver mail sent to any unknown address at {domain.name} to one mailbox, instead of bouncing it.</p>
       <div className="mt-4 max-w-sm">
-        <Select aria-label="Catch-all mailbox" value={domain.catchAllMailboxId ?? ""} disabled={m.isPending || own.length === 0} onChange={(e) => m.mutate(e.target.value || null)}>
+        <Select aria-label="Catch-all mailbox" value={domain.catchAllMailboxId ?? ""} disabled={!isAdmin || m.isPending || own.length === 0} onChange={(e) => m.mutate(e.target.value || null)}>
           <option value="">{own.length ? "Off: bounce unknown addresses" : "Create a mailbox on this domain first"}</option>
           {own.map((mb) => <option key={mb.id} value={mb.id}>{mb.address}</option>)}
         </Select>
@@ -332,6 +335,8 @@ function CatchAll({ domain }: { domain: Domain }) {
 }
 
 function DangerZone({ domain }: { domain: Domain }) {
+  const me = useMe();
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState("");
   const qc = useQueryClient();
@@ -341,6 +346,7 @@ function DangerZone({ domain }: { domain: Domain }) {
     onSuccess: () => { qc.invalidateQueries(); toast.success(`${domain.name} removed`); navigate(appHref("/app/domains")); },
     onError: (e) => showError(e),
   });
+  if (!isAdmin) return null;
   return (
     <Card className="mt-4 border-bad/20 p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

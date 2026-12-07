@@ -70,10 +70,11 @@ function MailAttachments({ embedded = false, docsOn = false }: { embedded?: bool
     getNextPageParam: (last) => last.next ?? undefined,
   });
 
+  const header = !embedded ? <PageHeader eyebrow={isNavP2() ? "Docs" : "Tools"} title={tr("nav.files")} /> : null;
   // T1G (T1-8): a failed read is said plainly, never "not on here yet" or skeletons forever.
-  if ((config.isError && !config.data) || (tools.isError && !tools.data)) return <div className="w-full"><LoadError onRetry={() => Promise.all([config.isError ? config.refetch() : null, tools.isError ? tools.refetch() : null])} /></div>;
-  if (tools.isPending) return <div className="w-full"><Skeleton className="h-8 w-48" /></div>;
-  if (!features.includes("folders")) return <div className="w-full"><EmptyState icon={<IconFile />} title={tr("files.files_is_not_on_here_yet")} body="Your workspace will see Files once it is switched on." /></div>;
+  if ((config.isError && !config.data) || (tools.isError && !tools.data)) return <div className="w-full">{header}<LoadError onRetry={() => Promise.all([config.isError ? config.refetch() : null, tools.isError ? tools.refetch() : null])} /></div>;
+  if (tools.isPending) return <div className="w-full">{header}<Skeleton className="h-8 w-48" /></div>;
+  if (!features.includes("folders")) return <div className="w-full">{header}<EmptyState icon={<IconFile />} title={tr("files.files_is_not_on_here_yet")} body="Your workspace will see Files once it is switched on." /></div>;
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const indexing = counts.data?.indexing;
   const pick = (f: AttachmentFolder) => { setRaw(""); setParams(embedded ? { view: "mail", folder: f } : { folder: f }); };
@@ -173,9 +174,9 @@ function FileRow({ it, thumbs = false, canAddDoc = false }: { it: FileItem; thum
         <Link to={it.url} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-muted hover:bg-hover hover:text-fg max-sm:min-h-11" title={it.subject}>
           <span className="max-w-40 truncate">{it.subject}</span><IconChevronRight className="h-3.5 w-3.5" />
         </Link>
-        {canAddDoc && <button type="button" onClick={() => addDoc.mutate()} disabled={addDoc.isPending} className="rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:text-fg max-sm:min-h-11" data-testid="files-add-doc">{tr("files.add_to_documents")}</button>}
+        {canAddDoc && <button type="button" onClick={() => addDoc.mutate()} disabled={addDoc.isPending} className="inline-flex min-h-7 items-center rounded border border-line px-2 py-1 text-xs text-muted hover:text-fg max-sm:min-h-11" data-testid="files-add-doc">{tr("files.add_to_documents")}</button>}
         <AttachmentTools id={it.attachmentId} filename={it.filename} compact />
-        <Menu label={tr("files.move_filename", { filename: it.filename })} trigger={<button type="button" className="rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:text-fg max-sm:min-h-11">{tr("mail.move_to")}</button>}>
+        <Menu label={tr("files.move_filename", { filename: it.filename })} trigger={<button type="button" className="inline-flex min-h-7 items-center rounded border border-line px-2 py-1 text-xs text-muted hover:text-fg max-sm:min-h-11">{tr("mail.move_to")}</button>}>
           <MenuLabel>{tr("mail.move_to_folder")}</MenuLabel>
           {ATTACHMENT_FOLDERS.filter((f) => f !== it.folder).map((f) => <MenuItem key={f} onSelect={() => move.mutate(f)}>{ATTACHMENT_FOLDER_LABELS[f]}</MenuItem>)}
         </Menu>

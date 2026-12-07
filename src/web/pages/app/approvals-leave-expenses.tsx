@@ -54,6 +54,8 @@ export function LeaveApprovalsSection() {
     onError: (e) => showError(e),
   });
 
+  const closeReject = () => { setRejecting(null); setReason(""); };
+
   if (!cfg?.peopleR126) return null;
   const rows = (q.data ?? []).filter((r) => r.canDecide);
   if (!rows.length) return null;
@@ -81,7 +83,7 @@ export function LeaveApprovalsSection() {
                 <Button size="sm" loading={decide.isPending} onClick={() => decide.mutate({ id: a.id, decision: "approve" })}>
                   <IconCheck className="h-4 w-4" />Approve
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setRejecting(a)}>
+                <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => { setReason(""); setRejecting(a); }}>
                   <IconClose className="h-4 w-4" />Reject
                 </Button>
               </div>
@@ -92,11 +94,11 @@ export function LeaveApprovalsSection() {
 
       <Dialog
         open={!!rejecting}
-        onClose={() => setRejecting(null)}
+        onClose={closeReject}
         title="Reject leave request?"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setRejecting(null)}>Cancel</Button>
+            <Button variant="secondary" onClick={closeReject}>Cancel</Button>
             <Button
               variant="danger"
               loading={decide.isPending}
@@ -140,6 +142,8 @@ export function ExpenseApprovalsSection() {
     onError: (e) => showError(e),
   });
 
+  const closeReject = () => { setRejecting(null); setReason(""); };
+
   if (!cfg?.expenses) return null;
   const rows = q.data ?? [];
   if (!rows.length) return null;
@@ -167,7 +171,7 @@ export function ExpenseApprovalsSection() {
                 <Button size="sm" loading={decide.isPending} onClick={() => decide.mutate({ id: e.id, decision: "approve" })}>
                   <IconCheck className="h-4 w-4" />Approve
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setRejecting(e)}>
+                <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => { setReason(""); setRejecting(e); }}>
                   <IconClose className="h-4 w-4" />Reject
                 </Button>
               </div>
@@ -178,11 +182,11 @@ export function ExpenseApprovalsSection() {
 
       <Dialog
         open={!!rejecting}
-        onClose={() => setRejecting(null)}
+        onClose={closeReject}
         title="Reject expense?"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setRejecting(null)}>Cancel</Button>
+            <Button variant="secondary" onClick={closeReject}>Cancel</Button>
             <Button
               variant="danger"
               loading={decide.isPending}

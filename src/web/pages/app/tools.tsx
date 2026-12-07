@@ -20,6 +20,7 @@ import { attachToNewEmail } from "@/web/lib/compose-files"; // Tools P2: the one
 import { useConfig } from "@/web/lib/queries";
 import { Button } from "@/web/components/ui/button";
 import { EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { ShareResultLinks } from "./tools-share-sign/entry"; // Tools P2: share links and e-sign
 import { defaultSplitRanges, isToolOp, notCountedLine, ocrPageCap, toolTakes, type ToolDef, type ToolJob, type ToolOp, type ToolsInfo } from "@/shared/tools";
 import {
@@ -479,11 +480,19 @@ export function ToolsPage() {
 
   // R100 (R133 M4): the hub has its one h1 in every state, loading and Tools off included.
   if (config.isLoading) return <div className="w-full space-y-4" aria-busy="true"><h1 className="sr-only">Tools</h1><Skeleton className="h-10 w-48" /><Skeleton className="h-40 w-full" /></div>;
-  if (!enabled || info.isError) {
+  if (!enabled) {
     return (
       <div className="max-w-4xl">
         <h1 className="large-title mb-4">Tools</h1>
         <EmptyState icon={<IconWrench />} title="Tools are not on for this workspace" body="Document tools are not available here. If your workspace turned them off, an admin can turn them back on in Settings, General." />
+      </div>
+    );
+  }
+  if (info.isError) {
+    return (
+      <div className="max-w-4xl">
+        <h1 className="large-title mb-4">Tools</h1>
+        <LoadError onRetry={() => info.refetch()} />
       </div>
     );
   }

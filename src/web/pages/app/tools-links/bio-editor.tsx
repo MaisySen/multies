@@ -12,6 +12,7 @@ import { BIO_ICONS, MAX_BIO_ITEMS, MAX_SOCIALS, SOCIALS, type BioIcon, type BioP
 import { cn } from "@/web/lib/cn";
 import { useBioPage, plainUrl } from "./data";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
+import { useLeaveGuard } from "@/web/components/tools/leave-guard";
 
 type Draft = Omit<BioPageInfo, "items"> & { items: (BioPageInfo["items"][number] & { key: string })[] };
 const ICON_LABEL: Record<BioIcon, string> = { link: "Link", globe: "Website", mail: "Email", phone: "Phone", calendar: "Calendar", shop: "Shop", doc: "Document", video: "Video", music: "Music", star: "Star", heart: "Heart", map: "Map" };
@@ -99,12 +100,7 @@ function BioForm({ page, scope }: { page: BioPageInfo; scope: "me" | "workspace"
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   useEffect(() => { setD(initial); }, [initial]);
   const dirty = JSON.stringify({ ...d, items: d.items.map(({ key: _k, clicks: _c, ...r }) => r) }) !== JSON.stringify({ ...initial, items: initial.items.map(({ key: _k, clicks: _c, ...r }) => r) });
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  const leaveGuard = useLeaveGuard(dirty, "your bio page changes");
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const setItem = (i: number, patch: Partial<Draft["items"][number]>) => setD((x) => ({ ...x, items: x.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
   const move = (i: number, by: number) => setD((x) => { const items = [...x.items]; const [it] = items.splice(i, 1); items.splice(i + by, 0, it); return { ...x, items }; });
@@ -124,7 +120,7 @@ function BioForm({ page, scope }: { page: BioPageInfo; scope: "me" | "workspace"
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_262px] 2xl:grid-cols-[minmax(0,1fr)_350px]">
-      <form className="min-w-0 space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
+      <form className="min-w-0 space-y-4" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(undefined); }}>
         {ro && <p className="rounded-lg bg-fill px-3 py-2 text-[13px] text-muted">Only admins can change the workspace page.</p>}
         <fieldset disabled={ro} className="min-w-0 space-y-4">
           <Card className="space-y-4 p-4 sm:p-5">
@@ -207,8 +203,8 @@ function BioForm({ page, scope }: { page: BioPageInfo; scope: "me" | "workspace"
         </fieldset>
         {!ro && (
           <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t border-line bg-bg/95 px-1 py-3 backdrop-blur max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-            <Button type="submit" loading={save.isPending && save.variables === undefined} disabled={!dirty && !!page.id} data-testid="bio-save">Save</Button>
-            {!d.published && <Button variant="outline" onClick={() => { set("published", true); save.mutate(true); }} loading={save.isPending && save.variables === true} data-testid="bio-publish">Save and go live</Button>}
+            <Button type="submit" loading={save.isPending && save.variables === undefined} disabled={save.isPending || (!dirty && !!page.id)} data-testid="bio-save">Save</Button>
+            {!d.published && <Button variant="outline" disabled={save.isPending} onClick={() => { if (!save.isPending) { set("published", true); save.mutate(true); } }} loading={save.isPending && save.variables === true} data-testid="bio-publish">Save and go live</Button>}
             <Button variant="ghost" className="lg:hidden" onClick={() => setShowPreview((v) => !v)} aria-expanded={showPreview}><IconEye className="h-4 w-4" />{showPreview ? "Hide preview" : "Preview"}</Button>
             {dirty && <span className="text-[12.5px] text-muted">Unsaved changes</span>}
           </div>
@@ -221,6 +217,7 @@ function BioForm({ page, scope }: { page: BioPageInfo; scope: "me" | "workspace"
         </div>
         <div className="lg:[zoom:0.76] 2xl:[zoom:1]"><BioPreview d={d} dark={dark} /></div>
       </div>
+      {leaveGuard}
     </div>
   );
 }

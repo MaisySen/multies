@@ -14,6 +14,7 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Textarea } from "@/web/components/ui/input";
 import { useDialogs } from "@/web/components/ui/confirm";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 
 export const REPORT_REASONS = [
   { id: "spam", label: "Spam or scam" },
@@ -134,11 +135,15 @@ export function BlockedHiddenRow() {
 
 /** Settings, Privacy: the people I blocked, with Unblock. */
 export function BlockedPeople() {
-  const { data, isLoading } = useBlocks();
+  const { data, isLoading, isError, refetch } = useBlocks();
   const { unblock, sheet: sheetless } = useModeration();
   return (
     <div className="max-w-xl space-y-2" data-testid="blocked-people">
-      {isLoading ? null : !data?.length ? <p className="rounded-xl border border-line px-4 py-3 text-[13.5px] text-subtle">You haven't blocked anyone.</p> : (
+      {isLoading ? null : isError ? (
+        <div className="rounded-xl border border-line bg-surface px-4 py-3">
+          <LoadErrorInline onRetry={() => refetch()} />
+        </div>
+      ) : !data?.length ? <p className="rounded-xl border border-line px-4 py-3 text-[13.5px] text-subtle">You haven't blocked anyone.</p> : (
         <ul className="overflow-hidden rounded-xl border border-line bg-surface">
           {data.map((b, i) => (
             <li key={b.userId} className={cn("flex items-center gap-3 px-4 py-2.5", i > 0 && "border-t border-line")}>

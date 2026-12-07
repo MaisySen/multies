@@ -11,8 +11,10 @@ import { toast } from "sonner";
 import { api, errorMessage } from "@/web/lib/api";
 import { useConfig } from "@/web/lib/queries";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Select } from "@/web/components/ui/input";
 import { Badge, Card, EmptyState, Meter, Skeleton } from "@/web/components/ui/misc";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { ToolsFrame } from "@/web/components/tools/tools-frame";
 import { IconCopy, IconFileUp, IconLink, IconLock, IconMail, IconTrash } from "@/web/components/ui/icon";
 import { SHARE_EXPIRY_CHOICES, type KeptUsage, type ShareLinkInfo } from "@/shared/share-sign";
@@ -57,10 +59,11 @@ function upload(file: File, fields: Record<string, string>): Promise<{ link: Sha
 function LinkRow({ l }: { l: ShareLinkInfo }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const detail = useQuery({ queryKey: ["tools-share", l.id], enabled: open, queryFn: () => api.get<ShareLinkInfo>(`/tools/share/${l.id}`) });
   const revoke = useMutation({
     mutationFn: () => api.del<ShareLinkInfo>(`/tools/share/${l.id}`),
-    onSuccess: () => { toast.success("Link turned off"); void qc.invalidateQueries({ queryKey: ["tools-share"] }); },
+    onSuccess: () => { setConfirm(false); toast.success("Link turned off"); void qc.invalidateQueries({ queryKey: ["tools-share"] }); },
     onError: (e) => toast.error(errorMessage(e)),
   });
   const st = STATUS[l.status];
@@ -78,17 +81,26 @@ function LinkRow({ l }: { l: ShareLinkInfo }) {
         <span>{l.status === "active" ? "Expires" : "Ended"} {when(l.expiresAt)}</span>
         <span className="ml-auto flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{open ? "Hide activity" : "Activity"}</Button>
-          {l.status === "active" && <Button size="sm" variant="ghost" onClick={() => revoke.mutate()} loading={revoke.isPending}><IconTrash className="h-3.5 w-3.5" />Turn off</Button>}
+          {l.status === "active" && <Button size="sm" variant="ghost" onClick={() => setConfirm(true)} disabled={revoke.isPending}><IconTrash className="h-3.5 w-3.5" />Turn off</Button>}
         </span>
       </div>
       {open && (
         <div className="mt-2 overflow-x-auto rounded-lg bg-fill p-3 text-[13px]">
-          {detail.isLoading ? <Skeleton className="h-4 w-40" /> : !detail.data?.log?.length ? <p className="text-muted">No views or downloads yet.</p> : (
+          {detail.isLoading ? <Skeleton className="h-4 w-40" /> : detail.isError ? <LoadFailure error={detail.error} onRetry={() => detail.refetch()} /> : !detail.data?.log?.length ? <p className="text-muted">No views or downloads yet.</p> : (
             <table className="w-full min-w-[360px]"><thead><tr className="text-left text-muted"><th className="py-1 font-medium">When</th><th className="font-medium">What</th><th className="font-medium">Where</th><th className="font-medium">Browser</th></tr></thead>
               <tbody>{detail.data.log.map((d, i) => <tr key={i}><td className="py-1">{when(d.at)}</td><td>{d.kind === "view" ? "Viewed" : "Downloaded"}</td><td>{[d.region, d.country].filter(Boolean).join(", ") || "Unknown"}</td><td>{d.agent ?? "Unknown"}</td></tr>)}</tbody></table>
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => revoke.mutate()}
+        busy={revoke.isPending}
+        title={`Turn off ${l.name}?`}
+        description="The link stops working and the shared file is deleted for good. You can't undo this."
+        confirmLabel="Turn off and delete"
+      />
     </li>
   );
 }
@@ -178,7 +190,7 @@ function ShareFilesTab() {
           {list.data && <div className="w-48 text-right text-[12px] text-muted"><Meter value={list.data.usage.bytes} max={list.data.usage.cap} label="Storage for shared files" /><span>{sizeOf(list.data.usage.bytes)} of {sizeOf(list.data.usage.cap)} used</span></div>}
         </div>
         <Card className="px-5 py-1">
-          {list.isLoading ? <div className="py-4"><Skeleton className="h-5 w-2/3" /></div> : !list.data?.links.length ? <p className="py-6 text-center text-sm text-muted">No share links yet.</p> : <ul>{list.data.links.map((l) => <LinkRow key={l.id} l={l} />)}</ul>}
+          {list.isLoading ? <div className="py-4"><Skeleton className="h-5 w-2/3" /></div> : list.isError ? <LoadFailure error={list.error} onRetry={() => list.refetch()} className="py-4" /> : !list.data?.links.length ? <p className="py-6 text-center text-sm text-muted">No share links yet.</p> : <ul>{list.data.links.map((l) => <LinkRow key={l.id} l={l} />)}</ul>}
         </Card>
         <p className="mt-3 text-[12px] text-muted">Shared files are deleted when the link expires or is turned off. The activity log keeps the time, the region and the browser, never the full address. Link previews in chat apps are not counted as views.</p>
       </section>
@@ -203,7 +215,12 @@ export function ShareLinksPage() {
   const asked = params.get("tab") as ShareTab | null;
   const active: ShareTab = tabs.find((t) => t.id === asked)?.id ?? tabs[0]?.id ?? "files";
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  if (config.data && (!config.data.tools || (tools.data && !tabs.length))) return <EmptyState title="Secure share is not available" body="Ask your workspace admin about Tools." />;
+  const unavailable = !!config.data && (!config.data.tools || (!!tools.data && !tabs.length));
+  const loadError = config.isError && !config.data
+    ? { error: config.error, retry: () => config.refetch() }
+    : tools.isError && !tools.data
+      ? { error: tools.error, retry: () => tools.refetch() }
+      : null;
   const pick = (id: ShareTab) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", id); if (id !== "requests") n.delete("request"); return n; }, { replace: true });
   const onKey = (e: React.KeyboardEvent) => {
     const i = tabs.findIndex((t) => t.id === active);
@@ -214,18 +231,28 @@ export function ShareLinksPage() {
   const line = TABS.find((t) => t.id === active)?.line ?? TABS[0].line;
   return (
     <ToolsFrame entryKey="share" title="Secure share" description={line} usage={false} testId="share-page">
-      {tabs.length > 1 && (
-        <div role="tablist" aria-label="Secure share" onKeyDown={onKey} className="-mx-1 flex gap-1 overflow-x-auto border-b border-line px-1" data-testid="share-tabs">
-          {tabs.map((t) => (
-            <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} type="button" role="tab" id={`share-tab-${t.id}`} aria-selected={active === t.id} aria-controls={`share-panel-${t.id}`} tabIndex={active === t.id ? 0 : -1}
-              onClick={() => pick(t.id)}
-              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-[14px] font-medium outline-none transition-colors focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 ${active === t.id ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg"}`}>{t.label}</button>
-          ))}
-        </div>
+      {unavailable ? (
+        <EmptyState title="Secure share is not available" body="Ask your workspace admin about Tools." />
+      ) : loadError ? (
+        <LoadFailure block error={loadError.error} onRetry={loadError.retry} />
+      ) : config.isPending || tools.isPending ? (
+        <Skeleton className="h-40 w-full" />
+      ) : (
+        <>
+          {tabs.length > 1 && (
+            <div role="tablist" aria-label="Secure share" onKeyDown={onKey} className="-mx-1 flex gap-1 overflow-x-auto border-b border-line px-1" data-testid="share-tabs">
+              {tabs.map((t) => (
+                <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} type="button" role="tab" id={`share-tab-${t.id}`} aria-selected={active === t.id} aria-controls={`share-panel-${t.id}`} tabIndex={active === t.id ? 0 : -1}
+                  onClick={() => pick(t.id)}
+                  className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-[14px] font-medium outline-none transition-colors focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 ${active === t.id ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg"}`}>{t.label}</button>
+              ))}
+            </div>
+          )}
+          <div role="tabpanel" id={`share-panel-${active}`} aria-labelledby={tabs.length > 1 ? `share-tab-${active}` : undefined}>
+            {active === "requests" ? <RequestsTab /> : active === "secrets" ? <SecretsTab /> : <ShareFilesTab />}
+          </div>
+        </>
       )}
-      <div role="tabpanel" id={`share-panel-${active}`} aria-labelledby={tabs.length > 1 ? `share-tab-${active}` : undefined}>
-        {active === "requests" ? <RequestsTab /> : active === "secrets" ? <SecretsTab /> : <ShareFilesTab />}
-      </div>
     </ToolsFrame>
   );
 }

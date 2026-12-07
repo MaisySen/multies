@@ -201,8 +201,8 @@ function CommentsTab() {
               <div className="flex flex-wrap items-baseline gap-x-2 text-sm"><span className="font-medium">{c.name}</span><span className="text-xs text-subtle">on {c.pageTitle} · {fmt(c.createdAt)}</span></div>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm">{c.body}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {c.status !== "approved" && <Button size="sm" variant="outline" onClick={() => m.mutate({ id: c.id, status: "approved" })}><IconCheck className="h-4 w-4" aria-hidden />{tr("sites3.comments.approve")}</Button>}
-                {c.status !== "rejected" && <Button size="sm" variant="ghost" onClick={() => m.mutate({ id: c.id, status: "rejected" })}>{tr("sites3.comments.reject")}</Button>}
+                {c.status !== "approved" && <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ id: c.id, status: "approved" })}><IconCheck className="h-4 w-4" aria-hidden />{tr("sites3.comments.approve")}</Button>}
+                {c.status !== "rejected" && <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => m.mutate({ id: c.id, status: "rejected" })}>{tr("sites3.comments.reject")}</Button>}
                 <Button size="sm" variant="ghost" onClick={() => setDel(c)}><IconTrash className="h-4 w-4" aria-hidden />{tr("sites3.comments.delete")}</Button>
               </div>
             </div>
@@ -271,7 +271,7 @@ function SettingsTab({ site }: { site: SiteInfo }) {
         <label className="text-sm font-medium" htmlFor="ss-desc">Description</label>
         <Textarea id="ss-desc" rows={2} value={description} maxLength={MAX_DESCRIPTION} onChange={(e) => setDescription(e.target.value)} aria-describedby="ss-desc-hint" />
         <p id="ss-desc-hint" className="text-xs text-subtle">Used for search and shared links when a page has none. {description.length}/{MAX_DESCRIPTION}</p>
-        <div><Button onClick={() => m.mutate({ name, description })} loading={m.isPending}>Save</Button></div>
+        <div><Button onClick={() => m.mutate({ name, description })} loading={m.isPending} disabled={!name.trim()}>Save</Button></div>
       </Card>
       <Card className="p-4"><Switch checked={site.commentsOn} onChange={(v) => m.mutate({ commentsOn: v })} label="Visitors can comment (every comment waits for approval)" /></Card>
       <Card className="grid gap-2 p-4">
@@ -383,7 +383,7 @@ function Editor({ page, site, brandColor }: { page: PageDetail; site: SiteInfo; 
             <MenuItem icon={<IconSettings className="h-4 w-4" />} onSelect={() => setSettings(true)}>Page settings</MenuItem>
             <MenuItem icon={<IconHistory className="h-4 w-4" />} onSelect={() => setVersions(true)}>Versions</MenuItem>
             <MenuItem onSelect={() => setSchedule(true)}>Schedule publish</MenuItem>
-            {(page.status !== "draft" || page.publishAt) && <MenuItem onSelect={() => unpublish.mutate()}>Take offline</MenuItem>}
+            {(page.status !== "draft" || page.publishAt) && <MenuItem disabled={unpublish.isPending} onSelect={() => { if (!unpublish.isPending) unpublish.mutate(); }}>Take offline</MenuItem>}
             {!page.isHome && <MenuItem danger icon={<IconTrash className="h-4 w-4" />} onSelect={() => setConfirmDel(true)}>Delete page</MenuItem>}
           </Menu>
         </>}
@@ -528,7 +528,7 @@ function Versions({ open, onClose, pageId, onRestored }: { open: boolean; onClos
   const rows = q.data?.versions ?? [];
   return (
     <Dialog open={open} onClose={onClose} title="Versions" description="Restoring copies a version into the draft. Visitors see it only after you publish.">
-      {q.isLoading ? <Skeleton className="h-24 w-full" /> : !rows.length ? <p className="text-sm text-muted">No versions yet. Each save and publish adds one.</p> : (
+      {q.isLoading ? <Skeleton className="h-24 w-full" /> : q.isError ? <LoadErrorInline onRetry={() => q.refetch()} /> : !rows.length ? <p className="text-sm text-muted">No versions yet. Each save and publish adds one.</p> : (
         <ul className="divide-y divide-line">
           {rows.map((v) => (
             <li key={v.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">

@@ -152,9 +152,9 @@ function ArticlesTab({ c, onPublish }: { c: CenterOut; onPublish: () => void }) 
   const link = (a: Article) => (c.url ? `${c.url}/a/${a.slug}` : "#");
   const actions = (a: Article) => c.canEdit && (
     <div className="flex flex-wrap items-center justify-end gap-1">
-      {a.docChanged && <Button size="sm" variant="outline" onClick={() => act.mutate({ a, op: "refresh" })} loading={act.isPending && act.variables?.a.id === a.id && act.variables.op === "refresh"}><IconRefresh className="h-3.5 w-3.5" aria-hidden />Update</Button>}
-      <Button size="sm" variant="ghost" onClick={() => act.mutate({ a, op: a.status === "published" ? "unpublish" : "publish" })}>{a.status === "published" ? "Hide" : "Publish"}</Button>
-      <Button size="icon" variant="ghost" aria-label={`Remove ${a.title}`} onClick={() => setDel(a)}><IconTrash className="h-4 w-4" aria-hidden /></Button>
+      {a.docChanged && <Button size="sm" variant="outline" onClick={() => act.mutate({ a, op: "refresh" })} disabled={act.isPending} loading={act.isPending && act.variables?.a.id === a.id && act.variables.op === "refresh"}><IconRefresh className="h-3.5 w-3.5" aria-hidden />Update</Button>}
+      <Button size="sm" variant="ghost" disabled={act.isPending} loading={act.isPending && act.variables?.a.id === a.id && (act.variables.op === "publish" || act.variables.op === "unpublish")} onClick={() => act.mutate({ a, op: a.status === "published" ? "unpublish" : "publish" })}>{a.status === "published" ? "Hide" : "Publish"}</Button>
+      <Button size="icon" variant="ghost" disabled={act.isPending} aria-label={`Remove ${a.title}`} onClick={() => setDel(a)}><IconTrash className="h-4 w-4" aria-hidden /></Button>
     </div>
   );
   const status = (a: Article) => (
@@ -286,9 +286,9 @@ function QuestionDialog({ id, c, onClose }: { id: string; c: CenterOut; onClose:
     <Dialog open onClose={onClose} title={d?.title ?? "Question"} className="sm:max-w-2xl"
       description={d ? <span className="inline-flex flex-wrap items-center gap-2"><Badge tone={d.status === "published" ? "ok" : d.status === "pending" ? "warn" : "neutral"}>{POST_STATUS_LABEL[d.status]}</Badge>{d.authorName && <span>Asked by {d.authorName}</span>}{d.url && d.status === "published" && c.settings?.on && <a className="text-fg underline underline-offset-2 hover:text-brand" href={d.url} target="_blank" rel="noreferrer">Open public page</a>}</span> : undefined}
       footer={d && c.canEdit ? <>
-        <Button variant="danger" onClick={() => setConfirmDel(true)} className="mr-auto"><IconTrash className="h-4 w-4" aria-hidden />Delete</Button>
-        {d.status !== "hidden" && <Button variant="ghost" onClick={() => m.mutate({ op: "status", status: "hidden" })}>Hide</Button>}
-        {d.status !== "published" && <Button onClick={() => m.mutate({ op: "status", status: "published" })} loading={m.isPending && m.variables?.op === "status"}>Approve</Button>}
+        <Button variant="danger" disabled={m.isPending} onClick={() => setConfirmDel(true)} className="mr-auto"><IconTrash className="h-4 w-4" aria-hidden />Delete</Button>
+        {d.status !== "hidden" && <Button variant="ghost" disabled={m.isPending} loading={m.isPending && m.variables?.op === "status" && m.variables.status === "hidden"} onClick={() => m.mutate({ op: "status", status: "hidden" })}>Hide</Button>}
+        {d.status !== "published" && <Button disabled={m.isPending} onClick={() => m.mutate({ op: "status", status: "published" })} loading={m.isPending && m.variables?.op === "status" && m.variables.status === "published"}>Approve</Button>}
       </> : <Button variant="ghost" onClick={onClose}>Close</Button>}>
       {q.isPending ? <div className="space-y-2"><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" /></div> : q.isError ? <p className="text-sm text-bad">{errorMessage(q.error)}</p> : d && <>
         {d.body && <p className="whitespace-pre-wrap break-words text-sm">{d.body}</p>}
@@ -302,19 +302,19 @@ function QuestionDialog({ id, c, onClose }: { id: string; c: CenterOut; onClose:
                 <Badge tone={a.status === "published" ? "ok" : a.status === "pending" ? "warn" : "neutral"}>{POST_STATUS_LABEL[a.status]}</Badge>
                 <span>{a.authorKind === "team" ? `${a.authorName || "Team"} (team)` : a.authorName || "A visitor"}</span><span>{a.votes} votes</span>
                 {c.canEdit && <span className="ml-auto flex flex-wrap gap-1">
-                  {a.status !== "published" && <Button size="sm" variant="outline" onClick={() => m.mutate({ op: "answerStatus", aid: a.id, status: "published" })}>Approve</Button>}
-                  {a.status !== "hidden" && <Button size="sm" variant="ghost" onClick={() => m.mutate({ op: "answerStatus", aid: a.id, status: "hidden" })}>Hide</Button>}
-                  {a.status === "published" && <Button size="sm" variant="ghost" onClick={() => m.mutate({ op: "accept", aid: a.accepted ? null : a.id })}>{a.accepted ? "Unmark best" : "Mark best"}</Button>}
+                  {a.status !== "published" && <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ op: "answerStatus", aid: a.id, status: "published" })}>Approve</Button>}
+                  {a.status !== "hidden" && <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => m.mutate({ op: "answerStatus", aid: a.id, status: "hidden" })}>Hide</Button>}
+                  {a.status === "published" && <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => m.mutate({ op: "accept", aid: a.accepted ? null : a.id })}>{a.accepted ? "Unmark best" : "Mark best"}</Button>}
                 </span>}
               </div>
             </li>
           ))}
           {!d.answers.length && <li className="p-3 text-sm text-muted">Be the first to answer.</li>}
         </ul>
-        <form className="mt-4" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 2) m.mutate({ op: "answer" }); }}>
+        <form className="mt-4" onSubmit={(e) => { e.preventDefault(); if (!m.isPending && text.trim().length >= 2) m.mutate({ op: "answer" }); }}>
           <label className="block text-sm font-medium" htmlFor="hc-answer">Answer as the team</label>
-          <Textarea id="hc-answer" className="mt-1" rows={3} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a clear answer" onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && text.trim().length >= 2) m.mutate({ op: "answer" }); }} />
-          <div className="mt-2 flex items-center justify-between gap-2"><span className="text-xs text-subtle">Team answers show at once. Ctrl Enter posts.</span><Button type="submit" size="sm" disabled={text.trim().length < 2} loading={m.isPending && m.variables?.op === "answer"}>Post answer</Button></div>
+          <Textarea id="hc-answer" className="mt-1" rows={3} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a clear answer" onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !m.isPending && text.trim().length >= 2) { e.preventDefault(); m.mutate({ op: "answer" }); } }} />
+          <div className="mt-2 flex items-center justify-between gap-2"><span className="text-xs text-subtle">Team answers show at once. Ctrl Enter posts.</span><Button type="submit" size="sm" disabled={m.isPending || text.trim().length < 2} loading={m.isPending && m.variables?.op === "answer"}>Post answer</Button></div>
         </form>
       </>}
       <ConfirmDialog open={confirmDel} onClose={() => setConfirmDel(false)} onConfirm={() => m.mutate({ op: "delete" })} title="Delete this question?" description="The question and its answers are removed for good." busy={m.isPending} />

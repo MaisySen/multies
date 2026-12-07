@@ -409,8 +409,9 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
   const tiktokPicked = chosen.some((a) => a.app === "tiktok") && (format === "video" || format === "story");
   const leftOut = checks.filter((c) => c.state === "out").length;
   const whenMs = new Date(at).getTime();
-  const tooSoon = later && whenMs < Date.now() + 60_000;
-  const tooFar = later && whenMs > Date.now() + SOCIAL_MAX_AHEAD_DAYS * 86_400_000;
+  const invalidTime = later && !Number.isFinite(whenMs);
+  const tooSoon = later && !invalidTime && whenMs < Date.now() + 60_000;
+  const tooFar = later && !invalidTime && whenMs > Date.now() + SOCIAL_MAX_AHEAD_DAYS * 86_400_000;
   const hasContent = text.trim().length > 0 || images.length > 0;
 
   const slots = useQuery({
@@ -425,7 +426,7 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
     texts: Object.fromEntries(Object.entries(texts).filter(([app, v]) => v.trim() && v.trim() !== text.trim() && apps.includes(app))),
     images: usesImages ? images.map((i) => (i.mediaId ? { mediaId: i.mediaId } : i.upload!)) : [],
     targets: targets.map((a) => ({ accountId: a.id, target: picked[a.id] || null, targetName: names[a.id] || null })),
-    runAt: later ? new Date(at).toISOString() : null,
+    runAt: later && Number.isFinite(whenMs) ? new Date(at).toISOString() : null,
     extras: { firstComment: firstComment.trim() || null, poll: apps.includes("linkedin") && poll ? poll : null, linkCard, ...(p3on && apps.includes("pinterest") && (pin.title || pin.link || pin.alt) ? { pin } : {}) },
     campaign: campaign.trim() || null,
     evergreen,
@@ -475,7 +476,7 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
   const optimised = preparing ? "Preparing your photo for posting" : shrunk.length === 1 ? shrunk[0]!.note! : shrunk.length > 1 ? `${shrunk.length} photos optimised for posting` : null;
 
   const primaryMode: "send" | "submit" = canPublish ? "send" : "submit";
-  const blocked = !hasContent || (!sendable.length && !tiktokPicked) || tooSoon || tooFar;
+  const blocked = !hasContent || (!sendable.length && !tiktokPicked) || invalidTime || tooSoon || tooFar;
   const submit = () => {
     if (save.isPending) return;
     if (!sendable.length && tiktokPicked) { setTiktokOpen(true); return; }
@@ -702,13 +703,15 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
           <Checks checks={checks} accounts={accounts} fix={(id) => { const a = chosen.find((x) => x.id === id); return a && a.needsTarget && a.account && !(picked[id] ?? "").trim() ? targetField(a, "check") : null; }} />
 
           <div className="space-y-3 border-t border-line pt-4">
-            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={tr("social.when")}>
-              {([["now", "Now"], ["later", "Later"]] as const).map(([k, l]) => (
-                <button key={k} type="button" role="radio" aria-checked={(k === "later") === later} onClick={() => setLater(k === "later")} data-testid={`when-${k}`}
-                  className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium sm:min-h-9", (k === "later") === later ? "bg-fill text-fg" : "text-muted hover:bg-hover")}>
-                  {k === "now" ? <IconSend className="h-4 w-4" aria-hidden /> : <IconClock className="h-4 w-4" aria-hidden />}{l}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2" role="radiogroup" aria-label={tr("social.when")}>
+                {([["now", "Now"], ["later", "Later"]] as const).map(([k, l]) => (
+                  <button key={k} type="button" role="radio" aria-checked={(k === "later") === later} onClick={() => setLater(k === "later")} data-testid={`when-${k}`}
+                    className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium sm:min-h-9", (k === "later") === later ? "bg-fill text-fg" : "text-muted hover:bg-hover")}>
+                    {k === "now" ? <IconSend className="h-4 w-4" aria-hidden /> : <IconClock className="h-4 w-4" aria-hidden />}{l}
+                  </button>
+                ))}
+              </div>
               {later && <Input type="datetime-local" aria-label={tr("social.post_at")} value={at} min={localInput(new Date())} onChange={(e) => setAt(e.target.value)} className="h-9 w-auto text-sm" data-testid="social-at" />}
               {later && (slots.data?.slots.length ? (
                 <Button type="button" variant="outline" size="sm" onClick={() => setAt(localInput(new Date(slots.data!.slots[0]!)))} data-testid="next-slot">
@@ -717,6 +720,7 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
               ) : slots.data && !slots.data.hasSlots ? <Link to="/app/social?slots=1" className="text-[12.5px] font-medium text-muted max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 hover:text-fg">{tr("social.set_weekly_time_slots")}</Link> : null)}
             </div>
             {later && p3on && <BestTimeChips apps={apps.filter((a) => a !== "tiktok")} onPick={(iso) => setAt(localInput(new Date(iso)))} />}
+            {invalidTime && <p className="text-[12.5px] text-warn" data-testid="invalid-time-hint">Pick a valid date and time to schedule this post.</p>}
             {tooSoon && <p className="text-[12.5px] text-warn">{tr("social.pick_a_time_at_least_a_minute_from_now")}</p>}
             {tooFar && <p className="text-[12.5px] text-warn">{tr("social.posts_can_be_set_up_to_social_max_ahead_days_day", { SOCIAL_MAX_AHEAD_DAYS })}</p>}
             {leftOut > 0 && sendable.length > 0 && <p className="text-[12.5px] text-muted" data-testid="left-out-note">{leftOut === 1 ? tr("social.1_account_is_left_out") : `${leftOut} accounts are left out`}{tr("social.the_rest_get_the_post")}</p>}

@@ -62,7 +62,7 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
       <div className={embedded ? "mb-4 flex flex-wrap items-center justify-between gap-2" : ""}>
       <div role="tablist" aria-label={embedded ? tr("automations.tab.rules") : tr("automations.title")} className={`${embedded ? "" : "mb-5 "}inline-flex rounded-lg border border-line bg-surface p-0.5 text-[13px]`}>
         {(["rules", "recipes"] as const).map((k) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 font-medium ${tab === k ? "bg-brand text-white" : "text-muted hover:text-fg"}`}>{k === "rules" ? tr("automations.your_rules") : tr("automations.recipes")}</button>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 font-medium ${tab === k ? "bg-brand text-white" : "text-muted hover:text-fg"}`}>{k === "rules" ? tr("automations.your_rules") : tr("automations.recipes")}</button>
         ))}
       </div>
         {embedded && <Button onClick={() => setEditing({ trigger: "email_received", action: "create_task", conditions: {}, actionConfig: {} })}><IconPlus className="h-4 w-4" />{tr("automations.new_rule")}</Button>}
@@ -75,12 +75,12 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
                 {q.data!.automations.map((r) => (
                   <div key={r.id} className="flex items-start gap-3 p-4">
                     <Switch checked={r.enabled} onChange={() => void toggle(r)} label={`Turn ${r.name} ${r.enabled ? "off" : "on"}`} />
-                    <button className="min-w-0 flex-1 text-left" onClick={() => setEditing(r)}>
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(r)}>
                       <div className="text-[14px] font-medium">{r.name}</div>
                       <p className="mt-0.5 text-[13px] text-muted">{describe(r, names)}</p>
                       <p className="mt-1 text-[12px] text-subtle">Ran {r.runCount} {r.runCount === 1 ? "time" : "times"}{r.lastRunAt && `, last ${timeAgo(r.lastRunAt)}`}{r.lastError && <span className="text-bad"> · {r.lastError}</span>}</p>
                     </button>
-                    <button onClick={() => setConfirmDelete(r)} className="rounded p-1 text-subtle hover:text-bad" aria-label={`Delete ${r.name}`}><IconTrash className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => setConfirmDelete(r)} className="rounded p-1 text-subtle hover:text-bad" aria-label={`Delete ${r.name}`}><IconTrash className="h-4 w-4" /></button>
                   </div>
                 ))}
               </Card>
@@ -95,7 +95,7 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
               <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("automations.recipes")}</h2>
               <ul className="space-y-2">
                 {q.data!.recipes.map((r) => (
-                  <li key={r.key}><button onClick={() => setEditing({ ...r })} className="w-full rounded-lg border border-line bg-surface p-3 text-left text-[13px] hover:border-line-strong">
+                  <li key={r.key}><button type="button" onClick={() => setEditing({ ...r })} className="w-full rounded-lg border border-line bg-surface p-3 text-left text-[13px] hover:border-line-strong">
                     <span className="flex items-center gap-1.5 font-medium"><IconZap className="h-3.5 w-3.5 text-brand-hover" />{r.name}</span>
                   </button></li>
                 ))}

@@ -325,7 +325,7 @@ export function TasksPage() {
           </Select>
           <div role="tablist" aria-label={tr("tasks.view")} className="flex rounded-lg bg-fill p-0.5 max-sm:hidden">
             {VIEWS.map((v) => (
-              <button key={v.id} role="tab" aria-selected={view === v.id} aria-label={v.label} onClick={() => { storeTaskView(v.id); set({ view: v.id }); }}
+              <button key={v.id} type="button" role="tab" aria-selected={view === v.id} aria-label={v.label} onClick={() => { storeTaskView(v.id); set({ view: v.id }); }}
                 className={cn("inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] sm:min-h-0 sm:min-w-0", view === v.id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")}>
                 <v.icon className="h-3.5 w-3.5" /><span className="hidden sm:inline">{v.label}</span>
               </button>
@@ -567,7 +567,16 @@ export function templateStatuses(t: ProjectTemplate): { id: string; name: string
   return rows.map(([name, category, color], position) => ({ id: "", name, category, color, position }));
 }
 
-const SWATCHES = ["#8e8e93", "#5b7fa6", "#4f8a8b", "#5e8c61", "#a3824a", "#a65e5e", "#7d6b9e", "#6e6e73"];
+const SWATCHES: { color: string; label: string }[] = [
+  { color: "#8e8e93", label: "Grey" },
+  { color: "#5b7fa6", label: "Blue" },
+  { color: "#4f8a8b", label: "Teal" },
+  { color: "#5e8c61", label: "Green" },
+  { color: "#a3824a", label: "Amber" },
+  { color: "#a65e5e", label: "Red" },
+  { color: "#7d6b9e", label: "Purple" },
+  { color: "#6e6e73", label: "Dark grey" },
+];
 
 function ProjectDialog({ project, defaultUnitId = null, onClose, onSaved }: { project: Project | null; defaultUnitId?: string | null; onClose: () => void; onSaved: (p: Project) => void }) {
   const qc = useQueryClient();
@@ -648,16 +657,16 @@ function ProjectDialog({ project, defaultUnitId = null, onClose, onSaved }: { pr
           <ul className="space-y-2">
             {statuses.map((s, i) => (
               <li key={i} className="flex items-center gap-2">
-                <Menu align="start" trigger={<button className="h-5 w-5 shrink-0 rounded-full border border-line-strong" style={{ background: tone(s.color) }} aria-label={`Colour for ${s.name}`} />}>
-                  <div className="flex gap-1 p-2">{SWATCHES.map((c) => <button key={c} className="h-5 w-5 rounded-full" style={{ background: c }} aria-label={c} onClick={() => setStatuses((x) => x.map((y, j) => (j === i ? { ...y, color: c } : y)))} />)}</div>
+                <Menu align="start" trigger={<button type="button" className="h-5 w-5 shrink-0 rounded-full border border-line-strong" style={{ background: tone(s.color) }} aria-label={`Colour for ${s.name}`} />}>
+                  <div className="flex gap-1 p-2">{SWATCHES.map((c) => <button key={c.color} type="button" className="h-5 w-5 rounded-full" style={{ background: c.color }} aria-label={c.label} onClick={() => setStatuses((x) => x.map((y, j) => (j === i ? { ...y, color: c.color } : y)))} />)}</div>
                 </Menu>
                 <Input aria-label={tr("tasks.status_name")} value={s.name} onChange={(e) => setStatuses((x) => x.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} className="h-8 text-[13px]" />
                 <Select aria-label={tr("tasks.status_group")} value={s.category} onChange={(e) => setStatuses((x) => x.map((y, j) => (j === i ? { ...y, category: e.target.value as Category } : y)))} className="h-8 w-28! text-[13px]">
                   <option value="todo">{tr("tasks.to_do")}</option><option value="doing">{tr("tasks.doing")}</option><option value="done">{tr("common.done")}</option>
                 </Select>
-                <button disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label={tr("tasks.move_up")}><IconChevronUp className="h-4 w-4" /></button>
-                <button disabled={i === statuses.length - 1} onClick={() => move(i, 1)} className="rounded p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label={tr("tasks.move_down")}><IconChevronDown className="h-4 w-4" /></button>
-                <button disabled={statuses.length <= 1} onClick={() => setStatuses((x) => x.filter((_, j) => j !== i))} className="rounded p-1 text-subtle hover:text-bad disabled:opacity-30" aria-label={`Remove ${s.name}`}><IconTrash className="h-4 w-4" /></button>
+                <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label={tr("tasks.move_up")}><IconChevronUp className="h-4 w-4" /></button>
+                <button type="button" disabled={i === statuses.length - 1} onClick={() => move(i, 1)} className="rounded p-1 text-subtle hover:text-fg disabled:opacity-30" aria-label={tr("tasks.move_down")}><IconChevronDown className="h-4 w-4" /></button>
+                <button type="button" disabled={statuses.length <= 1} onClick={() => setStatuses((x) => x.filter((_, j) => j !== i))} className="rounded p-1 text-subtle hover:text-bad disabled:opacity-30" aria-label={`Remove ${s.name}`}><IconTrash className="h-4 w-4" /></button>
               </li>
             ))}
           </ul>

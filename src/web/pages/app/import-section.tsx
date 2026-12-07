@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, ApiError } from "@/web/lib/api";
+import { api, errorMessage } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { useOpenableMailboxes, useMe } from "@/web/lib/queries";
+import { isWorkspaceAdminRole } from "@/shared/roles";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Badge, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { timeAgo } from "@/web/lib/format";
 import { Section } from "./settings";
@@ -21,7 +25,7 @@ const LABEL = { queued: "Waiting to start", running: "Copying", done: "Done", fa
 export function ImportSection() {
   const me = useMe();
   const qc = useQueryClient();
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const info = useQuery({ queryKey: ["imports"], queryFn: () => api.get<ImportsInfo>("/imports"), enabled: isAdmin,
     refetchInterval: (q) => (q.state.data?.imports.some((j) => j.status === "queued" || j.status === "running") ? 5000 : false) });
   const mailboxes = useOpenableMailboxes(); // PRIV1b (WC5): only mailboxes this person can open
@@ -35,9 +39,11 @@ export function ImportSection() {
   const provider = info.data?.providers.find((p) => p.id === f.provider);
   return (
     <Section id="import" title="Import old mail" description="Copy mail from Gmail, Outlook or another IMAP server into a mailbox. It runs in the background, and running it again only adds new mail.">
-      {info.isPending ? <Skeleton className="h-24" /> : (
+      {info.isPending ? <Skeleton className="h-24" /> : info.isError && !info.data ? (
+        <LoadFailure error={info.error} onRetry={() => info.refetch()} />
+      ) : (
         <div className="space-y-5">
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!start.isPending) start.mutate(); }}>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="From">{(p) => <Select {...p} value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value as Provider["id"] })}>{info.data?.providers.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select>}</Field>
               <Field label="Into mailbox">{(p) => <Select {...p} value={f.mailboxId} onChange={(e) => setF({ ...f, mailboxId: e.target.value })}>{mailboxes.data?.map((m) => <option key={m.id} value={m.id}>{m.address}</option>)}</Select>}</Field>
@@ -45,7 +51,7 @@ export function ImportSection() {
               <Field label="App password" hint={provider?.help}>{(p) => <Input {...p} type="password" autoComplete="new-password" value={f.appPassword} onChange={(e) => setF({ ...f, appPassword: e.target.value })} />}</Field>
               {f.provider === "imap" && <Field label="IMAP server">{(p) => <Input {...p} value={f.sourceHost} onChange={(e) => setF({ ...f, sourceHost: e.target.value })} placeholder="imap.example.com" />}</Field>}
             </div>
-            {start.error instanceof ApiError && <p className="text-sm text-bad">{start.error.message}</p>}
+            {start.error && <p className="text-sm text-bad" role="alert">{errorMessage(start.error, "Could not start import. Try again.")}</p>}
             <Button type="submit" size="sm" loading={start.isPending} disabled={!f.sourceUser || !f.appPassword || !mailboxes.data?.length}>Start import</Button>
           </form>
           {!!info.data?.imports.length && (
@@ -55,7 +61,7 @@ export function ImportSection() {
                   <span className="min-w-0 flex-1 truncate">{j.sourceUser} <span className="text-subtle">into {mailboxes.data?.find((m) => m.id === j.mailboxId)?.address ?? "a mailbox"}</span></span>
                   <Badge tone={TONE[j.status]} dot>{LABEL[j.status]}</Badge>
                   <span className="text-xs tabular-nums text-subtle">{j.messagesDone}{j.messagesTotal ? ` of ${j.messagesTotal}` : ""} messages, {timeAgo(j.createdAt)}</span>
-                  {(j.status === "queued" || j.status === "running") && <Button size="sm" variant="ghost" onClick={() => cancel.mutate(j.id)}>Cancel</Button>}
+                  {(j.status === "queued" || j.status === "running") && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate(j.id)}>Cancel</Button>}
                   {j.error && <p className="w-full text-xs text-bad">{j.error}</p>}
                 </li>
               ))}
@@ -79,8 +85,14 @@ interface XeroInfo {
 export function XeroSection() {
   const me = useMe();
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const info = useQuery({ queryKey: ["integrations"], queryFn: async () => (await api.get<{ xero: XeroInfo }>("/integrations")).xero });
-  const off = useMutation({ mutationFn: () => api.del("/integrations/xero"), onSuccess: () => qc.invalidateQueries({ queryKey: ["integrations"] }), onError: (e) => showError(e as Error) });
+  const off = useMutation({
+    mutationFn: () => api.del("/integrations/xero"),
+    onSuccess: () => { setConfirmDisconnect(false); void qc.invalidateQueries({ queryKey: ["integrations"] }); toast.success("Xero disconnected."); },
+    onError: (e) => showError(e as Error),
+  });
   const test = useMutation({
     mutationFn: () => api.post<{ ok: boolean; tenantName: string | null; message: string }>("/integrations/xero/test", {}),
     onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
@@ -95,13 +107,16 @@ export function XeroSection() {
     onError: (e) => showError(e as Error),
   });
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const state = params.get("xero");
+    const state = searchParams.get("xero");
+    if (!state) return;
     if (state === "connected") toast.success("Xero connected.");
     else if (state === "failed") toast.error("Could not finish connecting Xero. Try again.");
-  }, []);
+    const next = new URLSearchParams(searchParams);
+    next.delete("xero");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   if (!info.data?.configured) return null;
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const tenants = info.data.tenants ?? [];
   return (
     <Section id="xero" title="Xero" description="See unpaid invoices when you write a reminder. Multies only reads invoices and contacts.">
@@ -120,10 +135,19 @@ export function XeroSection() {
             <span>{info.data.tenantName}</span>
           )}
           {isAdmin && <Button size="sm" variant="secondary" loading={test.isPending} onClick={() => test.mutate()}>Test</Button>}
-          {isAdmin && <Button size="sm" variant="ghost" loading={off.isPending} onClick={() => off.mutate()}>Disconnect</Button>}
+          {isAdmin && <Button size="sm" variant="ghost" disabled={off.isPending} onClick={() => setConfirmDisconnect(true)}>Disconnect</Button>}
         </div>
       ) : isAdmin ? <a className="inline-flex items-center rounded-lg border border-line px-3 py-1.5 text-sm font-medium hover:bg-hover" href="/api/integrations/xero/connect">Connect Xero</a>
         : <p className="text-sm text-muted">An admin can connect Xero.</p>}
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onClose={() => setConfirmDisconnect(false)}
+        onConfirm={() => off.mutate()}
+        busy={off.isPending}
+        title="Disconnect Xero?"
+        description="Unpaid invoices from Xero will no longer show in reminders until you connect again."
+        confirmLabel="Disconnect"
+      />
     </Section>
   );
 }

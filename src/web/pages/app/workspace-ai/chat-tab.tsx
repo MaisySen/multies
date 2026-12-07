@@ -13,6 +13,8 @@ import { api, ApiError, errorMessage } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
+import { Dialog } from "@/web/components/ui/dialog";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Badge, Card, CopyButton, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
 import {
@@ -357,7 +359,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
 
       {(m.status === "answered" || m.status === "partial") && listed.length > 0 && (
         <div>
-          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Verified Sources</h3>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Verified Sources</h2>
           {listed.some((s) => s.flagged) && (
             <p role="note" data-testid="ask-injection-warning" className="mt-1.5 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-fg">
               One or more retrieved items contained instruction text. They were fenced and treated strictly as data.
@@ -382,7 +384,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
 
       {proposals.length > 0 && (
         <div className="space-y-2" data-testid="ask-proposals">
-          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Action Proposals (Requires Approval)</h3>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Action Proposals (Requires Approval)</h2>
           {proposals.map((p) => (
             <ProposalCard key={p.id} p={p} projects={projects.data ?? []} onDone={() => void qc.invalidateQueries({ queryKey: ["ask-thread"] })} />
           ))}
@@ -391,7 +393,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
 
       {m.cards.length > 0 && (
         <div className="space-y-2" data-testid="ask-cards">
-          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Suggested changes</h3>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Suggested changes</h2>
           {m.cards.map((c) => (
             <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-elevated px-3 py-2.5" data-testid="ask-card" data-state={c.status}>
               <div className="min-w-0 flex-1">
@@ -465,6 +467,7 @@ export function WorkspaceAiChatTab({
   const [skillId, setSkillId] = useState("");
   const [memoryConsent, setMemoryConsent] = useState(true);
   const [sheet, setSheet] = useState(false);
+  const [confirmDeleteThread, setConfirmDeleteThread] = useState<WorkspaceThreadSummary | null>(null);
   const [notice, setNotice] = useState<{ kind: "limit" | "saved"; docId?: string } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [streamQuestion, setStreamQuestion] = useState("");
@@ -521,6 +524,7 @@ export function WorkspaceAiChatTab({
   const removeThread = useMutation({
     mutationFn: (id: string) => api.del(`/ask/threads/${encodeURIComponent(id)}`),
     onSuccess: (_r, id) => {
+      setConfirmDeleteThread(null);
       if (id === threadId) setParams({}, { replace: true });
       void qc.invalidateQueries({ queryKey: ["ask-threads"] });
     },
@@ -605,6 +609,7 @@ export function WorkspaceAiChatTab({
     try {
       let finalPayload: StreamResultPayload | null = null;
       let errPayload: string | null = null;
+      let httpError: ApiError | null = null;
       let streamBroken = false;
 
       try {
@@ -616,65 +621,71 @@ export function WorkspaceAiChatTab({
           body: JSON.stringify(reqBody),
         });
 
-        if (!res.ok || !res.body) {
-          const json = await res.json().catch(() => ({})) as { error?: { message?: string } };
-          throw new Error(json.error?.message || `Request failed (${res.status})`);
-        }
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({})) as { error?: { code?: string; message?: string } };
+          httpError = new ApiError(
+            res.status,
+            json.error?.code ?? "error",
+            json.error?.message || "The answer failed. Try again in a moment.",
+          );
+        } else if (!res.body) {
+          streamBroken = true;
+        } else {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = "";
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let sep = buf.indexOf("\n\n");
-          while (sep >= 0) {
-            const chunk = buf.slice(0, sep);
-            buf = buf.slice(sep + 2);
-            let evName = "message";
-            const dataLines: string[] = [];
-            for (const line of chunk.split("\n")) {
-              if (line.startsWith("event:")) evName = line.slice(6).trim();
-              else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
-            }
-            if (dataLines.length) {
-              try {
-                const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
-                if (evName === "delta" && typeof parsed.text === "string") {
-                  setStreamText((prev) => prev + parsed.text);
-                } else if (evName === "tool_start") {
-                  const tool = String(parsed.tool ?? "tool");
-                  const label = String(parsed.label ?? tool);
-                  setStreamText("");
-                  setStreamTools((prev) => [...prev, { id: `${tool}-${prev.length}`, tool, label, done: false }]);
-                } else if (evName === "tool_done") {
-                  const tool = String(parsed.tool ?? "");
-                  setStreamTools((prev) => {
-                    let targetIdx = prev.findIndex((t) => !t.done && t.tool === tool);
-                    if (targetIdx < 0) {
-                      for (let i = prev.length - 1; i >= 0; i--) {
-                        if (!prev[i].done) { targetIdx = i; break; }
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            let sep = buf.indexOf("\n\n");
+            while (sep >= 0) {
+              const chunk = buf.slice(0, sep);
+              buf = buf.slice(sep + 2);
+              let evName = "message";
+              const dataLines: string[] = [];
+              for (const line of chunk.split("\n")) {
+                if (line.startsWith("event:")) evName = line.slice(6).trim();
+                else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+              }
+              if (dataLines.length) {
+                try {
+                  const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+                  if (evName === "delta" && typeof parsed.text === "string") {
+                    setStreamText((prev) => prev + parsed.text);
+                  } else if (evName === "tool_start") {
+                    const tool = String(parsed.tool ?? "tool");
+                    const label = String(parsed.label ?? tool);
+                    setStreamText("");
+                    setStreamTools((prev) => [...prev, { id: `${tool}-${prev.length}`, tool, label, done: false }]);
+                  } else if (evName === "tool_done") {
+                    const tool = String(parsed.tool ?? "");
+                    setStreamTools((prev) => {
+                      let targetIdx = prev.findIndex((t) => !t.done && t.tool === tool);
+                      if (targetIdx < 0) {
+                        for (let i = prev.length - 1; i >= 0; i--) {
+                          if (!prev[i].done) { targetIdx = i; break; }
+                        }
                       }
-                    }
-                    if (targetIdx < 0) return prev;
-                    return prev.map((t, idx) => idx === targetIdx ? {
-                      ...t,
-                      done: true,
-                      ok: parsed.ok !== false,
-                      ms: typeof parsed.ms === "number" ? parsed.ms : undefined,
-                      matchCount: typeof parsed.matchCount === "number" ? parsed.matchCount : undefined,
-                    } : t);
-                  });
-                } else if (evName === "result") {
-                  finalPayload = parsed as unknown as StreamResultPayload;
-                } else if (evName === "error") {
-                  errPayload = String(parsed.message ?? "Failed to answer.");
-                }
-              } catch { /* ignore partial JSON frame */ }
+                      if (targetIdx < 0) return prev;
+                      return prev.map((t, idx) => idx === targetIdx ? {
+                        ...t,
+                        done: true,
+                        ok: parsed.ok !== false,
+                        ms: typeof parsed.ms === "number" ? parsed.ms : undefined,
+                        matchCount: typeof parsed.matchCount === "number" ? parsed.matchCount : undefined,
+                      } : t);
+                    });
+                  } else if (evName === "result") {
+                    finalPayload = parsed as unknown as StreamResultPayload;
+                  } else if (evName === "error") {
+                    errPayload = String(parsed.message ?? "Failed to answer.");
+                  }
+                } catch { /* ignore partial JSON frame */ }
+              }
+              sep = buf.indexOf("\n\n");
             }
-            sep = buf.indexOf("\n\n");
           }
         }
       } catch (innerErr) {
@@ -684,11 +695,12 @@ export function WorkspaceAiChatTab({
       }
 
       if (ctrl.signal.aborted) return;
+      if (httpError) throw httpError;
       if (!finalPayload && (streamBroken || !errPayload)) {
         finalPayload = await api.post<StreamResultPayload>("/ask", reqBody);
         errPayload = null;
       }
-      if (errPayload) throw new Error(errPayload);
+      if (errPayload) throw new ApiError(400, "stream_error", errPayload);
       if (finalPayload) await applyResultPayload(finalPayload);
     } catch (err) {
       if (ctrl.signal.aborted) return;
@@ -735,14 +747,16 @@ export function WorkspaceAiChatTab({
   const allPrompts: (PromptItem & { mine: boolean })[] = [...builtInPrompts, ...minePrompts];
   const messages = thread.data?.messages ?? [];
 
-  const historySidebar = (
+  const renderHistorySidebar = (inDialog: boolean) => (
     <div className="space-y-2.5" data-testid="ask-history">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold text-fg">Conversations</h2>
+      <div className={cn("flex items-center gap-2", inDialog ? "justify-end" : "justify-between")}>
+        {!inDialog && <h2 className="text-[13px] font-semibold text-fg">Conversations</h2>}
         <Button size="sm" variant="secondary" onClick={startNewChat} data-testid="ask-new">New chat</Button>
       </div>
       <Input type="search" value={hq} onChange={(e) => setHq(e.target.value)} placeholder="Search conversations" aria-label="Search conversations" data-testid="ask-history-search" />
-      {threads.isPending ? <Skeleton className="h-24 rounded-lg" /> : (threads.data?.threads.length ?? 0) === 0 ? (
+      {threads.isPending ? <Skeleton className="h-24 rounded-lg" /> : threads.isError && !threads.data ? (
+        <LoadErrorInline onRetry={() => void threads.refetch()} className="py-2" />
+      ) : (threads.data?.threads.length ?? 0) === 0 ? (
         <p className="px-1 py-3 text-xs text-subtle" data-testid="ask-history-empty">
           {hq ? "No conversations match." : "Your private Workspace AI conversations appear here."}
         </p>
@@ -761,8 +775,9 @@ export function WorkspaceAiChatTab({
               </button>
               <button
                 type="button"
-                onClick={() => removeThread.mutate(t.id)}
-                className={`mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-subtle hover:text-fg ${ring}`}
+                onClick={() => setConfirmDeleteThread(t)}
+                disabled={removeThread.isPending}
+                className={`mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-subtle hover:text-fg disabled:pointer-events-none disabled:opacity-40 max-sm:h-11 max-sm:w-11 ${ring}`}
                 aria-label={`Delete ${t.title}`}
               >
                 <IconClose className="h-3.5 w-3.5" aria-hidden />
@@ -939,7 +954,7 @@ export function WorkspaceAiChatTab({
             maxLength={1000}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={threadId ? "Ask a follow-up question or request a Triage task proposal..." : "Example: How many high or urgent overdue tickets are open in DOKO, or summarize our release blockers"}
+            placeholder={threadId ? "Ask a follow-up question or request a Triage task proposal..." : "Example: How many high or urgent overdue tickets are open in Acme, or summarize our release blockers"}
             data-testid="ask-box"
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -983,7 +998,8 @@ export function WorkspaceAiChatTab({
                     <button
                       type="button"
                       onClick={() => dropPrompt.mutate(p.id)}
-                      className={`mr-1 grid h-7 w-7 place-items-center rounded-full text-subtle hover:text-fg ${ring}`}
+                      disabled={dropPrompt.isPending}
+                      className={`mr-1 grid h-7 w-7 place-items-center rounded-full text-subtle hover:text-fg disabled:pointer-events-none disabled:opacity-40 max-sm:h-11 max-sm:w-11 ${ring}`}
                       aria-label={`Remove prompt ${p.title}`}
                     >
                       <IconClose className="h-3 w-3" aria-hidden />
@@ -996,21 +1012,28 @@ export function WorkspaceAiChatTab({
         )}
       </div>
 
-      {!sheet && <aside className="hidden 2xl:block" aria-label="Conversations">{historySidebar}</aside>}
+      {!sheet && <aside className="hidden 2xl:block" aria-label="Conversations">{renderHistorySidebar(false)}</aside>}
 
-      {sheet && (
-        <div className="fixed inset-0 z-50 2xl:hidden" role="dialog" aria-modal="true" aria-label="Conversations">
-          <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close history" onClick={() => { setSheet(false); requestAnimationFrame(() => historyBtn.current?.focus()); }} />
-          <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-pop sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[360px] sm:rounded-none sm:rounded-l-2xl">
-            <div className="mb-2 flex justify-end">
-              <button type="button" onClick={() => setSheet(false)} className={`grid h-10 w-10 place-items-center rounded-lg text-subtle hover:text-fg ${ring}`} aria-label="Close history">
-                <IconClose className="h-4 w-4" aria-hidden />
-              </button>
-            </div>
-            {historySidebar}
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={sheet}
+        onClose={() => setSheet(false)}
+        title="Conversations"
+        returnFocus={() => historyBtn.current}
+        className="2xl:hidden"
+      >
+        {renderHistorySidebar(true)}
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmDeleteThread}
+        onClose={() => setConfirmDeleteThread(null)}
+        onConfirm={() => { if (confirmDeleteThread) removeThread.mutate(confirmDeleteThread.id); }}
+        busy={removeThread.isPending}
+        title={`Delete "${confirmDeleteThread?.title ?? "this conversation"}"?`}
+        description="This conversation and its messages will be permanently deleted."
+        confirmLabel="Delete"
+        tone="danger"
+      />
     </div>
   );
 }

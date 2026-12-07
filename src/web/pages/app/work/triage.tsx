@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { IconAgent, IconCheck, IconClipboardList, IconClock, IconClose, IconCode, IconCopy, IconExternalLink, IconInbox, IconMail, IconMessageCircle, IconSearch, IconTodo } from "@/web/components/ui/icon";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
 import { Card, EmptyState, Kbd, PageHeader, Skeleton } from "@/web/components/ui/misc";
@@ -19,7 +20,7 @@ import { timeAgo } from "@/web/lib/format";
 import { showError } from "@/web/lib/show-error";
 import { useAssignees, useProjects, type Task } from "./data";
 import { TriageCommentBar, type CommentMode } from "./triage-comment-r33";
-import { LoadError } from "@/web/components/load-error-t1g";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { TriageOffHint } from "./triage-off-hint-w2"; // Round 2 (PR 24)
 
 type TriageSource = "mail" | "form" | "api" | "chat" | "agent";
@@ -64,6 +65,7 @@ export function TriagePage() {
   const [statusId, setStatusId] = useState("");
   const [assignee, setAssignee] = useState("");
   const [busy, setBusy] = useState(false);
+  const [bulkDeclining, setBulkDeclining] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [merging, setMerging] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
@@ -133,7 +135,7 @@ export function TriagePage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.metaKey || e.ctrlKey || e.altKey || declining || merging || snoozing || busy || commenting) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || declining || bulkDeclining || merging || snoozing || busy || commenting) return;
       if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
       if (!e.key) return;
       const k = e.key.toLowerCase();
@@ -145,7 +147,7 @@ export function TriagePage() {
       else if (k === "d") { e.preventDefault(); setCommenting("decline"); }
       else if (k === "h") { e.preventDefault(); if (view === "snoozed") void act(current, { action: "unsnooze" }, `${current.ref} is back in Triage`, "unsnooze"); else setSnoozing(true); }
       else if (k === "m") { e.preventDefault(); setMerging(true); }
-      else if (k === "o" || e.key === "Enter") { e.preventDefault(); open(current); }
+      else if (k === "o" || (e.key === "Enter" && !["BUTTON", "A"].includes(t?.tagName ?? ""))) { e.preventDefault(); open(current); }
       else if (k === "x") { e.preventDefault(); setSelected((s) => { const n = new Set(s); if (n.has(current.id)) n.delete(current.id); else n.add(current.id); return n; }); }
     };
     window.addEventListener("keydown", onKey);
@@ -186,7 +188,7 @@ export function TriagePage() {
                 <div className="ml-auto flex items-center gap-1.5" data-testid="triage-bulk">
                   <span className="text-xs text-muted">{selected.size} selected</span>
                   <Button size="sm" variant="secondary" onClick={() => bulk("accept")} disabled={busy}>Accept</Button>
-                  <Button size="sm" variant="secondary" onClick={() => bulk("decline")} disabled={busy}>Decline</Button>
+                  <Button size="sm" variant="secondary" onClick={() => setBulkDeclining(true)} disabled={busy}>Decline</Button>
                 </div>
               )}
             </div>
@@ -196,20 +198,21 @@ export function TriagePage() {
                 const active = current?.id === it.id;
                 return (
                   <li key={it.id} aria-current={active ? "true" : undefined} data-testid="triage-row"
-                    className={cn("flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors duration-150 motion-reduce:transition-none", active ? "bg-brand/[0.07]" : "hover:bg-hover")}
-                    onClick={() => setCursor(i)}>
-                    <input type="checkbox" aria-label={`Select ${it.title}`} className="mt-1 h-4 w-4 accent-[var(--color-brand)]" checked={selected.has(it.id)}
-                      onClick={(e) => e.stopPropagation()}
+                    className={cn("flex items-start transition-colors duration-150 motion-reduce:transition-none", active ? "bg-brand/[0.07]" : "hover:bg-hover")}>
+                    <input type="checkbox" aria-label={`Select ${it.title}`} className="ml-4 mt-4 h-4 w-4 shrink-0 accent-[var(--color-brand)]" checked={selected.has(it.id)}
                       onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(it.id); else n.delete(it.id); return n; })} />
-                    <span className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full", active ? "bg-brand text-white" : "bg-fill text-muted")} title={S.label}><S.icon className="h-3.5 w-3.5" aria-hidden /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className="truncate text-[13.5px] font-medium text-fg">{fromName(it.triage?.from) || S.label}</span>
-                        <span className="ml-auto shrink-0 text-[11.5px] text-subtle">{view === "snoozed" && it.triage?.snoozedUntil ? `Back ${new Date(it.triage.snoozedUntil).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : timeAgo(it.createdAt)}</span>
+                    <button type="button" onClick={() => setCursor(i)}
+                      className="flex min-w-0 flex-1 items-start gap-3 px-3 py-3 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand">
+                      <span className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full", active ? "bg-brand text-white" : "bg-fill text-muted")} title={S.label}><S.icon className="h-3.5 w-3.5" aria-hidden /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-2">
+                          <span className="truncate text-[13.5px] font-medium text-fg">{fromName(it.triage?.from) || S.label}</span>
+                          <span className="ml-auto shrink-0 text-[11.5px] text-subtle">{view === "snoozed" && it.triage?.snoozedUntil ? `Back ${new Date(it.triage.snoozedUntil).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : timeAgo(it.createdAt)}</span>
+                        </span>
+                        <span className="block truncate text-[13px] text-fg/90">{it.title}</span>
+                        <span className="block truncate text-xs text-subtle">{projectName(it.projectId)}</span>
                       </span>
-                      <span className="block truncate text-[13px] text-fg/90">{it.title}</span>
-                      <span className="block truncate text-xs text-subtle">{projectName(it.projectId)}</span>
-                    </span>
+                    </button>
                   </li>
                 );
               })}
@@ -258,6 +261,15 @@ export function TriagePage() {
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={bulkDeclining}
+        onClose={() => { if (!busy) setBulkDeclining(false); }}
+        onConfirm={() => void bulk("decline").then(() => setBulkDeclining(false))}
+        title={`Decline ${selected.size} ${selected.size === 1 ? "triage item" : "triage items"}?`}
+        description="The selected items will be declined and removed from Triage."
+        confirmLabel="Decline"
+        busy={busy}
+      />
       {current && <DeclineDialog key={`d-${current.id}`} open={declining} item={current} onClose={() => setDeclining(false)} onDone={async () => { setDeclining(false); drop(current.id); await refresh(); }} onUndo={() => void undo(current, "restore")} />}
       {current && <MergeDialog key={`m-${current.id}`} open={merging} item={current} onClose={() => setMerging(false)} onDone={async () => { setMerging(false); drop(current.id); await refresh(); }} onUndo={() => void undo(current, "restore")} />}
       {current && <SnoozeDialog key={`s-${current.id}`} open={snoozing} item={current} onClose={() => setSnoozing(false)} onPick={(until) => { setSnoozing(false); void snooze(current, until); }} />}
@@ -345,6 +357,7 @@ function MergeDialog({ open, item, onClose, onDone, onUndo }: { open: boolean; i
       <ul className="mt-3 max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line" data-testid="merge-results">
         {term.trim().length < 2 ? <li className="px-3 py-2.5 text-[13px] text-muted">Type at least two letters.</li>
           : found.isPending ? <li className="px-3 py-2.5 text-[13px] text-muted">Searching</li>
+          : found.isError ? <li className="px-3 py-2.5"><LoadErrorInline onRetry={() => found.refetch()} /></li>
           : !found.data?.length ? <li className="px-3 py-2.5 text-[13px] text-muted">No tasks match.</li>
           : found.data.map((t) => (
             <li key={t.id}>

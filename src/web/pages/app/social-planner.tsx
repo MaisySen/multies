@@ -108,17 +108,25 @@ function FreeSlot({ at, account }: { at: Date; account: string }) {
 function MoveDialog({ post, onClose, onMove, rules, posts }: { post: SocialPostView | null; onClose: () => void; onMove: (iso: string) => void; rules: SlotRule[]; posts: SocialPostView[] }) {
   const p2 = (n: number) => String(n).padStart(2, "0");
   const local = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
-  const [at, setAt] = useState("");
+  const [at, setAt] = useState<string | null>(null);
   const next = post ? freeSlots(rules, posts.filter((x) => x.id !== post.id).map((x) => ({ runAt: x.runAt, accountIds: x.targets.map((t) => t.accountId), status: x.status })), post.targets.map((t) => t.accountId), new Date())[0] : undefined;
-  const value = at || (post ? local(new Date(post.runAt)) : "");
+  const value = at ?? (post ? local(new Date(post.runAt)) : "");
+  const ms = value ? new Date(value).getTime() : NaN;
+  const invalid = !Number.isFinite(ms) || ms < Date.now() + 60_000;
+  const close = () => { setAt(null); onClose(); };
   return (
-    <Dialog open={!!post} onClose={() => { setAt(""); onClose(); }} title="Move post" description={post ? `Now ${whenText(post.runAt)}.` : undefined}
-      footer={<><Button variant="ghost" onClick={() => { setAt(""); onClose(); }}>Cancel</Button><Button data-testid="move-save" onClick={() => { onMove(new Date(value).toISOString()); setAt(""); }}>Move</Button></>}>
-      <div className="space-y-3">
+    <Dialog open={!!post} onClose={close} title="Move post" description={post ? `Now ${whenText(post.runAt)}.` : undefined}
+      footer={<><Button variant="ghost" onClick={close}>Cancel</Button><Button type="submit" form="move-form" disabled={invalid} data-testid="move-save">Move</Button></>}>
+      <form id="move-form" onSubmit={(e) => { e.preventDefault(); if (invalid) return; onMove(new Date(ms).toISOString()); setAt(null); }} className="space-y-3" noValidate>
         <label className="block text-[13px] font-medium" htmlFor="move-at">New time</label>
-        <Input id="move-at" type="datetime-local" value={value} onChange={(e) => setAt(e.target.value)} className="h-9 w-auto text-sm" />
-        {next && <Button variant="outline" size="sm" onClick={() => setAt(local(next))} data-testid="move-next-slot"><IconClock className="h-4 w-4" aria-hidden />Next free slot, {whenText(next.toISOString())}</Button>}
-      </div>
+        <Input id="move-at" type="datetime-local" value={value} onChange={(e) => setAt(e.target.value)} aria-invalid={invalid || undefined} className="h-9 w-auto text-sm" />
+        {invalid && (
+          <p role="alert" className="text-[13px] text-bad">
+            {!Number.isFinite(ms) ? "Pick a valid date and time." : "That time has passed. Pick a later time."}
+          </p>
+        )}
+        {next && <Button type="button" variant="outline" size="sm" onClick={() => setAt(local(next))} data-testid="move-next-slot"><IconClock className="h-4 w-4" aria-hidden />Next free slot, {whenText(next.toISOString())}</Button>}
+      </form>
     </Dialog>
   );
 }
@@ -155,8 +163,10 @@ export function SlotsDialog({ open, onClose, accounts }: { open: boolean; onClos
   const set = (k: string, patch: Partial<SlotLine>) => setLines(cur.map((l) => (l.key === k ? { ...l, ...patch } : l)));
   return (
     <Dialog open={open} onClose={() => { setLines(null); onClose(); }} title="Weekly time slots" description="Times you like to post. Free ones show as dashed boxes in the planner, Schedule offers the next one, and evergreen posts fill them."
-      footer={<><Button variant="ghost" onClick={() => { setLines(null); onClose(); }}>Cancel</Button><Button loading={save.isPending} onClick={() => save.mutate()} data-testid="slots-save">Save slots</Button></>}>
-      {slots.isPending ? <Skeleton className="h-24 rounded-lg" /> : (
+      footer={<><Button variant="ghost" onClick={() => { setLines(null); onClose(); }}>Cancel</Button><Button loading={save.isPending} disabled={slots.isPending || slots.isError} onClick={() => save.mutate()} data-testid="slots-save">Save slots</Button></>}>
+      {slots.isPending ? <Skeleton className="h-24 rounded-lg" />
+        : slots.isError ? <LoadFailure error={slots.error} onRetry={() => slots.refetch()} />
+        : (
         <div className="space-y-3" data-testid="slots-dialog">
           {!cur.length && <p className="rounded-lg bg-fill px-3 py-4 text-center text-[13px] text-muted">No time slots yet. Add the times you usually post.</p>}
           {cur.map((l) => (
@@ -207,8 +217,10 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
   const [filters, setFilters] = useState<Filters>({ account: "", campaign: "", status: "" });
   const [moving, setMoving] = useState<SocialPostView | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
-    const all = useMemo(() => posts.data ?? [], [posts.data]);
+  const all = useMemo(() => posts.data ?? [], [posts.data]);
   const shown = useMemo(() => all.filter((p) => matches(p, filters)).sort((a, b) => Date.parse(a.runAt) - Date.parse(b.runAt)), [all, filters]);
+  const hasFilters = Boolean(filters.account || filters.campaign || filters.status);
+  const clearFilters = () => setFilters({ account: "", campaign: "", status: "" });
   const campaigns = useMemo(() => [...new Set(all.map((p) => p.campaign).filter((c): c is string => !!c))].sort(), [all]);
   const rules = (slots.data ?? []) as SlotRule[];
   const byDay = useMemo(() => { const m = new Map<string, SocialPostView[]>(); for (const p of shown) { const k = dayKey(new Date(p.runAt)); m.set(k, [...(m.get(k) ?? []), p]); } return m; }, [shown]);
@@ -324,6 +336,11 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
               <EmptyState icon={<IconCalendarDays />} title="Nothing planned yet" body="Write a post and schedule it, and it shows here on its day. Weekly time slots show as dashed boxes you can fill." action={<Button onClick={() => navigate("/app/social/new")}><IconPlus className="h-4 w-4" aria-hidden />New post</Button>} />
             </Card>
           )}
+          {all.length > 0 && !shown.length && hasFilters && (
+            <Card className="mb-4" data-testid="planner-filtered-empty">
+              <EmptyState icon={<IconCalendarDays />} title="No posts match" body="No posts match the filters you picked. Clear them to see your schedule again." action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>} />
+            </Card>
+          )}
           {!rules.length && canManage && view !== "list" && (
             <p className="mb-3 rounded-lg bg-fill px-3 py-2.5 text-[13px] text-muted" data-testid="no-slots">Add weekly time slots and free ones show here as dashed boxes. <button type="button" className="font-medium text-fg underline underline-offset-2 max-sm:-my-3 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" onClick={() => setSlotsOpen(true)} data-testid="no-slots-set">Set time slots</button></p>
           )}
@@ -388,7 +405,8 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
                   );
                 })}
               </ul>
-            ) : <Card><EmptyState icon={<IconCalendarDays />} title="Nothing coming up" body="Scheduled posts, drafts and posts waiting for approval show here by day." action={<Button onClick={() => navigate("/app/social/new")}><IconPlus className="h-4 w-4" aria-hidden />New post</Button>} /></Card>;
+            ) : all.length > 0 && !shown.length && hasFilters ? null
+              : <Card><EmptyState icon={<IconCalendarDays />} title="Nothing coming up" body="Scheduled posts, drafts and posts waiting for approval show here by day." action={<Button onClick={() => navigate("/app/social/new")}><IconPlus className="h-4 w-4" aria-hidden />New post</Button>} /></Card>;
           })()}
         </>)}
       <MoveDialog post={moving} rules={rules} posts={all} onClose={() => setMoving(null)} onMove={(iso) => { if (moving) move.mutate({ id: moving.id, runAt: iso, from: moving.runAt }); setMoving(null); }} />

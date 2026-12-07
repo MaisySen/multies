@@ -106,14 +106,18 @@ function CsvImportDialog({ open, onClose, onDone, into }: { open: boolean; onClo
   const read = async (f: File) => {
     setErr("");
     if (f.size > 20_000_000) { setErr("That file is over 20 MB. Split it and try again."); return; }
-    const all = parseCsv(await f.text(), LIMITS.importRows + 2);
-    if (all.length < 2) { setErr("That file has no rows under its header."); return; }
-    const [header, ...rows] = all;
-    setFile({ name: f.name.replace(/\.csv$/i, ""), rows: rows.slice(0, LIMITS.importRows), tooMany: rows.length > LIMITS.importRows });
-    setCols(header.map((h, i) => {
-      const match = into?.fields.find((x) => x.name.toLowerCase() === h.trim().toLowerCase() && usable(x));
-      return { name: h.trim() || `Column ${i + 1}`, type: guessType(rows.slice(0, 500).map((r) => r[i] ?? "")), fieldId: match?.id ?? null, skip: !!into && !match };
-    }));
+    try {
+      const all = parseCsv(await f.text(), LIMITS.importRows + 2);
+      if (all.length < 2) { setErr("That file has no rows under its header."); return; }
+      const [header, ...rows] = all;
+      setFile({ name: f.name.replace(/\.csv$/i, ""), rows: rows.slice(0, LIMITS.importRows), tooMany: rows.length > LIMITS.importRows });
+      setCols(header.map((h, i) => {
+        const match = into?.fields.find((x) => x.name.toLowerCase() === h.trim().toLowerCase() && usable(x));
+        return { name: h.trim() || `Column ${i + 1}`, type: guessType(rows.slice(0, 500).map((r) => r[i] ?? "")), fieldId: match?.id ?? null, skip: !!into && !match };
+      }));
+    } catch {
+      setErr("Could not read that CSV file. Check that it is a valid CSV file and try again.");
+    }
   };
   const go = useMutation({
     mutationFn: () => {
@@ -325,7 +329,7 @@ export function TableDoc({ docId }: { docId: string }) {
       <div className="-mx-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 pb-1" data-testid="table-view-tabs">
       <div className="flex shrink-0 items-center gap-1" role="tablist" aria-label="Views">
         {d.views.map((v) => (
-          <button key={v.id} role="tab" aria-selected={v.id === view.id} onClick={() => setViewId(v.id)}
+          <button key={v.id} type="button" role="tab" aria-selected={v.id === view.id} onClick={() => setViewId(v.id)}
             className={cn("flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors", v.id === view.id ? "bg-fill text-fg" : "text-muted hover:bg-hover")}>
             {VIEW_ICONS[v.type]}{v.name}
           </button>
@@ -366,10 +370,10 @@ export function TableDoc({ docId }: { docId: string }) {
           onResize={(fid, w) => changeView({ widths: { ...(cfg.widths ?? {}), [fid]: w } })}
           more={rows.hasNextPage ? () => void rows.fetchNextPage() : undefined} loadingMore={rows.isFetchingNextPage} focusRow={focusRow} takeTyped={takeTyped} />
       ) : view.type === "kanban" ? (
-        <Kanban fields={fields} rows={all} by={fields.find((f) => f.id === cfg.by && f.type === "select") ?? null} canEdit={canEdit} loading={rows.isPending}
+        <Kanban fields={fields} rows={all} by={fields.find((f) => f.id === cfg.by && f.type === "select") ?? null} canEdit={canEdit} loading={rows.isPending} adding={addRows.isPending}
           onMove={(r, f, v) => saveCells([{ row: r, cells: { [f.id]: v } }])} onOpen={setOpenRow} onAdd={(f, v) => addRows.mutate([{ [f.id]: v }])} more={rows.hasNextPage ? () => void rows.fetchNextPage() : undefined} />
       ) : view.type === "calendar" ? (
-        <CalendarView docId={docId} viewId={view.id} fields={fields} by={fields.find((f) => f.id === cfg.by && f.type === "date") ?? null} canEdit={canEdit} search={search} filters={filters}
+        <CalendarView docId={docId} viewId={view.id} fields={fields} by={fields.find((f) => f.id === cfg.by && f.type === "date") ?? null} canEdit={canEdit} adding={addRows.isPending} search={search} filters={filters}
           onOpen={setOpenRow} onMove={(r, f, day) => saveCells([{ row: r, cells: { [f.id]: day } }])} onAdd={(f, day) => addRows.mutate([{ [f.id]: day }])} />
       ) : (
         <FormView docId={docId} view={view} fields={fields} canEdit={canEdit} linked={d.linked} onSaved={(c) => saveView.mutate({ config: c })} />
@@ -683,11 +687,11 @@ function Grid(props: GridProps) {
             <div role="columnheader" className="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-line bg-fill text-[12px] text-muted" style={{ width: ROWNUM_W }}>#</div>
             {fields.map((f, c) => (
               <div key={f.id} role="columnheader" className={cn("relative flex shrink-0 items-center border-r border-line bg-fill", c === 0 && "sticky z-30")} style={{ width: width(f), left: c === 0 ? ROWNUM_W : undefined }}>
-                <button className="flex min-h-[36px] w-full min-w-0 items-center gap-1 px-2 text-left text-[12px] font-medium text-muted hover:text-fg" onClick={() => props.onField(f)} title={`${f.name}, ${TYPE_LABELS[f.type]}`}><span className="truncate">{f.name}</span></button>
+                <button type="button" className="flex min-h-[36px] w-full min-w-0 items-center gap-1 px-2 text-left text-[12px] font-medium text-muted hover:text-fg" onClick={() => props.onField(f)} title={`${f.name}, ${TYPE_LABELS[f.type]}`}><span className="truncate">{f.name}</span></button>
                 <span aria-hidden className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-brand/40" onMouseDown={(e) => { e.preventDefault(); setDrag({ fid: f.id, x: e.clientX, w: width(f) }); }} />
               </div>
             ))}
-            {canEdit && <div role="columnheader" className="flex shrink-0"><button className="flex min-h-[36px] w-11 items-center justify-center text-muted hover:bg-hover" onClick={props.onAddField} aria-label="Add a field" data-testid="add-field"><IconPlus className="h-4 w-4" /></button></div>}
+            {canEdit && <div role="columnheader" className="flex shrink-0"><button type="button" className="flex min-h-[36px] w-11 items-center justify-center text-muted hover:bg-hover" onClick={props.onAddField} aria-label="Add a field" data-testid="add-field"><IconPlus className="h-4 w-4" /></button></div>}
           </div>
           {rows.map((r, ri) => (
             <div key={r.id} role="rowgroup">
@@ -697,7 +701,7 @@ function Grid(props: GridProps) {
               <div role="row" aria-rowindex={ri + 2} className="flex border-b border-line bg-surface hover:bg-hover/40">
                 <div role="rowheader" className="sticky left-0 z-10 flex shrink-0 items-center justify-between border-r border-line bg-surface px-1.5 text-[12px] text-muted" style={{ width: ROWNUM_W }}>
                   <span>{ri + 1}</span>
-                  <button className="flex h-8 w-8 items-center justify-center rounded hover:bg-hover" aria-label={`Open row ${ri + 1}`} onClick={() => props.onOpen(r.id)}><IconMaximize className="h-3.5 w-3.5" /></button>
+                  <button type="button" className="flex h-8 w-8 items-center justify-center rounded hover:bg-hover" aria-label={`Open row ${ri + 1}`} onClick={() => props.onOpen(r.id)}><IconMaximize className="h-3.5 w-3.5" /></button>
                 </div>
                 {fields.map((f, ci) => {
                   const active = act?.r === ri && act?.c === ci;
@@ -742,8 +746,8 @@ function chips(f: TField, v: TCell) {
 }
 
 // ---------- kanban ----------
-function Kanban({ fields, rows, by, canEdit, loading, onMove, onOpen, onAdd, more }: {
-  fields: TField[]; rows: Row[]; by: TField | null; canEdit: boolean; loading: boolean; onMove: (r: Row, f: TField, v: string | null) => void; onOpen: (id: string) => void; onAdd: (f: TField, v: string | null) => void; more?: () => void;
+function Kanban({ fields, rows, by, canEdit, loading, adding, onMove, onOpen, onAdd, more }: {
+  fields: TField[]; rows: Row[]; by: TField | null; canEdit: boolean; loading: boolean; adding?: boolean; onMove: (r: Row, f: TField, v: string | null) => void; onOpen: (id: string) => void; onAdd: (f: TField, v: string | null) => void; more?: () => void;
 }) {
   const [over, setOver] = useState<string | null>(null);
   if (!by) return <EmptyState icon={<IconColumns />} title="Kanban needs a single select field" body="Add a single select field, like Status, and choose it above." />;
@@ -765,12 +769,12 @@ function Kanban({ fields, rows, by, canEdit, loading, onMove, onOpen, onAdd, mor
               <div className="flex flex-col gap-2">
                 {items.map((r) => (
                   <article key={r.id} draggable={canEdit} onDragStart={(e) => e.dataTransfer.setData("text/plain", r.id)} data-testid="kanban-card" className="rounded-lg border border-line bg-surface p-2.5 text-[13px] shadow-sm">
-                    <button className="w-full text-left font-medium hover:underline" onClick={() => onOpen(r.id)}>{display(primary, r) || "Untitled"}</button>
+                    <button type="button" className="w-full text-left font-medium hover:underline" onClick={() => onOpen(r.id)}>{display(primary, r) || "Untitled"}</button>
                     {extra.map((f) => { const t = display(f, r); return t ? <div key={f.id} className="mt-1 truncate text-[12px] text-muted">{f.name}: {t}</div> : null; })}
                     {canEdit && <div className="mt-2 sm:hidden"><Select aria-label="Move to" value={String(r.values[by.id] ?? "")} onChange={(e) => onMove(r, by, e.target.value || null)}>{cols.map((x) => <option key={x.id || "none"} value={x.id}>{x.label}</option>)}</Select></div>}
                   </article>
                 ))}
-                {canEdit && <button className="flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-[13px] text-muted hover:bg-hover" onClick={() => onAdd(by, c.id || null)}><IconPlus className="h-4 w-4" />Add to {c.label}</button>}
+                {canEdit && <button type="button" disabled={adding} className="flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-[13px] text-muted hover:bg-hover disabled:pointer-events-none disabled:opacity-40" onClick={() => onAdd(by, c.id || null)}><IconPlus className="h-4 w-4" />Add to {c.label}</button>}
               </div>
             </section>
           );
@@ -783,8 +787,8 @@ function Kanban({ fields, rows, by, canEdit, loading, onMove, onOpen, onAdd, mor
 
 // ---------- calendar ----------
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-function CalendarView({ docId, viewId, fields, by, canEdit, search, filters, onOpen, onMove, onAdd }: {
-  docId: string; viewId: string; fields: TField[]; by: TField | null; canEdit: boolean; search: string; filters: TFilter[]; onOpen: (id: string) => void; onMove: (r: Row, f: TField, day: string) => void; onAdd: (f: TField, day: string) => void;
+function CalendarView({ docId, viewId, fields, by, canEdit, adding, search, filters, onOpen, onMove, onAdd }: {
+  docId: string; viewId: string; fields: TField[]; by: TField | null; canEdit: boolean; adding?: boolean; search: string; filters: TFilter[]; onOpen: (id: string) => void; onMove: (r: Row, f: TField, day: string) => void; onAdd: (f: TField, day: string) => void;
 }) {
   const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
   const start = new Date(month); start.setDate(1 - ((start.getDay() + 6) % 7));
@@ -825,8 +829,8 @@ function CalendarView({ docId, viewId, fields, by, canEdit, search, filters, onO
               <div key={k} className={cn("group min-h-[96px] border-b border-r border-line p-1.5", d.getMonth() !== month.getMonth() && "bg-fill/40 text-muted")}
                 onDragOver={(e) => { if (canEdit) e.preventDefault(); }} onDrop={(e) => { const id = e.dataTransfer.getData("text/plain"); const r = q.data?.rows.find((x) => x.id === id); if (r) onMove(r, by, k); }}>
                 <div className="flex items-center justify-between text-[12px]"><span className={cn(k === today && "rounded-full bg-brand px-1.5 text-white")}>{d.getDate()}</span>
-                  {canEdit && <button className="rounded p-0.5 text-muted opacity-0 hover:bg-hover focus-visible:opacity-100 group-hover:opacity-100" aria-label={`Add on ${showDate(k)}`} onClick={() => onAdd(by, k)}><IconPlus className="h-3.5 w-3.5" /></button>}</div>
-                <div className="mt-1 space-y-1">{items.slice(0, 4).map((r) => <button key={r.id} draggable={canEdit} onDragStart={(e) => e.dataTransfer.setData("text/plain", r.id)} onClick={() => onOpen(r.id)} className="block w-full truncate rounded bg-brand/10 px-1.5 py-0.5 text-left text-[12px] hover:bg-brand/20" data-testid="calendar-item">{display(primary, r) || "Untitled"}</button>)}
+                  {canEdit && <button type="button" disabled={adding} className="rounded p-0.5 text-muted opacity-0 hover:bg-hover focus-visible:opacity-100 group-hover:opacity-100 disabled:pointer-events-none disabled:opacity-40" aria-label={`Add on ${showDate(k)}`} onClick={() => onAdd(by, k)}><IconPlus className="h-3.5 w-3.5" /></button>}</div>
+                <div className="mt-1 space-y-1">{items.slice(0, 4).map((r) => <button key={r.id} type="button" draggable={canEdit} onDragStart={(e) => e.dataTransfer.setData("text/plain", r.id)} onClick={() => onOpen(r.id)} className="block w-full truncate rounded bg-brand/10 px-1.5 py-0.5 text-left text-[12px] hover:bg-brand/20" data-testid="calendar-item">{display(primary, r) || "Untitled"}</button>)}
                   {items.length > 4 && <div className="px-1 text-[11px] text-muted">{items.length - 4} more</div>}</div>
               </div>
             );
@@ -836,11 +840,11 @@ function CalendarView({ docId, viewId, fields, by, canEdit, search, filters, onO
           {inMonth.filter((d) => byDay.has(isoDay(d))).map((d) => (
             <li key={isoDay(d)} className="rounded-xl border border-line p-3">
               <div className="text-[13px] font-medium">{d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" })}</div>
-              <div className="mt-1 space-y-1">{(byDay.get(isoDay(d)) ?? []).map((r) => <button key={r.id} onClick={() => onOpen(r.id)} className="block min-h-[40px] w-full truncate rounded-lg bg-brand/10 px-2 text-left text-[13px]" data-testid="calendar-item">{display(primary, r) || "Untitled"}</button>)}</div>
+              <div className="mt-1 space-y-1">{(byDay.get(isoDay(d)) ?? []).map((r) => <button key={r.id} type="button" onClick={() => onOpen(r.id)} className="block min-h-[40px] w-full truncate rounded-lg bg-brand/10 px-2 text-left text-[13px]" data-testid="calendar-item">{display(primary, r) || "Untitled"}</button>)}</div>
             </li>
           ))}
           {!inMonth.some((d) => byDay.has(isoDay(d))) && <li className="text-[13px] text-muted">Nothing this month.</li>}
-          {canEdit && <li><Button variant="secondary" size="sm" onClick={() => onAdd(by, today)}><IconPlus className="h-4 w-4" />Add for today</Button></li>}
+          {canEdit && <li><Button variant="secondary" size="sm" disabled={adding} onClick={() => onAdd(by, today)}><IconPlus className="h-4 w-4" />Add for today</Button></li>}
         </ul>
       </>}
     </div>
@@ -960,13 +964,36 @@ function RowSheet({ docId, rowId, initial, fields, linked, canEdit, onClose, onS
   const [tab, setTab] = useState<"fields" | "comments" | "history">("fields");
   const [err, setErr] = useState<Record<string, string>>({});
   const panel = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     panel.current?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("keydown", esc); back?.focus?.(); };
-  }, [onClose]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { onCloseRef.current(); return; }
+      if (e.key !== "Tab" || !panel.current) return;
+      const focusable = Array.from(
+        panel.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hidden && !el.closest("[hidden]") && el.getAttribute("aria-hidden") !== "true");
+      if (!focusable.length) { e.preventDefault(); panel.current.focus(); return; }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || active === panel.current || !panel.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !panel.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("keydown", onKeyDown); back?.focus?.(); };
+  }, []);
   const r = row.data;
   const save = (f: TField, v: unknown) => {
     if (!r) return;
@@ -987,7 +1014,7 @@ function RowSheet({ docId, rowId, initial, fields, linked, canEdit, onClose, onS
         </div>
         <div className="flex gap-1 border-b border-line px-3" role="tablist" aria-label="Row">
           {(["fields", "comments", "history"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn("flex min-h-[44px] items-center gap-1.5 px-3 text-[13px] font-medium", tab === t ? "border-b-2 border-brand text-fg" : "text-muted")}>
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn("flex min-h-[44px] items-center gap-1.5 px-3 text-[13px] font-medium", tab === t ? "border-b-2 border-brand text-fg" : "text-muted")}>
               {t === "fields" ? <IconList className="h-4 w-4" /> : t === "comments" ? <IconChat className="h-4 w-4" /> : <IconHistory className="h-4 w-4" />}{t === "fields" ? "Fields" : t === "comments" ? "Comments" : "History"}
             </button>
           ))}
@@ -1047,7 +1074,7 @@ function RowComments({ docId, rowId, canComment }: { docId: string; rowId: strin
         : <ul className="space-y-3">{list.data.comments.map((c) => (
             <li key={c.id} className="rounded-lg bg-fill/60 p-3 text-[13px]">
               <div className="flex items-center gap-2 text-[12px] text-muted"><span className="font-medium text-fg">{c.authorName ?? "Someone"}</span>{new Date(c.createdAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
-                {c.mine && <button className="ml-auto rounded px-1 hover:bg-hover" aria-label="Delete this comment" onClick={() => del.mutate(c.id)}><IconTrash className="h-3.5 w-3.5" /></button>}</div>
+                {c.mine && <button type="button" disabled={del.isPending} className="ml-auto rounded px-1 hover:bg-hover disabled:pointer-events-none disabled:opacity-40" aria-label="Delete this comment" onClick={() => del.mutate(c.id)}><IconTrash className="h-3.5 w-3.5" /></button>}</div>
               <p className="mt-1 whitespace-pre-wrap break-words">{c.body}</p>
             </li>))}</ul>}
       {canComment && <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate(); }}>

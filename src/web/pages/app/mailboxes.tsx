@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { appHref } from "@/web/layouts/shell-nav"; // R121: Mail setup lives in Settings when P2 is on
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -16,12 +16,14 @@ import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { formatBytes, initials } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { LOCALE } from "@/shared/locale";
+import { emailSchema } from "@/shared/schemas";
 import { MailFolderArt } from "@/web/components/illustrations";
 import { AvatarTile, MailboxKindPill, StorageRing } from "@/web/components/premium5-r39";
 import { isRoleLocalPart, mailboxKind } from "@/web/lib/premium5-r39";
 import { FreeAddressCard, useFreeAddress } from "@/web/components/free-address";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { t } from "@/web/i18n"; // PRIV1b (P66)
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export function MailboxesPage() {
   const [params, setParams] = useSearchParams();
@@ -29,6 +31,8 @@ export function MailboxesPage() {
   const domains = useDomains();
   const org = useOrg();
   const free = useFreeAddress();
+  const me = useMe();
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const [creating, setCreatingState] = useState(params.get("add") === "1");
   const setCreating = (v: boolean) => { setCreatingState(v); if (!v && params.has("add")) setParams((p) => { const n = new URLSearchParams(p); n.delete("add"); return n; }, { replace: true }); };
   const noDomains = domains.data?.length === 0;
@@ -37,7 +41,7 @@ export function MailboxesPage() {
   return (
     <>
       <PageHeader title="Mailboxes" description="Inboxes for people, and aliases that forward role addresses wherever they need to go."
-        actions={!noDomains && <Button size="sm" onClick={() => setCreating(true)}><IconPlus className="h-4 w-4" />{tab === "aliases" ? "New alias" : "New mailbox"}</Button>} />
+        actions={!noDomains && isAdmin && <Button size="sm" onClick={() => setCreating(true)}><IconPlus className="h-4 w-4" />{tab === "aliases" ? "New alias" : "New mailbox"}</Button>} />
       <div role="tablist" aria-label="Address type" className="mb-5 inline-flex rounded-lg bg-fill p-0.5">
         {(["mailboxes", "aliases"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === "aliases" ? { tab: t } : {})}
@@ -59,9 +63,9 @@ export function MailboxesPage() {
       ) : (
         <AliasList domains={domains.data ?? []} onCreate={() => setCreating(true)} />
       )}
-      {tab === "mailboxes"
+      {isAdmin && (tab === "mailboxes"
         ? <CreateMailboxDialog open={creating} onClose={() => setCreating(false)} domains={domains.data ?? []} />
-        : <CreateAliasDialog open={creating} onClose={() => setCreating(false)} domains={domains.data ?? []} />}
+        : <CreateAliasDialog open={creating} onClose={() => setCreating(false)} domains={domains.data ?? []} />)}
     </>
   );
 }
@@ -83,6 +87,7 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
   const org = useOrg();
   const team = useTeam();
   const me = useMe();
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const navigate = useNavigate();
   const [editing, setEditing] = useState<Mailbox | null>(null);
   const [assigning, setAssigning] = useState<Mailbox | null>(null);
@@ -96,7 +101,7 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
   });
   if (isPending) return <ListSkeleton />;
   if (isError && data === undefined) return <Card><LoadError onRetry={() => refetch()} /></Card>; // F12 (MB-295)
-  if (!data?.length) return <Card><EmptyState icon={<IconTeam />} art={<MailFolderArt />} title="No mailboxes yet" body="Create an inbox for yourself or a teammate. It can receive, send and store mail." action={<Button onClick={onCreate}><IconPlus className="h-4 w-4" />New mailbox</Button>} /></Card>;
+  if (!data?.length) return <Card><EmptyState icon={<IconTeam />} art={<MailFolderArt />} title="No mailboxes yet" body="Create an inbox for yourself or a teammate. It can receive, send and store mail." action={isAdmin ? <Button onClick={onCreate}><IconPlus className="h-4 w-4" />New mailbox</Button> : undefined} /></Card>;
   const domainStatus = new Map(domains.map((d) => [d.id, d.status]));
   return (
     <>
@@ -106,7 +111,7 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
           const locked = m.openable === false;
           // PRIV1b (P59): a personal mailbox is suspended or deleted only by its owner; once the owner left, the workspace owner.
           const orphan = !!m.personal && !!team.data && !team.data.members.some((x) => x.userId === m.ownerUserId);
-          const removable = !m.personal || m.ownerUserId === me.data?.user.id || (orphan && me.data?.organization?.role === "owner");
+          const removable = isAdmin && (!m.personal || m.ownerUserId === me.data?.user.id || (orphan && me.data?.organization?.role === "owner"));
           return (
           <li key={m.id}>
             <Card className="flex items-center gap-3 p-3.5 transition-shadow duration-200 hover:shadow-[var(--shadow-e2)] motion-reduce:transition-none sm:gap-4" data-testid="mailbox-card">
@@ -126,16 +131,18 @@ function MailboxList({ domains, onCreate, freeDomain }: { domains: Domain[]; onC
               {/* R40: the ring shows on phones too, compact (the figures are in its label and on the mailbox page). */}
               {!locked && <div className="shrink-0 max-sm:[&_[data-ring-text]]:hidden"><StorageRing used={m.usedBytes} max={Math.min(m.quotaMb, org.data?.plan.limits.storageMb ?? m.quotaMb) * 1024 * 1024} label={`Storage for ${m.address}`} show={formatBytes} /></div>}
               {!locked && <Link to={`/app/mail?mailbox=${m.id}`} className="hidden rounded-full p-2 text-muted transition-colors hover:bg-hover hover:text-fg sm:block" aria-label={`Open ${m.address} in mail`}><IconInbox className="h-4 w-4" /></Link>}
-              <Menu label={`Actions for ${m.address}`} trigger={<button className="grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg sm:h-9 sm:w-9" aria-label={`Actions for ${m.address}`}><IconMore className="h-4 w-4" /></button>}>
-                {!locked && <MenuItem icon={<IconInbox />} onSelect={() => navigate(`/app/mail?mailbox=${m.id}`)}>Open in mail</MenuItem>}
-                {!locked && <MenuItem icon={<IconEdit />} onSelect={() => setEditing(m)}>Edit</MenuItem>}
-                {!locked && !m.personal && <MenuItem icon={<IconUserCheck />} onSelect={() => setAssigning(m)}>Assign to person</MenuItem>}
-                {!locked && m.personal && m.ownerUserId === me.data?.user.id && <MenuItem icon={<IconTeam />} onSelect={() => setMakingShared(m)}>Make shared</MenuItem>}
-                {!removable ? null : m.status === "active"
-                  ? <MenuItem icon={<IconPause />} onSelect={() => update.mutate({ id: m.id, status: "suspended" })}>Suspend</MenuItem>
-                  : <MenuItem icon={<IconPlay />} onSelect={() => update.mutate({ id: m.id, status: "active" })}>Reactivate</MenuItem>}
-                {removable && <MenuItem icon={<IconTrash />} danger onSelect={() => setDeleting(m)}>Delete</MenuItem>}
-              </Menu>
+              {(!locked || removable) && (
+                <Menu label={`Actions for ${m.address}`} trigger={<button type="button" className="grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg sm:h-9 sm:w-9" aria-label={`Actions for ${m.address}`}><IconMore className="h-4 w-4" /></button>}>
+                  {!locked && <MenuItem icon={<IconInbox />} onSelect={() => navigate(`/app/mail?mailbox=${m.id}`)}>Open in mail</MenuItem>}
+                  {!locked && isAdmin && <MenuItem icon={<IconEdit />} onSelect={() => setEditing(m)}>Edit</MenuItem>}
+                  {!locked && isAdmin && !m.personal && <MenuItem icon={<IconUserCheck />} onSelect={() => setAssigning(m)}>Assign to person</MenuItem>}
+                  {!locked && m.personal && m.ownerUserId === me.data?.user.id && <MenuItem icon={<IconTeam />} onSelect={() => setMakingShared(m)}>Make shared</MenuItem>}
+                  {!removable ? null : m.status === "active"
+                    ? <MenuItem icon={<IconPause />} onSelect={() => update.mutate({ id: m.id, status: "suspended" })}>Suspend</MenuItem>
+                    : <MenuItem icon={<IconPlay />} onSelect={() => update.mutate({ id: m.id, status: "active" })}>Reactivate</MenuItem>}
+                  {removable && <MenuItem icon={<IconTrash />} danger onSelect={() => setDeleting(m)}>Delete</MenuItem>}
+                </Menu>
+              )}
             </Card>
           </li>
         ); })}
@@ -363,6 +370,8 @@ function MakeSharedDialog({ mailbox, onClose }: { mailbox: Mailbox; onClose: () 
 
 function AliasList({ domains, onCreate }: { domains: Domain[]; onCreate: () => void }) {
   const { data, isPending, isError, refetch } = useAliases();
+  const me = useMe();
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const [editing, setEditing] = useState<Alias | null>(null);
   const [deleting, setDeleting] = useState<Alias | null>(null);
   const invalidate = useInvalidate();
@@ -373,7 +382,7 @@ function AliasList({ domains, onCreate }: { domains: Domain[]; onCreate: () => v
   });
   if (isPending) return <ListSkeleton />;
   if (isError && data === undefined) return <Card><LoadError onRetry={() => refetch()} /></Card>; // F12 (MB-295)
-  if (!data?.length) return <Card><EmptyState icon={<IconMention />} title="No aliases yet" body="Aliases forward a role address like sales@ to one or more people, inside or outside your domain." action={<Button onClick={onCreate}><IconPlus className="h-4 w-4" />New alias</Button>} /></Card>;
+  if (!data?.length) return <Card><EmptyState icon={<IconMention />} title="No aliases yet" body="Aliases forward a role address like sales@ to one or more people, inside or outside your domain." action={isAdmin ? <Button onClick={onCreate}><IconPlus className="h-4 w-4" />New alias</Button> : undefined} /></Card>;
   void domains;
   return (
     <>
@@ -388,11 +397,15 @@ function AliasList({ domains, onCreate }: { domains: Domain[]; onCreate: () => v
                 {a.destinations.map((d) => <span key={d} className="rounded-md border border-line bg-fill/60 px-1.5 py-0.5 text-[11.5px] text-muted">{d}</span>)}
               </div>
             </div>
-            <Switch checked={a.enabled} onChange={() => toggle.mutate(a)} label={`${a.enabled ? "Disable" : "Enable"} ${a.address}`} />
-            <Menu label={`Actions for ${a.address}`} trigger={<button className="rounded-md p-2 text-muted hover:bg-hover hover:text-fg" aria-label={`Actions for ${a.address}`}><IconMore className="h-4 w-4" /></button>}>
-              <MenuItem icon={<IconEdit />} onSelect={() => setEditing(a)}>Edit destinations</MenuItem>
-              <MenuItem icon={<IconTrash />} danger onSelect={() => setDeleting(a)}>Delete</MenuItem>
-            </Menu>
+            {isAdmin && (
+              <>
+                <Switch checked={a.enabled} onChange={() => toggle.mutate(a)} label={`${a.enabled ? "Disable" : "Enable"} ${a.address}`} />
+                <Menu label={`Actions for ${a.address}`} trigger={<button type="button" className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" aria-label={`Actions for ${a.address}`}><IconMore className="h-4 w-4" /></button>}>
+                  <MenuItem icon={<IconEdit />} onSelect={() => setEditing(a)}>Edit destinations</MenuItem>
+                  <MenuItem icon={<IconTrash />} danger onSelect={() => setDeleting(a)}>Delete</MenuItem>
+                </Menu>
+              </>
+            )}
           </div>
         ))}
       </Card>
@@ -402,12 +415,26 @@ function AliasList({ domains, onCreate }: { domains: Domain[]; onCreate: () => v
   );
 }
 
-function DestinationsInput({ value, onChange, error }: { value: string[]; onChange: (v: string[]) => void; error?: string }) {
-  const [draft, setDraft] = useState("");
+function parseDestinationDraft(draft: string): string[] {
+  return draft.split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+function mergeDestinations(value: string[], draft: string): string[] {
+  const parts = parseDestinationDraft(draft);
+  return parts.length ? [...new Set([...value, ...parts])] : value;
+}
+
+function hasValidDraftDestination(draft: string): boolean {
+  return parseDestinationDraft(draft).some((p) => emailSchema.safeParse(p).success);
+}
+
+function DestinationsInput({ value, onChange, draft, onDraftChange, error }: {
+  value: string[]; onChange: (v: string[]) => void; draft: string; onDraftChange: (v: string) => void; error?: string;
+}) {
   const commit = () => {
-    const parts = draft.split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-    if (parts.length) onChange([...new Set([...value, ...parts])]);
-    setDraft("");
+    const next = mergeDestinations(value, draft);
+    if (next !== value) onChange(next);
+    onDraftChange("");
   };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (["Enter", ",", " ", "Tab"].includes(e.key) && draft.trim()) { e.preventDefault(); commit(); }
@@ -419,10 +446,10 @@ function DestinationsInput({ value, onChange, error }: { value: string[]; onChan
         <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 focus-within:border-brand/70 focus-within:ring-4 focus-within:ring-brand/15">
           {value.map((v) => (
             <span key={v} className="inline-flex items-center gap-1 rounded-md bg-elevated py-0.5 pl-2 pr-1 text-[12.5px]">
-              {v}<button type="button" onClick={() => onChange(value.filter((x) => x !== v))} className="rounded p-0.5 text-subtle hover:text-fg" aria-label={`Remove ${v}`}><IconClose className="h-3 w-3" /></button>
+              {v}<button type="button" onClick={() => onChange(value.filter((x) => x !== v))} className="relative grid h-6 w-6 place-items-center rounded before:absolute before:-inset-2 before:content-[''] text-subtle hover:text-fg" aria-label={`Remove ${v}`}><IconClose className="h-3 w-3" /></button>
             </span>
           ))}
-          <input {...p} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} onBlur={commit} placeholder={value.length ? "" : "founder@gmail.com"} className="h-7 min-w-32 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-subtle" />
+          <input {...p} value={draft} onChange={(e) => onDraftChange(e.target.value)} onKeyDown={onKey} onBlur={commit} placeholder={value.length ? "" : "founder@gmail.com"} className="h-7 min-w-32 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-subtle" />
         </div>
       )}
     </Field>
@@ -433,21 +460,33 @@ function CreateAliasDialog({ open, onClose, domains }: { open: boolean; onClose:
   const [domainId, setDomainId] = useState("");
   const [localPart, setLocalPart] = useState("");
   const [destinations, setDestinations] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const invalidate = useInvalidate();
   const effectiveDomain = domainId || domains[0]?.id || "";
+  const reset = () => { setDomainId(""); setLocalPart(""); setDestinations([]); setDraft(""); setErrors({}); };
+  useEffect(() => { if (!open) reset(); }, [open]);
   const m = useMutation({
-    mutationFn: () => api.post<{ alias: Alias }>("/aliases", { domainId: effectiveDomain, localPart, destinations }),
-    onSuccess: ({ alias }) => { invalidate(); toast.success(`${alias.address} created`); onClose(); setLocalPart(""); setDestinations([]); setErrors({}); },
+    mutationFn: (nextDestinations: string[]) => api.post<{ alias: Alias }>("/aliases", { domainId: effectiveDomain, localPart, destinations: nextDestinations }),
+    onSuccess: ({ alias }) => { invalidate(); toast.success(`${alias.address} created`); onClose(); reset(); },
     onError: (e) => setErrors(e instanceof ApiError ? e.fields ?? { _: e.message } : { _: "Something went wrong." }),
   });
+  const canSubmitDestinations = destinations.length > 0 || hasValidDraftDestination(draft);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (m.isPending) return;
+    const next = mergeDestinations(destinations, draft);
+    if (draft.trim()) { setDestinations(next); setDraft(""); }
+    setErrors({});
+    m.mutate(next);
+  };
   return (
     <Dialog open={open} onClose={onClose} title="New alias" description="Forward a role address to the people who should get it."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="new-alias" loading={m.isPending} disabled={!localPart || !destinations.length}>Create alias</Button></>}>
-      <form id="new-alias" onSubmit={(e) => { e.preventDefault(); setErrors({}); m.mutate(); }} className="space-y-4">
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="new-alias" loading={m.isPending} disabled={m.isPending || !localPart.trim() || !canSubmitDestinations}>Create alias</Button></>}>
+      <form id="new-alias" onSubmit={submit} className="space-y-4">
         {errors._ && <p role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{errors._}</p>}
         <AddressInput domains={domains} domainId={effectiveDomain} setDomainId={setDomainId} localPart={localPart} setLocalPart={setLocalPart} error={errors.localPart} />
-        <DestinationsInput value={destinations} onChange={setDestinations} error={errors.destinations ?? Object.entries(errors).find(([k]) => k.startsWith("destinations."))?.[1]} />
+        <DestinationsInput value={destinations} onChange={setDestinations} draft={draft} onDraftChange={setDraft} error={errors.destinations ?? Object.entries(errors).find(([k]) => k.startsWith("destinations."))?.[1]} />
       </form>
     </Dialog>
   );
@@ -455,16 +494,27 @@ function CreateAliasDialog({ open, onClose, domains }: { open: boolean; onClose:
 
 function EditAliasDialog({ alias, onClose }: { alias: Alias; onClose: () => void }) {
   const [destinations, setDestinations] = useState(alias.destinations);
+  const [draft, setDraft] = useState("");
   const invalidate = useInvalidate();
   const m = useMutation({
-    mutationFn: () => api.patch(`/aliases/${alias.id}`, { destinations }),
+    mutationFn: (nextDestinations: string[]) => api.patch(`/aliases/${alias.id}`, { destinations: nextDestinations }),
     onSuccess: () => { invalidate(); toast.success("Alias updated"); onClose(); },
     onError: (e) => showError(e),
   });
+  const canSubmitDestinations = destinations.length > 0 || hasValidDraftDestination(draft);
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (m.isPending) return;
+    const next = mergeDestinations(destinations, draft);
+    if (draft.trim()) { setDestinations(next); setDraft(""); }
+    m.mutate(next);
+  };
   return (
     <Dialog open onClose={onClose} title={`Edit ${alias.address}`}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} disabled={!destinations.length} onClick={() => m.mutate()}>Save</Button></>}>
-      <DestinationsInput value={destinations} onChange={setDestinations} />
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="edit-alias" loading={m.isPending} disabled={m.isPending || !canSubmitDestinations}>Save</Button></>}>
+      <form id="edit-alias" onSubmit={submit}>
+        <DestinationsInput value={destinations} onChange={setDestinations} draft={draft} onDraftChange={setDraft} />
+      </form>
     </Dialog>
   );
 }

@@ -15,6 +15,7 @@ import { Field, Input } from "@/web/components/ui/input";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { LOCALE } from "@/shared/locale";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { PlainStatusPill } from "@/web/components/premium5-r39";
 import { factorStatus } from "@/web/lib/premium5-r39";
 
@@ -107,7 +108,7 @@ function HealthSection() {
 function DmarcSection() {
   const qc = useQueryClient();
   const me = useMe();
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const q = useQuery({ queryKey: ["deliverability", "dmarc"], queryFn: () => api.get<Dmarc>("/deliverability/dmarc") });
   const file = useRef<HTMLInputElement>(null);
   const upload = useMutation({
@@ -185,7 +186,7 @@ function DmarcSection() {
 function SuppressionSection() {
   const qc = useQueryClient();
   const me = useMe();
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const q = useQuery({ queryKey: ["deliverability", "suppressions"], queryFn: async () => (await api.get<{ suppressions: Suppression[] }>("/deliverability/suppressions")).suppressions });
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
@@ -220,7 +221,7 @@ function SuppressionSection() {
                 </div>
                 <div className="flex items-center gap-3 text-xs text-subtle">
                   <span>{timeAgo(s.createdAt)}</span>
-                  {isAdmin && <button onClick={() => remove.mutate(s.id)} className="rounded p-1 hover:bg-hover hover:text-bad" aria-label={`Unblock ${s.address}`}><IconTrash className="h-3.5 w-3.5" /></button>}
+                  {isAdmin && <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(s.id)} className="rounded p-1 hover:bg-hover hover:text-bad disabled:opacity-40" aria-label={`Unblock ${s.address}`}><IconTrash className="h-3.5 w-3.5" /></button>}
                 </div>
               </li>
             ))}

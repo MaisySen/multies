@@ -17,6 +17,7 @@ import { cn } from "@/web/lib/cn";
 import { Td2Logic } from "./forms-td2/builder-td2";
 import { formatBytes } from "@/shared/forms-td2";
 import { useQueryClient } from "@tanstack/react-query";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { showError } from "@/web/lib/show-error";
 import { isLayout, LOGIC_OP_LABELS, LOGIC_OPS, MAX_ROUTES, VALUELESS_OPS, type FieldLogic, type FieldRules, type FormFieldType, type FormRoute, type LogicCondition, type LogicOp } from "@/shared/form-logic";
 
@@ -256,8 +257,8 @@ export function FormResults({ id, name, onClose }: { id: string; name: string; o
       <div className="space-y-3" data-testid="form-results">
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" aria-label="Results" className="inline-flex rounded-lg bg-elevated p-0.5">
-            <button role="tab" aria-selected={tab === "responses"} className={tabCls("responses")} onClick={() => setTab("responses")}>Responses</button>
-            <button role="tab" aria-selected={tab === "summary"} className={tabCls("summary")} onClick={() => setTab("summary")}>Summary</button>
+            <button type="button" role="tab" aria-selected={tab === "responses"} className={tabCls("responses")} onClick={() => setTab("responses")}>Responses</button>
+            <button type="button" role="tab" aria-selected={tab === "summary"} className={tabCls("summary")} onClick={() => setTab("summary")}>Summary</button>
           </div>
           <div className="relative ml-auto">
             <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
@@ -268,8 +269,14 @@ export function FormResults({ id, name, onClose }: { id: string; name: string; o
           <a href={csvHref} download className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><IconDownload className="h-3.5 w-3.5" />CSV</a>
         </div>
         {tab === "responses" ? (
-          !data ? <Skeleton className="h-48" /> : !data.total ? <p className="py-8 text-center text-[13px] text-muted">{filter.q || filter.from || filter.to ? "No responses match." : "No responses yet. Share the form's link to start collecting them."}</p> : (
+          responses.isError && !data ? <LoadError compact onRetry={() => responses.refetch()} /> : !data ? <Skeleton className="h-48" /> : !data.total ? (
             <>
+              {responses.isError && <LoadErrorInline onRetry={() => responses.refetch()} />}
+              <p className="py-8 text-center text-[13px] text-muted">{filter.q || filter.from || filter.to ? "No responses match." : "No responses yet. Share the form's link to start collecting them."}</p>
+            </>
+          ) : (
+            <>
+              {responses.isError && <LoadErrorInline onRetry={() => responses.refetch()} />}
               <div className="max-h-[55vh] overflow-auto rounded-lg border border-line">
                 <table className="w-full text-left text-[13px]" data-testid="responses-table">
                   <thead className="sticky top-0 bg-surface">
@@ -308,18 +315,20 @@ export function FormResults({ id, name, onClose }: { id: string; name: string; o
               </div>
             </>
           )
-        ) : <SummaryView s={summary.data} />}
+        ) : <SummaryView s={summary.data} isError={summary.isError} onRetry={() => summary.refetch()} />}
       </div>
     </Dialog>
   );
 }
 
-function SummaryView({ s }: { s: Summary | undefined }) {
+function SummaryView({ s, isError, onRetry }: { s: Summary | undefined; isError: boolean; onRetry: () => void }) {
   const fmt = useMemo(() => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }), []);
+  if (isError && !s) return <LoadError compact onRetry={onRetry} />;
   if (!s) return <Skeleton className="h-48" />;
-  if (!s.total) return <p className="py-8 text-center text-[13px] text-muted">Nothing to sum up yet.</p>;
+  if (!s.total) return <>{isError && <LoadErrorInline onRetry={onRetry} />}<p className="py-8 text-center text-[13px] text-muted">Nothing to sum up yet.</p></>;
   return (
     <div className="max-h-[60vh] space-y-3 overflow-y-auto" data-testid="form-summary">
+      {isError && <LoadErrorInline onRetry={onRetry} />}
       <p className="text-[12.5px] text-muted">{s.total} {s.total === 1 ? "response" : "responses"}{s.lastAt ? `, latest ${timeAgo(s.lastAt)}` : ""}{s.capped ? ". Counts use the newest 10,000." : ""}</p>
       {s.questions.map((q) => (
         <section key={q.id} className="rounded-lg border border-line p-3" data-testid="summary-question">

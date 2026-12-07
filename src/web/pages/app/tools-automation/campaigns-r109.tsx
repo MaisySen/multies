@@ -13,7 +13,7 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
-import { Badge, Card, EmptyState, Meter, Skeleton, Switch } from "@/web/components/ui/misc";
+import { Badge, Card, CopyButton, EmptyState, Meter, Skeleton, Switch } from "@/web/components/ui/misc";
 import { parseCsv } from "@/shared/tools-automation";
 import { CAMPAIGN_STATUS_LABEL, MEMBER_STATUS_LABEL, isEmail, rate, type CampaignStatus, type MemberStatus } from "@/shared/campaigns-r109";
 import { AutoPage } from "./shell";
@@ -154,7 +154,7 @@ function NewDialog({ open, onClose, kind }: { open: boolean; onClose: () => void
     <Dialog open={open} onClose={onClose} title={kind === "newsletter" ? "New newsletter" : "New journey"}
       description={kind === "newsletter" ? "Write it once; each person gets their own copy with their name filled in." : "A series of emails that goes to each person after they join a list, at their own pace."}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => create.mutate()} disabled={!ok || create.isPending} data-testid="r109-create">Create</Button></>}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok) create.mutate(); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok && !create.isPending) create.mutate(); }}>
         <Field label="Name">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder={kind === "newsletter" ? "November news" : "Welcome series"} autoFocus />}</Field>
         <Field label="List" hint="Only people on this list who said yes get it.">{(p) => (
           <Select {...p} value={listId} onChange={(e) => setListId(e.target.value)}>
@@ -186,7 +186,7 @@ function NewslettersTab() {
   const info = useInfo();
   const [open, setOpen] = useState(false);
   if (q.isPending || lists.isPending) return <div className="space-y-2"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>;
-  if (q.isError) return <ErrorBox onRetry={() => q.refetch()} />;
+  if (q.isError || lists.isError) return <ErrorBox onRetry={() => { void q.refetch(); void lists.refetch(); }} />;
   const rows = q.data.newsletters;
   return (
     <section className="space-y-4" aria-label="Newsletters">
@@ -226,7 +226,7 @@ function NewListDialog({ open, onClose, isAdmin }: { open: boolean; onClose: () 
   return (
     <Dialog open={open} onClose={onClose} title="New list" description="A list is a group of people who said yes to your emails, with when and how they said it."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => create.mutate()} disabled={!name.trim() || create.isPending} data-testid="r109-create-list">Create list</Button></>}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}>
         <Field label="Name">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Monthly news" autoFocus />}</Field>
         <Field label="Who can use it" hint={isAdmin ? "Everyone in the workspace can see a shared list; only admins send to it." : "Only admins can share a list with the whole workspace."}>{(p) => (
           <Select {...p} value={visibility} onChange={(e) => setVisibility(e.target.value as "workspace" | "private")} disabled={!isAdmin}>
@@ -356,7 +356,7 @@ function ListSettings({ list }: { list: ListSummary }) {
         <SwitchRow checked={list.signupOn} disabled={ro || !list.mailboxId} onChange={(v) => save.mutate({ signupOn: v })} label="Public signup form" />
         {!list.mailboxId && !ro && <p className="text-[12px] text-muted">Pick a mailbox first, so confirm emails can go out.</p>}
         {list.signupOn && signupUrl && (
-          <div className="flex gap-2"><Input aria-label="Signup form link" readOnly value={signupUrl} onFocus={(e) => e.currentTarget.select()} /><Button size="sm" variant="secondary" onClick={() => navigator.clipboard?.writeText(signupUrl)}>Copy</Button></div>
+          <div className="flex items-center gap-2"><Input aria-label="Signup form link" readOnly value={signupUrl} onFocus={(e) => e.currentTarget.select()} /><CopyButton value={signupUrl} toastText="Signup link copied" /></div>
         )}
       </div>
     </Card>
@@ -458,7 +458,7 @@ function JourneysTab() {
   const lists = useLists();
   const [open, setOpen] = useState(false);
   if (q.isPending || lists.isPending) return <Skeleton className="h-32 w-full" />;
-  if (q.isError) return <ErrorBox onRetry={() => q.refetch()} />;
+  if (q.isError || lists.isError) return <ErrorBox onRetry={() => { void q.refetch(); void lists.refetch(); }} />;
   return (
     <section className="space-y-4" aria-label="Journeys">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -491,7 +491,7 @@ function UnsubscribesTab() {
       <div className="flex flex-wrap gap-2">
         <Input aria-label="Search addresses" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full sm:w-64" />
         {info.data?.isAdmin && (
-          <form className="flex w-full gap-2 sm:ml-auto sm:w-auto" onSubmit={(e) => { e.preventDefault(); if (isEmail(email)) block.mutate(); }}>
+          <form className="flex w-full gap-2 sm:ml-auto sm:w-auto" onSubmit={(e) => { e.preventDefault(); if (isEmail(email) && !block.isPending) block.mutate(); }}>
             <Input aria-label="Address to block" type="email" placeholder="Block an address" value={email} onChange={(e) => setEmail(e.target.value)} className="min-w-0 flex-1 sm:w-56" />
             <Button type="submit" variant="secondary" disabled={!isEmail(email) || block.isPending}>Block</Button>
           </form>

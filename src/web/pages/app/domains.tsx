@@ -4,7 +4,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconCheckCircle, IconChevronRight, IconGlobe, IconMails, IconPlus } from "@/web/components/ui/icon";
 import { toast } from "sonner";
-import { useDomains, qk } from "@/web/lib/queries";
+import { useDomains, useMe, qk } from "@/web/lib/queries";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { api, ApiError } from "@/web/lib/api";
 import type { Domain } from "@/web/lib/types";
 import { Button } from "@/web/components/ui/button";
@@ -22,17 +23,19 @@ import "@/web/i18n/w3/en-admin";
 export function DomainsPage() {
   useLang();
   const { data, isPending, error } = useDomains();
+  const me = useMe();
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const [params, setParams] = useSearchParams();
   const [open, setOpenState] = useState(params.get("add") === "1");
   const setOpen = (v: boolean) => { setOpenState(v); if (!v && params.has("add")) setParams({}, { replace: true }); };
   return (
     <>
-      <PageHeader title={tr("domains3.title")} description={tr("domains3.description")} actions={<Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />{tr("domains3.add_domain")}</Button>} />
+      <PageHeader title={tr("domains3.title")} description={tr("domains3.description")} actions={isAdmin ? <Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />{tr("domains3.add_domain")}</Button> : undefined} />
       {error && <Card className="p-6 text-sm text-bad">{error.message}</Card>}
       {isPending ? (
         <Card className="divide-y divide-line">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="flex items-center gap-4 p-5"><Skeleton className="h-9 w-9 rounded-lg" /><Skeleton className="h-4 w-48" /><Skeleton className="ml-auto h-5 w-20 rounded-full" /></div>)}</Card>
       ) : data?.length === 0 ? (
-        <Card><EmptyState icon={<IconGlobe />} art={<GlobeArt />} title={tr("domains3.empty_title")} body={tr("domains3.empty_body")} action={<Button onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />{tr("domains3.add_domain")}</Button>} /></Card>
+        <Card><EmptyState icon={<IconGlobe />} art={<GlobeArt />} title={tr("domains3.empty_title")} body={tr("domains3.empty_body")} action={isAdmin ? <Button onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />{tr("domains3.add_domain")}</Button> : undefined} /></Card>
       ) : (
         <>
           {/* R39 premium pass 4: three headline numbers above the list. */}

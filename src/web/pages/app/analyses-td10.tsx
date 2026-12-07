@@ -58,6 +58,7 @@ function Analyses() {
   const [name, setName] = useState("");
   const [share, setShare] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
   const pick = (t: AnalysisTemplate) => { setParams({}); setTemplate(t); setFilters({ days: TEMPLATE_INFO[t].defaultDays }); setName(TEMPLATE_INFO[t].title); };
   const openSaved = (s: Saved) => { setParams({ a: s.id }); setFilters(s.filters); };
@@ -83,7 +84,9 @@ function Analyses() {
     } catch (e) { showError(e as Error); } finally { setSaving(false); }
   };
   const toggleShare = async (s: Saved, v: boolean) => {
-    try { await api.patch(`/crm-td10/analyses/${s.id}`, { shared: v }); await qc.invalidateQueries({ queryKey: ["crm-td10-analyses"] }); toast(v ? "Shared with the workspace" : "Only you can see it now"); } catch (e) { showError(e as Error); }
+    if (sharing) return;
+    setSharing(true);
+    try { await api.patch(`/crm-td10/analyses/${s.id}`, { shared: v }); await qc.invalidateQueries({ queryKey: ["crm-td10-analyses"] }); toast(v ? "Shared with the workspace" : "Only you can see it now"); } catch (e) { showError(e as Error); } finally { setSharing(false); }
   };
   const remove = async (s: Saved) => {
     if (!(await confirm({ title: `Delete ${s.name}?`, description: s.shared ? "It disappears for everyone in the workspace." : "This can't be undone.", confirmLabel: "Delete", tone: "danger" }))) return;
@@ -143,7 +146,7 @@ function Analyses() {
             </div>
             {open?.canEdit && (
               <div className="flex items-center gap-3">
-                <label className="flex items-center gap-2 text-[12.5px] text-muted"><Switch checked={open.shared} onChange={(v) => toggleShare(open, v)} label="Share with the workspace" />Shared</label>
+                <label className="flex items-center gap-2 text-[12.5px] text-muted"><Switch checked={open.shared} disabled={sharing} onChange={(v) => void toggleShare(open, v)} label="Shared" />Shared</label>
                 <Button variant="ghost" size="icon" aria-label={`Delete ${open.name}`} onClick={() => remove(open)}><IconTrash className="h-4 w-4" /></Button>
               </div>
             )}

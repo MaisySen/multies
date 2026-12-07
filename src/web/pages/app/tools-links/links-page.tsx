@@ -16,6 +16,7 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { IconChart, IconClose, IconEdit, IconExternalLink, IconFileUp, IconLink, IconLock, IconPlus, IconSearch, IconTrash, IconClock } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
+import { useMediaQuery } from "@/web/lib/use-compact";
 import type { ShortLinkInfo } from "@/shared/links";
 import { STATUS, compact as compact_, isTyping, linksKey, plainUrl, shortHost, useLinkStats, useShortLinks } from "./data";
 import { LinkDialog } from "./link-dialog";
@@ -31,6 +32,12 @@ const DomainTab = lazyPage(() => import("./domain"), "DomainTab");
 const TABS = [["links", "Short links"], ["bio", "Bio page"], ["go", "Go links"], ["domain", "Domain"]] as const;
 type Tab = (typeof TABS)[number][0];
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const getPanelFocusables = (panel: HTMLElement) =>
+  Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.closest("[aria-hidden='true'],[inert]") && el.getClientRects().length > 0,
+  );
 
 export function LinksPage() {
   const [params, setParams] = useSearchParams();
@@ -180,7 +187,19 @@ function LinkPanel({ l, onClose, base }: { l: ShortLinkInfo; onClose: () => void
   const stats = useLinkStats(view === "stats" ? l.id : null, days);
   const toggle = useMutation({
     mutationFn: () => api.patch(`/links/${l.id}`, { enabled: !l.enabled }),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: linksKey }); toast.success(l.enabled ? "Link turned off" : "Link turned on", { action: { label: "Undo", onClick: () => void api.patch(`/links/${l.id}`, { enabled: l.enabled }).then(() => qc.invalidateQueries({ queryKey: linksKey })) } }); },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: linksKey });
+      toast.success(l.enabled ? "Link turned off" : "Link turned on", {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void api
+              .patch(`/links/${l.id}`, { enabled: l.enabled })
+              .then(() => qc.invalidateQueries({ queryKey: linksKey }))
+              .catch((e) => toast.error(errorMessage(e), { id: "links-links-page-error" })),
+        },
+      });
+    },
     onError: (e) => toast.error(errorMessage(e), { id: "links-links-page-error" }),
   });
   const del = useMutation({
@@ -189,11 +208,56 @@ function LinkPanel({ l, onClose, base }: { l: ShortLinkInfo; onClose: () => void
     onError: (e) => toast.error(errorMessage(e), { id: "links-links-page-error" }),
   });
   const st = STATUS[l.status];
+  const isDrawer = !useMediaQuery("(min-width: 96rem)");
   const panelRef = useRef<HTMLElement>(null);
-  useEffect(() => { panelRef.current?.focus(); }, []);
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isDrawer) {
+      panelRef.current?.focus();
+      return;
+    }
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    panelRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || document.querySelector("dialog[open]")) return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusables = getPanelFocusables(panel);
+      if (!focusables.length) {
+        e.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const current = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!current || !panel.contains(current) || current === first || current === panel) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!current || !panel.contains(current) || current === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      const saved = openerRef.current;
+      openerRef.current = null;
+      const current = document.activeElement;
+      if (saved?.isConnected && !document.querySelector("dialog[open]") && (!current || current === document.body || panelRef.current?.contains(current))) {
+        saved.focus();
+      }
+    };
+  }, [isDrawer]);
   return (
-    <aside ref={panelRef} tabIndex={-1} aria-label="Link details" data-testid="link-panel"
-      className="fixed inset-0 z-50 overflow-y-auto bg-surface p-4 outline-none max-sm:pb-24 sm:left-auto sm:w-[440px] sm:border-l sm:border-line sm:p-5 sm:shadow-pop 2xl:sticky 2xl:inset-auto 2xl:top-2 2xl:z-auto 2xl:w-auto 2xl:max-h-[calc(100dvh-5rem)] 2xl:rounded-xl 2xl:border 2xl:p-4 2xl:shadow-card">
+    <>
+      {isDrawer && <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/40 2xl:hidden" onClick={onClose} />}
+      <aside ref={panelRef} tabIndex={-1} role={isDrawer ? "dialog" : undefined} aria-modal={isDrawer ? "true" : undefined} aria-label="Link details" data-testid="link-panel"
+        className="fixed inset-0 z-50 overflow-y-auto bg-surface p-4 outline-none max-sm:pb-24 sm:left-auto sm:w-[440px] sm:border-l sm:border-line sm:p-5 sm:shadow-pop 2xl:sticky 2xl:inset-auto 2xl:top-2 2xl:z-auto 2xl:w-auto 2xl:max-h-[calc(100dvh-5rem)] 2xl:rounded-xl 2xl:border 2xl:p-4 2xl:shadow-card">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate text-[17px] font-semibold text-brand-hover" title={l.shortUrl}>{plainUrl(l.shortUrl)}</p>
@@ -243,6 +307,7 @@ function LinkPanel({ l, onClose, base }: { l: ShortLinkInfo; onClose: () => void
       <LinkDialog open={editing} onClose={() => setEditing(false)} base={base} link={l} />
       <ConfirmDialog open={deleting} onClose={() => setDeleting(false)} onConfirm={() => del.mutate()} busy={del.isPending} title="Delete this link?" description={`${plainUrl(l.shortUrl)} stops working and its click stats are deleted. This can't be undone. To pause it instead, turn it off.`} confirmLabel="Delete link" />
     </aside>
+    </>
   );
 }
 

@@ -56,6 +56,7 @@ import { archiveOlderOffered, emptyInboxTitle } from "./mail/archive-older-offer
 import { dropCopies, dropMailCopiesNotIn, withOfflineCopy } from "@/web/lib/offline-lists"; // R33 offline
 import { SNOOZE_WORDS, emptySelection, prune, selectAll, selectRange, setSelectionCount, toggleOne, undoPlan, UNDO_MS, type BulkCall, type Selection } from "@/web/lib/mail-selection"; // R32
 import { LoadError } from "@/web/components/load-error-t1g";
+import { LOCALE } from "@/shared/locale";
 import { tl, tr } from "@/web/i18n"; // R104, POL4 (HQ MB-356)
 import { canChangeMail, canReplyIn, isGone, mailCopyPrefix, pickMailbox } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66)
 
@@ -534,6 +535,9 @@ export function WebmailPage() {
           {isScheduleView(folder) && !q ? <ScheduleListView view={folder} mailboxId={mailboxId} onOpen={open} onEdit={(it) => void editScheduled(it)} /> : <>
           <ReturnedStrip items={returnedItems} onOpen={openReturned} />
           {list.isPending ? Array.from({ length: 7 }).map((_, i) => <div key={i} className="space-y-2 border-b border-line px-4 py-3.5"><Skeleton className="h-3.5 w-32" /><Skeleton className="h-3.5 w-56" /><Skeleton className="h-3 w-full" /></div>)
+            : list.isError && items.length === 0 ? (
+              <LoadError onRetry={() => void list.refetch()} />
+            )
             : items.length === 0 ? (
               <EmptyState icon={q ? <IconSearch /> : label ? <IconTag /> : <IconInbox />} art={q ? <NoSearchResultsArt /> : folder === "inbox" && !label ? <InboxZeroArt /> : <MailFolderArt />} title={q ? "No matches" : folder === "inbox" || label ? label ? "Nothing with this label" : emptyInboxTitle({ split, defaultSplit: defaultTab, tabs: splitsOn ? splitTabs.length : 0, inboxTotal: mb.folders.inbox?.total ?? 0 }) : folderEmpty(folder).title}
                 body={q ? "Try a different word, a sender's address, or check the spelling." : label ? "Add this label to a thread from its toolbar, or let a mail rule add it." : folder === "inbox" ? `New mail to ${mb.address} lands here.` : folderEmpty(folder).body}
@@ -784,8 +788,8 @@ function Reader({ id, mailboxes, onBack, onMove, onMoveTo, onCompose, onStar }: 
   replyRef.current = { reply: (all) => reply(all), forward };
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div data-testid="thread-toolbar" className="flex h-[57px] shrink-0 items-center gap-1 border-b border-line px-3 max-sm:h-14 max-sm:justify-between max-sm:gap-0 max-sm:px-1">
-        <button onClick={onBack} className="-ml-1 grid place-items-center rounded-md p-2 text-brand-hover transition-colors duration-150 hover:bg-hover md:hidden max-sm:ml-0 max-sm:mr-auto max-sm:h-11 max-sm:w-11 max-sm:rounded-full" aria-label={tr("mail.back_to_list")}><IconArrowLeft className="h-[18px] w-[18px]" /></button>
+      <div data-testid="thread-toolbar" className="flex min-h-[57px] shrink-0 flex-wrap items-center gap-1 border-b border-line px-3 py-1 max-sm:h-auto max-sm:min-h-14 max-sm:gap-0.5 max-sm:px-1.5">
+        <button type="button" onClick={onBack} className="-ml-1 grid place-items-center rounded-md p-2 text-brand-hover transition-colors duration-150 hover:bg-hover md:hidden max-sm:ml-0 max-sm:h-11 max-sm:w-11 max-sm:rounded-full" aria-label={tr("mail.back_to_list")}><IconArrowLeft className="h-[18px] w-[18px]" /></button>
         {change && m.folder !== "sent" && m.folder !== "drafts" && <>
           <SnoozeMenu messageId={m.id} onDone={onBack} />
           <IconBtn label={m.folder === "archive" ? "Move to inbox" : "Archive (e)"} onClick={() => onMove(m.folder === "archive" ? "inbox" : "archive")}><IconArchive /></IconBtn>
@@ -1014,7 +1018,7 @@ function IconBtn({ label, onClick, children, active }: { label: string; onClick:
 /** R33: the words of the "select everything" link in the selection bar, before and after choosing it (short: the bar is narrow). */
 function everythingWords(chosen: string[] | null, total: number | null, where: string, onAll: () => void) {
   const left = total !== null ? Math.max(0, total - (chosen?.length ?? 0)) : null;
-  const n = (x: number) => x.toLocaleString("en-US");
+  const n = (x: number) => x.toLocaleString(LOCALE);
   return {
     all: !!chosen,
     offer: total !== null ? `Select all ${n(total)}` : where ? `Select all in ${where}` : "Select all matches",

@@ -11,6 +11,7 @@ import { Button } from "@/web/components/ui/button";
 import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { useProjects } from "./work/data";
 import { Section } from "./settings";
 
@@ -206,7 +207,17 @@ export function WorkSyncPanel() {
     onError: (e) => showError(e as Error),
   });
 
-  if (listQ.isError) return null;
+  if (listQ.isError) {
+    return (
+      <Section
+        id="work-sync"
+        title="Live ClickUp and Notion sync"
+        description="Connect a ClickUp List or Notion Database with a connected account or API token. Preview items safely, run syncs on a schedule, or trigger them on demand without duplicating existing tasks."
+      >
+        <LoadFailure block error={listQ.error} onRetry={() => listQ.refetch()} />
+      </Section>
+    );
+  }
 
   const conns = listQ.data?.connections ?? [];
   const hasAuth = Boolean(composioAccountId || token.trim().length >= 8);
@@ -271,7 +282,13 @@ export function WorkSyncPanel() {
                     >
                       <IconRefresh className="h-3.5 w-3.5" aria-hidden />Sync now
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => toggleStatus.mutate(c)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={toggleStatus.isPending}
+                      loading={toggleStatus.isPending && toggleStatus.variables?.id === c.id}
+                      onClick={() => toggleStatus.mutate(c)}
+                    >
                       {c.status === "paused" ? "Resume" : "Pause"}
                     </Button>
                     <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditingConn(c)}>

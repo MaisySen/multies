@@ -15,6 +15,8 @@ import {
 } from "@/web/components/ui/icon";
 import { api, ApiError, newIdempotencyKey } from "@/web/lib/api";
 import { ErrorRetry } from "@/web/components/reconnecting-r40"; // R40 (MB-205)
+import { LoadFailure } from "@/web/components/load-error-t1g";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 import { useMe } from "@/web/lib/queries";
 import { timeAgo } from "@/web/lib/format";
@@ -132,7 +134,7 @@ function Stepper({ steps, at }: { steps: string[]; at: number }) {
 /** Settings, Import and export. */
 export function ImportExportSettings() {
   const me = useMe();
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   // R58 (MB-237): a switch page links here with ?source=<tool>, so the wizard opens on that tool.
   const [params] = useSearchParams();
   const [source, setSource] = useState<Source | null>(() => SOURCES.find((s) => s.id === params.get("source")) ?? null);
@@ -544,6 +546,7 @@ function HistoryCard() {
   return (
     <Section id="move-history" title="History" description="Every import and export in this workspace. Undo removes exactly what an import made.">
       {q.isPending ? <div className="space-y-2"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
+        : q.isError && !q.data ? <LoadFailure error={q.error} onRetry={() => q.refetch()} />
         : items.length ? <ul className="divide-y divide-line rounded-xl border border-line" aria-label="Import and export history">{items.map((m) => <HistoryRow key={m.id} m={m} />)}</ul>
         : <EmptyState icon={<IconHistory />} title="Nothing moved yet" body="Imports and exports show here, each with its progress and an Undo for imports." className="py-8" />}
     </Section>

@@ -276,7 +276,7 @@ export function TaskDocBacklinks({ taskId }: { taskId: string }) {
   if (!items.length) return null;
   return (
     <section className="mt-6" aria-label={tr("docs.linked_from_docs")} data-testid="task-linked-from">
-      <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("docs.linked_from_docs")}</h3>
+      <h2 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("docs.linked_from_docs")}</h2>
       <BacklinkList items={items} />
     </section>
   );

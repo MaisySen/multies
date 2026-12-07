@@ -20,10 +20,11 @@ import { Button } from "@/web/components/ui/button";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Card, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { LoadError } from "@/web/components/load-error-t1g";
+import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input } from "@/web/components/ui/input";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
-import { useConfig } from "@/web/lib/queries";
+import { useConfig, useMe } from "@/web/lib/queries";
 import { AlertsDialog, QuestionBuilder, ReportsDialog, ShareDialog, SourcesDialog, type Question, type QuestionResult } from "./dashboards-plus-r91";
 import { AddWidgetSheet, CATALOG, isR38, R38WidgetBody, SKELETON_H, WidgetChips, WidgetEmpty, type Chart, type Source, type WidgetSettings, type WidgetType } from "./dashboard-widgets-r38";
 
@@ -105,12 +106,15 @@ function DashboardView({ id }: { id: string }) {
   const nav = useNavigate();
   const tz = zone();
   const doc = useQuery({ queryKey: dk.one(id), queryFn: async () => (await api.get<{ dashboard: DashboardDoc }>(`/dashboards/${id}`)).dashboard });
-  const data = useQuery({ queryKey: dk.data(id), queryFn: () => api.get<DataResp>(`/dashboards/${id}/data?tz=${encodeURIComponent(tz)}`), refetchInterval: 60_000 });
+  const data = useQuery({ queryKey: dk.data(id), queryFn: () => api.get<DataResp>(`/dashboards/${id}/data?tz=${encodeURIComponent(tz)}`), enabled: !!doc.data && !doc.isError, refetchInterval: 60_000 });
   const [order, setOrder] = useState<Widget[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // R91: dashboards plus dialogs (DASHBOARDS_PLUS).
   const plus = !!useConfig().data?.dashboardsPlus;
+  const me = useMe();
+  const role = me.data?.organization?.role;
+  const isAdmin = role === "owner" || role === "admin";
   const [plusOpen, setPlusOpen] = useState<null | "share" | "reports" | "alerts" | "sources" | "question">(null);
   const [alertCard, setAlertCard] = useState<string | null>(null);
   const [editingQ, setEditingQ] = useState<Widget | null>(null);
@@ -140,13 +144,16 @@ function DashboardView({ id }: { id: string }) {
     save.mutate({ widgets: next });
   };
   const d = doc.data;
-  if (doc.isError) return <EmptyState icon={<IconDashboard className="h-6 w-6" />} title="Dashboard not found" body="It was removed, or it is private to someone else." action={<Link to="/app/dashboards" className="text-brand-hover hover:underline">All dashboards</Link>} />;
+  if (doc.isError) {
+    if (isServerLoadError(doc.error)) return <LoadError onRetry={() => void doc.refetch()} />;
+    return <EmptyState headingLevel="h1" icon={<IconDashboard className="h-6 w-6" />} title="Dashboard not found" body="It was removed, or it is private to someone else." action={<Link to="/app/dashboards" className="text-brand-hover hover:underline">All dashboards</Link>} />;
+  }
   return (
     <div data-testid="dashboard-view">
       {dialogs}
       <Link to="/app/dashboards" className="mb-2 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-fg"><IconBack className="h-3.5 w-3.5" />Dashboards</Link>
       <PageHeader title={d?.name ?? ""}
-        actions={d && <div className="flex items-center gap-3">
+        actions={d && <div className="flex flex-wrap items-center gap-3">
           <Switch checked={d.shared} label="Shared with the workspace" disabled={!d.mine} onChange={(v) => save.mutate({ shared: v })} />
           <span className="text-[12.5px] text-muted">{d.shared ? "Shared" : "Only you"}</span>
           {plus && <Button variant="secondary" onClick={() => setPlusOpen("share")}><IconShare className="h-4 w-4" />Share</Button>}
@@ -158,7 +165,7 @@ function DashboardView({ id }: { id: string }) {
             {plus && <MenuItem icon={<IconMail className="h-4 w-4" />} onSelect={() => setPlusOpen("reports")}>Emailed reports</MenuItem>}
             {plus && <MenuItem icon={<IconBell className="h-4 w-4" />} onSelect={() => { setAlertCard(null); setPlusOpen("alerts"); }}>Alerts</MenuItem>}
             {plus && <MenuItem icon={<IconUpload className="h-4 w-4" />} onSelect={() => setPlusOpen("sources")}>Data sources</MenuItem>}
-            <MenuItem danger icon={<IconTrash className="h-4 w-4" />} onSelect={async () => { if (await confirm({ title: `Remove the dashboard ${d.name}?`, description: "The widgets go with it; your tasks and mail stay as they are.", confirmLabel: "Remove dashboard" })) remove.mutate(); }}>Remove dashboard</MenuItem>
+            {(d.mine || isAdmin) && <MenuItem danger icon={<IconTrash className="h-4 w-4" />} onSelect={async () => { if (await confirm({ title: `Remove the dashboard ${d.name}?`, description: "The widgets go with it; your tasks and mail stay as they are.", confirmLabel: "Remove dashboard" })) remove.mutate(); }}>Remove dashboard</MenuItem>}
           </Menu>
         </div>} />
       {!d ? <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-60" />)}</div>
@@ -207,17 +214,17 @@ function WidgetCard({ w, result, loading, onRemove, onMove, onChange, canUp, can
     <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn(w.size === 2 && "md:col-span-2", isDragging && "z-10 opacity-80")}>
       <Card className="flex h-full flex-col p-4 transition-shadow duration-200 hover:shadow-pop motion-reduce:transition-none" data-testid="widget" data-type={w.type} data-title={w.title}>
         <div className="mb-3 flex items-center gap-1.5">
-          <button type="button" {...attributes} {...listeners} aria-label={`Move ${w.title}`} className="-ml-1 cursor-grab rounded p-0.5 text-subtle hover:bg-hover hover:text-fg active:cursor-grabbing"><IconGrip className="h-4 w-4" /></button>
+          <button type="button" {...attributes} {...listeners} aria-label={`Move ${w.title}`} className="-ml-1 inline-flex h-7 w-7 cursor-grab items-center justify-center rounded text-subtle hover:bg-hover hover:text-fg active:cursor-grabbing max-sm:min-h-11 max-sm:min-w-11"><IconGrip className="h-4 w-4" /></button>
           <h2 className="truncate text-[13px] font-semibold">{w.title}</h2>
           <div className="ml-auto flex items-center">
-            <Menu trigger={<button type="button" aria-label={`Options for ${w.title}`} className="rounded p-0.5 text-subtle hover:bg-hover hover:text-fg"><IconMore className="h-4 w-4" /></button>}>
+            <Menu trigger={<button type="button" aria-label={`Options for ${w.title}`} className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:min-w-11"><IconMore className="h-4 w-4" /></button>}>
               {onEditQuestion && <MenuItem icon={<IconEdit className="h-4 w-4" />} onSelect={onEditQuestion}>Edit question</MenuItem>}
               {onAlert && <MenuItem icon={<IconBell className="h-4 w-4" />} onSelect={onAlert}>Alert me</MenuItem>}
               {canUp && <MenuItem icon={<IconArrowUp className="h-4 w-4" />} onSelect={() => onMove(-1)}>Move up</MenuItem>}
               {canDown && <MenuItem icon={<IconArrowDown className="h-4 w-4" />} onSelect={() => onMove(1)}>Move down</MenuItem>}
               <MenuItem danger icon={<IconTrash className="h-4 w-4" />} onSelect={onRemove}>Remove widget</MenuItem>
             </Menu>
-            <button type="button" onClick={onRemove} aria-label={`Remove ${w.title}`} className="rounded p-0.5 text-subtle hover:bg-hover hover:text-fg"><IconClose className="h-4 w-4" /></button>
+            <button type="button" onClick={onRemove} aria-label={`Remove ${w.title}`} className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:min-w-11"><IconClose className="h-4 w-4" /></button>
           </div>
         </div>
         <WidgetChips w={w} onChange={onChange} />

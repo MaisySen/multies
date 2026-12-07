@@ -77,7 +77,7 @@ export function LinkDialog({ open, onClose, base, link, onSaved }: { open: boole
   return (
     <Dialog open={open} onClose={onClose} title={editing ? "Edit link" : "New short link"} description={editing ? "Change where it goes at any time. The short link stays the same." : "Paste a long address. You get a short link and a QR code."}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => save.mutate()} loading={save.isPending} disabled={!url.trim() || codeState?.free === false} data-testid="link-save">{editing ? "Save" : "Make link"}</Button></>}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (url.trim()) save.mutate(); }} data-testid="link-dialog">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (url.trim() && !save.isPending && codeState?.free !== false) save.mutate(); }} data-testid="link-dialog">
         <Field label="Destination">{(fp) => (<>
           <Input {...fp} autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/a/very/long/page" inputMode="url" autoComplete="off" data-testid="link-url" />
         </>)}</Field>

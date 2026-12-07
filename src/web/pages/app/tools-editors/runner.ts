@@ -67,7 +67,12 @@ export async function startCompare(older: Source, newer: Source, onPct: (pct: nu
   try {
     if (older.kind === "attachment" && newer.kind === "attachment") return await api.post<CompareStart>("/tools/editors/jobs/from-attachments", { op: "compare", attachmentIds: [older.id, newer.id] });
     // A mix of an attachment and a file: fetch the attachment so both go up together.
-    const fileOf = async (s: Source) => (s.kind === "file" ? s.file : new File([await (await fetch(`/api/mail/attachments/${encodeURIComponent(s.id)}`, { credentials: "include" })).blob()], s.name, { type: "application/pdf" }));
+    const fileOf = async (s: Source) => {
+      if (s.kind === "file") return s.file;
+      const res = await fetch(`/api/mail/attachments/${encodeURIComponent(s.id)}`, { credentials: "include" });
+      if (!res.ok) throw new RunError("Couldn't open that attachment. Try again.", res.status);
+      return new File([await res.blob()], s.name, { type: "application/pdf" });
+    };
     const fd = new FormData();
     for (const f of [await fileOf(older), await fileOf(newer)]) fd.append("files", f, f.name);
     return await sendForm<CompareStart>("/api/tools/editors/compare", fd, onPct);

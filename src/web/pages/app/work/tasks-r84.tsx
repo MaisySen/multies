@@ -200,16 +200,18 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const { confirm, dialogs } = useDialogs();
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const role = useMe().data?.organization?.role;
   const admin = role === "owner" || role === "admin"; // R84F: only admins rename, recolour or delete workspace tags
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["task-tags"] }); void qc.invalidateQueries({ queryKey: ["tasks"] }); void qc.invalidateQueries({ queryKey: ["task"] }); };
   const patch = async (t: Tag, body: Partial<Tag>) => { try { await api.patch(`/tasks/tags/${t.id}`, body); refresh(); } catch (e) { showError(e as Error); } };
   const add = async () => {
     const clean = name.trim();
-    if (!clean) return;
+    if (!clean || busy) return;
     const same = tags.data?.find((t) => t.name.toLowerCase() === clean.toLowerCase());
     if (same) { setNote(`${same.name} is already a tag.`); return; } // R84F: say so instead of doing nothing
-    try { await api.post("/tasks/tags", { name: clean }); setName(""); setNote(""); refresh(); } catch (e) { showError(e as Error); }
+    setBusy(true);
+    try { await api.post("/tasks/tags", { name: clean }); setName(""); setNote(""); refresh(); } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   const remove = async (t: Tag) => {
     if (!(await confirm({ title: `Delete the tag ${t.name}?`, description: t.count ? `It comes off ${t.count} ${t.count === 1 ? "task" : "tasks"}. The tasks stay.` : "No tasks use it.", confirmLabel: "Delete tag" }))) return;
@@ -243,7 +245,7 @@ export function TagsDialog({ open, onClose }: { open: boolean; onClose: () => vo
       <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <Input aria-label="New tag name" placeholder="New tag" value={name} onChange={(e) => { setName(e.target.value); setNote(""); }} className="h-9 flex-1 text-[13px] max-sm:h-11 max-sm:text-base" maxLength={40}
           aria-describedby={note ? "tag-add-note" : undefined} />
-        <Button type="submit" disabled={!name.trim()}><IconPlus className="h-4 w-4" aria-hidden />Add tag</Button>
+        <Button type="submit" loading={busy} disabled={!name.trim()}><IconPlus className="h-4 w-4" aria-hidden />Add tag</Button>
       </form>
       {note && <p id="tag-add-note" role="status" className="mt-1.5 text-[12px] text-muted">{note}</p>}
     </Dialog>
@@ -272,7 +274,7 @@ export function WorkspaceFieldsDialog({ open, onClose }: { open: boolean; onClos
   const admin = role === "owner" || role === "admin"; // R84F: a workspace field lands on every project, so admins manage them
   const refresh = () => { for (const k of [["workspace-fields"], ["fields"], ["tasks"], ["task"]]) void qc.invalidateQueries({ queryKey: k }); };
   const add = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || busy) return;
     setBusy(true);
     try {
       await api.post("/fields/workspace", { name, type, ...(type === "select" || type === "multiselect" ? { options: options.split(",").map((x) => x.trim()).filter(Boolean).map((label) => ({ label })) } : {}) });
@@ -317,7 +319,7 @@ export function WorkspaceFieldsDialog({ open, onClose }: { open: boolean; onClos
         </ul>
       )}
       {admin && <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]">
-        <Input aria-label="New workspace field name" placeholder="Field name, e.g. Client" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} className="h-9 text-[13px] max-sm:h-11 max-sm:text-base" maxLength={60} />
+        <Input aria-label="New workspace field name" placeholder="Field name, e.g. Client" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) void add(); }} className="h-9 text-[13px] max-sm:h-11 max-sm:text-base" maxLength={60} />
         <Select aria-label="New workspace field type" value={type} onChange={(e) => setType(e.target.value as FieldType)} className="h-9 text-[13px]">
           {WS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
         </Select>
@@ -430,15 +432,21 @@ export function useMentions(ref: RefObject<HTMLInputElement | HTMLTextAreaElemen
 /** The comment box with @mention suggestions. Enter sends (unless picking a person). */
 export function CommentBox({ people, onSend }: { people: AssigneeOption[]; onSend: (body: string) => Promise<void> | void }) {
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const m = useMentions(ref, text, setText, people);
-  const send = async () => { const body = m.toTokens(text).trim(); if (!body) return; await onSend(body); setText(""); m.reset(); };
+  const send = async () => {
+    const body = m.toTokens(text).trim();
+    if (!body || busy) return;
+    setBusy(true);
+    try { await onSend(body); setText(""); m.reset(); } catch { /* caller reports error */ } finally { setBusy(false); }
+  };
   return (
     <form className="relative mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {m.list}
       <Input ref={ref} aria-label="Write a comment" placeholder="Write a comment, @ to mention" value={text} role="combobox" aria-expanded={m.open} aria-autocomplete="list"
         onChange={(e) => { setText(e.target.value); requestAnimationFrame(m.sync); }} onKeyDown={(e) => { m.onKeyDown(e); }} onClick={m.sync} className="h-9 text-[13px] max-sm:h-11 max-sm:text-base" />
-      <Button type="submit" variant="secondary" disabled={!text.trim()}>Send</Button>
+      <Button type="submit" variant="secondary" loading={busy} disabled={!text.trim()}>Send</Button>
     </form>
   );
 }
@@ -479,7 +487,7 @@ export function DescriptionEditor({ value, onSave, people }: { value: string; on
     return (
       <div className="mt-4">
         <div className="mb-1 flex items-center justify-between">
-          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Description</h3>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Description</h2>
           <button type="button" onClick={() => setEditing(true)} className="rounded-md px-2 py-0.5 text-[12.5px] text-brand-hover hover:bg-hover max-sm:py-2.5" data-testid="edit-description">{value ? "Edit" : "Add"}</button>
         </div>
         <div onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) setEditing(true); }}
@@ -491,7 +499,7 @@ export function DescriptionEditor({ value, onSave, people }: { value: string; on
   }
   return (
     <div className="mt-4" ref={wrapRef} onBlur={(e) => { if (!wrapRef.current?.contains(e.relatedTarget as Node)) finish(); }}>
-      <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-subtle">Description</h3>
+      <h2 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-subtle">Description</h2>
       <div className="rounded-lg border border-line-strong focus-within:ring-2 focus-within:ring-brand/40">
         <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 border-b border-line px-1 py-1">
           {TOOLS.map((t) => (
@@ -555,7 +563,7 @@ export function ViewTabs({ views, activeId, onOpen, onAll, onEdit, onDelete, onR
           {active.canEdit !== false && <MenuItem onSelect={() => onEdit(active, { shared: !active.shared })} icon={active.shared ? <IconLock className="h-4 w-4" /> : <IconGlobe className="h-4 w-4" />}>{active.shared ? "Make private" : "Share with workspace"}</MenuItem>}
           {active.canEdit !== false && <MenuItem onSelect={() => onEdit(active, { pinned: !active.pinned })} icon={active.pinned ? <IconPinOff className="h-4 w-4" /> : <IconPin className="h-4 w-4" />}>{active.pinned ? "Unpin" : "Pin as a tab"}</MenuItem>}
           {active.canEdit !== false && <MenuItem danger onSelect={() => onDelete(active)} icon={<IconTrash className="h-4 w-4" />}>Delete view</MenuItem>}
-          {active.canEdit === false && <MenuItem onSelect={() => undefined} icon={<IconLock className="h-4 w-4" />}>Shared by a teammate, only they or an admin can change it</MenuItem>}
+          {active.canEdit === false && <p className="flex max-w-60 items-start gap-2 px-2.5 py-1.5 text-[12px] text-muted"><IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /><span>Shared by a teammate, only they or an admin can change it</span></p>}
         </Menu>
       )}
     </nav>

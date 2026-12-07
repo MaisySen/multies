@@ -119,9 +119,9 @@ export function WebinarHostPage() {
   const w = q.data, m = meeting.data;
   usePageTitle(m ? [`${m.title || "Meeting"} webinar`, "Meetings"] : null); // POL1
   // POL1: the shared card with Retry (a refused read keeps its own words), retrying whichever read failed.
-  if (q.error || meeting.error) return <Card data-testid="webinar-error"><LoadFailure error={q.error || meeting.error} onRetry={() => { if (meeting.error) void meeting.refetch(); if (q.error) void q.refetch(); }} block /></Card>;
+  if (q.error || meeting.error) return <Card data-testid="webinar-error"><h1 className="sr-only">{tr("meetings.webinar")}</h1><LoadFailure error={q.error || meeting.error} onRetry={() => { if (meeting.error) void meeting.refetch(); if (q.error) void q.refetch(); }} block /></Card>;
   if (!w || !m) return <Skeleton className="h-40" />;
-  if (!w.enabled) return <Card><EmptyState icon={<IconVideo />} title={tr("meetings.webinar_mode_is_off")} body="Turn it on from the meeting page to get a registration page." action={<ButtonLink to={`/app/meetings/${id}`} variant="secondary">{tr("meetings.back_to_the_meeting")}</ButtonLink>} /></Card>;
+  if (!w.enabled) return <Card><EmptyState headingLevel="h1" icon={<IconVideo />} title={tr("meetings.webinar_mode_is_off")} body="Turn it on from the meeting page to get a registration page." action={<ButtonLink to={`/app/meetings/${id}`} variant="secondary">{tr("meetings.back_to_the_meeting")}</ButtonLink>} /></Card>;
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: "live", label: tr("meetings.live"), show: true }, { id: "report", label: tr("meetings.registrations_and_report"), show: w.canManage },
     { id: "replay", label: tr("meetings.replay"), show: w.canManage }, { id: "settings", label: tr("common.settings"), show: w.canManage },
@@ -173,37 +173,45 @@ function LiveTab({ meetingId }: { meetingId: string }) {
 function QuestionsPanel({ meetingId, d, onChange }: { meetingId: string; d: Live; onChange: () => void }) {
   const [answering, setAnswering] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
-  const act = async (id: string, body: Record<string, unknown>) => { try { await api.post(`/webinars/${meetingId}/questions/${id}`, body); setAnswering(null); setAnswer(""); onChange(); } catch (e) { showError(e as Error); } };
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const act = async (id: string, body: Record<string, unknown>, key: string) => {
+    setBusyKey(key);
+    try { await api.post(`/webinars/${meetingId}/questions/${id}`, body); setAnswering(null); setAnswer(""); onChange(); }
+    catch (e) { showError(e as Error); } finally { setBusyKey(null); }
+  };
   return (
     <Card className="p-5" data-testid="webinar-questions">
       <h2 className="text-[13px] font-semibold">{tr("meetings.questions")} <span className="font-normal text-muted">({d.questions.filter((x) => !x.hidden).length})</span></h2>
       {!d.questions.length ? <p className="mt-2 text-[12.5px] text-subtle">{tr("meetings.no_questions_yet_attendees_ask_from_their_webina")}</p> : (
         <ul className="mt-2 divide-y divide-line">
-          {d.questions.map((x) => (
-            <li key={x.id} className={cn("py-3", x.hidden && "-mx-2 rounded-md border border-dashed border-line-strong px-2")}>
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 min-w-8 rounded-md bg-fill px-1.5 py-0.5 text-center text-[12px] font-semibold tabular-nums" aria-label={`${x.votes} upvotes`}>{x.votes}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-[13.5px]">{x.body}</p>
-                  <p className="mt-0.5 text-[12px] text-muted">{x.authorName}{x.answered && " · Answered"}{x.hidden && " · Hidden from attendees"}</p>
-                  {x.answer && <p className="mt-1 rounded-md bg-fill px-2 py-1 text-[12.5px]">{x.answer}</p>}
-                  {answering === x.id && (
-                    <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void act(x.id, { answer }); }}>
-                      <Input autoFocus value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={tr("meetings.type_an_answer")} aria-label={tr("meetings.answer")} maxLength={1000} />
-                      <Button size="sm" type="submit" disabled={!answer.trim()}>{tr("common.send")}</Button>
-                    </form>
-                  )}
+          {d.questions.map((x) => {
+            const rowBusy = busyKey?.endsWith(`:${x.id}`) ?? false;
+            return (
+              <li key={x.id} className={cn("py-3", x.hidden && "-mx-2 rounded-md border border-dashed border-line-strong px-2")}>
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 min-w-8 rounded-md bg-fill px-1.5 py-0.5 text-center text-[12px] font-semibold tabular-nums" aria-label={`${x.votes} upvotes`}>{x.votes}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-[13.5px]">{x.body}</p>
+                    <p className="mt-0.5 text-[12px] text-muted">{x.authorName}{x.answered && " · Answered"}{x.hidden && " · Hidden from attendees"}</p>
+                    {x.answer && <p className="mt-1 rounded-md bg-fill px-2 py-1 text-[12.5px]">{x.answer}</p>}
+                    {answering === x.id && (
+                      <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void act(x.id, { answer }, `answer:${x.id}`); }}>
+                        <Input autoFocus value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={tr("meetings.type_an_answer")} aria-label={tr("meetings.answer")} maxLength={1000} disabled={rowBusy} />
+                        <Button size="sm" type="submit" loading={busyKey === `answer:${x.id}`} disabled={!answer.trim() || rowBusy}>{tr("common.send")}</Button>
+                      </form>
+                    )}
+                  </div>
                 </div>
-              </div>
-              {d.canManage && (
-                <div className="mt-2 flex flex-wrap gap-1 pl-11">
-                  <Button size="sm" variant="ghost" onClick={() => void act(x.id, { answered: !x.answered })}>{x.answered ? tr("meetings.mark_open") : tr("meetings.answered_live")}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => { setAnswering(answering === x.id ? null : x.id); setAnswer(x.answer ?? ""); }}>{tr("meetings.type_an_answer")}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => void act(x.id, { hidden: !x.hidden })} aria-label={x.hidden ? tr("meetings.show_question") : tr("meetings.hide_question")}>{x.hidden ? tr("meetings.show") : tr("meetings.hide")}</Button>
-                </div>
-              )}
-            </li>
-          ))}
+                {d.canManage && (
+                  <div className="mt-2 flex flex-wrap gap-1 pl-11">
+                    <Button size="sm" variant="ghost" loading={busyKey === `answered:${x.id}`} disabled={rowBusy} onClick={() => void act(x.id, { answered: !x.answered }, `answered:${x.id}`)}>{x.answered ? tr("meetings.mark_open") : tr("meetings.answered_live")}</Button>
+                    <Button size="sm" variant="ghost" disabled={rowBusy} onClick={() => { setAnswering(answering === x.id ? null : x.id); setAnswer(x.answer ?? ""); }}>{tr("meetings.type_an_answer")}</Button>
+                    <Button size="sm" variant="ghost" loading={busyKey === `hide:${x.id}`} disabled={rowBusy} onClick={() => void act(x.id, { hidden: !x.hidden }, `hide:${x.id}`)} aria-label={x.hidden ? tr("meetings.show_question") : tr("meetings.hide_question")}>{x.hidden ? tr("meetings.show") : tr("meetings.hide")}</Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>
@@ -215,12 +223,17 @@ function PollsPanel({ meetingId, d, onChange }: { meetingId: string; d: Live; on
   const [question, setQuestion] = useState("");
   const [options, setOptions] = useState(["", ""]);
   const [busy, setBusy] = useState(false);
+  const [closingId, setClosingId] = useState<string | null>(null);
   const launch = async () => {
     setBusy(true);
     try { await api.post(`/webinars/${meetingId}/polls`, { question, options: options.filter((o) => o.trim()) }); setOpen(false); setQuestion(""); setOptions(["", ""]); onChange(); toast.success(tr("meetings.poll_launched")); }
     catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
-  const close = async (pollId: string) => { try { await api.post(`/webinars/${meetingId}/polls/${pollId}/close`); onChange(); } catch (e) { showError(e as Error); } };
+  const close = async (pollId: string) => {
+    setClosingId(pollId);
+    try { await api.post(`/webinars/${meetingId}/polls/${pollId}/close`); onChange(); }
+    catch (e) { showError(e as Error); } finally { setClosingId(null); }
+  };
   return (
     <Card className="p-5" data-testid="webinar-polls">
       <div className="flex items-center justify-between gap-2"><h2 className="text-[13px] font-semibold">{tr("meetings.polls")}</h2>{d.canManage && !open && <Button size="sm" variant="secondary" onClick={() => setOpen(true)} data-testid="webinar-new-poll">{tr("meetings.launch_a_poll")}</Button>}</div>
@@ -238,7 +251,7 @@ function PollsPanel({ meetingId, d, onChange }: { meetingId: string; d: Live; on
       {!d.polls.length ? !open && <p className="mt-2 text-[12.5px] text-subtle">{tr("meetings.no_polls_yet_launch_one_and_attendees_vote_from")}</p> : (
         <ul className="mt-3 space-y-3">{d.polls.map((p) => (
           <li key={p.id} className="rounded-lg border border-line p-3">
-            <div className="flex items-start justify-between gap-2"><p className="text-[13.5px] font-medium">{p.question}</p>{p.open && d.canManage ? <Button size="sm" variant="ghost" onClick={() => void close(p.id)}>{tr("meetings.close")}</Button> : <Badge>{p.open ? tr("tours.open") : tr("meetings.closed")}</Badge>}</div>
+            <div className="flex items-start justify-between gap-2"><p className="text-[13.5px] font-medium">{p.question}</p>{p.open && d.canManage ? <Button size="sm" variant="ghost" loading={closingId === p.id} onClick={() => void close(p.id)}>{tr("meetings.close")}</Button> : <Badge>{p.open ? tr("tours.open") : tr("meetings.closed")}</Badge>}</div>
             <Results results={p.results} total={p.total} />
           </li>
         ))}</ul>
@@ -264,14 +277,30 @@ function Results({ results, total }: { results: PollResult[]; total: number }) {
 
 function HostChat({ meetingId, d, onChange }: { meetingId: string; d: Live; onChange: () => void }) {
   const [text, setText] = useState("");
-  const send = async () => { try { await api.post(`/webinars/${meetingId}/chat`, { body: text }); setText(""); onChange(); } catch (e) { showError(e as Error); } };
-  const hide = async (id: string, hidden: boolean) => { try { await api.post(`/webinars/${meetingId}/chat/${id}/hide`, { hidden }); onChange(); } catch (e) { showError(e as Error); } };
-  const setMode = async (chatMode: ChatMode) => { try { await api.patch(`/webinars/${meetingId}`, { chatMode }); onChange(); } catch (e) { showError(e as Error); } };
+  const [sending, setSending] = useState(false);
+  const [hidingId, setHidingId] = useState<string | null>(null);
+  const [modeBusy, setModeBusy] = useState(false);
+  const send = async () => {
+    if (sending) return;
+    setSending(true);
+    try { await api.post(`/webinars/${meetingId}/chat`, { body: text }); setText(""); onChange(); }
+    catch (e) { showError(e as Error); } finally { setSending(false); }
+  };
+  const hide = async (id: string, hidden: boolean) => {
+    setHidingId(id);
+    try { await api.post(`/webinars/${meetingId}/chat/${id}/hide`, { hidden }); onChange(); }
+    catch (e) { showError(e as Error); } finally { setHidingId(null); }
+  };
+  const setMode = async (chatMode: ChatMode) => {
+    setModeBusy(true);
+    try { await api.patch(`/webinars/${meetingId}`, { chatMode }); onChange(); }
+    catch (e) { showError(e as Error); } finally { setModeBusy(false); }
+  };
   return (
     <Card className="p-5" data-testid="webinar-host-chat">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-[13px] font-semibold">{tr("nav.chat")}</h2>
-        {d.canManage ? <Select value={d.chatMode} onChange={(e) => void setMode(e.target.value as ChatMode)} aria-label={tr("meetings.who_can_chat")} className="w-auto text-[12.5px]">
+        {d.canManage ? <Select value={d.chatMode} disabled={modeBusy} onChange={(e) => void setMode(e.target.value as ChatMode)} aria-label={tr("meetings.who_can_chat")} className="w-auto text-[12.5px]">
           {(Object.keys(CHAT_LABEL) as ChatMode[]).map((k) => <option key={k} value={k}>{CHAT_LABEL[k]}</option>)}
         </Select> : <Badge>{CHAT_LABEL[d.chatMode]}</Badge>}
       </div>
@@ -280,14 +309,14 @@ function HostChat({ meetingId, d, onChange }: { meetingId: string; d: Live; onCh
         {d.chat.map((c) => (
           <li key={c.id} className={cn("group flex items-start gap-2 text-[13px]", c.hidden && "-mx-2 rounded-md border border-dashed border-line-strong px-2 py-1")}>
             <div className="min-w-0 flex-1"><span className="font-medium">{c.authorName}</span>{c.authorKind === "member" && <span className="ml-1 text-[11px] text-brand-hover">{tr("meetings.host")}</span>} <span className="break-words"><LinkedText text={c.body} newTabOnly /></span>{c.hidden && <Badge className="ml-1">{tr("meetings.hidden_from_attendees")}</Badge>}</div>
-            {d.canManage && <Button size="sm" variant="ghost" onClick={() => void hide(c.id, !c.hidden)} aria-label={c.hidden ? tr("meetings.show_message") : tr("meetings.hide_message")}>{c.hidden ? tr("meetings.show") : tr("meetings.hide")}</Button>}
+            {d.canManage && <Button size="sm" variant="ghost" loading={hidingId === c.id} onClick={() => void hide(c.id, !c.hidden)} aria-label={c.hidden ? tr("meetings.show_message") : tr("meetings.hide_message")}>{c.hidden ? tr("meetings.show") : tr("meetings.hide")}</Button>}
           </li>
         ))}
       </ul>
       {d.chatMode !== "off" && (
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("meetings.message_everyone")} aria-label={tr("meetings.chat_message")} maxLength={500} />
-          <Button type="submit" size="sm" disabled={!text.trim()}>{tr("common.send")}</Button>
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("meetings.message_everyone")} aria-label={tr("meetings.chat_message")} maxLength={500} disabled={sending} />
+          <Button type="submit" size="sm" loading={sending} disabled={!text.trim()}>{tr("common.send")}</Button>
         </form>
       )}
     </Card>
@@ -297,7 +326,12 @@ function HostChat({ meetingId, d, onChange }: { meetingId: string; d: Live; onCh
 function StagePanel({ meetingId, d, onChange }: { meetingId: string; d: Live; onChange: () => void }) {
   const team = useTeam();
   const [pick, setPick] = useState("");
-  const set = async (kind: Panelist["kind"], id: string, on: boolean) => { try { await api.post(`/webinars/${meetingId}/panelists`, { kind, id, on }); setPick(""); onChange(); } catch (e) { showError(e as Error); } };
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const set = async (kind: Panelist["kind"], id: string, on: boolean, key: string) => {
+    setBusyKey(key);
+    try { await api.post(`/webinars/${meetingId}/panelists`, { kind, id, on }); setPick(""); onChange(); }
+    catch (e) { showError(e as Error); } finally { setBusyKey(null); }
+  };
   const onStage = new Set(d.panelists.map((p) => `${p.kind}:${p.id}`));
   type TM = { userId?: string; id?: string; name?: string | null; email?: string; kind?: string };
   const members = ((team.data?.members ?? []) as unknown as TM[]).filter((x) => x.kind !== "agent").map((x) => ({ id: (x.userId ?? x.id) as string, name: x.name || x.email || "Member" })).filter((x) => !onStage.has(`member:${x.id}`));
@@ -310,17 +344,17 @@ function StagePanel({ meetingId, d, onChange }: { meetingId: string; d: Live; on
         {d.panelists.map((p) => (
           <li key={`${p.kind}:${p.id}`} className="flex items-center justify-between gap-2 text-[13px]">
             <span className="min-w-0 truncate">{p.name} <span className="text-[11.5px] text-muted">{p.kind === "member" ? tr("meetings.member") : tr("meetings.registered_2")}</span></span>
-            {d.canManage && <Button size="sm" variant="ghost" onClick={() => void set(p.kind, p.id, false)}>{tr("meetings.move_to_audience")}</Button>}
+            {d.canManage && <Button size="sm" variant="ghost" loading={busyKey === `remove:${p.kind}:${p.id}`} onClick={() => void set(p.kind, p.id, false, `remove:${p.kind}:${p.id}`)}>{tr("meetings.move_to_audience")}</Button>}
           </li>
         ))}
       </ul>
       {d.canManage && members.length > 0 && (
         <div className="mt-3 flex gap-2">
-          <Select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={tr("meetings.add_a_panelist")} className="text-[12.5px]">
+          <Select value={pick} disabled={busyKey === "add-member"} onChange={(e) => setPick(e.target.value)} aria-label={tr("meetings.add_a_panelist")} className="text-[12.5px]">
             <option value="">{tr("meetings.add_a_member_as_panelist")}</option>
             {members.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </Select>
-          <Button size="sm" variant="secondary" disabled={!pick} onClick={() => void set("member", pick, true)}>{tr("common.add")}</Button>
+          <Button size="sm" variant="secondary" loading={busyKey === "add-member"} disabled={!pick} onClick={() => void set("member", pick, true, "add-member")}>{tr("common.add")}</Button>
         </div>
       )}
       {d.canManage && d.attendees.length > 0 && (
@@ -330,7 +364,7 @@ function StagePanel({ meetingId, d, onChange }: { meetingId: string; d: Live; on
             {d.attendees.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-2 text-[13px]">
                 <span className="min-w-0 truncate">{a.name}{a.watchingNow && <span className="ml-1 text-[11.5px] text-ok">{tr("meetings.watching")}</span>}</span>
-                {!onStage.has(`registrant:${a.id}`) && <Button size="sm" variant="ghost" onClick={() => void set("registrant", a.id, true)}>{tr("meetings.bring_on_stage")}</Button>}
+                {!onStage.has(`registrant:${a.id}`) && <Button size="sm" variant="ghost" loading={busyKey === `bring:${a.id}`} onClick={() => void set("registrant", a.id, true, `bring:${a.id}`)}>{tr("meetings.bring_on_stage")}</Button>}
               </li>
             ))}
           </ul>
@@ -378,9 +412,11 @@ function ReplayTab({ meetingId, w }: { meetingId: string; w: WebinarSettings }) 
   const qc = useQueryClient();
   const recs = useQuery({ queryKey: ["recordings", meetingId], queryFn: async () => (await api.get<{ recordings: { id: string; status: string; startedAt: string; durationSec: number }[] }>(`/meetings/${meetingId}/recordings`)).recordings });
   const [pick, setPick] = useState(w.replay.recordingId ?? "");
+  const [busy, setBusy] = useState(false);
   const save = async (shared: boolean) => {
+    setBusy(true);
     try { const r = await api.put<{ webinar: WebinarSettings }>(`/webinars/${meetingId}/replay`, { recordingId: pick || null, shared }); qc.setQueryData(["webinar", meetingId], r.webinar); toast.success(shared ? tr("meetings.replay_shared_with_everyone_who_registered") : tr("meetings.replay_saved")); }
-    catch (e) { showError(e as Error); }
+    catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   const done = (recs.data ?? []).filter((r) => r.status === "done");
   return (
@@ -389,11 +425,11 @@ function ReplayTab({ meetingId, w }: { meetingId: string; w: WebinarSettings }) 
       <p className="mt-1 text-[12.5px] text-muted">{tr("meetings.share_a_recording_of_this_meeting_with_everyone")} {NO_VIDEO_REPLAY}</p>
       {recs.isPending ? <Skeleton className="mt-3 h-10" /> : !done.length ? <p className="mt-3 text-[12.5px] text-subtle">{tr("meetings.no_finished_recordings_yet_press_record_during_t")}</p> : (
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Select value={pick} onChange={(e) => setPick(e.target.value)} aria-label={tr("meetings.recording")}>
+          <Select value={pick} disabled={busy} onChange={(e) => setPick(e.target.value)} aria-label={tr("meetings.recording")}>
             <option value="">{tr("meetings.no_replay")}</option>
             {done.map((r) => <option key={r.id} value={r.id}>{when(r.startedAt)} · {Math.round(r.durationSec / 60)} {tr("meetings.minutes_2")}</option>)}
           </Select>
-          <Button size="sm" onClick={() => void save(!!pick)}>{pick ? tr("meetings.share_replay") : tr("meetings.stop_sharing")}</Button>
+          <Button size="sm" loading={busy} onClick={() => void save(!!pick)}>{pick ? tr("meetings.share_replay") : tr("meetings.stop_sharing")}</Button>
         </div>
       )}
       {w.replay.shared && <p className="mt-3 text-[12.5px] text-ok">{tr("meetings.shared_with_everyone_who_registered")}</p>}
@@ -404,17 +440,20 @@ function ReplayTab({ meetingId, w }: { meetingId: string; w: WebinarSettings }) 
 function SettingsTab({ w }: { w: WebinarSettings }) {
   const qc = useQueryClient();
   const [description, setDescription] = useState(w.description);
-  const patch = async (body: Partial<Pick<WebinarSettings, "registrationOpen" | "chatMode" | "description" | "enabled">>) => {
-    try { const r = await api.patch<{ webinar: WebinarSettings }>(`/webinars/${w.meetingId}`, body); qc.setQueryData(["webinar", w.meetingId], r.webinar); toast.success(tr("common.saved")); } catch (e) { showError(e as Error); }
+  const [saving, setSaving] = useState<"registrationOpen" | "description" | "chatMode" | null>(null);
+  const patch = async (body: Partial<Pick<WebinarSettings, "registrationOpen" | "chatMode" | "description" | "enabled">>, field: "registrationOpen" | "description" | "chatMode") => {
+    setSaving(field);
+    try { const r = await api.patch<{ webinar: WebinarSettings }>(`/webinars/${w.meetingId}`, body); qc.setQueryData(["webinar", w.meetingId], r.webinar); toast.success(tr("common.saved")); }
+    catch (e) { showError(e as Error); } finally { setSaving(null); }
   };
   return (
     <Card className="space-y-5 p-5" data-testid="webinar-settings">
-      <div className="flex items-start justify-between gap-3"><div><h2 className="text-[13px] font-semibold">{tr("meetings.registration")}</h2><p className="mt-1 text-[12.5px] text-muted">{w.cap.text}</p></div><Switch checked={w.registrationOpen} onChange={(v) => void patch({ registrationOpen: v })} label={tr("meetings.registration_open")} /></div>
+      <div className="flex items-start justify-between gap-3"><div><h2 className="text-[13px] font-semibold">{tr("meetings.registration")}</h2><p className="mt-1 text-[12.5px] text-muted">{w.cap.text}</p></div><Switch checked={w.registrationOpen} disabled={saving === "registrationOpen"} onChange={(v) => void patch({ registrationOpen: v }, "registrationOpen")} label={tr("meetings.registration_open")} /></div>
       <Field label={tr("meetings.about_this_webinar")} hint={tr("meetings.shown_on_the_registration_page")}>
-        {(p) => <Textarea {...p} rows={3} value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} onBlur={() => description !== w.description && void patch({ description })} />}
+        {(p) => <Textarea {...p} rows={3} value={description} maxLength={1000} disabled={saving === "description"} onChange={(e) => setDescription(e.target.value)} onBlur={() => description !== w.description && void patch({ description }, "description")} />}
       </Field>
       <Field label={tr("meetings.who_can_chat")}>
-        {(p) => <Select {...p} value={w.chatMode} onChange={(e) => void patch({ chatMode: e.target.value as ChatMode })}>{(Object.keys(CHAT_LABEL) as ChatMode[]).map((k) => <option key={k} value={k}>{CHAT_LABEL[k]}</option>)}</Select>}
+        {(p) => <Select {...p} value={w.chatMode} disabled={saving === "chatMode"} onChange={(e) => void patch({ chatMode: e.target.value as ChatMode }, "chatMode")}>{(Object.keys(CHAT_LABEL) as ChatMode[]).map((k) => <option key={k} value={k}>{CHAT_LABEL[k]}</option>)}</Select>}
       </Field>
       <p className="text-[12px] text-subtle">{tr("meetings.streaming_to_thousands_of_people_is_not_part_of")}</p>
     </Card>
@@ -452,9 +491,10 @@ export function WebinarRegisterPage() {
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const i = q.data;
+  const isMissing = q.error instanceof ApiError && q.error.status === 404;
   return (
     <PublicShell>
-      {q.isPending ? <Skeleton className="h-60" /> : !i ? <Card className="p-8 text-center" data-testid="webinar-missing"><h1 className="text-lg font-semibold">{tr("meetings.this_webinar_link_doesn_t_work")}</h1><p className="mt-1 text-[13px] text-muted">{tr("meetings.ask_the_host_for_a_new_link")}</p></Card> : (
+      {q.isPending ? <Skeleton className="h-60" /> : !i && q.error && !isMissing ? <Card className="p-6" data-testid="webinar-error"><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : !i ? <Card className="p-8 text-center" data-testid="webinar-missing"><h1 className="text-lg font-semibold">{tr("meetings.this_webinar_link_doesn_t_work")}</h1><p className="mt-1 text-[13px] text-muted">{tr("meetings.ask_the_host_for_a_new_link")}</p></Card> : (
         <Card className="p-6" data-testid="webinar-register">
           <p className="text-[12.5px] font-medium text-brand-hover">{tr("meetings.webinar")}{i.host && ` by ${i.host}`}</p>
           <h1 className="mt-1 break-words text-xl font-semibold">{i.title}</h1>
@@ -527,6 +567,9 @@ export function WebinarAttendeePage() {
   // Promoted or moved back: reconnect with the new rights.
   useEffect(() => { if (join && s && s.me.role !== join.role) void go(); }, [s?.me.role]); // eslint-disable-line react-hooks/exhaustive-deps
   if (q.isPending) return <PublicShell wide><Skeleton className="h-80" /></PublicShell>;
+  if (!s && q.error && !(q.error instanceof ApiError && q.error.status === 404)) {
+    return <PublicShell><Card className="p-6" data-testid="webinar-error"><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card></PublicShell>;
+  }
   if (!s) return <PublicShell><Card className="p-8 text-center" data-testid="webinar-missing"><h1 className="text-lg font-semibold">{tr("meetings.this_link_doesn_t_work")}</h1><p className="mt-1 text-[13px] text-muted">{tr("meetings.it_may_have_been_replaced_by_a_newer_one_check_y")}</p></Card></PublicShell>;
   return (
     <PublicShell wide>
@@ -576,8 +619,13 @@ export function WebinarAttendeePage() {
 function AttendeeQuestions({ token, s, onState }: { token: string; s: AttendeeState; onState: (d: AttendeeState) => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [upvotingId, setUpvotingId] = useState<string | null>(null);
   const ask = async () => { setBusy(true); try { onState(await api.post(`/public/webinars/a/${token}/questions`, { body: text })); setText(""); toast.success(tr("meetings.question_sent")); } catch (e) { showError(e as Error); } finally { setBusy(false); } };
-  const up = async (id: string) => { try { onState(await api.post(`/public/webinars/a/${token}/questions/${id}/upvote`)); } catch (e) { showError(e as Error); } };
+  const up = async (id: string) => {
+    if (upvotingId === id) return;
+    setUpvotingId(id);
+    try { onState(await api.post(`/public/webinars/a/${token}/questions/${id}/upvote`)); } catch (e) { showError(e as Error); } finally { setUpvotingId(null); }
+  };
   return (
     <div className="space-y-3">
       {s.canAsk && s.phase === "open" ? (
@@ -589,7 +637,7 @@ function AttendeeQuestions({ token, s, onState }: { token: string; s: AttendeeSt
       {!s.questions.length ? <p className="text-[12.5px] text-subtle">{tr("meetings.no_questions_yet_be_the_first")}</p> : (
         <ul className="space-y-2">{s.questions.map((x) => (
           <li key={x.id} className="flex gap-2 rounded-lg border border-line p-2.5">
-            <button type="button" onClick={() => void up(x.id)} disabled={x.mine || x.answered || x.hidden} aria-pressed={x.upvoted} aria-label={`Upvote, ${x.votes} so far`}
+            <button type="button" onClick={() => void up(x.id)} disabled={x.mine || x.answered || x.hidden || upvotingId === x.id} aria-busy={upvotingId === x.id || undefined} aria-pressed={x.upvoted} aria-label={`Upvote, ${x.votes} so far`}
               className={cn("flex h-9 min-w-9 flex-col items-center justify-center rounded-md text-[12px] font-semibold tabular-nums disabled:opacity-60", x.upvoted ? "bg-brand-soft text-brand-hover" : "bg-fill")}>▲<span>{x.votes}</span></button>
             <div className="min-w-0 flex-1">
               <p className="break-words text-[13px]"><LinkedText text={x.body} newTabOnly /></p>
@@ -605,7 +653,11 @@ function AttendeeQuestions({ token, s, onState }: { token: string; s: AttendeeSt
 
 function AttendeePolls({ token, s, onState }: { token: string; s: AttendeeState; onState: (d: AttendeeState) => void }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const vote = async (pollId: string, choices: string[]) => { try { onState(await api.post(`/public/webinars/a/${token}/polls/${pollId}/vote`, { choices })); } catch (e) { showError(e as Error); } };
+  const [votingId, setVotingId] = useState<string | null>(null);
+  const vote = async (pollId: string, choices: string[]) => {
+    setVotingId(pollId);
+    try { onState(await api.post(`/public/webinars/a/${token}/polls/${pollId}/vote`, { choices })); } catch (e) { showError(e as Error); } finally { setVotingId(null); }
+  };
   if (!s.polls.length) return <p className="text-[12.5px] text-subtle">{tr("meetings.no_polls_yet_when_the_host_launches_one_it_shows")}</p>;
   return (
     <ul className="space-y-3">{s.polls.map((p) => (
@@ -621,23 +673,28 @@ function AttendeePolls({ token, s, onState }: { token: string; s: AttendeeState;
                 </label>
               ))}
             </fieldset>
-            <Button size="sm" type="submit" disabled={!(picked[p.id] ?? []).length} data-testid="attendee-vote">{tr("meetings.vote")}</Button>
+            <Button size="sm" type="submit" loading={votingId === p.id} disabled={!(picked[p.id] ?? []).length} data-testid="attendee-vote">{tr("meetings.vote")}</Button>
           </form>
-        ) : <CloudVote onVote={(w) => void vote(p.id, [w])} />}
+        ) : <CloudVote busy={votingId === p.id} onVote={(w) => void vote(p.id, [w])} />}
       </li>
     ))}</ul>
   );
 }
-function CloudVote({ onVote }: { onVote: (w: string) => void }) {
+function CloudVote({ onVote, busy }: { onVote: (w: string) => void; busy?: boolean }) {
   const [w, setW] = useState("");
-  return <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); onVote(w); }}><Input value={w} onChange={(e) => setW(e.target.value)} placeholder={tr("meetings.one_word")} aria-label={tr("meetings.your_word")} maxLength={40} /><Button size="sm" type="submit" disabled={!w.trim()}>{tr("common.send")}</Button></form>;
+  return <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); onVote(w); }}><Input value={w} onChange={(e) => setW(e.target.value)} placeholder={tr("meetings.one_word")} aria-label={tr("meetings.your_word")} maxLength={40} disabled={busy} /><Button size="sm" type="submit" loading={busy} disabled={!w.trim()}>{tr("common.send")}</Button></form>;
 }
 
 function AttendeeChat({ token, s, onState }: { token: string; s: AttendeeState; onState: (d: AttendeeState) => void }) {
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
   const end = useRef<HTMLLIElement | null>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [s.chat.length]);
-  const send = async () => { try { onState(await api.post(`/public/webinars/a/${token}/chat`, { body: text })); setText(""); } catch (e) { showError(e as Error); } };
+  const send = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { onState(await api.post(`/public/webinars/a/${token}/chat`, { body: text })); setText(""); } catch (e) { showError(e as Error); } finally { setBusy(false); }
+  };
   const canSend = s.phase === "open" && (s.chatMode === "everyone" || (s.chatMode === "hosts" && s.me.role === "panelist"));
   if (s.chatMode === "off") return <p className="text-[12.5px] text-subtle" data-testid="attendee-chat-off">{tr("meetings.the_host_turned_chat_off")}</p>;
   return (
@@ -649,8 +706,8 @@ function AttendeeChat({ token, s, onState }: { token: string; s: AttendeeState; 
       </ul>
       {canSend ? (
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("meetings.say_something")} aria-label={tr("meetings.chat_message")} maxLength={500} />
-          <Button size="sm" type="submit" disabled={!text.trim()}>{tr("common.send")}</Button>
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("meetings.say_something")} aria-label={tr("meetings.chat_message")} maxLength={500} disabled={busy} />
+          <Button size="sm" type="submit" loading={busy} disabled={!text.trim()}>{tr("common.send")}</Button>
         </form>
       ) : <p className="mt-3 text-[12px] text-subtle">{s.chatMode === "hosts" ? tr("meetings.only_hosts_and_panelists_can_chat_right_now") : tr("meetings.chat_opens_15_minutes_before_the_start")}</p>}
     </div>

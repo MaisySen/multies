@@ -164,8 +164,8 @@ export function ThreadNotes({ threadId, mailboxId }: { threadId: string; mailbox
                     <time className="text-xs text-subtle" dateTime={n.createdAt} title={fullDate(n.createdAt)}>{mailDate(n.createdAt)}</time>
                     {n.editedAt && <span className="text-xs text-subtle">edited</span>}
                     <span className="ml-auto flex gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-                      {n.canEdit && <button type="button" onClick={() => setEditing(n.id)} className="rounded p-1 text-subtle hover:bg-hover hover:text-fg" aria-label="Edit note"><IconEdit className="h-3.5 w-3.5" /></button>}
-                      {n.canDelete && <button type="button" onClick={async () => { if (await confirm({ title: "Delete this team note?", description: n.body.length > 80 ? `"${n.body.slice(0, 80)}..."` : `"${n.body}"`, confirmLabel: "Delete note" })) del.mutate(n.id); }} className="rounded p-1 text-subtle hover:bg-hover hover:text-bad" aria-label="Delete note"><IconTrash className="h-3.5 w-3.5" /></button>}
+                      {n.canEdit && <button type="button" onClick={() => setEditing(n.id)} className="inline-grid h-7 w-7 place-items-center rounded text-subtle hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" aria-label="Edit note"><IconEdit className="h-3.5 w-3.5" /></button>}
+                      {n.canDelete && <button type="button" disabled={del.isPending} onClick={async () => { if (await confirm({ title: "Delete this team note?", description: n.body.length > 80 ? `"${n.body.slice(0, 80)}..."` : `"${n.body}"`, confirmLabel: "Delete note" })) del.mutate(n.id); }} className="inline-grid h-7 w-7 place-items-center rounded text-subtle hover:bg-hover hover:text-bad disabled:opacity-50 max-sm:h-11 max-sm:w-11" aria-label="Delete note"><IconTrash className="h-3.5 w-3.5" /></button>}
                     </span>
                   </div>
                   {editing === n.id

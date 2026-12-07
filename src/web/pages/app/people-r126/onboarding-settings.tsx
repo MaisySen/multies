@@ -42,13 +42,15 @@ export function OnboardingSettingsPage() {
   const staff = useQuery({ queryKey: pk.staff, queryFn: getStaff, enabled: on, ...quickRetry });
   const qc = useQueryClient();
   const [edit, setEdit] = useState<{ tpl?: OnboardingTemplate; kind: RunKind } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const { confirm, dialogs } = useDialogs();
   if (config.data && !on) return <PeopleOff />;
   const isAdmin = !!staff.data?.isAdmin;
   const remove = async (t: OnboardingTemplate) => {
     if (!(await confirm({ title: `Delete ${t.name}?`, description: "People it was assigned to keep their tasks.", confirmLabel: "Delete", tone: "danger" }))) return;
+    setDeletingId(t.id);
     try { await api.del(`/people/templates/${encodeURIComponent(t.id)}`); await qc.invalidateQueries({ queryKey: pk.templates }); toast.success("Checklist deleted"); }
-    catch (e) { toast.error(errorMessage(e)); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setDeletingId(null); }
   };
   return (
     <div className="mx-auto w-full max-w-4xl" data-testid="onboarding-settings">
@@ -66,7 +68,7 @@ export function OnboardingSettingsPage() {
                 <h2 className="min-w-0 break-words text-[15px] font-semibold text-fg">{t.name}</h2>
                 <Badge tone={t.kind === "onboarding" ? "brand" : "neutral"}>{t.kind === "onboarding" ? "Onboarding" : "Offboarding"}</Badge>
                 <span className="text-[12.5px] text-subtle">{t.items.length} {t.items.length === 1 ? "step" : "steps"}</span>
-                {isAdmin && <span className="ml-auto flex gap-1"><Button size="icon" variant="ghost" aria-label={`Edit ${t.name}`} onClick={() => setEdit({ tpl: t, kind: t.kind })}><IconEdit className="h-4 w-4" aria-hidden="true" /></Button><Button size="icon" variant="ghost" aria-label={`Delete ${t.name}`} onClick={() => void remove(t)}><IconTrash className="h-4 w-4" aria-hidden="true" /></Button></span>}
+                {isAdmin && <span className="ml-auto flex gap-1"><Button size="icon" variant="ghost" aria-label={`Edit ${t.name}`} onClick={() => setEdit({ tpl: t, kind: t.kind })}><IconEdit className="h-4 w-4" aria-hidden="true" /></Button><Button size="icon" variant="ghost" aria-label={`Delete ${t.name}`} loading={deletingId === t.id} disabled={deletingId !== null} onClick={() => void remove(t)}><IconTrash className="h-4 w-4" aria-hidden="true" /></Button></span>}
               </div>
               <ol className="mt-2 space-y-1 text-[13px]">
                 {t.items.map((it) => <li key={it.id} className="flex flex-wrap gap-x-2"><span className="text-fg">{it.title}</span><span className="text-subtle">{dayText(it.offsetDays)} · {ITEM_OWNER_LABEL[it.owner]}</span></li>)}
@@ -112,7 +114,7 @@ function TemplateDialog({ tpl, kind, onClose }: { tpl?: OnboardingTemplate; kind
         <fieldset className="space-y-2">
           <legend className="mb-1 text-[13px] font-medium text-fg/90">Steps</legend>
           {rows.map((r, i) => (
-            <div key={i} className="grid grid-cols-[1fr,auto] gap-2 rounded-lg border border-line p-2 sm:grid-cols-[1fr,90px,170px,auto]" data-testid="tpl-row">
+            <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-lg border border-line p-2 sm:grid-cols-[1fr_90px_170px_auto]" data-testid="tpl-row">
               <Input aria-label={`Step ${i + 1}`} value={r.title} maxLength={140} onChange={(e) => setRow(i, { title: e.target.value })} placeholder="What needs doing" className="col-span-2 sm:col-span-1" />
               <Input aria-label={`Step ${i + 1} days from start`} inputMode="numeric" value={r.offsetDays} onChange={(e) => setRow(i, { offsetDays: e.target.value.replace(/[^0-9-]/g, "") })} />
               <Select aria-label={`Step ${i + 1} owner`} value={r.owner} onChange={(e) => setRow(i, { owner: e.target.value as ItemOwner })}>{ITEM_OWNERS.map((o) => <option key={o} value={o}>{ITEM_OWNER_LABEL[o]}</option>)}</Select>

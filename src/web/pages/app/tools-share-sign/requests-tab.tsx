@@ -139,7 +139,10 @@ export function RequestsTab() {
             <p className="font-medium">Your request link is ready</p>
             <div className="flex gap-2 max-sm:flex-col">
               <Input readOnly value={made.url} className={field} aria-label="Request link" onFocus={(e) => e.currentTarget.select()} />
-              <Button variant="outline" onClick={() => { void navigator.clipboard?.writeText(made.url!); toast.success("Link copied"); }}><IconCopy className="h-4 w-4" />Copy</Button>
+              <Button type="button" variant="outline" onClick={() => {
+                if (!navigator.clipboard?.writeText) { toast.error("Couldn't copy link"); return; }
+                void navigator.clipboard.writeText(made.url!).then(() => toast.success("Link copied"), () => toast.error("Couldn't copy link"));
+              }}><IconCopy className="h-4 w-4" />Copy</Button>
               <Button onClick={() => attachToNewEmail(navigate, {}, { subject: made.title, text: `Hi,\n\nYou can send me the files here: ${made.url}\n\nNo account needed. The link works until ${day(made.expiresAt)}.\n` })}><IconMail className="h-4 w-4" />Email it</Button>
             </div>
             <p className="text-[13px] text-muted">This is the only time the full link is shown. Anyone with it can send files until {day(made.expiresAt)}.</p>

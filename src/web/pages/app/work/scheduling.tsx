@@ -47,6 +47,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
   const bookings = { isLoading: bookingPages.isLoading, data: bookingPages.data?.pages.flatMap((p) => p.bookings) };
   const [draft, setDraft] = useState<Omit<Page, "url"> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (page.isSuccess && !draft) {
@@ -79,8 +80,17 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
     } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
   const cancel = async (b: Booking) => {
+    if (cancellingId === b.id) return;
     if (!(await confirm({ title: `Cancel ${b.name}'s booking?`, description: `${fmt(b.startsAt)}. They will get an email saying it is cancelled.`, confirmLabel: "Cancel booking" }))) return;
-    try { await api.post(`/scheduling/bookings/${b.id}/cancel`); qc.invalidateQueries({ queryKey: ["scheduling", "bookings"] }); } catch (err) { showError(err as Error); }
+    setCancellingId(b.id);
+    try {
+      await api.post(`/scheduling/bookings/${b.id}/cancel`);
+      await qc.invalidateQueries({ queryKey: ["scheduling", "bookings"] });
+    } catch (err) {
+      showError(err as Error);
+    } finally {
+      setCancellingId(null);
+    }
   };
   const url = page.data?.url;
 
@@ -159,7 +169,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
                 {b.status === "cancelled" ? <Badge>Cancelled</Badge> : (
                   <>
                     {b.meetingUrl && <a href={b.meetingUrl} className="text-sm text-fg underline decoration-brand underline-offset-2 hover:text-brand">Meeting</a>}
-                    <Button size="sm" variant="ghost" onClick={() => cancel(b)} aria-label={`Cancel booking with ${b.name}`}>Cancel</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void cancel(b)} loading={cancellingId === b.id} disabled={cancellingId === b.id} aria-label={`Cancel booking with ${b.name}`}>Cancel</Button>
                   </>
                 )}
               </div>

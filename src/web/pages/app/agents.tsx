@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconAgent, IconCheck, IconChevronRight, IconKey, IconPause, IconPlay, IconPlus, IconShieldCheck, IconTrash, IconTrendingUp, IconZap } from "@/web/components/ui/icon";
+import { IconAgent, IconArrowLeft, IconCheck, IconChevronRight, IconKey, IconPause, IconPlay, IconPlus, IconShieldCheck, IconTrash, IconTrendingUp, IconZap } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { api, ApiError } from "@/web/lib/api";
 import { useDomains, useOpenableMailboxes, useMe, useOrg } from "@/web/lib/queries";
@@ -9,11 +9,14 @@ import { showError } from "@/web/lib/show-error";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { describeTrigger, type AgentTriggerView } from "./agent-triggers";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { timeAgo } from "@/web/lib/format";
 import { auditLabel } from "@/web/components/app-bits";
 import { auditWho } from "@/shared/audit-caller";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export interface AgentInfo {
   id: string; name: string; description: string | null; address: string; inboxId: string;
@@ -37,7 +40,7 @@ export function AgentsPage() {
   const agents = useAgents();
   const org = useOrg();
   const me = useMe();
-  const canManage = me.data?.organization?.role !== "member";
+  const canManage = isWorkspaceAdminRole(me.data?.organization?.role);
   const [open, setOpen] = useState(false);
   const limit = org.data?.plan.limits.agentInboxes;
   return (
@@ -48,7 +51,7 @@ export function AgentsPage() {
           {canManage ? <Button size="sm" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />New agent inbox</Button> : null}
         </div>} />
       {agents.isPending ? <Card className="p-5"><Skeleton className="h-10" /><Skeleton className="mt-3 h-10" /></Card>
-        : agents.error ? <Card className="p-6 text-sm text-bad">{agents.error.message}</Card>
+        : agents.isError ? <Card><LoadError onRetry={() => void agents.refetch()} /></Card>
         : !agents.data.length ? (
           <Card><EmptyState icon={<IconAgent />} title="Give an agent its own inbox"
             body={<>Create one here, or with one API call. Your agent gets an address, a key that only works for that inbox, and mail as clean JSON. <Link className="text-brand-hover underline underline-offset-2" to="/agents">See the quickstart</Link>.</>}
@@ -103,7 +106,7 @@ function NewAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
     <>
       <Dialog open={open && !made} onClose={close} title="New agent inbox" description="The agent gets its own address and a key that only works for this inbox."
         footer={<><Button variant="secondary" onClick={close}>Cancel</Button><Button loading={create.isPending} disabled={!name.trim()} onClick={() => create.mutate()}>Create inbox</Button></>}>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}>
           <Field label="Agent name" hint="For example: Invoice bot" error={create.error instanceof ApiError && create.error.code !== "plan_limit" ? create.error.message : undefined}>
             {(p) => <Input {...p} autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
           </Field>
@@ -182,7 +185,7 @@ function TrackRecord({ agentId, mode, canManage, onApply, applying }: { agentId:
         <h2 className="text-sm font-semibold">Track record</h2>
       </div>
       <p className="mt-1 text-xs text-subtle">How people decided this agent's last {r?.window ?? 50} requests. Use it to decide how much it may do on its own.</p>
-      {q.isPending ? <Skeleton className="mt-3 h-14" /> : !r || r.decided === 0 ? (
+      {q.isPending ? <Skeleton className="mt-3 h-14" /> : q.isError ? <LoadErrorInline className="mt-3" onRetry={() => void q.refetch()} /> : !r || r.decided === 0 ? (
         <p className="mt-3 text-sm text-muted">{mode === "never" ? "This agent sends without approval, so there is nothing to score." : "No decisions yet. The record starts with the first approval."}</p>
       ) : (
         <>
@@ -221,12 +224,12 @@ export function AgentDetailPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const me = useMe();
-  const canManage = me.data?.organization?.role !== "member";
+  const canManage = isWorkspaceAdminRole(me.data?.organization?.role);
   const agent = useQuery({ queryKey: ["agents", id], queryFn: () => api.get<AgentInfo>(`/agents/${id}`) });
   const audit = useQuery({ queryKey: ["agents", id, "audit"], queryFn: async () => (await api.get<{ entries: AuditRow[] }>(`/agents/${id}/audit`)).entries });
   const update = useMutation({
     mutationFn: (patch: Partial<AgentInfo>) => api.patch<AgentInfo>(`/agents/${id}`, patch),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["agents"] }); toast.success("Agent updated"); },
+    onSuccess: (updated) => { qc.setQueryData(["agents", id], updated); qc.invalidateQueries({ queryKey: ["agents"] }); toast.success("Agent updated"); },
     onError: (e) => showError(e),
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -236,7 +239,15 @@ export function AgentDetailPage() {
     onError: (e) => showError(e),
   });
   if (agent.isPending) return <Card className="p-6"><Skeleton className="h-6 w-56" /><Skeleton className="mt-4 h-32" /></Card>;
-  if (agent.error) return <Card className="p-6 text-sm text-bad">{agent.error.message}</Card>;
+  if (agent.isError) return (
+    <div className="space-y-3">
+      <Link to="/app/agents" className="inline-flex items-center gap-1 text-sm text-muted hover:text-fg max-sm:min-h-11">
+        <IconArrowLeft className="h-4 w-4" aria-hidden />
+        Back to Agents
+      </Link>
+      <Card><LoadError onRetry={() => void agent.refetch()} /></Card>
+    </div>
+  );
   const a = agent.data;
   return (
     <>
@@ -249,7 +260,7 @@ export function AgentDetailPage() {
         </div> : undefined} />
       <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
         <div className="min-w-0 space-y-6">
-          <Guardrails a={a} disabled={!canManage} onSave={(p) => update.mutate(p)} saving={update.isPending} />
+          <Guardrails key={a.id} a={a} disabled={!canManage} onSave={(p) => update.mutateAsync(p)} saving={update.isPending} />
           {canManage && <Keys agentId={a.id} />}
           <AgentTriggersCard agentName={a.name} canManage={canManage} />
         </div>
@@ -270,19 +281,21 @@ export function AgentDetailPage() {
           <Card className="p-5">
             <h2 className="text-sm font-semibold">Audit log</h2>
             <p className="mt-1 text-xs text-subtle">Everything this agent did, and every decision people made about it.</p>
-            <ol className="mt-3 space-y-2.5 text-sm">
-              {audit.isPending ? <Skeleton className="h-16" /> : !audit.data?.length ? <li className="text-muted">Nothing yet.</li> : audit.data.slice(0, 40).map((e) => {
-                const who = auditWho(e); // AIS1: which key or connected app it went through
-                return (
-                  <li key={e.id} className="flex items-start justify-between gap-3">
-                    <span className="min-w-0"><span className="text-muted">{e.actorEmail?.startsWith("agent:") ? a.name : who.actor ?? "Multies"}</span> {auditLabel(e.action)}
-                      {typeof e.metadata?.subject === "string" && <span className="text-subtle"> "{e.metadata.subject}"</span>}
-                      {who.via && <span className="text-subtle"> {who.via}</span>}</span>
-                    <time className="shrink-0 text-xs text-subtle" dateTime={e.createdAt}>{timeAgo(e.createdAt)}</time>
-                  </li>
-                );
-              })}
-            </ol>
+            {audit.isPending ? <Skeleton className="mt-3 h-16" /> : audit.isError ? <LoadErrorInline className="mt-3" onRetry={() => void audit.refetch()} /> : !audit.data?.length ? <p className="mt-3 text-sm text-muted">Nothing yet.</p> : (
+              <ol className="mt-3 space-y-2.5 text-sm">
+                {audit.data.slice(0, 40).map((e) => {
+                  const who = auditWho(e); // AIS1: which key or connected app it went through
+                  return (
+                    <li key={e.id} className="flex items-start justify-between gap-3">
+                      <span className="min-w-0"><span className="text-muted">{e.actorEmail?.startsWith("agent:") ? a.name : who.actor ?? "Multies"}</span> {auditLabel(e.action)}
+                        {typeof e.metadata?.subject === "string" && <span className="text-subtle"> "{e.metadata.subject}"</span>}
+                        {who.via && <span className="text-subtle"> {who.via}</span>}</span>
+                      <time className="shrink-0 text-xs text-subtle" dateTime={e.createdAt}>{timeAgo(e.createdAt)}</time>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </Card>
         </div>
       </div>
@@ -294,37 +307,58 @@ export function AgentDetailPage() {
   );
 }
 
-function Guardrails({ a, disabled, onSave, saving }: { a: AgentInfo; disabled: boolean; onSave: (p: Partial<AgentInfo>) => void; saving: boolean }) {
+function Guardrails({ a, disabled, onSave, saving }: { a: AgentInfo; disabled: boolean; onSave: (p: Partial<AgentInfo>) => Promise<unknown>; saving: boolean }) {
   const mailboxes = useOpenableMailboxes(); // PRIV1b (WC5): only mailboxes this person can open
   const [mode, setMode] = useState(a.approvalMode);
   const [cap, setCap] = useState(String(a.sendCapDaily));
   const [allow, setAllow] = useState((a.allowedRecipients ?? []).join("\n"));
   const [shared, setShared] = useState<string[]>(a.mailboxIds.filter((m) => m !== a.inboxId));
+  const [dirty, setDirty] = useState(false);
+  const allowText = (a.allowedRecipients ?? []).join("\n");
+  const sharedKey = a.mailboxIds.filter((m) => m !== a.inboxId).join("\0");
+
+  useEffect(() => {
+    if (dirty) return;
+    setMode(a.approvalMode);
+    setCap(String(a.sendCapDaily));
+    setAllow(allowText);
+    setShared(sharedKey ? sharedKey.split("\0") : []);
+  }, [a.id, a.approvalMode, a.sendCapDaily, allowText, sharedKey, dirty]);
+
   const allowList = useMemo(() => allow.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean), [allow]);
   return (
     <Card className="p-5">
       <div className="flex items-center gap-2"><IconShieldCheck className="h-4 w-4 text-brand-hover" aria-hidden /><h2 className="text-sm font-semibold">Guardrails</h2></div>
-      <form className="mt-4 space-y-4" onSubmit={(e) => { e.preventDefault(); onSave({ approvalMode: mode, sendCapDaily: Number(cap) || 0, allowedRecipients: allowList.length ? allowList : null, mailboxIds: shared }); }}>
+      <form className="mt-4 space-y-4" onSubmit={async (e) => {
+        e.preventDefault();
+        if (saving) return;
+        try {
+          await onSave({ approvalMode: mode, sendCapDaily: Number(cap) || 0, allowedRecipients: allowList.length ? allowList : null, mailboxIds: shared });
+          setDirty(false);
+        } catch {
+          // Mutation onError reports the failure; keep unsaved edits intact.
+        }
+      }}>
         <Field label="Before it sends">
-          {(p) => <Select {...p} disabled={disabled} value={mode} onChange={(e) => setMode(e.target.value as AgentInfo["approvalMode"])}>
+          {(p) => <Select {...p} disabled={disabled} value={mode} onChange={(e) => { setMode(e.target.value as AgentInfo["approvalMode"]); setDirty(true); }}>
             <option value="always">A person approves every message</option>
             <option value="external">A person approves mail to outside addresses</option>
             <option value="never">Send without approval</option>
           </Select>}
         </Field>
         <Field label="Messages a day" hint="Requests waiting for approval count too.">
-          {(p) => <Input {...p} disabled={disabled} type="number" min={0} value={cap} onChange={(e) => setCap(e.target.value)} />}
+          {(p) => <Input {...p} disabled={disabled} type="number" min={0} value={cap} onChange={(e) => { setCap(e.target.value); setDirty(true); }} />}
         </Field>
         <Field label="Who it may send to" hint="One per line: an address, or @domain for a whole domain. Leave empty for anyone.">
-          {(p) => <Textarea {...p} disabled={disabled} rows={3} value={allow} placeholder={"@acme.com.au\naccounts@supplier.com.au"} onChange={(e) => setAllow(e.target.value)} />}
+          {(p) => <Textarea {...p} disabled={disabled} rows={3} value={allow} placeholder={"@acme.com.au\naccounts@supplier.com.au"} onChange={(e) => { setAllow(e.target.value); setDirty(true); }} />}
         </Field>
         <fieldset>
           <legend className="text-sm font-medium">Shared mailboxes it can work</legend>
           <p className="text-xs text-subtle">It reads and replies in these beside your team. Its replies are labelled.</p>
           <div className="mt-2 space-y-1.5">
-            {mailboxes.data?.length ? mailboxes.data.map((m) => (
+            {mailboxes.isPending ? <Skeleton className="h-8" /> : mailboxes.isError ? <LoadErrorInline onRetry={() => void mailboxes.refetch()} /> : mailboxes.data?.length ? mailboxes.data.map((m) => (
               <label key={m.id} htmlFor={`agent-mb-${m.id}`} className="flex items-center gap-2 text-sm">
-                <input id={`agent-mb-${m.id}`} name="sharedMailboxes" value={m.id} aria-label={m.address} type="checkbox" disabled={disabled} checked={shared.includes(m.id)} onChange={(e) => setShared(e.target.checked ? [...shared, m.id] : shared.filter((x) => x !== m.id))} />
+                <input id={`agent-mb-${m.id}`} name="sharedMailboxes" value={m.id} aria-label={m.address} type="checkbox" disabled={disabled} checked={shared.includes(m.id)} onChange={(e) => { setShared(e.target.checked ? [...shared, m.id] : shared.filter((x) => x !== m.id)); setDirty(true); }} />
                 <span className="font-mono text-[13px]">{m.address}</span>
               </label>
             )) : <p className="text-sm text-muted">No other mailboxes yet.</p>}
@@ -347,11 +381,11 @@ function Keys({ agentId }: { agentId: string }) {
       <div className="flex items-center gap-2"><IconKey className="h-4 w-4 text-subtle" aria-hidden /><h2 className="text-sm font-semibold">Agent keys</h2></div>
       <p className="mt-1 text-xs text-subtle">They work only for this agent: its inbox, its shared mailboxes and its own send requests.</p>
       <div className="mt-3">
-        {keys.isPending ? <Skeleton className="h-10" /> : keys.data?.length ? keys.data.map((k) => (
+        {keys.isPending ? <Skeleton className="h-10" /> : keys.isError ? <LoadErrorInline onRetry={() => void keys.refetch()} /> : keys.data?.length ? keys.data.map((k) => (
           <div key={k.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
             <span className="min-w-0 truncate text-sm">{k.name} <code className="font-mono text-[12px] text-subtle">{k.prefix}...</code></span>
             <span className="flex items-center gap-3 text-xs text-subtle">{k.lastUsedAt ? `used ${timeAgo(k.lastUsedAt)}` : "never used"}
-              <button onClick={() => revoke.mutate(k.id)} className="rounded p-1 hover:bg-hover hover:text-bad" aria-label={`Revoke key ${k.name}`}><IconTrash className="h-3.5 w-3.5" /></button></span>
+              <ConfirmButton armedLabel="Revoke?" disabled={revoke.isPending} loading={revoke.isPending && revoke.variables === k.id} onConfirm={() => revoke.mutate(k.id)} aria-label={`Revoke key ${k.name}`}><IconTrash className="h-3.5 w-3.5" /></ConfirmButton></span>
           </div>
         )) : <p className="text-sm text-muted">No keys. Create one to connect the agent.</p>}
         <Button size="sm" variant="secondary" className="mt-3" loading={create.isPending} onClick={() => create.mutate()}><IconPlus className="h-4 w-4" />Create key</Button>
@@ -376,8 +410,7 @@ function AgentTriggersCard({ agentName, canManage }: { agentName: string; canMan
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["agent-triggers"] }); void qc.invalidateQueries({ queryKey: ["ai-control"] }); },
     onError: (e) => showError(e),
   });
-  const matching = (q.data ?? []).filter((t) => t.agent.name.toLowerCase() === agentName.toLowerCase());
-  const list = matching.length ? matching : (q.data ?? []);
+  const list = (q.data ?? []).filter((t) => t.agent.name.toLowerCase() === agentName.toLowerCase());
   return (
     <Card className="p-5" data-testid="agent-triggers-section">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -394,8 +427,8 @@ function AgentTriggersCard({ agentName, canManage }: { agentName: string; canMan
       <div className="mt-3">
         {!canManage ? (
           <p className="text-sm text-muted">Admins manage agent triggers in Team settings.</p>
-        ) : q.isPending ? <Skeleton className="h-10" /> : !list.length ? (
-          <p className="text-sm text-muted">No agent triggers configured yet. Add an AI agent member in <Link to="/app/settings/team" className="text-brand-hover hover:underline">Team settings</Link> to schedule runs.</p>
+        ) : q.isPending ? <Skeleton className="h-10" /> : q.isError ? <LoadErrorInline onRetry={() => void q.refetch()} /> : !list.length ? (
+          <p className="text-sm text-muted">No triggers configured for this agent yet. Add an AI agent member in <Link to="/app/settings/team" className="text-brand-hover hover:underline">Team settings</Link> to schedule runs.</p>
         ) : (
           <div className="divide-y divide-line">
             {list.map((t) => (
@@ -403,7 +436,6 @@ function AgentTriggersCard({ agentName, canManage }: { agentName: string; canMan
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-medium">{t.name}</span>
-                    {!matching.length && <Badge tone="neutral">{t.agent.name}</Badge>}
                     {!t.enabled && <Badge tone="warn">Off</Badge>}
                   </div>
                   <p className="mt-0.5 truncate text-xs text-subtle">

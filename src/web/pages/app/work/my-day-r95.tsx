@@ -118,7 +118,7 @@ export function MyDay({ focusTaskId, userEmail }: { focusTaskId?: string | null;
         <h2 id="myday-h" className="text-[13px] font-semibold uppercase tracking-[0.04em] text-subtle">{tr("myday.my_day")}</h2>
         <div className="flex rounded-lg bg-fill p-0.5" role="tablist" aria-label={tr("myday.day")}>
           {[{ d: today, label: "Today" }, { d: tomorrow, label: "Tomorrow" }].map((x) => (
-            <button key={x.label} role="tab" aria-selected={day === x.d} onClick={() => setDay(x.d)}
+            <button key={x.label} type="button" role="tab" aria-selected={day === x.d} onClick={() => setDay(x.d)}
               className={cn("min-h-8 rounded-md px-2.5 text-[12.5px] transition-colors duration-150 max-sm:min-h-11", day === x.d ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg")}>{tl("myday", x.label)}</button>
           ))}
         </div>
@@ -309,13 +309,13 @@ function DayColumn({ day, isToday, items, onPlace, onRemove, onFinish }: {
               return (
                 <li key={it.id} draggable onDragStart={(e) => { e.dataTransfer.setData("text/x-plan-item", it.id); e.dataTransfer.setData("text/plain", it.task.title); }}
                   data-testid="my-day-block" aria-label={`${it.task.title}, ${clockOf(it.start!)} to ${clockOf(it.start! + minutes)}`}
-                  className={cn("group absolute left-14 right-2 overflow-hidden rounded-lg border-l-[3px] bg-brand/10 px-2 text-[12.5px] shadow-sm transition-[top,height] duration-150 motion-reduce:transition-none focus-within:ring-2 focus-within:ring-brand", done && "opacity-60")}
+                  className={cn("group absolute left-14 right-2 rounded-lg border-l-[3px] bg-brand/10 px-2 text-[12.5px] shadow-sm transition-[top,height] duration-150 motion-reduce:transition-none hover:z-20 focus-within:z-20 focus-within:ring-2 focus-within:ring-brand", done && "opacity-60")}
                   style={{ top: it.start! * PX_PER_MIN + 1, height: Math.max(minutes * PX_PER_MIN - 2, 14), borderLeftColor: tone(it.task.project?.color) }}>
-                  <div className={cn("flex items-center gap-1.5", short ? "h-full" : "pt-1")}>
+                  <div className={cn("flex min-w-0 items-center gap-1.5 overflow-hidden", short ? "h-full" : "pt-1")}>
                     <TaskLine it={it} onFinish={onFinish} />
                     <span className="shrink-0 text-[11.5px] tabular-nums text-muted max-sm:hidden">{clockOf(it.start!)} to {clockOf(it.start! + minutes)}</span>
                   </div>
-                  <div className={cn("absolute right-1 top-0.5 z-10 flex gap-0.5 rounded-md bg-surface/95 opacity-0 shadow-sm transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100", short && "top-0")}>
+                  <div className={cn("absolute right-1 z-10 flex gap-0.5 rounded-md bg-surface/95 shadow-sm transition-opacity duration-150 sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100", short ? (it.start! === 0 ? "top-0" : "top-1/2 -translate-y-1/2") : "top-0.5")}>
                     <IconBtn label={`Move ${it.task.title} earlier`} onClick={() => onPlace({ itemId: it.id, start: it.start! - 15, title: it.task.title })}><IconChevronUp size={13} /></IconBtn>
                     <IconBtn label={`Move ${it.task.title} later`} onClick={() => onPlace({ itemId: it.id, start: it.start! + 15, title: it.task.title })}><IconChevronDown size={13} /></IconBtn>
                     <IconBtn label={`Make ${it.task.title} longer`} onClick={() => onPlace({ itemId: it.id, start: it.start!, minutes: it.minutes + 15, title: it.task.title })}><IconPlus size={13} /></IconBtn>

@@ -35,8 +35,8 @@ const ADDABLE: { kind: NodeKind; label: string; body: string; Icon: typeof IconZ
 export function FlowEditorPage() {
   const { id = "" } = useParams();
   const q = useFlow(id);
-  if (q.isPending) return <div className="space-y-3" aria-busy="true"><Skeleton className="h-10 w-72" /><Skeleton className="h-[520px]" /></div>;
-  if (q.isError) return <Card className="p-6"><EmptyState icon={<IconWorkflow />} title="This flow is not available" body="It may have been deleted. If not, try again." action={<div className="flex gap-2"><Button variant="outline" onClick={() => void q.refetch()}>Try again</Button><Link className="self-center text-[13px] underline" to="/app/automations">All flows</Link></div>} /></Card>;
+  if (q.isPending) return <div className="space-y-3" aria-busy="true"><h1 className="sr-only">Automation flow</h1><Skeleton className="h-10 w-72" /><Skeleton className="h-[520px]" /></div>;
+  if (q.isError) return <Card className="p-6"><EmptyState headingLevel="h1" icon={<IconWorkflow />} title="This flow is not available" body="It may have been deleted. If not, try again." action={<div className="flex gap-2"><Button variant="outline" onClick={() => void q.refetch()}>Try again</Button><Link className="self-center text-[13px] underline" to="/app/automations">All flows</Link></div>} /></Card>;
   return <Editor key={q.data.id + q.data.updatedAt.slice(0, 0)} flow={q.data} />;
 }
 
@@ -141,6 +141,7 @@ function Editor({ flow }: { flow: FlowDto }) {
     <div className="flex min-h-0 flex-col">
       <Link to="/app/automations" className="mb-2 inline-flex w-fit items-center gap-1 text-[13px] text-muted hover:text-fg max-sm:min-h-11"><IconArrowLeft className="h-4 w-4" aria-hidden />Automations</Link>
       <header className="mb-3 flex flex-wrap items-center gap-2">
+        <h1 className="sr-only">{name || flow.name}</h1>
         <Input aria-label="Flow name" value={name} maxLength={80} readOnly={readOnly} onChange={(e) => { setName(e.target.value); setDirty(true); }}
           className="h-9 min-w-0 basis-full border-transparent bg-transparent px-1 text-[20px] font-semibold hover:border-line focus:border-line-strong sm:max-w-md sm:flex-1 sm:basis-auto" />
         <div className="flex flex-wrap items-center gap-2">

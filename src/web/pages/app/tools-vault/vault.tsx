@@ -4,7 +4,7 @@
  * auto lock. Key model: files/catalogue/r128/DESIGN.md. Nothing secret is ever put in a URL, a query key or an error.
  */
 import { quickRetry } from "@/web/lib/quick-retry-pol1"; // POL1
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
@@ -156,6 +156,8 @@ function VaultMain({ state }: { state: VaultStateDto }) {
   const [menu, setMenu] = useState(false);
   const [rotating, setRotating] = useState(false);
   const search = useRef<HTMLInputElement>(null);
+  const menuWrap = useRef<HTMLDivElement>(null);
+  const menuBtn = useRef<HTMLButtonElement>(null);
   const list = useMemo(() => folders.data ?? [], [folders.data]);
   const folder = list.find((f) => f.id === sel) ?? list[0] ?? null;
   useEffect(() => { if (!sel && list[0]) setSel(list[0].id); }, [sel, list]);
@@ -252,9 +254,9 @@ function VaultMain({ state }: { state: VaultStateDto }) {
               <Badge>{VAULT_ACCESS_LABEL[folder.access]}</Badge>
               {folder.access === "manage" && <Button type="button" variant="secondary" size="sm" onClick={() => setOpen("access")} data-testid="vault-open-access"><IconUserCog className="h-4 w-4" /> Access</Button>}
               {folder.access === "manage" && (
-                <div className="relative">
-                  <Button type="button" variant="ghost" size="icon" aria-label="Folder options" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><IconMore className="h-4 w-4" /></Button>
-                  {menu && <FolderMenu folder={folder} isAdmin={state.isAdmin} onClose={() => setMenu(false)} onRename={() => { setMenu(false); setOpen("rename"); }} onRotate={() => { setMenu(false); void rotate(); }} onDeleted={() => { setMenu(false); setSel(null); }} />}
+                <div className="relative" ref={menuWrap}>
+                  <Button ref={menuBtn} type="button" variant="ghost" size="icon" aria-label="Folder options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><IconMore className="h-4 w-4" /></Button>
+                  {menu && <FolderMenu folder={folder} isAdmin={state.isAdmin} wrapRef={menuWrap} triggerRef={menuBtn} onClose={() => setMenu(false)} onRename={() => { setMenu(false); setOpen("rename"); }} onRotate={() => { setMenu(false); void rotate(); }} onDeleted={() => { setMenu(false); setSel(null); }} />}
                 </div>
               )}
             </div>
@@ -302,21 +304,66 @@ function VaultMain({ state }: { state: VaultStateDto }) {
   );
 }
 
-function FolderMenu({ folder, isAdmin, onClose, onRename, onRotate, onDeleted }: { folder: DecFolder; isAdmin: boolean; onClose: () => void; onRename: () => void; onRotate: () => void; onDeleted: () => void }) {
+function FolderMenu({ folder, isAdmin, wrapRef, triggerRef, onClose, onRename, onRotate, onDeleted }: { folder: DecFolder; isAdmin: boolean; wrapRef: RefObject<HTMLDivElement | null>; triggerRef: RefObject<HTMLButtonElement | null>; onClose: () => void; onRename: () => void; onRotate: () => void; onDeleted: () => void }) {
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  const [deleting, setDeleting] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (!deleting && !wrapRef.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (!deleting) {
+          onClose();
+          triggerRef.current?.focus();
+        }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])];
+        if (!items.length) return;
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        if (e.key === "Home") items[0]?.focus();
+        else if (e.key === "End") items[items.length - 1]?.focus();
+        else items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [deleting, onClose, triggerRef, wrapRef]);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus());
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  useEffect(() => {
+    if (!confirm) return;
+    const id = requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>('[data-testid="vault-folder-delete-confirm"]')?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [confirm]);
+
   const del = async () => {
-    try { await api.del(`/vault/folders/${folder.id}`); toast.success("Folder deleted"); onDeleted(); void qc.invalidateQueries({ queryKey: vk.folders }); } catch (e) { toast.error(errorMessage(e)); }
+    if (deleting) return;
+    setDeleting(true);
+    try { await api.del(`/vault/folders/${folder.id}`); toast.success("Folder deleted"); onDeleted(); void qc.invalidateQueries({ queryKey: vk.folders }); } catch (e) { toast.error(errorMessage(e)); } finally { setDeleting(false); }
   };
-  const item = "flex min-h-11 w-full items-center px-3 text-left text-[14px] hover:bg-fill focus-visible:bg-fill outline-none";
+  const item = "flex min-h-11 w-full items-center px-3 text-left text-[14px] hover:bg-fill focus-visible:bg-fill outline-none disabled:pointer-events-none disabled:opacity-50";
   return (
-    <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-56 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg">
-      <button type="button" role="menuitem" className={item} onClick={onRename}>Rename</button>
-      <button type="button" role="menuitem" className={item} onClick={onRotate}>Give it a new key</button>
+    <div ref={menuRef} role="menu" className="absolute right-0 top-full z-20 mt-1 w-56 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg">
+      <button type="button" role="menuitem" className={item} disabled={deleting} onClick={onRename}>Rename</button>
+      <button type="button" role="menuitem" className={item} disabled={deleting} onClick={onRotate}>Give it a new key</button>
       {isAdmin && (confirm
-        ? <button type="button" role="menuitem" className={`${item} font-medium text-bad`} onClick={() => void del()} data-testid="vault-folder-delete-confirm">Delete folder and its items</button>
-        : <button type="button" role="menuitem" className={`${item} text-bad`} onClick={() => setConfirm(true)}>Delete folder</button>)}
+        ? <button type="button" role="menuitem" className={`${item} font-medium text-bad`} disabled={deleting} onClick={() => void del()} data-testid="vault-folder-delete-confirm">{deleting ? "Deleting" : "Delete folder and its items"}</button>
+        : <button type="button" role="menuitem" className={`${item} text-bad`} disabled={deleting} onClick={() => setConfirm(true)}>Delete folder</button>)}
     </div>
   );
 }

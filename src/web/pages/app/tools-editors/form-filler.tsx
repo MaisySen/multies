@@ -50,7 +50,7 @@ function FieldRow({ f, value, onChange, disabled, showMissing }: { f: FormField;
         <legend className="mb-1 text-[13px] font-medium">{label}{mark}</legend>
         <div className="flex flex-wrap gap-2">
           {f.options.map((o) => (
-            <label key={o} className={cn("inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm max-sm:min-h-11", value === o ? "border-brand bg-brand/5 font-medium" : "border-line hover:bg-hover")}>
+            <label key={o} className={cn("inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-1 max-sm:min-h-11", value === o ? "border-brand bg-brand/5 font-medium" : "border-line hover:bg-hover")}>
               <input type="radio" name={id} value={o} checked={value === o} disabled={disabled} onChange={() => onChange(o)} className="sr-only" />{o}
             </label>
           ))}

@@ -109,6 +109,7 @@ export function OtherCalendarsSection() {
   const sources = useQuery({ queryKey: calendarKeys.sources, queryFn: () => api.get<{ data: CalendarSourceView[] }>("/calendar/sources").then((r) => r.data) });
   const options = useQuery({ queryKey: calendarKeys.options, queryFn: () => api.get<{ data: CalendarOption[] }>("/calendar/sources/options").then((r) => r.data) });
   const [url, setUrl] = useState("");
+  const [removingSource, setRemovingSource] = useState<CalendarSourceView | null>(null);
   const refresh = () => { qc.invalidateQueries({ queryKey: calendarKeys.sources }); qc.invalidateQueries({ queryKey: ["calendar", "events"] }); };
   const add = useMutation({
     mutationFn: (b: Record<string, unknown>) => api.post<{ source: CalendarSourceView }>("/calendar/sources", b),
@@ -116,13 +117,17 @@ export function OtherCalendarsSection() {
     onError: showError,
   });
   const patch = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.patch(`/calendar/sources/${id}`, { enabled }), onSuccess: refresh, onError: showError });
-  const remove = useMutation({ mutationFn: (id: string) => api.del(`/calendar/sources/${id}`), onSuccess: refresh, onError: showError });
+  const remove = useMutation({ mutationFn: (id: string) => api.del(`/calendar/sources/${id}`), onSuccess: () => { setRemovingSource(null); refresh(); }, onError: showError });
   const added = new Set((sources.data ?? []).map((s) => s.address));
   const [davUrl, setDavUrl] = useState<Record<string, string>>({});
   return (
     <Section id="other-calendars" title={tr("calendar.other_calendars")} description={tr("calendar.see_your_own_calendars_beside_your_work_read_onl")}>
       <div className="space-y-5">
-        {(sources.data ?? []).length > 0 && (
+        {sources.isPending ? (
+          <SkeletonRows rows={1} rowHeight={48} />
+        ) : sources.isError && !sources.data ? (
+          <LoadErrorInline onRetry={() => sources.refetch()} />
+        ) : (sources.data ?? []).length > 0 && (
           <ul className="divide-y divide-line rounded-xl border border-line" data-testid="calendar-sources">
             {sources.data!.map((s) => (
               <li key={s.id} className="flex items-center gap-3 px-3 py-2.5">
@@ -132,30 +137,38 @@ export function OtherCalendarsSection() {
                   <div className="truncate text-[12px] text-muted">{s.kind === "caldav" ? `${s.address} (${s.calendars.map((c) => c.name).join(", ")})` : `Calendar link from ${s.host}`}</div>
                 </div>
                 <Switch checked={s.enabled} onChange={(v) => patch.mutate({ id: s.id, enabled: v })} label={tr("calendar.show_name", { name: s.name })} />
-                <button type="button" aria-label={tr("calendar.remove_name", { name: s.name })} className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg" onClick={() => remove.mutate(s.id)}><IconTrash className="size-4" /></button>
+                <button type="button" aria-label={tr("calendar.remove_name", { name: s.name })} disabled={remove.isPending} className="grid place-items-center rounded-md p-1.5 text-muted hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40 max-sm:min-h-11 max-sm:min-w-11" onClick={() => setRemovingSource(s)}><IconTrash className="size-4" /></button>
               </li>
             ))}
           </ul>
         )}
         <div className="space-y-2">
           <div className="text-[13px] font-medium">{tr("calendar.connect_a_calendar")}</div>
-          {(options.data ?? []).length === 0 && <p className="text-[13px] text-muted">{tr("calendar.connect_a_mailbox_from_fastmail_icloud_zoho_yaho")}</p>}
-          {(options.data ?? []).map((o) => (
-            <div key={o.connectionId} className="flex flex-wrap items-center gap-2 text-sm">
-              <IconMail className="size-4 text-muted" />
-              <span className="min-w-0 flex-1 truncate">{o.address}</span>
-              {o.caldav ? (
-                <Button size="sm" variant="secondary" disabled={added.has(o.address)} loading={add.isPending && add.variables?.connectionId === o.connectionId} onClick={() => add.mutate({ kind: "caldav", connectionId: o.connectionId, ...(davUrl[o.connectionId]?.trim() ? { url: davUrl[o.connectionId].trim() } : {}) })}>{added.has(o.address) ? tr("calendar.shown") : tr("calendar.show_its_calendar")}</Button>
-              ) : <span className="text-[12.5px] text-muted">{o.message}</span>}
-              {o.caldav && o.message && !added.has(o.address) && (
-                // A custom mail server: its calendar may live at another address (round 23 follow up).
-                <div className="basis-full pl-6">
-                  <p className="mb-1 text-[12px] text-muted">{o.message}</p>
-                  <Input value={davUrl[o.connectionId] ?? ""} onChange={(e) => setDavUrl((m) => ({ ...m, [o.connectionId]: e.target.value }))} placeholder="https://dav.example.com/ (optional)" aria-label={`CalDAV address for ${o.address}`} data-testid="caldav-url" />
+          {options.isPending ? (
+            <SkeletonRows rows={1} rowHeight={36} />
+          ) : options.isError && !options.data ? (
+            <LoadErrorInline onRetry={() => options.refetch()} />
+          ) : (
+            <>
+              {(options.data ?? []).length === 0 && <p className="text-[13px] text-muted">{tr("calendar.connect_a_mailbox_from_fastmail_icloud_zoho_yaho")}</p>}
+              {(options.data ?? []).map((o) => (
+                <div key={o.connectionId} className="flex flex-wrap items-center gap-2 text-sm">
+                  <IconMail className="size-4 text-muted" />
+                  <span className="min-w-0 flex-1 truncate">{o.address}</span>
+                  {o.caldav ? (
+                    <Button size="sm" variant="secondary" disabled={added.has(o.address)} loading={add.isPending && add.variables?.connectionId === o.connectionId} onClick={() => add.mutate({ kind: "caldav", connectionId: o.connectionId, ...(davUrl[o.connectionId]?.trim() ? { url: davUrl[o.connectionId].trim() } : {}) })}>{added.has(o.address) ? tr("calendar.shown") : tr("calendar.show_its_calendar")}</Button>
+                  ) : <span className="text-[12.5px] text-muted">{o.message}</span>}
+                  {o.caldav && o.message && !added.has(o.address) && (
+                    // A custom mail server: its calendar may live at another address (round 23 follow up).
+                    <div className="basis-full pl-6">
+                      <p className="mb-1 text-[12px] text-muted">{o.message}</p>
+                      <Input value={davUrl[o.connectionId] ?? ""} onChange={(e) => setDavUrl((m) => ({ ...m, [o.connectionId]: e.target.value }))} placeholder="https://dav.example.com/ (optional)" aria-label={`CalDAV address for ${o.address}`} data-testid="caldav-url" />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
+              ))}
+            </>
+          )}
         </div>
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (url.trim()) add.mutate({ kind: "ics", url: url.trim() }); }}>
           <Field label={tr("calendar.add_a_calendar_link_ics")} hint={tr("calendar.google_settings_your_calendar_secret_address_in")}>
@@ -168,6 +181,15 @@ export function OtherCalendarsSection() {
           </Field>
         </form>
       </div>
+      <ConfirmDialog
+        open={!!removingSource}
+        onClose={() => setRemovingSource(null)}
+        onConfirm={() => removingSource && remove.mutate(removingSource.id)}
+        title={`Remove ${removingSource?.name ?? "calendar"}?`}
+        description="Its events will stop showing on your work calendar. You can add it again any time."
+        confirmLabel="Remove"
+        busy={remove.isPending}
+      />
     </Section>
   );
 }

@@ -28,7 +28,7 @@ export function RunsList({ flowId: fixedFlow }: { flowId?: string } = {}) {
   const flows = useFlows();
   const q = useRuns({ flowId: fixedFlow ?? flowId, status });
   return (
-    <section aria-label="Runs">
+      <section aria-label="Runs" className="min-w-0 max-w-full overflow-x-hidden">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {!fixedFlow && (
           <Select aria-label="Flow" value={flowId} onChange={(e) => setFlowId(e.target.value)} className="w-56 max-sm:w-full">
@@ -61,7 +61,7 @@ export function RunsList({ flowId: fixedFlow }: { flowId?: string } = {}) {
 function RunRow({ run, showFlow }: { run: RunDto; showFlow: boolean }) {
   const s = RUN_STATUS[run.status];
   return (
-    <Link to={`/app/automations/runs/${run.id}`} className="flex items-center gap-3 p-3.5 transition-colors duration-150 hover:bg-hover/50 focus-visible:outline-2 focus-visible:outline-brand max-sm:min-h-14">
+    <Link to={`/app/automations/runs/${run.id}`} className="flex min-w-0 max-w-full items-center gap-3 p-3.5 transition-colors duration-150 hover:bg-hover/50 focus-visible:outline-2 focus-visible:outline-brand max-sm:min-h-14">
       <StatusIcon status={run.status} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-[14px]">
@@ -104,8 +104,28 @@ export function RunDetailPage() {
       await Promise.all([qc.invalidateQueries({ queryKey: flowKeys.run(id) }), qc.invalidateQueries({ queryKey: ["flow-runs"] })]);
     } catch (e) { showError(e as Error); } finally { setBusy(""); }
   };
-  if (q.isPending) return <div className="space-y-3" aria-busy="true"><Skeleton className="h-10 w-64" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>;
-  if (q.isError) return <Card className="p-6"><EmptyState icon={<IconHistory />} title="This run is not available" body="It may be older than 30 days, or the flow was deleted." action={<Link className="text-[13px] underline" to="/app/automations?tab=runs">Back to runs</Link>} /></Card>;
+  if (q.isPending) return <div className="space-y-3" aria-busy="true"><h1 className="sr-only">Automation run</h1><Skeleton className="h-10 w-64" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>;
+  if (q.isError) {
+    return (
+      <div>
+        <Link to="/app/automations?tab=runs" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg max-sm:min-h-11"><IconArrowLeft className="h-4 w-4" aria-hidden />All runs</Link>
+        <PageHeader title="Automation run" />
+        <Card className="p-6">
+          <EmptyState
+            icon={<IconHistory />}
+            title="This run is not available"
+            body="It may be older than 30 days, or the flow was deleted."
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+                <Link className="text-[13px] underline" to="/app/automations?tab=runs">Back to runs</Link>
+              </div>
+            }
+          />
+        </Card>
+      </div>
+    );
+  }
   const { run, graph, steps } = q.data;
   const s = RUN_STATUS[run.status];
   const failedNode = run.status === "failed" ? nodeById(graph, run.currentNode) : undefined;

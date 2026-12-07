@@ -11,6 +11,7 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { Button } from "@/web/components/ui/button";
 import { Select } from "@/web/components/ui/input";
 import { EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import type { MessageListItem } from "@/web/lib/types";
 import { tl, tr } from "@/web/i18n"; // POL4 (HQ MB-356)
 
@@ -198,6 +199,7 @@ export function ScheduleListView({ view, mailboxId, onOpen, onEdit }: {
     onError: (e) => showError(e),
   });
   if (list.isPending) return <div className="p-4">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="mb-2 h-14" />)}</div>;
+  if (list.isError) return <LoadError onRetry={() => void list.refetch()} />;
   const items = list.data ?? [];
   if (!items.length) {
     return (
@@ -231,10 +233,10 @@ export function ScheduleListView({ view, mailboxId, onOpen, onEdit }: {
               </button>
               <div className="flex shrink-0 items-center gap-1">
                 {it.kind === "send" && (
-                  <button type="button" className="rounded-md p-2 text-muted hover:bg-hover hover:text-fg" title="Edit" aria-label="Edit" onClick={() => onEdit(it)}><IconEdit className="h-4 w-4" /></button>
+                  <button type="button" className="inline-grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" title="Edit" aria-label="Edit" onClick={() => onEdit(it)}><IconEdit className="h-4 w-4" /></button>
                 )}
-                <button type="button" className="rounded-md p-2 text-muted hover:bg-hover hover:text-fg" title="Change time" aria-label="Change time" onClick={() => setMoving(it)}><IconClock className="h-4 w-4" /></button>
-                <button type="button" className="rounded-md px-2 py-1.5 text-[12.5px] font-medium text-muted hover:bg-hover hover:text-fg" onClick={() => cancel.mutate(it)}>
+                <button type="button" className="inline-grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" title="Change time" aria-label="Change time" onClick={() => setMoving(it)}><IconClock className="h-4 w-4" /></button>
+                <button type="button" disabled={cancel.isPending} className="rounded-md px-2 py-1.5 text-[12.5px] font-medium text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-sm:min-h-11" onClick={() => cancel.mutate(it)}>
                   {it.kind === "snooze" ? <span className="flex items-center gap-1"><IconInbox className="h-3.5 w-3.5" aria-hidden />Unsnooze</span> : <span className="flex items-center gap-1"><IconClose className="h-3.5 w-3.5" aria-hidden />Cancel</span>}
                 </button>
               </div>

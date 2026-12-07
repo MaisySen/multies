@@ -13,6 +13,7 @@ import { showError } from "@/web/lib/show-error";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Input, Select } from "@/web/components/ui/input";
 import { Button } from "@/web/components/ui/button";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Skeleton } from "@/web/components/ui/misc";
 import { dueLabel, useTasks, type Project, type Task } from "./data";
 import { tl } from "@/web/i18n"; // POL4 (HQ MB-356)
@@ -123,18 +124,18 @@ export function EpicSection({ epic, onChanged }: { epic: Task; onChanged: () => 
   };
   return (
     <section className="mt-6" aria-label="Epic items" data-testid="epic-section">
-      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">In this epic {detail.data && <span className="font-normal normal-case">{items.length} {items.length === 1 ? "item" : "items"}</span>}</h3>
+      <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">In this epic {detail.data && <span className="font-normal normal-case">{items.length} {items.length === 1 ? "item" : "items"}</span>}</h2>
       {detail.data ? <EpicProgressBar progress={detail.data.epic.progress} className="mt-2" /> : <Skeleton className="mt-2 h-4" />}
       <ul className="mt-2 space-y-1">
         {items.map((s) => (
           <li key={s.id} className="group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-hover">
-            <button aria-label={s.status === "done" ? `Mark ${s.title} as not done` : `Mark ${s.title} as done`} onClick={() => void toggle(s)}>
+            <button type="button" aria-label={s.status === "done" ? `Mark ${s.title} as not done` : `Mark ${s.title} as done`} onClick={() => void toggle(s)}>
               {s.status === "done" ? <IconCheckCircle className="h-4 w-4 text-ok" /> : <IconCircle className="h-4 w-4 text-muted" />}
             </button>
             <TypeIcon type={s.type} />
             <span className="font-mono text-[11.5px] text-subtle">{s.ref}</span>
-            <button className={cn("min-w-0 truncate text-left text-[13px] hover:underline", s.status === "done" && "text-subtle line-through")} onClick={() => onOpen(s.id)}>{s.title}</button>
-            <button aria-label={`Take ${s.title} out of this epic`} disabled={busy} onClick={() => void move([s.id], true)} className="ml-auto rounded p-0.5 text-subtle opacity-0 hover:text-fg group-hover:opacity-100 focus:opacity-100"><IconClose className="h-3.5 w-3.5" /></button>
+            <button type="button" className={cn("min-w-0 truncate text-left text-[13px] hover:underline", s.status === "done" && "text-subtle line-through")} onClick={() => onOpen(s.id)}>{s.title}</button>
+            <button type="button" aria-label={`Take ${s.title} out of this epic`} disabled={busy} onClick={() => void move([s.id], true)} className="ml-auto rounded p-0.5 text-subtle opacity-0 hover:text-fg group-hover:opacity-100 focus:opacity-100"><IconClose className="h-3.5 w-3.5" /></button>
           </li>
         ))}
         {detail.data && !items.length && <li className="px-1 py-1 text-[13px] text-muted">Nothing in this epic yet.</li>}
@@ -154,7 +155,7 @@ export function EpicsDialog({ project, onClose, onOpen }: { project: Project; on
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const add = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || busy) return;
     setBusy(true);
     try {
       await api.create("/tasks", { title, projectId: project.id, type: "epic" });
@@ -164,11 +165,11 @@ export function EpicsDialog({ project, onClose, onOpen }: { project: Project; on
   return (
     <Dialog open onClose={onClose} title={`Epics in ${project.name}`} description="Big pieces of work. Each epic groups stories, tasks and bugs and shows how far along they are." className="max-w-xl">
       <div data-testid="epics-panel">
-        {epics.isPending ? <Skeleton className="h-24" /> : (
+        {epics.isPending ? <Skeleton className="h-24" /> : epics.isError ? <LoadErrorInline onRetry={() => epics.refetch()} className="py-4" /> : (
           <ul className="space-y-2">
             {epics.data?.map((e) => (
               <li key={e.id}>
-                <button onClick={() => onOpen(e.id)} className="w-full rounded-lg border border-line bg-elevated p-3 text-left transition-colors hover:border-line-strong" data-testid="epic-row">
+                <button type="button" onClick={() => onOpen(e.id)} className="w-full rounded-lg border border-line bg-elevated p-3 text-left transition-colors hover:border-line-strong" data-testid="epic-row">
                   <div className="flex items-center gap-2">
                     <TypeIcon type="epic" />
                     <span className="font-mono text-[11.5px] text-subtle">{e.ref}</span>

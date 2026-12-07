@@ -8,7 +8,7 @@ import { api, errorMessage } from "@/web/lib/api";
 import { quickRetry } from "@/web/lib/quick-retry-pol1";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
-import { useDialogs } from "@/web/components/ui/confirm";
+import { ConfirmButton, useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
 import { IconCheckCircle, IconFileEdit, IconPlay } from "@/web/components/ui/icon";
@@ -118,6 +118,7 @@ function SkillInspectDialog({
   const [evalPrompt, setEvalPrompt] = useState("");
   const [evalExpect, setEvalExpect] = useState("");
   const [exportJson, setExportJson] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const versions = useQuery({
     queryKey: ["team-ai", "skill-versions", skill.id],
@@ -161,11 +162,14 @@ function SkillInspectDialog({
   });
 
   const loadExport = async () => {
+    setExporting(true);
     try {
       const data = await api.get<Record<string, unknown>>(`/team-ai/instructions/${encodeURIComponent(skill.id)}/export`);
       setExportJson(JSON.stringify(data, null, 2));
     } catch (e) {
       toast.error(errorMessage(e));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -181,7 +185,7 @@ function SkillInspectDialog({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[13px] font-semibold text-fg">Version History</h3>
-            <Button size="sm" variant="secondary" onClick={() => void loadExport()}>Export JSON</Button>
+            <Button size="sm" variant="secondary" loading={exporting} onClick={() => void loadExport()}>Export JSON</Button>
           </div>
           {exportJson && (
             <div className="space-y-1.5 rounded-lg border border-line bg-fill p-2.5">
@@ -189,45 +193,86 @@ function SkillInspectDialog({
               <CopyButton value={exportJson} label="Copy JSON" />
             </div>
           )}
-          <ul className="space-y-1.5 text-[12px]">
-            {(versions.data?.versions ?? []).map((v) => (
-              <li key={v.id} className="rounded-lg border border-line bg-surface px-3 py-2">
-                <p className="font-medium text-fg">v{v.version} - {v.changelog || "Updated"}</p>
-                <p className="text-subtle">{new Date(v.createdAt).toLocaleString()} - tools: {v.allowedTools.join(", ")}</p>
-              </li>
-            ))}
-          </ul>
+          {versions.isError && !versions.data ? (
+            <LoadError compact onRetry={() => void versions.refetch()} />
+          ) : versions.isPending && !versions.data ? (
+            <div className="space-y-1.5" aria-busy="true">
+              <Skeleton className="h-12 rounded-lg" />
+              <Skeleton className="h-12 rounded-lg" />
+            </div>
+          ) : !(versions.data?.versions.length) ? (
+            <p className="text-[12px] text-muted">No versions recorded yet.</p>
+          ) : (
+            <ul className="space-y-1.5 text-[12px]">
+              {versions.data.versions.map((v) => (
+                <li key={v.id} className="rounded-lg border border-line bg-surface px-3 py-2">
+                  <p className="font-medium text-fg">v{v.version} - {v.changelog || "Updated"}</p>
+                  <p className="text-subtle">{new Date(v.createdAt).toLocaleString()} - tools: {v.allowedTools.join(", ")}</p>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="space-y-2 border-t border-line pt-4">
           <h3 className="text-[13px] font-semibold text-fg">Skill Evals</h3>
-          {(evals.data?.evals ?? []).map((ev) => (
-            <Card key={ev.id} className="space-y-2 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-fg">{ev.name}</p>
-                  <p className="truncate text-[12px] text-muted">{ev.prompt}</p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {ev.lastPassed !== null && <Badge tone={ev.lastPassed ? "ok" : "bad"}>{ev.lastPassed ? "passed" : "failed"}</Badge>}
-                  <Button size="sm" variant="secondary" loading={runEval.isPending} onClick={() => runEval.mutate(ev.id)}>
-                    <IconPlay className="h-3.5 w-3.5" aria-hidden />
-                    <span>Run</span>
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => removeEval.mutate(ev.id)}>Delete</Button>
-                </div>
-              </div>
-              {ev.lastReport?.answerPreview && (
-                <p className="rounded bg-fill p-2 text-[12px] text-fg">{ev.lastReport.answerPreview}</p>
-              )}
-            </Card>
-          ))}
+          {evals.isError && !evals.data ? (
+            <LoadError compact onRetry={() => void evals.refetch()} />
+          ) : evals.isPending && !evals.data ? (
+            <div className="space-y-1.5" aria-busy="true">
+              <Skeleton className="h-14 rounded-lg" />
+            </div>
+          ) : !(evals.data?.evals.length) ? (
+            <p className="text-[12px] text-muted">No eval cases yet.</p>
+          ) : (
+            evals.data.evals.map((ev) => {
+              const running = runEval.isPending && runEval.variables === ev.id;
+              const deleting = removeEval.isPending && removeEval.variables === ev.id;
+              const rowBusy = running || deleting;
+              return (
+                <Card key={ev.id} className="space-y-2 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-fg">{ev.name}</p>
+                      <p className="truncate text-[12px] text-muted">{ev.prompt}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {ev.lastPassed !== null && <Badge tone={ev.lastPassed ? "ok" : "bad"}>{ev.lastPassed ? "passed" : "failed"}</Badge>}
+                      <Button size="sm" variant="secondary" loading={running} disabled={rowBusy} onClick={() => runEval.mutate(ev.id)}>
+                        <IconPlay className="h-3.5 w-3.5" aria-hidden />
+                        <span>Run</span>
+                      </Button>
+                      <ConfirmButton
+                        size="sm"
+                        variant="ghost"
+                        armedLabel="Delete?"
+                        loading={deleting}
+                        disabled={rowBusy}
+                        onConfirm={() => removeEval.mutate(ev.id)}
+                      >
+                        Delete
+                      </ConfirmButton>
+                    </div>
+                  </div>
+                  {ev.lastReport?.answerPreview && (
+                    <p className="rounded bg-fill p-2 text-[12px] text-fg">{ev.lastReport.answerPreview}</p>
+                  )}
+                </Card>
+              );
+            })
+          )}
 
           <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
             <p className="text-[12px] font-medium text-fg">Add Eval Case</p>
-            <Input value={evalName} onChange={(e) => setEvalName(e.target.value)} placeholder="Case name (e.g. DOKO urgent check)" />
-            <Textarea value={evalPrompt} onChange={(e) => setEvalPrompt(e.target.value)} rows={2} placeholder="Prompt to run with this skill" />
-            <Input value={evalExpect} onChange={(e) => setEvalExpect(e.target.value)} placeholder="Expected terms comma-separated (e.g. DOKO, overdue)" />
+            <Field label="Case name">
+              {(x) => <Input {...x} value={evalName} onChange={(e) => setEvalName(e.target.value)} placeholder="Case name (e.g. Acme urgent check)" />}
+            </Field>
+            <Field label="Prompt">
+              {(x) => <Textarea {...x} value={evalPrompt} onChange={(e) => setEvalPrompt(e.target.value)} rows={2} placeholder="Prompt to run with this skill" />}
+            </Field>
+            <Field label="Expected terms (optional)" hint="Comma-separated keywords">
+              {(x) => <Input {...x} value={evalExpect} onChange={(e) => setEvalExpect(e.target.value)} placeholder="e.g. Acme, overdue" />}
+            </Field>
             <Button size="sm" onClick={() => addEval.mutate()} loading={addEval.isPending} disabled={!evalName.trim() || !evalPrompt.trim()}>
               Save eval
             </Button>

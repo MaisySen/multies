@@ -520,13 +520,18 @@ export function RecordingSection({ meetingId, title }: { meetingId: string; titl
     // Only while something is still being written: a cheap read every 10 seconds.
     refetchInterval: (query) => (query.state.data?.recordings.some((r) => r.status === "processing" || (r.status === "recording" && !r.stale)) ? 10_000 : false),
   });
+  const [busyId, setBusyId] = useState<{ id: string; action: "finish" | "remove" } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
   const remove = async (r: Recording) => {
+    if (busyId?.id === r.id) return;
     if (!(await confirm({ title: tr("meetings.delete_the_recording_from_value", { value: new Date(r.startedAt).toLocaleString() }), description: tr("meetings.its_transcript_and_summary_go_with_it"), confirmLabel: tr("meetings.delete_recording") }))) return;
-    try { await api.del(`/meetings/${meetingId}/recordings/${r.id}`); refresh(); } catch (e) { showError(e as Error); }
+    setBusyId({ id: r.id, action: "remove" });
+    try { await api.del(`/meetings/${meetingId}/recordings/${r.id}`); refresh(); } catch (e) { showError(e as Error); } finally { setBusyId(null); }
   };
   const finish = async (r: Recording) => {
-    try { await api.post(`/meetings/${meetingId}/recordings/${r.id}/stop`, {}); refresh(); } catch (e) { showError(e as Error); }
+    if (busyId?.id === r.id) return;
+    setBusyId({ id: r.id, action: "finish" });
+    try { await api.post(`/meetings/${meetingId}/recordings/${r.id}/stop`, {}); refresh(); } catch (e) { showError(e as Error); } finally { setBusyId(null); }
   };
   const data = q.data;
   return (
@@ -540,7 +545,7 @@ export function RecordingSection({ meetingId, title }: { meetingId: string; titl
         <>
           {data.setup.ready && data.setup.keyProblem && data.setup.message && (
             <p className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad" role="status" data-testid="record-key-problem">
-              {data.setup.message}{data.setup.canConfigure && <>{" "}<Link to={AI_KEY_FIX_PATH} className="font-medium text-brand-hover underline-offset-2 hover:underline">{tr("ai.fix_key")}</Link></>}
+              {data.setup.message}{data.setup.canConfigure && <>{" "}<Link to={AI_KEY_FIX_PATH} className="font-medium text-brand-hover underline underline-offset-2">{tr("ai.fix_key")}</Link></>}
             </p>
           )}
           {!data.recordings.length && (data.setup.ready
@@ -554,8 +559,8 @@ export function RecordingSection({ meetingId, title }: { meetingId: string; titl
                   <span className="font-medium">{zonedDateTime(r.startedAt)}</span>
                   <span className="text-muted">{tr("meetings.durationsec_recorded_by_name", { durationSec: duration(r.durationSec), name: r.startedBy.name })}</span>
                   <span className="ml-auto flex gap-1">
-                    {r.status === "recording" && r.stale && <Button size="sm" variant="secondary" onClick={() => void finish(r)}>{tr("meetings.finish_and_summarise")}</Button>}
-                    <Button size="sm" variant="ghost" aria-label={tr("meetings.delete_recording")} onClick={() => void remove(r)} data-testid="recording-delete"><IconTrash className="h-4 w-4" /></Button>
+                    {r.status === "recording" && r.stale && <Button size="sm" variant="secondary" loading={busyId?.id === r.id && busyId.action === "finish"} disabled={busyId?.id === r.id} onClick={() => void finish(r)}>{tr("meetings.finish_and_summarise")}</Button>}
+                    <Button size="sm" variant="ghost" aria-label={tr("meetings.delete_recording")} loading={busyId?.id === r.id && busyId.action === "remove"} disabled={busyId?.id === r.id} onClick={() => void remove(r)} data-testid="recording-delete"><IconTrash className="h-4 w-4" /></Button>
                   </span>
                 </div>
                 {r.summary && <p className="mt-3 whitespace-pre-line text-[13.5px] leading-relaxed" data-testid="recording-summary">{r.summary}</p>}

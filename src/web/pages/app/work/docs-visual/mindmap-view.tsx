@@ -265,7 +265,7 @@ export function MindMapView({ editor, title, readOnly, onRenameTitle }: { editor
                   </div>
                 )}
                 {kids > 0 && !isEditing && (
-                  <button type="button" tabIndex={-1} aria-hidden onClick={() => toggleFold(b.id)} aria-label={b.folded ? `Show ${kids} under ${b.node.text}` : trB("docs.fold_text", { text: b.node.text })}
+                  <button type="button" tabIndex={-1} onClick={() => toggleFold(b.id)} aria-label={b.folded ? `Show ${kids} under ${b.node.text}` : trB("docs.fold_text", { text: b.node.text })}
                     className="absolute right-0 top-[7px] grid h-5 w-5 place-items-center rounded-full border border-line bg-surface text-[10px] text-muted hover:text-fg max-sm:top-[3px] max-sm:h-7 max-sm:w-7">
                     {b.folded ? kids : <IconChevronRight className="h-3 w-3 rotate-180" aria-hidden />}
                   </button>

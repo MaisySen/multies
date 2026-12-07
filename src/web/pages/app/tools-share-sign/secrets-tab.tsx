@@ -132,7 +132,7 @@ function SecretRow({ s }: { s: SecretInfo }) {
       </div>
       {open && (
         <div className="mt-2 overflow-x-auto rounded-lg bg-fill p-3 text-[13px]">
-          {detail.isLoading ? <Skeleton className="h-4 w-40" /> : !detail.data?.opens?.length ? <p className="text-muted">Not opened yet.</p> : (
+          {detail.isLoading ? <Skeleton className="h-4 w-40" /> : detail.isError ? <LoadErrorInline onRetry={() => detail.refetch()} /> : !detail.data?.opens?.length ? <p className="text-muted">Not opened yet.</p> : (
             <table className="w-full min-w-[320px]"><thead><tr className="text-left text-muted"><th className="py-1 font-medium">When</th><th className="font-medium">Where</th><th className="font-medium">Browser</th></tr></thead>
               <tbody>{detail.data.opens.map((o, i) => <tr key={i}><td className="py-1">{when(o.at)}</td><td>{[o.region, o.country].filter(Boolean).join(", ") || "Unknown"}</td><td>{o.agent ?? "Unknown"}</td></tr>)}</tbody></table>
           )}
@@ -151,7 +151,7 @@ export function MadeSecretCard({ made, onAnother }: { made: MadeSecret; onAnothe
       <p className="font-medium">Your secret link is ready</p>
       <div className="flex gap-2 max-sm:flex-col">
         <Input readOnly value={made.link} aria-label="Secret link" onFocus={(e) => e.currentTarget.select()} className="w-full font-mono text-[13px]" data-testid="secret-link" />
-        <Button variant="outline" onClick={() => { void navigator.clipboard?.writeText(made.link); toast.success("Link copied"); }}><IconCopy className="h-4 w-4" />Copy</Button>
+        <Button variant="outline" onClick={() => { if (!navigator.clipboard?.writeText) { toast.error("Couldn't copy link"); return; } void navigator.clipboard.writeText(made.link).then(() => toast.success("Link copied"), () => toast.error("Couldn't copy link")); }}><IconCopy className="h-4 w-4" />Copy</Button>
       </div>
       <p className="text-[13px] text-muted">Copy it now: the key is only in this link, so it can't be shown again. {made.info.maxViews === 1 ? "It opens once, then it is deleted." : `It opens ${made.info.maxViews} times, then it is deleted.`}{made.info.hasPassphrase ? " Send the passphrase another way, like a call or a text." : ""}</p>
       {onAnother && <Button variant="ghost" size="sm" onClick={onAnother}>Make another secret</Button>}

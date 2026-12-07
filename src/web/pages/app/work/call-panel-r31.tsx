@@ -10,6 +10,7 @@ import { IconCheckCircle, IconCircle, IconClock, IconClose, IconGavel, IconHash,
 import { api, errorMessage } from "@/web/lib/api";
 import { Button } from "@/web/components/ui/button";
 import { Skeleton } from "@/web/components/ui/misc";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { cn } from "@/web/lib/cn";
 import { minutesLabel, shouldShowSoFar } from "@/web/lib/prejoin-prefs";
 import { LinkedText } from "@/web/components/linked-text";
@@ -124,6 +125,7 @@ export function SoFarView({ data, onWrite, writing, written, writeError }: { dat
 function GuestNotesView({ token }: { token: string }) {
   const q = useQuery({ queryKey: ["guest-notes", token], refetchInterval: 30_000, queryFn: () => api.get<GuestNotes>(`/public/meeting-live/${token}/notes`) });
   if (q.isPending) return <div className="p-4"><Skeleton className="h-24" /></div>;
+  if (q.isError && !q.data) return <div className="p-4"><LoadErrorInline onRetry={() => q.refetch()} /></div>;
   const n = q.data?.notes;
   if (!n) return <p className="p-4 text-[13px] text-muted">{tr("meetings.no_notes_yet_the_host_s_notes_show_here_once_the")}</p>;
   return (

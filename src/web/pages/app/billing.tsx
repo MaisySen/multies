@@ -281,7 +281,9 @@ export function BillingSettings() {
       <Section title={tr("billing3.invoices")} description={tr("billing3.invoices_desc")}>
         {!b.enabled ? (
           <EmptyState className="py-8" icon={<IconReceipt />} art={<ReceiptArt />} title={tr("billing3.no_invoices_disabled_title")} body={tr("billing3.no_invoices_disabled_body")} />
-        ) : invoices.isPending ? <Card className="p-0"><SkeletonRows rows={3} label={tr("billing3.loading_invoices")} avatar /></Card> : !invoices.data?.length ? (
+        ) : invoices.isPending ? <Card className="p-0"><SkeletonRows rows={3} label={tr("billing3.loading_invoices")} avatar /></Card> : invoices.isError ? (
+          <Card className="p-4"><LoadFailure error={invoices.error} onRetry={() => void invoices.refetch()} /></Card>
+        ) : !invoices.data?.length ? (
           <EmptyState className="py-8" icon={<IconReceipt />} art={<ReceiptArt />} title={tr("billing3.no_invoices_title")} body={tr("billing3.no_invoices_body")} />
         ) : (
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card" aria-label={tr("billing3.invoices")}>

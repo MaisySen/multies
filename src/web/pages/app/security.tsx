@@ -9,6 +9,7 @@ import { describeUserAgent } from "@/shared/user-agent";
 import { qk, useConfig, useMe } from "@/web/lib/queries";
 import { Badge, CopyButton, Skeleton } from "@/web/components/ui/misc";
 import { Button, ButtonLink } from "@/web/components/ui/button";
+import { useDialogs } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input } from "@/web/components/ui/input";
 import { QrCode } from "@/web/components/qr";
@@ -168,6 +169,7 @@ function TwoFactorSection() {
   const [pwFor, setPwFor] = useState<"enable" | "disable" | "regenerate" | null>(null);
   const [password, setPassword] = useState("");
   const [busyAuth0, setBusyAuth0] = useState(false);
+  const { confirm, dialogs } = useDialogs();
 
   const startStepUp = async () => {
     setBusyAuth0(true);
@@ -237,6 +239,7 @@ function TwoFactorSection() {
   const a0Methods = (a0?.methods ?? []).filter((m) => m.confirmed !== false);
   return (
     <Section title="Two-factor authentication" description={isAuth0 ? "Your sign-in provider manages two-step for this session." : "Manage two-step for Multies password sign-ins."}>
+      {dialogs}
       {!sec.isPending && isAuth0 && (
         <div className="mb-3 max-w-md space-y-3 rounded-lg border border-line bg-surface p-3" data-testid="auth0-two-step-status">
           <div className="flex items-start gap-3">
@@ -268,7 +271,24 @@ function TwoFactorSection() {
                     </div>
                   </div>
                   {a0?.managementConfigured && (
-                    <Button variant="ghost" size="sm" loading={removeAuth0Method.isPending} onClick={() => removeAuth0Method.mutate(m.id)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-bad hover:text-bad"
+                      aria-label={`Remove ${auth0MethodLabel(m)}`}
+                      loading={removeAuth0Method.isPending && removeAuth0Method.variables === m.id}
+                      disabled={removeAuth0Method.isPending}
+                      onClick={async () => {
+                        const label = auth0MethodLabel(m);
+                        if (await confirm({
+                          title: `Remove ${label}?`,
+                          description: "You will no longer be able to use this method for two-step verification.",
+                          confirmLabel: "Remove",
+                        })) {
+                          removeAuth0Method.mutate(m.id);
+                        }
+                      }}
+                    >
                       Remove
                     </Button>
                   )}
@@ -322,7 +342,7 @@ function TwoFactorSection() {
                 <CopyButton value={setup.secret} label="Copy key" className="mt-2" />
               </div>
             </div>
-            <Field label="6-digit code" error={verify.error instanceof ApiError ? verify.error.message : undefined}>
+            <Field label="6-digit code" error={verify.error ? (verify.error instanceof ApiError ? verify.error.message : "Something went wrong. Please try again.") : undefined}>
               {(p) => <Input {...p} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" className="font-mono tracking-widest" autoFocus />}
             </Field>
           </form>
@@ -338,7 +358,7 @@ function TwoFactorSection() {
         description={pwFor === "disable" ? "Your account will be protected by your password only." : pwFor === "enable" ? "Confirm your password to start." : "Your old backup codes stop working."}
         footer={<><Button variant="secondary" onClick={() => setPwFor(null)}>Cancel</Button><Button variant={pwFor === "disable" ? "danger" : "primary"} loading={withPassword.isPending} disabled={!password} onClick={() => withPassword.mutate()}>{pwFor === "disable" ? "Turn off" : "Continue"}</Button></>}>
         <form onSubmit={(e) => { e.preventDefault(); if (password) withPassword.mutate(); }}>
-          <Field label="Your password" error={withPassword.error instanceof ApiError ? withPassword.error.message : undefined}>
+          <Field label="Your password" error={withPassword.error ? (withPassword.error instanceof ApiError ? withPassword.error.message : "Something went wrong. Please try again.") : undefined}>
             {(p) => <Input {...p} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />}
           </Field>
         </form>
@@ -352,6 +372,7 @@ interface SessionRow { id: string; current: boolean; ipAddress?: string | null; 
 
 function DevicesSection() {
   const qc = useQueryClient();
+  const { confirm, dialogs } = useDialogs();
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: async () => (await api.get<{ sessions: SessionRow[] }>("/account/sessions")).sessions });
   const revoke = useMutation({
     mutationFn: (id: string) => api.post(`/account/sessions/${encodeURIComponent(id)}/revoke`, {}),
@@ -369,6 +390,7 @@ function DevicesSection() {
   const others = rows.filter((s) => !s.current).length;
   return (
     <Section title="Devices" description="Where you're signed in. Sessions end after 30 days without activity.">
+      {dialogs}
       {sessions.isPending ? <Skeleton className="h-24" /> : sessions.isError ? (
         // R73 (MB-272): a failed read said nothing at all before; now it says so and offers a retry.
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3.5 py-3 text-sm" data-testid="devices-error">
@@ -388,7 +410,26 @@ function DevicesSection() {
               </li>
             ))}
           </ul>
-          {others > 0 && <Button className="mt-3" variant="secondary" size="sm" loading={revokeAll.isPending} onClick={() => revokeAll.mutate()}>Sign out all other devices</Button>}
+          {others > 0 && (
+            <Button
+              className="mt-3"
+              variant="secondary"
+              size="sm"
+              loading={revokeAll.isPending}
+              disabled={revokeAll.isPending}
+              onClick={async () => {
+                if (await confirm({
+                  title: "Sign out all other devices?",
+                  description: `This will end ${others === 1 ? "1 other session" : `${others} other sessions`}. Those devices will need to sign in again.`,
+                  confirmLabel: "Sign out others",
+                })) {
+                  revokeAll.mutate();
+                }
+              }}
+            >
+              Sign out all other devices
+            </Button>
+          )}
         </>
       )}
     </Section>

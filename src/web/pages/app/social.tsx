@@ -148,7 +148,9 @@ function SocialPlannerV2Page() {
   const accounts = useAppAccounts();
   const direct = useDirectStatus();
   const posts = useSocialPosts();
-  const list = composerAccounts(accounts.data ?? [], direct.data).map((a) => ({ id: a.id, name: a.label ? `${a.name}, ${a.label}` : a.name }));
+  const soc1 = useSoc1On();
+  const pages = useSocialPages(soc1);
+  const list = composerAccounts(accounts.data ?? [], direct.data, soc1 ? pages.data ?? [] : null).map((a) => ({ id: a.id, name: a.label ? `${a.name}, ${a.label}` : a.name }));
   const scheduled = (posts.data ?? []).filter((p) => p.status === "scheduled").length;
   return (
     <div data-testid="social-planner">
@@ -313,6 +315,10 @@ function SocialNewPostV2() {
       {waitingOn ? <div className="space-y-4" aria-busy="true"><Skeleton className="h-72 rounded-xl" /></div>
         : status.error ? <LoadError error={status.error} retry={() => void status.refetch()} what="Social" />
         : accounts.error ? <LoadError error={accounts.error} retry={() => void accounts.refetch()} what="your accounts" />
+        : direct.error ? <LoadError error={direct.error} retry={() => void direct.refetch()} what="direct accounts" />
+        : soc1 && pages.error ? <LoadError error={pages.error} retry={() => void pages.refetch()} what="your pages" />
+        : draftId && posts.error ? <LoadError error={posts.error} retry={() => void posts.refetch()} what="your draft" />
+        : libId && lib.error ? <LoadError error={lib.error} retry={() => void lib.refetch()} what="the library" />
         : draftId && !draft ? <Card><EmptyState icon={<IconMegaphone />} title={tr("social.that_draft_is_gone")} body="It may have been sent, discarded or approved already." action={<ButtonLink to="/app/social/posts?status=drafts" variant="outline" size="sm">{tr("social.see_drafts")}</ButtonLink>} /></Card>
         : !list.length ? (
           <Card data-testid="social-empty"><EmptyState icon={<IconMegaphone />} title={tr("social.connect_a_social_account_first")} body="Connect Facebook Pages, Instagram, LinkedIn, Pinterest, Reddit, Threads or TikTok, then write one post and send it to all of them." action={<ButtonLink to="/app/social/accounts" size="sm"><IconPlug className="h-4 w-4" aria-hidden />{tr("social.connect_an_account")}</ButtonLink>} /></Card>

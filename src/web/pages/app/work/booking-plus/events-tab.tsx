@@ -73,9 +73,13 @@ function EventEditor({ event, onClose, onSaved }: { event: EventRow | null; onCl
   const save = async (publish: boolean) => {
     setError(null);
     if (!f.title.trim()) return setError("Give the event a title.");
+    if (!f.date || !f.from || !f.to) return setError("Pick a valid day and time.");
+    const startMs = Date.parse(`${f.date}T${f.from}:00`);
+    const endMs = Date.parse(`${f.date}T${f.to}:00`);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) return setError("Pick a valid day and time.");
     const startsAt = localIso(f.date, f.from);
     let endsAt = localIso(f.date, f.to);
-    if (new Date(endsAt) <= new Date(startsAt)) endsAt = new Date(new Date(endsAt).getTime() + 86400_000).toISOString();
+    if (endMs <= startMs) endsAt = new Date(endMs + 86400_000).toISOString();
     const cap = f.capacity.trim() ? Number(f.capacity) : null;
     if (cap != null && (!Number.isInteger(cap) || cap < 1)) return setError("Capacity must be a whole number, or empty for no limit.");
     setBusy(true);
@@ -144,7 +148,7 @@ function EventDialog({ id, onClose, onEdit }: { id: string; onClose: () => void;
         {e.status === "published" && <Button onClick={() => setScanning(true)}><IconCamera className="h-4 w-4" />Check in</Button>}
       </div>}>
       {dialogs}
-      {!e ? <Skeleton className="h-56" /> : (
+      {q.isError ? <LoadError onRetry={() => q.refetch()} /> : !e ? <Skeleton className="h-56" /> : (
         <div className="space-y-4" data-testid="event-detail">
           <div className="flex flex-wrap items-center gap-2 text-[14px] text-muted">
             <Badge tone={STATUS[e.status][1]}>{STATUS[e.status][0]}</Badge>
@@ -190,20 +194,23 @@ function Scanner({ eventId, title, onClose }: { eventId: string; title: string; 
   const [camera, setCamera] = useState<"off" | "on" | "unsupported" | "denied">("off");
   const [code, setCode] = useState("");
   const [last, setLast] = useState<(ScanResult & { code: string }) | null>(null);
+  const [checking, setChecking] = useState<"check" | "undo" | null>(null);
   const busy = useRef(false);
   const seen = useRef<{ code: string; at: number } | null>(null);
   const supported = typeof window !== "undefined" && "BarcodeDetector" in window;
 
-  const check = async (raw: string, undo = false) => {
+  const check = async (raw: string, undo = false): Promise<boolean> => {
     const s = readScan(raw);
-    if (!s) { setLast({ result: "unknown", code: raw }); return; }
-    if (busy.current) return;
+    if (!s) { setLast({ result: "unknown", code: raw }); return false; }
+    if (busy.current) return false;
     busy.current = true;
+    setChecking(undo ? "undo" : "check");
     try {
       const r = await api.post<ScanResult>(`/booking/events/${eventId}/check-in`, { code: s.code, ticketId: s.ticketId, undo });
       setLast({ ...r, code: s.code });
       if (navigator.vibrate) navigator.vibrate(r.result === "ok" ? 60 : [40, 60, 40]);
-    } catch (e) { showError(e as Error); } finally { busy.current = false; }
+      return true;
+    } catch (e) { showError(e as Error); return false; } finally { busy.current = false; setChecking(null); }
   };
 
   useEffect(() => {
@@ -244,9 +251,9 @@ function Scanner({ eventId, title, onClose }: { eventId: string; title: string; 
             {camera === "denied" && <p className="text-[13px] text-bad">The camera is blocked. Allow it in the browser, or type the code.</p>}
           </div>
         )}
-        <form onSubmit={(e) => { e.preventDefault(); void check(code); setCode(""); }} className="flex gap-2">
+        <form onSubmit={async (e) => { e.preventDefault(); if (await check(code)) setCode(""); }} className="flex gap-2">
           <Input aria-label="Ticket code" placeholder="Ticket code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" className="font-mono tracking-widest" maxLength={12} />
-          <Button type="submit" variant="secondary" disabled={!code.trim()}>Check</Button>
+          <Button type="submit" variant="secondary" disabled={!code.trim() || checking !== null} loading={checking === "check"}>Check</Button>
         </form>
         {last && (
           <div role="status" aria-live="polite" className={cn("flex items-center gap-3 rounded-xl border p-4", RESULT[last.result][1])}>
@@ -254,7 +261,7 @@ function Scanner({ eventId, title, onClose }: { eventId: string; title: string; 
               <p className="text-[15px] font-semibold">{RESULT[last.result][0]}</p>
               <p className="truncate text-[13px] text-muted">{last.ticket ? `${last.ticket.name} · ${formatTicketCode(last.code)}` : formatTicketCode(last.code)}</p>
             </div>
-            {(last.result === "ok" || last.result === "already") && <Button size="sm" variant="ghost" onClick={() => check(last.code, true)}><IconUndo className="h-4 w-4" />Undo</Button>}
+            {(last.result === "ok" || last.result === "already") && <Button size="sm" variant="ghost" disabled={checking !== null} loading={checking === "undo"} onClick={() => void check(last.code, true)}><IconUndo className="h-4 w-4" />Undo</Button>}
           </div>
         )}
       </div>

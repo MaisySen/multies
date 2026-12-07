@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconArchive, IconArrowLeft, IconBuilding, IconChat, IconCopy, IconDocs, IconDownload, IconExternalLink, IconFile, IconFileUp, IconPlus, IconSend, IconTasks, IconTeam, IconTrash, IconUpload } from "@/web/components/ui/icon";
 import { api, ApiError } from "@/web/lib/api";
+import { useConfig } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { useDialogs } from "@/web/components/ui/confirm";
@@ -26,20 +27,27 @@ const MB = 1024 * 1024;
 const sizeText = (n: number) => (n < MB ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / MB).toFixed(n < 10 * MB ? 1 : 0)} MB`);
 const portalsKey = (q?: string) => ["portals", q ?? ""] as const;
 
-/** Undefined while loading, null when the feature is off on this deployment (the API answers 404). */
+/** Off while config is loading or the feature is off, or when the API answers 404. */
 export function usePortalsOn() {
-  const q = useQuery({ queryKey: portalsKey(), queryFn: () => api.get<{ portals: PortalSummary[] }>("/portals"), retry: false, staleTime: 30_000 });
+  const config = useConfig();
+  const enabled = !!config.data?.clientPortal;
+  const q = useQuery({ queryKey: portalsKey(), queryFn: () => api.get<{ portals: PortalSummary[] }>("/portals"), enabled, retry: false, staleTime: 30_000 });
+  if (!enabled) return { on: false as const, q };
   if (q.error instanceof ApiError && q.error.status === 404) return { on: false as const, q };
   return { on: !q.isError as boolean, q };
 }
 
 /** Contacts > Client portals. */
 export function PortalsTab({ query }: { query: string }) {
-  const { q } = usePortalsOn();
+  const config = useConfig();
+  const { on, q } = usePortalsOn();
   const [adding, setAdding] = useState(false);
   const needle = query.trim().toLowerCase();
   const list = (q.data?.portals ?? []).filter((p) => !needle || p.name.toLowerCase().includes(needle) || (p.contact?.name ?? "").toLowerCase().includes(needle) || (p.company?.name ?? "").toLowerCase().includes(needle));
-  if (q.isPending) return <Skeleton className="h-48" />;
+  if (config.isPending || (on && q.isPending)) return <Skeleton className="h-48" />;
+  if (!config.data?.clientPortal || (q.error instanceof ApiError && q.error.status === 404)) {
+    return <EmptyState icon={<IconTeam />} title="Client portals are off" body="This workspace doesn't have client portals turned on." />;
+  }
   if (q.isError) return <LoadError onRetry={() => q.refetch()} />;
   return (
     <div>
@@ -76,9 +84,24 @@ function NewPortal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [kind, setKind] = useState<"person" | "company">("person");
+  const radioRefs = useRef<Record<"person" | "company", HTMLButtonElement | null>>({ person: null, company: null });
   const [search, setSearch] = useState("");
   const [pick, setPick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const onRadioKey = (e: React.KeyboardEvent) => {
+    const kinds = ["person", "company"] as const;
+    const i = kinds.indexOf(kind);
+    const next = e.key === "ArrowRight" || e.key === "ArrowDown" ? kinds[(i + 1) % kinds.length]
+      : e.key === "ArrowLeft" || e.key === "ArrowUp" ? kinds[(i - 1 + kinds.length) % kinds.length]
+      : e.key === "Home" ? kinds[0]
+      : e.key === "End" ? kinds[kinds.length - 1]
+      : null;
+    if (!next) return;
+    e.preventDefault();
+    setKind(next);
+    setPick(null);
+    radioRefs.current[next]?.focus();
+  };
   const people = useQuery({ queryKey: ["contacts", search], queryFn: () => api.get<{ contacts: { id: string; name: string | null; email: string }[] }>(`/contacts${search ? `?q=${encodeURIComponent(search)}` : ""}`), enabled: kind === "person" });
   const companies = useQuery({ queryKey: ["companies", search], queryFn: async () => (await api.get<{ companies: { id: string; name: string; domain: string | null }[] }>(`/companies${search ? `?q=${encodeURIComponent(search)}` : ""}`)).companies, enabled: kind === "company" });
   const options = kind === "person" ? (people.data?.contacts ?? []).slice(0, 8).map((c) => ({ id: c.id, label: c.name || c.email, sub: c.email })) : (companies.data ?? []).slice(0, 8).map((c) => ({ id: c.id, label: c.name, sub: c.domain ?? "" }));
@@ -94,9 +117,9 @@ function NewPortal({ onClose }: { onClose: () => void }) {
   return (
     <Dialog open onClose={onClose} title="New client portal" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!pick} onClick={create} data-testid="portal-create">Make portal</Button></>}>
       <div className="space-y-3">
-        <div role="radiogroup" aria-label="Portal for" className="flex rounded-lg bg-fill p-0.5">
+        <div role="radiogroup" aria-label="Portal for" onKeyDown={onRadioKey} className="flex rounded-lg bg-fill p-0.5">
           {(["person", "company"] as const).map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => { setKind(k); setPick(null); }} className={cn("flex-1 rounded-md px-3 py-1.5 text-[13px]", kind === k ? "bg-elevated font-medium shadow-sm" : "text-muted hover:text-fg")}>{k === "person" ? "A person" : "A company"}</button>
+            <button key={k} ref={(el) => { radioRefs.current[k] = el; }} type="button" role="radio" aria-checked={kind === k} tabIndex={kind === k ? 0 : -1} onClick={() => { setKind(k); setPick(null); }} className={cn("flex-1 rounded-md px-3 py-1.5 text-[13px]", kind === k ? "bg-elevated font-medium shadow-sm" : "text-muted hover:text-fg")}>{k === "person" ? "A person" : "A company"}</button>
           ))}
         </div>
         <Field label={kind === "person" ? "Find a contact" : "Find a company"}>{(f) => <Input {...f} autoFocus value={search} onChange={(e) => { setSearch(e.target.value); setPick(null); }} placeholder={kind === "person" ? "Name or email" : "Company name"} />}</Field>
@@ -132,7 +155,22 @@ type Tab = (typeof TABS)[number][0];
 export function PortalPage() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ shared: null, messages: null, people: null, settings: null });
   const tab = (TABS.some((t) => t[0] === params.get("tab")) ? params.get("tab") : "shared") as Tab;
+  const pickTab = (k: Tab) => setParams(k === "shared" ? {} : { tab: k });
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const i = TABS.findIndex(([k]) => k === tab);
+    const n = TABS.length;
+    const next = e.key === "ArrowRight" ? TABS[(i + 1) % n][0]
+      : e.key === "ArrowLeft" ? TABS[(i - 1 + n) % n][0]
+      : e.key === "Home" ? TABS[0][0]
+      : e.key === "End" ? TABS[n - 1][0]
+      : null;
+    if (!next) return;
+    e.preventDefault();
+    pickTab(next);
+    tabRefs.current[next]?.focus();
+  };
   const q = useQuery({ queryKey: ["portal", id], queryFn: () => api.get<PortalDetail>(`/portals/${id}`), retry: false });
   const qc = useQueryClient();
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["portal", id] }), qc.invalidateQueries({ queryKey: ["portals"] })]);
@@ -140,7 +178,7 @@ export function PortalPage() {
   if (q.error) {
     const missing = q.error instanceof ApiError && q.error.status === 404;
     if (!missing) return <LoadError onRetry={() => q.refetch()} />; // F12 (MB-299)
-    return <EmptyState icon={<IconTeam />} title="Portal not found" body="It may have been removed." action={<Link className="text-accent underline" to="/app/contacts?tab=portals">All portals</Link>} />;
+    return <EmptyState headingLevel="h1" icon={<IconTeam />} title="Portal not found" body="It may have been removed." action={<Link className="text-accent underline" to="/app/contacts?tab=portals">All portals</Link>} />;
   }
   const d = q.data;
   const p = d.portal;
@@ -162,17 +200,19 @@ export function PortalPage() {
         </div>
       </div>
       {p.archived && <Card className="mb-4 p-3 text-[13px] text-muted">This portal is archived. Clients can't open it. Restore it in Settings.</Card>}
-      <div role="tablist" aria-label="Portal" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+      <div role="tablist" aria-label="Portal" onKeyDown={onTabKey} className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
         {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams(k === "shared" ? {} : { tab: k })} className={cn("-mb-px min-h-11 whitespace-nowrap border-b-2 px-3 text-[13.5px] transition-colors duration-150", tab === k ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:text-fg")}>
+          <button key={k} ref={(el) => { tabRefs.current[k] = el; }} type="button" role="tab" id={`portal-tab-${k}`} aria-selected={tab === k} aria-controls={`portal-panel-${k}`} tabIndex={tab === k ? 0 : -1} onClick={() => pickTab(k)} className={cn("-mb-px min-h-11 whitespace-nowrap border-b-2 px-3 text-[13.5px] transition-colors duration-150", tab === k ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:text-fg")}>
             {label}{k === "messages" && d.messages.length > 0 && <span className="ml-1.5 text-[12px] text-subtle">{d.messages.length}</span>}
           </button>
         ))}
       </div>
-      {tab === "shared" && <SharedTab d={d} refresh={refresh} />}
-      {tab === "messages" && <MessagesTab d={d} refresh={refresh} />}
-      {tab === "people" && <PeopleTab d={d} refresh={refresh} />}
-      {tab === "settings" && <SettingsTab d={d} refresh={refresh} />}
+      <div role="tabpanel" id={`portal-panel-${tab}`} aria-labelledby={`portal-tab-${tab}`}>
+        {tab === "shared" && <SharedTab d={d} refresh={refresh} />}
+        {tab === "messages" && <MessagesTab d={d} refresh={refresh} />}
+        {tab === "people" && <PeopleTab d={d} refresh={refresh} />}
+        {tab === "settings" && <SettingsTab d={d} refresh={refresh} />}
+      </div>
     </div>
   );
 }
