@@ -199,10 +199,10 @@ export function TriagePage() {
                 return (
                   <li key={it.id} aria-current={active ? "true" : undefined} data-testid="triage-row"
                     className={cn("flex items-start transition-colors duration-150 motion-reduce:transition-none", active ? "bg-brand/[0.07]" : "hover:bg-hover")}>
-                    <input type="checkbox" aria-label={`Select ${it.title}`} className="ml-4 mt-4 h-4 w-4 shrink-0 accent-[var(--color-brand)]" checked={selected.has(it.id)}
+                    <input type="checkbox" aria-label={`Select ${it.title}`} className="ml-4 mr-2 mt-4 h-4 w-4 shrink-0 accent-[var(--color-brand)]" checked={selected.has(it.id)}
                       onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(it.id); else n.delete(it.id); return n; })} />
                     <button type="button" onClick={() => setCursor(i)}
-                      className="flex min-w-0 flex-1 items-start gap-3 px-3 py-3 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand">
+                      className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-1.5 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand">
                       <span className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full", active ? "bg-brand text-white" : "bg-fill text-muted")} title={S.label}><S.icon className="h-3.5 w-3.5" aria-hidden /></span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-baseline gap-2">

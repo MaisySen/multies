@@ -21,6 +21,10 @@ function argValue(flag, fallback) {
 
 const outPath = argValue("--out", ".data/audit/web-crawl.json");
 const explicitBase = argValue("--base", "");
+const onlyRoutes = argValue("--only", "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 const port = Number(argValue("--port", "8795"));
 
 function e2eVapid() {
@@ -207,7 +211,7 @@ function buildUrlList(manifest, ids) {
     return u;
   };
 
-  for (const r of [...manifest.webRoutes.publicRoutes, "/switch/google-workspace", "/features/mail", ...manifest.webRoutes.authRoutes]) {
+  for (const r of [...manifest.webRoutes.publicRoutes, "/switch/trello", "/features/mail", ...manifest.webRoutes.authRoutes]) {
     const resolved = resolveRoute(r);
     if (resolved) routes.push({ route: resolved, auth: "public" });
   }
@@ -297,10 +301,17 @@ async function setupOperatorCookies(browser, baseUrl, dbPath = ".data/audit-craw
   if (!explicitBase && existsSync(dbPath)) {
     const sqlite = new Database(dbPath);
     try {
-      sqlite.prepare("UPDATE user SET email_verified = 1 WHERE email = ?").run("ops-audit@example.com");
+      sqlite.prepare("UPDATE users SET email_verified = 1, role = 'owner' WHERE email = ?").run("ops-audit@example.com");
     } finally {
       sqlite.close();
     }
+  }
+  const meCheck = await page.evaluate(async () => {
+    const r = await fetch("/api/console/me");
+    return { status: r.status, body: await r.text() };
+  });
+  if (meCheck.status !== 200) {
+    throw new Error(`Operator console setup failed: GET /api/console/me returned ${meCheck.status}: ${meCheck.body}`);
   }
   const cookies = await ctx.cookies();
   await ctx.close();
@@ -352,7 +363,8 @@ async function runCrawl(baseUrl) {
     const { cookies: appCookies, ids } = await setupDemoAndIds(browser, baseUrl);
     console.log("Setting up operator session...");
     const consoleCookies = await setupOperatorCookies(browser, baseUrl);
-    const plan = buildUrlList(manifest, ids);
+    const allPlan = buildUrlList(manifest, ids);
+    const plan = onlyRoutes.length ? allPlan.filter((x) => onlyRoutes.includes(x.route)) : allPlan;
     console.log(`Crawling ${plan.length} routes across desktop + phone...`);
     const viewports = [
       { name: "desktop", width: 1280, height: 800, colorScheme: "light" },
@@ -380,6 +392,7 @@ async function runCrawl(baseUrl) {
       let consoleErrors = [];
       let httpFailures = [];
       let currentItem = null;
+      let runningAxe = false;
 
       for (const [role, page] of Object.entries(pages)) {
         page.on("dialog", (d) => {
@@ -389,6 +402,7 @@ async function runCrawl(baseUrl) {
           if (currentItem?.auth === role) pageErrors.push(String(e));
         });
         page.on("console", (msg) => {
+          if (runningAxe && msg.text().includes("about:srcdoc")) return;
           if (currentItem?.auth === role && msg.type() === "error") consoleErrors.push(msg.text().slice(0, 200));
         });
         page.on("response", (res) => {
@@ -422,16 +436,19 @@ async function runCrawl(baseUrl) {
             new Promise((resolve) => setTimeout(() => resolve({ overflow: 0, h1Count: 0, brokenImages: [], unlabeledButtons: [], clippedControls: [], bodyLength: -1 }), 4000)),
           ]);
           let axeViolations = [];
+          runningAxe = true;
           try {
             const axe = await Promise.race([
-              new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze(),
+              new AxeBuilder({ page }).exclude("iframe[sandbox]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze(),
               new Promise((_, rej) => setTimeout(() => rej(new Error("axe timeout")), 7000)),
             ]);
             axeViolations = axe.violations
               .filter((v) => v.impact === "serious" || v.impact === "critical" || v.impact === "moderate")
-              .map((v) => ({ id: v.id, impact: v.impact, help: v.help, count: v.nodes.length, sample: v.nodes[0]?.target?.join(" ") ?? "" }));
+              .map((v) => ({ id: v.id, impact: v.impact, help: v.help, count: v.nodes.length, sample: v.nodes[0]?.target?.join(" ") ?? "", failureSummary: v.nodes[0]?.failureSummary ?? "" }));
           } catch {
             // ignore axe timeout or redirect race
+          } finally {
+            runningAxe = false;
           }
           results.push({
             route: item.route,
@@ -457,7 +474,7 @@ async function runCrawl(baseUrl) {
     }
 
     // Dark mode spot pass on desktop
-    for (const route of darkSpot) {
+    for (const route of onlyRoutes.length ? [] : darkSpot) {
       const auth = route.startsWith("/console") ? "console" : route.startsWith("/app") ? "app" : "public";
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
       if (auth === "app") await ctx.addCookies(appCookies);

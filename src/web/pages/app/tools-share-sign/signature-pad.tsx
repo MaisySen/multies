@@ -146,7 +146,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { defaultName: string
                 if (seq !== uploadSeq.current) return;
                 revokeObjectUrl();
                 setImage(null);
-                setUploadError("Couldn't load that image. Choose a valid PNG or JPG file.");
+                setUploadError("Could not read that image. Choose a valid PNG or JPG file.");
               };
               img.src = url;
             }} />

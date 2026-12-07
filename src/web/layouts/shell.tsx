@@ -301,12 +301,12 @@ export function Breadcrumbs({ projectName }: { projectName?: string | null }) {
   if (!crumbs.length) return <div className="min-w-0 flex-1" />;
   return (
     <nav aria-label={tr("shell.breadcrumb")} className="flex min-w-0 flex-1 items-center gap-1 text-[13px]" data-testid="breadcrumbs">
-      <ol className="flex min-w-0 items-center gap-1">
+      <ol className="flex min-w-0 items-center gap-1 overflow-hidden">
         {crumbs.map((c, i) => (
-          <li key={i} className="flex min-w-0 items-center gap-1">
+          <li key={i} className={cn("flex items-center gap-1", c.to ? (i > 0 ? "min-w-[44px]" : "min-w-7") : "min-w-0")}>
             {i > 0 && <IconChevronRight className="h-3 w-3 shrink-0 text-subtle" aria-hidden />}
-            {c.to ? <Link to={c.to} className="inline-flex min-h-6 items-center truncate rounded px-1 text-muted hover:bg-hover hover:text-fg">{tl("nav", c.label)}</Link>
-              : <span aria-current="page" className="inline-flex min-h-6 items-center truncate px-1 font-medium text-fg">{tl("nav", c.label)}</span>}
+            {c.to ? <Link to={c.to} className="inline-flex min-h-7 min-w-7 max-w-full items-center truncate rounded px-1.5 text-muted hover:bg-hover hover:text-fg">{tl("nav", c.label)}</Link>
+              : <span aria-current="page" className="inline-flex min-h-7 min-w-0 items-center truncate px-1.5 font-medium text-fg">{tl("nav", c.label)}</span>}
           </li>
         ))}
       </ol>

@@ -54,7 +54,7 @@ export function WorkspaceOverviewTab({ w }: { w: WorkspaceOverview }) {
         ]} />
       </Section>
 
-      <Section title="Limits" description={<>Operator limits on top of the plan. Changes are kept in the audit log with your reason. Usage against the plan is on the <Link to={`${wsPath(o.id)}/usage`} className="text-brand hover:underline">Usage tab</Link>.</>}>
+      <Section title="Limits" description={<>Operator limits on top of the plan. Changes are kept in the audit log with your reason. Usage against the plan is on the <Link to={`${wsPath(o.id)}/usage`} className="text-brand underline underline-offset-2 hover:text-brand-hover">Usage tab</Link>.</>}>
         <Card className="divide-y divide-line p-0">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">

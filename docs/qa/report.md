@@ -117,3 +117,32 @@ Still open after this round:
   matching device crash report.
 - The hosted D1 rehearsal used synthetic data. Nothing from PR #32 or the scheduler lease has been
   applied to production.
+
+## Full-Product Audit Pass (2026-12-07)
+
+Date: 7 December 2026 (AEDT). Branch: `audit/full-inventory-pass` (waves W0 to W5). The full register is in
+[audit-register-2026-12-05.md](audit-register-2026-12-05.md) and the refreshed inventory is in
+[inventory.md](inventory.md) (1,771 endpoints, 197 pages, 67 tools, 108 screens).
+
+Coverage: 2,190 / 2,190 tracked files across 30 disjoint static audit shards (0 missed), plus hybrid
+live Playwright crawling across 379 viewport/theme entries covering 187 unique Web routes against local
+SQLite on `127.0.0.1`. Consolidated register totals: 605 deduplicated findings (11 P0, 336 P1, 258 P2):
+548 FIXED, 54 FALSE_POSITIVE, 3 HOLD, 0 OPEN.
+
+| Check | How | Result |
+| --- | --- | --- |
+| Root typecheck | `npm run typecheck` | Pass (0 errors) |
+| Root lint | `npm run lint` | Pass (0 errors, 2 pre-existing warnings) |
+| Copy lint (root + mobile) | `npm run lint:copy`, `cd mobile && npm run lint:copy` | Pass (`4047 files clean` at root; mobile clean) |
+| Root test suite | `npx vitest run --maxWorkers=4` + targeted re-run of 5 files | `765 passed, 7 skipped` (pre-existing live/perf specs), 4 timeout flakes under full parallel load plus `tests/load-errors-f12.test.ts` (2 fixed strings in `files-office-r113.tsx` and `signature-pad.tsx`); targeted re-run of all 5 files passed `5/5` (`55/55` tests) |
+| Audit regression suites | `tests/audit-pass-2026-12-05.test.ts`, `mobile/__tests__/audit-pass-2026-12-05.test.tsx` | Pass (`7/7` root tests, `3/3` mobile tests) |
+| Live Playwright crawl delta | `node scripts/qa/web-crawl-audit.mjs` (379 entries, 187 unique routes) | Page errors 0 to 0; Overflow 1 to 0; Unlabeled buttons 13 to 0; Serious/Critical axe 8 to 0; Moderate axe 28 to 0; Console errors 82 to 26 (0 non-4xx runtime errors); HTTP >= 400 78 to 24 (18 seeded `missing-id`/`missing-ref` 404s and 6 expected non-operator 401/403 checks on `/admin`, `/admin/reports`, `/app/admin/reports`) |
+| Root and Worker builds | `npm run build && npm run build:worker && npm run verify:worker` | Pass (`release=4b49e72d83e8, sealed=1022, boot=22, carried=0, shared=0`) |
+| Mobile checks and web export | `cd mobile && npm run check` + `expo export --platform web` | Pass (`89/89` active Jest suites passed, 2 pre-existing skipped; `941` tests passed, 12 skipped; 113 web bundles exported) |
+| Targeted Playwright E2E | `e2e/smoke.spec.ts`, `a11y.spec.ts`, `ops1-console-shell.spec.ts`, `launch-checklist.spec.ts` vs local `127.0.0.1:8796` | Pass (`22 passed` in 43.0s) |
+
+Held items awaiting a product decision (3 P2):
+
+- `B2-server-mail-comms-012` (`src/server/routes/inbound.ts:28`): legacy `x-mymail-*` inbound webhook HMAC headers.
+- `B3-server-work-suiteb-019` (`src/server/services/suite/ics-write.ts:79`): `@mymail` VEVENT UID suffix (changing UIDs affects subscriber calendar event identity).
+- `B6-mobile-core-tabs-019` (`mobile/src/config.ts:21`): legacy `mymail://` deep-link and OAuth redirect scheme.

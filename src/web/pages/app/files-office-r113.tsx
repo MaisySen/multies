@@ -116,7 +116,7 @@ export function OfficeEditorPage() {
     try {
       const d = await detail.refetch();
       if (d.isError || !d.data) {
-        toast.error("Couldn't load the newest version. Try again.");
+        toast.error(LOAD_ERROR_TITLE);
         return;
       }
       const v = d.data.versions.find((x) => x.current);
