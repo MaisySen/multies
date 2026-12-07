@@ -2,7 +2,7 @@
  * MPAR4: Workspace Helpdesk queue on the phone (queue views, SLA badges, priority pills, and ticket launch).
  */
 import { useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Chip, EmptyState, IconButton, Loading } from "@/components/ui";

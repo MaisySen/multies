@@ -9,7 +9,7 @@
 - Interactive controls inventoried: 3238 buttons, 372 forms, 335 modals/drawers, 1508 flows
 - Deduplicated findings: 605 (from 632 raw findings)
 - By severity: P0=11, P1=336, P2=258
-- Final status totals: FIXED=548, FALSE_POSITIVE=54, HOLD=3, OPEN=0
+- Final status totals: FIXED=550, FALSE_POSITIVE=54, HOLD=1, OPEN=0
 
 ## Wave Status Breakdown
 
@@ -24,7 +24,7 @@
 | W2 | 28 | 7 | 0 | 0 |
 | W3B | 34 | 2 | 0 | 0 |
 | W3E | 89 | 4 | 0 | 0 |
-| HOLD | 0 | 0 | 3 | 0 |
+| HOLD | 2 | 0 | 1 | 0 |
 
 ## Live Playwright Crawl Summary (Before vs After)
 
@@ -51,8 +51,8 @@ After (Wave 5 final):
   "crawledEntries": 379,
   "uniqueRoutes": 187,
   "routesWithPageErrors": 0,
-  "routesWithConsoleErrors": 26,
-  "routesWithHttpFailures": 24,
+  "routesWithConsoleErrors": 8,
+  "routesWithHttpFailures": 6,
   "routesWithOverflow": 0,
   "routesWithUnlabeledButtons": 0,
   "routesWithSeriousCriticalAxe": 0,

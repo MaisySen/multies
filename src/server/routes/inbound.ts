@@ -25,12 +25,15 @@ export function inboundWebhookRoutes() {
     if (body.byteLength > deps.config.maxMessageBytes) {
       return c.json({ action: "reject", code: 552, reason: "Message too large." }, 413);
     }
-    const from = c.req.header("x-mymail-envelope-from") ?? "";
-    const to = c.req.header("x-mymail-envelope-to") ?? "";
+    const from = c.req.header("x-multies-envelope-from") ?? c.req.header("x-mymail-envelope-from") ?? "";
+    const to = c.req.header("x-multies-envelope-to") ?? c.req.header("x-mymail-envelope-to") ?? "";
+    const keyId = c.req.header("x-multies-key") ?? c.req.header("x-mymail-key");
+    const ts = c.req.header("x-multies-timestamp") ?? c.req.header("x-mymail-timestamp");
+    const signature = c.req.header("x-multies-signature") ?? c.req.header("x-mymail-signature");
     const verified = await verifyInboundSignature(deps, {
-      keyId: c.req.header("x-mymail-key"),
-      ts: c.req.header("x-mymail-timestamp"),
-      signature: c.req.header("x-mymail-signature"),
+      keyId,
+      ts,
+      signature,
       from,
       to,
     }, body);
@@ -38,7 +41,7 @@ export function inboundWebhookRoutes() {
     // Round 2: a signed delivery replayed inside its 5 minute window is answered as delivered and stored once. The
     // Email Worker signs each attempt afresh, so the id is the key, timestamp and signature. A failure that asks for a
     // retry forgets it.
-    const receipt = await sha256Hex(`${verified.keyId}\n${c.req.header("x-mymail-timestamp")}\n${(c.req.header("x-mymail-signature") ?? "").toLowerCase()}`);
+    const receipt = await sha256Hex(`${verified.keyId}\n${ts}\n${(signature ?? "").toLowerCase()}`);
     if (!(await firstReceipt(deps.db, "cloudflare_inbound", receipt, deps.now()))) return c.json({ action: "accept", code: 250, reason: "Already delivered." }, 200);
     try {
       const out = await deliverSigned(deps, body, from, to, verified.orgId);

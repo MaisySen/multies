@@ -7,7 +7,9 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
 import { Client, makeTestApp } from "./helpers";
-import { bookings, bookingResources, driveItems, orgUnitMembers, orgUnits, projects, resourceBookings, sprints } from "@/server/db/schema";
+import { verifiedDomain } from "./priv1a-world";
+import { sign } from "../email-worker/src/index";
+import { bookings, bookingResources, driveItems, messages, orgUnitMembers, orgUnits, projects, resourceBookings, sprints } from "@/server/db/schema";
 import { resourceInbox } from "@/server/services/booking/resources";
 import { listSprints } from "@/server/services/suite/sprints";
 import { FEATURE_FLAGS, CONFIG_NON_FLAG_KEYS } from "@/shared/feature-flags";
@@ -143,6 +145,39 @@ describe("Audit Pass Waves 0-3 Server & Shared Regressions", () => {
     // Unused import check safeguard for schema bindings
     expect(bookings).toBeDefined();
     expect(eq).toBeDefined();
+  });
+
+  it("POST /api/inbound/cloudflare accepts both x-multies-* and legacy x-mymail-* HMAC headers", async () => {
+    const ctx = await makeTestApp();
+    const owner = new Client(ctx.app);
+    await owner.signup("inbound-owner@example.com", "Inbound Owner");
+    const domainId = await verifiedDomain(ctx, owner, "inbound-dual.test");
+    await owner.post("/api/mailboxes", { domainId, localPart: "inbox", displayName: "Inbox" });
+    const key = (await owner.post("/api/inbound-keys", {})).body.key as { id: string; secret: string };
+    const ts = String(Math.floor(ctx.deps.now().getTime() / 1000));
+
+    const raw1 = new TextEncoder().encode("From: a@external.test\r\nTo: inbox@inbound-dual.test\r\nSubject: MULTIES-HDR\r\nMessage-ID: <m-hdr-1@external.test>\r\n\r\nHi\r\n");
+    const sig1 = await sign(key.secret, ts, "a@external.test", "inbox@inbound-dual.test", raw1.buffer as ArrayBuffer);
+    const r1 = await ctx.app.request("/api/inbound/cloudflare", {
+      method: "POST",
+      headers: { host: "localhost", "content-type": "message/rfc822", "x-multies-key": key.id, "x-multies-timestamp": ts, "x-multies-envelope-from": "a@external.test", "x-multies-envelope-to": "inbox@inbound-dual.test", "x-multies-signature": sig1 },
+      body: raw1,
+    });
+    expect(r1.status).toBe(200);
+    expect(((await r1.json()) as { action: string }).action).toBe("accept");
+
+    const raw2 = new TextEncoder().encode("From: b@external.test\r\nTo: inbox@inbound-dual.test\r\nSubject: MYMAIL-HDR\r\nMessage-ID: <m-hdr-2@external.test>\r\n\r\nHi\r\n");
+    const sig2 = await sign(key.secret, ts, "b@external.test", "inbox@inbound-dual.test", raw2.buffer as ArrayBuffer);
+    const r2 = await ctx.app.request("/api/inbound/cloudflare", {
+      method: "POST",
+      headers: { host: "localhost", "content-type": "message/rfc822", "x-mymail-key": key.id, "x-mymail-timestamp": ts, "x-mymail-envelope-from": "b@external.test", "x-mymail-envelope-to": "inbox@inbound-dual.test", "x-mymail-signature": sig2 },
+      body: raw2,
+    });
+    expect(r2.status).toBe(200);
+    expect(((await r2.json()) as { action: string }).action).toBe("accept");
+
+    expect(await ctx.db.select({ id: messages.id }).from(messages).where(eq(messages.subject, "MULTIES-HDR")).all()).toHaveLength(1);
+    expect(await ctx.db.select({ id: messages.id }).from(messages).where(eq(messages.subject, "MYMAIL-HDR")).all()).toHaveLength(1);
   });
 });
 

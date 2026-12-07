@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { Badge, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { colors, font, lh, radius, space, TOUCH } from "@/theme";
-import { currentLocale, tr } from "@/i18n";
+import { tr } from "@/i18n";
 import { tick } from "@/lib/haptics";
 import { openMeeting } from "@/lib/meetings";
 import { openWeb } from "@/lib/web-open";

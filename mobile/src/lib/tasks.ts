@@ -1,6 +1,5 @@
 import { calFmt } from "./mpar3";
 import type { Priority, Task, TaskStatus } from "@/api/types";
-import { LOCALE } from "./format";
 import { tr } from "@/i18n";
 
 export type { Task, TaskStatus, Priority } from "@/api/types";

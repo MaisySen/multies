@@ -19,7 +19,7 @@ import { badgeText } from "@/lib/social-inbox";
 import { socialSummary } from "@/lib/social";
 import { dayFrom } from "@/lib/tasks";
 import { daySummary, focusTasks, greeting, nextMeeting, topUnread, whenLabel } from "@/lib/today";
-import { LOCALE, displayName, shortDate } from "@/lib/format";
+import { displayName, shortDate } from "@/lib/format";
 import { groupCount, statCount } from "@/lib/numbers";
 import { tick } from "@/lib/haptics";
 import { HeroAction, Hero, SectionHeader, TintIcon, m4s } from "@/components/m4-ui";

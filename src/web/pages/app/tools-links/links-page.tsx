@@ -216,12 +216,12 @@ function LinkPanel({ l, onClose, base }: { l: ShortLinkInfo; onClose: () => void
       panelRef.current?.focus();
       return;
     }
+    const panel = panelRef.current;
     const active = document.activeElement;
     openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
-    panelRef.current?.focus();
+    panel?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || document.querySelector("dialog[open]")) return;
-      const panel = panelRef.current;
       if (!panel) return;
       const focusables = getPanelFocusables(panel);
       if (!focusables.length) {
@@ -248,7 +248,7 @@ function LinkPanel({ l, onClose, base }: { l: ShortLinkInfo; onClose: () => void
       const saved = openerRef.current;
       openerRef.current = null;
       const current = document.activeElement;
-      if (saved?.isConnected && !document.querySelector("dialog[open]") && (!current || current === document.body || panelRef.current?.contains(current))) {
+      if (saved?.isConnected && !document.querySelector("dialog[open]") && (!current || current === document.body || panel?.contains(current))) {
         saved.focus();
       }
     };

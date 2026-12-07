@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { shouldRetry } from "@/lib/retry";
-import { Platform, View } from "react-native";
+import { Appearance, Platform, View } from "react-native";
 import { Stack, router, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -14,10 +14,6 @@ import "@/lib/push-task";
 import { SAMPLE_ONLY } from "@/config";
 import { tr } from "@/i18n";
 import { colors, scheme, mode as themeMode } from "@/theme";
-import { Appearance } from "react-native";
-
-// MPAR2: a fixed Light or Dark choice also sets the phone's own controls (keyboard, alerts) for this app. Fails soft.
-if (themeMode !== "system") { try { Appearance.setColorScheme?.(scheme); } catch { /* older runtime */ } }
 import { useReduceMotion } from "@/lib/motion";
 import { HeldSendBar } from "@/components/held-send-bar";
 import { OtaProvider, recordOtaScreen } from "@/lib/ota/provider";
@@ -27,6 +23,9 @@ import { LockScreen, PrivacyCover } from "@/components/lock-screen";
 import { LockOffer } from "@/components/lock-offer";
 import { useAppLock } from "@/lib/app-lock";
 import { QuickActionsHost, QuickToastHost } from "@/components/quick-actions";
+
+// MPAR2: a fixed Light or Dark choice also sets the phone's own controls (keyboard, alerts) for this app. Fails soft.
+if (themeMode !== "system") { try { Appearance.setColorScheme?.(scheme); } catch { /* older runtime */ } }
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 if (Platform.OS !== "web") configureNotifications();

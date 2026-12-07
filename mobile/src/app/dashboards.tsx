@@ -2,7 +2,7 @@
  * MPAR5: Dashboards hub. Switch between saved dashboards, inspect live widget metrics,
  * or create a team starter dashboard in one tap.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, IconButton, Loading } from "@/components/ui";
@@ -16,7 +16,7 @@ export default function DashboardsScreen() {
   const insets = useSafeAreaInsets();
   const listQ = useDashboards();
   const mut = useDashboardMutations();
-  const dashboards = listQ.data ?? [];
+  const dashboards = useMemo(() => listQ.data ?? [], [listQ.data]);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   useEffect(() => {

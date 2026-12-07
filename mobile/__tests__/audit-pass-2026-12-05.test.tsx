@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { SessionProvider } from "@/lib/session";
 import { showAlert, confirmAction } from "@/lib/web-alert";
 import { sampleMpar4, mpar4Route } from "@/sample/mpar4";
+import { resolveNativeIntentPath } from "@/lib/native-intent";
 import type { Transport } from "@/api/transport";
 
 jest.mock("expo-router", () => ({
@@ -127,5 +128,12 @@ describe("Audit Pass Wave 4 Mobile Regressions", () => {
     await wrapWithTransport(<SettingsScreen />, mockTransport);
     expect(await screen.findByText("Grace")).toBeTruthy();
     expect(screen.queryByTestId("admin-console-link")).toBeNull();
+  });
+
+  it("native-intent resolves multies:// deep links identically to mymail://", () => {
+    expect(resolveNativeIntentPath("multies:///app/mail")).toEqual({ route: "/inbox" });
+    expect(resolveNativeIntentPath("multies://app/mail")).toEqual({ route: "/inbox" });
+    expect(resolveNativeIntentPath("multies://settings")).toEqual({ route: "/settings" });
+    expect(resolveNativeIntentPath("multies://auth/callback?code=abc")).toEqual({ route: "multies://auth/callback?code=abc" });
   });
 });

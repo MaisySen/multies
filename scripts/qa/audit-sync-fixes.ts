@@ -49,16 +49,14 @@ function main() {
   }
 
   for (const finding of master.findings) {
-    if (finding.wave === "HOLD") {
-      finding.status = "HOLD";
-      continue;
-    }
     if (fixedMap.has(finding.id)) {
       finding.status = "FIXED";
       finding.resolution = fixedMap.get(finding.id);
     } else if (fpMap.has(finding.id)) {
       finding.status = "FALSE_POSITIVE";
       finding.resolution = fpMap.get(finding.id);
+    } else if (finding.wave === "HOLD") {
+      finding.status = "HOLD";
     } else if (deferredMap.has(finding.id)) {
       finding.status = "OPEN";
       finding.deferredInfo = deferredMap.get(finding.id);

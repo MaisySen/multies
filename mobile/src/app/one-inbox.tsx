@@ -3,7 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { Pill } from "@/components/mpar3-ui";
-import { colors, font, lh, radius, space, TOUCH } from "@/theme";
+import { colors, lh, radius, space, TOUCH } from "@/theme";
 import { tr } from "@/i18n";
 import { success, tick, warning } from "@/lib/haptics";
 import { timeAgo } from "@/lib/format";

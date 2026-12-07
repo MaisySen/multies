@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Appearance, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenHeader } from "@/components/m3-ui";
 import { InsetGroup } from "@/components/grouped";
 import { Choice } from "@/components/choice";
 import { Icon } from "@/components/ui";
 import { accent as startAccent, mode as startMode, paletteFor, resolveScheme, saveAppearance, colors, font, lh, space, radius, type Accent, type AppearanceMode } from "@/theme";
-import { Appearance } from "react-native";
 import { reloadApp } from "@/lib/app-reload";
 import { tick } from "@/lib/haptics";
 import { tr } from "@/i18n";

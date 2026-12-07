@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Avatar, Button, Icon, Segmented } from "@/components/ui";
 import { Note, Sheet, SheetAction } from "@/components/mpar3-ui";
 import { colors, font, lh, radius, space, TOUCH } from "@/theme";
-import { currentLocale, tr } from "@/i18n";
+import { tr } from "@/i18n";
 import { success, tick, warning } from "@/lib/haptics";
 import { calFmt, COMMENT_MAX, THREAD_STATUSES, type ThreadStatus } from "@/lib/mpar3";
 import { isOff, useCommentActions, useThreadActions, useThreadComments, useThreadState } from "@/lib/mpar3-queries";

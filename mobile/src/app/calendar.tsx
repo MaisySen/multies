@@ -13,7 +13,7 @@ import { openMeeting } from "@/lib/meetings";
 import { useCreateMeeting, useTaskMutations } from "@/lib/queries";
 import { useCalendarActions, useCalendarEvents, useCalendarSources } from "@/lib/mpar3-queries";
 import { calFmt,
-  CALENDAR_VIEWS, addDays, byDay, cleanLayers, dayKey, eventColor, eventTitle, isDay, layerOf, localMoment, meetingIdOf, monthGrid, parseDay,
+  CALENDAR_VIEWS, addDays, byDay, cleanLayers, dayKey, eventColor, eventTitle, isDay, localMoment, meetingIdOf, monthGrid, parseDay,
   startOfDay, taskIdOf, weekOf, windowFor, type CalendarEvent, type CalendarView,
 } from "@/lib/mpar3";
 
@@ -37,8 +37,7 @@ export default function CalendarScreen() {
   const win = useMemo(() => windowFor(view, anchor), [view, anchor]);
   const q = useCalendarEvents(win.from, win.to);
   const sources = useCalendarSources();
-  const events = q.data?.events ?? [];
-  const days = useMemo(() => byDay(events, hidden), [events, hidden]);
+  const days = useMemo(() => byDay(q.data?.events ?? [], hidden), [q.data?.events, hidden]);
   const today = dayKey(new Date());
 
   // PRIV1b (P67/P68): Agenda is "Next 30 days" from today; Week follows the picked day so it stays visible.

@@ -62,7 +62,7 @@ function InboxBody() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const pickedRef = useRef<string[]>([]);
-  pickedRef.current = picked;
+  useEffect(() => { pickedRef.current = picked; }, [picked]);
   const [bulkUndo, setBulkUndo] = useState<{ key: string; rowId: string; label: string; at: number; ids: string[]; inverse: BulkAction } | null>(null);
   useEffect(() => {
     if (!bulkUndo) return;

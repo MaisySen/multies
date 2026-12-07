@@ -78,6 +78,7 @@ function startLocalServer(serverPort) {
     OFFICE_EDIT_R113: "on",
     HOME_WIDGETS_R131: "on",
     MEET_TD3: "on",
+    CLIENT_PORTAL: "on",
     SOCIAL_P3_R132: "on",
     SOCIAL_MULTI_SOC1: "off",
     COURSES_R129: "on",
@@ -266,7 +267,92 @@ async function setupDemoAndIds(browser, baseUrl) {
         return null;
       }
     };
+    const postJson = async (url, body) => {
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch {
+        return null;
+      }
+    };
+    const putUpload = async (url, text, contentType) => {
+      try {
+        const r = await fetch(url, {
+          method: "PUT",
+          headers: { "content-type": contentType, "x-multies-upload": "1" },
+          body: text,
+        });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch {
+        return null;
+      }
+    };
     const me = await grab("/api/account/me", (j) => j);
+    const contactId = await grab("/api/contacts", (j) => j.contacts?.[0]?.id);
+    const companyId = await grab("/api/companies", (j) => j.companies?.[0]?.id);
+
+    let assetId = await grab("/api/people/assets", (j) => j.assets?.[0]?.id);
+    if (!assetId) {
+      assetId = (await postJson("/api/people/assets", { name: "Audit Laptop", kind: "other" }))?.asset?.id ?? null;
+    }
+
+    let portalId = await grab("/api/portals", (j) => j.portals?.[0]?.id);
+    if (!portalId && contactId) {
+      portalId = (await postJson("/api/portals", { contactId, name: "Audit Portal" }))?.portal?.id ?? null;
+    }
+
+    let invoiceId = await grab("/api/invoices/docs?kind=invoice", (j) => j.docs?.[0]?.id);
+    if (!invoiceId) {
+      invoiceId = (await postJson("/api/invoices/docs", { kind: "invoice", buyerName: "Audit Client" }))?.doc?.id ?? null;
+    }
+
+    let flowId = await grab("/api/flows", (j) => j.flows?.[0]?.id);
+    if (!flowId) {
+      const createdFlow = await postJson("/api/flows", {
+        name: "Audit Flow",
+        graph: {
+          nodes: [
+            { id: "n1", kind: "trigger", config: { trigger: "manual" }, x: 0, y: 0 },
+            { id: "n2", kind: "stop", config: {}, x: 200, y: 0 },
+          ],
+          edges: [{ id: "e1", from: "n1", to: "n2", branch: "next" }],
+        },
+      });
+      flowId = createdFlow?.flow?.id ?? createdFlow?.id ?? null;
+    }
+
+    let runId = await grab("/api/flows/runs", (j) => j.runs?.[0]?.id);
+    if (!runId && flowId) {
+      const startedRun = await postJson(`/api/flows/${flowId}/run`, {});
+      runId = startedRun?.run?.id ?? startedRun?.id ?? (await grab("/api/flows/runs", (j) => j.runs?.[0]?.id));
+    }
+
+    let dashboardId = await grab("/api/dashboards", (j) => j.dashboards?.[0]?.id);
+    if (!dashboardId) {
+      dashboardId = (await postJson("/api/dashboards", { starter: "team" }))?.dashboard?.id ?? null;
+    }
+
+    let roomId = await grab("/api/meeting-rooms", (j) => j.rooms?.[0]?.id);
+    if (!roomId) {
+      roomId = (await postJson("/api/meeting-rooms", { title: "Audit Room" }))?.room?.id ?? null;
+    }
+
+    let spaceId = await grab("/api/spaces", (j) => j.spaces?.[0]?.unit?.id ?? j.spaces?.[0]?.id);
+    if (!spaceId) {
+      spaceId = (await postJson("/api/org/units", { name: "Audit Space", kind: "team" }))?.unit?.id ?? null;
+    }
+
+    let fileId = await grab("/api/drive/list?view=team", (j) => j.items?.find((it) => it.kind === "file" && it.name?.endsWith(".csv"))?.id);
+    if (!fileId) {
+      fileId = (await putUpload("/api/drive/upload?space=team&name=audit-sheet.csv", "Item,Qty,Price\nWidget,2,10\n", "text/csv"))?.item?.id ?? null;
+    }
+
     return {
       orgId: me?.organization?.id ?? null,
       userId: me?.user?.id ?? null,
@@ -274,15 +360,26 @@ async function setupDemoAndIds(browser, baseUrl) {
       agentId: await grab("/api/agents", (j) => j.agents?.[0]?.id),
       taskRef: await grab("/api/tasks", (j) => j.tasks?.[0]?.ref ?? j.tasks?.[0]?.id),
       docId: await grab("/api/docs", (j) => j.docs?.[0]?.id),
-      contactId: await grab("/api/contacts", (j) => j.contacts?.[0]?.id),
-      companyId: await grab("/api/companies", (j) => j.companies?.[0]?.id),
+      contactId,
+      companyId,
+      assetId,
+      portalId,
+      invoiceId,
       channelId: await grab("/api/chat/channels", (j) => j.channels?.[0]?.id),
-      dashboardId: await grab("/api/dashboards", (j) => j.dashboards?.[0]?.id),
+      dashboardId,
       meetingId: await grab("/api/meetings", (j) => j.meetings?.[0]?.id),
-      spaceId: await grab("/api/spaces", (j) => j.spaces?.[0]?.id),
-      flowId: await grab("/api/flows", (j) => j.flows?.[0]?.id),
+      roomId,
+      spaceId,
+      flowId,
+      runId,
+      fileId,
     };
   });
+
+  const missingIds = Object.entries(ids).filter(([, v]) => !v).map(([k]) => k);
+  if (missingIds.length > 0) {
+    console.log(`[crawl] Note - null seeded IDs: ${missingIds.join(", ")}`);
+  }
 
   const cookies = await ctx.cookies();
   await ctx.close();
