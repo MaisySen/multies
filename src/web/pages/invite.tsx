@@ -1,8 +1,8 @@
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconCalendarClock, IconShieldCheck, IconUser, IconWarning } from "@/web/components/ui/icon";
-import { authClient } from "@/web/lib/auth-client";
-import { api, errorMessage, isTransientError } from "@/web/lib/api";
+import { authClient, unwrap } from "@/web/lib/auth-client";
+import { api, ApiError, errorMessage, isTransientError } from "@/web/lib/api";
 import { useMe } from "@/web/lib/queries";
 import { isSignedOut } from "@/web/lib/me-cache";
 import { Button, ButtonLink } from "@/web/components/ui/button";
@@ -40,6 +40,13 @@ export function InvitePage() {
     mutationFn: () => api.post(`/invites/${token}/accept`),
     onSuccess: () => void joined(invite.data?.organization.name ?? "the workspace"),
   });
+  const switchAccount = useMutation({
+    mutationFn: () => unwrap(authClient.signOut()),
+    onSuccess: () => {
+      qc.clear();
+      navigate(`/login?email=${encodeURIComponent(invite.data?.email ?? "")}&next=${next}`);
+    },
+  });
   const next = encodeURIComponent(`/invite/${token}`);
   // R41 (MB-221): the invite is remembered through sign up and the confirmation email (lib/pending-invite.ts).
   const inviteState = invite.data?.state;
@@ -63,12 +70,14 @@ export function InvitePage() {
   const card = "rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur";
   if (invite.isPending || me.isPending || alreadyJoined) return <div className={card} aria-busy><Skeleton className="h-12 w-12 rounded-2xl" /><Skeleton className="mt-4 h-6 w-2/3" /><Skeleton className="mt-3 h-4" /><Skeleton className="mt-6 h-11" /></div>;
   if (invite.error || !invite.data) {
+    const missing = invite.error instanceof ApiError && (invite.error.status === 404 || invite.error.status === 410);
     return (
       <div className={card}>
         <span className="grid h-12 w-12 place-items-center rounded-2xl bg-warn-soft text-warn" aria-hidden><IconWarning className="h-5 w-5" /></span>
-        <h1 className="mt-4 text-[24px] font-semibold leading-tight tracking-[-0.02em]">This invitation link isn't valid</h1>
-        <p className="mt-1 text-sm text-muted">Check that you copied the whole link, or ask for a new one.</p>
-        <ButtonLink to="/" variant="secondary" className="mt-6 w-full">Go to Multies</ButtonLink>
+        <h1 className="mt-4 text-[24px] font-semibold leading-tight tracking-[-0.02em]">{missing ? "This invitation link isn't valid" : "Couldn't load invitation"}</h1>
+        <p className="mt-1 text-sm text-muted">{missing ? "Check that you copied the whole link, or ask for a new one." : "Something went wrong checking this invitation. Try again."}</p>
+        {!missing && <Button variant="primary" className="mt-6 w-full" onClick={() => void invite.refetch()}>Try again</Button>}
+        <ButtonLink to="/" variant="secondary" className={missing ? "mt-6 w-full" : "mt-2 w-full"}>Go to Multies</ButtonLink>
       </div>
     );
   }
@@ -105,7 +114,8 @@ export function InvitePage() {
       ) : signedInAs ? (
         <>
           <p className="mt-6 rounded-lg border border-warn/25 bg-warn-soft px-3 py-2 text-sm text-warn">You're signed in as {signedInAs}. This invitation is for {inv.email}.</p>
-          <Button size="lg" variant="secondary" className="mt-3 w-full" onClick={async () => { await authClient.signOut().catch(() => {}); qc.clear(); navigate(`/login?email=${encodeURIComponent(inv.email)}&next=${next}`); }}>Sign in as {inv.email}</Button>
+          {switchAccount.error && <p role="alert" className="mt-3 rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{errorMessage(switchAccount.error, "Couldn't sign out. Try again.")}</p>}
+          <Button size="lg" variant="secondary" className="mt-3 w-full" loading={switchAccount.isPending} onClick={() => switchAccount.mutate()}>Sign in as {inv.email}</Button>
         </>
       ) : idp ? (
         // R41 (MB-221): straight to the sign in service with the invited email filled in, and back here joined.

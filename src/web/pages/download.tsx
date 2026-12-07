@@ -85,7 +85,7 @@ export function DownloadPage() {
           ))}
         </ul>
         <p className="mt-6 text-sm text-muted">
-          Need help setting up? Visit <Link to="/support" className="font-medium text-brand-hover hover:underline">Support</Link> or <Link to="/trust" className="font-medium text-brand-hover hover:underline">Security and data</Link>.
+          Need help setting up? Visit <Link to="/support" className="font-medium text-brand-hover underline underline-offset-2">Support</Link> or <Link to="/trust" className="font-medium text-brand-hover underline underline-offset-2">Security and data</Link>.
         </p>
       </section>
     </div>

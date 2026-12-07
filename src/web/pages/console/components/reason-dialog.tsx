@@ -55,6 +55,7 @@ export function ReasonDialog({ open, onClose, onSubmit, title, description, conf
   useEffect(() => { if (open) { setValue(""); setError(null); } }, [open]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const problem = reasonProblem(value);
     setError(problem);
     if (!problem && canSubmit) onSubmit(value.trim());
@@ -65,7 +66,7 @@ export function ReasonDialog({ open, onClose, onSubmit, title, description, conf
         {fields}
         <div className="space-y-1">
           <Field label="Reason" hint={reasonHint ?? REASON_VISIBILITY} error={error ?? undefined}>
-            {(p) => <Textarea {...p} ref={ref} rows={3} maxLength={REASON_MAX + 50} value={value} placeholder="Why you are doing this"
+            {(p) => <Textarea {...p} ref={ref} rows={3} maxLength={REASON_MAX + 50} value={value} readOnly={busy} placeholder="Why you are doing this"
               onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(e); }} />}
           </Field>
           {reasonHint ? <p className="text-xs text-subtle" data-testid="reason-dialog-visibility">{REASON_VISIBILITY}</p> : null}

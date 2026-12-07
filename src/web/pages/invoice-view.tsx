@@ -38,11 +38,14 @@ export function InvoiceViewPage() {
   useEffect(() => { if (doc) document.title = `${doc.title} ${doc.number ?? ""} from ${doc.seller.name || "your supplier"}`; }, [doc]);
   const answer = async (a: "accepted" | "declined") => {
     setBusy(true);
+    setErr(null);
     try {
       const r = await fetch(`/api/invoice-view/${encodeURIComponent(token)}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer: a }) });
       const j = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
-      if (!r.ok) setErr(j.error?.message ?? "That did not work. Try again.");
+      if (!r.ok) { setErr(j.error?.message ?? "That did not work. Try again."); return; }
       await load();
+    } catch {
+      setErr("That did not work. Check your connection and try again.");
     } finally { setBusy(false); }
   };
   return (

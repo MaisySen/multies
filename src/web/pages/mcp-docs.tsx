@@ -5,8 +5,9 @@ import { SITE_URL } from "@/web/components/seo-meta";
  * one it has. Search, an anchor per tool (#tool-name), the scope each needs, a parameter table, and an
  * example call and result with copy buttons. Recipes (src/shared/mcp-recipes.ts) are checked by a test.
  */
-import { startTransition, useEffect, useMemo, useState, type ComponentType } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { IconArrowRight, IconCalendar, IconChat, IconCode, IconDocs, IconKey, IconMail, IconSearch, IconShield, IconTasks, IconUser } from "@/web/components/ui/icon";
+import { Button } from "@/web/components/ui/button";
 import { CopyButton } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
 import { MCP_RECIPES } from "@/shared/mcp-recipes";
@@ -45,7 +46,7 @@ function ToolCard({ t }: { t: Tool }) {
       </header>
       <p className="mt-2 text-sm leading-relaxed text-muted">{t.description}</p>
       {t.params.length > 0 ? (
-        <div className="mt-4 overflow-x-auto rounded-xl border border-line">
+        <div tabIndex={0} role="region" aria-label={`Parameters of ${t.name}`} className="mt-4 overflow-x-auto rounded-xl border border-line">
           <table className="w-full text-left text-[13px]">
             <caption className="sr-only">Parameters of {t.name}</caption>
             <thead className="bg-fill/60 text-xs text-subtle"><tr><th scope="col" className="px-3 py-2 font-medium">Parameter</th><th scope="col" className="px-3 py-2 font-medium">Type</th><th scope="col" className="px-3 py-2 font-medium">Description</th></tr></thead>
@@ -139,14 +140,34 @@ function ScopedToolsSection({ tools, view, setView }: { tools: Tool[] | null; vi
 export function McpDocsPage() {
   const [tools, setTools] = useState<Tool[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [view, setView] = useState<KeyView>("all"); // R37: preview a key's scoped tool list
-  useEffect(() => {
-    let live = true;
+  const reqRef = useRef(0);
+
+  const loadTools = useCallback(() => {
+    const id = ++reqRef.current;
+    setFailed(false);
+    setLoading(true);
     // R76: the list lands in a transition, so the ~60 cards render in slices instead of one long task.
-    fetch("/api/mcp-tools").then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((b: { tools: Tool[] }) => { if (live) startTransition(() => setTools(b.tools)); }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
+    fetch("/api/mcp-tools")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((b: { tools: Tool[] }) => {
+        if (reqRef.current !== id) return;
+        setLoading(false);
+        startTransition(() => setTools(b.tools));
+      })
+      .catch(() => {
+        if (reqRef.current !== id) return;
+        setLoading(false);
+        setFailed(true);
+      });
   }, []);
+
+  useEffect(() => {
+    loadTools();
+    return () => { reqRef.current += 1; };
+  }, [loadTools]);
   // Jump to the anchor once the list is there (the page loads it after first paint).
   useEffect(() => {
     if (!tools || !window.location.hash) return;
@@ -175,7 +196,7 @@ export function McpDocsPage() {
           <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
             <code className="rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px]">{BASE}/api/v1/mcp</code>
             <CopyButton value={`${BASE}/api/v1/mcp`} label="Copy server URL" />
-            <a href="/agents#mcp" className="ml-1 inline-flex items-center gap-1 text-brand-hover hover:underline">Connect a client <IconArrowRight className="h-3.5 w-3.5" aria-hidden /></a>
+            <a href="/agents#mcp" className="ml-1 inline-flex items-center gap-1 text-brand-hover underline underline-offset-2">Connect a client <IconArrowRight className="h-3.5 w-3.5" aria-hidden /></a>
             <a href="/developers/mcp.md" className="ml-3 text-muted hover:text-fg hover:underline">Markdown</a>
           </div>
         </div>
@@ -224,7 +245,12 @@ export function McpDocsPage() {
             </nav>
           ) : null}
         </div>
-        {failed ? <p className="mt-8 text-sm text-bad">The tool list did not load. Try again, or read <a className="underline" href="/developers/mcp.md">the Markdown copy</a>.</p> : null}
+        {failed ? (
+          <div role="alert" className="mt-8 flex flex-wrap items-center gap-3 text-sm text-bad">
+            <p>The tool list did not load. Try again, or read <a className="underline" href="/developers/mcp.md">the Markdown copy</a>.</p>
+            <Button type="button" size="sm" variant="secondary" onClick={loadTools} disabled={loading}>Try again</Button>
+          </div>
+        ) : null}
         {!tools && !failed ? (
           <div role="status" className="mt-8 space-y-4" aria-busy="true" aria-label="Loading tools">
             {[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-2xl bg-fill" />)}

@@ -250,7 +250,7 @@ export function LoginPage() {
       {params.get("error") === "read_only" && <div className="mt-4"><FormError message={READ_ONLY_MESSAGE} /></div>}
       {params.getAll("error").includes("account_not_linked") && <div className="mt-4" data-testid="social-not-linked"><FormError message={tr("auth.this_email_already_has_a_multies_account_and_tha")} /></div>}
       {idp && <IdentityButtons mode="signin" showDivider={password} />}
-      {idp && !password && <p className="mt-4 text-center text-xs text-muted" data-testid="moved-sign-in">{tr("auth.forgot_your_password")} <Link to="/forgot-password" className="font-medium text-brand-hover hover:underline">{tr("auth.set_a_new_one")}</Link></p>}
+      {idp && !password && <p className="mt-4 text-center text-xs text-muted" data-testid="moved-sign-in">{tr("auth.forgot_your_password")} <Link to="/forgot-password" className="font-medium text-brand-hover underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{tr("auth.set_a_new_one")}</Link></p>}
       {!idp && <SocialButtons />}
       <PasskeySignIn />
       <EnterpriseSsoSignIn />
@@ -393,7 +393,7 @@ function SecondFactor() {
         </Field>
         <Button type="submit" className="w-full" size="lg" loading={loading} disabled={!code.trim()}>{tr("auth.verify")}</Button>
       </form>
-      <button type="button" className="mt-4 w-full text-center text-sm text-muted hover:text-fg" onClick={() => { setRecovery((r) => !r); setCode(""); }}>
+      <button type="button" className="mt-4 min-h-11 w-full text-center text-sm text-muted hover:text-fg" onClick={() => { setRecovery((r) => !r); setCode(""); }}>
         {recovery ? "Use your authenticator app instead" : "Lost your phone? Use a backup code"}
       </button>
     </div>
@@ -506,7 +506,7 @@ function LocalResetPassword() {
       <div className={card}>
         <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.this_link_has_expired")}</h1>
         <p className="mt-1 text-sm text-muted">{tr("auth.reset_links_work_once_for_one_hour")}</p>
-        <Link to="/forgot-password" className="mt-6 block text-center text-sm font-medium text-fg hover:underline">{tr("auth.request_a_new_link")}</Link>
+        <Link to="/forgot-password" className="mt-6 flex min-h-11 items-center justify-center text-center text-sm font-medium text-fg underline underline-offset-2">{tr("auth.request_a_new_link")}</Link>
       </div>
     );
   }
@@ -542,7 +542,7 @@ export function EmailVerifiedPage() {
           <p className="mt-1 text-sm text-muted">{tr("auth.your_address_is_verified")}</p>
         </>
       )}
-      <Link to={HOME} className="mt-6 block text-center text-sm font-medium text-fg hover:underline">{tr("auth.open_multies")}</Link>
+      <Link to={HOME} className="mt-6 flex min-h-11 items-center justify-center text-center text-sm font-medium text-fg underline underline-offset-2">{tr("auth.open_multies")}</Link>
     </div>
   );
 }

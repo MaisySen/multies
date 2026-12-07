@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
 import { consoleGet, consoleKeys } from "@/web/lib/console-api";
 import {
@@ -58,22 +58,38 @@ const KIND_TONE: Record<FeedbackKind, "brand" | "warn" | "neutral"> = {
   feedback: "neutral",
 };
 
+const PAGE_SIZE = 50;
+
 export function ConsoleFeedbackPage() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<string>("all");
   const [kind, setKind] = useState<string>("all");
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [draftStatus, setDraftStatus] = useState<FeedbackStatus>("reviewed");
   const [draftNote, setDraftNote] = useState("");
 
-  const query = useQuery({
-    queryKey: [...consoleKeys.all, "feedback", status, kind, q],
-    queryFn: () => {
+  useEffect(() => {
+    const trimmed = q.trim();
+    const t = setTimeout(() => setDebouncedQ(trimmed), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const query = useInfiniteQuery({
+    queryKey: [...consoleKeys.all, "feedback", status, kind, debouncedQ],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
       const sp = new URLSearchParams();
+      sp.set("limit", String(PAGE_SIZE));
+      sp.set("offset", String(pageParam));
       if (status !== "all") sp.set("status", status);
       if (kind !== "all") sp.set("kind", kind);
-      if (q.trim()) sp.set("q", q.trim());
+      if (debouncedQ) sp.set("q", debouncedQ);
       return consoleGet<FeedbackListResponse>(`/console/feedback?${sp.toString()}`);
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
     },
   });
 
@@ -114,7 +130,16 @@ export function ConsoleFeedbackPage() {
     updateAction.open(item);
   };
 
-  const counts = query.data?.counts;
+  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const total = query.data?.pages[0]?.total ?? 0;
+  const counts = query.data?.pages[0]?.counts;
+  const hasActiveFilters = status !== "all" || kind !== "all" || debouncedQ !== "" || q.trim() !== "";
+  const clearFilters = () => {
+    setStatus("all");
+    setKind("all");
+    setQ("");
+    setDebouncedQ("");
+  };
 
   return (
     <div className="space-y-4">
@@ -125,7 +150,7 @@ export function ConsoleFeedbackPage() {
       />
 
       <Card className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
           {([
             { id: "all", label: "All", count: counts?.total },
             ...FEEDBACK_STATUSES.map((s) => ({ id: s, label: FEEDBACK_STATUS_LABELS[s], count: counts?.[s] })),
@@ -135,9 +160,10 @@ export function ConsoleFeedbackPage() {
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setStatus(tab.id)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors max-sm:min-h-11",
                   active
                     ? "border-brand bg-brand-soft text-brand-hover"
                     : "border-line bg-surface text-muted hover:text-fg",
@@ -177,17 +203,18 @@ export function ConsoleFeedbackPage() {
         </div>
       ) : query.error ? (
         <LoadError error={query.error} retry={() => query.refetch()} what="feedback inbox" />
-      ) : !query.data?.items.length ? (
+      ) : !items.length ? (
         <Card className="p-0">
           <EmptyState
             icon={<IconMessageCircle />}
             title="No feedback notes here"
             body="Nothing matches this filter yet. Notes sent from web and mobile appear here right away."
+            action={hasActiveFilters ? <Button type="button" variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
           />
         </Card>
       ) : (
         <div className="space-y-3">
-          {query.data.items.map((item) => (
+          {items.map((item) => (
             <Card key={item.id} className="space-y-3 p-4" data-testid={`console-feedback-${item.id}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -229,6 +256,20 @@ export function ConsoleFeedbackPage() {
               </div>
             </Card>
           ))}
+          <div className="flex items-center justify-between gap-3 pt-1 text-xs text-subtle">
+            <span className="tabular-nums">{items.length} of {total} shown</span>
+            {query.hasNextPage && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                Load more
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

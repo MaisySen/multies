@@ -110,10 +110,10 @@ export function OAuthAuthorizePage() {
                 {d.areas!.map((a) => (
                   <div key={a.area} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
                     <div className="min-w-0 basis-full"><p className="text-xs font-medium">{a.label}</p><p className="truncate text-[11px] text-subtle">{a.note}</p></div>
-                    <label className="flex min-h-8 items-center gap-1.5 text-xs"><input type="checkbox" className="h-3.5 w-3.5 accent-brand" checked={pickedSet.has(a.read)} onChange={(e) => toggleArea(a, "read", e.target.checked)} aria-label={`${a.label}: read`} />Read</label>
-                    <label className="flex min-h-8 items-center gap-1.5 text-xs"><input type="checkbox" disabled={readOnlyClient} className="h-3.5 w-3.5 accent-brand disabled:opacity-50" checked={pickedSet.has(a.write)} onChange={(e) => toggleArea(a, "write", e.target.checked)} aria-label={`${a.label}: ${a.writeLabel.toLowerCase()}`} />{a.writeLabel}</label>
+                    <label className="flex min-h-8 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" className="h-3.5 w-3.5 accent-brand" checked={pickedSet.has(a.read)} onChange={(e) => toggleArea(a, "read", e.target.checked)} aria-label={`${a.label}: read`} />Read</label>
+                    <label className="flex min-h-8 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" disabled={readOnlyClient} className="h-3.5 w-3.5 accent-brand disabled:opacity-50" checked={pickedSet.has(a.write)} onChange={(e) => toggleArea(a, "write", e.target.checked)} aria-label={`${a.label}: ${a.writeLabel.toLowerCase()}`} />{a.writeLabel}</label>
                     {(a.extra ?? []).map((ex) => (
-                      <label key={ex.scope} className="flex min-h-8 items-center gap-1.5 text-xs"><input type="checkbox" disabled={readOnlyClient} className="h-3.5 w-3.5 accent-brand disabled:opacity-50" checked={pickedSet.has(ex.scope)} onChange={(e) => toggleArea(a, ex.scope, e.target.checked)} aria-label={`${a.label}: ${ex.label.toLowerCase()}`} />{ex.label}</label>
+                      <label key={ex.scope} className="flex min-h-8 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" disabled={readOnlyClient} className="h-3.5 w-3.5 accent-brand disabled:opacity-50" checked={pickedSet.has(ex.scope)} onChange={(e) => toggleArea(a, ex.scope, e.target.checked)} aria-label={`${a.label}: ${ex.label.toLowerCase()}`} />{ex.label}</label>
                     ))}
                   </div>
                 ))}
@@ -133,8 +133,8 @@ export function OAuthAuthorizePage() {
       )}
       {decide.error && <p role="alert" className="mt-4 rounded-lg border border-bad/25 bg-bad-soft px-3 py-2.5 text-sm text-bad">{decide.error.message}</p>}
       <div className="mt-6 flex gap-3">
-        <Button variant="secondary" className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate("deny")} data-testid="oauth-deny">Cancel</Button>
-        <Button className="flex-1" disabled={noWorkspace || !orgId || customEmpty} loading={decide.isPending && decide.variables === "allow"} onClick={() => decide.mutate("allow")} data-testid="oauth-allow">Allow</Button>
+        <Button variant="secondary" className="flex-1" disabled={decide.isPending || decide.isSuccess} onClick={() => decide.mutate("deny")} data-testid="oauth-deny">Cancel</Button>
+        <Button className="flex-1" disabled={noWorkspace || !orgId || customEmpty || decide.isPending || decide.isSuccess} loading={decide.isPending && decide.variables === "allow"} onClick={() => decide.mutate("allow")} data-testid="oauth-allow">Allow</Button>
       </div>
       <p className="mt-5 flex items-start gap-2 text-xs text-subtle"><IconShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />After you allow, you go back to {d.redirectHost}. You can disconnect {d.client.name} any time in Settings, Developers.</p>
     </Card>

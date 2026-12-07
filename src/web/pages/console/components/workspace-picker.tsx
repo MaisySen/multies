@@ -37,6 +37,7 @@ function useWorkspaceName(id: string, known: string | null) {
   if (!id) return null;
   if (known) return known;
   if (q.isPending) return null;
+  if (q.isError) return id;
   return q.data?.items.find((w) => w.id === id)?.name ?? "Deleted workspace";
 }
 
@@ -92,11 +93,11 @@ export function WorkspacePicker({ value, onChange, testIdPrefix = "console-jobs-
 
   if (value) {
     return (
-      <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-lg bg-brand-soft pl-2.5 pr-1 text-[13px] text-brand-hover" data-testid={`${testIdPrefix}-chip`}>
+      <span className="inline-flex h-8 max-w-full items-center gap-1 rounded-lg bg-brand-soft pl-2.5 pr-1 text-[13px] text-brand-hover max-sm:h-11 max-sm:pr-0" data-testid={`${testIdPrefix}-chip`}>
         <span className="whitespace-nowrap">Workspace:</span>
         <span className="truncate font-medium text-fg" title={value}>{name ?? "Loading"}</span>
         <button type="button" onClick={clear} aria-label="Show every workspace" title="Show every workspace"
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg" data-testid={`${testIdPrefix}-clear`}>
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" data-testid={`${testIdPrefix}-clear`}>
           <IconClose className="h-3.5 w-3.5" aria-hidden />
         </button>
       </span>

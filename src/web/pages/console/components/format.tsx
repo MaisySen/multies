@@ -239,6 +239,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "user.session_revoked": "Session signed out",
   "user.sessions_revoked": "All sessions signed out",
   "note.added": "Note added",
+  "note.pinned": "Note pinned",
+  "note.unpinned": "Note unpinned",
   "note.deleted": "Note deleted",
   "impersonation.started": "Started viewing as someone",
   "impersonation.stopped": "Stopped viewing as someone",
@@ -250,6 +252,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "billing.grace_extended": "Grace period extended",
   "billing.trial_extended": "Trial extended",
   "billing.comp_expired": "Free plan ended",
+  "billing.comp_set": "Free plan given",
+  "billing.comp_removed": "Free plan removed",
+  "billing.cancel_scheduled": "Cancellation scheduled",
+  "billing.cancel_unscheduled": "Cancellation undone",
   "billing.resynced": "Billing synced from Stripe",
   "mail.domain_rechecked": "Domain DNS checked again",
   "mail.suppression_removed": "Suppression removed",
@@ -282,6 +288,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "announcement.published": "Announcement published",
   "announcement.cleared": "Announcement cleared",
   "app_config.updated": "Mobile app settings saved",
+  "feedback.updated": "Feedback updated",
   "metrics.backfilled": "Trends filled in",
   "metrics.rolled": "Trends updated",
   "system.sentry_test": "Sentry test error sent",
@@ -298,7 +305,7 @@ export const auditActionLabel = (action: string | null | undefined) => lookup(AU
 
 /** Actions that need no reason (a note is its own reason): the audit log shows no "No reason" badge for them. */
 export const AUDIT_ACTIONS_WITHOUT_REASON: ReadonlySet<string> = new Set([
-  "note.added", "note.deleted", "audit.exported", "impersonation.ended",
+  "note.added", "note.pinned", "note.unpinned", "note.deleted", "audit.exported", "impersonation.ended",
   // The operator's own account security changes, recorded by the server: there is no dialog to give a reason in.
   "operator.two_factor_enrolled", "operator.two_factor_disabled", "operator.passkey_added",
 ]);
@@ -413,11 +420,11 @@ export const personHref = (id: string) => `/console/users/${encodeURIComponent(i
  * A workspace by name, linked to its console page. `hint` (an owner email or a short id) shows underneath so two
  * workspaces with the same name can be told apart. The id is in the title. A deleted one reads "Deleted workspace".
  */
-export function WorkspaceLink({ id, name, hint, className }: { id: string | null | undefined; name: string | null | undefined; hint?: string | null; className?: string }) {
+export function WorkspaceLink({ id, name, hint, to, className }: { id: string | null | undefined; name: string | null | undefined; hint?: string | null; to?: string; className?: string }) {
   if (!id) return <Empty className={className} />;
   return (
     <span className={cn("inline-flex min-w-0 flex-col", className)}>
-      <Link to={workspaceHref(id)} title={id} className="truncate font-medium hover:underline">{name || "Deleted workspace"}</Link>
+      <Link to={to ?? workspaceHref(id)} title={id} className="truncate font-medium hover:underline">{name || "Deleted workspace"}</Link>
       {hint && <span className="truncate text-xs text-subtle">{hint}</span>}
     </span>
   );

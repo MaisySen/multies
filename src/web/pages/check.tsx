@@ -16,13 +16,23 @@ export function CheckPage() {
   const [params, setParams] = useSearchParams();
   const domain = (params.get("domain") ?? "").trim().toLowerCase();
   const [value, setValue] = useState(domain);
+  const [validationError, setValidationError] = useState<string | null>(null);
   useEffect(() => { setValue(domain); }, [domain]);
   const q = useQuery({ queryKey: ["mail-check", domain], queryFn: () => fetchMailCheck(domain), enabled: !!domain, retry: false, staleTime: 5 * 60_000 });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const d = value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^.*@/, "");
-    if (d) setParams({ domain: d });
+    if (!d) {
+      setValidationError("Enter a domain or email address to check.");
+      return;
+    }
+    setValidationError(null);
+    if (d === domain) {
+      void q.refetch();
+      return;
+    }
+    setParams({ domain: d });
   }
 
   const c = q.data;
@@ -33,15 +43,17 @@ export function CheckPage() {
       <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Check your domain's email</h1>
       <p className="mt-3 max-w-2xl text-muted">See who hosts your mail today, whether your sender records are set, and the order of steps to move to Multies without losing a message. No sign in. We only read public DNS and store nothing.</p>
 
-      <form onSubmit={submit} className="mt-8 flex flex-col gap-3 sm:flex-row" role="search">
+      <form onSubmit={submit} className="mt-8 flex flex-col gap-3 sm:flex-row" role="search" noValidate>
         <label htmlFor="check-domain" className="sr-only">Domain or email address</label>
         <Input
-          id="check-domain" value={value} onChange={(e) => setValue(e.target.value)} placeholder="yourcompany.com"
+          id="check-domain" value={value} onChange={(e) => { setValue(e.target.value); if (validationError) setValidationError(null); }} placeholder="yourcompany.com"
+          aria-invalid={validationError ? true : undefined}
           autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" autoComplete="off"
           className="h-11 sm:flex-1"
         />
         <Button type="submit" className="h-11 sm:px-6" loading={q.isFetching}><IconSearch className="h-4 w-4" aria-hidden />Check</Button>
       </form>
+      {validationError && <p role="alert" className="mt-2 text-[14px] text-bad">{validationError}</p>}
 
       <div aria-live="polite" className="mt-8">
         {q.isFetching && !c && (
@@ -50,7 +62,12 @@ export function CheckPage() {
             <div className="h-[180px] rounded-2xl bg-fill/60" />
           </div>
         )}
-        {q.error && !q.isFetching && <p role="alert" className="rounded-xl border border-bad/20 bg-bad-soft px-4 py-3 text-[14px] text-bad">{(q.error as Error).message}</p>}
+        {q.error && !q.isFetching && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-bad/20 bg-bad-soft px-4 py-3 text-[14px] text-bad">
+            <span>{(q.error as Error).message}</span>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void q.refetch()}>Try again</Button>
+          </div>
+        )}
         {c && (
           <div className="space-y-5">
             <section className={card} aria-labelledby="c-host">

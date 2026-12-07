@@ -45,7 +45,7 @@ export function StatusPage() {
         ) : <span className="text-muted">{q.error ? "Couldn't reach the status check." : "Checking..."}</span>}
         <Button size="sm" variant="ghost" onClick={() => q.refetch()} loading={q.isFetching && (!!s || !!q.error)}><IconRefresh className="h-3.5 w-3.5" />Check again</Button>
       </div>
-      {!s && (
+        {!q.error && !s && (
         // Placeholder rows hold the layout while the first check runs (no layout shift).
         <ul className="divide-y divide-line" aria-hidden>
           {Array.from({ length: 7 }, (_, i) => (
@@ -56,7 +56,7 @@ export function StatusPage() {
           ))}
         </ul>
       )}
-      {!s && <div className="mt-10 h-[148px] rounded bg-fill/60" aria-hidden />}
+      {!q.error && !s && <div className="mt-10 h-[148px] rounded bg-fill/60" aria-hidden />}
       {s && (
         <>
           <ul className="divide-y divide-line">

@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { IconHelp, IconMail, IconSmartphone, IconTrash } from "@/web/components/ui/icon";
 import { useSession } from "@/web/lib/queries";
+import { clearMeCache } from "@/web/lib/me-cache";
 import { LEGAL_ENTITY } from "@/shared/legal-entity";
 import { GetTheApp } from "@/web/components/get-the-app";
 import { api, ApiError } from "@/web/lib/api";
 import { Button } from "@/web/components/ui/button";
+import { Input } from "@/web/components/ui/input";
 
 const card = "rounded-xl border border-line bg-fill/60 p-5";
 
@@ -48,7 +51,7 @@ export function SupportPage() {
         </section>
       </div>
       <p className="mt-10 text-sm text-subtle">
-        See also <Link to="/privacy" className="hover:text-fg hover:underline">Privacy</Link> and <Link to="/terms" className="hover:text-fg hover:underline">Terms</Link>.
+        See also <Link to="/privacy" className="underline underline-offset-2 hover:text-fg">Privacy</Link> and <Link to="/terms" className="underline underline-offset-2 hover:text-fg">Terms</Link>.
       </p>
     </article>
   );
@@ -59,6 +62,7 @@ export function DeleteAccountPage() {
   // R76: the session probe answers signed-out visitors with null instead of a 401 (no console error), and starts
   // empty on the client as on the prerendered page, so hydration matches.
   const session = useSession();
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState("");
   const [password, setPassword] = useState("");
@@ -72,6 +76,8 @@ export function DeleteAccountPage() {
     setBusy(true);
     try {
       await api.del("/account", { confirm, password: password || undefined });
+      clearMeCache();
+      qc.clear();
       setDone(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Your account could not be deleted. Try again, or email support.");
@@ -122,13 +128,11 @@ export function DeleteAccountPage() {
             <p className="text-[14.5px] text-muted">Signed in as <span className="text-fg">{session.data?.user?.email}</span>.</p>
             <div>
               <label htmlFor="d-confirm" className="block text-sm font-medium">Type DELETE to confirm</label>
-              <input id="d-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters"
-                className="mt-1.5 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm" />
+              <Input id="d-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters" className="mt-1.5" />
             </div>
             <div>
               <label htmlFor="d-password" className="block text-sm font-medium">Password</label>
-              <input id="d-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"
-                className="mt-1.5 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-sm" />
+              <Input id="d-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className="mt-1.5" />
               <p className="mt-1 text-xs text-subtle">Leave it empty if you sign in with Google, GitHub or single sign on.</p>
             </div>
             {error && <p role="alert" className="text-sm text-bad">{error}</p>}

@@ -41,6 +41,7 @@ const AREAS: FilterDef = {
     { value: "developer.", label: "Developer platform" },
     { value: "jobs.", label: "Jobs" },
     { value: "report.", label: "Reports" },
+    { value: "feedback.", label: "Feedback" },
     { value: "abuse.", label: "Abuse signals" },
     { value: "flags.", label: "Feature flags" },
     { value: "announcement.", label: "Announcements" },
@@ -163,8 +164,8 @@ function useAuditLinkFilters() {
 function LinkChips({ v, set }: Pick<ReturnType<typeof useAuditLinkFilters>, "v" | "set">) {
   const chip = (label: string, title: string, clear: Record<string, string>, testId: string) => (
     <button type="button" onClick={() => set(clear)} title={title} data-testid={testId}
-      className="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-fill px-2.5 py-1 text-xs text-fg hover:bg-hover">
-      <span className="truncate">{label}</span><IconClose className="h-3 w-3 shrink-0 text-muted" aria-label="Remove filter" />
+      className="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-fill px-2.5 py-1 text-xs text-fg hover:bg-hover max-sm:min-h-11">
+      <span className="truncate">{label}</span><IconClose className="h-3 w-3 shrink-0 text-muted" aria-hidden />
     </button>
   );
   if (!v.actor && !v.targetId) return null;

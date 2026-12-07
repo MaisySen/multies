@@ -21,14 +21,17 @@ type AiView = "calls" | "units";
 
 function UsageMeter({ label, used, max, format = (n: number) => n.toLocaleString(LOCALE) }: { label: string; used: number | undefined; max: number | null | undefined; format?: (n: number) => string }) {
   const n = used ?? 0;
-  const unlimited = max === null || max === undefined || !Number.isFinite(max) || max <= 0;
+  const unlimited = max === null || max === undefined || !Number.isFinite(max) || max < 0;
+  const off = max === 0;
   return (
     <div className="min-w-0 space-y-1.5 rounded-xl border border-line bg-surface p-3" data-testid="console-workspaces-meter">
       <div className="flex items-baseline justify-between gap-2 text-[13px]">
         <span className="min-w-0 truncate text-muted">{label}</span>
         <span className="shrink-0 whitespace-nowrap tabular-nums">{format(n)}{!unlimited && <span className="text-subtle"> of {format(max)}</span>}</span>
       </div>
-      {unlimited ? <p className="text-xs text-subtle">No limit</p> : <Meter value={n} max={max} label={`${label}: ${format(n)} of ${format(max)}`} />}
+      {unlimited ? <p className="text-xs text-subtle">No limit</p>
+        : off ? <p className="text-xs text-bad">Off</p>
+        : <Meter value={n} max={max} label={`${label}: ${format(n)} of ${format(max)}`} />}
     </div>
   );
 }
