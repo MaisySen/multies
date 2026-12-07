@@ -166,18 +166,38 @@ export interface ReportDashboardData {
   };
 }
 
+export interface WorkloadCell {
+  count: number;
+  points?: number;
+  hours?: number;
+  noEstimate?: number;
+  load?: number;
+  over?: boolean;
+  near?: boolean;
+}
+
+export interface WorkloadPerson {
+  id: string | null;
+  name: string;
+  type: string;
+  assigned?: number;
+  capacity?: number | null;
+  overdue?: number | WorkloadCell;
+  total?: {
+    count?: number;
+    points?: number;
+    hours?: number;
+    noEstimate?: number;
+    load?: number;
+    overAnyWeek?: boolean;
+  };
+}
+
 export interface WorkloadData {
   from?: string;
   weeks?: number;
   unit?: "points" | "hours";
-  people?: {
-    id: string;
-    name: string;
-    type: string;
-    assigned?: number;
-    capacity?: number | null;
-    overdue?: number;
-  }[];
+  people?: WorkloadPerson[];
   summary?: {
     totalTasks?: number;
     overloaded?: number;
@@ -420,8 +440,10 @@ export interface ScimTokenSummary {
   id: string;
   name: string;
   prefix?: string;
+  tokenPrefix?: string;
   createdAt: string;
   expiresAt?: string | null;
+  revokedAt?: string | null;
 }
 
 export interface Auth0MfaMethod {

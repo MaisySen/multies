@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Badge, Banner, Button, EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { GROUP, GroupRow, InsetGroup } from "@/components/grouped";
 import { ActionSheet, type SheetOption } from "@/components/action-sheet";
+import { LoadError } from "@/components/m1-work";
 import { SPRING, useReduceMotion } from "@/lib/motion";
 import { success, tick, warning } from "@/lib/haptics";
 import { recordTaskCompleted } from "@/lib/native-features";
@@ -40,6 +41,7 @@ export default function TaskDetail() {
   // R29: the page holds still while a checklist item is being dragged.
   const [dragging, setDragging] = useState(false);
   const [picking, setPicking] = useState<"priority" | "due" | "assignee" | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   // Refill the editable fields whenever a newer copy of the task arrives (React's "adjust state
   // when a prop changes" pattern, without an effect).
   const [seen, setSeen] = useState<string | null>(null);
@@ -47,6 +49,9 @@ export default function TaskDetail() {
   if (t && stamp !== seen) { setSeen(stamp); setTitle(t.title); setNotes(t.notes); }
 
   if (q.isPending) return <Loading />;
+  if ((!t || !q.data) && q.isError && (q.error as { status?: number } | null)?.status !== 404) {
+    return <LoadError title="Couldn't load task" error={q.error} onRetry={() => q.refetch()} />;
+  }
   if (!t || !q.data) return <EmptyState icon="check-square" title="Task not found" body="It may have been deleted, or it isn't shared with you." />;
   const d = q.data;
   const project = (projectsQ.data as ProjectWithMeta[] | undefined)?.find((p) => p.id === t.projectId);
@@ -57,9 +62,13 @@ export default function TaskDetail() {
       e instanceof ApiError && e.status === 409 ? "Someone changed this task while you were editing. Showing the latest now." : e.message),
   });
   const del = () => {
+    if (m.remove.isPending) return;
     warning();
     const go = () => m.remove.mutate(t.id, { onSuccess: () => router.back(), onError: (e) => Alert.alert("Couldn't delete task", e.message) });
-    if (Platform.OS === "web") return go();
+    if (Platform.OS === "web") {
+      setConfirmDelete(true);
+      return;
+    }
     Alert.alert("Delete this task?", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: go }]);
   };
   const addComment = () => {
@@ -240,6 +249,19 @@ export default function TaskDetail() {
 
       <ActionSheet visible={!!sheet} title={sheet?.title ?? ""} options={sheet?.options ?? []} testID="task-picker"
         onSelect={(v) => { const p = sheet; setPicking(null); tick(); p?.pick(v); }} onClose={() => setPicking(null)} />
+      <ActionSheet
+        visible={confirmDelete}
+        title="Delete this task?"
+        subtitle={t.title}
+        options={[{ id: "delete", label: "Delete task", icon: "trash-2", destructive: true }]}
+        testID="delete-task-sheet"
+        onSelect={() => {
+          setConfirmDelete(false);
+          tick();
+          m.remove.mutate(t.id, { onSuccess: () => router.back(), onError: (e) => Alert.alert("Couldn't delete task", e.message) });
+        }}
+        onClose={() => setConfirmDelete(false)}
+      />
     </ScrollView>
   );
 }

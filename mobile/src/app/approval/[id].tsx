@@ -23,16 +23,28 @@ export default function ApprovalDetail() {
   useEffect(() => { if (a) { setSubject(a.subject); setText(a.text); } }, [a?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (all.isPending) return <Loading />;
+  if (all.isError && !a) {
+    return (
+      <EmptyState
+        icon="alert-circle"
+        title="Couldn't load approval"
+        body={all.error?.message || "Check your connection and try again."}
+        action={<Button label="Try again" variant="secondary" onPress={() => void all.refetch()} testID="approval-retry" />}
+      />
+    );
+  }
   if (!a) return <EmptyState icon="alert-circle" title="This request is gone" body="It may have expired or been decided on another device." />;
 
   const pending = a.status === "pending";
   const edited = subject !== a.subject || text !== a.text;
   const st = APPROVAL_STATUS[a.status];
-  const run = (decision: "approve" | "reject") =>
+  const run = (decision: "approve" | "reject") => {
+    if (decide.isPending) return;
     decide.mutate({ id: a.id, decision, subject: edited ? subject : undefined, text: edited ? text : undefined, note: note.trim() || undefined }, {
       onSuccess: () => router.back(),
       onError: (e) => Alert.alert("That didn't work", e.message),
     });
+  };
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -57,9 +69,9 @@ export default function ApprovalDetail() {
               <Text style={font.tiny}>{edited ? "Your edits go out instead of the agent's version." : "You can edit before you approve."}</Text>
             </View>
             {rejecting ? <Field label="Note for the agent (optional)" value={note} onChangeText={setNote} placeholder="Why it shouldn't go" /> : null}
-            <Button label={edited ? "Approve with my edits" : "Approve and send"} icon="check" onPress={() => run("approve")} loading={decide.isPending && decide.variables?.decision === "approve"} testID="approve" />
+            <Button label={edited ? "Approve with my edits" : "Approve and send"} icon="check" onPress={() => run("approve")} loading={decide.isPending && decide.variables?.decision === "approve"} disabled={decide.isPending} testID="approve" />
             <Button label={rejecting ? "Reject this message" : "Reject"} variant={rejecting ? "danger" : "secondary"} icon="x"
-              onPress={() => (rejecting ? run("reject") : setRejecting(true))} loading={decide.isPending && decide.variables?.decision === "reject"} testID="reject" />
+              onPress={() => (rejecting ? run("reject") : setRejecting(true))} loading={decide.isPending && decide.variables?.decision === "reject"} disabled={decide.isPending} testID="reject" />
           </>
         ) : (
           <View style={{ gap: space.md }}>

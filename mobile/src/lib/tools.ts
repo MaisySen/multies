@@ -72,7 +72,10 @@ export interface ToolsInfo { enabled: boolean; tools: ToolDef[]; usage: { month:
 export type ToolJobStatus = "queued" | "running" | "done" | "failed" | "expired" | "cancelled";
 export interface ToolResultFacts {
   pages?: number; parts?: number; matches?: number; phrases?: number; verified?: boolean; pages_changed?: number; pages_with_text?: number;
-  tables?: number; rows?: number; rows_removed?: number; sheets?: number; fields?: number; fields_filled?: number; files?: number; chars?: number;
+  tables?: number; rows?: number; rows_removed?: number; sheets?: number; fields?: number; fields_filled?: number; files?: number;
+  words_added?: number; words_removed?: number; segments_replaced?: number; chars?: number; steps?: number;
+  in_bytes?: number; out_bytes?: number; images_changed?: number; already_optimised?: boolean;
+  seconds?: number; copied?: boolean; trimmed?: boolean; chapters?: number;
 }
 export interface ToolJob {
   token: string; op: ToolOp; status: ToolJobStatus; name: string; error?: string; bytes?: number; downloadUrl?: string;
@@ -121,16 +124,22 @@ const LOOSE_EXTS = [".md", ".markdown", ".csv", ".html", ".htm", ".svg", ".xls",
 
 const EXT_TYPE: Record<string, string> = {
   ".pdf": "application/pdf",
-  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
+  ".heic": "image/heic", ".heif": "image/heif",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".ppt": "application/vnd.ms-powerpoint",
   ".odt": "application/vnd.oasis.opendocument.text",
   ".ods": "application/vnd.oasis.opendocument.spreadsheet",
   ".odp": "application/vnd.oasis.opendocument.presentation",
+  ".odg": "application/vnd.oasis.opendocument.graphics",
   ".zip": "application/zip",
   ".xls": "application/vnd.ms-excel", ".csv": "text/csv", ".txt": "text/plain", ".md": "text/markdown", ".markdown": "text/markdown",
   ".html": "text/html", ".htm": "text/html", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json",
+  ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+  ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+  ".epub": "application/epub+zip", ".mobi": "application/x-mobipocket-ebook",
 };
 
 const extOf = (name: string) => /\.[A-Za-z0-9]{1,5}$/.exec(name)?.[0].toLowerCase() ?? "";
@@ -225,11 +234,14 @@ export function resultLine(job: ToolJob): string {
   const r = job.result ?? {};
   const bits: string[] = [];
   if (r.pages) bits.push(r.pages === 1 ? "1 page" : `${r.pages} pages`);
+  else if (r.pages_changed) bits.push(r.pages_changed === 1 ? "1 page changed" : `${r.pages_changed} pages changed`);
   if (r.parts) bits.push(r.parts === 1 ? "1 part" : `${r.parts} parts`);
   if (r.matches !== undefined) bits.push(r.matches === 1 ? "1 match covered" : `${r.matches} matches covered`);
   if (r.tables !== undefined) bits.push(r.tables === 1 ? "1 table" : `${r.tables} tables`);
   if (r.rows_removed) bits.push(r.rows_removed === 1 ? "1 row removed" : `${r.rows_removed} rows removed`);
   if (r.sheets) bits.push(r.sheets === 1 ? "1 sheet" : `${r.sheets} sheets`);
+  if (r.chapters) bits.push(r.chapters === 1 ? "1 chapter" : `${r.chapters} chapters`);
+  if (r.seconds) bits.push(`${r.seconds} s`);
   if (job.bytes) bits.push(job.bytes < 1024 * 1024 ? `${Math.max(1, Math.round(job.bytes / 1024))} KB` : mb(job.bytes));
   return bits.join(", ");
 }

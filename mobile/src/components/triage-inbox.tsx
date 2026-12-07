@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { confirmAction, showAlert } from "@/lib/web-alert";
 import { router, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, Segmented } from "./ui";
@@ -9,7 +10,7 @@ import { SnoozeSheet } from "./mail-actions";
 import { UndoToast } from "./undo-toast";
 import { LegacyNotifications } from "./notifications-legacy";
 import { useBlockedSet, useReadNotifications } from "@/lib/queries";
-import { useTriage, useTriageAction } from "@/lib/triage-queries";
+import { useMarkAllNotificationsDone, useTriage, useTriageAction } from "@/lib/triage-queries";
 import { dropEvent } from "@/lib/moderation";
 import { TRIAGE_VIEWS, backLabel, triageMode, type TriageView } from "@/lib/triage";
 import { command, commandTitle, createHandlers, type CommandId } from "@/lib/commands";
@@ -17,7 +18,6 @@ import { openCommandSheet } from "@/lib/command-sheet-store";
 import { snoozeLabel, type SnoozePreset } from "@/lib/snooze";
 import { useUndoQueue } from "@/lib/undo-queue";
 import { useOffline } from "@/lib/offline";
-import { useSession } from "@/lib/session";
 import { tick } from "@/lib/haptics";
 import { API_BASE } from "@/config";
 import { timeAgo } from "@/lib/format";
@@ -36,10 +36,10 @@ export function TriageInbox({ tab = false }: { tab?: boolean }) {
   const q = useTriage(view);
   const mode = triageMode(q.data, view);
   const act = useTriageAction();
+  const markAll = useMarkAllNotificationsDone();
   const read = useReadNotifications();
   const offline = useOffline();
   const insets = useSafeAreaInsets();
-  const { api } = useSession();
   const undo = useUndoQueue();
   const [menuFor, setMenuFor] = useState<AppNotification | null>(null);
   const [snoozeFor, setSnoozeFor] = useState<AppNotification | null>(null);
@@ -50,7 +50,7 @@ export function TriageInbox({ tab = false }: { tab?: boolean }) {
     if (target.kind === "route") router.push(target.href as never);
     else if (target.kind === "web") void openAppPath(target.url);
   };
-  const fail = (e: Error) => Alert.alert("That didn't save", e.message);
+  const fail = (e: Error) => showAlert("That didn't save", e.message);
   const done = (n: AppNotification) => undo.push(n.id, "Marked done", () => act.mutate({ id: n.id, action: "done" }, { onError: fail }));
   const undone = (n: AppNotification) => undo.push(n.id, "Moved back to Inbox", () => act.mutate({ id: n.id, action: "undone" }, { onError: fail }));
   const snooze = (n: AppNotification, preset: SnoozePreset) =>
@@ -84,10 +84,7 @@ export function TriageInbox({ tab = false }: { tab?: boolean }) {
   const markAllDone = () => {
     const ids = items.map((n) => n.id);
     if (!ids.length) return;
-    Alert.alert(`Mark ${ids.length} done?`, "They move to Done. You can move any back.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Mark done", onPress: () => { tick(); api.notificationsDone(ids).catch(fail).finally(() => q.refetch()); } },
-    ]);
+    confirmAction(`Mark ${ids.length} done?`, "They move to Done. You can move any back.", "Mark done", () => { tick(); markAll.mutate(ids, { onError: fail }); });
   };
 
   const swipes = (n: AppNotification): { right?: SwipeAction; left?: SwipeAction } => {
@@ -112,7 +109,7 @@ export function TriageInbox({ tab = false }: { tab?: boolean }) {
         {view === "inbox" && items.length ? (
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
             <Text style={[font.small, { flexShrink: 1 }]}>Swipe right for done, left to snooze</Text>
-            <Button label="Mark all done" variant="ghost" icon="check" onPress={markAllDone} testID="mark-all-done" style={{ minHeight: 36, paddingHorizontal: space.sm }} />
+            <Button label="Mark all done" variant="ghost" icon="check" onPress={markAllDone} disabled={markAll.isPending} testID="mark-all-done" style={{ minHeight: 36, paddingHorizontal: space.sm }} />
           </View>
         ) : null}
       </View>

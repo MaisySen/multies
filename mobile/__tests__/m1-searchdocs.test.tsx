@@ -194,7 +194,7 @@ describe("Search screen", () => {
     await fireEvent.changeText(await screen.findByTestId("search"), "harbour");
     await screen.findByTestId("search-chip-contacts");
     await fireEvent.press(screen.getByTestId("search-chip-contacts"));
-    await screen.findByTestId("search-deals-deal_1");
+    await screen.findByTestId("search-deals-del_s3");
     expect(spy.mock.calls.some((c) => String(c[1]).includes("types=contacts,deals&limit=20"))).toBe(true);
   });
 

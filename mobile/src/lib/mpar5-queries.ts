@@ -338,12 +338,16 @@ export function useTemplates(kind?: "project" | "task" | "doc") {
     retry,
   });
   const useTpl = useMutation({
-    mutationFn: (v: { id: string; name?: string }) =>
-      transport.request<{ project?: { id: string }; task?: { id: string }; doc?: { id: string } }>(
+    mutationFn: (v: { id: string; name?: string; projectId?: string }) => {
+      const body: { name?: string; projectId?: string } = {};
+      if (v.name) body.name = v.name;
+      if (v.projectId) body.projectId = v.projectId;
+      return transport.request<{ project?: { id: string }; task?: { id: string }; doc?: { id: string } }>(
         "POST",
         `/templates/${enc(v.id)}/use`,
-        v.name ? { name: v.name } : {},
-      ),
+        body,
+      );
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.projects });
       qc.invalidateQueries({ queryKey: keys.tasks });
@@ -486,7 +490,7 @@ export function useConnectionsHub() {
       await signInInBrowser(r.redirectUrl, returnUrl);
       const nextId = r.accountId || id;
       const replaces = nextId !== id ? id : undefined;
-      try { return (await api.confirmApp(nextId, replaces)).account; } catch { return null; }
+      return (await api.confirmApp(nextId, replaces)).account;
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts });

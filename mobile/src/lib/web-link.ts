@@ -14,8 +14,44 @@ export const LINK_MISSING_MS = 10 * 60_000;
 let linkMissingAt = 0;
 export function resetWebLink() { linkMissingAt = 0; }
 
-/** Only pages inside the app (never another host, never a full URL from outside). */
-export const safeAppPath = (p: string) => (typeof p === "string" && /^\/app(\/|$|\?|#)/.test(p) && !p.includes("//") ? p : "/app");
+const MAX_APP_PATH = 2048;
+
+/** Spaces, control characters (C0, DEL, C1) or a backslash anywhere. */
+function hasUnsafeChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    if (ch <= 0x20 || (ch >= 0x7f && ch <= 0x9f) || ch === 0x5c) return true;
+  }
+  return false;
+}
+
+/** Only pages inside the app (never another host, never a full URL from outside, never path traversal). */
+export function safeAppPath(p: string): string {
+  const fallback = "/app";
+  if (typeof p !== "string" || !p || p.length > MAX_APP_PATH) return fallback;
+  if (!/^\/app(\/|$|\?|#)/.test(p)) return fallback;
+  if (hasUnsafeChar(p) || p.includes("//") || /^[a-z][a-z0-9+.-]*:/i.test(p)) return fallback;
+  let decoded = p;
+  for (let i = 0; i < 3; i++) {
+    let next: string;
+    try { next = decodeURIComponent(decoded); } catch { return fallback; }
+    if (next === decoded) break;
+    decoded = next;
+  }
+  if (decoded !== p && (/%2f|%5c/i.test(p) || hasUnsafeChar(decoded) || decoded.includes("//"))) {
+    return fallback;
+  }
+  try {
+    const u = new URL(p, "https://example.invalid");
+    if (u.origin !== "https://example.invalid") return fallback;
+    if (u.pathname !== "/app" && !u.pathname.startsWith("/app/")) return fallback;
+    const out = u.pathname + u.search + u.hash;
+    if (out.includes("//") || out.includes("\\")) return fallback;
+    return out;
+  } catch {
+    return fallback;
+  }
+}
 
 /**
  * The URL to open: the server's one time sign in link (MH1: POST /api/auth/mobile/web-link answers a code good for
@@ -78,8 +114,12 @@ export async function openInSystemBrowser(url: string): Promise<"system" | "in_a
     await Linking.openURL(url);
     return "system";
   } catch {
-    await WebBrowser.openBrowserAsync(url, inAppOptions()).catch(() => {});
-    return "in_app";
+    try {
+      await WebBrowser.openBrowserAsync(url, inAppOptions());
+      return "in_app";
+    } catch {
+      return "none";
+    }
   }
 }
 

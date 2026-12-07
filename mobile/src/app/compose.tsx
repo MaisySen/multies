@@ -18,8 +18,10 @@ import { colors, radius, space } from "@/theme";
 import { tr } from "@/i18n";
 import { ExtraButton, SavedRepliesSheet, SecureSheet, SendLaterSheet, fileData, pickComposeFiles, secureSeal } from "@/components/compose-extras";
 import { Note } from "@/components/mpar3-ui";
+import { ConfirmSheet } from "@/components/social";
 import { insertAt, type ComposeFile, type SendLaterPreset } from "@/lib/mpar3";
 import { useSendLater } from "@/lib/mpar3-queries";
+import { showQuickToast } from "@/lib/quick-actions";
 import { toolFeatureOn, useWebConfig } from "@/lib/web-config";
 import { tick, success } from "@/lib/haptics";
 
@@ -55,6 +57,9 @@ export default function Compose() {
   const sel = useRef({ start: 0, end: 0 });
   const bodyRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [secretSeed, setSecretSeed] = useState("");
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const web = useWebConfig();
   const secureOn = toolFeatureOn(web.data, "secrets") && !!secureSeal();
   const later = useSendLater();
@@ -85,7 +90,13 @@ export default function Compose() {
     }
   }, [original, prefilled, params.replyTo, params.all, mailboxes]);
 
+  const goBackOrInbox = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/inbox");
+  };
+
   const submit = async () => {
+    if (sendingRef.current || sending) return;
     setError(null);
     const toList = parseRecipients(to);
     const ccList = parseRecipients(cc);
@@ -94,35 +105,50 @@ export default function Compose() {
     if (!toList.length) return setError(tr("m.compose.add_at_least_one_recipient"));
     if (bad) return setError(tr("m.compose.bad_doesn_t_look_like_an_email_address", { bad: bad }));
     if (!subject.trim() && !text.trim() && !toolFiles.length && !files.length) return setError(tr("m.compose.write_a_subject_or_a_message_first"));
-    // A gentle nudge, never a block: mail with no subject is more likely to go to spam.
-    if (needsSubjectPrompt(subject) && Platform.OS !== "web" && !(await askAboutEmptySubject())) return subjectRef.current?.focus();
-    // Undo send: close Compose now and post when the hold ends; the bar above the tabs offers Undo.
-    const draft: HeldDraft = { mailboxId: from, to, cc, subject, text, inReplyToId: replyTo, forwardOf, toolFiles: toolFiles.length ? toolFiles : undefined, files: files.length ? files : undefined };
-    let attachments: { filename: string; contentType: string; data: string }[] | undefined;
-    if (files.length) {
-      try { attachments = await Promise.all(files.map((f) => fileData(f))); }
-      catch (e) { return setError((e as Error).message); }
+    sendingRef.current = true;
+    setSending(true);
+    let queued = false;
+    try {
+      // A gentle nudge, never a block: mail with no subject is more likely to go to spam.
+      if (needsSubjectPrompt(subject) && Platform.OS !== "web" && !(await askAboutEmptySubject())) {
+        subjectRef.current?.focus();
+        return;
+      }
+      // Undo send: close Compose now and post when the hold ends; the bar above the tabs offers Undo.
+      const draft: HeldDraft = { mailboxId: from, to, cc, subject, text, inReplyToId: replyTo, forwardOf, toolFiles: toolFiles.length ? toolFiles : undefined, files: files.length ? files : undefined };
+      let attachments: { filename: string; contentType: string; data: string }[] | undefined;
+      if (files.length) {
+        attachments = await Promise.all(files.map((f) => fileData(f)));
+      }
+      const input = { mailboxId: from, to: toList, cc: ccList.length ? ccList : undefined, subject: subject.trim(), text, inReplyToId: replyTo, ...(toolFiles.length ? { toolFiles: toolFiles.map((f) => f.token) } : {}), ...(attachments ? { attachments } : {}) };
+      const idempotencyKey = Crypto.randomUUID();
+      const hold = sendHold.hold({
+        seconds: undoSeconds,
+        send: () => api.send(input, idempotencyKey),
+        onSent: () => {
+          void qc.invalidateQueries({ queryKey: ["messages"] });
+          void qc.invalidateQueries({ queryKey: ["thread"] });
+          if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        },
+        onError: (e) => {
+          // Nothing typed is lost: the message goes back into Compose with the reason.
+          parkDraft(draft);
+          Alert.alert(tr("m.compose.couldn_t_send"), tr("m.compose.message_your_message_is_back_in_compose", { message: (e as Error).message || "Check your connection and try again." }), [
+            { text: tr("m.compose.open"), onPress: () => router.push({ pathname: "/compose", params: { restore: "1" } }) },
+          ]);
+        },
+      });
+      trackHeld({ hold, draft, label: recipientsLabel([...toList, ...ccList]) });
+      queued = true;
+      goBackOrInbox();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      if (!queued) {
+        sendingRef.current = false;
+        setSending(false);
+      }
     }
-    const input = { mailboxId: from, to: toList, cc: ccList.length ? ccList : undefined, subject: subject.trim(), text, inReplyToId: replyTo, ...(toolFiles.length ? { toolFiles: toolFiles.map((f) => f.token) } : {}), ...(attachments ? { attachments } : {}) };
-    const idempotencyKey = Crypto.randomUUID();
-    const hold = sendHold.hold({
-      seconds: undoSeconds,
-      send: () => api.send(input, idempotencyKey),
-      onSent: () => {
-        void qc.invalidateQueries({ queryKey: ["messages"] });
-        void qc.invalidateQueries({ queryKey: ["thread"] });
-        if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      },
-      onError: (e) => {
-        // Nothing typed is lost: the message goes back into Compose with the reason.
-        parkDraft(draft);
-        Alert.alert(tr("m.compose.couldn_t_send"), tr("m.compose.message_your_message_is_back_in_compose", { message: (e as Error).message || "Check your connection and try again." }), [
-          { text: tr("m.compose.open"), onPress: () => router.push({ pathname: "/compose", params: { restore: "1" } }) },
-        ]);
-      },
-    });
-    trackHeld({ hold, draft, label: recipientsLabel([...toList, ...ccList]) });
-    if (router.canGoBack()) router.back(); else router.replace("/inbox");
   };
 
   const attach = async () => {
@@ -148,26 +174,23 @@ export default function Compose() {
     await later.mutateAsync({ message: { mailboxId: from, to: toList, cc: ccList.length ? ccList : undefined, subject: subject.trim(), text, inReplyToId: replyTo }, when, key: Crypto.randomUUID() });
     success();
     setSheet(null);
-    if (Platform.OS === "web") globalThis.alert?.(tr("m.compose3.scheduled"));
-    else Alert.alert(tr("m.compose3.scheduled"), tr("m.compose3.scheduled_body"));
-    if (router.canGoBack()) router.back(); else router.replace("/inbox");
+    showQuickToast(tr("m.compose3.scheduled"));
+    goBackOrInbox();
   };
 
   const discard = () => {
-    if (!text.trim() && !to.trim() && !toolFiles.length && !files.length) return router.back();
-    if (Platform.OS === "web") return router.back();
-    Alert.alert(tr("m.compose.discard_this_message"), tr("m.compose.what_you_ve_written_will_be_lost"), [
-      { text: tr("m.compose.keep_writing"), style: "cancel" },
-      { text: tr("m.compose.discard"), style: "destructive", onPress: () => router.back() },
-    ]);
+    if (!text.trim() && !to.trim() && !cc.trim() && !subject.trim() && !toolFiles.length && !files.length) {
+      return goBackOrInbox();
+    }
+    setConfirmDiscard(true);
   };
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{
         title: replyTo ? tr("m.compose.reply") : forwardOf ? tr("m.compose.forward") : tr("m.compose.new_message"),
-        headerLeft: () => <Button variant="ghost" label={tr("m.compose.cancel")} onPress={discard} />,
-        headerRight: () => <Button label={tr("m.compose.send")} icon="send" onPress={submit} testID="send" style={{ minHeight: 44, paddingHorizontal: 14 }} />,
+        headerLeft: () => <Button variant="ghost" label={tr("m.compose.cancel")} onPress={discard} style={{ minHeight: 44 }} />,
+        headerRight: () => <Button label={tr("m.compose.send")} icon="send" onPress={submit} loading={sending} disabled={sending} testID="send" style={{ minHeight: 44, paddingHorizontal: 14 }} />,
       }} />
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl + space.xl, gap: space.lg }} keyboardShouldPersistTaps="handled">
         {mailboxes.length > 1 ? (
@@ -222,6 +245,19 @@ export default function Compose() {
         onPick={(r) => { putText(r.body); if (r.subject && !subject.trim()) setSubject(r.subject); }} />
       <SendLaterSheet visible={sheet === "later"} onClose={() => setSheet(null)} onSchedule={schedule} busy={later.isPending} blocked={laterBlocked} />
       {secureOn ? <SecureSheet visible={sheet === "secure"} onClose={() => setSheet(null)} initial={secretSeed} onLink={(link) => putText(link)} /> : null}
+      <ConfirmSheet
+        visible={confirmDiscard}
+        title={tr("m.compose.discard_this_message")}
+        body={tr("m.compose.what_you_ve_written_will_be_lost")}
+        confirmLabel={tr("m.compose.discard")}
+        cancelLabel={tr("m.compose.keep_writing")}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          goBackOrInbox();
+        }}
+        onClose={() => setConfirmDiscard(false)}
+        testID="compose-discard-sheet"
+      />
     </KeyboardAvoidingView>
   );
 }

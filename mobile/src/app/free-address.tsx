@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } fro
 import { router, Stack } from "expo-router";
 import { Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { useClaimFreeAddress, useFreeAddress, useFreeAddressCheck } from "@/lib/queries";
+import { useSession } from "@/lib/session";
 import { cleanLocalPart, localPartProblem } from "@/lib/mail-connect";
 import { colors, font, radius, space } from "@/theme";
 
@@ -12,6 +13,7 @@ import { colors, font, radius, space } from "@/theme";
  * are shown as they come ("is taken", "kept for Multies", the daily limits).
  */
 export default function FreeAddress() {
+  const { me } = useSession();
   const info = useFreeAddress();
   const claim = useClaimFreeAddress();
   const [local, setLocal] = useState<string | null>(null);
@@ -43,7 +45,21 @@ export default function FreeAddress() {
       </View>
     );
   }
-  if (!d.available) return <EmptyState icon="at-sign" title="Not in a sample workspace" body="Sample workspaces can't take a real address. Create a free account first." />;
+  if (!d.available) {
+    const flags = d as typeof d & { isDemo?: boolean; canClaim?: boolean };
+    const isDemo = flags.isDemo ?? Boolean(me?.organization?.isDemo);
+    const canClaim = flags.canClaim ?? (!me?.organization?.role || me.organization.role === "owner" || me.organization.role === "admin");
+    if (!isDemo && !canClaim) {
+      return (
+        <EmptyState
+          icon="lock"
+          title="Admins only"
+          body="Only workspace owners and admins can claim a free address for this workspace."
+        />
+      );
+    }
+    return <EmptyState icon="at-sign" title="Not in a sample workspace" body="Sample workspaces can't take a real address. Create a free account first." />;
+  }
 
   const value = local ?? d.suggestion;
   const submit = () => {

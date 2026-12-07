@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Pressable, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, Switch, Text, TextInput, View } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { ActionSheet, type SheetOption } from "./action-sheet";
@@ -67,7 +68,7 @@ export function useMailRowActions(hideRow?: (id: string, label: string, run: () 
     else { go(); showQuickToast(`Moved to ${name}`); }
   };
 
-  const fail = (what: string) => (e: Error) => { warning(); Alert.alert(`Couldn't ${what}`, e.message); };
+  const fail = (what: string) => (e: Error) => { warning(); showAlert(`Couldn't ${what}`, e.message); };
   const run = (m: MessageSummary, action: "archive" | "star" | "unstar" | "read" | "unread" | "trash") => {
     const go = () => act.mutate({ id: m.id, action }, { onError: fail(action === "trash" ? "move it to trash" : action === "read" || action === "unread" ? "change it" : action) });
     if ((action === "archive" || action === "trash") && hideRow) hideRow(m.id, action === "archive" ? "Archived" : "Moved to trash", go);
@@ -186,7 +187,7 @@ export function LabelSheet({ m, onClose }: { m: MessageSummary; onClose: () => v
             ? [...cur, ...removed.filter((r) => !cur.some((x) => x.toLowerCase() === r.toLowerCase()))]
             : cur.filter((x) => x.toLowerCase() !== l.toLowerCase()),
         );
-        Alert.alert("Couldn't change the label", e.message);
+        showAlert("Couldn't change the label", e.message);
       },
     });
   };

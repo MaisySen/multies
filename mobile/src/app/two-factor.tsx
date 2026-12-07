@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Button, Icon, TILE } from "@/components/ui";
@@ -14,6 +14,9 @@ export default function TwoFactor() {
   const [trust, setTrust] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   const submit = async () => {
     setError(null);
@@ -24,8 +27,14 @@ export default function TwoFactor() {
     catch (e) {
       warning();
       const err = e as { code?: string; message: string };
-      if (err.code === "invalid_two_factor_cookie") { setError(err.message); setTimeout(() => router.back(), 1500); }
-      else setError(err.message);
+      if (err.code === "invalid_two_factor_cookie") {
+        setError(err.message);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          if (typeof router.canGoBack === "function" && router.canGoBack()) router.back();
+          else router.replace("/sign-in");
+        }, 1500);
+      } else setError(err.message);
     } finally { setBusy(false); }
   };
 

@@ -74,25 +74,43 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (initialMode === "sample" || transportOverride) {
-        const t = endpoints(transportOverride ?? sample);
-        const who = await t.me().catch(() => null);
-        if (!cancelled) { setMe(who); setStatus(who ? "signedIn" : "signedOut"); }
-        return;
-      }
-      const savedMode = (await secureStorage.get(MODE_KEY).catch(() => null)) as Mode | null;
-      if (savedMode === "sample") { setMode("sample"); setMe(await endpoints(sample).me()); setStatus("signedIn"); return; }
-      const raw = await secureStorage.get(JAR_KEY).catch(() => null);
-      jarRef.current = raw ? (JSON.parse(raw) as Jar) : {};
-      if (!hasSession(jarRef.current)) { if (!cancelled) setStatus("signedOut"); return; }
       try {
-        const who = await endpoints(live).me();
-        if (!cancelled) { setMe(who); setStatus("signedIn"); }
-      } catch (err) {
-        // R33: offline, a timeout or a busy server at launch keeps the saved session and opens the
-        // app on cached mail. Only a definite answer that the session is gone signs out (the
-        // transport already asked for a fresh session before giving that answer).
-        if (!cancelled) setStatus(verdictFor(err, true) === "signOut" ? "signedOut" : "signedIn");
+        if (initialMode === "sample" || transportOverride) {
+          const t = endpoints(transportOverride ?? sample);
+          const who = await t.me().catch(() => null);
+          if (!cancelled) { setMe(who); setStatus(who ? "signedIn" : "signedOut"); }
+          return;
+        }
+        const savedMode = (await secureStorage.get(MODE_KEY).catch(() => null)) as Mode | null;
+        if (savedMode === "sample") {
+          const who = await endpoints(sample).me();
+          if (!cancelled) { setMode("sample"); setMe(who); setStatus("signedIn"); }
+          return;
+        }
+        const raw = await secureStorage.get(JAR_KEY).catch(() => null);
+        let parsed: Jar = {};
+        if (raw) {
+          try {
+            const obj = JSON.parse(raw) as unknown;
+            if (obj && typeof obj === "object" && !Array.isArray(obj)) parsed = obj as Jar;
+            else await secureStorage.remove(JAR_KEY).catch(() => {});
+          } catch {
+            await secureStorage.remove(JAR_KEY).catch(() => {});
+          }
+        }
+        jarRef.current = parsed;
+        if (!hasSession(jarRef.current)) { if (!cancelled) setStatus("signedOut"); return; }
+        try {
+          const who = await endpoints(live).me();
+          if (!cancelled) { setMe(who); setStatus("signedIn"); }
+        } catch (err) {
+          // R33: offline, a timeout or a busy server at launch keeps the saved session and opens the
+          // app on cached mail. Only a definite answer that the session is gone signs out (the
+          // transport already asked for a fresh session before giving that answer).
+          if (!cancelled) setStatus(verdictFor(err, true) === "signOut" ? "signedOut" : "signedIn");
+        }
+      } catch {
+        if (!cancelled) setStatus("signedOut");
       }
     })();
     return () => { cancelled = true; };
@@ -165,12 +183,19 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
       setStatus("signedOut");
     },
     async deleteAccount(password) {
-      if (mode === "sample") { await clearLocal(); setMode("live"); setStatus("signedOut"); return; }
+      if (mode === "sample") {
+        await clearLocal();
+        await clearLock().catch(() => {});
+        setMode("live");
+        setStatus("signedOut");
+        return;
+      }
       await endpoints(live).deleteAccount(password || undefined);
       // The server removed the account with its push devices and ended the session. Forget this
       // phone's token and every cached item without calling the server again.
       await unregisterPush(null).catch(() => {});
       await clearLocal();
+      await clearLock().catch(() => {});
       await kv().clear().catch(() => {});
       setStatus("signedOut");
     },

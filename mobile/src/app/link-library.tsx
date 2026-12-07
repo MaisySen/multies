@@ -11,7 +11,7 @@ import { m4s } from "@/components/m4-ui";
 import { useLinkLibrary } from "@/lib/mpar5-queries";
 import { openWeb } from "@/lib/web-open";
 import { success, tick, warning } from "@/lib/haptics";
-import { colors, font, radius, space } from "@/theme";
+import { colors, font, radius, space, TOUCH } from "@/theme";
 
 export default function LinkLibraryScreen() {
   const insets = useSafeAreaInsets();
@@ -76,7 +76,13 @@ export default function LinkLibraryScreen() {
             testID="lib-search-input"
           />
           {search ? (
-            <Pressable onPress={() => setSearch("")} hitSlop={8}>
+            <Pressable
+              onPress={() => setSearch("")}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              testID="lib-search-clear"
+              style={st.clearBtn}
+            >
               <Icon name="x" size={16} color={colors.muted} />
             </Pressable>
           ) : null}
@@ -164,8 +170,9 @@ export default function LinkLibraryScreen() {
 const st = StyleSheet.create({
   searchRow: {
     flexDirection: "row", alignItems: "center", gap: space.sm,
-    backgroundColor: colors.elevated, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 40,
+    backgroundColor: colors.elevated, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: TOUCH,
   },
+  clearBtn: { minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
   rowAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
   input: {
     color: colors.fg, fontSize: 15, minHeight: 44, paddingHorizontal: space.md,

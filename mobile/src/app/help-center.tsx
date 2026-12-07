@@ -121,7 +121,11 @@ export default function HelpCenterScreen() {
         </View>
 
         {tab === "articles" ? (
-          articles.length === 0 ? (
+          articlesQ.isPending ? (
+            <Loading label="Loading articles" rows={4} variant="task" />
+          ) : articlesQ.isError ? (
+            <Problem q={articlesQ} what="Articles" testID="hc-articles" />
+          ) : articles.length === 0 ? (
             <View style={{ padding: space.lg }}>
               <EmptyState icon="doc" title="No articles yet" body="Publish help articles on web to appear here." />
             </View>
@@ -130,6 +134,7 @@ export default function HelpCenterScreen() {
               <Text style={st.sectionLabel}>{`${tr("m.mpar4.help_center_articles")} (${articles.length})`}</Text>
               {articles.map((a) => {
                 const isPublished = a.status === "published";
+                const articleBusy = actions.updateArticle.isPending && actions.updateArticle.variables?.id === a.id;
                 return (
                   <Card key={a.id} style={st.itemCard}>
                     <View style={st.rowBetween}>
@@ -145,6 +150,8 @@ export default function HelpCenterScreen() {
                         <Button
                           label={isPublished ? tr("m.mpar4.sites_unpublish") : tr("m.mpar4.sites_publish")}
                           variant={isPublished ? "secondary" : "primary"}
+                          loading={articleBusy}
+                          disabled={articleBusy}
                           onPress={() =>
                             actions.updateArticle.mutate(
                               {
@@ -163,6 +170,10 @@ export default function HelpCenterScreen() {
               })}
             </View>
           )
+        ) : questionsQ.isPending ? (
+          <Loading label="Loading questions" rows={4} variant="task" />
+        ) : questionsQ.isError ? (
+          <Problem q={questionsQ} what="Questions" testID="hc-questions" />
         ) : questions.length === 0 ? (
           <View style={{ padding: space.lg }}>
             <EmptyState icon="life-buoy" title="No questions yet" body="Customer Q&A submissions appear here for moderation and answers." />
@@ -172,6 +183,9 @@ export default function HelpCenterScreen() {
             <Text style={st.sectionLabel}>{`${tr("m.mpar4.help_center_questions")} (${questions.length})`}</Text>
             {questions.map((q) => {
               const answering = replyOpenId === q.id;
+              const moderatingThis = actions.moderateQuestion.isPending && actions.moderateQuestion.variables?.id === q.id;
+              const publishingThis = moderatingThis && actions.moderateQuestion.variables?.status === "published";
+              const hidingThis = moderatingThis && actions.moderateQuestion.variables?.status === "hidden";
               return (
                 <Card key={q.id} style={st.itemCard}>
                   <View style={st.rowBetween}>
@@ -190,6 +204,8 @@ export default function HelpCenterScreen() {
                       {q.status !== "published" ? (
                         <Button
                           label="Publish"
+                          loading={publishingThis}
+                          disabled={moderatingThis}
                           onPress={() =>
                             actions.moderateQuestion.mutate(
                               { id: q.id, status: "published" },
@@ -203,6 +219,8 @@ export default function HelpCenterScreen() {
                         <Button
                           label="Hide"
                           variant="secondary"
+                          loading={hidingThis}
+                          disabled={moderatingThis}
                           onPress={() =>
                             actions.moderateQuestion.mutate(
                               { id: q.id, status: "hidden" },

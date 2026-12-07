@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Alert, AppState, Text, View } from "react-native";
+import { AppState, Text, View } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CommandQueue, OFFLINE_SYNC_TEXT, apiExecutor, setCommandQueue, useWaitingCount, waitingLabel } from "@/lib/command-queue";
@@ -40,7 +41,7 @@ export function useCommandQueueRunner() {
         if (r.rejected.length) {
           warning();
           const n = r.rejected.length;
-          Alert.alert(n === 1 ? "One change couldn't be saved" : `${n} changes couldn't be saved`, r.rejected[0].error.message);
+          showAlert(n === 1 ? "One change couldn't be saved" : `${n} changes couldn't be saved`, r.rejected[0].error.message);
         }
       });
     }).catch(() => {});

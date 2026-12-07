@@ -1,7 +1,8 @@
 /**
  * M1 (1.10.9): small pieces the Mail merge, Mail archive and Sync screens share.
  */
-import { Alert, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
+import { confirmAction } from "@/lib/web-alert";
 import { router } from "expo-router";
 import { Button, EmptyState, Icon } from "./ui";
 import { toolFeatureOn, useWebConfig } from "@/lib/web-config";
@@ -12,10 +13,7 @@ import { tr } from "@/i18n";
 
 /** Asks first, then runs. Cancel does nothing. */
 export function confirmThen(title: string, body: string, action: string, run: () => void, destructive = false) {
-  Alert.alert(title, body, [
-    { text: tr("m.more.cancel"), style: "cancel" },
-    { text: action, style: destructive ? "destructive" : "default", onPress: run },
-  ]);
+  confirmAction(title, body, action, run, destructive, tr("m.more.cancel"));
 }
 
 /** The plain note and button for what stays on the web. */

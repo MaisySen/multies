@@ -79,6 +79,16 @@ export async function offlinePage(store: KV, page: MessagePage, mailboxIds?: rea
   return { ...page, messages };
 }
 
+function parseCached<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { v?: T };
+    return parsed && typeof parsed === "object" && "v" in parsed && parsed.v !== undefined ? parsed.v : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Searches mail already on the phone, for when there's no connection. PRIV1b (P53): only mail in the mailboxes
  * of the current overview (`mailboxIds`, else the saved overview), so a share taken away is not searched.
@@ -90,20 +100,23 @@ export async function searchCache(store: KV, query: string, mailboxIds?: readonl
   if (!allowed.size) return [];
   const seen = new Map<string, MessageSummary>();
   for (const k of await store.keys("list:")) {
-    const hit = await store.get(k);
-    if (!hit) continue;
-    for (const m of (JSON.parse(hit) as { v: MessagePage }).v.messages) seen.set(m.id, m);
+    const page = parseCached<MessagePage>(await store.get(k));
+    if (!Array.isArray(page?.messages)) continue;
+    for (const m of page.messages) {
+      if (m && typeof m.id === "string") seen.set(m.id, m);
+    }
   }
   for (const k of await store.keys("thread:")) {
-    const hit = await store.get(k);
-    if (!hit) continue;
-    for (const m of (JSON.parse(hit) as { v: ThreadView }).v.thread) {
+    const view = parseCached<ThreadView>(await store.get(k));
+    if (!Array.isArray(view?.thread)) continue;
+    for (const m of view.thread) {
+      if (!m || typeof m.id !== "string") continue;
       const prev = seen.get(m.id);
-      seen.set(m.id, { ...(prev ?? m), snippet: m.text.slice(0, 200) });
+      seen.set(m.id, { ...(prev ?? m), snippet: typeof m.text === "string" ? m.text.slice(0, 200) : (prev?.snippet ?? m.snippet ?? "") });
     }
   }
   return [...seen.values()]
     .filter((m) => allowed.has(m.mailboxId))
-    .filter((m) => [m.subject, m.snippet, m.from.address, m.from.name ?? ""].join(" ").toLowerCase().includes(q))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .filter((m) => [m.subject, m.snippet, m.from?.address ?? "", m.from?.name ?? ""].join(" ").toLowerCase().includes(q))
+    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 }

@@ -63,7 +63,7 @@ export function useDriveTags(enabled = true) {
 
 export function useDriveDetail(id: string | null, trashed = false) {
   const api = useDrive();
-  return useQuery({ queryKey: driveKeys.detail(id ?? ""), enabled: !!id, queryFn: () => api.detail(id!, trashed), retry: (n, e) => { const s = (e as { status?: number })?.status; return !s || (s >= 500 && n < 2); } });
+  return useQuery({ queryKey: driveKeys.detail(id ?? ""), enabled: !!id, queryFn: () => api.detail(id!, trashed), retry: (n, e) => { const s = (e as { status?: number })?.status; return (!s || s >= 500) && n < 2; } });
 }
 
 export function useDriveActions() {

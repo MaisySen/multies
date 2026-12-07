@@ -51,6 +51,7 @@ export default function SitePageDetailScreen() {
   const { page, site } = q.data;
   const status = sitePageStatus(page);
   const canEdit = !!site?.canEdit;
+  const busy = actions.publishPage.isPending || actions.unpublishPage.isPending || actions.savePage.isPending;
 
   return (
     <View style={st.screen} testID="site-page-detail">
@@ -70,6 +71,7 @@ export default function SitePageDetailScreen() {
                 label={tr("m.mpar4.sites_publish")}
                 onPress={() => actions.publishPage.mutate(page.id, { onError: (e) => Alert.alert("Couldn't publish page", e.message) })}
                 loading={actions.publishPage.isPending}
+                disabled={busy}
                 style={{ flex: 1 }}
                 testID="site-publish-btn"
               />
@@ -78,6 +80,8 @@ export default function SitePageDetailScreen() {
                   label={tr("m.mpar4.sites_unpublish")}
                   variant="secondary"
                   onPress={() => actions.unpublishPage.mutate(page.id, { onError: (e) => Alert.alert("Couldn't unpublish page", e.message) })}
+                  loading={actions.unpublishPage.isPending}
+                  disabled={busy}
                   style={{ flex: 1 }}
                   testID="site-unpublish-btn"
                 />
@@ -92,11 +96,11 @@ export default function SitePageDetailScreen() {
             <Field label="Description" value={description} onChangeText={setDescription} multiline testID="site-page-desc-input" />
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={font.body}>Allow visitor comments</Text>
-              <Switch value={commentsOn} onValueChange={setCommentsOn} />
+              <Switch value={commentsOn} onValueChange={setCommentsOn} accessibilityLabel="Allow visitor comments" />
             </View>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={font.body}>Members can preview draft</Text>
-              <Switch value={membersCanView} onValueChange={setMembersCanView} />
+              <Switch value={membersCanView} onValueChange={setMembersCanView} accessibilityLabel="Members can preview draft" />
             </View>
             <Button
               label="Save draft"
@@ -110,6 +114,7 @@ export default function SitePageDetailScreen() {
                 )
               }
               loading={actions.savePage.isPending}
+              disabled={busy}
               testID="site-save-draft-btn"
             />
           </Card>

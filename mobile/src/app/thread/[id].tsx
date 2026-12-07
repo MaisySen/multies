@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Badge, Banner, Button, EmptyState, Icon, IconButton, Loading } from "@/components/ui";
 import { InsetGroup, GroupRow, SpringIn } from "@/components/grouped";
+import { ActionSheet } from "@/components/action-sheet";
 import { ScreenErrorBoundary } from "@/components/error-boundary";
 import { useAgents, useMessageAction, useTaskMutations, useThread } from "@/lib/queries";
 import { useOffline } from "@/lib/offline";
@@ -55,21 +56,49 @@ function ThreadBody() {
   const thread = view?.thread ?? [];
   const last = thread[thread.length - 1] ?? msg;
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [confirmTrash, setConfirmTrash] = useState(false);
+  const actingRef = useRef(false);
+  const makingTaskRef = useRef(false);
   const pushed = canGoBack();
 
-  const act = (a: "archive" | "star" | "unstar" | "unread" | "trash") => {
-    if (!msg) return;
+  const runAct = (a: "archive" | "star" | "unstar" | "unread" | "trash") => {
+    if (!msg || action.isPending || actingRef.current) return;
+    actingRef.current = true;
     if (a === "trash") warning(); else if (a === "archive") success(); else tick();
     action.mutate({ id: msg.id, action: a }, {
-      onSuccess: () => { if (a === "archive" || a === "trash" || a === "unread") router.back(); },
+      onSuccess: () => {
+        if (a === "archive" || a === "trash" || a === "unread") {
+          if (pushed) router.back();
+          else router.replace("/inbox");
+        }
+      },
       onError: (e) => { warning(); Alert.alert(tr("m.thread.that_didn_t_work"), e.message); },
+      onSettled: () => { actingRef.current = false; },
     });
+  };
+
+  const act = (a: "archive" | "star" | "unstar" | "unread" | "trash") => {
+    if (!msg || action.isPending || actingRef.current) return;
+    if (a === "trash") {
+      warning();
+      if (Platform.OS === "web") {
+        setConfirmTrash(true);
+        return;
+      }
+      Alert.alert(tr("m.thread.move_to_trash"), msg.subject || tr("m.thread.no_subject"), [
+        { text: tr("common.cancel"), style: "cancel" },
+        { text: tr("m.thread.move_to_trash"), style: "destructive", onPress: () => runAct("trash") },
+      ]);
+      return;
+    }
+    runAct(a);
   };
 
   // One call: the server takes the title from the subject, the notes from the newest message and
   // links the task to this thread, so replies show on the task.
   const makeTask = async () => {
-    if (!msg) return;
+    if (!msg || tasks.fromEmail.isPending || makingTaskRef.current) return;
+    makingTaskRef.current = true;
     try {
       const t = await tasks.fromEmail.mutateAsync({ messageId: msg.id });
       success();
@@ -77,6 +106,8 @@ function ThreadBody() {
     } catch (e) {
       warning();
       Alert.alert(tr("m.thread.couldn_t_make_the_task"), (e as Error).message);
+    } finally {
+      makingTaskRef.current = false;
     }
   };
 
@@ -99,9 +130,9 @@ function ThreadBody() {
           <View style={{ flex: 1 }} />
           {msg ? (
             <View style={{ flexDirection: "row", alignItems: "center", paddingRight: space.xs }}>
-              <IconButton icon="archive" label={tr("m.thread.archive")} onPress={() => act("archive")} testID="archive" />
-              <IconButton icon="star" label={msg.isStarred ? tr("m.thread.remove_star") : tr("m.thread.star")} color={msg.isStarred ? colors.warn : colors.fg} onPress={() => act(msg.isStarred ? "unstar" : "star")} testID="star" />
-              <IconButton icon="trash-2" label={tr("m.thread.move_to_trash")} onPress={() => act("trash")} testID="trash" />
+              <IconButton icon="archive" label={tr("m.thread.archive")} disabled={action.isPending} onPress={() => act("archive")} testID="archive" />
+              <IconButton icon="star" label={msg.isStarred ? tr("m.thread.remove_star") : tr("m.thread.star")} color={msg.isStarred ? colors.warn : colors.fg} disabled={action.isPending} onPress={() => act(msg.isStarred ? "unstar" : "star")} testID="star" />
+              <IconButton icon="trash-2" label={tr("m.thread.move_to_trash")} disabled={action.isPending} onPress={() => act("trash")} testID="trash" />
               <IconButton icon="more-horizontal" label={tr("m.thread.more_copy_share_translate")} testID="thread-more"
                 onPress={() => { const tail = thread[thread.length - 1] ?? msg; const body = bodyText(tail); openQuickActions({ title: msg.subject || tr("m.thread.no_subject"), subtitle: displayName(tail.from), text: [msg.subject, body].filter(Boolean).join("\n\n"), link: firstLink(body) }); }} />
             </View>
@@ -139,7 +170,7 @@ function ThreadBody() {
           </View>
           {msg?.threadId ? <ThreadTeam threadId={msg.threadId} /> : null}
           <InsetGroup header={tr("m.thread.from_this_email")}>
-            {FEATURES.tasks ? <GroupRow icon="check-square" tile="blue" label={tr("m.thread.make_a_task_from_this_email")} onPress={makeTask} testID="make-task" value={tasks.fromEmail.isPending ? tr("m.thread.making") : undefined} /> : null}
+            {FEATURES.tasks ? <GroupRow icon="check-square" tile="blue" label={tr("m.thread.make_a_task_from_this_email")} onPress={tasks.fromEmail.isPending ? undefined : makeTask} testID="make-task" value={tasks.fromEmail.isPending ? tr("m.thread.making") : undefined} /> : null}
             {msg ? <View style={{ padding: space.md }}><StartMeetingButton source={{ type: "thread", id: msg.threadId }} title={msg.subject || undefined} /></View> : null}
           </InsetGroup>
         </ScrollView>
@@ -151,18 +182,27 @@ function ThreadBody() {
             <BarButton icon="users" label={tr("m.thread.reply_all")} testID="reply-all" onPress={() => router.push({ pathname: "/compose", params: { replyTo: last.id, all: "1" } })} />
           ) : null}
           <BarButton icon="corner-up-right" label={tr("m.thread.forward")} testID="forward" onPress={() => router.push({ pathname: "/compose", params: { forward: last.id } })} />
-          <BarButton icon="mail" label={tr("m.thread.mark_unread")} testID="mark-unread" onPress={() => act("unread")} />
+          <BarButton icon="mail" label={tr("m.thread.mark_unread")} testID="mark-unread" disabled={action.isPending} onPress={() => act("unread")} />
         </View>
       ) : null}
+      <ActionSheet
+        visible={confirmTrash}
+        title={tr("m.thread.move_to_trash")}
+        subtitle={msg?.subject || tr("m.thread.no_subject")}
+        options={[{ id: "trash", label: tr("m.thread.move_to_trash"), icon: "trash-2", destructive: true }]}
+        testID="trash-confirm-sheet"
+        onSelect={() => { setConfirmTrash(false); runAct("trash"); }}
+        onClose={() => setConfirmTrash(false)}
+      />
     </View>
   );
 }
 
 /** A 44 pt target with a 36 pt round fill and a 20 pt icon, label under it (measured composer toolbar). */
-function BarButton({ icon, label, onPress, testID, primary }: { icon: "corner-up-left" | "corner-up-right" | "users" | "mail"; label: string; onPress: () => void; testID?: string; primary?: boolean }) {
+function BarButton({ icon, label, onPress, testID, primary, disabled }: { icon: "corner-up-left" | "corner-up-right" | "users" | "mail"; label: string; onPress: () => void; testID?: string; primary?: boolean; disabled?: boolean }) {
   return (
-    <Pressable onPress={() => { tick(); onPress(); }} testID={testID} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}
-      style={({ pressed }) => [t.barBtn, pressed && { opacity: 0.6, transform: [{ scale: 0.96 }] }]}>
+    <Pressable onPress={() => { tick(); onPress(); }} disabled={disabled} testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} hitSlop={4}
+      style={({ pressed }) => [t.barBtn, pressed && !disabled && { opacity: 0.6, transform: [{ scale: 0.96 }] }, disabled && { opacity: 0.5 }]}>
       <View style={[t.barFill, primary && { backgroundColor: colors.brandFill }]}><Icon name={icon} size={20} color={primary ? colors.brandFg : colors.fg} /></View>
       <Text style={[t.barLabel, primary && { color: colors.brand, fontWeight: "600" }]} numberOfLines={1}>{label}</Text>
     </Pressable>

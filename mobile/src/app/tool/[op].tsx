@@ -314,12 +314,26 @@ export default function ToolScreen() {
     catch (e) { Alert.alert("Couldn't get the file", (e as Error)?.message || "Try again."); return null; }
     finally { setFetching(false); }
   };
-  const doOpen = async (job: ToolJob) => { const f = await getFile(job); if (f) await openFile(f).catch(() => {}); };
-  const doShare = async (job: ToolJob) => { const f = await getFile(job); if (f) await shareFile(f).catch(() => {}); };
+  const doOpen = async (job: ToolJob) => {
+    const f = await getFile(job);
+    if (!f) return;
+    try { await openFile(f); }
+    catch (e) { Alert.alert("Couldn't open the file", (e as Error)?.message || "Try again."); }
+  };
+  const doShare = async (job: ToolJob) => {
+    const f = await getFile(job);
+    if (!f) return;
+    try { await shareFile(f); }
+    catch (e) { Alert.alert("Couldn't share the file", (e as Error)?.message || "Try again."); }
+  };
   const doSave = async (job: ToolJob) => {
     const f = await getFile(job);
     if (!f) return;
-    if (Platform.OS === "ios") { await Share.share({ url: f.uri }).catch(() => {}); return; }
+    if (Platform.OS === "ios") {
+      try { await Share.share({ url: f.uri }); }
+      catch (e) { Alert.alert("Couldn't save", (e as Error)?.message || "Try again."); }
+      return;
+    }
     try { if (await saveToPhone(f, job.name, def.contentType)) { success(); setNotice(`Saved ${job.name}.`); } }
     catch { Alert.alert("Couldn't save", "Choose another folder and try again."); }
   };
@@ -495,20 +509,20 @@ function ResultCard({ job, before, level, fetching, chainable, onOpen, onSave, o
         <Button label={fetching ? "Getting the file" : "Open"} icon="eye" loading={fetching} onPress={onOpen} testID="tool-open" />
         <View style={{ flexDirection: "row", gap: space.sm }}>
           {Platform.OS === "ios" ? (
-            <Button variant="secondary" label="Save or share" icon="download" onPress={onShare} testID="tool-share" style={{ flex: 1 }} />
+            <Button variant="secondary" label="Save or share" icon="download" disabled={fetching} onPress={onShare} testID="tool-share" style={{ flex: 1 }} />
           ) : (
             <>
-              <Button variant="secondary" label="Save" icon="download" onPress={onSave} testID="tool-save" style={{ flex: 1 }} />
-              <Button variant="secondary" label="Share" icon="send" onPress={onShare} testID="tool-share" style={{ flex: 1 }} />
+              <Button variant="secondary" label="Save" icon="download" disabled={fetching} onPress={onSave} testID="tool-save" style={{ flex: 1 }} />
+              <Button variant="secondary" label="Share" icon="send" disabled={fetching} onPress={onShare} testID="tool-share" style={{ flex: 1 }} />
             </>
           )}
         </View>
-        <Button variant="secondary" label="Attach to a new email" icon="mail" onPress={onAttach} testID="tool-attach" />
+        <Button variant="secondary" label="Attach to a new email" icon="mail" disabled={fetching} onPress={onAttach} testID="tool-attach" />
         <Text style={{ color: colors.subtle, fontSize: 12.5 }}>{`${job.bytes ? `${sizeLabel(job.bytes)}. ` : ""}Kept for an hour, then deleted.`}</Text>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
         {chainable ? (
-          <Pressable onPress={onChain} accessibilityRole="button" testID="tool-chain" style={{ minHeight: TOUCH, justifyContent: "center", flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <Pressable disabled={fetching} onPress={onChain} accessibilityRole="button" accessibilityState={{ disabled: fetching }} testID="tool-chain" style={{ minHeight: TOUCH, justifyContent: "center", flexDirection: "row", alignItems: "center", gap: 4, opacity: fetching ? 0.5 : 1 }}>
             <Text style={{ color: colors.brand, fontSize: 15, fontWeight: "600" }}>Use in another tool</Text>
             <Icon name="arrow-right" size={15} color={colors.brand} />
           </Pressable>

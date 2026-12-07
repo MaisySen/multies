@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { shouldRetry } from "@/lib/retry";
 import { Platform, View } from "react-native";
 import { Stack, router, usePathname } from "expo-router";
@@ -65,6 +65,14 @@ function Navigator({ client }: { client: QueryClient }) {
   // M4: Lock Multies (Face ID, fingerprint or PIN), set in Settings > Security.
   const lock = useAppLock(status === "signedIn");
 
+  const prevStatusRef = useRef(status);
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = status;
+    if (prev !== "twoFactor" && status === "twoFactor" && pathname !== "/two-factor") {
+      router.replace("/two-factor" as never);
+    }
+  }, [status, pathname]);
   useEffect(() => { if (pathname) recordOtaScreen(pathname); }, [pathname]);
   useEffect(() => { if (status !== "loading") SplashScreen.hideAsync().catch(() => {}); }, [status]);
   // Never show one account's mail to another session.

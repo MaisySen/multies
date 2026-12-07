@@ -6,11 +6,12 @@ import { Badge, Banner, Button, EmptyState, Segmented, Skeleton } from "@/compon
 import { LinkText, NetworkMark, openPost, plainError, Section, useKeyboardLift } from "@/components/social";
 import { ago } from "@/lib/social";
 import {
-  INBOX_KIND_LABEL, NOTE_MAX, REPLY_MAX, assignChoices, assigneeLine, fillSavedReply, networkLabel, replyWindow, whoWrote,
+  INBOX_KIND_LABEL, NOTE_MAX, REPLY_MAX, assignChoices, assigneeLine, fillSavedReply, inboxQuery, networkLabel, replyWindow, whoWrote,
   type InboxListResponse, type InboxNoteView,
 } from "@/lib/social-inbox";
-import { useInboxActions, useInboxThread, useSavedReplies } from "@/lib/social-queries";
-import { useQueryClient } from "@tanstack/react-query";
+import { inboxKeys, inboxOff, useInboxActions, useInboxThread, useSavedReplies } from "@/lib/social-queries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "@/lib/session";
 import { useOffline } from "@/lib/offline";
 import { useNow } from "@/lib/use-now";
 import { success, tick, warning } from "@/lib/haptics";
@@ -39,8 +40,17 @@ export default function InboxItem() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  // Who I am, the people and whether I manage come with the list; the thread read does not repeat them.
-  const list = qc.getQueriesData<InboxListResponse>({ queryKey: ["social", "inbox", "list"] }).map(([, d]) => d).find(Boolean);
+  // Fetch inbox metadata when opened directly from a deep link or reload without a cached list query.
+  const { api } = useSession();
+  const cachedList = qc.getQueriesData<InboxListResponse>({ queryKey: ["social", "inbox", "list"] }).map(([, d]) => d).find(Boolean);
+  const metaQ = useQuery({
+    queryKey: inboxKeys.list("all"),
+    enabled: !cachedList,
+    queryFn: () => api.socialInbox(inboxQuery("all")),
+    staleTime: 60_000,
+    retry: (n, e) => !inboxOff(e) && n < 2,
+  });
+  const list = cachedList ?? metaQ.data;
   const me = list?.me ?? "";
   const canManage = !!list?.canManage;
   const people = list?.people ?? [];
@@ -133,7 +143,7 @@ export default function InboxItem() {
                   </Pressable>
                 ))}
               </View>
-            ) : <Text style={[font.small, { color: colors.muted }]}>Only owners and admins can hand a conversation to someone else.</Text>}
+            ) : !list && metaQ.isPending ? null : <Text style={[font.small, { color: colors.muted }]}>Only owners and admins can hand a conversation to someone else.</Text>}
           </View>
         </Section>
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import { ActionSheet, type SheetOption } from "./action-sheet";
 import { useAssignees, useTaskMutations } from "@/lib/queries";
 import { TASK_MENU, command, commandTitle, createHandlers, type CommandId } from "@/lib/commands";
@@ -42,7 +43,7 @@ export function TaskActions({
   const close = () => { setField(null); setNewLabel(""); onClose(); };
   const save = (patch: TaskPatch) => {
     tick();
-    update.mutate({ id: task.id, patch }, { onError: (e) => Alert.alert("That didn't save", e.message) });
+    update.mutate({ id: task.id, patch }, { onError: (e) => showAlert("That didn't save", e.message) });
     close();
   };
   const handlers = createHandlers({ navigate: () => {}, openWeb: () => {}, pickTaskField: (f) => setField(f) });

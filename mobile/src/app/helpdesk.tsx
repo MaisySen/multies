@@ -21,6 +21,7 @@ const VIEW_LABELS: Record<TicketView, string> = {
   unassigned: "Unassigned",
   breaching: "Breaching",
   solved: "Solved",
+  all: "All",
 };
 
 const PRIORITY_TONE: Record<TicketPriority, "neutral" | "brand" | "warn" | "bad"> = {

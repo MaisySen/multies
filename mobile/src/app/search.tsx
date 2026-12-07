@@ -16,7 +16,7 @@ import {
 } from "@/lib/global-search";
 import { openWebPath, plainProblem, useGlobalSearch } from "@/lib/docs-queries";
 import type { MessageSummary } from "@/api/types";
-import { colors, space } from "@/theme";
+import { colors, space, TOUCH } from "@/theme";
 import { tr } from "@/i18n";
 
 /**
@@ -182,7 +182,8 @@ export default function Search() {
             placeholderTextColor={colors.subtle} selectionColor={colors.brand} accessibilityLabel={tr("m.search.search")} returnKeyType="search" autoCapitalize="none" autoCorrect={false} onSubmitEditing={remember}
             style={st.input} />
           {text ? (
-            <Pressable onPress={() => { tick(); setText(""); setQ(""); setChoice("all"); input.current?.focus(); }} accessibilityRole="button" accessibilityLabel={tr("m.search.clear_search")} hitSlop={10} testID="search-clear">
+            <Pressable onPress={() => { tick(); setText(""); setQ(""); setChoice("all"); input.current?.focus(); }} accessibilityRole="button" accessibilityLabel={tr("m.search.clear_search")}
+              style={st.clear} testID="search-clear">
               <Icon name="x" size={18} color={colors.subtle} />
             </Pressable>
           ) : null}
@@ -222,11 +223,12 @@ function Group({ icon, title, count }: { icon: (typeof TYPE_ICON)[keyof typeof T
 const st = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "center", gap: space.sm, height: 44, borderRadius: 12, paddingHorizontal: space.md, backgroundColor: colors.elevated },
   input: { flex: 1, color: colors.fg, fontSize: 17, height: 44 },
+  clear: { minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
   headRow: { flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: space.xl, marginBottom: 7 },
   row: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: colors.surface },
   sepTop: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
   chips: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.sm },
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingHorizontal: space.md, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong, backgroundColor: colors.surface },
+  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH, paddingHorizontal: space.md, borderRadius: TOUCH / 2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineStrong, backgroundColor: colors.surface },
   fixed: { color: colors.subtle, fontSize: 14, marginHorizontal: space.xl, marginTop: space.md },
   more: { minHeight: 44, justifyContent: "center", marginHorizontal: space.xl },
 });

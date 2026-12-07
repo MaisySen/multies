@@ -7,6 +7,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { ConfirmSheet } from "@/components/social";
 import { tr } from "@/i18n";
 import { editableFields, formatCellValue, rowTitle, type TableRow } from "@/lib/mpar4";
 import { useTableActions, useTableDetail, useTableRows } from "@/lib/mpar4-queries";
@@ -23,6 +24,7 @@ export default function TableDetailScreen() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<TableRow | null>(null);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const header = <ScreenHeader title={detail.data?.table.title ?? tr("m.mpar4.tables_title")} />;
   if (detail.isPending) {
@@ -45,14 +47,18 @@ export default function TableDetailScreen() {
   const { table, fields, views } = detail.data;
   const editable = editableFields(fields);
   const rows = rowsQuery.data?.rows ?? [];
+  const saving = actions.createRow.isPending || actions.updateRow.isPending;
+  const deleting = actions.deleteRows.isPending;
 
   const openEditor = (r: TableRow | null) => {
+    setConfirmDelete(false);
     setEditing(r);
     setAdding(!r);
     setDraft(r ? { ...r.values } : {});
   };
 
   const saveDraft = async () => {
+    if (saving || deleting) return;
     const cells: Record<string, unknown> = {};
     for (const f of editable) {
       const val = draft[f.id];
@@ -170,26 +176,30 @@ export default function TableDetailScreen() {
               );
             })}
             <View style={{ flexDirection: "row", gap: space.sm }}>
-              <Button label={tr("m.mpar4.tables_save_row")} onPress={() => void saveDraft()} style={{ flex: 1 }} testID="table-save-row-btn" />
+              <Button
+                label={tr("m.mpar4.tables_save_row")}
+                onPress={() => void saveDraft()}
+                loading={saving}
+                disabled={deleting}
+                style={{ flex: 1 }}
+                testID="table-save-row-btn"
+              />
               {editing ? (
                 <Button
                   label="Delete"
                   variant="danger"
-                  onPress={async () => {
-                    try {
-                      await actions.deleteRows.mutateAsync([editing.id]);
-                      setEditing(null);
-                    } catch (e) {
-                      Alert.alert("Couldn't delete row", e instanceof Error ? e.message : "Try again.");
-                    }
-                  }}
+                  loading={deleting}
+                  disabled={saving}
+                  onPress={() => setConfirmDelete(true)}
                   testID="table-delete-row-btn"
                 />
               ) : null}
               <Button
                 label="Cancel"
                 variant="secondary"
+                disabled={saving || deleting}
                 onPress={() => {
+                  setConfirmDelete(false);
                   setAdding(false);
                   setEditing(null);
                 }}
@@ -201,6 +211,8 @@ export default function TableDetailScreen() {
 
         {rowsQuery.isPending ? (
           <Loading label="Loading rows" rows={4} variant="task" />
+        ) : rowsQuery.isError ? (
+          <Problem q={rowsQuery} what="Table rows" testID="table-rows" />
         ) : rows.length ? (
           rows.map((r) => (
             <Pressable key={r.id} onPress={() => table.canEdit && openEditor(r)} testID={`table-row-${r.id}`}>
@@ -226,6 +238,28 @@ export default function TableDetailScreen() {
           <EmptyState icon="columns" title="No matching rows" body="Add a row or clear your filter." />
         )}
       </ScrollView>
+      <ConfirmSheet
+        visible={confirmDelete && !!editing}
+        title={editing ? `Delete ${rowTitle(fields, editing)}?` : "Delete row?"}
+        body="This row will be removed from the table."
+        confirmLabel="Delete"
+        cancelLabel={tr("common.cancel")}
+        busy={deleting}
+        onConfirm={async () => {
+          if (!editing || deleting) return;
+          try {
+            await actions.deleteRows.mutateAsync([editing.id]);
+            setConfirmDelete(false);
+            setEditing(null);
+            setDraft({});
+          } catch (e) {
+            setConfirmDelete(false);
+            Alert.alert("Couldn't delete row", e instanceof Error ? e.message : "Try again.");
+          }
+        }}
+        onClose={() => setConfirmDelete(false)}
+        testID="table-delete-confirm"
+      />
     </View>
   );
 }

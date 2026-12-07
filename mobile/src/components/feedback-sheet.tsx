@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, Text, TextInput, View } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import { Pill, Sheet } from "@/components/mpar3-ui";
 import { Button } from "@/components/ui";
 import { useSession } from "@/lib/session";
@@ -60,7 +61,7 @@ export function FeedbackSheet({ visible, onClose, pagePath = "/settings" }: {
       setRating(null);
       setKind("feedback");
       onClose();
-      Alert.alert("Sent to the founder", "Thank you for helping shape Multies.");
+      showAlert("Sent to the founder", "Thank you for helping shape Multies.");
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "Couldn't send your note right now.");
     } finally {

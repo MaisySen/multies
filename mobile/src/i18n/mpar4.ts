@@ -33,7 +33,7 @@ export const mpar4En: Bundle = {
   "m.mpar4.helpdesk_title": "Helpdesk",
   "m.mpar4.helpdesk_reply": "Send reply",
   "m.mpar4.helpdesk_note": "Add internal note",
-  "m.mpar4.help_center_title": "Help Center",
+  "m.mpar4.help_center_title": "Help centre",
   "m.mpar4.help_center_articles": "Articles",
   "m.mpar4.help_center_questions": "Questions",
 };

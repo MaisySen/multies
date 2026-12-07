@@ -67,7 +67,7 @@ export default function Settings() {
   const blockedCount = blocksQ.data?.blocks.length ?? 0;
   const tours = useToursMe();
   const orgRole = me?.organization?.role;
-  const canSeeAdmin = !orgRole || orgRole === "owner" || orgRole === "admin";
+  const canSeeAdmin = orgRole === "owner" || orgRole === "admin";
   const used = overview.data?.reduce((n, m) => n + m.usedBytes, 0) ?? 0;
   const pushNote = push?.kind === "allowed" ? push.note : push?.kind === "unsupported" ? push.reason : undefined;
 

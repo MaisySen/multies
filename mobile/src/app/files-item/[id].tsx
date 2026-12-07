@@ -60,10 +60,13 @@ export default function FileDetail() {
     setPct(0);
     act.newVersion.mutate({ id: item.id, file: files[0], onProgress: (f) => setPct(Math.round(f * 100)) }, { onSettled: () => setPct(null), onError: fail("Couldn't upload the new version") });
   };
-  const restoreVersion = (v: DriveVersion) => Alert.alert(`Restore version ${v.number}?`, "It becomes the newest version. The others stay in the list.", [
-    { text: "Cancel", style: "cancel" },
-    { text: "Restore", onPress: () => act.restoreVersion.mutate({ id: item.id, vid: v.id }, { onError: fail("Couldn't restore that version") }) },
-  ]);
+  const restoreVersion = (v: DriveVersion) => {
+    if (act.restoreVersion.isPending) return;
+    Alert.alert(`Restore version ${v.number}?`, "It becomes the newest version. The others stay in the list.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Restore", onPress: () => act.restoreVersion.mutate({ id: item.id, vid: v.id }, { onError: fail("Couldn't restore that version") }) },
+    ]);
+  };
   const toTrash = () => Alert.alert(`Move ${item.name} to the trash?`, `You can restore it for ${DRIVE_LIMITS.trashDays} days.`, [
     { text: "Cancel", style: "cancel" },
     { text: "Move to trash", style: "destructive", onPress: () => act.trash.mutate([item.id], { onSuccess: () => router.back(), onError: fail("Couldn't move to the trash") }) },
@@ -97,7 +100,7 @@ export default function FileDetail() {
             {item.kind === "folder"
               ? <Button label="Open folder" icon="arrow-right" onPress={() => router.push({ pathname: "/files", params: { view: VIEW_OF_SPACE[item.space], folder: item.id } })} style={{ flex: 1 }} testID="file-open" />
               : <Button label={phonePreviewsImage(item) ? "Preview" : "Open"} icon={phonePreviewsImage(item) ? "eye" : "external-link"} onPress={() => void open()} loading={busy === "open"} style={{ flex: 1 }} testID="file-open" />}
-            <Button label={item.starred ? "Unstar" : "Star"} icon="star" variant="secondary" onPress={() => act.star.mutate({ ids: [item.id], on: !item.starred }, { onError: fail("Couldn't change the star") })} style={{ flex: 1 }} testID="file-star" />
+            <Button label={item.starred ? "Unstar" : "Star"} icon="star" variant="secondary" onPress={() => act.star.mutate({ ids: [item.id], on: !item.starred }, { onError: fail("Couldn't change the star") })} loading={act.star.isPending} style={{ flex: 1 }} testID="file-star" />
           </>
         )}
       </View>
@@ -124,9 +127,17 @@ export default function FileDetail() {
                 <Text style={{ color: colors.subtle, fontSize: 13 }} numberOfLines={2}>{[sizeLabel(v.sizeBytes), dateLabel(v.createdAt), v.createdBy, v.note].filter(Boolean).join(" · ")}</Text>
               </Pressable>
               {!v.current && item.canEdit && !inTrash ? (
-                <Pressable onPress={() => restoreVersion(v)} accessibilityRole="button" accessibilityLabel={`Restore version ${v.number}`} testID={`file-version-${v.number}-restore`}
-                  style={{ minHeight: TOUCH, justifyContent: "center", paddingHorizontal: space.lg }}>
-                  <Text style={{ color: colors.brand, fontSize: 15, fontWeight: "600" }}>Restore</Text>
+                <Pressable
+                  onPress={() => restoreVersion(v)}
+                  disabled={act.restoreVersion.isPending}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Restore version ${v.number}`}
+                  accessibilityState={{ disabled: act.restoreVersion.isPending, busy: act.restoreVersion.isPending && act.restoreVersion.variables?.vid === v.id }}
+                  testID={`file-version-${v.number}-restore`}
+                  style={{ minHeight: TOUCH, justifyContent: "center", paddingHorizontal: space.lg, opacity: act.restoreVersion.isPending ? 0.5 : 1 }}>
+                  {act.restoreVersion.isPending && act.restoreVersion.variables?.vid === v.id
+                    ? <ActivityIndicator size="small" color={colors.brand} />
+                    : <Text style={{ color: colors.brand, fontSize: 15, fontWeight: "600" }}>Restore</Text>}
                 </Pressable>
               ) : <View style={{ width: space.lg }} />}
             </View>

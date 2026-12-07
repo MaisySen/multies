@@ -81,13 +81,15 @@ async function readJSON<T>(key: string): Promise<T | null> {
 
 export async function getLockSettings(): Promise<LockSettings> {
   const store = kv();
+  let readFailed = false;
+  const read = (k: string) => store.get(k).catch(() => { readFailed = true; return null; });
   const [on, bio, after, hide, pin] = await Promise.all([
-    store.get(LOCK_KEYS.on).catch(() => null), store.get(LOCK_KEYS.bio).catch(() => null), store.get(LOCK_KEYS.after).catch(() => null),
-    store.get(LOCK_KEYS.hide).catch(() => null), readJSON<PinRecord>(PIN_KEY),
+    read(LOCK_KEYS.on), read(LOCK_KEYS.bio), read(LOCK_KEYS.after),
+    read(LOCK_KEYS.hide), readJSON<PinRecord>(PIN_KEY),
   ]);
   const legacy = bio === "1" && on === null; // R37: "Unlock with Face ID" users keep their lock
   const a = AFTER_OPTIONS.some((o) => o.id === after) ? (after as LockAfter) : "0";
-  return { on: on === "1" || legacy, biometric: bio === "1", after: a, hide: hide !== "0", hasPin: !!pin };
+  return { on: on === "1" || legacy || (readFailed && !!pin), biometric: bio === "1", after: a, hide: hide !== "0", hasPin: !!pin };
 }
 
 export async function saveLockSetting(key: "biometric" | "after" | "hide", value: boolean | LockAfter): Promise<void> {
@@ -107,11 +109,19 @@ export async function turnOnLock(pin: string, withBiometric: boolean): Promise<{
   return { biometric: bio };
 }
 
+async function clearFails(): Promise<void> {
+  try {
+    await secureStorage.remove(FAILS_KEY);
+  } catch {
+    await secureStorage.set(FAILS_KEY, JSON.stringify({ count: 0, until: 0 })).catch(() => {});
+  }
+}
+
 export async function setPin(pin: string): Promise<void> {
   const salt = newSalt();
   const rec: PinRecord = { v: 1, salt, hash: await hashPin(pin, salt), rounds: ROUNDS, length: pin.length };
   await secureStorage.set(PIN_KEY, JSON.stringify(rec));
-  await secureStorage.remove(FAILS_KEY).catch(() => {});
+  await clearFails();
 }
 
 export async function pinLength(): Promise<number> {
@@ -139,7 +149,7 @@ export async function checkPin(pin: string, now = Date.now()): Promise<PinResult
   const fails = (await readJSON<Fails>(FAILS_KEY)) ?? { count: 0, until: 0 };
   if (fails.until > now) return { ok: false, waitSeconds: Math.ceil((fails.until - now) / 1000), left: MAX_FAILS - fails.count, signOut: false };
   if (rec && sameHash(await hashPin(pin, rec.salt, rec.rounds), rec.hash)) {
-    await secureStorage.remove(FAILS_KEY).catch(() => {});
+    await clearFails();
     return { ok: true };
   }
   const count = fails.count + 1;
@@ -212,20 +222,35 @@ export function useAppLock(active: boolean) {
   useEffect(() => {
     if (!active || !lockSupported()) { setLocked(false); setCovered(false); return; }
     let cancelled = false;
-    refresh().then((s) => { if (!cancelled && s.on) setLocked(true); }).catch(() => {});
+    refresh()
+      .then((s) => { if (!cancelled && s.on) setLocked(true); })
+      .catch((err) => {
+        console.warn("[app-lock] failed to read lock settings at startup", err);
+        if (!cancelled) setLocked(true);
+      });
     const onChange = async (state: AppStateStatus) => {
       if (state === "active") {
-        const s = await refresh();
         const away = leftAt.current;
         leftAt.current = null;
-        if (s.on && away !== null && shouldLockOnReturn(Date.now() - away, s.after)) setLocked(true);
+        try {
+          const s = await refresh();
+          if (s.on && away !== null && shouldLockOnReturn(Date.now() - away, s.after)) setLocked(true);
+        } catch (err) {
+          console.warn("[app-lock] failed to refresh lock settings on resume", err);
+          if (away !== null) setLocked(true);
+        }
         setCovered(false);
       } else {
         if (authenticating) return;
         // The clock starts in the background; "inactive" (the app switcher, a system sheet) only covers.
         if (state === "background" && leftAt.current === null) leftAt.current = Date.now();
-        const s = await refresh();
-        if (s.on && s.hide) setCovered(true);
+        try {
+          const s = await refresh();
+          if (s.on && s.hide) setCovered(true);
+        } catch (err) {
+          console.warn("[app-lock] failed to refresh lock settings on background", err);
+          setCovered(true);
+        }
       }
     };
     const sub = AppState.addEventListener("change", (st) => { onChange(st).catch(() => {}); });

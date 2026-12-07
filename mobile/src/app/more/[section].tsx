@@ -4,7 +4,7 @@
  * screen where one exists, else the web page in the in-app browser, signed in. Settings adds the web's Mail setup
  * pages. The section's own web home is always the last row, so everything the web has under it stays one tap away.
  */
-import { ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScreenHeader } from "@/components/m3-ui";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,18 +23,21 @@ import { tl, tr } from "@/i18n";
 export function openPage(to: string, transport: Parameters<typeof openWebPage>[0]) {
   const native = nativeRoute(to, { tasks: FEATURES.tasks });
   if (native) router.push(native as never);
-  else openWebPage(transport, to).catch(() => {});
+  else openWebPage(transport, to).catch((e: unknown) => {
+    if ((e as { code?: string; name?: string } | null)?.code === "ERR_CANCELED" || (e as { name?: string } | null)?.name === "AbortError") return;
+    Alert.alert("Couldn't open this page", e instanceof Error && e.message ? e.message : "Try again.");
+  });
 }
 
 export default function MoreSection() {
   const { section } = useLocalSearchParams<{ section: string }>();
   const insets = useSafeAreaInsets();
-  const { transport } = useSession();
+  const { transport, me } = useSession();
   const q = useNavMenu();
   const counts = useCounts();
   const cfg = useWebConfig();
   const found = q.data?.menu.sections.find((x) => x.id === section);
-  const s = found ? { ...found, pages: [...found.pages, ...sectionExtras(found.id, cfg.data as Record<string, unknown> | undefined, found.pages.map((p) => p.to))] } : undefined;
+  const s = found ? { ...found, pages: [...found.pages, ...sectionExtras(found.id, cfg.data as Record<string, unknown> | undefined, found.pages.map((p) => p.to), { role: me?.organization?.role })] } : undefined;
   const live = q.data?.problem === "offline" ? null : counts.data;
   const web = <View style={{ flexDirection: "row", alignItems: "center" }}><Icon name="external-link" size={15} color={colors.subtle} /></View>;
 

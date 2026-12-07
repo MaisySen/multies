@@ -90,7 +90,7 @@ function RuleDetail({ rule, onEdit }: { rule: MailRule; onEdit: () => void }) {
         {web ? (
           <View style={{ marginHorizontal: space.lg, marginTop: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.brandLine, gap: space.sm }} testID="rule-web-only">
             <Text style={{ color: colors.fg, fontSize: 14, lineHeight: 20 }}>This rule sends mail to other people, so it is changed on the web. Here you can turn it on or off, or delete it.</Text>
-            <Pressable onPress={() => { tick(); void openWeb(WEB_PAGES.mailRules); }} accessibilityRole="link" testID="rule-open-web" style={{ minHeight: 32, justifyContent: "center" }}>
+            <Pressable onPress={() => { tick(); void openWeb(WEB_PAGES.mailRules); }} accessibilityRole="link" testID="rule-open-web" style={{ minHeight: TOUCH, justifyContent: "center" }}>
               <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 15 }}>Change it on the web</Text>
             </Pressable>
           </View>
@@ -171,8 +171,14 @@ function RuleForm({ rule, onDone }: { rule?: MailRule; onDone: () => void }) {
     const input = toInput(d);
     const after = (id: string) => {
       success();
-      if (runNow && !rule) mm.runRecent.mutate(id, { onSuccess: (r) => showQuickToast(r.ran ? `Rule saved and ran on ${r.ran} ${r.ran === 1 ? "email" : "emails"}` : "Rule saved") });
-      else showQuickToast("Rule saved");
+      if (runNow && !rule) {
+        void mm.runRecent.mutateAsync(id).then(
+          (r) => showQuickToast(r.ran ? `Rule saved and ran on ${r.ran} ${r.ran === 1 ? "email" : "emails"}` : "Rule saved"),
+          () => { warning(); showQuickToast("Rule saved, but couldn't run on recent mail", "bad"); },
+        );
+      } else {
+        showQuickToast("Rule saved");
+      }
       onDone();
     };
     const fail = (e: Error) => { warning(); showQuickToast(e.message && e.message.length < 90 ? e.message : "Couldn't save the rule", "bad"); };
