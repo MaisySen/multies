@@ -8,9 +8,10 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNo
 import { Link, useLocation } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, errorMessage } from "@/web/lib/api";
+import { api, ApiError, errorMessage } from "@/web/lib/api";
 import type { AiSidecarOpenDetail } from "@/web/lib/shortcut-events";
 import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Badge, Card, CopyButton, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
@@ -80,7 +81,7 @@ function detectPageContext(
   }
 
   const contactMatch = /^\/app\/contacts\/([^/]+)/.exec(pathname);
-  if (contactMatch && !["staff", "assets", "invoices"].includes(contactMatch[1])) {
+  if (contactMatch && !["staff", "assets", "invoices", "portals", "companies"].includes(contactMatch[1])) {
     return { about: `contacts:${contactMatch[1]}`, label: "Contact", title: "Current contact" };
   }
 
@@ -90,20 +91,20 @@ function detectPageContext(
 function quickSuggestionsFor(pathname: string, hasContext: boolean): string[] {
   if (hasContext) {
     if (pathname.startsWith("/app/docs/")) {
-      return ["Summarize this doc", "List action items and owners", "Suggest next steps"];
+      return ["Summarise this doc", "List action items and owners", "Suggest next steps"];
     }
     if (pathname.startsWith("/app/tasks")) {
-      return ["Summarize progress and blockers", "Draft a status update", "Suggest subtasks"];
+      return ["Summarise progress and blockers", "Draft a status update", "Suggest subtasks"];
     }
     if (pathname.startsWith("/app/meetings/")) {
-      return ["Summarize decisions and follow-ups", "Extract action items"];
+      return ["Summarise decisions and follow-ups", "Extract action items"];
     }
   }
   if (pathname.startsWith("/app/mail") || pathname.startsWith("/app/inbox")) {
-    return ["Summarize urgent unread emails", "Which customer threads need a reply today?"];
+    return ["Summarise urgent unread emails", "Which customer threads need a reply today?"];
   }
   if (pathname.startsWith("/app/tasks")) {
-    return ["What is overdue or due today?", "Summarize open blockers across my tasks"];
+    return ["What is overdue or due today?", "Summarise open blockers across my tasks"];
   }
   return ["Give me a concise morning brief", "What needs my attention today?"];
 }
@@ -132,6 +133,8 @@ function renderInline(text: string, sources: WorkspaceSource[], prefix: string):
             {s.n}
           </Link>,
         );
+      } else {
+        out.push(<Fragment key={`${prefix}-r${i++}`}>{tok}</Fragment>);
       }
     } else if (tok.startsWith("`") && tok.endsWith("`")) {
       out.push(<code key={`${prefix}-k${i++}`} className="rounded bg-fill px-1 py-0.5 font-mono text-[12px] text-fg">{tok.slice(1, -1)}</code>);
@@ -267,6 +270,9 @@ function SidecarProposalCard({ p, projects, onApplied }: { p: WorkspaceActionPro
   );
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function AiSidecar({
   open,
   onOpenChange,
@@ -287,6 +293,9 @@ export function AiSidecar({
   const [streamText, setStreamText] = useState("");
   const [streamTools, setStreamTools] = useState<LiveToolStep[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastSeqRef = useRef<number>(0);
@@ -318,15 +327,67 @@ export function AiSidecar({
   });
 
   useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const active = document.activeElement;
+      openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    } else if (!open && wasOpenRef.current) {
+      const saved = openerRef.current;
+      openerRef.current = null;
+      if (saved?.isConnected) {
+        const lost = !document.activeElement || document.activeElement === document.body;
+        if (lost) saved.focus();
+      }
+    }
+    wasOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
     if (!open) return;
+    const getFocusables = (panel: HTMLElement) =>
+      Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => !el.closest("[aria-hidden='true'],[inert]") && el.getClientRects().length > 0,
+      );
     const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onOpenChange(false);
+        return;
+      }
+      if (e.key === "Tab") {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const focusables = getFocusables(panel);
+        if (!focusables.length) {
+          e.preventDefault();
+          panel.focus();
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || !panel.contains(active) || active === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || !panel.contains(active) || active === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
-    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    const id = requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (input && !input.disabled) {
+        input.focus();
+        return;
+      }
+      const panel = panelRef.current;
+      const first = panel ? getFocusables(panel)[0] : null;
+      (first ?? panel)?.focus();
+    });
     return () => { window.removeEventListener("keydown", onKey); cancelAnimationFrame(id); };
   }, [open, onOpenChange]);
 
@@ -356,7 +417,8 @@ export function AiSidecar({
 
     type StreamResult = { thread: { id: string }; message: WorkspaceAskMessage; usage?: WorkspaceAskState["usage"] };
     let finalPayload: StreamResult | null = null;
-    let errMsg: string | null = null;
+    let streamErrorEvent: { code: string; message: string } | null = null;
+    let streamBroken = false;
 
     try {
       try {
@@ -368,59 +430,67 @@ export function AiSidecar({
           body: JSON.stringify(reqBody),
         });
         if (!res.ok || !res.body) {
-          const j = await res.json().catch(() => ({})) as { error?: { message?: string } };
-          throw new Error(j.error?.message || `Request failed (${res.status})`);
-        }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let sep = buf.indexOf("\n\n");
-          while (sep >= 0) {
-            const chunk = buf.slice(0, sep);
-            buf = buf.slice(sep + 2);
-            let evName = "message";
-            const dataLines: string[] = [];
-            for (const line of chunk.split("\n")) {
-              if (line.startsWith("event:")) evName = line.slice(6).trim();
-              else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+          streamBroken = true;
+        } else {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = "";
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            let sep = buf.indexOf("\n\n");
+            while (sep >= 0) {
+              const chunk = buf.slice(0, sep);
+              buf = buf.slice(sep + 2);
+              let evName = "message";
+              const dataLines: string[] = [];
+              for (const line of chunk.split("\n")) {
+                if (line.startsWith("event:")) evName = line.slice(6).trim();
+                else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+              }
+              if (dataLines.length) {
+                try {
+                  const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+                  if (evName === "delta" && typeof parsed.text === "string") setStreamText((p) => p + parsed.text);
+                  else if (evName === "tool_start") {
+                    const tool = String(parsed.tool ?? "tool");
+                    setStreamTools((p) => [...p, { id: `${tool}-${p.length}`, tool, label: String(parsed.label ?? tool), done: false }]);
+                  } else if (evName === "tool_done") {
+                    const tool = String(parsed.tool ?? "");
+                    setStreamTools((p) => {
+                      let target = -1;
+                      for (let idx = p.length - 1; idx >= 0; idx -= 1) {
+                        if (!p[idx].done && p[idx].tool === tool) { target = idx; break; }
+                      }
+                      if (target < 0) return p;
+                      return p.map((t, idx) => (idx === target ? { ...t, done: true, ok: parsed.ok !== false } : t));
+                    });
+                  } else if (evName === "result") finalPayload = parsed as unknown as StreamResult;
+                  else if (evName === "error") {
+                    streamErrorEvent = {
+                      code: typeof parsed.code === "string" ? parsed.code : "error",
+                      message: String(parsed.message ?? "Failed to answer."),
+                    };
+                  }
+                } catch { /* ignore partial frame */ }
+              }
+              sep = buf.indexOf("\n\n");
             }
-            if (dataLines.length) {
-              try {
-                const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
-                if (evName === "delta" && typeof parsed.text === "string") setStreamText((p) => p + parsed.text);
-                else if (evName === "tool_start") {
-                  const tool = String(parsed.tool ?? "tool");
-                  setStreamTools((p) => [...p, { id: `${tool}-${p.length}`, tool, label: String(parsed.label ?? tool), done: false }]);
-                } else if (evName === "tool_done") {
-                  const tool = String(parsed.tool ?? "");
-                  setStreamTools((p) => {
-                    let target = -1;
-                    for (let idx = p.length - 1; idx >= 0; idx -= 1) {
-                      if (!p[idx].done && p[idx].tool === tool) { target = idx; break; }
-                    }
-                    if (target < 0) return p;
-                    return p.map((t, idx) => (idx === target ? { ...t, done: true, ok: parsed.ok !== false } : t));
-                  });
-                } else if (evName === "result") finalPayload = parsed as unknown as StreamResult;
-                else if (evName === "error") errMsg = String(parsed.message ?? "Failed to answer.");
-              } catch { /* ignore partial frame */ }
-            }
-            sep = buf.indexOf("\n\n");
           }
         }
-      } catch (inner) {
+      } catch {
         if (ctrl.signal.aborted) return;
-        errMsg = inner instanceof Error ? inner.message : String(inner);
+        streamBroken = true;
       }
 
-      if (!finalPayload && !errMsg) {
+      if (ctrl.signal.aborted) return;
+      if (!finalPayload && (streamBroken || !streamErrorEvent)) {
         finalPayload = await api.post<StreamResult>("/ask", reqBody);
       }
-      if (errMsg) throw new Error(errMsg);
+      if (streamErrorEvent) {
+        throw new ApiError(400, streamErrorEvent.code, streamErrorEvent.message);
+      }
       if (finalPayload) {
         setQuestion("");
         if (finalPayload.usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: finalPayload!.usage } : s));
@@ -476,15 +546,20 @@ export function AiSidecar({
   const aiOff = !!s?.aiOff;
   const blocked = !!s?.usage?.reached && s?.routing?.source !== "own_key";
   const suggestions = quickSuggestionsFor(loc.pathname, !!activeScope);
+  const headerIconBtnCls =
+    "grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end" data-testid="ai-sidecar-backdrop">
       <div className="fixed inset-0 bg-black/15 backdrop-blur-[1px] sm:bg-black/10" onClick={() => onOpenChange(false)} aria-hidden />
       <aside
-        role="complementary"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
         aria-label="Workspace AI sidecar"
         data-testid="ai-sidecar"
-        className="relative z-10 flex h-full w-[min(28rem,100vw)] flex-col border-l border-line bg-surface shadow-pop"
+        className="relative z-10 flex h-full w-[min(28rem,100vw)] flex-col border-l border-line bg-surface shadow-pop focus:outline-none"
       >
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -500,7 +575,7 @@ export function AiSidecar({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {threadId && (
-              <button type="button" onClick={resetThread} title="New chat" aria-label="New chat" className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg">
+              <button type="button" onClick={resetThread} title="New chat" aria-label="New chat" className={headerIconBtnCls}>
                 <IconPlus className="h-4 w-4" />
               </button>
             )}
@@ -509,11 +584,11 @@ export function AiSidecar({
               onClick={() => onOpenChange(false)}
               title="Open full Workspace AI"
               aria-label="Open full Workspace AI"
-              className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
+              className={headerIconBtnCls}
             >
               <IconExternalLink className="h-4 w-4" />
             </Link>
-            <button type="button" onClick={() => onOpenChange(false)} title="Close (Esc)" aria-label="Close AI sidecar" data-testid="ai-sidecar-close" className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg">
+            <button type="button" onClick={() => onOpenChange(false)} title="Close (Esc)" aria-label="Close AI sidecar" data-testid="ai-sidecar-close" className={headerIconBtnCls}>
               <IconClose className="h-4 w-4" />
             </button>
           </div>
@@ -535,6 +610,18 @@ export function AiSidecar({
             <div className="space-y-2"><Skeleton className="h-14 rounded-xl" /><Skeleton className="h-24 rounded-xl" /></div>
           )}
 
+          {askState.isError && !s && (
+            <LoadErrorInline onRetry={() => void askState.refetch()} />
+          )}
+
+          {!!threadId && thread.isPending && !thread.data && !(askState.isPending && !s) && (
+            <div className="space-y-2"><Skeleton className="h-14 rounded-xl" /><Skeleton className="h-24 rounded-xl" /></div>
+          )}
+
+          {!!threadId && thread.isError && !thread.data && (
+            <LoadErrorInline onRetry={() => void thread.refetch()} />
+          )}
+
           {aiOff && (
             <Card className="border-warn/40 p-3.5 text-[13px]" role="status">
               <p className="font-semibold text-fg">Workspace AI is turned off</p>
@@ -547,7 +634,7 @@ export function AiSidecar({
             </Card>
           )}
 
-          {!aiOff && messages.length === 0 && !streaming && (
+          {!(askState.isPending && !s) && !(askState.isError && !s) && !(threadId && !thread.data) && !aiOff && messages.length === 0 && !streaming && (
             <div className="space-y-3">
               <p className="text-[13px] text-muted">
                 Ask questions or propose tasks across Docs, Tasks, Mail, Chat, Meetings, and CRM without leaving this page.

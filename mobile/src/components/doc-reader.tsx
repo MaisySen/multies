@@ -5,19 +5,27 @@ import { Icon } from "@/components/ui";
 import { phoneTarget } from "@/lib/global-search";
 import { imageSource, type Block, type Span } from "@/lib/docs";
 import { openWebPath } from "@/lib/docs-queries";
+import { warning } from "@/lib/haptics";
+import { showQuickToast } from "@/lib/quick-actions";
 import { colors, radius, space } from "@/theme";
 
 const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
+const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i;
 
 /** Follows a link in a doc: the app's own pages open their phone screen when there is one, others the browser. */
 export function followLink(href: string) {
-  if (href.startsWith("/")) {
+  if (href.startsWith("/") && !href.startsWith("//")) {
     const t = phoneTarget({ type: "docs", id: "", url: href });
     if (t.kind === "screen") router.push({ pathname: t.pathname as never, params: t.params });
-    else void openWebPath(t.path);
+    else void openWebPath(t.path).catch(() => { warning(); showQuickToast("Couldn't open that link", "bad"); });
     return;
   }
-  void Linking.openURL(href).catch(() => {});
+  if (!EXTERNAL_LINK.test(href)) {
+    warning();
+    showQuickToast("Couldn't open that link", "bad");
+    return;
+  }
+  void Linking.openURL(href).catch(() => { warning(); showQuickToast("Couldn't open that link", "bad"); });
 }
 
 function Spans({ spans, style }: { spans: Span[]; style?: TextStyle }) {

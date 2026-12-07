@@ -52,12 +52,12 @@ const variants: Record<Variant, { bg: string; pressed: string; fg: string; borde
   danger: { bg: colors.badSoft, pressed: "rgba(251,113,133,0.2)", fg: colors.bad, border: "rgba(251,113,133,0.35)" },
 };
 
-export function IconButton({ icon, label, onPress, color = colors.fg, testID, badge }: { icon: IconName; label: string; onPress?: () => void; color?: string; testID?: string; badge?: boolean }) {
+export function IconButton({ icon, label, onPress, color = colors.fg, disabled, testID, badge, badgeBorderColor }: { icon: IconName; label: string; onPress?: () => void; color?: string; disabled?: boolean; testID?: string; badge?: boolean; badgeBorderColor?: string }) {
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}
-      style={({ pressed }) => [styles.iconButton, pressed && { backgroundColor: colors.hover }]}>
+    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} hitSlop={6}
+      style={({ pressed }) => [styles.iconButton, pressed && !disabled && { backgroundColor: colors.hover }, disabled && { opacity: 0.5 }]}>
       <Icon name={icon} size={21} color={color} />
-      {badge ? <View style={styles.iconBadge} /> : null}
+      {badge ? <View style={[styles.iconBadge, badgeBorderColor ? { borderColor: badgeBorderColor } : null]} /> : null}
     </Pressable>
   );
 }
@@ -143,10 +143,11 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   );
 }
 
-export function Chip({ label, selected, onPress, count }: { label: string; selected?: boolean; onPress?: () => void; count?: number }) {
+export function Chip({ label, selected, onPress, count, countLabel }: { label: string; selected?: boolean; onPress?: () => void; count?: number; countLabel?: string }) {
   // MPAR2: the touch area is 44 high (Apple and Android guidance) while the pill keeps its size.
+  const a11yLabel = count ? (countLabel ?? `${label}, ${groupCount(count)}`) : label;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!selected }} accessibilityLabel={count ? tr("m.common.label_count_unread", { label, count: groupCount(count) }) : label}
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!selected }} accessibilityLabel={a11yLabel}
       style={{ minHeight: TOUCH, justifyContent: "center" }}>
       <View style={[styles.chip, selected && { backgroundColor: colors.brandSoft, borderColor: colors.brandLine }]}>
         <Text style={{ color: selected ? colors.brandHover : colors.muted, fontWeight: "600", fontSize: 14 }}>{label}</Text>
@@ -283,7 +284,7 @@ export const styles = StyleSheet.create({
   button: { minHeight: TOUCH + 4, borderRadius: radius.md, paddingHorizontal: space.lg, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm, borderWidth: 1 },
   buttonText: { fontSize: 16, fontWeight: "600" },
   iconButton: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, alignItems: "center", justifyContent: "center" },
-  iconBadge: { position: "absolute", top: 9, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.bad, borderWidth: 1.5, borderColor: colors.surface },
+  iconBadge: { position: "absolute", top: 9, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.bad, borderWidth: 1.5, borderColor: colors.bg },
   label: { color: colors.muted, fontSize: 14, fontWeight: "500" },
   input: { minHeight: TOUCH + 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface, color: colors.fg, paddingHorizontal: space.md, fontSize: 16 },
   error: { color: colors.bad, fontSize: 13 },

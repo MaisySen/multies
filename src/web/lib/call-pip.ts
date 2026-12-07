@@ -4,6 +4,12 @@
  */
 import { RoomEvent, Track, type Room, type TrackPublication } from "livekit-client";
 import { registerCallPipCleanup } from "./call-session-meet";
+import { toastError } from "./toast-lazy";
+
+function reportMediaToggleError(kind: "microphone" | "camera", err: unknown): void {
+  const detail = err instanceof Error && err.message ? err.message : undefined;
+  toastError(detail ? `Could not switch ${kind}: ${detail}` : `Could not switch ${kind}. Check your browser permissions.`);
+}
 
 type DocPipApi = {
   window?: Window | null;
@@ -209,12 +215,13 @@ export async function toggleCallPip({
         const canPublish = room.localParticipant.permissions?.canPublish !== false;
         micBtn.disabled = !canPublish;
         camBtn.disabled = !canPublish;
+        const disabledStyle = canPublish ? "" : "opacity:0.5;cursor:not-allowed;";
         const micOn = room.localParticipant.isMicrophoneEnabled;
         const camOn = room.localParticipant.isCameraEnabled;
         micBtn.textContent = micOn ? "Mic on" : "Muted";
-        micBtn.style.cssText = btnBase + (micOn ? "" : "background:#dc2626;color:#fff;");
+        micBtn.style.cssText = btnBase + (micOn ? "" : "background:#dc2626;color:#fff;") + disabledStyle;
         camBtn.textContent = camOn ? "Cam on" : "Cam off";
-        camBtn.style.cssText = btnBase + (camOn ? "" : "opacity:0.75;");
+        camBtn.style.cssText = btnBase + (camOn ? "" : "opacity:0.75;") + disabledStyle;
 
         const next = selectRoomVideoTrack(room);
         if (attachedPub?.track && attachedPub !== next?.pub) {
@@ -240,11 +247,11 @@ export async function toggleCallPip({
 
       micBtn.onclick = () => {
         if (!room) return;
-        void room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled).catch(() => undefined);
+        void room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled).catch((err) => reportMediaToggleError("microphone", err));
       };
       camBtn.onclick = () => {
         if (!room) return;
-        void room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled).catch(() => undefined);
+        void room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled).catch((err) => reportMediaToggleError("camera", err));
       };
       backBtn.onclick = () => {
         try { window.focus(); } catch { /* ignore */ }
@@ -299,14 +306,22 @@ export async function toggleCallPip({
   const pick = findBestPipVideo(root) as SafariVideo | null;
   if (pick) {
     if ("pictureInPictureEnabled" in document && document.pictureInPictureEnabled && typeof pick.requestPictureInPicture === "function") {
-      await pick.requestPictureInPicture();
-      notifyPip();
-      return true;
+      try {
+        await pick.requestPictureInPicture();
+        notifyPip();
+        return true;
+      } catch {
+        return false;
+      }
     }
     if (pick.webkitSupportsPresentationMode?.("picture-in-picture") && typeof pick.webkitSetPresentationMode === "function") {
-      pick.webkitSetPresentationMode("picture-in-picture");
-      notifyPip();
-      return true;
+      try {
+        pick.webkitSetPresentationMode("picture-in-picture");
+        notifyPip();
+        return true;
+      } catch {
+        return false;
+      }
     }
   }
   return false;
@@ -330,10 +345,10 @@ export function bindCallMediaSession(room: Room, title: string, onLeave: () => v
   };
 
   setHandler("togglemicrophone", () => {
-    void room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled).catch(() => undefined);
+    void room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled).catch((err) => reportMediaToggleError("microphone", err));
   });
   setHandler("togglecamera", () => {
-    void room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled).catch(() => undefined);
+    void room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled).catch((err) => reportMediaToggleError("camera", err));
   });
   setHandler("hangup", () => {
     onLeave();

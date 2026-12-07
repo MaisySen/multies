@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FEATURES } from "@/config";
 import { closeCommandSheet, useCommandSheetOpen } from "@/lib/command-sheet-store";
 import { commandsFor, createHandlers, searchCommands, type Command } from "@/lib/commands";
 import { useFilesAccess } from "@/lib/drive-queries";
@@ -24,7 +25,12 @@ export function CommandSheet() {
   const files = useFilesAccess();
   // M1: Files only where the web has it on and the session is a workspace member.
   // M6: hide redundant "docs" command since "go-d" ("Go to Docs") opens native /docs directly.
-  const all = useMemo(() => commandsFor(["go", "app"]).filter((c) => c.id !== "docs" && (c.id !== "files" || files.on)), [files.on]);
+  const all = useMemo(
+    () => commandsFor(["go", "app"]).filter(
+      (c) => c.id !== "docs" && (c.id !== "files" || files.on) && (FEATURES.tasks || (c.id !== "go-t" && c.id !== "new-task")),
+    ),
+    [files.on],
+  );
   const list = useMemo(() => searchCommands(q, all), [q, all]);
   const handlers = useMemo(() => createHandlers({
     navigate: (href) => router.push(href as never),

@@ -2,7 +2,7 @@
  * R31: the one command registry. Cmd+K, the global key handler and the "?" sheet all read COMMANDS,
  * composed from per area modules (commands/modules/*). Another area adds its keys with registerCommandModule.
  */
-import type { Command, CommandContext, CommandScope } from "./types";
+import type { Command, CommandContext, CommandFlag, CommandScope } from "./types";
 import type { Focus } from "./focus";
 import { generalCommands } from "./modules/general";
 import { actionCommands, navCommands } from "./modules/nav";
@@ -24,8 +24,11 @@ export const commandById = (id: string) => COMMANDS.find((c) => c.id === id);
 export const inSheet = (c: Command) => c.sheet ?? !!c.keys?.length;
 export const inPalette = (c: Command) => c.palette ?? false;
 /** R59: a command tied to a server switch is offered only while /api/config says the switch is on. */
-export const flagOn = (c: { flag?: "mailApps" | "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "toursR130" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }, config: { mailApps?: boolean; blog?: boolean; toursR130?: boolean; askR110?: boolean; vaultR128?: boolean; peopleR126?: boolean; inboxTd6?: boolean; reporting?: boolean; chatChannels?: boolean; tools?: boolean; docsVisual?: boolean; helpCenter?: boolean; sites?: boolean; docsPlus?: boolean; maps?: boolean; filesPlus?: boolean; invoices?: boolean; expenses?: boolean; billTd4?: boolean; crmTd10?: boolean; teamaiTd8?: boolean; docInbox?: boolean; coursesR129?: boolean; tablesR125?: boolean; toolFeatures?: string[] } | undefined) =>
-  (!c.flag || !!config?.[c.flag]) && (!c.toolFeature || c.toolFeature.some((f) => !!config?.toolFeatures?.includes(f))); // Tools P2: per feature
+export const flagOn = (c: { flag?: CommandFlag; orFlag?: CommandFlag; toolFeature?: string[] }, config: ({ [K in CommandFlag]?: boolean } & { toolFeatures?: string[] }) | undefined) => {
+  const mainOk = (!c.flag || (c.flag === "socialP2b" ? !!config?.socialP2 && config?.socialP2b !== false : !!config?.[c.flag]))
+    && (!c.toolFeature || c.toolFeature.some((f) => !!config?.toolFeatures?.includes(f))); // Tools P2: per feature
+  return mainOk || (!!c.orFlag && !!config?.[c.orFlag]);
+};
 
 /** How long after the first key of a sequence the next one still counts, in ms. */
 export const SEQUENCE_MS = 1000;

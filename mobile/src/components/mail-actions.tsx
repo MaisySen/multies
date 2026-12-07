@@ -171,22 +171,43 @@ export function LabelSheet({ m, onClose }: { m: MessageSummary; onClose: () => v
   const all = useLabels();
   const [mine, setMine] = useState<string[]>(m.labels ?? []);
   const [draft, setDraft] = useState("");
+  const [note, setNote] = useState<string | null>(null);
   const has = (l: string) => mine.some((x) => x.toLowerCase() === l.toLowerCase());
   const toggle = (l: string) => {
     tick();
     const on = has(l);
-    setMine(on ? mine.filter((x) => x.toLowerCase() !== l.toLowerCase()) : [...mine, l]);
+    const removed = on ? mine.filter((x) => x.toLowerCase() === l.toLowerCase()) : [];
+    setMine((cur) => (on ? cur.filter((x) => x.toLowerCase() !== l.toLowerCase()) : [...cur, l]));
     (on ? mm.removeLabel : mm.addLabel).mutate({ threadId: m.threadId, label: l }, {
-      onError: (e) => { warning(); setMine(m.labels ?? []); Alert.alert("Couldn't change the label", e.message); },
+      onError: (e) => {
+        warning();
+        setMine((cur) =>
+          on
+            ? [...cur, ...removed.filter((r) => !cur.some((x) => x.toLowerCase() === r.toLowerCase()))]
+            : cur.filter((x) => x.toLowerCase() !== l.toLowerCase()),
+        );
+        Alert.alert("Couldn't change the label", e.message);
+      },
     });
   };
-  const add = () => { const l = draft.trim().slice(0, LABEL_MAX); if (!l || /^tab:/i.test(l)) return; setDraft(""); if (!has(l)) toggle(l); };
+  const add = () => {
+    const l = draft.trim().slice(0, LABEL_MAX);
+    if (!l) return;
+    if (/^tab:/i.test(l)) {
+      warning();
+      setNote("Labels can't start with tab: (that prefix is reserved for inbox tabs).");
+      return;
+    }
+    setNote(null);
+    setDraft("");
+    if (!has(l)) toggle(l);
+  };
   const known = [...new Set([...(all.data ?? []).map((x) => x.label), ...mine])].sort((a, b) => a.localeCompare(b));
   return (
     <ActionSheet visible title="Labels" subtitle={m.subject || "(no subject)"} testID="label-sheet" onClose={onClose}
       options={known.map((l) => ({ id: l, label: l, icon: "tag", selected: has(l) }))} onSelect={toggle}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
-        <TextInput value={draft} onChangeText={setDraft} placeholder="New label" placeholderTextColor={colors.subtle} maxLength={LABEL_MAX}
+        <TextInput value={draft} onChangeText={(v) => { setDraft(v); if (note) setNote(null); }} placeholder="New label" placeholderTextColor={colors.subtle} maxLength={LABEL_MAX}
           onSubmitEditing={add} returnKeyType="done" accessibilityLabel="New label" testID="label-new"
           style={{ flex: 1, minHeight: TOUCH, borderRadius: radius.md, backgroundColor: colors.elevated, color: colors.fg, paddingHorizontal: space.md, fontSize: 16 }} />
         <Pressable onPress={add} accessibilityRole="button" accessibilityLabel="Add label" testID="label-add" disabled={!draft.trim()}
@@ -194,6 +215,7 @@ export function LabelSheet({ m, onClose }: { m: MessageSummary; onClose: () => v
           <Text style={{ color: draft.trim() ? colors.brandFg : colors.subtle, fontWeight: "600", fontSize: 15 }}>Add</Text>
         </Pressable>
       </View>
+      {note ? <Text accessibilityRole="alert" testID="label-note" style={{ color: colors.bad, fontSize: 13, paddingHorizontal: space.lg, paddingBottom: space.sm }}>{note}</Text> : null}
     </ActionSheet>
   );
 }

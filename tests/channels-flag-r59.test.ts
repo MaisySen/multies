@@ -105,7 +105,7 @@ describe("CHAT_CHANNELS in the web app", () => {
     // Every other page stays in the menu whatever the switch says (Tools has its own switch, Tools P1).
     // Tools P2 entries also need their own feature on (toolFeatures), so they are left out here.
     // R110: Ask rides its own switch (askR110), checked below.
-    const base = navCommands.filter((c) => !c.toolFeature && c.flag !== "askR110" && c.flag !== "vaultR128" && c.flag !== "peopleR126" && c.flag !== "inboxTd6" && c.flag !== "teamaiTd8" && c.flag !== "crmTd10");
+    const base = navCommands.filter((c) => !c.toolFeature && c.flag !== "askR110" && c.flag !== "vaultR128" && c.flag !== "peopleR126" && c.flag !== "inboxTd6" && c.flag !== "teamaiTd8" && c.flag !== "crmTd10" && c.flag !== "socialP2" && c.flag !== "socialP2b");
     const oneInbox = navCommands.filter((c) => c.flag === "inboxTd6"); // TD6
     expect(oneInbox.map((c) => c.to)).toEqual(["/app/one-inbox"]);
     expect(oneInbox.every((c) => !flagOn(c, {}) && flagOn(c, { inboxTd6: true }))).toBe(true);
@@ -128,9 +128,20 @@ describe("CHAT_CHANNELS in the web app", () => {
     const ask = navCommands.find((c) => c.to === "/app/ai")!;
     expect(flagOn(ask, {})).toBe(false);
     expect(flagOn(ask, { askR110: true })).toBe(true);
+    // R117/R118: Social library rides socialP2; Social inbox and analytics ride socialP2 and socialP2b !== false.
+    const socialLib = navCommands.find((c) => c.to === "/app/social/library")!;
+    const socialInbox = navCommands.find((c) => c.to === "/app/social/inbox")!;
+    const socialAnalytics = navCommands.find((c) => c.to === "/app/social/analytics")!;
+    expect(flagOn(socialLib, {})).toBe(false);
+    expect(flagOn(socialLib, { socialP2: true })).toBe(true);
+    expect(flagOn(socialInbox, {})).toBe(false);
+    expect(flagOn(socialInbox, { socialP2: true, socialP2b: false })).toBe(false);
+    expect(flagOn(socialInbox, { socialP2: true })).toBe(true);
+    expect(flagOn(socialAnalytics, { socialP2: true, socialP2b: false })).toBe(false);
+    expect(flagOn(socialAnalytics, { socialP2: true, socialP2b: true })).toBe(true);
     expect(base.filter((c) => !flagOn(c, {})).map((c) => c.to)).toEqual(["/app/docs/help-center", "/app/docs/sites", "/app/docs/sites?tab=blog", "/app/docs/learning", "/app/docs/links", "/app/docs/links?save=page", "/app/tools", "/app/tools/convert", "/app/files?view=team", "/app/files?view=brand", "/app/files?view=trash", "/app/files?view=docs", "/app/files?view=docs&rules=1", "/app/contacts?tab=visits", "/app/contacts/invoices", "/app/contacts/invoices?tab=expenses", "/app/contacts/invoices?tab=time", "/app/contacts/invoices?tab=quotes", "/app/contacts/invoices?new=invoice", "/app/contacts/invoices?new=quote", "/app/forms?tab=reports", "/app/settings/tours", "/app/settings/data-requests", "/app/settings/channels"]); // R101: Files plus entries ride FILES_PLUS_R101 // R115: Plan visits rides MAPS_R115 // R103: Link library rides DOCS_PLUS_R103 // R122: Help center rides HELP_CENTER // R78: Convert hub rides the Tools switch
     expect(base.filter((c) => !flagOn(c, { tools: true })).map((c) => c.to)).toEqual(["/app/docs/help-center", "/app/docs/sites", "/app/docs/sites?tab=blog", "/app/docs/learning", "/app/docs/links", "/app/docs/links?save=page", "/app/files?view=team", "/app/files?view=brand", "/app/files?view=trash", "/app/files?view=docs", "/app/files?view=docs&rules=1", "/app/contacts?tab=visits", "/app/contacts/invoices", "/app/contacts/invoices?tab=expenses", "/app/contacts/invoices?tab=time", "/app/contacts/invoices?tab=quotes", "/app/contacts/invoices?new=invoice", "/app/contacts/invoices?new=quote", "/app/forms?tab=reports", "/app/settings/tours", "/app/settings/data-requests", "/app/settings/channels"]);
     expect(base.filter((c) => !flagOn(c, { tools: true, helpCenter: true, sites: true, docsPlus: true, maps: true, filesPlus: true, invoices: true, expenses: true, billTd4: true, docInbox: true, coursesR129: true, blog: true, reporting: true, toursR130: true })).map((c) => c.to)).toEqual(["/app/settings/channels"]);
-    expect(navCommands.filter((c) => !flagOn(c, { tools: true, helpCenter: true, sites: true, docsPlus: true, maps: true, filesPlus: true, invoices: true, expenses: true, billTd4: true, docInbox: true, coursesR129: true, blog: true, reporting: true, toursR130: true, askR110: true, teamaiTd8: true, vaultR128: true, peopleR126: true, inboxTd6: true, crmTd10: true, toolFeatures: [...TOOL_FEATURES] })).map((c) => c.to)).toEqual(["/app/settings/channels"]);
+    expect(navCommands.filter((c) => !flagOn(c, { tools: true, helpCenter: true, sites: true, docsPlus: true, maps: true, filesPlus: true, invoices: true, expenses: true, billTd4: true, docInbox: true, coursesR129: true, blog: true, reporting: true, toursR130: true, askR110: true, teamaiTd8: true, vaultR128: true, peopleR126: true, inboxTd6: true, crmTd10: true, socialP2: true, socialP2b: true, toolFeatures: [...TOOL_FEATURES] })).map((c) => c.to)).toEqual(["/app/settings/channels"]);
   });
 });

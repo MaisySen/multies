@@ -48,7 +48,7 @@ export const SECTIONS_P1: Section[] = [
     { to: "/app/docs", label: "Docs", icon: "docs" },
     { to: "/app/forms", label: "Forms", icon: "forms" },
     { to: "/app/docs/links", label: "Link library", icon: "library", flag: "docsPlus" }, // R103
-    { to: "/app/docs/help-center", label: "Help center", icon: "help", flag: "helpCenter" }, // R122
+    { to: "/app/docs/help-center", label: "Help centre", icon: "help", flag: "helpCenter" }, // R122
     { to: "/app/docs/sites", label: "Sites", icon: "sites", flag: "sites" }, // R123: shown once the workspace has a site
   ] },
   // P1 layout: posting is a daily tool, so it has its own place (it lived in Settings, Connections, Social posts).
@@ -122,7 +122,7 @@ export const SECTIONS_P2: Section[] = [
     { to: "/app/files", label: "Files", icon: "files", flag: "files" },
     { to: "/app/forms", label: "Forms", icon: "forms" },
     { to: "/app/docs/links", label: "Link library", icon: "library", flag: "docsPlus" },
-    { to: "/app/docs/help-center", label: "Help center", icon: "help", flag: "helpCenter" },
+    { to: "/app/docs/help-center", label: "Help centre", icon: "help", flag: "helpCenter" },
     { to: "/app/docs/sites", label: "Sites", icon: "sites", flag: "sites" },
   ] },
   p1("social"),

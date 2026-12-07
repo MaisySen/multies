@@ -35,7 +35,7 @@ export function PhoneFilters({ groups, className }: { groups: FilterGroup[]; cla
       {active.map((g) => (
         <span key={g.key} className="inline-flex h-11 items-center gap-1 rounded-full border border-line bg-elevated pl-2.5 pr-1 text-[12.5px]" data-testid="filter-chip">
           {labelOf(g)}
-          <button type="button" onClick={() => g.onChange("")} aria-label={tr("tasks.clear_filter", { name: g.label.toLowerCase() })} className="grid h-9 w-9 place-items-center rounded-full text-subtle hover:bg-hover hover:text-fg"><IconClose className="h-3 w-3" /></button>
+          <button type="button" onClick={() => g.onChange("")} aria-label={tr("tasks.clear_filter", { name: g.label.toLowerCase() })} className="grid h-11 w-11 place-items-center rounded-full text-subtle hover:bg-hover hover:text-fg"><IconClose className="h-3 w-3" /></button>
         </span>
       ))}
       <Dialog open={open} onClose={() => setOpen(false)} title={tr("tasks.filter")}
@@ -47,7 +47,7 @@ export function PhoneFilters({ groups, className }: { groups: FilterGroup[]; cla
               <div role="radiogroup" aria-label={g.ariaLabel ?? g.label} className="flex flex-wrap gap-2">
                 {g.options.map((o) => (
                   <button key={o.value || "any"} type="button" role="radio" aria-checked={g.value === o.value} onClick={() => g.onChange(o.value)}
-                    className={cn("min-h-10 rounded-full border px-3.5 text-[13.5px] transition-colors duration-150 motion-reduce:transition-none",
+                    className={cn("min-h-11 rounded-full border px-3.5 text-[13.5px] transition-colors duration-150 motion-reduce:transition-none",
                       g.value === o.value ? "border-brand bg-brand text-white" : "border-line bg-surface text-fg hover:border-line-strong")}>{o.label}</button>
                 ))}
               </div>

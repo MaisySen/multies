@@ -14,13 +14,13 @@ export const ANALYTICS_AREAS = [
   "mail", "inbox", "triage", "mailboxes", "domains", "deliverability", "tasks", "my-work", "docs", "files", "chat",
   "meetings", "contacts", "deals", "social", "dashboards", "reports", "goals", "time", "portfolio", "scheduling",
   "forms", "approvals", "automations", "agents", "templates", "activity", "notifications", "tools", "settings", "admin",
-  "home", "search", "maps", "calendar",
+  "home", "search", "maps", "calendar", "ai", "ai-control", "one-inbox", "lobby", "spaces", "analyses", "rooms", "go",
 ] as const;
 
 /** Tools by the segment after /app/tools. Anything else is reported as "other". */
 export const ANALYTICS_TOOLS = [
-  "ai", "convert", "edit-pdf", "links", "merge", "pdf-codes", "pdf-comments", "pdf-fix", "share", "sign", "templates",
-  "utilities", "workflows",
+  "ai", "convert", "edit-pdf", "image-links", "links", "merge", "pdf-codes", "pdf-comments", "pdf-fix", "share", "sign",
+  "templates", "utilities", "vault", "workflows",
 ] as const;
 
 /** Key actions, recorded by the server when the matching request succeeds (see services/product-analytics.ts). */

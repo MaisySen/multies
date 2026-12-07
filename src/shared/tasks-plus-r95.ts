@@ -42,6 +42,24 @@ export function validTimeZone(tz: unknown): tz is string {
 /** A plain reason the rule can't be used, or null when it is fine. Shape only; the server turns it into a 422. */
 export function ruleProblem(r: Partial<RepeatRule>): string | null {
   if (!["daily", "weekly", "monthly", "yearly"].includes(r.freq as string)) return "repeat.freq must be daily, weekly, monthly or yearly.";
+  if (r.interval !== undefined && r.interval !== null) {
+    const iv = Number(r.interval);
+    if (typeof r.interval === "boolean" || (r.interval as unknown) === "" || !Number.isInteger(iv) || iv < 1 || iv > 365) {
+      return "repeat.interval must be 1 to 365.";
+    }
+  }
+  if (r.weekdays !== undefined && r.weekdays !== null) {
+    if (!Array.isArray(r.weekdays) || !r.weekdays.length || r.weekdays.some((d) => typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > 6)) {
+      return "repeat.weekdays needs days from 0 (Sunday) to 6 (Saturday).";
+    }
+  }
+  if (r.monthDay !== undefined && r.monthDay !== null) {
+    const md = Number(r.monthDay);
+    if (typeof r.monthDay === "boolean" || (r.monthDay as unknown) === "" || !Number.isInteger(md) || md < 1 || md > 31) {
+      return "repeat.monthDay must be 1 to 31.";
+    }
+  }
+  if (r.until !== undefined && r.until !== null && r.until !== "" && !isYmd(r.until)) return "repeat.until must be YYYY-MM-DD.";
   if (r.nth !== undefined && r.nth !== null) {
     if (r.freq !== "monthly") return "repeat.nth works with a monthly repeat.";
     if (![1, 2, 3, 4, 5, -1].includes(Number(r.nth))) return "repeat.nth must be 1 to 5, or -1 for the last.";
@@ -91,10 +109,12 @@ export function nthWeekdayOf(y: number, m: number, weekday: number, n: number): 
 
 /** The next date on a UTC wall clock (the time zone is handled by the caller). */
 function nextCore(rule: RepeatRule, from: Date): Date {
-  const n = rule.interval ?? 1;
+  const rawN = Number(rule.interval ?? 1);
+  const n = Number.isInteger(rawN) && rawN >= 1 ? rawN : 1;
   if (rule.freq === "daily") return new Date(from.getTime() + n * DAY);
   if (rule.freq === "weekly") {
-    const days = rule.weekdays?.length ? rule.weekdays : [from.getUTCDay()];
+    const valid = (rule.weekdays ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+    const days = valid.length ? [...new Set(valid)].sort((a, b) => a - b) : [from.getUTCDay()];
     const dow = from.getUTCDay();
     const later = days.find((d) => d > dow);
     if (later !== undefined) return new Date(from.getTime() + (later - dow) * DAY);

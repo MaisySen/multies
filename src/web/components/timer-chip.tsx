@@ -58,7 +58,7 @@ export function TimerChip() {
       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
       <span className="max-w-[140px] truncate text-muted">{running.data.task?.ref}</span>
       <span className="font-mono tabular-nums">{clockText(secs)}</span>
-      <button className="rounded-full p-1 text-muted hover:bg-elevated hover:text-fg" aria-label="Stop timer" onClick={() => stop.mutate()}><IconPause className="h-3.5 w-3.5" /></button>
+      <button type="button" disabled={stop.isPending} className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 max-sm:h-11 max-sm:w-11" aria-label="Stop timer" onClick={() => stop.mutate()}><IconPause className="h-3.5 w-3.5" aria-hidden /></button>
       {plus && <Suspense fallback={null}><IdlePrompt entry={running.data} onDone={refresh} /></Suspense>}
     </div>
   );

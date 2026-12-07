@@ -56,11 +56,11 @@ export function UpdatePill() {
       className="fixed inset-x-0 bottom-[calc(1.25rem+var(--tabbar-h,0px))] z-50 mx-auto flex w-max max-w-[calc(100vw-2rem)] items-center gap-1 rounded-full border border-line bg-surface/95 py-1 pl-4 pr-1 text-[13px] text-fg shadow-lg backdrop-blur motion-safe:animate-fade-in">
       <span>{tr("shell.a_new_version_of_multies_is_ready")}</span>
       <button type="button" onClick={reloadApp}
-        className="ml-2 inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 font-medium text-white transition-colors duration-150 hover:bg-[#0077ED] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
+        className="ml-2 inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1 font-medium text-white transition-colors duration-150 hover:bg-[#0077ED] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 max-sm:min-h-11">
         <IconRotate className="h-3.5 w-3.5" aria-hidden />{tr("shell.reload")}
       </button>
       <button type="button" onClick={dismiss} aria-label={tr("shell.dismiss_until_the_next_version")}
-        className="grid h-7 w-7 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+        className="grid h-7 w-7 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 max-sm:min-w-11">
         <IconClose className="h-3.5 w-3.5" aria-hidden />
       </button>
     </div>

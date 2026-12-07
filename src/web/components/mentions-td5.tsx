@@ -223,7 +223,7 @@ function RefList({ type, id, dir, label, stamp }: { type: RefType; id: string; d
   const offline = !useOnline();
   return (
     <section aria-label={label} className="min-w-0">
-      <h4 className="mb-1 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">{label}{total > 0 && <span className="rounded-full bg-fill px-1.5 text-[11px] font-medium normal-case tracking-normal text-muted">{total}</span>}</h4>
+      <h3 className="mb-1 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-subtle">{label}{total > 0 && <span className="rounded-full bg-fill px-1.5 text-[11px] font-medium normal-case tracking-normal text-muted">{total}</span>}</h3>
       {offline && <p role="status" className="mb-1.5 flex items-center gap-1.5 rounded-md bg-fill px-3 py-2 text-[12.5px] text-muted" data-testid={`refs-${dir}-offline`}>You are offline. References refresh when you are back online.</p>}
       {q.isPending ? (
         <div className="space-y-1.5" aria-busy="true" data-testid={`refs-${dir}-loading`}><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-3/4" /></div>
@@ -264,7 +264,7 @@ export function ReferencesPanel({ type, id, className, stamp }: { type: RefType;
   if (!on || !id) return null;
   return (
     <div className={cn("mt-6 border-t border-line pt-4", className)} data-testid="references-panel">
-      <h3 className="mb-3 text-[13px] font-semibold">References</h3>
+      <h2 className="mb-3 text-[13px] font-semibold">References</h2>
       <div className="grid gap-4 md:grid-cols-2">
         <RefList type={type} id={id} dir="in" label="Mentioned in" stamp={stamp} />
         <RefList type={type} id={id} dir="out" label="Mentions" stamp={stamp} />

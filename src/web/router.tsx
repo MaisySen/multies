@@ -37,8 +37,9 @@ function MovedSocial() {
 
 /** R87: go/name typed in the address bar lands in the app, which opens the go link (members only). */
 function GoMoved() {
+  const loc = useLocation();
   const { "*": name } = useParams();
-  return <Navigate to={`/app/go/${name ?? ""}`} replace />;
+  return <Navigate to={`/app/go/${name ?? ""}${loc.search}${loc.hash}`} replace />;
 }
 
 /** R66 (MB-259): the AI document pages show while any AI feature is on. */
@@ -80,13 +81,18 @@ function cachedPublic<K extends string, M extends Record<K, () => ReactNode>>(lo
 const startupsRoute = cachedPublic(() => import("./pages/startups"), "StartupsPage"); // R58 (MB-237)
 const StartupsPage = startupsRoute.Component;
 const switchPages = () => import("./pages/switch"); // R58 (MB-237)
-const SwitchIndexPage = lazyPage(() => switchPages(), "SwitchIndexPage");
-const SwitchPage = lazyPage(() => switchPages(), "SwitchPage");
+const switchIndexRoute = cachedPublic(switchPages, "SwitchIndexPage");
+const SwitchIndexPage = switchIndexRoute.Component;
+const switchRoute = cachedPublic(switchPages, "SwitchPage");
+const SwitchPage = switchRoute.Component;
 const pricingRoute = cachedPublic(() => import("./pages/pricing"), "PricingPage");
 const PricingPage = pricingRoute.Component;
-const AgentsDevPage = lazyPage(() => import("./pages/agents"), "AgentsDevPage");
-const McpDocsPage = lazyPage(() => import("./pages/mcp-docs"), "McpDocsPage"); // R36
-const DevelopersPage = lazyPage(() => import("./pages/developers-hub"), "DevelopersPage"); // R76
+const agentsRoute = cachedPublic(() => import("./pages/agents"), "AgentsDevPage");
+const AgentsDevPage = agentsRoute.Component;
+const mcpDocsRoute = cachedPublic(() => import("./pages/mcp-docs"), "McpDocsPage"); // R36
+const McpDocsPage = mcpDocsRoute.Component;
+const developersRoute = cachedPublic(() => import("./pages/developers-hub"), "DevelopersPage"); // R76
+const DevelopersPage = developersRoute.Component;
 // R34 (perf2): the sign in page's module, kept once loaded. On a prerendered /login main.tsx loads it before the first
 // render, so the page renders straight away (no Suspense fallback over the card that is already on screen).
 let authModule: typeof import("./pages/auth") | null = null;
@@ -116,7 +122,8 @@ const MnetAuthorizePage = lazyPage(() => import("./pages/mnet-authorize"), "Mnet
 function MnetBridgeGate({ children }: { children: ReactNode }) {
   const config = useConfig();
   if (config.isPending) return null;
-  if (!config.data?.mnetDeviceBridge) return <NotFound />;
+  if (config.isError && !config.data) return <div role="alert" data-testid="load-error-inline" className="p-6 text-sm text-muted">Couldn't load workspace settings. <button type="button" className="ml-2 font-medium text-fg underline" onClick={() => void config.refetch()}>Retry</button></div>;
+  if (!config.data?.mnetDeviceBridge) return <NotFound embedded />;
   return <>{children}</>;
 }
 const OAuthAuthorizePage = lazyPage(() => import("./pages/oauth-authorize"), "OAuthAuthorizePage");
@@ -288,8 +295,11 @@ const mousyRoute = cachedPublic(() => import("./pages/mousy"), "MousyPage");
 const MousyPage = mousyRoute.Component;
 const downloadRoute = cachedPublic(() => import("./pages/download"), "DownloadPage");
 const DownloadPage = downloadRoute.Component;
-const FeaturesIndexPage = lazyPage(() => import("./pages/features"), "FeaturesIndexPage"); // W1
-const FeatureAreaRoute = lazyPage(() => import("./pages/features"), "FeatureAreaRoute"); // W1
+const featuresLoader = () => import("./pages/features"); // W1
+const featuresIndexRoute = cachedPublic(featuresLoader, "FeaturesIndexPage");
+const FeaturesIndexPage = featuresIndexRoute.Component;
+const featureAreaRoute = cachedPublic(featuresLoader, "FeatureAreaRoute");
+const FeatureAreaRoute = featureAreaRoute.Component;
 const ThanksPage = lazyPage(() => import("./pages/thanks"), "ThanksPage");
 const checkRoute = cachedPublic(() => import("./pages/check"), "CheckPage");
 const CheckPage = checkRoute.Component;
@@ -314,6 +324,11 @@ const DpaPage = dpaRoute.Component;
 const PUBLIC_PRELOADERS: Record<string, () => Promise<unknown>> = {
   "/pricing": pricingRoute.preload,
   "/startups": startupsRoute.preload,
+  "/switch": switchIndexRoute.preload,
+  "/agents": agentsRoute.preload,
+  "/developers": developersRoute.preload,
+  "/developers/mcp": mcpDocsRoute.preload,
+  "/features": featuresIndexRoute.preload,
   "/status": statusRoute.preload,
   "/whats-new": changelogRoute.preload,
   "/changelog": changelogRoute.preload,
@@ -333,7 +348,10 @@ const PUBLIC_PRELOADERS: Record<string, () => Promise<unknown>> = {
 
 export function preloadPublicRoute(pathname: string): Promise<unknown> {
   const clean = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
-  return PUBLIC_PRELOADERS[clean]?.() ?? Promise.resolve();
+  if (PUBLIC_PRELOADERS[clean]) return PUBLIC_PRELOADERS[clean]();
+  if (/^\/switch\/[^/]+$/.test(clean)) return switchRoute.preload();
+  if (/^\/features\/[^/]+$/.test(clean)) return featureAreaRoute.preload();
+  return Promise.resolve();
 }
 const InvitePage = lazyPage(() => import("./pages/invite"), "InvitePage");
 const MyWorkPage = lazyPage(() => import("./pages/app/my-work"), "MyWorkPage");
@@ -475,7 +493,7 @@ export const router = createBrowserRouter([
       { path: "tools/ask", element: <Moved to="/app/ai" /> }, // Module 12: unified Ask AI entry point (preserves ?q= and ?about=)
       { path: "tools/ai", element: page(<ToolFeatureGate features={AI_FEATURES} offTo="/app/tools"><ToolsAiPage /></ToolFeatureGate>) }, // Tools P2: AI documents (QUAL1: off here, the address opens Tools)
       { path: "tools/convert", element: page(<ConvertHubPage />) },
-      { path: "tools/edit-pdf", element: page(<EditPdfPage />) }, // R86 // R78: Convert hub (before the editors' :editor)
+      { path: "tools/edit-pdf", element: page(<ToolFeatureGate features={["editor"]}><EditPdfPage /></ToolFeatureGate>) }, // R86 // R78: Convert hub (before the editors' :editor)
       { path: "tools/links", element: page(<ToolFeatureGate features={["links"]}><LinksPage /></ToolFeatureGate>) }, // R87: Links (before :editor)
       { path: "go/:name", element: page(<ToolFeatureGate features={["links"]}><GoOpenPage /></ToolFeatureGate>) }, // R87: go links
       { path: "tools/utilities", element: page(<ToolFeatureGate features={["tools_c"]}><UtilitiesPage /></ToolFeatureGate>) }, // R100

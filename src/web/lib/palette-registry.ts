@@ -4,14 +4,16 @@
  */
 import { IconSparkle, IconArchive, IconMapPin, IconReceipt, IconBookmark, IconPlugZap, IconMegaphone, IconWrench, IconPenLine, IconActivity, IconAgent, IconAssign, IconBell, IconBook, IconBriefcase, IconCalendarClock, IconCalendarDays, IconChart, IconChats, IconClipboardCheck, IconClipboardList, IconCompose, IconContacts, IconCreditCard, IconDashboard, IconDocs, IconFilePlus, IconGlobe, IconHandshake, IconInbox, IconKey, IconKeyboard, IconLink, IconMail, IconMention, IconMessageCircle, IconMoon, IconPlug, IconPlus, IconSettings, IconShapes, IconShieldCheck, IconSmartphone, IconSquarePlus, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconUpload, IconUserCog, IconVideo, IconZap, IconAttachment, IconWorkflow, IconTag, IconTable, IconLock } from "@/web/components/ui/icon";
 
+import type { CommandFlag } from "./commands/types";
+
 export type PaletteIcon = React.ComponentType<{ className?: string }>;
 /**
  * R59: `flag` names a server switch from /api/config; the page is offered only while it is on.
  * Tools P2: `toolFeature` also needs one of these P2 features in /api/config toolFeatures.
  */
-export interface PalettePage { id: string; label: string; to: string; icon: PaletteIcon; keywords?: string[]; flag?: "mailApps" | "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "toursR130" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }
+export interface PalettePage { id: string; label: string; to: string; icon: PaletteIcon; keywords?: string[]; flag?: CommandFlag; orFlag?: CommandFlag; toolFeature?: string[] }
 export type PaletteActionKind = "navigate" | "shortcuts" | "theme" | "external";
-export interface PaletteAction { id: string; label: string; icon: PaletteIcon; kind: PaletteActionKind; to?: string; keywords?: string[]; flag?: "mailApps" | "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus" | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125" | "docInbox" | "coursesR129" | "blog" | "billTd4" | "teamaiTd8" | "crmTd10"; toolFeature?: string[] }
+export interface PaletteAction { id: string; label: string; icon: PaletteIcon; kind: PaletteActionKind; to?: string; keywords?: string[]; flag?: CommandFlag; toolFeature?: string[] }
 
 export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-my-work", label: "My Work", to: "/app/my-work", icon: IconToday, keywords: ["today", "due", "home", "mentions"] },
@@ -57,9 +59,9 @@ export const PALETTE_PAGES: PalettePage[] = [
   // Tools P2 (H6): automation pages, each behind its own feature.
   { id: "p-tools-workflows", label: "Tool workflows", to: "/app/tools/workflows", icon: IconWrench, keywords: ["workflow", "chain", "scan", "ocr", "shrink", "protect"], flag: "tools", toolFeature: ["workflows"] },
   { id: "p-tools-templates", label: "Invoice and letter templates", to: "/app/tools/templates", icon: IconWrench, keywords: ["invoice", "quote", "letter", "gst", "pdf template"], flag: "tools", toolFeature: ["templates"] },
-  { id: "p-tools-merge", label: "Mail merge", to: "/app/tools/merge", icon: IconWrench, keywords: ["merge", "bulk", "personal pdf", "csv", "mailing"], flag: "tools", toolFeature: ["merge_mail"] },
+  { id: "p-tools-merge", label: "Mail merge", to: "/app/tools/merge", icon: IconWrench, keywords: ["merge", "bulk", "personal pdf", "csv", "mailing"], flag: "tools", toolFeature: ["merge_mail", "merge_plus_r109"] },
   // Tools P2 (16, 17): smart folders of mail attachments and search inside them.
-  { id: "p-files", label: "Files", to: "/app/files", icon: IconAttachment, keywords: ["office", "office editor", "docx", "xlsx", "attachments", "smart folders", "invoices", "receipts", "contracts", "search inside attachments"], flag: "tools", toolFeature: ["folders", "index"] },
+  { id: "p-files", label: "Files", to: "/app/files", icon: IconAttachment, keywords: ["office", "office editor", "docx", "xlsx", "attachments", "smart folders", "invoices", "receipts", "contracts", "search inside attachments"], flag: "tools", orFlag: "filesPlus", toolFeature: ["folders", "index"] },
   { id: "p-files-team", label: "Team files", to: "/app/files?view=team", icon: IconAttachment, keywords: ["drive", "folders", "upload", "shared files", "documents"], flag: "filesPlus" }, // R101
   { id: "p-files-brand", label: "Brand library", to: "/app/files?view=brand", icon: IconAttachment, keywords: ["logos", "brand assets", "templates", "brand kit", "colours"], flag: "filesPlus" }, // R101
   { id: "p-files-trash", label: "Files trash", to: "/app/files?view=trash", icon: IconAttachment, keywords: ["deleted files", "restore", "recycle bin"], flag: "filesPlus" }, // R101
@@ -124,7 +126,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-tours", label: "Tours", to: "/app/settings/tours", icon: IconShieldCheck, keywords: ["onboarding", "get started", "checklist", "walk through", "guide", "tour builder"], flag: "toursR130" }, // R130
   { id: "p-team-ai", label: "Team AI", to: "/app/settings/team-ai", icon: IconSparkle, keywords: ["assistant", "ai memory", "remember", "instructions", "prompts", "routines", "automation"], flag: "teamaiTd8" }, // TD8
   { id: "p-data-requests", label: "Data requests", to: "/app/settings/data-requests", icon: IconShieldCheck, keywords: ["privacy", "export my data", "delete my data", "erasure", "access request", "gdpr"], flag: "reporting" }, // R112
-  { id: "p-mail-archive", label: "Archive and retention", to: "/app/settings/mail-archive", icon: IconArchive, keywords: ["retention", "legal hold", "ediscovery", "export case", "mbox", "compliance"] }, // R111
+  { id: "p-mail-archive", label: "Archive and retention", to: "/app/settings/mail-archive", icon: IconArchive, keywords: ["retention", "legal hold", "ediscovery", "export case", "mbox", "compliance"], flag: "mailArchive" }, // R111
   { id: "p-admin-console", label: "Workspace Admin Console", to: "/app/settings/admin", icon: IconShieldCheck, keywords: ["admin console", "policies", "sessions", "usage", "onboard", "offboard"] }, // Wave L
   { id: "p-delegations", label: "Delegations and eDiscovery", to: "/app/settings/delegations", icon: IconKey, keywords: ["delegations", "mailbox sharing", "orphan mailbox", "compliance search", "ediscovery"] }, // Wave L
   { id: "p-sso-scim", label: "Enterprise SSO and SCIM", to: "/app/settings/sso", icon: IconShieldCheck, keywords: ["sso", "saml", "oidc", "microsoft", "google", "okta", "scim"] }, // Wave L
@@ -138,9 +140,9 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-social", label: "Social planner", to: "/app/social", icon: IconCalendarDays, keywords: ["social", "calendar", "scheduled posts", "plan", "facebook", "instagram", "linkedin"] },
   { id: "p-social-new", label: "New social post", to: "/app/social/new", icon: IconCompose, keywords: ["write a post", "compose", "social", "publish", "schedule", "facebook", "instagram", "linkedin"] },
   { id: "p-social-posts", label: "Social posts", to: "/app/social/posts", icon: IconMegaphone, keywords: ["post", "schedule", "social media", "facebook", "instagram", "linkedin", "share", "failed", "sent"] },
-  { id: "p-social-library", label: "Social library", to: "/app/social/library", icon: IconBookmark, keywords: ["social", "library", "images", "captions", "hashtags", "campaign"] }, // R117
-  { id: "p-social-inbox", label: "Social inbox", to: "/app/social/inbox", icon: IconInbox, keywords: ["social", "inbox", "comments", "messages", "mentions", "replies"] }, // R118
-  { id: "p-social-analytics", label: "Social analytics", to: "/app/social/analytics", icon: IconChart, keywords: ["social", "analytics", "reach", "engagement", "clicks", "best time"] }, // R118
+  { id: "p-social-library", label: "Social library", to: "/app/social/library", icon: IconBookmark, keywords: ["social", "library", "images", "captions", "hashtags", "campaign"], flag: "socialP2" }, // R117
+  { id: "p-social-inbox", label: "Social inbox", to: "/app/social/inbox", icon: IconInbox, keywords: ["social", "inbox", "comments", "messages", "mentions", "replies"], flag: "socialP2b" }, // R118
+  { id: "p-social-analytics", label: "Social analytics", to: "/app/social/analytics", icon: IconChart, keywords: ["social", "analytics", "reach", "engagement", "clicks", "best time"], flag: "socialP2b" }, // R118
   { id: "p-social-accounts", label: "Social accounts", to: "/app/social/accounts", icon: IconPlugZap, keywords: ["social", "connect", "reconnect", "tiktok", "threads", "facebook", "instagram", "linkedin", "pinterest", "reddit"] },
   { id: "p-branding", label: "Branding", to: "/app/settings/branding", icon: IconSettings, keywords: ["brand", "theme", "logo", "colours", "colors", "font", "company look"] }, // R77
   { id: "p-appearance", label: "Appearance", to: "/app/settings/appearance", icon: IconMoon, keywords: ["dark mode", "light mode", "theme", "accent", "my colour"] }, // R77

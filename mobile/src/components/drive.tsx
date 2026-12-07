@@ -5,7 +5,7 @@ import { Button, Icon, Segmented } from "./ui";
 import { useReduceMotion } from "@/lib/motion";
 import { tick } from "@/lib/haptics";
 import { colors, font, radius, space, TOUCH } from "@/theme";
-import { itemIcon, rowSub, VIEW_LABEL, type DriveCrumb, type DriveItem, type DriveSpace, type DriveView } from "@/lib/drive";
+import { itemIcon, rowSub, VIEW_LABEL, driveError, type DriveCrumb, type DriveItem, type DriveSpace, type DriveView } from "@/lib/drive";
 import { useDriveList } from "@/lib/drive-queries";
 
 /** M1: the pieces of the Files screens. */
@@ -144,7 +144,14 @@ function MoveBody({ count, admin, startSpace, onMove, onClose, busy }: {
           <Text style={{ color: colors.fg, fontSize: 15, fontWeight: "600", flex: 1 }} numberOfLines={1}>{place}</Text>
         </View>
         <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: space.sm }}>
-          {q.isPending ? <ActivityIndicator color={colors.subtle} style={{ margin: space.lg }} /> : folders.length ? folders.map((f) => (
+          {q.isPending ? (
+            <ActivityIndicator color={colors.subtle} style={{ margin: space.lg }} />
+          ) : q.isError ? (
+            <View style={{ paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm, alignItems: "flex-start" }} accessibilityRole="alert">
+              <Text style={{ color: colors.bad, fontSize: 14 }}>{driveError(q.error).message}</Text>
+              <Button label="Retry" variant="secondary" onPress={() => { void q.refetch(); }} loading={q.isRefetching} testID="files-move-retry" />
+            </View>
+          ) : folders.length ? folders.map((f) => (
             <Pressable key={f.id} onPress={() => setTrail((t) => [...t, { id: f.id, name: f.name }])} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}
               style={({ pressed }) => ({ minHeight: TOUCH + 4, flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, backgroundColor: pressed ? colors.hover : "transparent" })}>
               <Icon name="layers" size={18} color={colors.brand} />

@@ -43,24 +43,38 @@ export const attachmentJob = (op: ToolOp, attachmentIds: string[], options: Reco
 
 /**
  * Polls a job until it is done, failed or expired. Calls onUpdate with each reading (progress).
- * A 503 (engine waking) is retried; other errors reject. Stops quietly when the signal aborts.
+ * A 503 (engine waking) is retried; other errors reject. Rejects with status -1 when the signal aborts.
  */
 export function waitForJob(token: string, onUpdate: (j: ToolJob) => void = () => {}, signal?: AbortSignal): Promise<ToolJob> {
   const started = Date.now();
+  const stopped = () => Object.assign(new Error("Stopped."), { status: -1 });
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(stopped()); return; }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+      signal?.removeEventListener("abort", onAbort);
+      fn();
+    };
+    const onAbort = () => settle(() => reject(stopped()));
+    signal?.addEventListener("abort", onAbort, { once: true });
     const tick = async () => {
-      if (signal?.aborted) return;
+      if (settled || signal?.aborted) { onAbort(); return; }
       try {
         const j = await api.get<ToolJob>(`/tools/jobs/${encodeURIComponent(token)}`);
-        if (signal?.aborted) return;
+        if (settled || signal?.aborted) { onAbort(); return; }
         onUpdate(j);
-        if (j.status === "done" || j.status === "failed" || j.status === "expired") { resolve(j); return; }
+        if (j.status === "done" || j.status === "failed" || j.status === "expired") { settle(() => resolve(j)); return; }
       } catch (err) {
-        if ((err as ToolError).status !== 503) { reject(err); return; }
+        if (settled || signal?.aborted) { onAbort(); return; }
+        if ((err as ToolError).status !== 503) { settle(() => reject(err)); return; }
       }
-      setTimeout(tick, Date.now() - started > 20_000 ? 3000 : 1200);
+      if (!settled && !signal?.aborted) timer = setTimeout(tick, Date.now() - started > 20_000 ? 3000 : 1200);
     };
-    setTimeout(tick, 900);
+    timer = setTimeout(tick, 900);
   });
 }
 

@@ -25,6 +25,16 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
+    const restore = () => {
+      if (d.open) d.close();
+      if (!wasOpen.current) return;
+      wasOpen.current = false;
+      const saved = opener.current;
+      opener.current = null;
+      const back = saved?.isConnected ? saved : fallback.current?.() ?? null;
+      const lost = !document.activeElement || document.activeElement === document.body || d.contains(document.activeElement);
+      if (back && lost) back.focus();
+    };
     if (open && !d.open) {
       const active = document.activeElement;
       opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
@@ -34,15 +44,11 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
       // POL2 (HQ MB-327): with no field asking, the first field to fill gets focus instead of Close.
       (d.querySelector<HTMLElement>("[data-autofocus]") ?? d.querySelector<HTMLElement>(FIRST_FIELD))?.focus();
     }
-    if (!open && d.open) d.close();
-    if (!open && wasOpen.current) {
-      const saved = opener.current;
-      opener.current = null;
-      const back = saved?.isConnected ? saved : fallback.current?.() ?? null;
-      const lost = !document.activeElement || document.activeElement === document.body || d.contains(document.activeElement);
-      if (back && lost) back.focus();
-    }
+    if (!open) restore();
     wasOpen.current = open;
+    return () => {
+      if (wasOpen.current) restore();
+    };
   }, [open]);
   return (
     <dialog

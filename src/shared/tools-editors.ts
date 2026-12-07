@@ -84,7 +84,7 @@ export const TOOLS_EDITORS: EditorToolDef[] = [
   { op: "compare", feature: "compare", webOnly: true, path: "/app/tools/compare", group: "Organise", label: "Compare PDFs",
     blurb: "See what changed between two versions of a document.", accept: PDF, acceptLabel: "two PDFs, older first", minFiles: 2, maxFiles: 2,
     suffix: "-changes", ext: "pdf", contentType: PDF_TYPE, ordered: true, maxPages: 100, maxBytes: 30 * 1024 * 1024, slow: { secondsPerPage: 2 },
-    options: [{ name: "output", kind: "choice", label: "Result", default: "pdf", choices: [{ value: "pdf", label: "Report PDF" }, { value: "json", label: "Change list" }] }],
+    options: [],
     note: "Compares the words on each page. Changes in pictures or layout alone are not listed." },
 ];
 

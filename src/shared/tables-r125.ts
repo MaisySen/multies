@@ -76,7 +76,7 @@ export const showDate = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** "A$1,234.50", "$12", "-3.5", "1 200" as cents, or null. */
 export function parseCents(raw: string): number | null {
-  const s = raw.trim().replace(/^(A\$|AUD|\$|NZ\$|US\$)\s*/i, "").replace(/\s*(AUD|NZD|USD)$/i, "").replace(/[,\s]/g, "");
+  const s = raw.trim().replace(/^(-?)\s*(A\$|AUD|\$|NZ\$|US\$|NZD|USD)\s*/i, "$1").replace(/\s*(AUD|NZD|USD)$/i, "").replace(/[,\s]/g, "");
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   const n = Math.round(Number(s) * 100);
   return Number.isSafeInteger(n) && Math.abs(n) <= 1e15 ? n : null;
@@ -277,7 +277,7 @@ export function guessType(values: string[]): TFieldType {
   if (!vals.length) return "text";
   const all = (fn: (v: string) => boolean) => vals.every(fn);
   if (all((v) => truthyWords.has(v.toLowerCase()) || ["false", "no", "n", "0", "unchecked"].includes(v.toLowerCase())) && vals.some((v) => !/^\d+$/.test(v))) return "checkbox";
-  if (all((v) => /^(A\$|\$)/i.test(v) && parseCents(v) !== null)) return "currency";
+  if (all((v) => /^-?\s*(A\$|AUD|\$|NZ\$|US\$|NZD|USD)/i.test(v) && parseCents(v) !== null)) return "currency";
   if (all((v) => parseNumber(v) !== null)) return "number";
   if (all((v) => parseDate(v) !== null)) return "date";
   if (all((v) => EMAIL.test(v))) return "email";

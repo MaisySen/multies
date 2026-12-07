@@ -13,7 +13,9 @@ import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
 import { Select } from "@/web/components/ui/input";
+import { Skeleton } from "@/web/components/ui/misc";
 import { useDialogs } from "@/web/components/ui/confirm";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { t } from "@/web/i18n";
 import { noticeKey } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66)
 
@@ -81,6 +83,17 @@ export function MailboxPrivacyPanel() {
     onSuccess: () => Promise.all([["mailbox-privacy"], ["mail"], qk.mailboxes, ["team-inbox"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
     onError: showError,
   });
+  if (q.isPending && !q.data) {
+    return (
+      <div className="space-y-3" data-testid="priv1a-loading">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-24 w-full rounded-xl" />
+      </div>
+    );
+  }
+  if (q.isError && !q.data) {
+    return <LoadErrorInline onRetry={() => q.refetch()} className="rounded-xl border border-line p-3" />;
+  }
   if (!q.data) return null;
   const { own, shared, loginAddressTeam } = q.data;
   return (
@@ -138,7 +151,11 @@ function ShareCard({ id, address }: { id: string; address: string }) {
   return (
     <div className="rounded-xl border border-line p-3" data-testid="priv1a-share-card">
       <div className="text-sm font-medium">{address}</div>
-      {!v ? <div className="mt-2 h-8 animate-pulse rounded bg-fill" /> : (
+      {q.isError && !v ? (
+        <LoadErrorInline onRetry={() => q.refetch()} className="mt-2" />
+      ) : !v ? (
+        <Skeleton className="mt-2 h-8 w-full" />
+      ) : (
         <>
           <p className="mt-1 text-[12.5px] text-muted" data-testid="priv1a-marks-read">{t("priv1a.marks_read")}</p>
           <ul className="mt-2 space-y-1.5">
@@ -147,7 +164,7 @@ function ShareCard({ id, address }: { id: string; address: string }) {
               <li key={s.userId} className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="priv1a-share">
                 <span className="min-w-0 truncate">{s.name} <span className="text-muted">{s.email}</span>{s.expiresAt ? <span className="ml-1.5 text-xs text-subtle">(expires {timeAgo(s.expiresAt)})</span> : null}</span>
                 <span className="flex items-center gap-2">
-                  <Select aria-label={t("priv1a.share_with")} className="w-auto min-w-[9rem]" value={s.level} onChange={(e) => share.mutate({ userId: s.userId, level: e.target.value as Level })}>
+                  <Select aria-label={t("priv1a.share_level_for", { name: s.name }, `Access level for ${s.name}`)} disabled={share.isPending} className="w-auto min-w-[9rem]" value={s.level} onChange={(e) => share.mutate({ userId: s.userId, level: e.target.value as Level })}>
                     {LEVELS.map((l) => <option key={l} value={l}>{levelName(l)}</option>)}
                   </Select>
                   <Button size="sm" variant="secondary" disabled={stop.isPending} onClick={() => stop.mutate(s.userId)}>{t("priv1a.stop")}</Button>
@@ -157,11 +174,11 @@ function ShareCard({ id, address }: { id: string; address: string }) {
           </ul>
           {v.people.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Select aria-label={t("priv1a.share_with")} data-testid="priv1a-person" className="w-auto min-w-[9rem]" value={person} onChange={(e) => setPerson(e.target.value)}>
+              <Select aria-label={t("priv1a.pick_person")} data-testid="priv1a-person" className="w-auto min-w-[9rem]" value={person} onChange={(e) => setPerson(e.target.value)}>
                 <option value="">{t("priv1a.pick_person")}</option>
                 {v.people.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}
               </Select>
-              <Select aria-label={t("priv1a.share_with")} data-testid="priv1a-level" className="w-auto min-w-[9rem]" value={level} onChange={(e) => setLevel(e.target.value as Level)}>
+              <Select aria-label={t("priv1a.share_level", undefined, "Access level")} data-testid="priv1a-level" className="w-auto min-w-[9rem]" value={level} onChange={(e) => setLevel(e.target.value as Level)}>
                 {LEVELS.map((l) => <option key={l} value={l}>{levelName(l)}</option>)}
               </Select>
               <input

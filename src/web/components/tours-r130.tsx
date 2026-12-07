@@ -271,6 +271,7 @@ function PickerBar({ pick, onDone }: { pick: Pick; onDone: () => void }) {
   const qc = useQueryClient();
   const [hover, setHover] = useState<DOMRect | null>(null);
   const [items, setItems] = useState<{ id: string; label: string }[]>([]);
+  const pendingRef = useRef(false);
   const save = useMutation({
     mutationFn: async (target: string) => {
       const t = await api.get<AdminTour>(`/tours/admin/${encodeURIComponent(pick.tourId)}`);
@@ -282,6 +283,12 @@ function PickerBar({ pick, onDone }: { pick: Pick; onDone: () => void }) {
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["tours-r130", "admin"] }); finish(); toast(tr("tours.element_picked")); },
     onError: showError,
   });
+  pendingRef.current = save.isPending;
+  const pickTarget = (id: string) => {
+    if (pendingRef.current || save.isPending) return;
+    pendingRef.current = true;
+    save.mutate(id, { onSettled: () => { pendingRef.current = false; } });
+  };
   const finish = () => { sessionStorage.removeItem(PICK_KEY); onDone(); navigate(`/app/settings/tours?edit=${encodeURIComponent(pick.tourId)}`); };
   useEffect(() => {
     const scan = () => {
@@ -299,9 +306,9 @@ function PickerBar({ pick, onDone }: { pick: Pick; onDone: () => void }) {
     const click = (e: MouseEvent) => {
       if ((e.target as Element).closest("[data-tour-ui]")) return;
       const id = idOf(e.target as Element); if (!id) return;
-      e.preventDefault(); e.stopPropagation(); save.mutate(id);
+      e.preventDefault(); e.stopPropagation(); pickTarget(id);
     };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") finish(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !pendingRef.current) finish(); };
     document.addEventListener("mouseover", over, true); document.addEventListener("click", click, true); document.addEventListener("keydown", key);
     return () => { clearTimeout(t); document.removeEventListener("mouseover", over, true); document.removeEventListener("click", click, true); document.removeEventListener("keydown", key); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -313,14 +320,14 @@ function PickerBar({ pick, onDone }: { pick: Pick; onDone: () => void }) {
         className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[91] mx-auto max-w-xl rounded-xl border border-line bg-surface p-3 shadow-card lg:bottom-4">
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 text-[13.5px] font-medium">{tr("home.choose_an_element_for_step_count", { count: pick.index + 1 })}</p>
-          <Button size="sm" variant="secondary" onClick={finish} data-testid="tour-picker-cancel">{tr("common.cancel")}</Button>
+          <Button size="sm" variant="secondary" onClick={finish} disabled={save.isPending} data-testid="tour-picker-cancel">{tr("common.cancel")}</Button>
         </div>
         <p className="mt-0.5 text-[12.5px] text-muted">{tr("tours.click_it_on_the_page_or_pick_it_from_this_list")}</p>
         <ul className="mt-2 max-h-40 space-y-px overflow-y-auto" aria-label={tr("tours.elements_on_this_page")}>
           {items.map((it) => (
             <li key={it.id}>
-              <button type="button" onClick={() => save.mutate(it.id)} onFocus={() => { const el = findTarget(it.id); setHover(el ? el.getBoundingClientRect() : null); }}
-                className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60" data-testid={`tour-pick-${it.id}`}>
+              <button type="button" disabled={save.isPending} onClick={() => pickTarget(it.id)} onFocus={() => { const el = findTarget(it.id); setHover(el ? el.getBoundingClientRect() : null); }}
+                className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 disabled:pointer-events-none disabled:opacity-40" data-testid={`tour-pick-${it.id}`}>
                 <span className="min-w-0 flex-1 truncate">{it.label}</span><span className="shrink-0 font-mono text-[11px] text-subtle">{it.id}</span>
               </button>
             </li>

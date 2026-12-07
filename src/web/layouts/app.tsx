@@ -1,7 +1,7 @@
 import { setDisplayLocale } from "@/web/lib/date-input";
 import { badgeCount } from "@/web/lib/format-count";
 import { pageFrameClass, pageWidth } from "@/web/lib/page-width"; // R75: page widths next to the sidebar
-import { Suspense, useEffect, useState, type ReactElement } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { HostSlot, useStableHost } from "./stable-host"; // R100: the page survives the 1024 px layout switch
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -53,6 +53,7 @@ const PendingInviteBanner = lazyPage(() => import("@/web/components/pending-invi
 const PrivateInboxNotice = lazyPage(() => import("@/web/components/mailbox-privacy-priv1a"), "PrivateInboxNotice", { quiet: true }); // PRIV1a (MB-366)
 const JoinInvitePrompt = lazyPage(() => import("@/web/components/join-invite-prompt-r41"), "JoinInvitePrompt"); // R41 (MB-221)
 import { api } from "@/web/lib/api";
+import { toastError } from "@/web/lib/toast-lazy";
 import { endCallForAccountChange } from "@/web/lib/call-session-meet";
 
 /** Wave 3 review Y5: the tab's call ends (and the server hears the person left) before the account or workspace changes. */
@@ -138,10 +139,21 @@ const withTools = (items: NavItem[], files = false): NavItem[] => items.flatMap(
 const withOneInbox = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/notifications" ? [{ to: ONE_INBOX_PATH, label: "One inbox", icon: IconLayers, group: "work" as const }, n] : [n])) : items);
 const withScheduling: NavItem[] = nav.flatMap((n) => (n.to === "/app/meetings" ? [n, { to: "/app/scheduling", label: "Booking page", icon: IconCalendarClock, group: "work" as const }] : [n]));
 
+const DRAWER_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const visibleFocusables = (root: HTMLElement | null) =>
+  Array.from(root?.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE) ?? []).filter(
+    (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
+  );
+
 export function AppLayout() {
   const me = useMe();
   const [skipInvite, setSkipInvite] = useState(false); // R41: "Set up my own workspace instead"
   const [mfaNoticeDismissed, setMfaNoticeDismissed] = useState(false); // MPLAT-23
+  const [ssoSigningOut, setSsoSigningOut] = useState(false);
+  const [mfaAction, setMfaAction] = useState<"stepup" | "signout" | null>(null);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const signingOutRef = useRef(false);
   // R33: stored list copies are keyed by this person and workspace; set during render so lists started now see it.
   if (me.data) setOfflineScope(scopeOf(me.data));
   const config = useConfig();
@@ -149,6 +161,8 @@ export function AppLayout() {
   // R123: Sites shows in Docs only once the workspace has a site (one small read when opening Docs/Sites).
   const loc = useLocation();
   const [drawer, setDrawer] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const drawerOpenerRef = useRef<HTMLElement | null>(null);
   const [sitesRequested, setSitesRequested] = useState(false);
   const inDocsOrSites = loc.pathname.startsWith("/app/docs") || loc.pathname.startsWith("/app/sites");
   const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites && !!me.data?.organization && (inDocsOrSites || sitesRequested || drawer), staleTime: 600_000, refetchOnWindowFocus: false, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
@@ -197,20 +211,77 @@ export function AppLayout() {
       if (idle !== undefined && typeof cancelIdleCallback === "function") cancelIdleCallback(idle);
     };
   }, [hasMe]);
-  // F13 (R121 bug 2): Escape or a tap on the backdrop closes the phone menu and puts focus back on the More tab.
-  const closeDrawerBack = () => { setDrawer(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="tab-more"]')?.focus()); };
+  // F13 (R121 bug 2): Escape or a tap on the backdrop closes the phone menu and puts focus back on the opener.
+  const closeDrawerBack = () => {
+    const saved = drawerOpenerRef.current;
+    drawerOpenerRef.current = null;
+    setDrawer(false);
+    requestAnimationFrame(() => {
+      const target = saved?.isConnected && saved.getClientRects().length > 0
+        ? saved
+        : document.querySelector<HTMLElement>('[data-testid="tab-more"]');
+      target?.focus();
+    });
+  };
   useEffect(() => {
     if (!drawer) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) { e.preventDefault(); closeDrawerBack(); } };
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !drawerRef.current?.contains(active)) {
+      drawerOpenerRef.current = active;
+    }
+    const raf = requestAnimationFrame(() => {
+      const root = drawerRef.current;
+      if (!root || root.contains(document.activeElement)) return;
+      (visibleFocusables(root)[0] ?? root).focus();
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {
+        if (drawerRef.current?.querySelector('[role="menu"]')) return;
+        e.preventDefault();
+        closeDrawerBack();
+        return;
+      }
+      if (e.key === "Tab") {
+        const root = drawerRef.current;
+        if (!root) return;
+        const focusables = visibleFocusables(root);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          root.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const current = document.activeElement;
+        if (!root.contains(current)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && (current === first || current === root)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && current === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [drawer]);
   const whatsNew = useWhatsNew(); // R53 (MB-133): unread dot, localStorage only
   const tours = useToursMe(); // R130: Get started checklist and tours (TOURS_R130)
   const qcTours = useQueryClient();
   const resumeChecklist = () => {
-    if (tours.data?.checklist?.dismissed || tours.data?.checklist?.celebrated) void api.post("/tours/checklist", { action: "resume" }).then((d) => { qcTours.setQueryData(toursKey, d); openGetStarted(); }, () => undefined);
-    else openGetStarted();
+    if (tours.data?.checklist?.dismissed || tours.data?.checklist?.celebrated) {
+      void api.post("/tours/checklist", { action: "resume" }).then(
+        (d) => { qcTours.setQueryData(toursKey, d); openGetStarted(); },
+        (e) => { toastError(e instanceof Error && e.message ? e.message : "Couldn't open Get started. Try again."); },
+      );
+    } else openGetStarted();
   };
   // R79: the person's own layout (read before first paint once they are known) and the desktop shell's hooks.
   if (me.data?.user?.id) setLayoutUser(me.data.user.id, { silent: true });
@@ -270,22 +341,55 @@ export function AppLayout() {
     return <ReconnectScreen retrying={me.isFetching} onRetry={() => void me.refetch()} />;
   }
   const { user, organization } = me.data;
+  const signOutLocal = async (target: string) => {
+    await leaveCallForAccountChange();
+    await clearOfflineData();
+    try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ }
+    await clearOfflineData();
+    qc.clear();
+    navigate(target);
+  };
   if (me.data.session?.ssoBlocked) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center">
         <div className="max-w-sm">
           <h1 className="text-lg font-semibold">{organization?.name} requires single sign on</h1>
           <p className="mt-2 text-sm text-muted">{tr("shell.you_signed_in_with_a_password_sign_out_then_choo")}</p>
-          <button className="mt-5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"
-            onClick={async () => { await leaveCallForAccountChange(); await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login?sso=required"); }}>
+          <Button
+            type="button"
+            loading={ssoSigningOut}
+            disabled={ssoSigningOut}
+            className="mt-5 min-h-11"
+            onClick={async () => {
+              if (ssoSigningOut) return;
+              setSsoSigningOut(true);
+              try { await signOutLocal("/login?sso=required"); } finally { setSsoSigningOut(false); }
+            }}
+          >
             {tr("shell.sign_out_and_use_sso")}
-          </button>
+          </Button>
         </div>
       </div>
     );
   }
   if (me.data.mfa?.blocked && !loc.pathname.startsWith("/app/settings/account") && !loc.pathname.startsWith("/app/settings/security")) {
     const auth0Only = !!me.data.mfa?.auth0Managed && !me.data.mfa?.localPasswordEnabled;
+    const startMfaStepUp = async () => {
+      if (mfaAction) return;
+      setMfaAction("stepup");
+      setMfaError(null);
+      try {
+        try {
+          const res = await api.post<{ ticketUrl: string | null }>("/account/auth0-mfa/enroll", {});
+          if (res.ticketUrl) { window.location.assign(res.ticketUrl); return; }
+        } catch { /* fall back to PAPE step-up */ }
+        const { authClient, unwrap } = await authClientModule();
+        await unwrap(authClient.signIn.social({ provider: "auth0", callbackURL: "/app/settings/account?stepup=mfa", errorCallbackURL: "/app/settings/account?error=stepup" }));
+      } catch (e) {
+        setMfaError(e instanceof Error && e.message ? e.message : "Couldn't start two-step verification. Try again.");
+        setMfaAction(null);
+      }
+    };
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center" data-testid="mfa-required-screen">
         <div className="max-w-md">
@@ -293,27 +397,45 @@ export function AppLayout() {
           <p className="mt-2 text-sm text-muted">This workspace requires an authenticator app or passkey for {organization?.name ?? "your account"} before you continue.</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             {auth0Only && (
-              <button
+              <Button
                 type="button"
-                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"
-                onClick={async () => {
-                  try {
-                    const res = await api.post<{ ticketUrl: string | null }>("/account/auth0-mfa/enroll", {});
-                    if (res.ticketUrl) { window.location.assign(res.ticketUrl); return; }
-                  } catch { /* fall back to PAPE step-up */ }
-                  const { authClient, unwrap } = await authClientModule();
-                  await unwrap(authClient.signIn.social({ provider: "auth0", callbackURL: "/app/settings/account?stepup=mfa", errorCallbackURL: "/app/settings/account?error=stepup" }));
-                }}
+                loading={mfaAction === "stepup"}
+                disabled={mfaAction !== null}
+                className="min-h-11"
+                onClick={() => void startMfaStepUp()}
               >
                 Complete two-step verification
-              </button>
+              </Button>
             )}
             <Link to="/app/settings/account" className={auth0Only ? "inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover" : "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"}>Open Account and security</Link>
-            <button className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
-              onClick={async () => { await leaveCallForAccountChange(); await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ } await clearOfflineData(); qc.clear(); navigate("/login"); }}>
+            <Button
+              type="button"
+              variant="outline"
+              loading={mfaAction === "signout"}
+              disabled={mfaAction !== null}
+              className="min-h-11 border-line bg-surface"
+              onClick={async () => {
+                if (mfaAction) return;
+                setMfaAction("signout");
+                try { await signOutLocal("/login"); } finally { setMfaAction(null); }
+              }}
+            >
               {tr("common.sign_out")}
-            </button>
+            </Button>
           </div>
+          {mfaError && (
+            <div role="alert" className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-bad/30 bg-bad-soft px-3.5 py-2.5 text-left text-[13px] text-bad">
+              <span>{mfaError}</span>
+              <button
+                type="button"
+                onClick={() => void startMfaStepUp()}
+                disabled={mfaAction !== null}
+                className="shrink-0 font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-40"
+              >
+                Try again
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -325,12 +447,20 @@ export function AppLayout() {
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
   const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname);
 
-  const signOut = async () => {
-    await leaveCallForAccountChange(); // Y5: before the session goes, so the left report still counts
-    clearMeCache(); // R40: the saved account copy goes with the session
-    const providers = qc.getQueryData<AuthProviders>(["auth-providers"]) ?? await api.get<AuthProviders>("/account/providers").catch(() => null);
-    qc.clear();
-    if (await (await authClientModule()).signOutEverywhere({ idp: !!providers?.idp }) === "done") navigate("/login");
+  const signOut = async (redirectTo = "/login") => {
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    setSigningOut(true);
+    try {
+      await leaveCallForAccountChange(); // Y5: before the session goes, so the left report still counts
+      clearMeCache(); // R40: the saved account copy goes with the session
+      const providers = qc.getQueryData<AuthProviders>(["auth-providers"]) ?? await api.get<AuthProviders>("/account/providers").catch(() => null);
+      qc.clear();
+      if (await (await authClientModule()).signOutEverywhere({ idp: !!providers?.idp }) === "done") navigate(redirectTo);
+    } finally {
+      signingOutRef.current = false;
+      setSigningOut(false);
+    }
   };
 
   /** The account menu: in the sidebar footer, and behind the avatar in the phone top bar (R46 mobile). */
@@ -350,14 +480,14 @@ export function AppLayout() {
             What's new
             {whatsNew.unread && <span className="ml-auto flex items-center" data-testid="whats-new-dot"><span className="h-2 w-2 rounded-full bg-brand" aria-hidden /><span className="sr-only">(new)</span></span>}
           </MenuItem>
-          <MenuItem icon={<IconLogOut />} onSelect={signOut} danger>{tr("common.sign_out")}</MenuItem>
+          <MenuItem icon={<IconLogOut />} onSelect={() => void signOut()} danger>{tr("common.sign_out")}</MenuItem>
     </Menu>
   );
 
   // R79: the desktop shell: icon rail, a resizable sidebar for the open section (Cmd or Ctrl + backslash folds it),
   // and a top bar with breadcrumbs, search, Create and View. Tablets and phones keep their own bars (R46).
   const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && !!sitesUse.data?.inUse, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
-    helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: (config.data as { flows?: boolean } | undefined)?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices };
+    helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices };
   const sections = visibleSections(navFlags);
   const section = sectionFor(loc.pathname, sections);
   const navCounts: NavCounts = {
@@ -369,17 +499,31 @@ export function AppLayout() {
     "/app/chat": { n: chatUnread.data?.total ?? 0, label: `${chatUnread.data?.total ?? 0} unread messages` },
     "/console": { n: openReports.data ?? 0, label: `${openReports.data ?? 0} reports to review`, alert: true },
   };
+  const renderDemoBanner = (marginClass: string) => organization?.isDemo ? (
+    <div className={cn("shrink-0 rounded-lg bg-fill p-3 text-[12.5px]", marginClass)}>
+      <div className="flex items-center gap-1.5 font-medium text-fg"><IconFlask className="h-3.5 w-3.5 text-muted" aria-hidden />{tr("shell.demo_workspace")}</div>
+      <p className="mt-1 text-muted">{tr("shell.sample_data_private_to_you_deleted_after_24_hour")}</p>
+      <Link
+        to="/signup"
+        onClick={(e) => { e.preventDefault(); void signOut("/signup"); }}
+        aria-disabled={signingOut || undefined}
+        className={cn("mt-2 inline-block font-medium text-fg hover:underline", signingOut && "pointer-events-none opacity-60")}
+      >
+        {tr("shell.create_a_real_account")}
+      </Link>
+    </div>
+  ) : null;
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <Link to="/app" aria-label={tr("shell.multies_overview")}><WorkspaceWideLogo onSidebar markName={me.data?.organization?.name ?? ""} fallback={<Logo className="h-6" />} /></Link>
-        <button className="grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg lg:hidden" onClick={() => setDrawer(false)} aria-label={tr("shell.close_navigation")}><IconClose className="h-5 w-5" /></button>
+        <button type="button" className="grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg lg:hidden" onClick={closeDrawerBack} aria-label={tr("shell.close_navigation")}><IconClose className="h-5 w-5" /></button>
       </div>
       <div className="shrink-0 px-3">
         <WorkspaceSwitcher current={organization} />
       </div>
       <div className="mt-3 shrink-0 px-3">
-        <button onClick={() => { setDrawer(false); openPalette(); }} className="flex w-full items-center gap-2.5 rounded-lg bg-fill px-2.5 py-[6px] text-[13px] text-subtle transition-colors hover:bg-hover hover:text-muted max-sm:min-h-11">
+        <button type="button" onClick={() => { setDrawer(false); openPalette(); }} className="flex w-full items-center gap-2.5 rounded-lg bg-fill px-2.5 py-[6px] text-[13px] text-subtle transition-colors hover:bg-hover hover:text-muted max-sm:min-h-11">
           <IconSearch className="h-4 w-4" aria-hidden /><span className="flex-1 text-left">{tr("common.search")}</span><span className="[@media(hover:none)]:hidden"><Kbd>{isMac ? "⌘" : "Ctrl"} K</Kbd></span>
         </button>
       </div>
@@ -394,7 +538,7 @@ export function AppLayout() {
           {/* R46 mobile: on a phone each group is one rounded card, like the system settings lists. */}
           <div className="space-y-0.5 max-lg:overflow-hidden max-lg:rounded-[14px] max-lg:bg-surface max-lg:p-1 max-lg:shadow-[var(--shadow-e1)]">
           {items.map(({ to, label, icon: Icon, end }) => (
-            <NavLink to={to} end={end} className={({ isActive }) => cn(
+            <NavLink key={to} to={to} end={end} className={({ isActive }) => cn(
               "flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13.5px] transition-colors duration-150 max-lg:min-h-11 max-lg:text-[15px]",
               isActive ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg",
             )}>
@@ -415,13 +559,7 @@ export function AppLayout() {
         ))}
       </nav>
       )}
-      {organization?.isDemo && (
-        <div className="mx-3 mb-3 shrink-0 rounded-lg bg-fill p-3 text-[12.5px]">
-          <div className="flex items-center gap-1.5 font-medium text-fg"><IconFlask className="h-3.5 w-3.5 text-muted" aria-hidden />{tr("shell.demo_workspace")}</div>
-          <p className="mt-1 text-muted">{tr("shell.sample_data_private_to_you_deleted_after_24_hour")}</p>
-          <Link to="/signup" onClick={signOut} className="mt-2 inline-block font-medium text-fg hover:underline">{tr("shell.create_a_real_account")}</Link>
-        </div>
-      )}
+      {renderDemoBanner("mx-3 mb-3")}
       <div className="shrink-0 border-t border-line p-3">
         <button
           type="button"
@@ -432,7 +570,7 @@ export function AppLayout() {
           <IconMessageCircle className="h-4 w-4 shrink-0 text-brand-hover" aria-hidden />
           <span>Send feedback / Wish</span>
         </button>
-        {accountMenu(<button className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-hover" data-testid="sidebar-account">
+        {accountMenu(<button type="button" className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-hover" data-testid="sidebar-account">
             <span className="relative shrink-0"><Avatar label={initials(user.name)} className="h-7 w-7" />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-medium">{user.name}</div>
@@ -446,16 +584,10 @@ export function AppLayout() {
 
   // R82F (MB-281): the button's name is its words ("Account, Dana Lee"); the initials beside them are decoration, so
   // the name never disagrees with what is shown (axe label in name).
-  const accountButton = accountMenu(<button className="relative grid h-10 w-10 place-items-center rounded-full hover:bg-hover" data-testid="sidebar-account">
+  const accountButton = accountMenu(<button type="button" className="relative grid h-10 w-10 place-items-center rounded-full hover:bg-hover" data-testid="sidebar-account">
       <span aria-hidden><Avatar label={initials(user.name)} className="h-8 w-8" /></span><span className="sr-only">{`Account, ${user.name}`}</span>{whatsNew.unread && <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}
     </button>, "start");
-  const demoNote = organization?.isDemo && (
-    <div className="mx-2.5 mb-2.5 shrink-0 rounded-lg bg-fill p-3 text-[12.5px]">
-      <div className="flex items-center gap-1.5 font-medium text-fg"><IconFlask className="h-3.5 w-3.5 text-muted" aria-hidden />{tr("shell.demo_workspace")}</div>
-      <p className="mt-1 text-muted">{tr("shell.sample_data_private_to_you_deleted_after_24_hour")}</p>
-      <Link to="/signup" onClick={signOut} className="mt-2 inline-block font-medium text-fg hover:underline">{tr("shell.create_a_real_account")}</Link>
-    </div>
-  );
+  const demoNote = renderDemoBanner("mx-2.5 mb-2.5");
   const announcement = pickAnnouncement(me.data, config.data);
   const content = (
     <div className="flex h-full min-w-0 flex-1 flex-col">
@@ -504,7 +636,7 @@ export function AppLayout() {
         )}
         {!desktop && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
           {/* R46 mobile: phones get the tab bar (More opens the menu); a tablet keeps the menu button here. */}
-          <button className="hidden h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover transition-colors hover:bg-hover md:grid" onClick={() => setDrawer(true)} aria-label={tr("shell.open_navigation")}><IconMenu className="h-[22px] w-[22px]" /></button>
+          <button type="button" className="hidden h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover transition-colors hover:bg-hover md:grid" onClick={() => setDrawer(true)} aria-label={tr("shell.open_navigation")}><IconMenu className="h-[22px] w-[22px]" /></button>
           <div className="min-w-0"><WorkspaceSwitcher current={organization} variant="chip" compact={!!barTitle} /></div>
           {barTitle && <span className="pointer-events-none absolute left-1/2 top-[env(safe-area-inset-top)] flex h-12 max-w-[46%] -translate-x-1/2 animate-fade-in items-center text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
           <div className="ml-auto flex shrink-0 items-center">
@@ -521,8 +653,8 @@ export function AppLayout() {
             {!!config.data?.askR110 && (
               <button type="button" onClick={() => openAiSidecar({ toggle: true })} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label="Open AI sidecar" data-testid="topbar-ai-sidecar-mobile"><IconSparkle className="h-5 w-5" /></button>
             )}
-            <button onClick={() => openPalette()} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label={tr("common.search")} data-testid="topbar-search"><IconSearch className="h-[22px] w-[22px]" /></button>
-            {accountMenu(<button className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-hover" aria-label={tr("common.account")} data-testid="topbar-account"><span className="relative"><Avatar label={initials(user.name)} className="h-8 w-8" drawn />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span></button>, "end")}
+            <button type="button" onClick={() => openPalette()} className="grid h-11 w-11 place-items-center rounded-full text-fg/80 transition-colors hover:bg-hover hover:text-fg" aria-label={tr("common.search")} data-testid="topbar-search"><IconSearch className="h-[22px] w-[22px]" /></button>
+            {accountMenu(<button type="button" className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-hover" aria-label={tr("common.account")} data-testid="topbar-account"><span className="relative"><Avatar label={initials(user.name)} className="h-8 w-8" drawn />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span></button>, "end")}
           </div>
         </header>}
         <WorkspaceSwitchedBanner />
@@ -544,7 +676,7 @@ export function AppLayout() {
           {fullViewport ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
         </main>
         <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
-        <PaletteHost onSignOut={signOut} />
+        <PaletteHost onSignOut={() => void signOut()} />
         <AiSidecarHost enabled={!!config.data?.askR110} />
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
@@ -585,12 +717,9 @@ export function AppLayout() {
             sidebarNode={sidebarSlot}
           />
         </Suspense>
-      </>) : (<>
-        <aside aria-label={tr("common.sidebar")} className="glass-sidebar hairline-r hidden w-60 shrink-0 lg:block">{sidebar}</aside>
-        {mainSlot}
-      </>)}
+      </>) : mainSlot}
       {drawer && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={tr("common.navigation")}>
+        <div ref={drawerRef} tabIndex={-1} className="fixed inset-0 z-50 outline-none lg:hidden" role="dialog" aria-modal="true" aria-label={tr("common.navigation")}>
           <div className="absolute inset-0 animate-fade-in bg-black/40" data-testid="drawer-backdrop" onClick={closeDrawerBack} />
           <aside aria-label={tr("common.sidebar")} className="absolute inset-y-0 left-0 w-72 max-w-[85vw] animate-drawer-in border-r border-line bg-surface pt-[env(safe-area-inset-top)] elev-3 max-md:w-[min(20rem,88vw)] max-md:bg-bg">{sidebar}</aside>
         </div>
@@ -625,22 +754,29 @@ function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { 
       void ws.refetch();
     } finally { setSwitching(null); }
   };
+  const closeCreate = () => {
+    setCreating(false);
+    setError(null);
+    setName("");
+  };
   const create = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || busy) return;
     setBusy(true); setError(null);
-    try { await leaveCallForAccountChange(); await api.post("/account/workspaces", { name }); workspaceTabs()?.switchedHere(); qc.clear(); setCreating(false); setName(""); navigate("/app"); }
+    try { await leaveCallForAccountChange(); await api.post("/account/workspaces", { name: trimmed }); workspaceTabs()?.switchedHere(); qc.clear(); setCreating(false); setName(""); navigate("/app"); }
     catch (e) { setError(e instanceof Error ? e.message : "Couldn't create it."); }
     finally { setBusy(false); }
   };
   return (
     <>
       <Menu align="start" onOpenChange={setMenuOpen} trigger={variant === "chip" ? (
-        <button className="flex h-11 min-w-0 max-w-[58vw] items-center gap-2 rounded-full pl-1 pr-2 text-left transition-colors hover:bg-hover" aria-label={`${current?.name ?? "Workspace"}, switch workspace`} /* R54: the name a screen reader hears starts with the words on the button (WCAG 2.5.3) */ data-testid="topbar-workspace">
+        <button type="button" className="flex h-11 min-w-0 max-w-[58vw] items-center gap-2 rounded-full pl-1 pr-2 text-left transition-colors hover:bg-hover" aria-label={`${current?.name ?? "Workspace"}, switch workspace`} /* R54: the name a screen reader hears starts with the words on the button (WCAG 2.5.3) */ data-testid="topbar-workspace">
           <WorkspaceMark name={current?.name} rounded="rounded-[9px]" className="h-8 w-8 text-[14px] shadow-[var(--shadow-e1)]" /* R54: the initial is drawn by CSS, not a text node; R77: the workspace logo when it has one */ />
           {!compact && <span className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-fg">{current?.name}</span>}
           {!compact && <IconChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden />}
         </button>
       ) : (
-        <button className="flex w-full items-center gap-2.5 rounded-lg border border-line bg-elevated/60 px-2.5 py-2 text-left transition-colors hover:border-line-strong">
+        <button type="button" className="flex w-full items-center gap-2.5 rounded-lg border border-line bg-elevated/60 px-2.5 py-2 text-left transition-colors hover:border-line-strong">
           <WorkspaceMark name={current?.name} className="h-6 w-6 text-[11px]" onSidebar />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium">{current?.name}</span>
@@ -657,9 +793,29 @@ function WorkspaceSwitcher({ current, variant = "sidebar", compact = false }: { 
         <div className="my-1 border-t border-line" />
         <MenuItem icon={<IconPlus />} onSelect={() => setCreating(true)}>{tr("shell.new_workspace")}</MenuItem>
       </Menu>
-      {switchError && <p role="alert" className={variant === "chip" ? "fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top))] z-40 rounded-xl bg-elevated p-3 text-[13px] text-bad elev-3" : "mt-1.5 px-1 text-[12px] text-bad"} data-testid="workspace-switch-error">{switchError}</p>}
-      <Dialog open={creating} onClose={() => setCreating(false)} title={tr("shell.create_a_workspace")} description={tr("shell.a_separate_space_with_its_own_domains_mailboxes")}
-        footer={<><Button variant="secondary" onClick={() => setCreating(false)}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!name.trim()} onClick={create}>{tr("shell.create_workspace")}</Button></>}>
+      {switchError && (
+        <div
+          role="alert"
+          className={variant === "chip"
+            ? "fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top))] z-40 flex items-center justify-between gap-2 rounded-xl bg-elevated p-3 text-[13px] text-bad elev-3"
+            : "mt-1.5 flex items-start justify-between gap-1.5 px-1 text-[12px] text-bad"}
+          data-testid="workspace-switch-error"
+        >
+          <span>{switchError}</span>
+          <button
+            type="button"
+            onClick={() => setSwitchError(null)}
+            aria-label="Dismiss error"
+            className={variant === "chip"
+              ? "-mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-bad/80 hover:bg-hover hover:text-bad max-sm:h-11 max-sm:w-11"
+              : "grid h-5 w-5 shrink-0 place-items-center rounded text-bad/80 hover:bg-hover hover:text-bad"}
+          >
+            <IconClose className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <Dialog open={creating} onClose={closeCreate} title={tr("shell.create_a_workspace")} description={tr("shell.a_separate_space_with_its_own_domains_mailboxes")}
+        footer={<><Button variant="secondary" onClick={closeCreate}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!name.trim()} onClick={create}>{tr("shell.create_workspace")}</Button></>}>
         <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
           <Field label={tr("common.name")} error={error ?? undefined}>{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme Inc." autoFocus />}</Field>
         </form>

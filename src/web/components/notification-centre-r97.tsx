@@ -3,7 +3,7 @@
  * new mail switch, all in the person's own time zone; plus the status line on the Notifications page. Shown only when
  * the server answers `delivery` (flag NOTIFICATION_CENTRE).
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
@@ -59,6 +59,21 @@ export function useSaveSettings() {
   };
 }
 
+function useResumeAlerts() {
+  const save = useSaveSettings();
+  const [resuming, setResuming] = useState(false);
+  const resume = async () => {
+    if (resuming) return;
+    setResuming(true);
+    try {
+      await save({ delivery: { pause: "resume" } }, "Alerts are back on");
+    } finally {
+      setResuming(false);
+    }
+  };
+  return { resuming, resume };
+}
+
 export function formatClock(iso: string, tz: string) {
   try { return new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "numeric", minute: "2-digit", weekday: "short" }).format(new Date(iso)); } catch { return iso; }
 }
@@ -88,6 +103,7 @@ function CardHead({ title, text }: { title: string; text: string }) {
 /** The three delivery cards under the category table on Settings, Notifications. */
 export function DeliverySettings({ delivery, anyMail }: { delivery: Delivery; anyMail: boolean }) {
   const save = useSaveSettings();
+  const { resuming, resume } = useResumeAlerts();
   const zones = useMemo(() => {
     const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
     return all.includes(delivery.timezone) ? all : [delivery.timezone, ...all];
@@ -164,7 +180,7 @@ export function DeliverySettings({ delivery, anyMail }: { delivery: Delivery; an
         <CardHead title={tr("notifications.pause_and_new_mail")} text={tr("notifications.pause_every_alert_for_a_while_or_stop_alerts_for")} />
         <Row inline label={paused ? `Paused until ${formatClock(d.pausedUntil!, d.timezone)}` : "Pause alerts"} hint={paused ? "Alerts start again by themselves." : "Items still land in Notifications."}>
           {paused
-            ? <Button size="sm" variant="secondary" onClick={() => void save({ delivery: { pause: "resume" } }, "Alerts are back on")}>{tr("notifications.resume_now")}</Button>
+            ? <Button size="sm" variant="secondary" loading={resuming} disabled={resuming} onClick={() => void resume()}>{tr("notifications.resume_now")}</Button>
             : <PauseMenu />}
         </Row>
         <Row inline label={tr("notifications.alert_me_for_each_new_mail")} hint={tr("notifications.phone_and_browser_alerts_for_new_mail_in_mailbox")}>
@@ -189,7 +205,7 @@ export function PauseMenu({ size = "sm" }: { size?: "sm" | "md" }) {
 /** Notifications page: one quiet line while alerts are paused or in quiet hours, with the way back. */
 export function AlertStatusLine() {
   const q = useNotificationSettings();
-  const save = useSaveSettings();
+  const { resuming, resume } = useResumeAlerts();
   const d = q.data?.delivery;
   if (!d) return null;
   const now = new Date();
@@ -200,7 +216,7 @@ export function AlertStatusLine() {
     <div role="status" data-testid="alert-status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-fill px-3 py-2 text-[13px]">
       <IconBell className="h-4 w-4 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">{paused ? `Alerts paused until ${formatClock(d.pausedUntil!, d.timezone)}. New items still arrive here.` : `Quiet hours until ${d.quiet.end}. New items still arrive here.`}</span>
-      {paused && <Button size="sm" variant="secondary" onClick={() => void save({ delivery: { pause: "resume" } }, "Alerts are back on")}>{tr("notifications.resume")}</Button>}
+      {paused && <Button size="sm" variant="secondary" loading={resuming} disabled={resuming} onClick={() => void resume()}>{tr("notifications.resume")}</Button>}
     </div>
   );
 }

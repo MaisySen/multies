@@ -141,7 +141,7 @@ export const FEATURE_FLAGS = [
 
   // Sites and help
   { key: "helpdesk", env: "HELPDESK", configPath: "helpdesk", onWhenUnset: true, label: "Helpdesk and website chat", description: "Helpdesk mode on the shared inbox, the website chat widget and the one tap survey.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT },
-  { key: "helpCenter", env: "HELP_CENTER", configPath: "helpCenter", label: "Help center", description: "A help center in Docs with public help pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "helpCenter", publicConfig: true },
+  { key: "helpCenter", env: "HELP_CENTER", configPath: "helpCenter", label: "Help centre", description: "A help centre in Docs with public help pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "helpCenter", publicConfig: true },
   { key: "sites", env: "SITES_R123", configPath: "sites", label: "Sites", description: "Websites built in Docs, with public pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "sites", publicConfig: true },
   { key: "blogR124", env: "BLOG_R124", configPath: "blogR124", label: "Blog", description: "A blog inside Sites with a subscribe box and email to subscribers. Needs Sites.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "blog", publicConfig: true, requires: ["sites"] },
 

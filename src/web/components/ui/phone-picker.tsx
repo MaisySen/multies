@@ -90,17 +90,19 @@ export function PickerSheet({ open, title, choices, value, onPick, onClose }: {
 }
 
 const chevron = "bg-[url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238e8e93' stroke-width='1.6'><path d='M3 4.5 6 7.5 9 4.5'/></svg>\")] bg-[right_12px_center] bg-no-repeat";
-export const phoneButtonClass = cn("flex h-11 w-full items-center rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-left text-base text-fg transition-[border-color,box-shadow] duration-150 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 disabled:opacity-60 sm:hidden", chevron);
+export const phoneButtonClass = cn("flex h-11 w-full items-center rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-left text-base text-fg transition-[border-color,box-shadow] duration-150 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 disabled:opacity-60 data-[invalid=true]:border-bad data-[invalid=true]:focus:border-bad data-[invalid=true]:focus:ring-bad/15 sm:hidden", chevron);
 
 /** The phone half of an adaptive Select: reads options from the real select each time it opens. */
-export function PhoneSelectButton({ selectRef, className, disabled, bare }: {
+export function PhoneSelectButton({ selectRef, className, disabled, bare, invalid }: {
   selectRef: RefObject<HTMLSelectElement | null>; className?: string; disabled?: boolean;
   /** R42: draw only the caller's classes (a chip or an icon overlay) instead of the full width field button. */
   bare?: boolean;
+  invalid?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [name, setName] = useState("");
+  const [domInvalid, setDomInvalid] = useState(false);
   const [choices, setChoices] = useState<SheetChoice[]>([]);
   const [value, setValue] = useState("");
   // Keep the shown label in step with the real select after every render (cheap: one DOM read; each set is guarded by
@@ -113,7 +115,10 @@ export function PhoneSelectButton({ selectRef, className, disabled, bare }: {
     if (t !== label) setLabel(t);
     const n = nameOf(s);
     if (n !== name) setName(n);
+    const inv = s.getAttribute("aria-invalid") === "true";
+    if (inv !== domInvalid) setDomInvalid(inv);
   });
+  const isInvalid = invalid ?? domInvalid;
   const show = () => {
     const s = selectRef.current;
     if (!s) return;
@@ -124,7 +129,8 @@ export function PhoneSelectButton({ selectRef, className, disabled, bare }: {
       {/* The real select (visually hidden on phones) stays the accessible control, so screen readers, keyboards and
           tests find one labelled field; this button is the touch surface and is hidden from assistive tech. */}
       <button type="button" onClick={show} disabled={disabled} aria-hidden="true" tabIndex={-1} data-name={name}
-        data-testid="phone-select" className={bare ? cn("sm:hidden", className) : cn(phoneButtonClass, className, "max-sm:h-11")}>
+        data-invalid={isInvalid ? "true" : undefined} data-testid="phone-select"
+        className={bare ? cn("sm:hidden data-[invalid=true]:border-bad", className) : cn(phoneButtonClass, className, "max-sm:h-11")}>
         <span className="min-w-0 flex-1 truncate">{label || "Choose"}</span>
       </button>
       <PickerSheet open={open} title={name} choices={choices} value={value} onClose={() => setOpen(false)}
@@ -134,12 +140,13 @@ export function PhoneSelectButton({ selectRef, className, disabled, bare }: {
 }
 
 /** The phone half of a time field: a button with the time, opening a sheet of 15 minute slots. */
-export function PhoneTimeButton({ inputRef, value, className, disabled }: {
-  inputRef: RefObject<HTMLInputElement | null>; value?: string; className?: string; disabled?: boolean;
+export function PhoneTimeButton({ inputRef, value, className, disabled, invalid }: {
+  inputRef: RefObject<HTMLInputElement | null>; value?: string; className?: string; disabled?: boolean; invalid?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [current, setCurrent] = useState(value ?? "");
+  const [domInvalid, setDomInvalid] = useState(false);
   // Same guarded per render read as the select button above.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
@@ -148,13 +155,16 @@ export function PhoneTimeButton({ inputRef, value, className, disabled }: {
     if (el.value !== current) setCurrent(el.value);
     const n = nameOf(el);
     if (n !== name) setName(n);
+    const inv = el.getAttribute("aria-invalid") === "true";
+    if (inv !== domInvalid) setDomInvalid(inv);
   });
+  const isInvalid = invalid ?? domInvalid;
   const slots = quarterHourSlots();
   const choices: SheetChoice[] = (current && !slots.includes(current) ? [current, ...slots].sort() : slots).map((v) => ({ value: v, label: formatSlot(v) }));
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} disabled={disabled} aria-hidden="true" tabIndex={-1} data-name={name}
-        data-testid="phone-time" className={cn(phoneButtonClass, className, "max-sm:h-11")}>
+        data-invalid={isInvalid ? "true" : undefined} data-testid="phone-time" className={cn(phoneButtonClass, className, "max-sm:h-11")}>
         <span className="min-w-0 flex-1 truncate tabular-nums">{current ? formatSlot(current) : "Set time"}</span>
       </button>
       <PickerSheet open={open} title={name || "Time"} choices={choices} value={current} onClose={() => setOpen(false)}

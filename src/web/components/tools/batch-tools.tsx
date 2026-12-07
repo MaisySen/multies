@@ -13,6 +13,7 @@ import { IconCheckCircle, IconDownload, IconFile, IconMail, IconWrench } from "@
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Badge } from "@/web/components/ui/misc";
+import { ApiError, errorMessage } from "@/web/lib/api";
 import { useConfig } from "@/web/lib/queries";
 import { batchTools, toolTakes, type ToolDef, type ToolJob, type ToolsInfo } from "@/shared/tools";
 import { attachmentJob, jobFailure, waitForJob } from "@/web/lib/tool-jobs";
@@ -101,7 +102,7 @@ function BatchDialog({ info, files, onClose }: { info: ToolsInfo; files: BatchAt
           if (fin.status === "done") update(r.key, { state: "done", job: fin });
           else update(r.key, { state: "failed", error: jobFailure(fin) });
         } catch (err) {
-          update(r.key, { state: "failed", error: (err as Error).message });
+          update(r.key, { state: "failed", error: errorMessage(err) });
           // A plan limit stops the rest: they would be refused the same way.
           if ((err as { code?: string }).code === "plan_limit") { for (const x of list.slice(next)) update(x.key, { state: "failed", error: "Not run: the plan limit was reached." }); next = list.length; }
         }
@@ -118,7 +119,7 @@ function BatchDialog({ info, files, onClose }: { info: ToolsInfo; files: BatchAt
       const entries: Record<string, Uint8Array> = {};
       for (const [i, j] of done.entries()) {
         const res = await fetch(j.downloadUrl!, { credentials: "same-origin" });
-        if (!res.ok) throw new Error("A result has expired. Run the tools again.");
+        if (!res.ok) throw new ApiError(res.status, res.status === 404 || res.status === 410 ? "expired" : "error", "A result has expired. Run the tools again.");
         entries[names[i]] = new Uint8Array(await res.arrayBuffer());
       }
       const zip = zipSync(entries, { level: 0 });
@@ -128,7 +129,7 @@ function BatchDialog({ info, files, onClose }: { info: ToolsInfo; files: BatchAt
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (err) {
-      toast.error((err as Error).message);
+      toast.error(errorMessage(err));
     } finally { setZipping(false); }
   };
 
