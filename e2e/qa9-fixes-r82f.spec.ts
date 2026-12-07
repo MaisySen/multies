@@ -74,16 +74,16 @@ test("MB-284 Social posts sends you to the Social apps; search and category surv
   await expect(page.getByTestId("apps-groups").getByRole("button", { name: "Social" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("app-facebook")).toBeVisible();
   await expect(page.getByTestId("app-gmail")).toHaveCount(0);
-  // Our own short line for X, not the doubled platform text.
-  await page.getByTestId("apps-search").fill("twitter");
-  await expect(page.getByTestId("app-twitter")).toContainText("Post to X and keep an eye on replies.");
-  await expect(page).toHaveURL(/q=twitter/);
+  // Search and category stay in the address across Back and reload.
+  await page.getByTestId("apps-search").fill("linkedin");
+  await expect(page.getByTestId("app-linkedin")).toContainText("Post updates to your LinkedIn profile or company page.");
+  await expect(page).toHaveURL(/q=linkedin/);
   await page.goto("/app/settings/general");
   await page.goBack();
-  await expect(page.getByTestId("apps-search")).toHaveValue("twitter");
+  await expect(page.getByTestId("apps-search")).toHaveValue("linkedin");
   await page.reload();
-  await expect(page.getByTestId("apps-search")).toHaveValue("twitter");
-  await expect(page.getByTestId("app-twitter")).toBeVisible();
+  await expect(page.getByTestId("apps-search")).toHaveValue("linkedin");
+  await expect(page.getByTestId("app-linkedin")).toBeVisible();
 });
 
 test("MB-280 the first Connections screen loads the short list and only the logos it shows", async ({ page }) => {

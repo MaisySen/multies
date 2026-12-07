@@ -53,7 +53,7 @@ export function Menu({ trigger, children, align = "end", label, sheet, onOpenCha
       </div>
       {open && sheet && <div className="fixed inset-0 z-40 bg-black/30 sm:hidden" aria-hidden onClick={() => setOpen(false)} />}
       {open && (
-        <div role="menu" className={cn("absolute z-50 mt-1.5 min-w-48 animate-pop-in rounded-[var(--radius-r14)] border border-line bg-elevated p-1 shadow-pop", align === "end" ? "right-0 origin-top-right" : "left-0 origin-top-left",
+        <div role="menu" onClick={(e) => { const target = e.target as HTMLElement | null; if (target?.closest("button:not([disabled]):not([role^='menuitem']), a[href]")) close({ restoreFocus: e.detail === 0 }); }} className={cn("absolute z-50 mt-1.5 min-w-48 animate-pop-in rounded-[var(--radius-r14)] border border-line bg-elevated p-1 shadow-pop", align === "end" ? "right-0 origin-top-right" : "left-0 origin-top-left",
           sheet && "max-sm:fixed max-sm:inset-x-2 max-sm:bottom-2 max-sm:left-2 max-sm:right-2 max-sm:top-auto max-sm:mt-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:animate-sheet-up max-sm:rounded-2xl max-sm:p-2 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]")}>
           <MenuCtx.Provider value={ctx}>{children}</MenuCtx.Provider>
         </div>

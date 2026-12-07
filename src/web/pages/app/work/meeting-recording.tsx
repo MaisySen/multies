@@ -46,12 +46,12 @@ export interface Recording {
 export interface RecordingSetup { ready: boolean; provider: string | null; providerName: string | null; code: string | null; message: string | null; canConfigure: boolean; keyProblem?: "key_refused" | "no_credit" }
 interface RecordingList { recordings: Recording[]; setup: RecordingSetup }
 
-export const SETUP_TEXT = "Add your OpenAI or Groq key in Settings > General > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.";
+export const SETUP_TEXT = "Add your OpenAI or Groq key in Settings > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.";
 /** POL1: what the meeting page says while recording is not set up (admins can act, members are told who can). */
-export const SETUP_ADMIN_TEXT = "Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > General > AI. Multies doesn't charge for this.";
-export const SETUP_MEMBER_TEXT = "Recording isn't set up for this workspace yet. An admin can turn it on in Settings > General > AI.";
+export const SETUP_ADMIN_TEXT = "Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > AI. Multies doesn't charge for this.";
+export const SETUP_MEMBER_TEXT = "Recording isn't set up for this workspace yet. An admin can turn it on in Settings > AI.";
 /** PAR1: the workspace AI switch is off, so nothing is transcribed (the server answers the same words). */
-export const SETUP_AI_OFF_TEXT = "AI is off for this workspace, so calls are not transcribed. An admin can turn it on in Settings > General > AI.";
+export const SETUP_AI_OFF_TEXT = "AI is off for this workspace, so calls are not transcribed. An admin can turn it on in Settings > AI.";
 export const CONSENT_TEXT = "Everyone in the call sees that this is being recorded.";
 /** VID2: when a recording signal is sent again (a reliable message can sit unsent until the next one goes). */
 const RESEND_MS = [600, 1500, 3000, 6000];

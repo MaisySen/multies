@@ -55,7 +55,7 @@ export function ConfirmButton({ onConfirm, children, armedLabel, className, vari
       size={size}
       variant={armed ? "danger" : variant}
       className={className}
-      aria-label={armed ? undefined : ariaLabel}
+      aria-label={ariaLabel}
       aria-live="polite"
       onBlur={(e) => { setArmed(false); onBlur?.(e); }}
       onClick={() => {

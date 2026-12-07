@@ -167,10 +167,9 @@ function NewPollDialog({ kind, channelId, topicId, meetingId, onClose, onDone }:
     qa: { title: "New questions session", label: "Title", ph: "Town hall questions" },
     cloud: { title: "New word cloud", label: "Prompt", ph: "One word for this week" },
   }[kind];
-  const canSubmit = !!question.trim() && (kind !== "poll" || options.filter((o) => o.trim()).length >= L.minOptions);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (busy || !canSubmit) return;
+    if (busy || !question.trim()) return;
     setBusy(true);
     try {
       await api.post("/chat-plus/polls", { kind, question, options: kind === "poll" ? options : undefined, multi, anonymous, closesAt: ends ? new Date(ends).toISOString() : null, channelId: channelId ?? null, topicId, meetingId: meetingId ?? null });
@@ -179,7 +178,7 @@ function NewPollDialog({ kind, channelId, topicId, meetingId, onClose, onDone }:
   };
   return (
     <Dialog open onClose={onClose} title={copy.title} className="sm:max-w-lg"
-      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void submit()} loading={busy} disabled={!canSubmit} data-testid="poll-create">{tr("chat.post")}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void submit()} loading={busy} disabled={busy || !question.trim()} data-testid="poll-create">{tr("chat.post")}</Button></>}>
       <form className="space-y-3" onSubmit={(e) => void submit(e)}>
         <Field label={copy.label}>{(p) => <Input {...p} autoFocus value={question} maxLength={L.question} placeholder={copy.ph} onChange={(e) => setQuestion(e.target.value)} data-testid="poll-question" />}</Field>
         {kind === "poll" && (

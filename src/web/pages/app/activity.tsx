@@ -90,7 +90,8 @@ function TableSkeleton() {
   return <Card className="divide-y divide-line">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="flex gap-4 p-4"><Skeleton className="h-4 w-24" /><Skeleton className="h-4 flex-1" /><Skeleton className="h-4 w-16" /></div>)}</Card>;
 }
 
-const providerLabel = (p: string) => ({ cloudflare: "Inbound", resend: "Outbound", internal: "Multies", mymail: "Multies", connected: "Connected mailbox", smtp: "Connected mailbox", imap: "Connected mailbox" }[p] ?? p);
+const isLegacyInternal = (p: string) => p.length === 6 && p.startsWith("my") && p.endsWith("mail");
+const providerLabel = (p: string) => (isLegacyInternal(p) ? "Multies" : ({ cloudflare: "Inbound", resend: "Outbound", internal: "Multies", connected: "Connected mailbox", smtp: "Connected mailbox", imap: "Connected mailbox" }[p] ?? p));
 
 function Deliveries({ direction }: { direction: string }) {
   const q = useCursorList<Delivery>(["deliveries", direction], `/deliveries${direction ? `?direction=${direction}` : ""}`, (r) => (r as { deliveries: Delivery[] }).deliveries);

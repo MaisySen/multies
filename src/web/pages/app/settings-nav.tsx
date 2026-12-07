@@ -89,8 +89,7 @@ export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; m
     (p.to !== "/app/settings/sign-up-emails" || !role || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/developers" || !role || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/import" || !role || isWorkspaceAdminRole(role)) &&
-    (p.to !== "/app/settings/domains" || isWorkspaceAdminRole(role)) &&
-    (p.to !== "/app/settings/mailboxes" || isWorkspaceAdminRole(role));
+    (p.to !== "/app/settings/domains" || isWorkspaceAdminRole(role));
 }
 
 export function matchPanes(q: string): Pane[] {
