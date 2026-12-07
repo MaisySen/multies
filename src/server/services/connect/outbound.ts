@@ -9,6 +9,7 @@ import type { Deps } from "../../context";
 import { OutboundError, type OutboundMessage, type OutboundProvider, type OutboundResult } from "../mail/outbound";
 import { connectionSecret, imapConnector, socketOpener, type Connection } from ".";
 import { classifyProblem } from "./problems";
+import { oauthAvailable } from "./oauth";
 import { smtpSend, SmtpError } from "./smtp";
 import { parseState } from "./sync";
 import type { ConnectPresetId } from "@/shared/mail-connect";
@@ -39,7 +40,7 @@ export function connectionOutbound(deps: Deps, c: Connection): OutboundProvider 
       try {
         res = await smtpSend(socketOpener(deps), { host: c.smtpHost, port: c.smtpPort, security: c.smtpSecurity }, { user: c.username, secret: access, xoauth2: c.authKind === "oauth" }, { from: c.email, to: rcpts }, raw);
       } catch (err) {
-        const problem = classifyProblem(err, "smtp", c.provider as ConnectPresetId, c.smtpHost);
+        const problem = classifyProblem(err, "smtp", c.provider as ConnectPresetId, c.smtpHost, { microsoftOauth: oauthAvailable(deps).includes("microsoft") });
         const retryable = err instanceof SmtpError ? err.retryable && err.stage !== "auth" : problem.code === "timeout" || problem.code === "unreachable";
         throw new OutboundError(problem.message, retryable);
       }

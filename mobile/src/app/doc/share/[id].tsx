@@ -39,6 +39,7 @@ export default function DocShare() {
     onSuccess: (r) => { setFresh(r.link); setCopied(false); success(); },
     onError: (e) => { warning(); Alert.alert("Couldn't make a link", plainProblem(e)); },
   });
+  const goBack = () => { if (router.canGoBack()) router.back(); else router.replace((id ? `/doc/${id}` : "/docs") as never); };
   const copy = async (url: string) => { await Clipboard.setStringAsync(url); setCopied(true); success(); };
   const turnOff = (l: ShareLink) => Alert.alert("Turn off this link?", "Anyone who has it can no longer open the doc.", [
     { text: "Cancel", style: "cancel" },
@@ -47,7 +48,7 @@ export default function DocShare() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }}>
-      <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={() => router.back()} testID="share-close" /> }} />
+      <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={goBack} testID="share-close" /> }} />
       <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>Anyone with the link can read this doc without signing in. Comments stay private.</Text>
       {!data.allowShareLinks ? (
         <Text style={{ color: colors.fg, fontSize: 16 }} testID="share-off">An admin turned share links off for this workspace.</Text>
@@ -79,7 +80,7 @@ export default function DocShare() {
                   <Text style={{ color: colors.fg, fontSize: 15 }}>{linkLine(l)}</Text>
                   {l.comments === "on" ? <Text style={{ color: colors.subtle, fontSize: 13 }}>Comments on</Text> : null}
                 </View>
-                <Pressable onPress={() => turnOff(l)} accessibilityRole="button" accessibilityLabel={`Turn off link. ${linkLine(l)}`} hitSlop={6} style={{ minHeight: 44, justifyContent: "center" }} testID={`share-revoke-${l.id}`}>
+                <Pressable disabled={revoke.isPending} onPress={() => turnOff(l)} accessibilityRole="button" accessibilityLabel={`Turn off link. ${linkLine(l)}`} hitSlop={6} style={{ minHeight: 44, justifyContent: "center", opacity: revoke.isPending ? 0.45 : 1 }} testID={`share-revoke-${l.id}`}>
                   <Text style={{ color: colors.bad, fontSize: 15, fontWeight: "600" }}>Turn off</Text>
                 </Pressable>
               </View>

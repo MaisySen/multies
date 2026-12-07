@@ -52,13 +52,14 @@ export function LoadErrorInline({ onRetry, className }: { onRetry: () => unknown
  * keeps the server's own words (for example "Connect this account first"), still with Retry.
  */
 export function LoadFailure({ error, onRetry, className, block }: { error: unknown; onRetry: () => unknown; className?: string; block?: boolean }) {
+  const [busy, retry] = useRetrying(onRetry);
   if (isServerLoadError(error) || !(error instanceof ApiError && error.message)) {
     return block ? <LoadError onRetry={onRetry} className={className} /> : <LoadErrorInline onRetry={onRetry} className={className} />;
   }
   return (
     <div role="alert" data-testid="load-refused" className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]", className)}>
       <span className="min-w-0 flex-1 text-fg">{error.message}</span>
-      <Button size="sm" variant="secondary" onClick={() => void onRetry()}>{tr("common.retry")}</Button>
+      <Button size="sm" variant="secondary" loading={busy} onClick={() => void retry()}>{tr("common.retry")}</Button>
     </div>
   );
 }

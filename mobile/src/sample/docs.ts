@@ -98,8 +98,8 @@ export function docsRoute(s: SampleDocs, messages: { id: string; subject: string
         .map((d) => ({ type: "docs", id: d.id, title: d.title || "Untitled", subtitle: "Doc", snippet: plain(d.content).slice(0, 120), url: `/app/docs/${d.id}`, at: d.updatedAt }));
       if (items.length) groups.push({ type: "docs", label: "Docs", items });
     }
-    if (want("contacts") && hit("priya shah priya@example.com")) groups.push({ type: "contacts", label: "Contacts", items: [{ type: "contacts", id: "con_priya", title: "Priya Shah", subtitle: "Harbour Studio", snippet: "", url: "/app/contacts/con_priya", at: null }] });
-    if (want("deals") && hit("harbour studio fit out")) groups.push({ type: "deals", label: "Deals", items: [{ type: "deals", id: "deal_1", title: "Harbour Studio fit out", subtitle: "Proposal", snippet: "", url: "/app/deals?deal=deal_1", at: null }] });
+    if (want("contacts") && hit("priya raman priya@harbourbuild.com.au harbour build")) groups.push({ type: "contacts", label: "Contacts", items: [{ type: "contacts", id: "con_s1", title: "Priya Raman", subtitle: "Harbour Build", snippet: "", url: "/app/contacts/con_s1", at: null }] });
+    if (want("deals") && hit("harbour build support plan")) groups.push({ type: "deals", label: "Deals", items: [{ type: "deals", id: "del_s3", title: "Harbour Build support plan", subtitle: "Proposal", snippet: "", url: "/app/deals?deal=del_s3", at: null }] });
     return { query: q, groups, tookMs: 3, partial: false };
   }
   if (parts[0] === "docs") {

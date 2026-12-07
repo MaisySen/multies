@@ -35,7 +35,15 @@ export function parseBody<T extends z.ZodTypeAny>(schema: T, raw: unknown): z.in
   }
   return r.data;
 }
-const body = async (c: { req: { json: () => Promise<unknown> } }) => c.req.json().catch(() => ({}));
+const body = async (c: { req: { text: () => Promise<string> } }) => {
+  const text = await c.req.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new HttpError(400, "bad_json", "Malformed JSON body.");
+  }
+};
 
 export function savedDashboardRoutes() {
   return new Hono<AppEnv>()

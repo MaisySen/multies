@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/ui";
 import { Note, Sheet, SheetAction } from "@/components/mpar3-ui";
+import { ConfirmSheet } from "@/components/social";
 import { colors, lh, radius, raised, space, TOUCH } from "@/theme";
 import { tr } from "@/i18n";
 import { success, tick, warning } from "@/lib/haptics";
@@ -47,10 +48,11 @@ function BarButton({ icon, label, onPress, testID, disabled }: { icon: IconName;
 }
 
 /** The bar at the bottom while selecting: read, archive, move to a folder, delete. */
-export function BulkBar({ ids, mailbox, onDone, onUndoable }: { ids: string[]; mailbox: MailboxOverview | undefined; onDone: () => void; onUndoable?: (n: number, action: BulkAction) => void }) {
+export function BulkBar({ ids, mailbox, onDone, onUndoable, confirmTrash }: { ids: string[]; mailbox: MailboxOverview | undefined; onDone: () => void; onUndoable?: (n: number, action: BulkAction) => void; confirmTrash?: boolean }) {
   const insets = useSafeAreaInsets();
   const bulk = useBulkMail();
   const [moving, setMoving] = useState(false);
+  const [confirmingTrash, setConfirmingTrash] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const folders = useProviderFolders(mailbox?.connectionId);
   const own = ownFolders(folders.data);
@@ -78,9 +80,22 @@ export function BulkBar({ ids, mailbox, onDone, onUndoable }: { ids: string[]; m
           <BarButton icon="unread" label={tr("m.bulk.unread")} onPress={() => run("unread")} disabled={none} testID="bulk-unread" />
           <BarButton icon="archive" label={tr("m.bulk.archive")} onPress={() => run("archive")} disabled={none} testID="bulk-archive" />
           {own.length ? <BarButton icon="move" label={tr("m.bulk.move")} onPress={() => { tick(); setMoving(true); }} disabled={none} testID="bulk-move" /> : null}
-          <BarButton icon="trash" label={tr("m.bulk.delete")} onPress={() => run("trash")} disabled={none} testID="bulk-trash" />
+          <BarButton icon="trash" label={tr("m.bulk.delete")} onPress={() => { if (confirmTrash) { tick(); setConfirmingTrash(true); } else { void run("trash"); } }} disabled={none} testID="bulk-trash" />
         </View>
       </View>
+      {confirmTrash ? (
+        <ConfirmSheet
+          visible={confirmingTrash}
+          title={ids.length === 1 ? "Delete 1 email?" : `Delete ${ids.length} emails?`}
+          body="Selected emails will be moved to Trash."
+          confirmLabel={tr("m.bulk.delete")}
+          cancelLabel={tr("common.cancel")}
+          busy={bulk.isPending}
+          onConfirm={() => { setConfirmingTrash(false); void run("trash"); }}
+          onClose={() => setConfirmingTrash(false)}
+          testID="bulk-trash-confirm"
+        />
+      ) : null}
       <Sheet visible={moving} onClose={() => setMoving(false)} title={tr("m.bulk.move_title", { count: ids.length })} subtitle={mailbox?.address} testID="bulk-move-sheet">
         {own.map((f) => <SheetAction key={f.key} icon="move" label={f.name} onPress={() => run("move", f.key)} testID={`move-${f.key}`} />)}
         <Note>{tr("m.bulk.move_note")}</Note>

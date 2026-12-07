@@ -196,7 +196,7 @@ async function undoMoveChunk(deps: Deps, actor: ScheduleActor, call: Pick<UndoCa
   }
   const moveBack = rows.filter((r) => !pending.has(r.id) && r.remoteUid);
   if (moveBack.length) {
-    await runBulkMail(deps, actor, { ids: moveBack.map((r) => r.id), action: "move", to: call.to }, queue).catch(() => undefined);
+    await runBulkMail(deps, actor, { ids: moveBack.map((r) => r.id), action: "move", to: call.to }, queue);
     if (call.folder) await deps.db.update(messages).set({ folder: call.folder as Row["folder"] }).where(inIds(messages.id, moveBack.map((r) => r.id)));
   }
 }
@@ -257,17 +257,24 @@ async function stepUndo(deps: Deps, actor: ScheduleActor, j: Job, queue?: QueueF
   const plan = JSON.parse(j.undoPlan) as UndoCall[];
   const flat = plan.flatMap((c, n) => c.ids.map((id, k) => ({ call: n, id, uid: c.uids?.[k] })));
   let pos = j.undoDone;
-  for (let i = 0; i < STEP_CHUNKS && pos < flat.length; i++) {
-    const part = flat.slice(pos, pos + SQL_IN_CHUNK);
-    // A chunk may cross from one inverse to the next; run each inverse's ids on their own.
-    const byCall = new Map<number, typeof part>();
-    for (const p of part) byCall.set(p.call, [...(byCall.get(p.call) ?? []), p]);
-    for (const [n, items] of byCall) {
-      const call = plan[n];
-      if (call.action === "move") await undoMoveChunk(deps, actor, call, items, queue);
-      else await runBulkMail(deps, actor, { ids: items.map((p) => p.id), action: call.action }, queue);
+  try {
+    for (let i = 0; i < STEP_CHUNKS && pos < flat.length; i++) {
+      const part = flat.slice(pos, pos + SQL_IN_CHUNK);
+      // A chunk may cross from one inverse to the next; run each inverse's ids on their own.
+      const byCall = new Map<number, typeof part>();
+      for (const p of part) byCall.set(p.call, [...(byCall.get(p.call) ?? []), p]);
+      for (const [n, items] of byCall) {
+        const call = plan[n];
+        if (call.action === "move") await undoMoveChunk(deps, actor, call, items, queue);
+        else await runBulkMail(deps, actor, { ids: items.map((p) => p.id), action: call.action }, queue);
+      }
+      pos += part.length;
     }
-    pos += part.length;
+  } catch (err) {
+    if (pos > j.undoDone) {
+      await deps.db.update(mailBulkJobs).set({ undoDone: pos, status: "reverting", updatedAt: deps.now() }).where(eq(mailBulkJobs.id, j.id));
+    }
+    throw err;
   }
   const set = { undoDone: pos, status: pos >= flat.length ? "reverted" : "reverting", updatedAt: deps.now() };
   await deps.db.update(mailBulkJobs).set(set).where(eq(mailBulkJobs.id, j.id));

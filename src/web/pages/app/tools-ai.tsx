@@ -4,7 +4,7 @@
  * workspace's daily allowance (or on its own AI key). Each section shows only when its flag is on.
  * Opens with ?feature=ask&attachment=<id>&name=<file> from a mail attachment.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { IconClose, IconDownload, IconFileUp, IconMail } from "@/web/components/ui/icon";
@@ -16,6 +16,7 @@ import { useConfig } from "@/web/lib/queries";
 import { Button } from "@/web/components/ui/button";
 import { Badge, Card, Meter, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { ToolsFrame } from "@/web/components/tools/tools-frame";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Field, Input, Select } from "@/web/components/ui/input";
 
 type Feature = "ask" | "translate" | "extract" | "expenses" | "contracts";
@@ -247,14 +248,40 @@ function TranslatePanel({ src, setSrc, languages, pageCap }: { src: Source; setS
   );
 }
 
-const money = (n: number | null) => (n === null ? "" : n.toFixed(2));
+const money = (n: number | null) => (n === null || !Number.isFinite(n) ? "" : n.toFixed(2));
 const COLS: { key: keyof Row; label: string; num?: boolean; width?: string }[] = [
   { key: "supplier", label: "Supplier", width: "min-w-48" }, { key: "abn", label: "ABN", width: "min-w-32" }, { key: "invoice_number", label: "Number", width: "min-w-24" },
   { key: "date", label: "Date", width: "min-w-28" }, { key: "gst", label: "GST", num: true, width: "min-w-20" }, { key: "total", label: "Total", num: true, width: "min-w-20" }, { key: "category", label: "Category", width: "min-w-36" },
 ];
 
 function ReviewTable({ rows, setRows }: { rows: Row[]; setRows: (r: Row[]) => void }) {
-  const set = (i: number, k: keyof Row, v: string, num?: boolean) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: num ? (v.trim() === "" ? null : Number(v)) : v || null, ai: r.ai.filter((x) => x !== k) } : r)));
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const set = (i: number, k: keyof Row, v: string, num?: boolean) => {
+    if (num) {
+      const key = `${i}:${k}`;
+      setDrafts((d) => ({ ...d, [key]: v }));
+      const trimmed = v.trim();
+      if (trimmed === "") {
+        setRows(rows.map((r, j) => (j === i ? { ...r, [k]: null, ai: r.ai.filter((x) => x !== k) } : r)));
+      } else {
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed)) {
+          setRows(rows.map((r, j) => (j === i ? { ...r, [k]: parsed, ai: r.ai.filter((x) => x !== k) } : r)));
+        }
+      }
+      return;
+    }
+    setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v || null, ai: r.ai.filter((x) => x !== k) } : r)));
+  };
+  const clearDraft = (i: number, k: keyof Row) => {
+    const key = `${i}:${k}`;
+    setDrafts((d) => {
+      if (!(key in d)) return d;
+      const next = { ...d };
+      delete next[key];
+      return next;
+    });
+  };
   return (
     <div className="overflow-x-auto rounded-xl border border-line">
       <table className="w-full text-sm" data-testid="ai-review">
@@ -267,7 +294,10 @@ function ReviewTable({ rows, setRows }: { rows: Row[]; setRows: (r: Row[]) => vo
                 <td key={c.key} className={`px-1 py-1 ${c.width ?? ""}`}>
                   <input aria-label={`${c.label} for ${r.file}`} className={`w-full rounded border bg-surface px-1.5 py-1 ${r.ai.includes(c.key) ? "border-warn" : "border-transparent hover:border-line"} ${c.num ? "text-right" : ""}`}
                     title={r.ai.includes(c.key) ? "Filled by AI. Please check." : undefined}
-                    inputMode={c.num ? "decimal" : undefined} value={c.num ? money(r[c.key] as number | null) : String(r[c.key] ?? "")} onChange={(e) => set(i, c.key, e.target.value, c.num)} />
+                    inputMode={c.num ? "decimal" : undefined}
+                    value={c.num ? (`${i}:${c.key}` in drafts ? drafts[`${i}:${c.key}`] : money(r[c.key] as number | null)) : String(r[c.key] ?? "")}
+                    onChange={(e) => set(i, c.key, e.target.value, c.num)}
+                    onBlur={c.num ? () => clearDraft(i, c.key) : undefined} />
                 </td>
               ))}
             </tr>
@@ -280,16 +310,31 @@ function ReviewTable({ rows, setRows }: { rows: Row[]; setRows: (r: Row[]) => vo
 
 function SheetButtons({ rows, feature, title }: { rows: Row[]; feature: "extract" | "expenses"; title?: string }) {
   const [err, setErr] = useState<unknown>(null);
+  const [pending, setPending] = useState<"xlsx" | "csv" | "email" | null>(null);
   const attach = useAttachToNewEmail();
-  const get = (format: "xlsx" | "csv") => downloadPost("/tools/ai/sheet", { feature, format, rows, title }, `sheet.${format}`).catch((e) => setErr(e));
+  const get = async (format: "xlsx" | "csv") => {
+    if (pending) return;
+    setErr(null);
+    setPending(format);
+    try { await downloadPost("/tools/ai/sheet", { feature, format, rows, title }, `sheet.${format}`); }
+    catch (e) { setErr(e); } finally { setPending(null); }
+  };
   // The sheet is made here in Multies (no engine job), so it rides to the new email as a file.
-  const email = () => postFile("/tools/ai/sheet", { feature, format: "xlsx", rows, title }, "sheet.xlsx").then((f) => attach({ files: [f] }, { subject: title ?? "" })).catch((e) => setErr(e));
+  const email = async () => {
+    if (pending) return;
+    setErr(null);
+    setPending("email");
+    try {
+      const f = await postFile("/tools/ai/sheet", { feature, format: "xlsx", rows, title }, "sheet.xlsx");
+      attach({ files: [f] }, { subject: title ?? "" });
+    } catch (e) { setErr(e); } finally { setPending(null); }
+  };
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={() => get("xlsx")}><IconDownload className="h-4 w-4" />Excel</Button>
-        <Button size="sm" variant="secondary" onClick={() => get("csv")}><IconDownload className="h-4 w-4" />CSV</Button>
-        {feature === "extract" && <Button size="sm" variant="secondary" onClick={email} data-testid="ai-sheet-attach"><IconMail className="h-4 w-4" />Attach to a new email</Button>}
+        <Button size="sm" variant="secondary" loading={pending === "xlsx"} disabled={!!pending} onClick={() => void get("xlsx")}><IconDownload className="h-4 w-4" />Excel</Button>
+        <Button size="sm" variant="secondary" loading={pending === "csv"} disabled={!!pending} onClick={() => void get("csv")}><IconDownload className="h-4 w-4" />CSV</Button>
+        {feature === "extract" && <Button size="sm" variant="secondary" loading={pending === "email"} disabled={!!pending} onClick={() => void email()} data-testid="ai-sheet-attach"><IconMail className="h-4 w-4" />Attach to a new email</Button>}
       </div>
       <Problem error={err} />
     </div>
@@ -342,6 +387,7 @@ function ExpensesPanel() {
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [pdf, setPdf] = useState<Job | null>(null);
   const [title, setTitle] = useState("Expense report");
@@ -371,11 +417,13 @@ function ExpensesPanel() {
   const attach = useAttachToNewEmail();
   // The PDF report is an engine result (goes by its token); the sheet is made here (goes as a file).
   const attachReport = async () => {
-    if (!pdf) return;
+    if (!pdf || attaching) return;
+    setErr(null);
+    setAttaching(true);
     try {
       const sheet = await postFile("/tools/ai/sheet", { feature: "expenses", format: "xlsx", rows, title }, "expenses.xlsx");
       attach({ jobs: [pdf], files: [sheet] }, { subject: title });
-    } catch (e) { setErr(e); }
+    } catch (e) { setErr(e); } finally { setAttaching(false); }
   };
   const total = useMemo(() => rows.reduce((n, r) => n + (r.total ?? 0), 0), [rows]);
   const gst = useMemo(() => rows.reduce((n, r) => n + (r.gst ?? 0), 0), [rows]);
@@ -417,7 +465,7 @@ function ExpensesPanel() {
               <span className="min-w-0 truncate text-sm">{pdf.name}</span>
               <span className="flex items-center gap-3">
                 <a className="inline-flex items-center gap-1.5 text-sm font-medium text-accent" href={`/api${pdf.downloadUrl.replace(/^\/api/, "")}`}><IconDownload className="h-4 w-4" />Download</a>
-                <Button size="sm" variant="secondary" onClick={() => void attachReport()} data-testid="ai-expense-attach"><IconMail className="h-4 w-4" />Attach report and sheet to a new email</Button>
+                <Button size="sm" variant="secondary" loading={attaching} disabled={attaching || !!busy} onClick={() => void attachReport()} data-testid="ai-expense-attach"><IconMail className="h-4 w-4" />Attach report and sheet to a new email</Button>
               </span>
             </Card>
           )}
@@ -502,19 +550,54 @@ export function ToolsAiPage() {
   const feature: Feature | undefined = asked && features.includes(asked) ? asked : features[0];
   const attachment = params.get("attachment");
   const [src, setSrc] = useState<Source>(attachment ? { attachment: { id: attachment, name: params.get("name") ?? "Attachment" } } : {});
+  const tabRefs = useRef<Partial<Record<Feature, HTMLButtonElement | null>>>({});
   useEffect(() => { if (attachment) setSrc({ attachment: { id: attachment, name: params.get("name") ?? "Attachment" } }); }, [attachment, params]);
-  if (usage.isLoading) return <div className="mx-auto max-w-4xl p-6"><Skeleton className="h-40" /></div>;
-  if (!usage.data || features.length === 0) return <div className="mx-auto max-w-4xl p-6"><PageHeader title="AI document helpers" description="Not available in this workspace." /></div>;
+  const selectFeature = (f: Feature) => { const n = new URLSearchParams(params); n.set("feature", f); setParams(n, { replace: true }); };
+  const onTabKey = (e: KeyboardEvent) => {
+    if (!feature || features.length === 0) return;
+    const i = features.indexOf(feature);
+    const next = e.key === "ArrowRight" ? features[(i + 1) % features.length]
+      : e.key === "ArrowLeft" ? features[(i - 1 + features.length) % features.length]
+      : e.key === "Home" ? features[0]
+      : e.key === "End" ? features[features.length - 1]
+      : null;
+    if (!next) return;
+    e.preventDefault();
+    selectFeature(next);
+    tabRefs.current[next]?.focus();
+  };
+  if (config.isPending || usage.isLoading) {
+    return (
+      <ToolsFrame entryKey={feature ?? "ask"} title="AI document helpers" description="Summaries, answers, translations and details read from your documents." usage={false} testId="tools-ai">
+        <Skeleton className="h-40" />
+      </ToolsFrame>
+    );
+  }
+  if (config.isError) {
+    return (
+      <ToolsFrame entryKey={feature ?? "ask"} title="AI document helpers" description="Summaries, answers, translations and details read from your documents." usage={false} testId="tools-ai">
+        <LoadFailure error={config.error} onRetry={() => void config.refetch()} block />
+      </ToolsFrame>
+    );
+  }
+  if (usage.isError) {
+    return (
+      <ToolsFrame entryKey={feature ?? "ask"} title="AI document helpers" description="Summaries, answers, translations and details read from your documents." usage={false} testId="tools-ai">
+        <LoadFailure error={usage.error} onRetry={() => void usage.refetch()} block />
+      </ToolsFrame>
+    );
+  }
+  if (!config.data?.tools || !usage.data || features.length === 0) return <div className="mx-auto max-w-4xl p-6"><PageHeader title="AI document helpers" description="Not available in this workspace." /></div>;
   return (
     <ToolsFrame entryKey={feature ?? "ask"} title="AI document helpers" description="Summaries, answers, translations and details read from your documents." usage={false} testId="tools-ai">
       <AiUsageLine usage={usage.data} />
-      <div role="tablist" aria-label="AI helpers" className="grid grid-cols-2 gap-1 rounded-xl bg-elevated p-1 sm:flex sm:overflow-x-auto">
+      <div role="tablist" aria-label="AI helpers" onKeyDown={onTabKey} className="grid grid-cols-2 gap-1 rounded-xl bg-elevated p-1 sm:flex sm:overflow-x-auto">
         {features.map((f) => (
-          <button key={f} role="tab" aria-selected={f === feature} type="button" onClick={() => { const n = new URLSearchParams(params); n.set("feature", f); setParams(n, { replace: true }); }}
+          <button key={f} ref={(el) => { tabRefs.current[f] = el; }} id={`ai-tab-${f}`} role="tab" aria-selected={f === feature} aria-controls={`ai-panel-${f}`} tabIndex={f === feature ? 0 : -1} type="button" onClick={() => selectFeature(f)}
             className={`shrink-0 rounded-lg px-3 py-1.5 text-center text-sm max-sm:min-h-11 max-sm:last:odd:col-span-2 ${f === feature ? "bg-surface font-medium shadow-sm" : "text-muted hover:text-fg"}`}>{LABELS[f]}</button>
         ))}
       </div>
-      <Card className="p-4 sm:p-5" role="tabpanel">
+      <Card id={feature ? `ai-panel-${feature}` : undefined} aria-labelledby={feature ? `ai-tab-${feature}` : undefined} className="p-4 sm:p-5" role="tabpanel">
         {feature === "ask" && <AskPanel src={src} setSrc={setSrc} />}
         {feature === "translate" && <TranslatePanel src={src} setSrc={setSrc} languages={usage.data.languages} pageCap={usage.data.caps.translatePages} />}
         {feature === "extract" && <InvoicesPanel src={src} maxFiles={usage.data.caps.extractFiles} />}

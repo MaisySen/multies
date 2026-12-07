@@ -230,6 +230,7 @@ function PageCard({ pdf, idx, pos, count, turn, tool, items, selected, textSize,
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
   const [drawn, setDrawn] = useState(false);
+  const [drawError, setDrawError] = useState(false);
   const [draft, setDraft] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const drag = useRef<{ id?: string; sx: number; sy: number; ox: number; oy: number } | null>(null);
   const size = pdf.pages[idx];
@@ -249,7 +250,10 @@ function PageCard({ pdf, idx, pos, count, turn, tool, items, selected, textSize,
     const io = new IntersectionObserver((e) => {
       if (!e[0].isIntersecting) return;
       io.disconnect();
-      void pdf.draw(idx, c, width).then(() => { if (!cancelled) setDrawn(true); }).catch(() => {});
+      setDrawError(false);
+      void pdf.draw(idx, c, width)
+        .then(() => { if (!cancelled) { setDrawError(false); setDrawn(true); } })
+        .catch(() => { if (!cancelled) setDrawError(true); });
     }, { rootMargin: "600px" });
     io.observe(el);
     return () => { cancelled = true; io.disconnect(); };
@@ -323,7 +327,9 @@ function PageCard({ pdf, idx, pos, count, turn, tool, items, selected, textSize,
             className={`relative w-full touch-none select-none overflow-hidden bg-white shadow-sm ${tool === "move" ? "cursor-default" : "cursor-crosshair"}`}
             style={{ aspectRatio: `${size.width} / ${size.height}` }} aria-label={label} role="group">
             <canvas ref={canvas} className="absolute inset-0 h-full w-full" aria-hidden />
-            {!drawn && <span className="absolute inset-0 flex items-center justify-center text-[12px] text-subtle">Loading page</span>}
+            {drawError
+              ? <span role="alert" className="absolute inset-0 flex items-center justify-center px-4 text-center text-[12.5px] text-bad">This page couldn't be drawn.</span>
+              : !drawn && <span className="absolute inset-0 flex items-center justify-center text-[12px] text-subtle">Loading page</span>}
             {items.map((it) => (
               <div key={it.id} data-item data-testid={`edit-pdf-item-${it.kind}`} onPointerDown={(e) => grab(e, it)}
                 className={`group absolute ${it.kind === "box" ? "bg-black" : ""} ${selected === it.id ? "outline outline-2 outline-brand" : "hover:outline hover:outline-1 hover:outline-brand/50"}`}

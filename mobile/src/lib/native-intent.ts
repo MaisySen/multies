@@ -66,8 +66,9 @@ function parseInput(
     }
   }
 
-  if (/^mymail:\/\//i.test(rawPath)) {
-    const rest = rawPath.slice("mymail://".length);
+  const schemeMatch = /^(?:multies|mymail):\/\//i.exec(rawPath);
+  if (schemeMatch) {
+    const rest = rawPath.slice(schemeMatch[0].length);
     const trimmed = rest.replace(/^\/+/, "");
     if (trimmed.startsWith("auth/callback") || trimmed.startsWith("auth/")) {
       return { kind: "passthrough", route: rawPath };

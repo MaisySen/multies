@@ -14,6 +14,7 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Badge, Card, EmptyState, Kbd, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { cn } from "@/web/lib/cn";
 import type { Project, Task } from "./data";
@@ -72,6 +73,7 @@ export function SprintsView({ project, onOpen }: { project: Project; onOpen: (id
   const backlog = usePagedTasks({ key: sprintKeys.backlog(project.id), path: "/sprints/backlog", qs: `projectId=${encodeURIComponent(project.id)}`, offlineKey: `backlog?${project.id}` });
   const [editing, setEditing] = useState<Sprint | "new" | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const unit = list.data?.unit ?? "points";
   const open = sprints.filter((s) => s.status !== "completed");
   const active = sprints.find((s) => s.status === "active");
@@ -84,16 +86,21 @@ export function SprintsView({ project, onOpen }: { project: Project; onOpen: (id
     } catch (e) { showError(e as Error); }
   };
   const start = async (s: Sprint) => {
-    try { await api.post(`/sprints/${s.id}/start`, {}); refresh(); } catch (e) { showError(e as Error); }
+    if (starting) return;
+    setStarting(true);
+    try { await api.post(`/sprints/${s.id}/start`, {}); refresh(); }
+    catch (e) { showError(e as Error); }
+    finally { setStarting(false); }
   };
 
   if (list.isPending) return <Skeleton className="h-64" />;
+  if (list.isError) return <LoadError onRetry={() => list.refetch()} />;
   if (!sprints.length) {
     return (
       <>
         <EmptyState icon={<IconCalendarRange />} art={<NoSprintsArt />} title="No sprints yet" body="Plan a sprint, move tasks in from the backlog and watch the burndown as work gets done."
           action={<Button onClick={() => setEditing("new")}><IconPlus className="h-4 w-4" />Plan a sprint</Button>} />
-        <BacklogPanel tasks={backlog.data ?? []} sprints={open} unit={unit} onOpen={onOpen} onMove={(ids, to) => void move(ids, to)} className="mt-6" />
+        <BacklogPanel tasks={backlog.data ?? []} isPending={backlog.isPending} isError={backlog.isError} onRetry={() => backlog.refetch()} sprints={open} unit={unit} onOpen={onOpen} onMove={(ids, to) => void move(ids, to)} className="mt-6" />
         {editing && <SprintDialog projectId={project.id} sprint={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={(s) => { setPicked(s.id); refresh(); }} />}
       </>
     );
@@ -123,7 +130,7 @@ export function SprintsView({ project, onOpen }: { project: Project; onOpen: (id
               {sprint.status !== "completed" && <Button variant="ghost" size="sm" className="max-sm:hidden" onClick={() => setEditing(sprint)}><IconEdit className="h-3.5 w-3.5" />Edit</Button>}
               <Button variant="secondary" size="sm" className="max-sm:hidden" onClick={() => setEditing("new")}><IconPlus className="h-3.5 w-3.5" />Plan sprint</Button>
               {sprint.status === "planned" && (
-                <Button size="sm" disabled={!!active} title={active ? `${active.name} is still running` : undefined} onClick={() => void start(sprint)}><IconPlay className="h-3.5 w-3.5" />Start sprint</Button>
+                <Button size="sm" loading={starting} disabled={!!active || starting} title={active ? `${active.name} is still running` : undefined} onClick={() => void start(sprint)}><IconPlay className="h-3.5 w-3.5" />Start sprint</Button>
               )}
               {sprint.status === "active" && <Button size="sm" onClick={() => setCompleting(true)}><IconFlag className="h-3.5 w-3.5" />Complete sprint</Button>}
               <div className="sm:hidden">
@@ -148,7 +155,9 @@ export function SprintsView({ project, onOpen }: { project: Project; onOpen: (id
             <h2 className="text-[13px] font-semibold">In {sprint.name}</h2>
             <span className="text-[12px] text-subtle">{d?.tasks.length ?? 0} tasks</span>
           </div>
-          {!d ? <Skeleton className="m-4 h-24" /> : d.tasks.length === 0 ? (
+          {detail.isError && !d ? (
+            <LoadError compact onRetry={() => detail.refetch()} />
+          ) : !d ? <Skeleton className="m-4 h-24" /> : d.tasks.length === 0 ? (
             <p className="px-4 py-6 text-center text-[13px] text-subtle">No tasks yet. Drag a backlog task here, or use Move to sprint.</p>
           ) : (
             <WindowedRows label="Sprint tasks" tasks={d.tasks} render={(t, win) => (
@@ -160,7 +169,7 @@ export function SprintsView({ project, onOpen }: { project: Project; onOpen: (id
         </SprintDrop>
       </div>
 
-      <BacklogPanel tasks={backlog.data ?? []} sprints={open} unit={unit} onOpen={onOpen} onMove={(ids, to) => void move(ids, to)}
+      <BacklogPanel tasks={backlog.data ?? []} isPending={backlog.isPending} isError={backlog.isError} onRetry={() => backlog.refetch()} sprints={open} unit={unit} onOpen={onOpen} onMove={(ids, to) => void move(ids, to)}
         target={sprint.status !== "completed" ? sprint : undefined} />
 
       {editing && <SprintDialog projectId={project.id} sprint={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={(s) => { setPicked(s.id); refresh(); }} />}
@@ -285,7 +294,7 @@ function MoveMenu({ sprints, onMove, backlog }: { sprints: Sprint[]; onMove: (to
   );
 }
 
-function BacklogPanel({ tasks, sprints, unit, onOpen, onMove, className, target }: { tasks: Task[]; sprints: Sprint[]; unit: string; onOpen: (id: string) => void; onMove: (ids: string[], to: string) => void; className?: string;
+function BacklogPanel({ tasks, isPending, isError, onRetry, sprints, unit, onOpen, onMove, className, target }: { tasks: Task[]; isPending?: boolean; isError?: boolean; onRetry?: () => unknown; sprints: Sprint[]; unit: string; onOpen: (id: string) => void; onMove: (ids: string[], to: string) => void; className?: string;
   /** R44: the sprint on screen; selected rows move there in one go, and rows can be dragged onto it. */
   target?: Sprint }) {
   const pts = tasks.reduce((a, t) => a + (t.points ?? 0), 0);
@@ -373,7 +382,11 @@ function BacklogPanel({ tasks, sprints, unit, onOpen, onMove, className, target 
           )}
         </div>
       )}
-      {tasks.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-subtle">Nothing waiting. Every open task is in a sprint.</p> : (
+      {isPending && tasks.length === 0 ? (
+        <Skeleton className="m-4 h-24" />
+      ) : isError && tasks.length === 0 ? (
+        <LoadError compact onRetry={onRetry ?? (() => undefined)} />
+      ) : tasks.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-subtle">Nothing waiting. Every open task is in a sprint.</p> : (
         <WindowedRows label="Backlog tasks" tasks={tasks} onKeyDown={onKeys} reveal={reveal} render={(t, win) => {
           const i = win ? win.index : ids.indexOf(t.id);
           return (

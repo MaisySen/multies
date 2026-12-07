@@ -1,4 +1,6 @@
 import { useLayout } from "@/web/lib/layout-prefs"; // R79
+import { useMediaQuery } from "@/web/lib/use-compact";
+import { PHONE_QUERY } from "@/web/lib/phone";
 import { IconUserRound } from "@/web/components/ui/icon"; // R79
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -258,7 +260,7 @@ export function TaskTimeline({ tasks, links = [], late, daysOff, zoom = "week", 
   const { resolved } = useAppearance();
   const box = useRef<HTMLDivElement>(null);
   const Theme = resolved === "dark" ? WillowDark : Willow;
-  const narrow = typeof window !== "undefined" && window.innerWidth < 640;
+  const narrow = useMediaQuery(PHONE_QUERY);
   const px = ZOOM_PX[zoom];
   const CELL_H = 40, SCALE_H = 28;
   const rows = useMemo(() => dated.map((t) => {

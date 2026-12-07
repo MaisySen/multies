@@ -65,15 +65,15 @@ export function providerDetail(err: unknown): string | undefined {
   return cleaned.length > 160 ? `${cleaned.slice(0, 157).trimEnd()}...` : cleaned;
 }
 
-export function classifyProblem(err: unknown, step: "imap" | "smtp", preset: ConnectPresetId, host: string): ConnectProblem {
-  const problem = classifyOnly(err, step, preset, host);
+export function classifyProblem(err: unknown, step: "imap" | "smtp", preset: ConnectPresetId, host: string, opts: { microsoftOauth?: boolean } = {}): ConnectProblem {
+  const problem = classifyOnly(err, step, preset, host, opts);
   const detail = providerDetail(err);
   return detail ? { ...problem, detail } : problem;
 }
 
 const GOOGLE = new Set<ConnectPresetId>(["gmail", "google_workspace"]);
 
-function classifyOnly(err: unknown, step: "imap" | "smtp", preset: ConnectPresetId, host: string): ConnectProblem {
+function classifyOnly(err: unknown, step: "imap" | "smtp", preset: ConnectPresetId, host: string, opts: { microsoftOauth?: boolean } = {}): ConnectProblem {
   const text = rawText(err);
   const p = CONNECT_PRESETS[preset] ?? CONNECT_PRESETS.custom;
   const where = host || "the server";
@@ -108,11 +108,23 @@ function classifyOnly(err: unknown, step: "imap" | "smtp", preset: ConnectPreset
   // Microsoft: basic sign in switched off for IMAP ("Login is disabled", LOGINDISABLED, BasicAuthBlocked)
   // or for SMTP (535 5.7.139 "SmtpClientAuthentication is disabled").
   if (/5\.7\.139|SmtpClientAuthentication|SMTP AUTH.*disabled|authentication is disabled/i.test(text)) {
-    return { code: "smtp_disabled", step, message: "Sending with a password is turned off for this account. Your admin can turn on authenticated SMTP, or connect with Microsoft once that option is live." };
+    return {
+      code: "smtp_disabled",
+      step,
+      message: opts.microsoftOauth
+        ? "Sending with a password is turned off for this account. Use Sign in with Microsoft instead, or ask your admin to turn on authenticated SMTP."
+        : "Sending with a password is turned off for this account. Your admin can turn on authenticated SMTP.",
+    };
   }
   if (/LOGINDISABLED|Login is disabled|BasicAuthBlocked|basic auth/i.test(text)) {
     return p.oauthPreferred
-      ? { code: "oauth_required", step, message: `${p.label} turned off password sign in for mail apps on this account. It needs Microsoft's own sign in, which isn't available in Multies yet. A work or school admin can allow IMAP with a password instead.` }
+      ? {
+          code: "oauth_required",
+          step,
+          message: opts.microsoftOauth
+            ? `${p.label} turned off password sign in for mail apps on this account. Use Sign in with Microsoft instead, or ask a work or school admin to allow IMAP with a password.`
+            : `${p.label} turned off password sign in for mail apps on this account. It needs Microsoft's own sign in, which isn't enabled on this server yet. A work or school admin can allow IMAP with a password instead.`,
+        }
       : { code: "imap_disabled", step, message: `${where} doesn't allow password sign in. Turn on IMAP access in your account settings, then try again.` };
   }
   if (/AUTHENTICATIONFAILED|AUTHENTICATE failed|Invalid credentials|authentication failed|LOGIN failed|incorrect|bad credentials|\b535\b|5\.7\.8|username and password not accepted|Authentication unsuccessful|authenticationFailed/i.test(text)

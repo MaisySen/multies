@@ -29,12 +29,13 @@ export function Badge({ tone = "neutral", children, dot, className }: { tone?: T
   );
 }
 
-export function EmptyState({ icon, art, title, body, action, className }: { icon?: ReactNode; art?: ReactNode; title: string; body: ReactNode; action?: ReactNode; className?: string }) {
+export function EmptyState({ icon, art, title, body, action, className, headingLevel = "h2" }: { icon?: ReactNode; art?: ReactNode; title: string; body: ReactNode; action?: ReactNode; className?: string; headingLevel?: "h1" | "h2" }) {
+  const Heading = headingLevel;
   return (
     <div className={cn("ds-empty flex flex-col items-center justify-center px-6 py-14 text-center", className)}>
       {/* R35: an illustration (components/illustrations.tsx) when the list has one, else the round icon. */}
       {art ? <div className="mb-4" aria-hidden>{art}</div> : icon ? <div className="ds-empty-icon mb-4 grid h-12 w-12 place-items-center rounded-full bg-fill text-muted [&_svg]:h-5 [&_svg]:w-5" aria-hidden>{icon}</div> : null}
-      <h2 className="text-[15px] font-semibold">{title}</h2>
+      <Heading className="text-[15px] font-semibold">{title}</Heading>
       <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted">{body}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>

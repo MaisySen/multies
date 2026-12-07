@@ -12,11 +12,16 @@ export default function ChatMessageLink() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useSession();
   const q = useQuery({ queryKey: ["chat", "message", id], queryFn: () => api.chatMessage(id), enabled: !!id });
+  const goBack = () => {
+    if (typeof router.canGoBack === "function" && router.canGoBack()) router.back();
+    else router.replace("/chat");
+  };
   useEffect(() => {
     if (!q.data) return;
     const { message } = q.data;
     router.replace({ pathname: "/chat/[id]", params: message.parentId ? { id: message.channelId, thread: message.parentId } : { id: message.channelId } });
   }, [q.data]);
-  if (q.error) return <EmptyState icon="message-circle" title="Couldn't open that message" body={q.error.message} action={<Button label="Back" variant="secondary" onPress={() => router.back()} />} />;
+  if (!id) return <EmptyState icon="message-circle" title="Couldn't open that message" body="Missing message link." action={<Button label="Back" variant="secondary" onPress={goBack} />} />;
+  if (q.error) return <EmptyState icon="message-circle" title="Couldn't open that message" body={q.error.message} action={<Button label="Back" variant="secondary" onPress={goBack} />} />;
   return <Loading label="Opening message" />;
 }

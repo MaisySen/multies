@@ -48,7 +48,7 @@ describe("Mobile Audit Contract Fixes", () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const mockTransport = makeTransport(async (method, path, body) => {
       calls.push({ method, path, body });
-      if (path === "/account/me") return { user: { id: "u1", email: "a@b.com", name: "Ada", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "o1", name: "Acme", slug: "acme", isDemo: false } };
+      if (path === "/account/me") return { user: { id: "u1", email: "a@b.com", name: "Ada", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "o1", name: "Acme", slug: "acme", role: "owner", isDemo: false } };
       if (path === "/domains" && method === "GET") {
         return {
           domains: [{
@@ -95,7 +95,7 @@ describe("Mobile Audit Contract Fixes", () => {
     const calls: { method: string; path: string }[] = [];
     const mockTransport = makeTransport(async (method, path) => {
       calls.push({ method, path });
-      if (path === "/account/me") return { user: { id: "u1", email: "a@b.com", name: "Ada", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "o1", name: "Acme", slug: "acme", isDemo: false } };
+      if (path === "/account/me") return { user: { id: "u1", email: "a@b.com", name: "Ada", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "o1", name: "Acme", slug: "acme", role: "owner", isDemo: false } };
       if (path === "/org/admin/overview") {
         return { counts: { members: 7, teamMailboxes: 2, personalMailboxes: 3, domains: 4, activeDelegations: 1 } };
       }
@@ -146,7 +146,7 @@ describe("Mobile Audit Contract Fixes", () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const mockTransport = makeTransport(async (method, path, body) => {
       calls.push({ method, path, body });
-      if (path === "/account/me") return { user: { id: "u1", email: "a@b.com", name: "Ada", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "o1", name: "Acme", slug: "acme", isDemo: false } };
+      if (path === "/account/me") return { user: { id: "u1", email: "a@b.com", name: "Ada", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "o1", name: "Acme", slug: "acme", role: "owner", isDemo: false } };
       if (path === "/agents") return { agents: [] };
       if (path === "/team/agents") {
         return {

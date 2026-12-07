@@ -1,6 +1,7 @@
 /** Moved from (tabs)/approvals.tsx in M3 (1.10.11) so a stack screen can show it too (hidden tab routes do not open on Android). */
 import { useState } from "react";
-import { Alert, FlatList, RefreshControl, Text, View } from "react-native";
+import { FlatList, RefreshControl, Text, View } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import { useCollapse } from "@/components/chrome";
 import { Banner, Button, EmptyState, LargeTitle, Loading, Segmented } from "@/components/ui";
 import { NotificationBell } from "@/components/notification-bell";
@@ -25,7 +26,7 @@ export function ApprovalsView({ stacked = false }: { stacked?: boolean }) {
   const rows = tab === "pending" ? q.data : q.data?.filter((a) => a.status !== "pending");
 
   const onDecide = (id: string, d: "approve" | "reject") =>
-    decide.mutate({ id, decision: d }, { onError: (e) => Alert.alert(d === "approve" ? "Couldn't send it" : "Couldn't reject it", e.message) });
+    decide.mutate({ id, decision: d }, { onError: (e) => showAlert(d === "approve" ? "Couldn't send it" : "Couldn't reject it", e.message) });
 
   const collapse = useCollapse(); // R34: large title folds on scroll
   return (

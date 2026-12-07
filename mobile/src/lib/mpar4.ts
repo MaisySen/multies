@@ -284,9 +284,18 @@ export interface TimePollOption {
   id: string;
   startsAt: string;
   endsAt?: string;
-  yes: number;
+  yes?: number;
   ifNeeded?: number;
+  maybe?: number;
   winner?: boolean;
+}
+
+export interface TimePollTotal {
+  optionId: string;
+  yes: number;
+  maybe: number;
+  no?: number;
+  score?: number;
 }
 
 export interface TimePollDetail {
@@ -296,6 +305,9 @@ export interface TimePollDetail {
   location?: string | null;
   durationMin: number;
   status: "open" | "closed" | string;
+  winnerOptionId?: string | null;
+  best?: string | null;
+  totals?: TimePollTotal[] | Record<string, { yes?: number; maybe?: number; ifNeeded?: number }>;
   url: string;
   options: TimePollOption[];
 }
@@ -328,13 +340,38 @@ export interface BookingEventDetail {
   tickets: EventTicket[];
 }
 
-export function pollTopOptionId(poll: TimePollDetail): string | null {
-  if (!poll.options.length) return null;
-  let best = poll.options[0];
-  for (const o of poll.options) {
-    if (o.yes > best.yes) best = o;
+export function pollOptionCounts(poll: TimePollDetail, option: TimePollOption): { yes: number; ifNeeded: number } {
+  if (Array.isArray(poll.totals)) {
+    const entry = poll.totals.find((t) => t.optionId === option.id);
+    if (entry) return { yes: entry.yes ?? 0, ifNeeded: entry.maybe ?? 0 };
+  } else if (poll.totals && typeof poll.totals === "object") {
+    const entry = poll.totals[option.id];
+    if (entry) return { yes: entry.yes ?? 0, ifNeeded: entry.ifNeeded ?? entry.maybe ?? 0 };
   }
-  return best.id;
+  return { yes: option.yes ?? 0, ifNeeded: option.ifNeeded ?? option.maybe ?? 0 };
+}
+
+export function isPollWinner(poll: TimePollDetail, option: TimePollOption): boolean {
+  if (poll.winnerOptionId !== undefined && poll.winnerOptionId !== null) {
+    return option.id === poll.winnerOptionId;
+  }
+  return !!option.winner;
+}
+
+export function pollTopOptionId(poll: TimePollDetail): string | null {
+  if (poll.best !== undefined) return poll.best;
+  if (!poll.options.length) return null;
+  let bestOpt: TimePollOption | null = null;
+  let bestYes = -1;
+  for (const o of poll.options) {
+    const { yes, ifNeeded } = pollOptionCounts(poll, o);
+    if (yes + ifNeeded === 0) continue;
+    if (yes > bestYes) {
+      bestYes = yes;
+      bestOpt = o;
+    }
+  }
+  return bestOpt?.id ?? null;
 }
 
 export function eventTicketStats(tickets: EventTicket[]) {
@@ -523,12 +560,12 @@ export function siteBlockSummary(b: SiteBlock): string {
 
 // ---------------------------------------------------------------- Helpdesk & Help Center
 
-export type TicketView = "open" | "mine" | "unassigned" | "breaching" | "solved";
-export type TicketStatus = "open" | "pending" | "solved";
+export type TicketView = "open" | "mine" | "unassigned" | "breaching" | "solved" | "all";
+export type TicketStatus = "open" | "pending" | "on_hold" | "solved";
 export type TicketPriority = "low" | "normal" | "high" | "urgent";
 
-export const TICKET_VIEWS: readonly TicketView[] = ["open", "mine", "unassigned", "breaching", "solved"];
-export const TICKET_STATUSES: readonly TicketStatus[] = ["open", "pending", "solved"];
+export const TICKET_VIEWS: readonly TicketView[] = ["open", "mine", "unassigned", "breaching", "solved", "all"];
+export const TICKET_STATUSES: readonly TicketStatus[] = ["open", "pending", "on_hold", "solved"];
 export const TICKET_PRIORITIES: readonly TicketPriority[] = ["low", "normal", "high", "urgent"];
 
 export interface SlaSideView {

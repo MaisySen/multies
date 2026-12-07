@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { useConfig } from "@/web/lib/queries"; // R126
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,12 +43,13 @@ const TAB_LABEL = { people: "People", companies: "Companies", portals: "Client p
 
 export function ContactsPage() {
   const [params, setParams] = useSearchParams();
+  const contactParam = params.get("contact")?.trim();
   const maps = useMapsOn(); // R115
   const crmTd10 = useCrmTd10On(); // TD10: suggestions from mail
-  const tab = params.get("tab") === "suggestions" && crmTd10 ? "suggestions" : params.get("tab") === "companies" ? "companies" : params.get("tab") === "portals" ? "portals" : params.get("tab") === "visits" && maps ? "visits" : "people"; // R120: portals; R115: visits
+  const portalsOn = usePortalsOn().on; // R120
+  const tab = params.get("tab") === "suggestions" && crmTd10 ? "suggestions" : params.get("tab") === "companies" ? "companies" : params.get("tab") === "portals" && portalsOn ? "portals" : params.get("tab") === "visits" && maps ? "visits" : "people"; // R120: portals; R115: visits
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
-  const portalsOn = usePortalsOn().on; // R120
   const peopleOn = !!useConfig().data?.peopleR126; // R126: Staff tab
   const invoicesOn = useInvoicesOn(); // R105
   // R94: segments, filters, import and companies by hand (CRM_TIMELINE).
@@ -66,12 +67,12 @@ export function ContactsPage() {
     queryFn: () => filtered
       ? api.get<{ contacts: Contact[]; total: number }>(`/crm/contacts?${segment ? `segment=${segment.id}${q ? `&q=${encodeURIComponent(q)}` : ""}` : filtersQuery(filters, q)}`)
       : api.get<{ contacts: Contact[]; total: number }>(`/contacts${q ? `?q=${encodeURIComponent(q)}` : ""}`),
-    enabled: tab === "people",
+    enabled: tab === "people" && !contactParam,
   });
   const cleanup = useQuery({
     queryKey: ["contacts", "cleanup"],
     queryFn: () => api.get<{ count: number; contacts: { id: string; name: string; email: string }[] }>("/contacts/cleanup"),
-    enabled: tab === "people",
+    enabled: tab === "people" && !contactParam,
   });
   const suggestions = useSuggestions(crmTd10); // TD10: the tab count
   // TD10: CRM keys on Contacts (only bound while CRM_TD10 is on; the registry offers them only then).
@@ -82,7 +83,10 @@ export function ContactsPage() {
     "crm-search": () => { const el = document.querySelector<HTMLInputElement>('input[aria-label="Search contacts"]'); if (!el) return false; el.focus(); },
     "crm-suggestions": () => { setParams({ tab: "suggestions" }); },
   }, crmTd10);
-  const companies = useQuery({ queryKey: ["companies", q], queryFn: async () => (await api.get<{ companies: Company[] }>(`/companies${q ? `?q=${encodeURIComponent(q)}` : ""}`)).companies, enabled: tab === "companies" });
+  const companies = useQuery({ queryKey: ["companies", q], queryFn: async () => (await api.get<{ companies: Company[] }>(`/companies${q ? `?q=${encodeURIComponent(q)}` : ""}`)).companies, enabled: tab === "companies" && !contactParam });
+  if (contactParam) {
+    return <Navigate to={`/app/contacts/${encodeURIComponent(contactParam)}`} replace />;
+  }
   return (
     <div>
       <PageHeader title={tr("nav.contacts")} description={tr("contacts.everyone_you_email_with_added_automatically_with")}
@@ -193,7 +197,9 @@ function AddContact({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [form, setForm] = useState({ email: "", name: "", phone: "", title: "" });
   const [busy, setBusy] = useState(false);
+  const valid = form.email.includes("@");
   const submit = async () => {
+    if (!valid || busy) return;
     setBusy(true);
     try {
       const r = await api.post<{ contact: Contact }>("/contacts", Object.fromEntries(Object.entries(form).filter(([, v]) => v)));
@@ -202,7 +208,7 @@ function AddContact({ onClose }: { onClose: () => void }) {
     } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   return (
-    <Dialog open onClose={onClose} title={tr("contacts.add_a_contact")} footer={<><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!form.email.includes("@")} onClick={submit}>{tr("contacts.add_contact")}</Button></>}>
+    <Dialog open onClose={onClose} title={tr("contacts.add_a_contact")} footer={<><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!valid} onClick={submit}>{tr("contacts.add_contact")}</Button></>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Field label={tr("common.email")}>{(f) => <Input {...f} type="email" autoFocus value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}</Field>
         <Field label={tr("common.name")}>{(f) => <Input {...f} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}</Field>

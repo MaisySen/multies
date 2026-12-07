@@ -7,6 +7,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppEnv } from "../context";
+import { HttpError, zodToHttp } from "../lib/errors";
 import { previewAuthHook, updateAuthHook } from "../services/mail/auth-email-hooks";
 import { AUTH_EMAIL_TYPES } from "../services/mail/auth-email-branding";
 
@@ -49,7 +50,13 @@ export function registerAuthHookBrandingRoutes(api: OpenAPIHono<AppEnv>) {
     "Returns { type, to, subject, html, text, replyTo } for ?type= (default signup) with a sample link and the code 123456. Nothing is sent. Body (optional): { email?, branding? } to try changes before saving them. Read only keys can call this.",
     { request: { params: Id, query: TypeQ } }),
   async (c) => {
-    const body = PreviewBody.parse(await c.req.json().catch(() => ({})));
-    return send(c, { preview: await previewAuthHook(c.var.deps, auth(c).orgId, c.req.param("id") ?? "", c.req.query("type") || "signup", body) });
+    const text = await c.req.text();
+    let raw: unknown = {};
+    if (text) {
+      try { raw = JSON.parse(text); } catch { throw new HttpError(400, "bad_json", "Malformed JSON body."); }
+    }
+    const parsed = PreviewBody.safeParse(raw);
+    if (!parsed.success) throw zodToHttp(parsed.error);
+    return send(c, { preview: await previewAuthHook(c.var.deps, auth(c).orgId, c.req.param("id") ?? "", c.req.query("type") || "signup", parsed.data) });
   });
 }

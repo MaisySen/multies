@@ -661,7 +661,7 @@ export const en: Bundle = {
   "nav.forms": "Forms",
   "nav.general": "General",
   "nav.goals": "Goals",
-  "nav.help_center": "Help center",
+  "nav.help_center": "Help centre",
   "nav.home": "Home",
   "nav.import": "Import",
   "nav.import_and_export": "Import and export",

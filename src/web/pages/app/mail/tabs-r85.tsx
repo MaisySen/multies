@@ -140,7 +140,7 @@ export function LabelChips({ labels, onRemove, className }: { labels?: string[];
       {labels.map((l) => (
         <span key={l} className="inline-flex max-w-[10rem] items-center gap-0.5 rounded-md bg-fill px-1.5 text-[11px] leading-5 text-muted" data-testid="mail-label">
           <IconTag className="h-3 w-3 shrink-0" aria-hidden /><span className="truncate">{l}</span>
-          {onRemove && <button type="button" onClick={() => onRemove(l)} className="-mr-0.5 grid h-4 w-4 place-items-center rounded hover:text-fg" aria-label={`Remove label ${l}`}><IconClose className="h-3 w-3" /></button>}
+          {onRemove && <button type="button" onClick={() => onRemove(l)} className="relative -mr-0.5 grid h-6 w-6 place-items-center rounded before:absolute before:-inset-2 before:content-[''] hover:text-fg max-sm:h-8 max-sm:w-8" aria-label={`Remove label ${l}`}><IconClose className="h-3 w-3" /></button>}
         </span>
       ))}
     </span>

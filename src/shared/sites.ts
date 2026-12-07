@@ -190,9 +190,12 @@ export interface RenderPage { title: string; blocks: Block[]; seoTitle?: string;
 export interface RenderLinks { formHref: (slug: string) => string; bookingHref: (slug: string) => string }
 export interface RenderOpts { preview?: boolean; noindex?: boolean; extraHtml?: string; scriptSrc?: string | null; footer?: string; /** R124: a ready body instead of blocks (blog pages). */ bodyHtml?: string; /** R124: og:type (article for a post). */ ogType?: string; /** R124: more tags in the head (feed link, article times, blog styles). */ headExtra?: string }
 
-export function blockHtml(b: Block, links: RenderLinks): string {
+export function blockHtml(b: Block, links: RenderLinks, opts?: { heroTag?: "h1" | "h2" }): string {
   switch (b.type) {
-    case "hero": return `<section class="hero">${b.title ? `<h1>${escHtml(b.title)}</h1>` : ""}${b.text ? `<p class="lead">${inlineHtml(b.text)}</p>` : ""}${b.buttonLabel && b.buttonUrl ? `<p><a class="btn" href="${escHtml(b.buttonUrl)}"${relOf(b.buttonUrl, false)}>${escHtml(b.buttonLabel)}</a></p>` : ""}</section>`;
+    case "hero": {
+      const tag = opts?.heroTag ?? "h1";
+      return `<section class="hero">${b.title ? `<${tag}>${escHtml(b.title)}</${tag}>` : ""}${b.text ? `<p class="lead">${inlineHtml(b.text)}</p>` : ""}${b.buttonLabel && b.buttonUrl ? `<p><a class="btn" href="${escHtml(b.buttonUrl)}"${relOf(b.buttonUrl, false)}>${escHtml(b.buttonLabel)}</a></p>` : ""}</section>`;
+    }
     case "heading": return b.text ? `<h${b.level}>${escHtml(b.text)}</h${b.level}>` : "";
     case "text": return b.text.trim() ? `<div class="text">${paragraphs(b.text)}</div>` : "";
     case "image": return b.url ? `<figure><img src="${escHtml(b.url)}" alt="${escHtml(b.alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">${b.caption ? `<figcaption>${escHtml(b.caption)}</figcaption>` : ""}</figure>` : "";
@@ -238,7 +241,22 @@ export function renderPageHtml(site: RenderSite, page: RenderPage, links: Render
   const title = (page.seoTitle || page.title || site.name).trim();
   const fullTitle = title === site.name ? title : `${title} | ${site.name}`;
   const desc = (page.description ?? "").trim();
-  const body = opts.bodyHtml ?? page.blocks.map((b) => blockHtml(b, links)).join("\n");
+  let body: string;
+  if (opts.bodyHtml !== undefined) {
+    body = opts.bodyHtml || `<p class="empty">This page has no content yet.</p>`;
+  } else {
+    let hasH1 = false;
+    const blocksHtml = page.blocks.map((b) => {
+      if (b.type === "hero" && b.title) {
+        const heroTag = hasH1 ? "h2" : "h1";
+        hasH1 = true;
+        return blockHtml(b, links, { heroTag });
+      }
+      return blockHtml(b, links);
+    }).join("\n");
+    const heading = !hasH1 ? `<h1>${escHtml((page.title || title).trim())}</h1>` : "";
+    body = `${heading}${blocksHtml || `<p class="empty">This page has no content yet.</p>`}`;
+  }
   const head = [
     `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`,
     `<title>${escHtml(fullTitle)}</title>`,
@@ -251,8 +269,9 @@ export function renderPageHtml(site: RenderSite, page: RenderPage, links: Render
     `<style>${CSS(buttonColour(site.brandColor))}</style>`, opts.headExtra ?? "",
   ].filter(Boolean).join("");
   const nav = site.nav.length > 1 ? `<nav aria-label="Pages">${site.nav.map((n) => `<a href="${escHtml(n.href)}"${n.current ? ` aria-current="page"` : ""}>${escHtml(n.title)}</a>`).join("")}</nav>` : "";
-  const logo = site.logoUrl ? `<img src="${escHtml(site.logoUrl)}" alt="">` : "";
-  return `<!doctype html><html lang="en"><head>${head}</head><body><header class="top"><div class="in"><a class="brand" href="${escHtml(site.homeHref)}">${logo}<span>${escHtml(site.name)}</span></a>${nav}</div></header><main id="main"><div class="in">${body || `<p class="empty">This page has no content yet.</p>`}${opts.extraHtml ?? ""}</div></main><footer><div class="in">${escHtml(opts.footer ?? site.name)}</div></footer>${opts.scriptSrc ? `<script src="${escHtml(opts.scriptSrc)}" defer></script>` : ""}</body></html>`;
+  const logoSrc = site.logoUrl ? safeUrl(site.logoUrl, { allowMailto: false, allowPath: true }) : null;
+  const logo = logoSrc ? `<img src="${escHtml(logoSrc)}" alt="">` : "";
+  return `<!doctype html><html lang="en"><head>${head}</head><body><header class="top"><div class="in"><a class="brand" href="${escHtml(site.homeHref)}">${logo}<span>${escHtml(site.name)}</span></a>${nav}</div></header><main id="main"><div class="in">${body}${opts.extraHtml ?? ""}</div></main><footer><div class="in">${escHtml(opts.footer ?? site.name)}</div></footer>${opts.scriptSrc ? `<script src="${escHtml(opts.scriptSrc)}" defer></script>` : ""}</body></html>`;
 }
 
 export function statusOf(p: { status: PageStatus; publishAt: number | null }, now: number): PageStatus {

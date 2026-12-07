@@ -19,7 +19,7 @@ export function useTaskListFocus(ids: string[], openId: string | null) {
     const el = document.querySelector(`[data-task-id="${CSS.escape(focus.id)}"]`);
     if (el) { el.setAttribute("data-kb-focus", ""); el.scrollIntoView({ block: "nearest" }); }
     else requestReveal(focus.id); // R43: a long list renders only the rows on screen; it scrolls this one in
-  });
+  }, [focus.kind, focus.id, key]);
   const step = (dir: 1 | -1) => { const id = stepFocus(getFocus(), dir); if (!id) return false; setFocus("task", id); };
   useCommandHandlers({ "task-next": () => step(1), "task-prev": () => step(-1) });
 }

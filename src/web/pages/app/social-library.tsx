@@ -4,7 +4,7 @@
  */
 import { shrinkPhoto } from "@/web/lib/shrink-image"; // SOCFIX
 import { SOCIAL_PHOTO_ACCEPT } from "@/shared/social-image"; // SOCFIX
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -31,6 +31,7 @@ function AddDialog({ kind, open, onClose, campaigns, item }: { kind: LibraryKind
   const [image, setImage] = useState<{ contentType: string; dataB64: string; src: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const formId = useId();
   const reset = () => { setName(""); setBody(""); setCampaign(""); setImage(null); setErr(null); };
   const save = useMutation({
     mutationFn: () => (item
@@ -46,14 +47,23 @@ function AddDialog({ kind, open, onClose, campaigns, item }: { kind: LibraryKind
     void shrinkPhoto(f).then((p) => { setImage({ contentType: p.contentType, dataB64: p.dataB64, src: p.src }); if (!name) setName(f.name.replace(/\.[a-z0-9]+$/i, "")); }, (e: unknown) => setErr(e instanceof Error ? e.message : "That photo could not be read."));
   };
   const k = item?.kind ?? kind;
+  const canSave = Boolean(name.trim() && (k === "image" ? item || image : body.trim()));
   const title = item ? `Edit ${KIND_LABEL[k].toLowerCase()}` : k === "image" ? "Add an image" : k === "caption" ? "Save a caption" : "Save a hashtag set";
   return (
     <Dialog open={open} onClose={() => { reset(); onClose(); }} title={title}
-      footer={<><Button variant="ghost" onClick={() => { reset(); onClose(); }}>Cancel</Button><Button loading={save.isPending} disabled={!name.trim() || (k === "image" ? !item && !image : !body.trim())} onClick={() => save.mutate()} data-testid="library-save">Save</Button></>}>
-      <div className="space-y-4" data-testid="library-dialog">
+      footer={<><Button type="button" variant="ghost" onClick={() => { reset(); onClose(); }}>Cancel</Button><Button type="submit" form={formId} loading={save.isPending} disabled={!canSave} data-testid="library-save">Save</Button></>}>
+      <form id={formId} className="space-y-4" data-testid="library-dialog" onSubmit={(e) => { e.preventDefault(); if (canSave && !save.isPending) save.mutate(); }}>
         {k === "image" && !item && (
           <div>
-            {image ? <img src={image.src} alt="" className="max-h-48 rounded-lg border border-line" /> : (
+            {image ? (
+              <div className="flex items-end gap-3">
+                <img src={image.src} alt="" className="max-h-48 rounded-lg border border-line" />
+                <div className="flex flex-col gap-1.5">
+                  <Button type="button" variant="outline" size="sm" onClick={() => file.current?.click()}>Change photo</Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setImage(null)}>Remove</Button>
+                </div>
+              </div>
+            ) : (
               <button type="button" onClick={() => file.current?.click()} className="grid h-32 w-full place-items-center rounded-lg border border-dashed border-line text-[13px] text-muted hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50">
                 <span className="flex flex-col items-center gap-1"><IconImage className="h-5 w-5" aria-hidden />Choose a photo. Large ones are resized to fit</span>
               </button>
@@ -70,7 +80,7 @@ function AddDialog({ kind, open, onClose, campaigns, item }: { kind: LibraryKind
           <Input id="lib-campaign" list="lib-campaigns" value={campaign} maxLength={40} onChange={(e) => setCampaign(e.target.value)} className="h-9 text-sm" />
           <datalist id="lib-campaigns">{campaigns.map((c) => <option key={c} value={c} />)}</datalist></div>
         {err && <p className="text-[13px] text-bad" role="alert">{err}</p>}
-      </div>
+      </form>
     </Dialog>
   );
 }
@@ -143,7 +153,25 @@ export function SocialLibrary() {
                     <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">{KIND_LABEL[i.kind]}{i.kind === "image" && ` · ${Math.round(i.sizeBytes / 1024)} KB`}{i.campaign && <Badge tone="neutral">{i.campaign}</Badge>}</p>
                     <div className="mt-auto flex flex-wrap gap-1 pt-1">
                       <Button variant="outline" size="sm" onClick={() => navigate(`/app/social/new?lib=${encodeURIComponent(i.id)}`)}>Use in a post</Button>
-                      {i.kind !== "image" && <Button variant="ghost" size="sm" aria-label={`Copy ${i.name}`} onClick={() => void navigator.clipboard?.writeText(i.body ?? "").then(() => toast.success("Copied"))}><IconCopy className="h-4 w-4" aria-hidden /></Button>}
+                      {i.kind !== "image" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Copy ${i.name}`}
+                          onClick={() => {
+                            if (!navigator.clipboard?.writeText) {
+                              toast.error("Couldn't copy to clipboard");
+                              return;
+                            }
+                            void navigator.clipboard.writeText(i.body ?? "").then(
+                              () => toast.success("Copied"),
+                              () => toast.error("Couldn't copy to clipboard"),
+                            );
+                          }}
+                        >
+                          <IconCopy className="h-4 w-4" aria-hidden />
+                        </Button>
+                      )}
                       <Button variant="ghost" size="sm" onClick={() => setEditing(i)} aria-label={`Edit ${i.name}`}>Edit</Button>
                       <Button variant="ghost" size="sm" className="text-bad hover:text-bad" aria-label={`Remove ${i.name}`} onClick={() => setRemoving(i)}><IconTrash className="h-4 w-4" aria-hidden /></Button>
                     </div>

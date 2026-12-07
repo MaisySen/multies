@@ -38,7 +38,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   const look = bare ? className : cn(field, "h-10 max-sm:h-11 appearance-none bg-[url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238e8e93' stroke-width='1.6'><path d='M3 4.5 6 7.5 9 4.5'/></svg>\")] bg-[right_12px_center] bg-no-repeat pr-9", className);
   return (
     <>
-      <select ref={setRefs} className={cn(look, phone && "max-sm:sr-only")} {...rest}>
+      <select ref={setRefs} className={cn(look, phone && "max-sm:sr-only max-sm:!w-px max-sm:!h-px")} {...rest}>
         {children}
       </select>
       {phone && <PhoneSelectButton selectRef={inner} className={bare ? phoneClassName : className} bare={bare} disabled={rest.disabled} />}

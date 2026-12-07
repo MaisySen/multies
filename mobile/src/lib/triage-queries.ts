@@ -38,7 +38,23 @@ export function useTriageAction() {
       return { before };
     },
     onError: (_e, _v, ctx) => { ctx?.before.forEach(([k, d]) => qc.setQueryData(k, d)); },
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.notifications }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.notifications });
+      qc.invalidateQueries({ queryKey: keys.counts });
+    },
+  });
+}
+
+/** R31: mark all visible inbox notifications done and refresh badge counts. */
+export function useMarkAllNotificationsDone() {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => api.notificationsDone(ids),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.notifications });
+      qc.invalidateQueries({ queryKey: keys.counts });
+    },
   });
 }
 

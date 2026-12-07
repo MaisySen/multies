@@ -117,3 +117,34 @@ Still open after this round:
   matching device crash report.
 - The hosted D1 rehearsal used synthetic data. Nothing from PR #32 or the scheduler lease has been
   applied to production.
+
+## Full-Product Audit Pass (2026-12-07)
+
+Date: 7 December 2026 (AEDT). Branch: `audit/full-inventory-pass` (waves W0 to W6). The full register is in
+[audit-register-2026-12-05.md](audit-register-2026-12-05.md) and the refreshed inventory is in
+[inventory.md](inventory.md) (1,771 endpoints, 197 pages, 67 tools, 108 screens).
+
+Coverage: 2,190 / 2,190 tracked files across 30 disjoint static audit shards (0 missed), plus hybrid
+live Playwright crawling across 379 viewport/theme entries covering 187 unique Web routes against local
+SQLite on `127.0.0.1`. Consolidated register totals: 605 deduplicated findings (11 P0, 336 P1, 258 P2):
+550 FIXED, 54 FALSE_POSITIVE, 1 HOLD, 0 OPEN.
+
+| Check | How | Result |
+| --- | --- | --- |
+| Root typecheck | `npm run typecheck` | Pass (0 errors) |
+| Root lint | `npm run lint` | Pass (0 errors, 0 warnings) |
+| Copy lint (root + mobile) | `npm run lint:copy`, `cd mobile && npm run lint:copy` | Pass (`4048 files clean` at root; mobile clean) |
+| Security and authz suites | `npm audit --omit=dev --audit-level=high` + Vitest (`audit-pass-2026-12-05`, `webhook-replay-r2`, `authz-matrix`, `isolation-sweep`, `security-r11`, `hardening`) | `npm audit` exit 0 (0 high/critical; 15 low/moderate); `6/6` test files passed (`35/35` tests; isolation sweep tried 1,284 ID routes and 156 MCP tools) |
+| Root test suite (W5 baseline + W6 delta) | `npx vitest run --maxWorkers=4` (W5) + `tests/audit-pass-2026-12-05.test.ts` (W6) | W5: `765 passed, 7 skipped` (pre-existing live/perf specs), 5 files re-run targeted and passed `55/55`; W6 regression file passed `8/8` |
+| Live Playwright crawl delta | `node scripts/qa/web-crawl-audit.mjs` (379 entries, 187 unique routes, all 19 dynamic IDs seeded) | Page errors 0 to 0; Overflow 1 to 0; Unlabeled buttons 13 to 0; Serious/Critical axe 8 to 0; Moderate axe 28 to 0; Console errors 82 to 8 (0 non-4xx runtime errors); HTTP >= 400 78 to 6 (0 `missing-id` routes; only expected non-operator 401/403 checks on `/admin`, `/admin/reports`, `/app/admin/reports`) |
+| Root and Worker builds | `npm run build && npm run build:worker && npm run verify:worker` | Pass (`release=08f257bc0551, sealed=1022, boot=22, carried=0, shared=0`) |
+| Mobile checks and web export | `cd mobile && npm run check && npm run export:web` | Pass (`89/91` test suites passed, 2 pre-existing skipped; `942 passed, 12 skipped`; ESLint 0 errors and warnings cut from 57 to 27; `mobile/scripts/export-web.mjs` exported `dist` on Windows) |
+| Mobile M5 screen, tap, and form checks | `node scripts/m5-all-screens.mjs dist ... --only=390-light`, `--taps`, and `node scripts/m5-forms.mjs dist ...` | Pass (`73/73` screens clean at 390px light, `72/72` tap-through screens clean, `7/7` form validation and submission checks passed) |
+| Samsung Galaxy A12 Android live test | Built `arm64-v8a` release APK (`assembleRelease`), installed via `adb install -r` on `SM_A127F` (`RZ8RB04D2EB`) | Pass (launched cleanly as `au.fintex.multies`; walked `Today`, `Inbox`, `Chat`, `Tasks`, `More`, `Settings`, `Search`, `Helpdesk`, and `mymail://` deep links in Sample workspace; 0 crashes or JS errors in logcat) |
+| Expanded Playwright E2E | `smoke`, `auth`, `a11y`, `ops1-console-shell`, `launch-checklist`, `helpdesk-r119`, `triage-r21`, `people-r126`, `client-portal-r120` (`PORTAL_E2E=1`), `dashboards-plus-r91` (+ `mcp-oauth`) vs local `127.0.0.1:8796` | Pass (`46 passed, 2 skipped, 0 failed` in 4.6m) |
+
+Wave 6 parity resolutions and remaining held item (`1 P2`):
+
+- Resolved `B2-server-mail-comms-012` (`src/server/routes/inbound.ts`): reads `x-multies-*` inbound webhook HMAC headers with fallback to `x-mymail-*`.
+- Resolved `B6-mobile-core-tabs-019` (`mobile/src/lib/native-intent.ts`, `mobile/src/config.ts`): supports both `multies://` and `mymail://` deep links, plus configurable `EXPO_PUBLIC_IDP_REDIRECT_URI`.
+- Held `B3-server-work-suiteb-019` (`src/server/services/suite/ics-write.ts:79`): `@mymail` VEVENT UID suffix kept intentionally to preserve subscriber calendar event identity.

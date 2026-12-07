@@ -5,7 +5,7 @@
  * and approve. No I/O here, so every rule has unit tests.
  */
 
-import { detailsProblem } from "./social-p3";
+import { GBP_TEXT_MAX, YT_DESC_MAX, detailsProblem } from "./social-p3";
 
 export const SOCIAL_FORMATS = ["text", "image", "carousel", "video", "story"] as const;
 export type SocialFormat = (typeof SOCIAL_FORMATS)[number];
@@ -44,6 +44,8 @@ export const NETWORK_RULES: Record<string, NetworkRules> = {
   threads: { maxChars: 500, maxImages: 1, aspect: null, fold: 500, firstComment: false, poll: false, linkCard: false, schedule: true },
   testnet: { maxChars: 2000, maxImages: 4, aspect: null, fold: 300, firstComment: false, poll: false, linkCard: false, schedule: true }, // R118: staging only
   tiktok: { maxChars: 2200, maxImages: 0, aspect: null, fold: 100, firstComment: false, poll: false, linkCard: false, schedule: false },
+  youtube: { maxChars: YT_DESC_MAX, maxImages: 0, aspect: null, fold: 200, firstComment: false, poll: false, linkCard: false, schedule: true },
+  google_business_profile: { maxChars: GBP_TEXT_MAX, maxImages: 1, aspect: null, fold: 300, firstComment: false, poll: false, linkCard: false, schedule: true },
 };
 
 /** What one network does with one format: takes it, takes it changed (how), or cannot take it (why). */
@@ -53,7 +55,7 @@ export function formatFit(app: string, format: SocialFormat): FormatFit {
   const name = networkLabel(app);
   const r = NETWORK_RULES[app];
   if (!r) return { fit: "no", why: `Multies can't post to ${name} yet.` };
-  if (app === "tiktok") return format === "video" || format === "story" ? { fit: "yes" } : { fit: "no", why: "TikTok takes videos." };
+  if (app === "tiktok" || app === "youtube") return format === "video" || format === "story" ? { fit: "yes" } : { fit: "no", why: `${name} takes videos.` };
   if (format === "video" || format === "story") return { fit: "no", why: `Multies can't post videos to ${name} yet.` };
   if (format === "text") return app === "instagram" || app === "pinterest" ? { fit: "no", why: `${name} needs an image.` } : { fit: "yes" };
   if (r.maxImages === 0) return { fit: "changed", how: "Text only, the image is left off" };
@@ -156,7 +158,7 @@ export function composerChecks(input: CheckInput): AccountCheck[] {
     const text = textFor(input.main, input.texts, a.app).trim();
     if (!text && a.app !== "tiktok") return out("Write some text first.");
     // R132: per network details (pin title, link, alt text), checked only when the post carries them.
-    const p3 = detailsProblem(a.app, text, input.extras ?? null, { format: input.format, imageCount: input.images.length });
+    const p3 = detailsProblem(a.app, text, input.extras ?? null, { format: input.format, imageCount: input.images.length, hasVideo: input.format === "video" || input.format === "story" });
     if (p3) return out(p3);
     const len = charCount(text);
     if (len > r.maxChars) return out(`Too long for ${name}: ${len.toLocaleString("en")} of ${r.maxChars.toLocaleString("en")} characters.`);

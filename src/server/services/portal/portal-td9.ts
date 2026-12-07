@@ -149,7 +149,7 @@ export async function td9States(deps: Deps, orgId: string, rows: { kind: string;
       const r = invoices.find((x) => x.id === refId);
       if (!r || !r.view_token || r.status === "draft" || r.status === "void") return null;
       const paid = r.kind === "invoice" && Number(r.paid_cents) >= Number(r.total_cents) && Number(r.total_cents) > 0;
-      return { title: `${r.kind === "quote" ? "Quote" : "Invoice"} ${r.number ?? ""}`.trim(), amount: money(r.total_cents, r.currency), status: paid ? "Paid" : r.status === "accepted" ? "Accepted" : "Issued", due: r.due_date, url: `/i/${r.view_token}` };
+      return { title: `${r.kind === "quote" ? "Quote" : "Invoice"} ${r.number ?? ""}`.trim(), amount: money(r.total_cents, r.currency), status: paid ? "Paid" : r.status === "accepted" ? "Accepted" : "Issued", due: r.due_date, url: `${deps.config.appUrl.replace(/\/+$/, "")}/i/${r.view_token}` };
     },
     form: (refId: string) => {
       const r = forms.find((x) => x.id === refId);

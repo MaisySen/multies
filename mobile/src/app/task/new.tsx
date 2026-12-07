@@ -24,6 +24,11 @@ export default function NewTask() {
   const people = useMemo(() => pickable(assignees.data ?? []), [assignees.data]);
   const resolved = useMemo(() => quickAddToTask(parsed, projects.data ?? [], people), [parsed, projects.data, people]);
   const who = resolved.assigneeId ? people.find((p) => p.id === resolved.assigneeId) : undefined;
+  const close = () => {
+    // M5: opened straight from a link or a quick action there is nothing to go back to; land on Tasks, where the new row shows.
+    if (router.canGoBack()) router.back();
+    else router.replace("/tasks" as never);
+  };
   // R33: the task shows in the list at once (with a Saving tint) and this sheet closes; if the save
   // fails the row goes away again and an alert says why.
   const save = () => {
@@ -33,14 +38,13 @@ export default function NewTask() {
       onSuccess: () => success(),
       onError: (e) => { warning(); Alert.alert("Couldn't add the task", (e as Error).message); },
     });
-    // M5: opened straight from a link or a quick action there is nothing to go back to; land on Tasks, where the new row shows.
-    if (router.canGoBack()) router.back(); else router.replace("/tasks" as never);
+    close();
   };
   return (
     <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{
         headerLeft: () => (
-          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Cancel" style={{ minHeight: TOUCH, minWidth: TOUCH, justifyContent: "center" }} testID="new-task-cancel">
+          <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Cancel" style={{ minHeight: TOUCH, minWidth: TOUCH, justifyContent: "center" }} testID="new-task-cancel">
             <Text style={{ color: colors.brand, fontSize: 17 }}>Cancel</Text>
           </Pressable>
         ),

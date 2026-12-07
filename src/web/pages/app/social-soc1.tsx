@@ -19,6 +19,7 @@ import { IconLayers, IconRefresh, IconSearch, IconTrash, IconWarning } from "@/w
 import type { ConnectedAccountView } from "@/shared/integrations";
 import { filterPages, SOC1_COPY, type Soc1AvailableView, type Soc1PageView } from "@/shared/social-soc1";
 import { ReconnectButton } from "./apps-social";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 
 export const useSoc1On = () => !!useConfig().data?.socialMultiSoc1;
 export const pagesKey = ["social", "pages"] as const;
@@ -143,10 +144,12 @@ export function PagePicker({ account, open, onClose }: { account: ConnectedAccou
 }
 
 /** Under a Facebook (or LinkedIn) login on the Accounts page: its chosen Pages, Choose Pages, and Remove per Page. */
-export function LoginPages({ account, pages, health, canManage, autoOpen }: {
+export function LoginPages({ account, pages, health, canManage, autoOpen, pagesError, onRetryPages }: {
   account: ConnectedAccountView; pages: Soc1PageView[] | undefined; health: Map<string, { ok: boolean; code: string | null; text: string | null }> | undefined; canManage: boolean; autoOpen?: boolean;
+  pagesError?: unknown; onRetryPages?: () => unknown;
 }) {
   const qc = useQueryClient();
+  const pagesQuery = useSocialPages(false);
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState<Soc1PageView | null>(null);
   const [all, setAll] = useState(false);
@@ -162,9 +165,12 @@ export function LoginPages({ account, pages, health, canManage, autoOpen }: {
   if (isLinkedIn && !account.companyPages) return null;
   if (account.status !== "active") return null;
   const what = isLinkedIn ? "company Pages" : "Pages";
+  const hasPagesError = Boolean(pagesError) || (pages === undefined && pagesQuery.isError);
+  const retryPages = onRetryPages ?? (() => pagesQuery.refetch());
   return (
     <div className="mt-2 basis-full" data-testid={`login-pages-${account.app}`}>
-      {pages === undefined ? <Skeleton className="h-9 rounded-lg" />
+      {hasPagesError ? <LoadErrorInline onRetry={retryPages} />
+        : pages === undefined ? <Skeleton className="h-9 rounded-lg" />
         : mine.length === 0 ? (
           <p className="text-[12.5px] text-muted" data-testid="login-pages-none">{isLinkedIn ? "No company Pages chosen yet" : SOC1_COPY.noPagesYet}{!isLinkedIn ? ". Posts go to the Page picked in each post until you choose." : "."}</p>
         ) : (

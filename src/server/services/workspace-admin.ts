@@ -95,7 +95,6 @@ export async function getAdminOverview(deps: Deps, auth: AdminActor): Promise<Ad
     holdCountRow,
     ssoRows,
     scimTokenRows,
-    pkRows,
     recentAuditRows,
   ] = await Promise.all([
     getOrg(deps.db, auth.orgId),
@@ -135,25 +134,36 @@ export async function getAdminOverview(deps: Deps, auth: AdminActor): Promise<Ad
       .select({ revokedAt: orgScimTokens.revokedAt })
       .from(orgScimTokens)
       .where(eq(orgScimTokens.orgId, auth.orgId)),
-    safeAll(() => deps.db.select({ userId: passkeysDes1.userId }).from(passkeysDes1)),
     hasWorkspacePermission(auth.role, "security.audit.read")
       ? listAudit(deps.db, auth.orgId, { limit: 10 })
       : Promise.resolve([]),
   ]);
 
   const memberIds = new Set(memberRows.map((m) => m.userId));
-  const pkSet = new Set(pkRows.map((p) => p.userId));
-  const mfaEnrolled = memberRows.filter((m) => !!m.twoFactorEnabled || pkSet.has(m.userId)).length;
+  const memberIdList = [...memberIds];
 
   let activeSessions = 0;
-  if (memberRows.length) {
-    const sRow = await deps.db
-      .select({ n: sql<number>`count(*)` })
-      .from(sessions)
-      .where(and(inIds(sessions.userId, [...memberIds]), gt(sessions.expiresAt, now), isNull(sessions.impersonatedBy)))
-      .get();
+  let pkRows: { userId: string }[] = [];
+  if (memberIdList.length) {
+    const [sRow, passkeyRows] = await Promise.all([
+      deps.db
+        .select({ n: sql<number>`count(*)` })
+        .from(sessions)
+        .where(and(inIds(sessions.userId, memberIdList), gt(sessions.expiresAt, now), isNull(sessions.impersonatedBy)))
+        .get(),
+      safeAll(() =>
+        deps.db
+          .select({ userId: passkeysDes1.userId })
+          .from(passkeysDes1)
+          .where(inIds(passkeysDes1.userId, memberIdList)),
+      ),
+    ]);
     activeSessions = Number(sRow?.n ?? 0);
+    pkRows = passkeyRows;
   }
+
+  const pkSet = new Set(pkRows.map((p) => p.userId));
+  const mfaEnrolled = memberRows.filter((m) => !!m.twoFactorEnabled || pkSet.has(m.userId)).length;
 
   const personalMailboxes = mailboxRows.filter((m) => m.personal);
   const orphanMailboxes = personalMailboxes.filter((m) => !m.ownerUserId || !memberIds.has(m.ownerUserId)).length;

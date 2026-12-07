@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Alert, Animated, PanResponder, Platform, Pressable, Text, TextInput, View, type AccessibilityActionEvent } from "react-native";
+import { AccessibilityInfo, Animated, PanResponder, Platform, Pressable, Text, TextInput, View, type AccessibilityActionEvent } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import * as Haptics from "expo-haptics";
 import { Button, Field, Icon } from "@/components/ui";
 import { useChecklist, useChecklistMutations } from "@/lib/checklist-queries";
@@ -32,7 +33,7 @@ export function ChecklistSection({ taskId, readOnly, onDragChange }: { taskId: s
   const items = q.data?.items ?? [];
   const count = q.data ? { total: q.data.total, done: q.data.done } : null;
   const label = progressLabel(count);
-  const failed = (what: string) => (e: Error) => Alert.alert(what, e.message);
+  const failed = (what: string) => (e: Error) => showAlert(what, e.message);
   const [heights, setHeights] = useState<number[]>([]);
   const [dragY] = useState(() => new Animated.Value(0));
   const [drag, setDrag] = useState<{ id: string; from: number; to: number; height: number } | null>(null);

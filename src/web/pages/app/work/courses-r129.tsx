@@ -80,6 +80,7 @@ export function NewCourseDialog({ open, onClose }: { open: boolean; onClose: () 
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const create = async () => {
+    if (busy) return;
     setBusy(true);
     try {
       const r = await api.post<{ course: { id: string } }>("/courses", { title: title.trim() || undefined });
@@ -92,7 +93,7 @@ export function NewCourseDialog({ open, onClose }: { open: boolean; onClose: () 
   return (
     <Dialog open={open} onClose={onClose} title="New course" description="Build lessons from your docs, add a quiz, then assign it to your team."
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => void create()} disabled={busy} data-testid="create-course">Create course</Button></>}>
-      <Field label="Course name">{(fp) => <Input {...fp} autoFocus value={title} placeholder="For example: Workplace safety" maxLength={200} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void create(); }} />}</Field>
+      <Field label="Course name">{(fp) => <Input {...fp} autoFocus value={title} placeholder="For example: Workplace safety" maxLength={200} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) void create(); }} />}</Field>
     </Dialog>
   );
 }
@@ -370,8 +371,13 @@ function BuildTab({ detail }: { detail: Detail }) {
   const qc = useQueryClient();
   const { confirm, dialogs } = useDialogs();
   const [editing, setEditing] = useState<Lesson | "new" | null>(null);
+  const [moving, setMoving] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: key(course.id) });
-  const move = async (l: Lesson, dir: "up" | "down") => { try { await api.post(`/courses/${course.id}/lessons/${l.id}/move`, { dir }); await refresh(); } catch (e) { showError(e as Error); } };
+  const move = async (l: Lesson, dir: "up" | "down") => {
+    if (moving) return;
+    setMoving(true);
+    try { await api.post(`/courses/${course.id}/lessons/${l.id}/move`, { dir }); await refresh(); } catch (e) { showError(e as Error); } finally { setMoving(false); }
+  };
   const remove = async (l: Lesson) => {
     if (!(await confirm({ title: `Remove the lesson ${l.title}?`, description: "Learners' progress on it is no longer counted.", confirmLabel: "Remove lesson" }))) return;
     try { await api.del(`/courses/${course.id}/lessons/${l.id}`); await refresh(); toast.success("Lesson removed"); } catch (e) { showError(e as Error); }
@@ -392,8 +398,8 @@ function BuildTab({ detail }: { detail: Detail }) {
                 <div className="text-[12.5px] text-muted">{LESSON_LABEL[l.type]}{l.type === "quiz" ? `, ${l.questionCount === 1 ? "1 question" : `${l.questionCount} questions`}` : ""}{l.required ? "" : ", optional"}</div>
               </div>
               <div className="flex gap-1">
-                <Button size="sm" variant="ghost" aria-label={`Move ${l.title} up`} disabled={i === 0} onClick={() => void move(l, "up")}><IconArrowUp className="h-4 w-4" /></Button>
-                <Button size="sm" variant="ghost" aria-label={`Move ${l.title} down`} disabled={i === lessons.length - 1} onClick={() => void move(l, "down")}><IconArrowDown className="h-4 w-4" /></Button>
+                <Button size="sm" variant="ghost" aria-label={`Move ${l.title} up`} disabled={moving || i === 0} onClick={() => void move(l, "up")}><IconArrowUp className="h-4 w-4" /></Button>
+                <Button size="sm" variant="ghost" aria-label={`Move ${l.title} down`} disabled={moving || i === lessons.length - 1} onClick={() => void move(l, "down")}><IconArrowDown className="h-4 w-4" /></Button>
                 <Button size="sm" variant="ghost" aria-label={`Remove ${l.title}`} onClick={() => void remove(l)}><IconTrash className="h-4 w-4" /></Button>
               </div>
             </li>
@@ -511,6 +517,7 @@ function PeoplePicker({ value, onChange, label }: { value: string[]; onChange: (
       <Input aria-label={`Search ${label.toLowerCase()}`} placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="max-h-56 overflow-y-auto rounded-lg border border-line">
         {people.isPending ? <div className="space-y-2 p-3"><Skeleton className="h-5" /><Skeleton className="h-5" /></div>
+          : people.isError ? <div className="p-3"><LoadErrorInline onRetry={() => people.refetch()} /></div>
           : !shown.length ? <p className="p-3 text-[13px] text-muted">No one matches.</p>
           : shown.map((p) => (
             <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 hover:bg-hover/60">
@@ -640,8 +647,8 @@ function SettingsTab({ detail }: { detail: Detail }) {
   const [editors, setEditors] = useState<string[]>(course.editors ?? []);
   const [managers, setManagers] = useState<string[]>(course.managers ?? []);
   const [busy, setBusy] = useState(false);
-  const role = (me.data as { role?: string } | undefined)?.role;
-  const userId = (me.data as { user?: { id?: string } } | undefined)?.user?.id;
+  const role = me.data?.organization?.role;
+  const userId = me.data?.user?.id;
   const canPeople = role === "owner" || role === "admin" || (!!userId && userId === course.createdBy);
   const save = async () => {
     setBusy(true);
@@ -671,7 +678,7 @@ export function MyLearningPage() {
   const q = useQuery({ queryKey: ["my-learning"], enabled: flag, queryFn: () => api.get<{ items: { courseId: string; title: string; source: string; dueAt: number | null; completedAt: number | null; percent: number; lessons: number; status: LearnerStatus; hasCertificate: boolean }[] }>("/courses/learning") });
   const [newCourse, setNewCourse] = useState(false);
   const me = useMe();
-  const role = (me.data as { role?: string } | undefined)?.role;
+  const role = me.data?.organization?.role;
   usePageTitle(["My learning", "Docs"]); // POL1 (MB-321)
   if (cfg.isError) return <LoadError onRetry={() => void cfg.refetch()} />;
   if (cfg.isSuccess && !flag) return <EmptyState icon={<IconBook />} title="Courses are not on for this workspace" body="Ask an admin if you expected to see your courses here." />;

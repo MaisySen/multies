@@ -3,7 +3,7 @@
  * macros, mail thread handoff or web chat reply/internal note, and requester history).
  */
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -11,10 +11,12 @@ import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { tr } from "@/i18n";
 import { tick } from "@/lib/haptics";
+import { copyToClipboard, showQuickToast } from "@/lib/quick-actions";
+import { openWeb } from "@/lib/web-open";
 import {
   slaBadge,
   TICKET_PRIORITIES,
-  TICKET_STATUSES,
+  type HelpdeskMacro,
   type TicketPriority,
   type TicketStatus,
 } from "@/lib/mpar4";
@@ -33,17 +35,50 @@ const PRIORITY_TONE: Record<TicketPriority, "neutral" | "brand" | "warn" | "bad"
   urgent: "bad",
 };
 
+const ALL_TICKET_STATUSES = ["open", "pending", "on_hold", "solved"] as const;
+const STATUS_LABELS: Record<string, string> = {
+  open: "open",
+  pending: "pending",
+  on_hold: "on hold",
+  solved: "solved",
+};
+
+type ServerMacroStep =
+  | { type: "status"; status: string }
+  | { type: "priority"; priority: string }
+  | { type: "assign"; to: string }
+  | { type: "note"; text: string }
+  | { type: "reply"; text?: string; snippetId?: string };
+
+function macroSubtitle(m: HelpdeskMacro & { steps?: ServerMacroStep[] }): string {
+  if (m.steps?.length) {
+    return m.steps
+      .map((s) => {
+        if (s.type === "reply") return s.text?.trim() || "Insert reply";
+        if (s.type === "note") return `Note: ${s.text}`;
+        if (s.type === "status") return `Status: ${STATUS_LABELS[s.status] ?? s.status}`;
+        if (s.type === "priority") return `Priority: ${s.priority}`;
+        return s.to === "me" ? "Assign to me" : s.to === "none" ? "Unassign" : "Assign";
+      })
+      .join(" · ");
+  }
+  return m.replyText ?? (m.status ? `Set status: ${STATUS_LABELS[m.status] ?? m.status}` : "Apply macro");
+}
+
 export default function TicketDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const ticketQ = useHelpdeskTicket(id ?? "");
   const ticket = ticketQ.data?.ticket;
   const isMail = ticket?.kind === "mail";
-  const webQ = useHelpdeskWebThread(id ?? "", !!ticket && !isMail);
+  const isWeb = ticket?.kind === "web";
+  const isChat = ticket?.kind === "chat";
+  const webQ = useHelpdeskWebThread(id ?? "", isWeb);
   const macrosQ = useHelpdeskMacros();
   const actions = useHelpdeskActions(id);
   const [replyText, setReplyText] = useState("");
   const [asNote, setAsNote] = useState(false);
+  const [macroReply, setMacroReply] = useState<string | null>(null);
 
   const header = (
     <ScreenHeader
@@ -69,6 +104,7 @@ export default function TicketDetailScreen() {
   }
 
   const sla = slaBadge(ticket.sla);
+  const ticketBusy = actions.patchTicket.isPending || actions.runMacro.isPending;
 
   const sendWebReply = () => {
     const clean = replyText.trim();
@@ -80,7 +116,7 @@ export default function TicketDetailScreen() {
           setReplyText("");
           setAsNote(false);
         },
-        onError: (e) => Alert.alert("Couldn't send reply", e.message),
+        onError: (e) => showQuickToast(e.message || "Couldn't send reply", "bad"),
       },
     );
   };
@@ -96,10 +132,10 @@ export default function TicketDetailScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         refreshControl={
           <RefreshControl
-            refreshing={ticketQ.isRefetching || webQ.isRefetching}
+            refreshing={ticketQ.isRefetching || (isWeb && webQ.isRefetching)}
             onRefresh={() => {
               void ticketQ.refetch();
-              if (!isMail) void webQ.refetch();
+              if (isWeb) void webQ.refetch();
             }}
             tintColor={colors.brand}
           />
@@ -118,15 +154,20 @@ export default function TicketDetailScreen() {
             </Text>
             {ticket.snippet ? <Text style={st.snippet}>{ticket.snippet}</Text> : null}
             <View style={st.metaActions}>
-              <Badge label={ticket.status} tone={ticket.status === "solved" ? "ok" : "brand"} />
+              <Badge label={STATUS_LABELS[ticket.status] ?? ticket.status} tone={ticket.status === "solved" ? "ok" : "brand"} />
               <Badge label={ticket.priority} tone={PRIORITY_TONE[ticket.priority]} />
               {ticket.unread > 0 ? (
                 <Pressable
+                  disabled={actions.markRead.isPending}
                   onPress={() => {
+                    if (actions.markRead.isPending) return;
                     tick();
-                    actions.markRead.mutate(ticket.id, { onError: (e) => Alert.alert("Couldn't mark read", e.message) });
+                    actions.markRead.mutate(ticket.id, { onError: (e) => showQuickToast(e.message || "Couldn't mark read", "bad") });
                   }}
-                  style={st.inlineBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Mark read (${ticket.unread})`}
+                  accessibilityState={{ disabled: actions.markRead.isPending, busy: actions.markRead.isPending }}
+                  style={[st.inlineBtn, actions.markRead.isPending && { opacity: 0.5 }]}
                   testID="ticket-mark-read"
                 >
                   <Text style={st.inlineBtnText}>Mark read ({ticket.unread})</Text>
@@ -138,21 +179,24 @@ export default function TicketDetailScreen() {
 
         <InsetGroup header="Status">
           <View style={st.pillRow}>
-            {TICKET_STATUSES.map((s: TicketStatus) => {
+            {ALL_TICKET_STATUSES.map((s) => {
               const active = ticket.status === s;
               return (
                 <Pressable
                   key={s}
+                  disabled={ticketBusy}
                   onPress={() => {
+                    if (ticketBusy) return;
                     tick();
-                    actions.patchTicket.mutate({ status: s }, { onError: (e) => Alert.alert("Couldn't update status", e.message) });
+                    actions.patchTicket.mutate({ status: s as TicketStatus }, { onError: (e) => showQuickToast(e.message || "Couldn't update status", "bad") });
                   }}
-                  style={[st.pill, active && st.pillActive]}
+                  style={[st.pill, active && st.pillActive, ticketBusy && !active && { opacity: 0.55 }]}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={STATUS_LABELS[s] ?? s}
+                  accessibilityState={{ selected: active, disabled: ticketBusy }}
                   testID={`ticket-status-${s}`}
                 >
-                  <Text style={[st.pillText, active && st.pillTextActive]}>{s}</Text>
+                  <Text style={[st.pillText, active && st.pillTextActive]}>{STATUS_LABELS[s] ?? s}</Text>
                 </Pressable>
               );
             })}
@@ -166,13 +210,16 @@ export default function TicketDetailScreen() {
               return (
                 <Pressable
                   key={p}
+                  disabled={ticketBusy}
                   onPress={() => {
+                    if (ticketBusy) return;
                     tick();
-                    actions.patchTicket.mutate({ priority: p }, { onError: (e) => Alert.alert("Couldn't update priority", e.message) });
+                    actions.patchTicket.mutate({ priority: p }, { onError: (e) => showQuickToast(e.message || "Couldn't update priority", "bad") });
                   }}
-                  style={[st.pill, active && st.pillActive]}
+                  style={[st.pill, active && st.pillActive, ticketBusy && !active && { opacity: 0.55 }]}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={p}
+                  accessibilityState={{ selected: active, disabled: ticketBusy }}
                   testID={`ticket-priority-${p}`}
                 >
                   <Text style={[st.pillText, active && st.pillTextActive]}>{p}</Text>
@@ -185,27 +232,49 @@ export default function TicketDetailScreen() {
         {(macrosQ.data?.length ?? 0) > 0 ? (
           <InsetGroup header="Macros">
             {macrosQ.data!.map((m) => (
-              <GroupRow
+              <View
                 key={m.id}
-                label={m.name}
-                sub={m.replyText ?? (m.status ? `Set status: ${m.status}` : "Apply macro")}
-                icon="zap"
-                tile="indigo"
-                onPress={() => {
-                  actions.runMacro.mutate(m.id, {
-                    onSuccess: (res) => {
-                      if (res.reply && !isMail) {
-                        setReplyText(res.reply);
-                        setAsNote(false);
-                      }
-                    },
-                    onError: (e) => Alert.alert("Couldn't apply macro", e.message),
-                  });
-                }}
-                testID={`ticket-macro-${m.id}`}
-              />
+                pointerEvents={ticketBusy ? "none" : "auto"}
+                style={ticketBusy && actions.runMacro.variables !== m.id ? { opacity: 0.55 } : undefined}
+              >
+                <GroupRow
+                  label={m.name}
+                  sub={macroSubtitle(m)}
+                  icon="zap"
+                  tile="indigo"
+                  right={actions.runMacro.isPending && actions.runMacro.variables === m.id ? <ActivityIndicator size="small" color={colors.brand} /> : undefined}
+                  onPress={() => {
+                    if (ticketBusy) return;
+                    actions.runMacro.mutate(m.id, {
+                      onSuccess: (res) => {
+                        if (res.reply && isWeb) {
+                          setReplyText(res.reply);
+                          setAsNote(false);
+                        } else if (res.reply) {
+                          setMacroReply(res.reply);
+                        }
+                      },
+                      onError: (e) => showQuickToast(e.message || "Couldn't apply macro", "bad"),
+                    });
+                  }}
+                  testID={`ticket-macro-${m.id}`}
+                />
+              </View>
             ))}
           </InsetGroup>
+        ) : null}
+
+        {macroReply ? (
+          <View style={st.summaryWrap}>
+            <Card style={st.summaryCard}>
+              <Text style={st.msgAuthor}>Macro reply text</Text>
+              <Text style={st.msgBody}>{macroReply}</Text>
+              <View style={st.modeRow}>
+                <Button label="Copy reply" variant="secondary" onPress={() => void copyToClipboard(macroReply)} testID="ticket-macro-copy" />
+                <Button label="Dismiss" variant="ghost" onPress={() => setMacroReply(null)} testID="ticket-macro-dismiss" />
+              </View>
+            </Card>
+          </View>
         ) : null}
 
         {isMail ? (
@@ -219,9 +288,26 @@ export default function TicketDetailScreen() {
               testID="ticket-open-mail"
             />
           </InsetGroup>
+        ) : isChat ? (
+          <InsetGroup header="Conversation">
+            <GroupRow
+              label="Open chat conversation"
+              sub="Read customer messages and reply on the web"
+              icon="message-circle"
+              tile="teal"
+              onPress={() => void openWeb(`/app/inbox?conv=${encodeURIComponent(ticket.refId)}`)}
+              testID="ticket-open-chat"
+            />
+          </InsetGroup>
         ) : (
           <InsetGroup header="Customer conversation">
-            {(webQ.data?.length ?? 0) === 0 ? (
+            {webQ.isPending ? (
+              <Loading label="Loading conversation" rows={3} variant="chat" />
+            ) : webQ.isError ? (
+              <View style={{ padding: space.md }}>
+                <Problem q={webQ} what="Conversation" testID="ticket-web" />
+              </View>
+            ) : (webQ.data?.length ?? 0) === 0 ? (
               <View style={{ padding: space.md }}>
                 <EmptyState icon="message-circle" title="No messages yet" body="Send a customer reply or internal note below." />
               </View>

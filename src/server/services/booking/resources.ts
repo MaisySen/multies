@@ -253,7 +253,16 @@ export async function resourceInbox(deps: Deps, actor: SuiteActor) {
   const pending = isAdmin(actor) ? await deps.db.select().from(resourceBookings)
     .where(and(eq(resourceBookings.orgId, actor.orgId), eq(resourceBookings.status, "pending"), gt(resourceBookings.endsAt, now)))
     .orderBy(asc(resourceBookings.startsAt)).limit(100).all() : [];
-  return { mine: mine.map((b) => presentResourceBooking(b, actor.userId)), pending: pending.map((b) => presentResourceBooking(b, actor.userId)) };
+  const resIds = [...new Set([...mine, ...pending].map((b) => b.resourceId))];
+  const resRows = resIds.length
+    ? await deps.db.select({ id: bookingResources.id, name: bookingResources.name }).from(bookingResources)
+        .where(and(eq(bookingResources.orgId, actor.orgId), inIds(bookingResources.id, resIds))).all()
+    : [];
+  const nameMap = new Map(resRows.map((r) => [r.id, r.name]));
+  return {
+    mine: mine.map((b) => ({ ...presentResourceBooking(b, actor.userId), resourceName: nameMap.get(b.resourceId) ?? null })),
+    pending: pending.map((b) => ({ ...presentResourceBooking(b, actor.userId), resourceName: nameMap.get(b.resourceId) ?? null })),
+  };
 }
 
 /** Scanning the QR at a resource: checks the member in to their booking that is on now (from 15 minutes before). */

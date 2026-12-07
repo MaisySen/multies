@@ -177,7 +177,7 @@ async function signInPage(c: Context<AppEnv>, p: PortalRow, note: string | null,
   return c.html(publicPage(p.name, `${style}${PAGE_CSS}<header class="top">${head}</header>
 <main><div class="card" data-testid="portal-signin"><h1>${esc(p.name)}</h1>
 <p class="muted">${esc(ws || "Your team")} shares files, updates and messages with you here. Enter your email and we will send you a link to sign in. No password needed.</p>
-${note ? `<p role="status" class="ok" data-testid="portal-signin-note">${esc(note)}</p>` : ""}
+${note ? `<p role="status" class="${status === 200 ? "ok" : "err"}" data-testid="portal-signin-note">${esc(note)}</p>` : ""}
 <form method="post" action="/p/${esc(p.key)}/login"><input type="hidden" name="ft" value="${ft}">
 <label for="email">Your email</label><input id="email" name="email" type="email" required maxlength="254" autocomplete="email" data-testid="portal-email">
 <div class="form-row"><button class="act primary grow" type="submit" data-testid="portal-send-link">Email me a sign in link</button></div></form>
@@ -299,7 +299,7 @@ export function portalPublicRoutes() {
       const p = await load(c);
       if (!p) return gone(c);
       const f = await formOf(c);
-      if (!(await publicPostOk(c, "portal", p.id, f.ft))) return signInPage(c, p, null, 403);
+      if (!(await publicPostOk(c, "portal", p.id, f.ft))) return signInPage(c, p, "That form expired. Enter your email and try again.", 403);
       try { await requestClientLink(c.var.deps, p, f.email ?? ""); } catch (e) { if (!(e instanceof HttpError)) throw e; }
       return c.redirect(`/p/${p.key}?sent=1`, 303);
     })
@@ -319,7 +319,7 @@ export function portalPublicRoutes() {
       const p = await load(c);
       if (!p) return gone(c);
       const f = await formOf(c);
-      if (!(await publicPostOk(c, "portal", p.id, f.ft))) return signInPage(c, p, null, 403);
+      if (!(await publicPostOk(c, "portal", p.id, f.ft))) return signInPage(c, p, "That form expired. Ask for a new sign in link below.", 403);
       const r = await useClientLink(c.var.deps, p, c.req.param("token"));
       if (!r) return signInPage(c, p, "That link has expired or was already used. Ask for a new one below.", 410);
       setCookie(c, COOKIE, r.session, { path: cookiePath(p), httpOnly: true, secure: secure(c), sameSite: "Lax", maxAge: PORTAL_SESSION_DAYS * 86400 });
@@ -354,8 +354,15 @@ export function portalPublicRoutes() {
       const person = await session(c, p);
       if (!person) return c.redirect(`/p/${p.key}`, 303);
       const f = await formOf(c);
-      if (!(await publicPostOk(c, "portal", p.id, f.ft))) return c.redirect(`/p/${p.key}?tab=messages`, 303);
-      try { await clientMessage(c.var.deps, p, person, f.body ?? ""); } catch (e) { if (!(e instanceof HttpError)) throw e; }
+      if (!(await publicPostOk(c, "portal", p.id, f.ft))) { const m = plain("That form expired", "Go back, reload the page and try again.", 403); return c.html(m.html, 403, PUBLIC_HEADERS); }
+      try {
+        await clientMessage(c.var.deps, p, person, f.body ?? "");
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        const code = e.status === 404 ? 404 : e.status === 403 ? 403 : 400;
+        const m = plain("Your message was not sent", e.message, code);
+        return c.html(m.html, code, PUBLIC_HEADERS);
+      }
       return c.redirect(`/p/${p.key}?tab=messages`, 303);
     })
     // ---- TD9 (PORTAL_TD9): the live project view, a task's page and its thread ----

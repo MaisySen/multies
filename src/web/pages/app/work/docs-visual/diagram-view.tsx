@@ -10,6 +10,7 @@ import { IconChevronDown, IconDownload, IconWarning, IconWorkflow } from "@/web/
 import { cn } from "@/web/lib/cn";
 import { showError } from "@/web/lib/show-error";
 import { useDialogs } from "@/web/components/ui/confirm";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { DIAGRAM_TEMPLATES, diagramKind, type DiagramError } from "@/web/lib/diagram";
 import { readTokens, useThemeKey } from "./theme";
 import { downloadBlob, safeName, svgBlob, svgToPng } from "./export-file";
@@ -27,7 +28,6 @@ export function DiagramView({ node, editor, getPos }: NodeViewProps) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<View>("split");
-  const [menu, setMenu] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { confirm, dialogs } = useDialogs();
   const lines = useMemo(() => Math.max(1, source.split("\n").length), [source]);
@@ -78,25 +78,33 @@ export function DiagramView({ node, editor, getPos }: NodeViewProps) {
         {error && <span className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-[11.5px] font-medium text-warn" data-testid="diagram-error-chip"><IconWarning className="h-3 w-3" aria-hidden />{error.line ? `Line ${error.line}` : tr("docs.check_the_text")}</span>}
         <span className="ml-auto" />
         {editable && (
-          <div className="relative">
-            <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg max-sm:min-h-11" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-              {tr("tasks.template")}<IconChevronDown className="h-3.5 w-3.5" aria-hidden />
-            </button>
-            {menu && (
-              <div role="menu" className="absolute right-0 z-20 mt-1 w-56 rounded-lg border border-line bg-elevated p-1 shadow-pop" onKeyDown={(e) => { if (e.key === "Escape") setMenu(false); }}>
-                {DIAGRAM_TEMPLATES.map((t) => (
-                  <button key={t.id} type="button" role="menuitem" className="block w-full rounded-md px-2.5 py-1.5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
-                    onClick={async () => {
-                      setMenu(false);
+          <Menu
+            align="end"
+            trigger={
+              <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg max-sm:min-h-11">
+                {tr("tasks.template")}<IconChevronDown className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            }
+          >
+            <div className="w-56">
+              {DIAGRAM_TEMPLATES.map((t) => (
+                <MenuItem
+                  key={t.id}
+                  onSelect={() => {
+                    void (async () => {
                       if (source.trim() && !(await confirm({ title: `Replace this diagram with the ${t.label.toLowerCase()} template?`, description: tr("docs.its_text_is_replaced_undo_brings_it_back"), confirmLabel: tr("docs.replace") }))) return;
                       setSource(t.code);
-                    }}>
-                    <span className="block text-[13px] text-fg">{t.label}</span><span className="block text-[12px] text-subtle">{t.hint}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                    })();
+                  }}
+                >
+                  <span className="block min-w-0">
+                    <span className="block text-[13px] text-fg">{t.label}</span>
+                    <span className="block text-[12px] text-subtle">{t.hint}</span>
+                  </span>
+                </MenuItem>
+              ))}
+            </div>
+          </Menu>
         )}
         {editable && (
           <div role="group" aria-label={tr("docs.show")} className="inline-flex rounded-md border border-line p-0.5 max-sm:hidden">

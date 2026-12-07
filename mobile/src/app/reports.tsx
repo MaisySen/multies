@@ -101,16 +101,20 @@ export default function ReportsScreen() {
 
             {wl?.people?.length ? (
               <InsetGroup header={`Team workload (${wl.unit ?? "hours"})`}>
-                {wl.people.map((p) => (
-                  <GroupRow
-                    key={p.id}
-                    icon={p.type === "agent" ? "cpu" : "user"}
-                    tile={p.type === "agent" ? "purple" : "blue"}
-                    label={p.name}
-                    value={`${p.assigned ?? 0}${p.capacity ? ` / ${p.capacity}` : ""}`}
-                    sub={p.overdue ? `${p.overdue} overdue` : undefined}
-                  />
-                ))}
+                {wl.people.map((p, idx) => {
+                  const load = p.total?.load ?? p.total?.count ?? p.assigned ?? 0;
+                  const overdueCount = typeof p.overdue === "number" ? p.overdue : (p.overdue?.count ?? 0);
+                  return (
+                    <GroupRow
+                      key={p.id ?? `unassigned-${idx}`}
+                      icon={p.type === "agent" ? "cpu" : "user"}
+                      tile={p.type === "agent" ? "purple" : "blue"}
+                      label={p.name}
+                      value={`${load}${p.capacity ? ` / ${p.capacity}` : ""}`}
+                      sub={overdueCount > 0 ? `${overdueCount} overdue` : undefined}
+                    />
+                  );
+                })}
               </InsetGroup>
             ) : null}
 

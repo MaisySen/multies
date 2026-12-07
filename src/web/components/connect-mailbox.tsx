@@ -29,7 +29,7 @@ interface ServerFields { host: string; port: string; security: ConnectSecurity }
  * PRIV1b (P60): a mailbox connected through a server Multies doesn't recognise waits for a code emailed to the address.
  * The code field, a Confirm button and "Send a new code". Used right after Connect and on the waiting connection's row.
  */
-export function ConnectCodeForm({ connection, onDone }: { connection: Pick<ConnectionView, "id" | "email">; onDone?: (c: ConnectionView) => void }) {
+export function ConnectCodeForm({ connection, onDone, onCancel }: { connection: Pick<ConnectionView, "id" | "email">; onDone?: (c: ConnectionView) => void; onCancel?: () => void }) {
   const qc = useQueryClient();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -50,11 +50,12 @@ export function ConnectCodeForm({ connection, onDone }: { connection: Pick<Conne
       <p className="text-sm text-muted">We don't recognise this mail server, so we emailed a code to {connection.email} to check the address is yours. Nothing is copied or sent until you enter it. Without it the connection is removed after a day.</p>
       <Field label="Code from the email" error={error ?? undefined}>{(fp) => (
         <Input {...fp} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setError(null); }}
-          onKeyDown={(e) => { if (e.key === "Enter" && ready) { e.preventDefault(); verify.mutate(); } }} data-testid="connect-code-input" />
+          onKeyDown={(e) => { if (e.key === "Enter" && ready && !verify.isPending) { e.preventDefault(); verify.mutate(); } }} data-testid="connect-code-input" />
       )}</Field>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" loading={resend.isPending} onClick={() => resend.mutate()} data-testid="connect-code-resend">Send a new code</Button>
-        <Button type="button" size="sm" loading={verify.isPending} disabled={!ready} onClick={() => verify.mutate()} data-testid="connect-code-confirm">Confirm</Button>
+        {onCancel && <Button type="button" variant="secondary" size="sm" className="mr-auto" disabled={verify.isPending || resend.isPending} onClick={onCancel} data-testid="connect-code-back">Back</Button>}
+        <Button type="button" variant="ghost" size="sm" loading={resend.isPending} disabled={verify.isPending} onClick={() => resend.mutate()} data-testid="connect-code-resend">Send a new code</Button>
+        <Button type="button" size="sm" loading={verify.isPending} disabled={!ready || resend.isPending} onClick={() => verify.mutate()} data-testid="connect-code-confirm">Confirm</Button>
       </div>
     </div>
   );
@@ -109,10 +110,10 @@ export function ConnectMailboxForm({ onConnected, oauth = [], className }: { onC
   });
   const busy = test.isPending || connect.isPending;
   const ready = email.includes("@") && password.length > 0 && (!showServers || (im.host && sm.host));
-  const submit = (e: FormEvent) => { e.preventDefault(); if (ready) connect.mutate(); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (ready && !busy) connect.mutate(); };
   const oauthFor = preset === "gmail" || preset === "google_workspace" ? "google" : preset === "outlook" || preset === "microsoft365" ? "microsoft" : null;
 
-  if (waiting) return <div className={className}><ConnectCodeForm connection={waiting} onDone={(c) => { setWaiting(null); onConnected?.(c); }} /></div>;
+  if (waiting) return <div className={className}><ConnectCodeForm connection={waiting} onDone={(c) => { setWaiting(null); onConnected?.(c); }} onCancel={() => setWaiting(null)} /></div>;
   return (
     <form onSubmit={submit} className={cn("space-y-4", className)} data-testid="connect-form" noValidate>
       <div className="grid gap-4 sm:grid-cols-2">

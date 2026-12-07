@@ -1,7 +1,7 @@
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { lazyPage } from "@/web/components/lazy-page";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { IconChevronRight, IconPlus, IconWorkflow, IconZap } from "@/web/components/ui/icon";
 import { Badge, Card, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
@@ -38,13 +38,13 @@ export function AutomationsHubPage() {
   const tab: Tab = off ? "rules" : ((params.get("tab") as Tab) || "flows");
   const nav = useNavigate();
   const isAdmin = useIsAdmin();
-  const create = useCreateFlow();
+  const createFlow = useCreateFlowMutation();
   if (off) return <Suspense fallback={<Skeleton className="h-64" />}><RulesPage /></Suspense>;
   return (
     <div>
       <PageHeader title={tr("automations.title")} description={tr("automations.hub_desc")}
         actions={isAdmin && tab === "flows"
-          ? <Button onClick={() => void create("New flow", emptyGraph("manual")).then((id) => id && nav(`/app/automations/flows/${id}`))}><IconPlus className="h-4 w-4" />{tr("automations.new_flow")}</Button>
+          ? <Button loading={createFlow.isPending} disabled={createFlow.isPending} onClick={() => createFlow.mutate({ name: "New flow", graph: emptyGraph("manual") }, { onSuccess: (id) => nav(`/app/automations/flows/${id}`) })}><IconPlus className="h-4 w-4" />{tr("automations.new_flow")}</Button>
           : tab === "rules"
             ? <Link to="/app/automations/rules" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-fg hover:bg-hover">{tr("automations.standalone_rules")}<IconChevronRight className="h-3.5 w-3.5 text-subtle" /></Link>
             : undefined} />
@@ -78,20 +78,54 @@ export function useCreateFlow() {
   };
 }
 
+function useCreateFlowMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ name, graph }: { name: string; graph: FlowTemplate["graph"] }) => {
+      const r = await api.post<{ flow: FlowDto }>("/flows", { name, graph });
+      await qc.invalidateQueries({ queryKey: flowKeys.all });
+      return r.flow.id;
+    },
+    onError: (e) => showError(e as Error),
+  });
+}
+
 function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
   useLang();
   const q = useFlows();
   const qc = useQueryClient();
   const nav = useNavigate();
-  const create = useCreateFlow();
+  const createFlow = useCreateFlowMutation();
+  const [creatingKey, setCreatingKey] = useState<string | null>(null);
+  const [togglingIds, setTogglingIds] = useState<Record<string, boolean>>({});
   const toggle = async (f: FlowDto) => {
+    if (togglingIds[f.id]) return;
+    setTogglingIds((prev) => ({ ...prev, [f.id]: true }));
     try {
       await api.patch(`/flows/${f.id}`, { enabled: !f.enabled });
       toast.success(f.enabled ? `${f.name} is off` : `${f.name} is on`);
       await qc.invalidateQueries({ queryKey: flowKeys.all });
-    } catch (e) { showError(e as Error); }
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setTogglingIds((prev) => {
+        const next = { ...prev };
+        delete next[f.id];
+        return next;
+      });
+    }
   };
-  const pickTemplate = async (t: FlowTemplate) => { const id = await create(t.name, t.graph); if (id) nav(`/app/automations/flows/${id}`); };
+  const pickTemplate = (t: FlowTemplate) => {
+    if (createFlow.isPending) return;
+    setCreatingKey(t.key);
+    createFlow.mutate(
+      { name: t.name, graph: t.graph },
+      {
+        onSuccess: (id) => nav(`/app/automations/flows/${id}`),
+        onSettled: () => setCreatingKey(null),
+      },
+    );
+  };
   if (q.isPending) return <div className="space-y-3" aria-busy="true"><Skeleton className="h-20" /><Skeleton className="h-20" /><Skeleton className="h-40" /></div>;
   if (q.isError) return <Card className="p-6"><LoadError onRetry={() => q.refetch()} /></Card>;
   const list = q.data.flows;
@@ -104,7 +138,7 @@ function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
           <Card className="divide-y divide-line">
             {list.map((f) => (
               <div key={f.id} className="flex items-center gap-3 p-4 transition-colors duration-150 hover:bg-hover/50">
-                {isAdmin && <Switch checked={f.enabled} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />}
+                {isAdmin && <Switch checked={f.enabled} disabled={!!togglingIds[f.id]} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />}
                 <Link to={`/app/automations/flows/${f.id}`} className="min-w-0 flex-1 rounded focus-visible:outline-2 focus-visible:outline-brand">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-[14px] font-medium" title={f.name}>{f.name}</span>
@@ -128,7 +162,7 @@ function FlowsTab({ isAdmin }: { isAdmin: boolean }) {
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {FLOW_TEMPLATES.map((t) => (
                 <li key={t.key}>
-                  <button onClick={() => void pickTemplate(t)} className="flex h-full w-full flex-col rounded-lg border border-line bg-surface p-4 text-left transition-colors duration-150 hover:border-line-strong hover:bg-hover/40 focus-visible:outline-2 focus-visible:outline-brand">
+                  <button type="button" disabled={createFlow.isPending} aria-busy={creatingKey === t.key || undefined} onClick={() => pickTemplate(t)} className="flex h-full w-full flex-col rounded-lg border border-line bg-surface p-4 text-left transition-colors duration-150 hover:border-line-strong hover:bg-hover/40 focus-visible:outline-2 focus-visible:outline-brand disabled:pointer-events-none disabled:opacity-50">
                     <span className="flex items-center gap-1.5 text-[14px] font-medium"><IconZap className="h-3.5 w-3.5 text-brand-hover" aria-hidden />{t.name}</span>
                     <span className="mt-1 text-[13px] text-muted">{t.description}</span>
                     <span className="mt-2 text-[12px] text-subtle">{TRIGGER_LABEL[t.trigger]}</span>

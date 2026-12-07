@@ -61,7 +61,12 @@ export function m1WorkRoute(s: M1WorkState, method: string, path: string, params
   if (more !== undefined) return more;
   const parts = path.split("/").filter(Boolean);
   if (method === "GET" && path === "/config") {
-    return { maps: true, mailArchive: true, davSync: true, filesPlus: true, docsPlus: true, searchR98: true, tools: true, toolFeatures: ["merge_plus_r109", "secrets"], inboxTd6: true };
+    return {
+      maps: true, mailArchive: true, davSync: true, filesPlus: true, docsPlus: true, searchR98: true,
+      tools: true, toolFeatures: ["merge_plus_r109", "secrets", "ask_r110", "contracts"],
+      expenses: true, invoices: true, inboxTd6: true,
+      contractsR108: true, askR110: true, bookingPlus: true, tablesR125: true, sites: true, helpCenter: true, helpdesk: true,
+    };
   }
   if (parts[0] === "contacts" && method === "GET") {
     if (parts.length === 1) {

@@ -44,7 +44,7 @@ export function LegalPage({ slug: fixed }: { slug?: LegalSlug }) {
         ))}
       </div>
       <p className="mt-14 border-t border-line pt-6 text-sm text-subtle">
-        See also <Link to="/privacy" className="hover:text-fg hover:underline">Privacy</Link>, <Link to="/terms" className="hover:text-fg hover:underline">Terms</Link>, <Link to="/acceptable-use" className="hover:text-fg hover:underline">Acceptable use</Link> and the <Link to="/dpa" className="hover:text-fg hover:underline">Data processing agreement</Link>.
+        See also <Link to="/privacy" className="underline underline-offset-2 hover:text-fg">Privacy</Link>, <Link to="/terms" className="underline underline-offset-2 hover:text-fg">Terms</Link>, <Link to="/acceptable-use" className="underline underline-offset-2 hover:text-fg">Acceptable use</Link> and the <Link to="/dpa" className="underline underline-offset-2 hover:text-fg">Data processing agreement</Link>.
       </p>
     </article>
   );

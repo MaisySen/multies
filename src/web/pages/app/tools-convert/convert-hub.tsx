@@ -103,6 +103,7 @@ export function ConvertHubPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [dragging, setDragging] = useState(false);
   const [zipping, setZipping] = useState(false);
+  const [zippingJobId, setZippingJobId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const thumbs = useRef<string[]>([]);
@@ -155,6 +156,8 @@ export function ConvertHubPage() {
         setFiles((cur) => cur.map((p) => (p.fmt !== "heic" ? p : engine
           ? { ...p, hint: "This browser can't open HEIC, so it is converted on the Multies engine." }
           : { ...p, note: "This browser can't open HEIC photos. Turn on Tools to convert them on the Multies engine, or open Multies in Safari." })));
+      }).catch((err) => {
+        toast.error(friendly(err));
       });
     }
   }, []);
@@ -359,18 +362,31 @@ export function ConvertHubPage() {
   }
 
   async function downloadJob(j: Job) {
-    setSaved(true);
-    if (j.outputs.length === 1) { saveFile(j.outputs[0], j.outputs[0].name); return; }
-    const o = await loadOps();
-    saveFile(await o.zipFiles(j.outputs), downloadName(j.title, j.outputs, j.to));
+    if (j.outputs.length === 1) {
+      setSaved(true);
+      saveFile(j.outputs[0], j.outputs[0].name);
+      return;
+    }
+    setZippingJobId(j.id);
+    try {
+      const o = await loadOps();
+      saveFile(await o.zipFiles(j.outputs), downloadName(j.title, j.outputs, j.to));
+      setSaved(true);
+    } catch (err) {
+      toast.error(friendly(err));
+    } finally {
+      setZippingJobId((cur) => (cur === j.id ? null : cur));
+    }
   }
   const done = jobs.filter((j) => j.status === "done");
   async function downloadAll() {
-    setSaved(true);
     setZipping(true);
     try {
       const o = await loadOps();
       saveFile(await o.zipFiles(done.flatMap((j) => j.outputs)), `multies-converted-${new Date().toISOString().slice(0, 10)}.zip`);
+      setSaved(true);
+    } catch (err) {
+      toast.error(friendly(err));
     } finally { setZipping(false); }
   }
   const clearTray = () => { thumbs.current.forEach((u) => URL.revokeObjectURL(u)); thumbs.current = []; setJobs((cur) => cur.filter((j) => j.status === "running" || j.status === "waiting")); };
@@ -584,7 +600,16 @@ export function ConvertHubPage() {
                     <Button size="sm" variant="outline" onClick={() => void retry(j)} className="max-sm:min-h-11" data-testid="convert-retry">Try again</Button>
                   )}
                   {j.status === "done" && (
-                    <Button size="sm" variant="secondary" className="max-sm:min-h-11" onClick={() => void downloadJob(j)} data-testid="convert-download" aria-label={`Download ${j.outputs.length > 1 ? downloadName(j.title, j.outputs, j.to) : j.outputs[0]?.name}`}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="max-sm:min-h-11"
+                      loading={zippingJobId === j.id}
+                      disabled={zippingJobId === j.id}
+                      onClick={() => void downloadJob(j)}
+                      data-testid="convert-download"
+                      aria-label={`Download ${j.outputs.length > 1 ? downloadName(j.title, j.outputs, j.to) : j.outputs[0]?.name}`}
+                    >
                       <IconDownload className="h-4 w-4" aria-hidden /><span className="max-sm:sr-only">{j.outputs.length > 1 ? "ZIP" : "Download"}</span>
                     </Button>
                   )}

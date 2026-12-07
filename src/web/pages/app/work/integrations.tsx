@@ -12,6 +12,8 @@ import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 
 interface Connector { id: string; name: string; description: string; icon: string; format: string; events: string[]; urlHint: string; help: string }
 interface Connection { id: string; url: string; description: string | null; events: string[]; enabled: boolean; disabledReason: string | null; format: string; connector: string | null }
@@ -33,7 +35,7 @@ const time = (s: string) => new Date(s).toLocaleString(undefined, { day: "numeri
 /** R82F (MB-279): `embedded` is the Webhooks tab of Settings, Connections (no page title of its own). */
 export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const me = useMe();
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["connectors"], queryFn: () => api.get<{ catalogue: Connector[]; connections: Connection[] }>("/connectors") });
   const hooks = useQuery({ queryKey: ["incoming-hooks"], queryFn: async () => (await api.get<{ hooks: Hook[] }>("/incoming-hooks")).hooks });
@@ -68,7 +70,9 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
 
       <section aria-labelledby="int-connected" className="space-y-3">
         <h2 id="int-connected" className="text-[15px] font-semibold">Connected</h2>
-        {q.isLoading ? <Skeleton className="h-16" /> : !q.data?.connections.length ? (
+        {q.isLoading ? <Skeleton className="h-16" /> : q.isError && !q.data ? (
+          <Card><LoadError compact onRetry={() => q.refetch()} /></Card>
+        ) : !q.data?.connections.length ? (
           <Card><EmptyState icon={<IconPlug />} title="Nothing connected yet" body="Pick an app below, paste its webhook URL and choose which events to send." /></Card>
         ) : (
           <Card className="divide-y divide-line">
@@ -99,6 +103,9 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
 
       <section aria-labelledby="int-catalogue" className="space-y-3">
         <h2 id="int-catalogue" className="text-[15px] font-semibold">Send events to</h2>
+        {q.isLoading ? <Skeleton className="h-28" /> : q.isError && !q.data ? (
+          <Card><LoadError compact onRetry={() => q.refetch()} /></Card>
+        ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {(q.data?.catalogue ?? []).map((c) => {
             const Icon = ICONS[c.icon] ?? IconWebhook;
@@ -114,6 +121,7 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
             );
           })}
         </div>
+        )}
       </section>
 
       <section aria-labelledby="int-incoming" className="space-y-3">
@@ -124,7 +132,9 @@ export function IntegrationsPage({ embedded = false }: { embedded?: boolean } = 
           </div>
           {isAdmin && <Button size="sm" onClick={() => setCreatingHook(true)}><IconPlus className="h-4 w-4" aria-hidden />New incoming webhook</Button>}
         </div>
-        {hooks.isLoading ? <Skeleton className="h-16" /> : !hooks.data?.length ? (
+        {hooks.isLoading ? <Skeleton className="h-16" /> : hooks.isError && !hooks.data ? (
+          <Card><LoadError compact onRetry={() => hooks.refetch()} /></Card>
+        ) : !hooks.data?.length ? (
           <Card><EmptyState icon={<IconArrowDownToLine />} title="No incoming webhooks" body="Create one to turn posts from other tools into tasks, chat messages or contacts." /></Card>
         ) : (
           <Card className="divide-y divide-line">

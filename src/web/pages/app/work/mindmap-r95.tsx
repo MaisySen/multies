@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { useTasks } from "./data";
 import { toast } from "sonner";
 import { cn } from "@/web/lib/cn";
@@ -71,7 +72,7 @@ export function MindMap({ tasks, projectName, projectColor, onOpen, onMove }: {
       await onMove(id, to);
       const where = to ? `under ${byId.get(to)?.title}` : "to the top level";
       setLive(`Moved ${t.title} ${where}.`);
-      toast(`Moved ${t.title} ${where}`, { action: { label: "Undo", onClick: () => void onMove(id, from) } });
+      toast(`Moved ${t.title} ${where}`, { action: { label: "Undo", onClick: () => void onMove(id, from).catch(() => undefined) } });
     } catch { /* the caller shows the error */ }
   };
 
@@ -178,6 +179,7 @@ export function MindMapView({ project, onOpen }: { project: { id: string; name: 
     catch (e) { showError(e as Error); throw e; }
   };
   if (q.isPending) return <Skeleton className="h-[420px] rounded-xl" />;
+  if (q.isError) return <LoadError onRetry={() => q.refetch()} />;
   const tasks = (q.data ?? []).filter((t) => t.projectId === project.id).map((t) => ({ id: t.id, ref: t.ref, title: t.title, parentId: t.parentId ?? null, status: t.status, projectId: t.projectId }));
   return <MindMap tasks={tasks} projectName={project.name} projectColor={project.color} onOpen={onOpen} onMove={onMove} />;
 }

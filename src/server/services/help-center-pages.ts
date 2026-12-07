@@ -16,8 +16,8 @@ a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
 .skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:var(--card);padding:8px 12px;z-index:9}
 header.top{border-bottom:1px solid var(--line);background:var(--card)}
-.bar{max-width:880px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:12px;min-height:56px}
-.home{font-weight:600;color:var(--fg);letter-spacing:-.01em}.home span{color:var(--muted);font-weight:400}
+.bar{max-width:880px;margin:0 auto;padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:56px}
+.home{font-weight:600;color:var(--fg);letter-spacing:-.01em;min-width:0;overflow-wrap:anywhere}.home span{color:var(--muted);font-weight:400}
 .bar nav{margin-left:auto;display:flex;gap:4px}.bar nav a{color:var(--muted);padding:10px 12px;border-radius:8px;font-size:15px}.bar nav a:hover{background:var(--soft);text-decoration:none;color:var(--fg)}
 main{max-width:880px;margin:0 auto;padding:32px 24px 64px}
 .hero{padding:16px 0 8px}.hero h1{font-size:32px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}.hero p{color:var(--muted);margin:0 0 20px;font-size:17px}

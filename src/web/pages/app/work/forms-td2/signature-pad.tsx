@@ -29,6 +29,8 @@ export function SignaturePad({ id, labelledBy, describedBy, disabled, onDone, on
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
+  const signedRef = useRef(signed);
+  signedRef.current = signed;
   const last = useRef<{ x: number; y: number } | null>(null);
   const [inked, setInked] = useState(false);
   const [typed, setTyped] = useState(false);
@@ -48,10 +50,10 @@ export function SignaturePad({ id, labelledBy, describedBy, disabled, onDone, on
       setInked(false);
     };
     size();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { if (!drawing.current && !signed) size(); }) : null;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { if (!drawing.current && !signedRef.current) size(); }) : null;
     ro?.observe(box);
     return () => ro?.disconnect();
-  }, [typed, signed]);
+  }, [typed]);
 
   const point = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const c = canvas.current!;

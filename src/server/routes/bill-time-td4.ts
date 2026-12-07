@@ -49,7 +49,9 @@ export function billTimeRoutes() {
       return c.json(await createRun(c.var.deps, c.var.auth, await parseBody(c, RunBody)), 201);
     })
     .get("/runs/:id/export.csv", async (c) => {
-      const r = await runCsv(c.var.deps, c.var.auth, id.parse(c.req.param("id")));
+      const p = id.safeParse(c.req.param("id"));
+      if (!p.success) throw new HttpError(422, "validation_failed", "Pick a billing run.");
+      const r = await runCsv(c.var.deps, c.var.auth, p.data);
       return c.body(r.csv, 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${r.name.replace(/[^A-Za-z0-9._-]/g, "")}"`, "Cache-Control": "no-store" });
     });
 }

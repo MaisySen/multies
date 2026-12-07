@@ -13,6 +13,8 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Avatar, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
+import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { initials, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { CSV_FIELDS, CSV_FIELD_LABELS, CSV_MAX_BYTES, checkRows, guessMapping, parseCsv, type CsvMapping } from "@/shared/crm-csv";
@@ -255,7 +257,8 @@ export function CompanyPage() {
   const [editing, setEditing] = useState(false);
   const maps = useMapsOn(); // R115
   if (q.isPending) return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64" /></div>;
-  if (q.error) return <EmptyState icon={<IconBuilding />} title={tr("contacts.company_not_found")} body="It may have been removed." action={<Button onClick={() => navigate("/app/contacts?tab=companies")}>{tr("contacts.all_companies")}</Button>} />;
+  if (q.error && !isServerLoadError(q.error)) return <EmptyState headingLevel="h1" icon={<IconBuilding />} title={tr("contacts.company_not_found")} body="It may have been removed." action={<Button onClick={() => navigate("/app/contacts?tab=companies")}>{tr("contacts.all_companies")}</Button>} />;
+  if (!q.data) return <LoadError onRetry={() => q.refetch()} />;
   const { company: c, contacts, deals } = q.data;
   const open = deals.filter((d) => d.stage !== "won" && d.stage !== "lost");
   const saveNotes = async () => {

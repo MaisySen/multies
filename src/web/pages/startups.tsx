@@ -60,7 +60,7 @@ export function StartupsPage() {
         <h2 id="free-past" className="text-lg font-semibold">What happens when you reach a limit</h2>
         <p className="mt-2 text-[15px] text-muted">Nothing you have is deleted and nothing is charged. Only the one thing past the limit waits: inviting one more person, adding one more mailbox, or sending past today's limit, which resets at midnight UTC. You see a plain message that names the add-on that lifts it.</p>
         <p className="mt-3 text-[15px] text-muted" data-testid="free-grow">{growLine(plan)}</p>
-        <p className="mt-3 text-[15px] text-muted">Add-ons are priced for the whole workspace, never per person. <Link to="/pricing" className="font-medium text-brand-hover hover:underline">Work out your price</Link></p>
+        <p className="mt-3 text-[15px] text-muted">Add-ons are priced for the whole workspace, never per person. <Link to="/pricing" className="font-medium text-brand-hover underline underline-offset-2">Work out your price</Link></p>
       </section>
 
       <section className="mt-12" aria-labelledby="free-switch">

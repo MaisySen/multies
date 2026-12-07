@@ -13,6 +13,7 @@ import { Skeleton, Switch } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Select } from "@/web/components/ui/input";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import type { ToolsInfo } from "@/shared/tools";
 
 type SectionComp = (p: { id?: string; title: string; description: React.ReactNode; children: React.ReactNode }) => React.ReactElement;
@@ -37,7 +38,7 @@ export function AttachmentIndexSection({ Section }: { Section: SectionComp }) {
     onError: (e) => showError(e),
   });
   if (!on || q.isError) return null;
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   return (
     <Section id="attachment-search" title="Search inside attachments"
       description="Multies reads the text in PDFs, scans, Word and Excel files attached to your mail, so search finds words inside them and files them into folders like Invoices and Receipts. The text is stored in your workspace and deleted with the message, or when you turn this off.">

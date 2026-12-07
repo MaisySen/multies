@@ -68,15 +68,19 @@ function NewPollDialog({ open, onClose, onMade }: { open: boolean; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const addTime = () => {
     const last = times[times.length - 1];
-    const next = last ? new Date(`${last.date}T00:00:00`) : new Date();
+    const base = last?.date ? new Date(`${last.date}T00:00:00`) : new Date();
+    const next = Number.isNaN(base.getTime()) ? new Date() : base;
     next.setDate(next.getDate() + 1);
-    setTimes([...times, { date: ymd(next), time: last?.time ?? "10:00" }]);
+    setTimes([...times, { date: ymd(next), time: last?.time || "10:00" }]);
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!title.trim()) return setError("Give the poll a title.");
     if (!times.length) return setError("Add at least one time.");
+    if (times.some((t) => !t.date || !t.time || Number.isNaN(Date.parse(`${t.date}T${t.time}:00`)))) {
+      return setError("Pick a day and time for every option.");
+    }
     setBusy(true);
     try {
       const r = await api.post<{ poll: PollFull }>("/booking/polls", { title, location, durationMin: duration, video, timezone: zone(), options: times.map((t) => localIso(t.date, t.time)) });
@@ -115,27 +119,36 @@ function PollDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { confirm, dialogs } = useDialogs();
   const q = useQuery({ queryKey: ["booking", "poll", id], queryFn: async () => (await api.get<{ poll: PollFull }>(`/booking/polls/${id}`)).poll });
+  const [busy, setBusy] = useState<string | null>(null);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["booking", "poll", id] }); void qc.invalidateQueries({ queryKey: ["booking", "polls"] }); };
   const p = q.data;
   const pick = async (optionId: string, startsAt: string) => {
+    if (busy) return;
     if (!(await confirm({ title: "Pick this time?", description: `${dayLabel(startsAt)}, ${timeLabel(startsAt)}. We make the meeting, close the poll and email everyone who left an email.`, confirmLabel: "Pick this time" }))) return;
+    setBusy(`pick:${optionId}`);
     try {
       const r = await api.post<{ mailed: number }>(`/booking/polls/${id}/pick`, { optionId });
       toast.success(r.mailed ? `Meeting made. ${r.mailed} ${r.mailed === 1 ? "person was" : "people were"} emailed.` : "Meeting made.");
       refresh();
-    } catch (e) { showError(e as Error); }
+    } catch (e) { showError(e as Error); } finally { setBusy(null); }
   };
-  const toggle = async () => { try { await api.patch(`/booking/polls/${id}`, { open: p?.status !== "open" }); refresh(); } catch (e) { showError(e as Error); } };
+  const toggle = async () => {
+    if (busy) return;
+    setBusy("toggle");
+    try { await api.patch(`/booking/polls/${id}`, { open: p?.status !== "open" }); refresh(); } catch (e) { showError(e as Error); } finally { setBusy(null); }
+  };
   const remove = async () => {
+    if (busy) return;
     if (!(await confirm({ title: "Delete this poll?", description: "The link stops working and the answers are deleted.", confirmLabel: "Delete poll", tone: "danger" }))) return;
-    try { await api.del(`/booking/polls/${id}`); refresh(); onClose(); } catch (e) { showError(e as Error); }
+    setBusy("remove");
+    try { await api.del(`/booking/polls/${id}`); refresh(); onClose(); } catch (e) { showError(e as Error); } finally { setBusy(null); }
   };
   const totals = Object.fromEntries((p?.totals ?? []).map((t) => [t.optionId, t]));
   return (
     <Dialog open onClose={onClose} title={p?.title ?? "Poll"} className="sm:max-w-3xl"
-      footer={p && <div className="flex w-full flex-wrap items-center gap-2"><Button variant="ghost" onClick={remove}><IconTrash className="h-4 w-4" />Delete</Button>{!p.meetingId && <Button variant="secondary" onClick={toggle}>{p.status === "open" ? "Close poll" : "Reopen poll"}</Button>}<span className="flex-1" /><CopyButton value={p.url} label="Copy link" toastText="Poll link copied" /></div>}>
+      footer={p && <div className="flex w-full flex-wrap items-center gap-2"><Button variant="ghost" disabled={busy !== null} loading={busy === "remove"} onClick={remove}><IconTrash className="h-4 w-4" />Delete</Button>{!p.meetingId && <Button variant="secondary" disabled={busy !== null} loading={busy === "toggle"} onClick={toggle}>{p.status === "open" ? "Close poll" : "Reopen poll"}</Button>}<span className="flex-1" /><CopyButton value={p.url} label="Copy link" toastText="Poll link copied" /></div>}>
       {dialogs}
-      {!p ? <Skeleton className="h-48" /> : (
+      {q.isError ? <LoadError onRetry={() => q.refetch()} /> : !p ? <Skeleton className="h-48" /> : (
         <div className="space-y-4" data-testid="poll-detail">
           {p.votes.length === 0 && <p className="rounded-lg bg-fill px-3 py-2 text-[14px] text-muted">No answers yet. Copy the link and send it to people.</p>}
           {/* At 1280: people as rows and times as columns. On phones the table scrolls inside its card. */}
@@ -161,7 +174,7 @@ function PollDialog({ id, onClose }: { id: string; onClose: () => void }) {
                         const a = v.answers[o.id];
                         return <td key={v.id} className={cn("px-2 py-2", a && CELL[a])}>{a ? POLL_ANSWER_LABEL[a] : <span className="text-subtle">No answer</span>}</td>;
                       })}
-                      <td className="px-3 py-2 text-right">{!p.meetingId && <Button size="sm" variant={p.best === o.id ? "primary" : "secondary"} onClick={() => pick(o.id, o.startsAt)}>Pick</Button>}{won && <IconCheckCircle className="ml-auto h-5 w-5 text-ok" />}</td>
+                      <td className="px-3 py-2 text-right">{!p.meetingId && <Button size="sm" variant={p.best === o.id ? "primary" : "secondary"} disabled={busy !== null} loading={busy === `pick:${o.id}`} onClick={() => pick(o.id, o.startsAt)}>Pick</Button>}{won && <IconCheckCircle className="ml-auto h-5 w-5 text-ok" />}</td>
                     </tr>
                   );
                 })}

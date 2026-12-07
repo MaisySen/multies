@@ -27,7 +27,7 @@ export function CopyIdButton({ value, label, testId }: { value: string; label: s
         setDone(true);
         setTimeout(() => setDone(false), 1400);
       }}
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 max-sm:h-9 max-sm:w-9"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 max-sm:h-11 max-sm:w-11"
     >
       {done ? <IconCheck className="h-3.5 w-3.5 text-ok" aria-hidden /> : <IconCopy className="h-3.5 w-3.5" aria-hidden />}
     </button>

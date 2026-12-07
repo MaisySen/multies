@@ -225,7 +225,7 @@ export function withUsed(m: NavMenu, used: Record<string, boolean>): NavMenu {
  * when the workspace has them switched on (GET /api/config flags): Expenses and Invoices live under Contacts on the web.
  * The server still decides who may open them.
  */
-export function sectionExtras(sectionId: string, flags: Record<string, unknown> | null | undefined, have: readonly string[]): MenuPage[] {
+export function sectionExtras(sectionId: string, flags: Record<string, unknown> | null | undefined, have: readonly string[], opts?: { role?: string | null }): MenuPage[] {
   const on = (k: string) => !!flags && flags[k] === true;
   const notExplicitlyOff = (k: string) => !flags || flags[k] !== false;
   const out: MenuPage[] = [];
@@ -264,10 +264,11 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
     if (on("invoices")) out.push({ to: "/app/contacts/invoices", label: "Invoices", icon: "reports" });
   }
   if (sectionId === "workspace") {
+    const canAdmin = opts ? (opts.role === "owner" || opts.role === "admin") : true;
     out.push({ to: "/app/settings/team", label: "Team & Invites", icon: "team" });
     out.push({ to: "/app/settings/connections", label: "Connections", icon: "connections" });
     out.push({ to: "/app/settings/domains", label: "Domains", icon: "domains" });
-    out.push({ to: "/app/settings/admin", label: "Admin Console", icon: "admin" });
+    if (canAdmin) out.push({ to: "/app/settings/admin", label: "Admin Console", icon: "admin" });
     out.push({ to: "/app/settings/security", label: "Security & Devices", icon: "security" });
   }
   const haveNative = new Set(have.map((h) => canonicalNativeTarget(h)).filter((x): x is string => !!x));

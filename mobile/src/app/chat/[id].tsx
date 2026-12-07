@@ -37,6 +37,17 @@ export default function ChannelScreen() {
   const [personMenu, setPersonMenu] = useState(false);
   const safety = useSafety();
   const list = useRef<FlatList<ChatItem>>(null);
+  const prevLastIdRef = useRef<string | undefined>(undefined);
+  const atBottomRef = useRef(true);
+  const shouldScrollRef = useRef(false);
+  const justSentRef = useRef(false);
+
+  useEffect(() => {
+    prevLastIdRef.current = undefined;
+    atBottomRef.current = true;
+    shouldScrollRef.current = false;
+    justSentRef.current = false;
+  }, [id]);
 
   // A push or notification for a reply opens the channel, then the thread on top.
   const openedThread = useRef(false);
@@ -50,6 +61,15 @@ export default function ChannelScreen() {
   const { messages, hidden } = filterBlocked(all, safety.blocked);
   const items = useMemo(() => groupMessages(messages), [messages]);
   const lastId = messages[messages.length - 1]?.id;
+  useEffect(() => {
+    if (lastId && lastId !== prevLastIdRef.current) {
+      const isInitial = prevLastIdRef.current === undefined;
+      prevLastIdRef.current = lastId;
+      if (isInitial || atBottomRef.current || justSentRef.current) {
+        shouldScrollRef.current = true;
+      }
+    }
+  }, [lastId]);
   useEffect(() => {
     if (focused && id && lastId) markRead.mutate({ id, messageId: lastId });
   }, [focused, id, lastId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -104,7 +124,20 @@ export default function ChannelScreen() {
         testID="chat-messages"
         data={items}
         keyExtractor={(it) => it.id}
-        onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+        scrollEventThrottle={100}
+        onScroll={(e) => {
+          const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+          atBottomRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
+        }}
+        onContentSizeChange={() => {
+          const hasNewTail = !!lastId && lastId !== prevLastIdRef.current;
+          if (shouldScrollRef.current || (hasNewTail && (prevLastIdRef.current === undefined || atBottomRef.current || justSentRef.current))) {
+            list.current?.scrollToEnd({ animated: justSentRef.current });
+            if (lastId) prevLastIdRef.current = lastId;
+            shouldScrollRef.current = false;
+            justSentRef.current = false;
+          }
+        }}
         ListHeaderComponent={
           <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm, gap: space.sm }}>
             {channel.data?.topic ? <Text style={font.small}>{channel.data.topic}</Text> : null}
@@ -123,7 +156,13 @@ export default function ChannelScreen() {
         </View>
       ) : (
         <Composer people={people.data ?? []} placeholder={title ? tr("m.chat.message_title", { title: title }) : tr("m.chat.message")} sending={send.isPending}
-          onSend={(body, files, onProgress) => send.mutateAsync({ body, attachments: files, onProgress })} />
+          onSend={(body, files, onProgress) => {
+            justSentRef.current = true;
+            return send.mutateAsync({ body, attachments: files, onProgress }).catch((e) => {
+              justSentRef.current = false;
+              throw e;
+            });
+          }} />
       )}
       <MessageMenu m={menu} onClose={() => setMenu(null)} onReply={openThread} onMakeTask={makeTask} busy={toTask.isPending}
         onReport={(m) => safety.startReport({ targetType: "message", messageId: m.id, userId: m.author.id, name: m.author.name, context, canBlock: canBlockAuthor(m, meId) })}

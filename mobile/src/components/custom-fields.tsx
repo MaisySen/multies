@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Alert, Linking, Pressable, Text, View } from "react-native";
 import type { Assignee, CustomField, FieldValue, FieldValues } from "@/api/types";
 import { EDITABLE, formatDay, parseAmount, parseDay, showValue, type ShownValue } from "@/lib/fields";
 import { dayFrom } from "@/lib/tasks";
-import { Button, Chip, Field, Icon } from "./ui";
+import { Button, Chip, Field, Icon, IconButton } from "./ui";
 import { colors, radius, space } from "@/theme";
 
 /**
@@ -26,27 +26,41 @@ export function CustomFields({ fields, values, people, onSet, readOnly }: {
         const value = values?.[f.id];
         const shown = showValue(f, value, people);
         const editable = !readOnly && EDITABLE.has(f.type);
+        const hasUrlAction = f.type === "url" && !shown.empty;
         const isOpen = open === f.id && editable;
         const press = () => {
           if (!editable) return;
           if (f.type === "checkbox") return onSet(f.id, value !== true);
           setOpen(isOpen ? null : f.id);
         };
+        const openUrl = () => {
+          const target = /^https?:\/\//i.test(shown.text) ? shown.text : `https://${shown.text}`;
+          Linking.openURL(target).catch(() => {
+            Alert.alert("Couldn't open link", "Check that the link is valid and an app on this device can open it.");
+          });
+        };
         return (
           <View key={f.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: colors.line }}>
-            <Pressable onPress={press} disabled={!editable} testID={`field-${f.id}`}
-              accessibilityRole={f.type === "checkbox" ? "checkbox" : editable ? "button" : "text"}
-              accessibilityState={f.type === "checkbox" ? { checked: value === true, disabled: !editable } : isOpen ? { expanded: true } : undefined}
-              aria-checked={f.type === "checkbox" ? value === true : undefined}
-              accessibilityLabel={`${f.name}: ${f.type === "checkbox" ? (value === true ? "Yes" : "No") : shown.empty ? "not set" : shown.text}`}
-              accessibilityHint={editable && f.type !== "checkbox" ? "Change this field" : undefined}
-              style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.md, minHeight: 48, paddingVertical: 10 }}>
-              <Text style={{ color: colors.muted, fontSize: 14, fontWeight: "500", width: 110 }} numberOfLines={2}>{f.name}</Text>
-              <View style={{ flex: 1, alignItems: "flex-end" }}>
-                {f.type === "checkbox" ? <Check on={value === true} /> : <Value field={f} shown={shown} />}
-              </View>
-              {editable && f.type !== "checkbox" ? <Icon name={isOpen ? "chevron-up" : "chevron-down"} size={16} color={colors.subtle} /> : null}
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Pressable onPress={press} disabled={!editable} testID={`field-${f.id}`}
+                accessibilityRole={f.type === "checkbox" ? "checkbox" : editable ? "button" : "text"}
+                accessibilityState={f.type === "checkbox" ? { checked: value === true, disabled: !editable } : isOpen ? { expanded: true } : undefined}
+                aria-checked={f.type === "checkbox" ? value === true : undefined}
+                accessibilityLabel={`${f.name}: ${f.type === "checkbox" ? (value === true ? "Yes" : "No") : shown.empty ? "not set" : shown.text}`}
+                accessibilityHint={editable && f.type !== "checkbox" ? "Change this field" : undefined}
+                style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.md, paddingLeft: space.md, paddingRight: hasUrlAction ? space.xs : space.md, minHeight: 48, paddingVertical: 10 }}>
+                <Text style={{ color: colors.muted, fontSize: 14, fontWeight: "500", width: 110 }} numberOfLines={2}>{f.name}</Text>
+                <View style={{ flex: 1, alignItems: "flex-end" }}>
+                  {f.type === "checkbox" ? <Check on={value === true} /> : <Value field={f} shown={shown} />}
+                </View>
+                {editable && f.type !== "checkbox" ? <Icon name={isOpen ? "chevron-up" : "chevron-down"} size={16} color={colors.subtle} /> : null}
+              </Pressable>
+              {hasUrlAction ? (
+                <View style={{ paddingRight: space.xs }}>
+                  <IconButton icon="external-link" label={`Open ${f.name} link`} color={colors.brand} onPress={openUrl} testID={`field-${f.id}-open`} />
+                </View>
+              ) : null}
+            </View>
             {isOpen ? <Editor field={f} value={value} onSet={(v) => { onSet(f.id, v); if (f.type === "select" || f.type === "date") setOpen(null); }} onDone={() => setOpen(null)} /> : null}
           </View>
         );
@@ -66,8 +80,7 @@ function Value({ field, shown }: { field: CustomField; shown: ShownValue }) {
   }
   if (field.type === "url") {
     return (
-      <Text style={{ color: colors.brand, fontSize: 15, textDecorationLine: "underline" }} numberOfLines={1} accessibilityRole="link"
-        onPress={() => { Linking.openURL(/^https?:\/\//i.test(shown.text) ? shown.text : `https://${shown.text}`).catch(() => undefined); }}>
+      <Text style={{ color: colors.brand, fontSize: 15, textDecorationLine: "underline" }} numberOfLines={1}>
         {shown.text.replace(/^https?:\/\//i, "")}
       </Text>
     );

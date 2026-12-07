@@ -10,6 +10,8 @@ import { api, errorMessage } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { jobFile, uploadJobTo, waitForJobDone } from "@/web/lib/tool-jobs";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, Card, Skeleton } from "@/web/components/ui/misc";
 import { IconArrowDown, IconArrowUp, IconClose } from "@/web/components/ui/icon";
@@ -81,7 +83,7 @@ function Runner({ wf, attachment, onClose }: { wf: Saved; attachment: { id: stri
   };
   return (
     <Card className="space-y-3 p-4" data-testid="workflow-runner">
-      <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Run {wf.name}</h3><button onClick={onClose} aria-label="Close" className="rounded p-1 text-muted hover:bg-hover"><IconClose className="h-4 w-4" /></button></div>
+      <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Run {wf.name}</h3><button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-muted hover:bg-hover"><IconClose className="h-4 w-4" /></button></div>
       {attachment ? <p className="text-sm">On <strong>{attachment.name}</strong> from your mail.</p> : (
         <Field label="Files">{() => <><input type="file" multiple accept={wf.steps[0]?.op === "scan-clean" ? "image/*" : undefined} capture={wf.steps[0]?.op === "scan-clean" ? "environment" : undefined} onChange={(e) => setFiles([...(e.target.files ?? [])])} data-testid="workflow-files" className="text-sm" /></>}</Field>
       )}
@@ -103,13 +105,24 @@ export function WorkflowsPage() {
   const q = useQuery({ queryKey: ["tools-workflows"], queryFn: () => api.get<{ starters: Starter[]; workflows: Saved[] }>("/tools/workflows") });
   const [edit, setEdit] = useState<(WorkflowDef & { id?: string }) | null>(null);
   const [running, setRunning] = useState<Saved | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Saved | null>(null);
   const problem = useMemo(() => (edit ? checkWorkflow(edit.steps) : null), [edit]);
   const save = useMutation({
     mutationFn: (w: WorkflowDef & { id?: string }) => (w.id ? api.put<Saved>(`/tools/workflows/${w.id}`, w) : api.post<Saved>("/tools/workflows", w)),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["tools-workflows"] }); setEdit(null); toast.success("Workflow saved"); },
     onError: (e) => showError(e),
   });
-  const del = useMutation({ mutationFn: (id: string) => api.del(`/tools/workflows/${id}`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["tools-workflows"] }), onError: (e) => showError(e) });
+  const del = useMutation({
+    mutationFn: (id: string) => api.del(`/tools/workflows/${id}`),
+    onSuccess: (_r, id) => {
+      setConfirmDelete(null);
+      if (running?.id === id) setRunning(null);
+      if (edit?.id === id) setEdit(null);
+      void qc.invalidateQueries({ queryKey: ["tools-workflows"] });
+      toast.success("Workflow deleted");
+    },
+    onError: (e) => showError(e),
+  });
   const card = (w: Saved, starter: boolean, blurb?: string) => (
     <Card key={w.id} className="flex flex-col gap-3 p-4" data-testid="workflow-card">
       <div className="flex items-start justify-between gap-2">
@@ -120,7 +133,7 @@ export function WorkflowsPage() {
       <div className="mt-auto flex flex-wrap gap-2">
         <Button size="sm" onClick={() => setRunning(w)}>Run</Button>
         <Button size="sm" variant="secondary" onClick={() => setEdit({ id: starter ? undefined : w.id, name: starter ? `${w.name} (copy)` : w.name, steps: w.steps.map((s) => ({ ...s, options: { ...s.options } })), finish: w.finish })}>{starter ? "Copy and edit" : "Edit"}</Button>
-        {!starter && <Button size="sm" variant="ghost" onClick={() => del.mutate(w.id)}>Delete</Button>}
+        {!starter && <Button size="sm" variant="ghost" disabled={del.isPending} onClick={() => setConfirmDelete(w)}>Delete</Button>}
       </div>
     </Card>
   );
@@ -143,7 +156,9 @@ export function WorkflowsPage() {
           <div className="flex gap-2"><Button disabled={!!problem || !edit.name.trim() || save.isPending} onClick={() => save.mutate(edit)}>Save workflow</Button><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button></div>
         </Card>
       )}
-      {q.isPending ? <Skeleton className="h-40 w-full" /> : q.data && (
+      {q.isPending ? <Skeleton className="h-40 w-full" /> : q.isError ? (
+        <LoadFailure block error={q.error} onRetry={() => q.refetch()} />
+      ) : q.data && (
         <>
           <section className="space-y-2"><h2 className="text-sm font-semibold">Starters</h2><div className="grid gap-3 sm:grid-cols-3">{q.data.starters.map((w) => card(w, true, w.blurb))}</div></section>
           <section className="space-y-2"><h2 className="text-sm font-semibold">Saved in this workspace</h2>
@@ -151,6 +166,16 @@ export function WorkflowsPage() {
           </section>
         </>
       )}
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => { if (!del.isPending) setConfirmDelete(null); }}
+        onConfirm={() => { if (confirmDelete && !del.isPending) del.mutate(confirmDelete.id); }}
+        busy={del.isPending}
+        title={confirmDelete ? `Delete “${confirmDelete.name}”?` : "Delete workflow?"}
+        description="Everyone in this workspace will lose access to this saved workflow."
+        confirmLabel="Delete"
+        tone="danger"
+      />
     </AutoPage>
   );
 }

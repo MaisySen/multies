@@ -25,7 +25,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: "2026-12-03-domain-connect-calls-ai-feedback",
     date: "2026-12-03",
     title: "Guided domain setup, Doc AI and reliable calls",
-    body: "Connect supported domains in a few clicks with Domain Connect and check DNS records live before mail arrives. Use inline AI writing tools inside docs, stay in calls with floating video controls and send feedback straight from the web sidebar.",
+    body: "Connect supported domains in a few clicks with Domain Connect and export automatic setup profiles for desktop and phone mail apps. Use inline AI writing tools inside docs, stay in calls with floating video controls and send feedback straight from the web sidebar.",
   },
   {
     id: "2026-12-02-mobile-overhaul-and-parity",

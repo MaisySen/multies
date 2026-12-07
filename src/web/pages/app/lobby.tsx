@@ -87,6 +87,7 @@ export function LobbyPage() {
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
                   placeholder="Share an update with the whole company..."
+                  aria-label="Company announcement"
                 />
                 <div className="mt-3 flex justify-end">
                   <Button size="sm" disabled={!body.trim()} loading={post.isPending} onClick={() => post.mutate()}>

@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Input, Select } from "@/web/components/ui/input";
 import { Card, Skeleton } from "@/web/components/ui/misc";
 import { summaryItemsToAdd } from "@/shared/action-items";
@@ -78,6 +79,7 @@ export function MeetingNotes({ meetingId, compact = false }: { meetingId: string
     try { qc.setQueryData(key, await api.post<MeetingNotesView>(`/meeting-notes/${meetingId}`, {})); } catch (e) { showError(e as Error); } finally { setOpening(false); }
   };
   if (q.isPending) return <Skeleton className="mt-4 h-40" />;
+  if (q.isError) return <Card className="mt-4 p-5" data-testid="meeting-notes-error"><LoadFailure error={q.error} onRetry={() => q.refetch()} /></Card>;
   const n = q.data;
   if (!n) return null;
   if (!n.doc) {
@@ -187,7 +189,7 @@ function NotesBody({ meetingId, doc, people, onSaved, session }: { meetingId: st
         <h2 className="text-[13px] font-semibold">{tr("meetings.agenda_and_notes")}</h2>
         {session && <span className="ml-1 inline-flex items-center gap-1 text-[12px] text-subtle" data-testid="notes-live"><span className="h-1.5 w-1.5 rounded-full bg-good" aria-hidden />{tr("meetings.live")}</span>}
         <span className="ml-auto text-[12px] text-subtle" role="status" data-testid="notes-state">{state === "saving" ? tr("meetings.saving") : state === "unsaved" ? tr("branding.unsaved_changes") : tr("common.saved")}</span>
-        <Link to={`/app/docs/${doc.id}`} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg" data-testid="open-doc" aria-label={`Open the doc for meeting ${meetingId}`}><IconExternalLink className="h-3.5 w-3.5" />{tr("meetings.open_doc")}</Link>
+        <Link to={`/app/docs/${doc.id}`} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg" data-testid="open-doc" aria-label={`${tr("meetings.open_doc")}: ${meetingId}`}><IconExternalLink className="h-3.5 w-3.5" aria-hidden />{tr("meetings.open_doc")}</Link>
       </div>
       {session && peers.length > 0 && <NotesPresence peers={peers} />}
       <p className="mb-2 text-[12px] text-subtle">{tr("meetings.type_and_a_space_for_a_checklist_item_type_to_pi")}</p>
@@ -262,7 +264,7 @@ function ActionItems({ meetingId, view, compact = false, onDone }: { meetingId: 
             <div className="min-w-0 flex-1 text-[13px]">
               <span>{i.title}</span>
               {i.task ? (
-                <Link to={`/app/tasks?view=list&task=${i.task.id}`} className="ml-2 text-[12px] text-brand-hover hover:underline">{i.task.ref} · {i.task.status}</Link>
+                <Link to={`/app/tasks?view=list&task=${i.task.id}`} className="ml-2 text-[12px] text-brand-hover underline underline-offset-2">{i.task.ref} · {i.task.status}</Link>
               ) : <span className="ml-2 text-[12px] text-subtle">{tr("meetings.task_deleted")}</span>}
               {(i.assignee || i.due) && <div className="text-[12px] text-subtle">{[i.assignee?.name, i.due && `due ${dayLabel(i.due)}`].filter(Boolean).join(", ")}</div>}
             </div>

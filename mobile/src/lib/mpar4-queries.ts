@@ -495,13 +495,17 @@ export function useSiteActions() {
 
 // ---------------------------------------------------------------- Helpdesk & Help Center
 
-export function useHelpdeskTickets(view: TicketView) {
+export function useHelpdeskTickets(view: TicketView, opts?: { priority?: string; kind?: string }) {
   const { transport, mode } = useSession();
+  const params = new URLSearchParams({ view });
+  if (opts?.priority) params.set("priority", opts.priority);
+  if (opts?.kind) params.set("kind", opts.kind);
+  const qs = params.toString();
   return useQuery({
-    queryKey: [...mpar4Keys.hdTickets(view), mode],
+    queryKey: [...mpar4Keys.hdTickets(view), opts?.priority ?? "", opts?.kind ?? "", mode],
     retry,
     networkMode: "always",
-    queryFn: () => transport.request<TicketListResponse>("GET", `/helpdesk/tickets?view=${view}`),
+    queryFn: () => transport.request<TicketListResponse>("GET", `/helpdesk/tickets?${qs}`),
   });
 }
 

@@ -13,6 +13,7 @@ import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { IconDownload, IconMail, IconPlus, IconShieldCheck, IconTrash } from "@/web/components/ui/icon";
 import { ApiError } from "@/web/lib/api";
+import { useConfig } from "@/web/lib/queries";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { LOCALE } from "@/shared/locale";
 import {
@@ -136,20 +137,29 @@ function RequestDialog({ id, onClose }: { id: string; onClose: () => void }) {
 
 export function DataRequestsSettings() {
   const qc = useQueryClient();
-  const settings = useQuery({ queryKey: ["data-requests", "settings"], queryFn: () => api.get<{ publicEnabled: boolean; url: string; dueDays: number }>("/data-requests/settings"), retry: false });
+  const config = useConfig();
+  const settings = useQuery({
+    queryKey: ["data-requests", "settings"],
+    queryFn: () => api.get<{ publicEnabled: boolean; url: string; dueDays: number }>("/data-requests/settings"),
+    enabled: config.data?.reporting !== false,
+    retry: false,
+  });
   const list = useQuery({ queryKey: ["data-requests", "list"], queryFn: () => api.get<{ requests: DataRequestRow[] }>("/data-requests"), enabled: settings.isSuccess });
   const log = useQuery({ queryKey: ["data-requests", "log"], queryFn: () => api.get<{ log: DataLogRow[] }>("/data-requests/log"), enabled: settings.isSuccess });
   const [making, setMaking] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toggle = async (v: boolean) => { setBusy(true); try { qc.setQueryData(["data-requests", "settings"], await api.put("/data-requests/settings", { publicEnabled: v })); } catch (e) { showError(e as Error); } finally { setBusy(false); } };
-  const forbidden = settings.error instanceof ApiError && (settings.error.status === 403 || settings.error.status === 404);
+  const unavailable = (config.data && !config.data.reporting) || (settings.error instanceof ApiError && settings.error.status === 404);
+  const forbidden = settings.error instanceof ApiError && settings.error.status === 403;
   const now = Date.now();
   return (
     <div className="space-y-5">
       <PageHeader title="Data requests" description="When someone asks for a copy of their data or for it to be deleted. Contacts, form answers and bookings are matched by email. Answer within 30 days."
         actions={settings.isSuccess ? <Button onClick={() => setMaking(true)} data-testid="dr-new"><IconPlus className="h-4 w-4" />New request</Button> : undefined} />
-      {settings.isPending ? <Skeleton className="h-24" /> : forbidden ? (
+      {unavailable ? (
+        <Card><EmptyState icon={<IconShieldCheck />} title="Data requests are not available" body="Data requests are not switched on for this workspace." /></Card>
+      ) : settings.isPending ? <Skeleton className="h-24" /> : forbidden ? (
         <Card><EmptyState icon={<IconShieldCheck />} title="Only owners and admins" body="Ask an owner or admin of this workspace to handle data requests." /></Card>
       ) : settings.isError ? (
         <LoadFailure block error={settings.error} onRetry={() => settings.refetch()} />

@@ -48,6 +48,7 @@ export function LanguagePanel() {
       toast.success(t("appearance.language_saved"));
     } catch (e) {
       showError(e as Error);
+    } finally {
       setBusy(null);
     }
   };

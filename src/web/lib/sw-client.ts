@@ -69,10 +69,14 @@ export const CLEAR_CACHES_MESSAGE = { type: "CLEAR_CACHES" } as const;
 
 /** Sign out: forget this browser's push subscription, then delete every Multies cache. Never throws. */
 export async function clearOfflineData(): Promise<void> {
-  const [{ wipeOfflineLists }, { forgetAllKeptFiles }] = await Promise.all([import("./offline-lists"), import("./kept-files")]);
-  await wipeOfflineLists(); // R33: stored list copies go with the caches
-  clearMeCache(); // R40 (MB-200): and the saved account copy
-  void forgetAllKeptFiles(); // R74: and any Tools file kept for a reload
+  try {
+    const [listsMod, filesMod] = await Promise.allSettled([import("./offline-lists"), import("./kept-files")]);
+    await Promise.allSettled([
+      listsMod.status === "fulfilled" ? listsMod.value.wipeOfflineLists() : Promise.resolve(), // R33: stored list copies go with the caches
+      filesMod.status === "fulfilled" ? filesMod.value.forgetAllKeptFiles() : Promise.resolve(), // R74: and any Tools file kept for a reload
+    ]);
+  } catch { /* chunk load or storage blocked */ }
+  try { clearMeCache(); } catch { /* storage blocked */ } // R40 (MB-200): and the saved account copy
   // PRIV1b (P52): and the held send copies (undo-send.tsx HELD_RESCUE_KEY), drafts the next person must not see.
   try { localStorage.removeItem("multies-held-sends"); } catch { /* storage blocked */ }
   try {
@@ -119,8 +123,8 @@ export function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
 
 async function readyRegistration(): Promise<ServiceWorkerRegistration> {
   const existing = await navigator.serviceWorker.getRegistration();
-  if (existing) return existing;
-  return navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  if (!existing) await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  return navigator.serviceWorker.ready;
 }
 
 /** Asks for permission, subscribes this browser and saves it. Returns the new state. */

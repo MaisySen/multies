@@ -151,18 +151,56 @@ export function PresentOverlay({ docId, doc, title, start = 0, onClose }: Presen
   // Full screen when the browser allows it; the overlay already covers the window either way.
   useEffect(() => {
     const el = root.current;
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement && active !== document.body && !el?.contains(active) ? active : null;
     if (el?.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().then(() => setFull(true)).catch(() => setFull(false));
     const onFs = () => setFull(!!document.fullscreenElement);
+    const onFocusIn = (e: FocusEvent) => {
+      if (el && e.target instanceof Node && !el.contains(e.target)) el.focus();
+    };
     document.addEventListener("fullscreenchange", onFs);
-    root.current?.focus();
+    document.addEventListener("focusin", onFocusIn);
+    el?.focus();
     return () => {
       document.removeEventListener("fullscreenchange", onFs);
+      document.removeEventListener("focusin", onFocusIn);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      if (opener?.isConnected) {
+        const cur = document.activeElement;
+        if (!cur || cur === document.body || el?.contains(cur)) opener.focus();
+      }
     };
   }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Tab") {
+        const container = root.current;
+        if (!container) return;
+        setChrome(true);
+        const nodes = [...container.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )].filter((n) => !n.closest('[hidden], [inert], [aria-hidden="true"]'));
+        if (!nodes.length) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || !container.contains(active) || active === container) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable=true]")) return;
       if (e.key === "Escape") { e.preventDefault(); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); onClose(); return; }
       if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFull(); return; }
@@ -220,7 +258,7 @@ export function PresentOverlay({ docId, doc, title, start = 0, onClose }: Presen
           <Scaled w={vp.w} h={vp.h}><SlideView slide={slide} index={index} count={slides.length} layout="fit" workspace={workspace} /></Scaled>
         </div>
       )}
-      <div className={cn("absolute inset-x-0 bottom-0 flex items-center gap-1 p-3 transition-opacity duration-200 [padding-bottom:max(12px,env(safe-area-inset-bottom))]", chrome || flow || presenter ? "opacity-100" : "pointer-events-none opacity-0", flow && "bg-surface/95 border-t border-line")}>
+      <div className={cn("absolute inset-x-0 bottom-0 flex items-center gap-1 p-3 transition-opacity duration-200 focus-within:pointer-events-auto focus-within:opacity-100 [padding-bottom:max(12px,env(safe-area-inset-bottom))]", chrome || flow || presenter ? "opacity-100" : "pointer-events-none opacity-0", flow && "bg-surface/95 border-t border-line")}>
         <div className={cn("mx-auto flex items-center gap-1 rounded-full px-2 py-1", flow ? "" : "bg-black/70 backdrop-blur")}>
           <button type="button" className={cn("mm-present-btn", flow && "mm-present-btn-light")} onClick={() => go(index - 1)} disabled={index === 0} aria-label={tr("docs.previous_slide")}><IconArrowLeft className="h-5 w-5" /></button>
           <span className={cn("min-w-14 text-center text-[13px] tabular-nums", flow ? "text-fg" : "text-white")}>{index + 1} / {slides.length}</span>

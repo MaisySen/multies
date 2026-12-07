@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/web/lib/api";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { IconGlobe, IconRefresh } from "@/web/components/ui/icon";
@@ -25,12 +26,13 @@ export function DomainTab() {
   const qc = useQueryClient();
   const [domainId, setDomainId] = useState("");
   const [sub, setSub] = useState("go");
+  const [confirmStop, setConfirmStop] = useState(false);
   const h = q.data;
   useEffect(() => { if (h?.verifiedDomains[0] && !domainId) setDomainId(h.verifiedDomains[0].id); }, [h, domainId]);
   const done = (r: LinkHostInfo) => { qc.setQueryData(["links-host"], r); void qc.invalidateQueries({ queryKey: ["links"] }); };
   const set = useMutation({ mutationFn: () => api.put<LinkHostInfo>("/links/host", { domainId, sub }), onSuccess: (r) => { done(r); toast.success("Saved. Add the DNS record next."); }, onError: (e) => toast.error(errorMessage(e), { id: "links-domain-error" }) });
   const check = useMutation({ mutationFn: () => api.post<LinkHostInfo>("/links/host/check", {}), onSuccess: (r) => { done(r); toast[r.status === "failed" || r.status === "pending" ? "error" : "success"](STATE[r.status].label); }, onError: (e) => toast.error(errorMessage(e), { id: "links-domain-error" }) });
-  const remove = useMutation({ mutationFn: () => api.del<LinkHostInfo>("/links/host"), onSuccess: (r) => { done(r); toast.success("Back to the standard address"); }, onError: (e) => toast.error(errorMessage(e), { id: "links-domain-error" }) });
+  const remove = useMutation({ mutationFn: () => api.del<LinkHostInfo>("/links/host"), onSuccess: (r) => { done(r); setConfirmStop(false); toast.success("Back to the standard address"); }, onError: (e) => toast.error(errorMessage(e), { id: "links-domain-error" }) });
 
   if (q.isError) return <Card className="mt-4 p-6 text-center"><LoadErrorInline onRetry={() => q.refetch()} /></Card>;
   if (!h) return <div className="space-y-3 pt-4" aria-busy="true"><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>;
@@ -55,7 +57,7 @@ export function DomainTab() {
           )}
           {h.canEdit && <div className="flex flex-wrap gap-2">
             {h.status !== "live" && <Button onClick={() => check.mutate()} loading={check.isPending} data-testid="domain-check"><IconRefresh className="h-4 w-4" />Check DNS</Button>}
-            <Button variant="ghost" onClick={() => remove.mutate()} loading={remove.isPending}>Stop using this domain</Button>
+            <Button variant="ghost" onClick={() => setConfirmStop(true)} loading={remove.isPending} data-testid="domain-stop">Stop using this domain</Button>
           </div>}
         </Card>
       ) : !h.verifiedDomains.length ? (
@@ -70,6 +72,7 @@ export function DomainTab() {
           <Button onClick={() => set.mutate()} loading={set.isPending} disabled={!sub || !domainId} data-testid="domain-save">Continue</Button>
         </Card>
       ) : <p className="text-sm text-muted">An admin can put your links on the workspace's own domain.</p>}
+      <ConfirmDialog open={confirmStop} onClose={() => setConfirmStop(false)} onConfirm={() => remove.mutate()} busy={remove.isPending} title={`Stop using ${h.host ?? "this domain"}?`} description="Short links and bio pages on this domain will stop working, and your workspace will switch back to the standard address." confirmLabel="Stop using domain" />
     </div>
   );
 }

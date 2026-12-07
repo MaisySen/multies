@@ -8,7 +8,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { InsetGroup, GroupRow, g } from "@/components/grouped";
 import { Badge, Banner, Button, Chip, EmptyState, Icon, IconButton, Segmented, Skeleton } from "@/components/ui";
 import { Problem } from "@/components/m3-ui";
-import { LinkText, NetworkMark, plainError, postTime, SocialToastHost, TargetRow, useKeyboardLift } from "@/components/social";
+import { ConfirmSheet, LinkText, NetworkMark, plainError, postTime, SocialToastHost, TargetRow, useKeyboardLift } from "@/components/social";
 import { readBase64 } from "@/lib/chat-files";
 import { toNumber } from "@/lib/native-number";
 import { useOffline } from "@/lib/offline";
@@ -22,7 +22,7 @@ import {
   clearSocialToast, currentSocialTab, openWebSocialAccounts, rememberDraft, subscribeSocialTab, takeRestoredDraft, useDirectStatus, useFreshHealth, useSocialAccounts,
   useSocialActions, useSocialHealth, useSocialPosts, useSocialStatus, useSocialSync, useSocialTargets, type SocialTab,
 } from "@/lib/social-queries";
-import { colors, font, radius, space } from "@/theme";
+import { colors, font, radius, space, TOUCH } from "@/theme";
 import { InboxFilters, InboxTab } from "@/components/social-inbox";
 import { capLine, pinBroken, type InboxFilter } from "@/lib/social-inbox";
 import { inboxOff, useSocialInbox } from "@/lib/social-queries";
@@ -533,6 +533,7 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
   const q = useSocialLibrary();
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const items = q.data ?? [];
 
   const saveItem = () => {
@@ -550,50 +551,65 @@ function SocialLibraryTab({ canManage }: { canManage: boolean }) {
 
   const confirmDelete = (id: string, name: string) => {
     warning();
-    Alert.alert("Remove from library?", name, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: () => q.remove.mutate(id, { onError: (e) => Alert.alert("Couldn't remove", plainError(e)) }),
-      },
-    ]);
+    setPendingDelete({ id, name });
   };
 
   if (q.isPending) return <PostSkeletons />;
   if (q.isError) return <Problem q={q} what="Library" testID="social-library" />;
   return (
-    <ScrollView
-      contentInsetAdjustmentBehavior="never"
-      contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
-      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
-      testID="social-library"
-    >
-      {canManage ? (
-        <View style={styles.card}>
-          <Text style={font.headline}>Save reusable post caption</Text>
-          <TextInput value={title} onChangeText={setTitle} placeholder="Template title" placeholderTextColor={colors.subtle} style={styles.input} testID="slib-title" />
-          <TextInput value={caption} onChangeText={setCaption} placeholder="Post copy..." placeholderTextColor={colors.subtle} multiline style={styles.input} testID="slib-caption" />
-          <Button label="Save to library" onPress={saveItem} loading={q.add.isPending} disabled={!title.trim()} testID="slib-save" />
-        </View>
-      ) : null}
-      {!items.length ? (
-        <EmptyState icon="layers" title="Library is empty" body="Save reusable captions and media references here." />
-      ) : (
-        items.map((item) => (
-          <View key={item.id} style={styles.card} testID={`slib-${item.id}`}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Text style={[font.headline, { flex: 1 }]}>{item.name}</Text>
-              {canManage ? (
-                <IconButton icon="trash-2" label={`Delete ${item.name}`} color={colors.bad} onPress={() => confirmDelete(item.id, item.name)} />
-              ) : null}
-            </View>
-            {item.body ? <Text style={font.body}>{item.body}</Text> : null}
-            {item.imageUrl ? <Text style={{ color: colors.brand, fontSize: 13 }}>{item.imageUrl}</Text> : null}
+    <>
+      <ScrollView
+        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
+        testID="social-library"
+      >
+        {canManage ? (
+          <View style={styles.card}>
+            <Text style={font.headline}>Save reusable post caption</Text>
+            <TextInput value={title} onChangeText={setTitle} placeholder="Template title" placeholderTextColor={colors.subtle} accessibilityLabel="Title" style={styles.input} testID="slib-title" />
+            <TextInput value={caption} onChangeText={setCaption} placeholder="Post copy..." placeholderTextColor={colors.subtle} accessibilityLabel="Caption" multiline style={styles.input} testID="slib-caption" />
+            <Button label="Save to library" onPress={saveItem} loading={q.add.isPending} disabled={!title.trim()} testID="slib-save" />
           </View>
-        ))
-      )}
-    </ScrollView>
+        ) : null}
+        {!items.length ? (
+          <EmptyState icon="layers" title="Library is empty" body="Save reusable captions and media references here." />
+        ) : (
+          items.map((item) => (
+            <View key={item.id} style={styles.card} testID={`slib-${item.id}`}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={[font.headline, { flex: 1 }]}>{item.name}</Text>
+                {canManage ? (
+                  <IconButton icon="trash-2" label={`Delete ${item.name}`} color={colors.bad} disabled={q.remove.isPending} onPress={() => confirmDelete(item.id, item.name)} />
+                ) : null}
+              </View>
+              {item.body ? <Text style={font.body}>{item.body}</Text> : null}
+              {item.imageUrl ? <Text style={{ color: colors.brand, fontSize: 13 }}>{item.imageUrl}</Text> : null}
+            </View>
+          ))
+        )}
+      </ScrollView>
+      <ConfirmSheet
+        visible={!!pendingDelete}
+        title="Remove from library?"
+        body={pendingDelete ? `Remove "${pendingDelete.name}" from your social library?` : ""}
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        busy={q.remove.isPending}
+        testID="slib-delete-sheet"
+        onClose={() => { if (!q.remove.isPending) setPendingDelete(null); }}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          q.remove.mutate(pendingDelete.id, {
+            onSuccess: () => setPendingDelete(null),
+            onError: (e) => {
+              setPendingDelete(null);
+              Alert.alert("Couldn't remove", plainError(e));
+            },
+          });
+        }}
+      />
+    </>
   );
 }
 
@@ -661,11 +677,11 @@ const postsTo = (app: string) => { const t = SOCIAL_NETWORKS[app]?.target; retur
 
 const styles = StyleSheet.create({
   pinned: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.sm, gap: space.sm, backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, zIndex: 1 },
-  tabPill: { minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
+  tabPill: { minHeight: TOUCH, paddingHorizontal: 14, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   tabPillActive: { backgroundColor: colors.brandFill, borderColor: colors.brandFill },
   tabPillText: { color: colors.muted, fontSize: 14, fontWeight: "600" },
   tabPillTextActive: { color: colors.brandFg },
-  filter: { flexGrow: 1, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  filter: { flexGrow: 1, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minHeight: TOUCH, paddingHorizontal: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: space.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   thumb: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.elevated },
   smallThumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.elevated },

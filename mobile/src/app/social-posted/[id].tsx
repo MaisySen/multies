@@ -43,9 +43,15 @@ export default function SocialPosted() {
     if (post.status === "done" || post.status === "scheduled") success(); else warning();
   }, [post, busy]);
 
-  const toPosts = () => { requestSocialTab("posts"); router.back(); };
-  const writeAnother = () => { requestSocialTab("new"); router.back(); };
-  const editPost = () => { restoreLastDraft(); requestSocialTab("new"); router.back(); };
+  const leave = () => {
+    let pushed = true;
+    try { pushed = typeof router.canGoBack === "function" ? router.canGoBack() : true; } catch { pushed = true; }
+    if (pushed) router.back();
+    else router.replace("/social");
+  };
+  const toPosts = () => { requestSocialTab("posts"); leave(); };
+  const writeAnother = () => { requestSocialTab("new"); leave(); };
+  const editPost = () => { restoreLastDraft(); requestSocialTab("new"); leave(); };
   const doRetry = () => post && retry.mutate(post.id, { onError: (e) => { warning(); showSocialToast(`Couldn't try again. ${plainError(e)}`, "bad"); } });
 
   const header = <Stack.Screen options={{ title: "", headerBackVisible: false, gestureEnabled: false, headerRight: () => (

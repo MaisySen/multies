@@ -15,6 +15,18 @@ import { LoadError } from "@/web/components/load-error-t1g";
 import { TEAMAI_CAPS } from "@/shared/teamai-td8";
 import type { MemoryEntry, TeamAiState } from "./types";
 
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function endOfLocalDayIso(dateStr: string): string | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) return undefined;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
 export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["team-ai", "memory"], queryFn: () => api.get<{ memory: MemoryEntry[] }>("/team-ai/memory"), ...quickRetry });
@@ -22,16 +34,20 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
   const [scope, setScope] = useState<"workspace" | "personal">(s.isAdmin ? "workspace" : "personal");
   const [filterScope, setFilterScope] = useState<"all" | "workspace" | "personal">("all");
   const [expiresAt, setExpiresAt] = useState("");
+  const minExpiryDate = localToday();
   const { confirm, prompt, dialogs } = useDialogs();
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["team-ai", "memory"] });
 
   const add = useMutation({
-    mutationFn: () => api.create<MemoryEntry>("/team-ai/memory", {
-      text,
-      scope,
-      ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
-    }),
+    mutationFn: () => {
+      const expiresAtIso = expiresAt ? endOfLocalDayIso(expiresAt) : undefined;
+      return api.create<MemoryEntry>("/team-ai/memory", {
+        text,
+        scope,
+        ...(expiresAtIso ? { expiresAt: expiresAtIso } : {}),
+      });
+    },
     onSuccess: async (m) => {
       setText("");
       setExpiresAt("");
@@ -64,7 +80,18 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
   return (
     <section aria-label="Memory" className="space-y-4">
       <Card className="p-4">
-        <form onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3) add.mutate(); }} className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim().length < 3) return;
+            if (expiresAt && expiresAt < minExpiryDate) {
+              toast.error("Expiry date cannot be in the past.");
+              return;
+            }
+            add.mutate();
+          }}
+          className="space-y-3"
+        >
           <Field
             label={scope === "personal" ? "Personal memory (visible only to you)" : s.isAdmin ? "Workspace memory note" : "Suggest a workspace memory note"}
             hint="Short facts Workspace AI keeps in mind during answers and routines."
@@ -89,6 +116,7 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
             <Input
               type="date"
               aria-label="Optional expiry date"
+              min={minExpiryDate}
               value={expiresAt}
               onChange={(e) => setExpiresAt(e.target.value)}
               className="max-w-[11rem]"
@@ -103,7 +131,7 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
 
       <div className="flex flex-wrap items-center gap-1.5">
         {(["all", "workspace", "personal"] as const).map((f) => (
-          <Button key={f} size="sm" variant={filterScope === f ? "secondary" : "ghost"} onClick={() => setFilterScope(f)}>
+          <Button key={f} type="button" aria-pressed={filterScope === f} className="max-sm:min-h-11" size="sm" variant={filterScope === f ? "secondary" : "ghost"} onClick={() => setFilterScope(f)}>
             {f === "all" ? "All memory" : f === "workspace" ? "Workspace" : "Personal"}
           </Button>
         ))}

@@ -10,6 +10,7 @@ import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
 import { LoadError } from "@/web/components/load-error-t1g";
+import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
@@ -107,7 +108,9 @@ export function PublicBoardPage() {
   return (
     <main className="min-h-dvh bg-bg px-4 py-8 text-fg sm:py-12">
       <div className="mx-auto max-w-3xl space-y-5">
-        {q.isPending ? <Skeleton className="h-64" /> : !b ? (
+        {q.isPending ? <Skeleton className="h-64" /> : q.isError && isServerLoadError(q.error) ? (
+          <Card><LoadError onRetry={() => void q.refetch()} /></Card>
+        ) : !b ? (
           <Card className="p-8 text-center"><h1 className="text-lg font-semibold">This board isn't available</h1><p className="mt-1 text-[13px] text-muted">It may be private or closed.</p></Card>
         ) : (
           <>

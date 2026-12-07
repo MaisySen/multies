@@ -17,6 +17,7 @@ import {
   ANALYTICS_RANGES, DAY_LABELS, bestTimes, byAccount, capsOf, engagementRate, fmtCount, fmtHour, fmtRate, totalsOf, type AnalyticsResponse,
 } from "@/shared/social-p2b";
 import { LoadError, NewPostButton, SocialSwitcher, useSocialP2b } from "./social";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 
 const appName = (app: string) => (app === "testnet" ? "Test network" : networkLabel(app));
 const key = (range: number) => ["social-analytics", range] as const;
@@ -81,6 +82,12 @@ export function SocialAnalyticsPage() {
           <Button variant="outline" size="sm" onClick={() => sync.mutate(true)} loading={sync.isPending} data-testid="analytics-refresh"><IconRefresh className="h-4 w-4" aria-hidden />Refresh</Button>
         </div>} />
       <SocialSwitcher />
+
+      {q.isError && data && (
+        <Card className="mb-4 p-4" data-testid="analytics-error-banner">
+          <LoadFailure error={q.error} onRetry={() => void q.refetch()} />
+        </Card>
+      )}
 
       {q.isPending ? (
         <div className="space-y-4" aria-busy="true"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div><Skeleton className="h-64 rounded-xl" /></div>

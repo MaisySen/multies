@@ -85,8 +85,8 @@ function BulkDialog({ t, onClose }: { t: SignTemplateInfo; onClose: () => void }
         <label className="block space-y-1 text-[13px] font-medium">People, one a line
           <textarea className={`${field} font-mono text-[13px]`} rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={"Alex Chen, alex@example.com\nSam Lee, sam@example.com"} data-testid="tpl-bulk-text" />
         </label>
-        <p className="text-[12px] text-muted" aria-live="polite" data-testid="tpl-bulk-preview">
-          {bad.length ? `Line ${bad.slice(0, 5).join(", ")} has no email address.` : preview.data?.over ? `That is more than ${SIGN_BULK_MAX} people. Split the list.` : rows.length ? `${rows.length} ${rows.length === 1 ? "person" : "people"} ready.` : "Paste names and email addresses, or just email addresses."}
+        <p className={`text-[12px] ${preview.isError ? "text-bad" : "text-muted"}`} role={preview.isError ? "alert" : undefined} aria-live="polite" data-testid="tpl-bulk-preview">
+          {preview.isError ? errorMessage(preview.error) : bad.length ? `Line ${bad.slice(0, 5).join(", ")} has no email address.` : preview.data?.over ? `That is more than ${SIGN_BULK_MAX} people. Split the list.` : rows.length ? `${rows.length} ${rows.length === 1 ? "person" : "people"} ready.` : "Paste names and email addresses, or just email addresses."}
         </p>
         <MailboxSelect value={mailboxId} onChange={setMailboxId} />
         {m.error && <p role="alert" className="text-sm text-bad">{errorMessage(m.error)}</p>}
@@ -128,7 +128,7 @@ export function TemplatesPanel() {
       ))}
       {using && <UseDialog t={using} onClose={() => setUsing(null)} />}
       {bulk && <BulkDialog t={bulk} onClose={() => setBulk(null)} />}
-      <ConfirmDialog open={!!del} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del.id)} title={`Delete ${del?.name ?? "template"}?`}
+      <ConfirmDialog open={!!del} onClose={() => { if (!remove.isPending) setDel(null); }} onConfirm={() => del && remove.mutate(del.id)} busy={remove.isPending} title={`Delete ${del?.name ?? "template"}?`}
         description="Requests already sent from it keep working. This cannot be undone." confirmLabel="Delete template" />
     </div>
   );

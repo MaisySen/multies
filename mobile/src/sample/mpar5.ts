@@ -510,7 +510,8 @@ export function mpar5Route(
       if (!ids.has(t.id)) continue;
       if (p.status) {
         t.status = p.status;
-        const st = work.project.statuses.find((x) => x.id === p.statusId || x.category === p.status);
+        const proj = [work.project, ...s.extraProjects].find((x) => x.id === t.projectId) ?? work.project;
+        const st = proj.statuses.find((x) => x.id === p.statusId || x.category === p.status);
         if (st) {
           t.statusId = st.id;
           t.statusName = st.name;
@@ -691,23 +692,19 @@ export function mpar5Route(
   const agPatch = /^\/agents\/([^/]+)$/.exec(path);
   if (agPatch && method === "PATCH") {
     const a = s.agentInboxes.find((x) => x.id === agPatch[1]);
-    if (a) {
-      const nextStatus = (body as { status?: "active" | "paused" })?.status ?? (a.status === "paused" ? "active" : "paused");
-      a.status = nextStatus;
-      a.paused = nextStatus === "paused";
-    }
+    if (!a) throw new ApiError(404, "not_found", "Agent not found.");
+    const nextStatus = (body as { status?: "active" | "paused" })?.status ?? (a.status === "paused" ? "active" : "paused");
+    syncAgentActive(s, a.id, nextStatus === "active");
     return { agent: a };
   }
   if (path === "/team/agents" && method === "GET") return { agents: s.teamAgents };
   const tmAgPatch = /^\/team\/agents\/([^/]+)$/.exec(path);
   if (tmAgPatch && method === "PATCH") {
     const m = s.teamAgents.find((x) => x.userId === tmAgPatch[1]);
-    if (m) {
-      const b = (body ?? {}) as { disabled?: boolean; paused?: boolean };
-      const next = typeof b.disabled === "boolean" ? b.disabled : !!b.paused;
-      m.disabled = next;
-      m.paused = next;
-    }
+    if (!m) throw new ApiError(404, "not_found", "Agent not found.");
+    const b = (body ?? {}) as { disabled?: boolean; paused?: boolean };
+    const paused = typeof b.disabled === "boolean" ? b.disabled : !!b.paused;
+    syncAgentActive(s, m.userId, !paused);
     return { agent: m };
   }
   if (path === "/ai-trust" && method === "GET") return s.aiTrust;
@@ -719,15 +716,28 @@ export function mpar5Route(
   if (path === "/ai-control/toggle" && method === "POST") {
     const b = (body ?? {}) as { id?: string; active?: boolean };
     const item = s.aiControl.items.find((x) => x.id === b.id);
-    if (item) item.active = !!b.active;
-    s.aiControl.counts.active = s.aiControl.items.filter((x) => x.active).length;
-    s.aiControl.counts.paused = s.aiControl.items.filter((x) => !x.active).length;
+    if (item) {
+      const active = !!b.active;
+      item.active = active;
+      if (item.kind === "agent") syncAgentActive(s, item.id, active);
+      else recountAiControl(s);
+    }
     return { ok: true };
   }
   if (path === "/ai-control/pause-all" && method === "POST") {
-    s.aiControl.items.forEach((x) => { x.active = false; });
-    s.aiControl.counts.active = 0;
-    s.aiControl.counts.paused = s.aiControl.items.length;
+    for (const x of s.aiControl.items) {
+      x.active = false;
+      if (x.kind === "agent") syncAgentActive(s, x.id, false);
+    }
+    for (const a of s.agentInboxes) {
+      a.status = "paused";
+      a.paused = true;
+    }
+    for (const m of s.teamAgents) {
+      m.disabled = true;
+      m.paused = true;
+    }
+    recountAiControl(s);
     return { ok: true, paused: s.aiControl.items.length };
   }
 
@@ -774,6 +784,9 @@ export function mpar5Route(
         version: 1,
       });
       return { task: { id } };
+    }
+    if (tpl.kind === "doc") {
+      return { doc: { id: "doc_plan" } };
     }
     return { project: { id: work.project.id } };
   }
@@ -963,6 +976,29 @@ export function mpar5Route(
   if (path === "/passkeys" && method === "GET") return { passkeys: s.passkeys };
 
   return undefined;
+}
+
+function recountAiControl(s: SampleMpar5) {
+  s.aiControl.counts.active = s.aiControl.items.filter((x) => x.active).length;
+  s.aiControl.counts.paused = s.aiControl.items.filter((x) => !x.active).length;
+}
+
+function syncAgentActive(s: SampleMpar5, id: string, active: boolean) {
+  const inbox = s.agentInboxes.find((x) => x.id === id);
+  if (inbox) {
+    inbox.status = active ? "active" : "paused";
+    inbox.paused = !active;
+  }
+  const teamAgent = s.teamAgents.find((x) => x.userId === id || x.inbox?.id === id);
+  if (teamAgent) {
+    teamAgent.disabled = !active;
+    teamAgent.paused = !active;
+  }
+  const ctrl = s.aiControl.items.find((x) => x.id === id && x.kind === "agent");
+  if (ctrl) {
+    ctrl.active = active;
+  }
+  recountAiControl(s);
 }
 
 function isoFrom(baseIso: string, addDays: number): string {

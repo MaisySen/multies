@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LiveKitRoom, VideoConference } from "@livekit/components-react";
 import "@livekit/components-styles";
 import { toast } from "sonner";
-import { api } from "@/web/lib/api";
+import { api, ApiError } from "@/web/lib/api";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { cn } from "@/web/lib/cn";
 import { showError } from "@/web/lib/show-error";
 import { loadPrefs, roomMedia } from "@/web/lib/prejoin-prefs";
@@ -30,6 +31,7 @@ import type { TeamSpaceSummary } from "../spaces";
 export function FixedRoomsSection() {
   const qc = useQueryClient();
   const { confirm, dialogs } = useDialogs();
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
@@ -106,6 +108,8 @@ export function FixedRoomsSection() {
       <Card className="divide-y divide-line">
         {rooms.isPending ? (
           <div className="p-4"><Skeleton className="h-12" /></div>
+        ) : rooms.isError ? (
+          <div className="p-4"><LoadFailure error={rooms.error} onRetry={() => rooms.refetch()} /></div>
         ) : !list.length ? (
           <div className="p-4 text-[13px] text-muted">
             Create permanent named rooms with a reusable link that never expires.
@@ -122,11 +126,14 @@ export function FixedRoomsSection() {
                 <div className="truncate font-mono text-[12px] text-muted">{r.publicUrl}</div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Switch
-                  checked={r.active}
-                  onChange={(next) => toggleActive.mutate({ id: r.id, active: next })}
-                  label={r.active ? "Active" : "Paused"}
-                />
+                {r.canManage && (
+                  <Switch
+                    checked={r.active}
+                    disabled={toggleActive.isPending && toggleActive.variables?.id === r.id}
+                    onChange={(next) => toggleActive.mutate({ id: r.id, active: next })}
+                    label={r.active ? "Active" : "Paused"}
+                  />
+                )}
                 <CopyButton value={r.publicUrl} />
                 {r.active ? (
                   <ButtonLink to={`/app/rooms/${r.id}`} size="sm">
@@ -137,9 +144,17 @@ export function FixedRoomsSection() {
                     <IconVideo className="h-3.5 w-3.5" />Paused
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" aria-label={`Delete ${r.title}`} onClick={() => void askDelete(r)}>
-                  <IconTrash className="h-3.5 w-3.5" />
-                </Button>
+                {r.canManage && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Delete ${r.title}`}
+                    loading={remove.isPending && remove.variables === r.id}
+                    onClick={() => void askDelete(r)}
+                  >
+                    <IconTrash className="h-3.5 w-3.5" />
+                  </Button>
+                )}
               </div>
             </div>
           ))
@@ -154,11 +169,18 @@ export function FixedRoomsSection() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button disabled={!title.trim()} loading={create.isPending} onClick={() => create.mutate()}>Create room</Button>
+            <Button type="submit" form={formId} disabled={!title.trim()} loading={create.isPending}>Create room</Button>
           </>
         }
       >
-        <div className="space-y-3">
+        <form
+          id={formId}
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (title.trim() && !create.isPending) create.mutate();
+          }}
+        >
           <Field label="Title">
             {(p) => <Input {...p} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Daily Standup" autoFocus />}
           </Field>
@@ -179,7 +201,7 @@ export function FixedRoomsSection() {
             <span className="text-[13px] font-medium">Guest lobby enabled</span>
             <Switch checked={guestLobby} onChange={setGuestLobby} label="Guest lobby" />
           </div>
-        </div>
+        </form>
       </Dialog>
     </section>
   );
@@ -228,11 +250,20 @@ export function RoomCallPage() {
   };
 
   if (q.isPending) return <Skeleton className="h-48 rounded-xl" />;
+  const isNotFound = q.error instanceof ApiError && q.error.status === 404;
+  if (q.isError && !isNotFound) {
+    return (
+      <Card className="p-6">
+        <h1 className="sr-only">Meeting room</h1>
+        <LoadFailure error={q.error} onRetry={() => q.refetch()} />
+      </Card>
+    );
+  }
   const r = q.data;
   if (!r) {
     return (
       <Card className="p-6">
-        <p className="text-sm text-bad">Meeting room not found.</p>
+        <h1 className="text-base font-semibold text-bad">Meeting room not found.</h1>
         <ButtonLink to="/app/meetings" size="sm" variant="secondary" className="mt-3">Back to meetings</ButtonLink>
       </Card>
     );
@@ -458,6 +489,10 @@ export function PublicRoomPage() {
         </div>
         {q.isPending ? (
           <Skeleton className="h-40" />
+        ) : q.isError && !(q.error instanceof ApiError && q.error.status === 404) ? (
+          <Card className="p-8">
+            <LoadFailure error={q.error} onRetry={() => q.refetch()} block />
+          </Card>
         ) : !r ? (
           <Card className="p-8 text-center">
             <h1 className="text-lg font-semibold">This meeting room link does not exist</h1>
@@ -475,7 +510,7 @@ export function PublicRoomPage() {
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-ok ring-2 ring-ok/25" aria-hidden />
-                <span className="min-w-0 truncate text-[15px] font-semibold text-white">{join.title}</span>
+                <h1 className="min-w-0 truncate text-[15px] font-semibold text-white">{join.title}</h1>
                 <span data-testid="call-elapsed" className="inline-flex items-center rounded-full bg-white/10 px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-white/85">
                   {guestElapsed}
                 </span>

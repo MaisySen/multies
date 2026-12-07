@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { createDomainSchema } from "@/shared/schemas";
 import { audit } from "../services/audit";
 import { createDomain, deleteDomain, getDomain, listDomains, markVerifyAttempt, presentDomain, setCatchAll, verifyDomain } from "../services/domains";
@@ -15,7 +16,10 @@ export function domainRoutes() {
     .use("*", requireAuth)
     .get("/", async (c) => {
       const rows = await listDomains(c.var.deps.db, c.var.auth.orgId);
-      return c.json({ domains: rows.map(({ row, counts }) => presentDomain(row, c.var.deps, counts)) });
+      return c.json({
+        domains: rows.map(({ row, counts }) => presentDomain(row, c.var.deps, counts)),
+        canManage: isWorkspaceAdminRole(c.var.auth.role),
+      });
     })
     .post("/", requireAdmin, async (c) => {
       const { name } = await parseBody(c, createDomainSchema);
@@ -37,7 +41,7 @@ export function domainRoutes() {
       const setup = await inspectDomainDnsSetup(deps, d);
       return c.json({ setup });
     })
-    .post("/:id/verify", async (c) => {
+    .post("/:id/verify", requireAdmin, async (c) => {
       const { auth, deps } = c.var;
       if (!verifyLimiter.take(auth.orgId)) throw tooMany("Checking too often. DNS needs a moment. Try again shortly.");
       const d = await getDomain(deps.db, auth.orgId, c.req.param("id"));

@@ -101,7 +101,7 @@ describe("isolated Mnet device bridge",()=>{
   expect((await off.get("/api/mnet/devices")).status).toBe(404);
   expect((await off.get("/api/config")).body.mnetDeviceBridge).toBeUndefined();
   await off.signup("mnet-off@example.test");
-  expect((await off.get("/api/config")).body.mnetDeviceBridge).toBe(false);
+  expect((await off.get("/api/config")).body.mnetDeviceBridge).toBeUndefined();
   expect((await c.get("/api/config")).body.mnetDeviceBridge).toBe(true);
  });
  it("uses real session approval, one-use S256 exchange, scoped device list and revocation",async()=>{

@@ -35,7 +35,7 @@ export function SwitchIndexPage() {
             <li key={s.title} className="flex gap-2.5 text-[15px]"><IconCheck className="mt-1 h-4 w-4 shrink-0 text-ok" aria-hidden /><span><span className="font-medium">{s.title}. </span><span className="text-muted">{s.body}</span></span></li>
           ))}
         </ul>
-        <p className="mt-4 text-[13px] text-subtle">What connects today and what is planned: <Link to="/trust#connections" className="text-brand-hover hover:underline">Connections</Link>. Want to look first? <Link to="/trust#try" className="text-brand-hover hover:underline">Try it without a client mailbox</Link>.</p>
+        <p className="mt-4 text-[13px] text-subtle">What connects today and what is planned: <Link to="/trust#connections" className="text-brand-hover underline underline-offset-2">Connections</Link>. Want to look first? <Link to="/trust#try" className="text-brand-hover underline underline-offset-2">Try it without a client mailbox</Link>.</p>
       </section>
     </article>
   );
@@ -97,7 +97,7 @@ function SwitchSourcePage({ s }: { s: SwitchSource }) {
 
       <section className="mt-12 text-center" aria-labelledby="sw-start">
         <h2 id="sw-start" className="text-2xl font-semibold tracking-tight">Ready when you are</h2>
-        <p className="mx-auto mt-2 max-w-xl text-muted">Small teams use Multies for free. <Link to="/startups" className="font-medium text-brand-hover hover:underline">See what Free includes</Link></p>
+        <p className="mx-auto mt-2 max-w-xl text-muted">Small teams use Multies for free. <Link to="/startups" className="font-medium text-brand-hover underline underline-offset-2">See what Free includes</Link></p>
         <ButtonLink to={href} size="lg" className="mt-6 max-sm:w-full">{cta}<IconArrowRight className="h-4 w-4" aria-hidden /></ButtonLink>
       </section>
     </article>

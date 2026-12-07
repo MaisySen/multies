@@ -12,6 +12,7 @@ import { useOpenableMailboxes } from "@/web/lib/queries";
 import { Button } from "@/web/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Badge, Card, Meter, Skeleton } from "@/web/components/ui/misc";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import {
   escapeHtml, isEmail, mergeRowValues, mergeTemplateHtml, parseCsv, personalBody, fillText,
   type TemplateDef, type TemplateField,
@@ -136,7 +137,7 @@ export function DocumentsMerge({ bare = false }: { bare?: boolean }) {
   });
   return (
     <Frame bare={bare}>
-      {info.isPending ? <Skeleton className="h-64 w-full" /> : info.data && (
+      {info.isPending ? <Skeleton className="h-64 w-full" /> : info.isError ? <LoadFailure block error={info.error} onRetry={() => info.refetch()} /> : info.data && (
         <>
           <p className="text-sm text-muted" data-testid="merge-cap">Today: {info.data.usedToday} of {info.data.cap} people on your plan. Your normal daily sending limit applies too.</p>
           {running && <RunProgress id={running} onDone={() => void qc.invalidateQueries({ queryKey: ["tools-merge"] })} />}

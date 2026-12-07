@@ -7,13 +7,14 @@
  */
 import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "@/web/lib/api";
+import { api, ApiError, errorMessage } from "@/web/lib/api";
 import { useMe } from "@/web/lib/queries";
 import { parseCommand, resolveCommand, type CmdPerson, type ResolvedCommand } from "@/shared/command-actions";
 import type { AssigneeOption, Project, Task, TaskDetail } from "@/web/pages/app/work/data";
 
 export type TypedAction =
   | { state: "loading"; ref: string; label: string }
+  | { state: "error"; ref: string; label: string; error: unknown; retry: () => void }
   | { state: "missing"; ref: string; label: string }
   | { state: "ready"; ref: string; label: string; task: Task; resolved: ResolvedCommand };
 
@@ -88,16 +89,19 @@ export function useTypedAction(search: string, o: { enabled: boolean; focusedTas
     },
   });
 
+  const { data, isLoading, isFetching, isError, error, refetch } = remote;
+
   return useMemo<TypedAction | null>(() => {
     if (!parsed || !ref) return null;
-    const task = local ?? remote.data ?? null;
+    const task = local ?? data ?? null;
     if (!task) {
-      if (!local && (remote.isLoading || remote.isFetching) && remote.data === undefined) return { state: "loading", ref, label: `Looking up ${ref}` };
+      if (!local && (isLoading || isFetching) && data === undefined) return { state: "loading", ref, label: `Looking up ${ref}` };
+      if (!local && isError) return { state: "error", ref, label: `Could not look up ${ref}. ${errorMessage(error)}`, error, retry: () => { void refetch(); } };
       return { state: "missing", ref, label: `${ref} was not found, or you cannot see it` };
     }
     const project = o.projects?.find((p) => p.id === task.projectId);
     const resolved = resolveCommand(parsed, { ref: task.ref, labels: task.labels, statusId: task.statusId, assigneeId: task.assigneeId, projectId: task.projectId, category: task.status }, project?.statuses ?? [], new Date(),
       { projects: o.projects, knownLabels: o.labels });
     return { state: "ready", ref, label: resolved.preview, task, resolved };
-  }, [parsed, ref, local, remote.data, remote.isLoading, remote.isFetching, o.projects, o.labels]);
+  }, [parsed, ref, local, data, isLoading, isFetching, isError, error, refetch, o.projects, o.labels]);
 }

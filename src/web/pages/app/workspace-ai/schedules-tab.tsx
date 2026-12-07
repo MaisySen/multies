@@ -11,7 +11,7 @@ import { api, errorMessage } from "@/web/lib/api";
 import { quickRetry } from "@/web/lib/quick-retry-pol1";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
-import { useDialogs } from "@/web/components/ui/confirm";
+import { ConfirmDialog, useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
 import { IconClock, IconList, IconShieldAlert } from "@/web/components/ui/icon";
@@ -110,7 +110,7 @@ function RoutineDialog({ s, initial, onClose }: { s: TeamAiState; initial: Routi
       }
     >
       <div className="space-y-3">
-        <Field label="Name">{(x) => <Input {...x} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={TEAMAI_CAPS.nameChars} placeholder="Daily DOKO Triage Summary" data-testid="routine-name" />}</Field>
+        <Field label="Name">{(x) => <Input {...x} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={TEAMAI_CAPS.nameChars} placeholder="Daily Acme Triage Summary" data-testid="routine-name" />}</Field>
         <Field label="Skill" hint={usable.length ? undefined : "Create a Skill first."}>
           {(x) => (
             <Select {...x} value={v.instructionId} onChange={(e) => set("instructionId", e.target.value)} data-testid="routine-ins">
@@ -184,6 +184,7 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [approveRun, setApproveRun] = useState<RunEntry | null>(null);
   const [channelId, setChannelId] = useState("");
+  const [confirmProposal, setConfirmProposal] = useState<NonNullable<RunEntry["proposals"]>[number] | null>(null);
   const { confirm, dialogs } = useDialogs();
 
   const refreshAll = async () => {
@@ -231,9 +232,13 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
   });
 
   const decideProposal = useMutation({
-    mutationFn: ({ id, how }: { id: string; how: "apply" | "dismiss" }) =>
-      api.post(`/ask/proposals/${encodeURIComponent(id)}/${how}`, { confirmed: true }),
-    onSuccess: async () => { await refreshAll(); toast.success("Proposal updated"); },
+    mutationFn: ({ id, how, confirmed }: { id: string; how: "apply" | "dismiss"; confirmed?: boolean }) =>
+      api.post(`/ask/proposals/${encodeURIComponent(id)}/${how}`, how === "apply" ? { confirmed: !!confirmed } : {}),
+    onSuccess: async () => {
+      setConfirmProposal(null);
+      await refreshAll();
+      toast.success("Proposal updated");
+    },
     onError: (e) => toast.error(errorMessage(e)),
   });
 
@@ -363,15 +368,48 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
                     </div>
                   </div>
                   {r.reason && <p className="text-[13px] text-muted">{r.reasonText ?? REASON_TEXT[r.reason] ?? r.reason}</p>}
-                  {(r.proposals ?? []).filter((p) => p.status === "pending").map((p) => (
-                    <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-elevated px-3 py-2 text-[12.5px]">
-                      <span className="font-medium text-fg">{p.title}</span>
-                      <div className="flex gap-1.5">
-                        <Button size="sm" variant="secondary" onClick={() => decideProposal.mutate({ id: p.id, how: "dismiss" })}>Dismiss</Button>
-                        <Button size="sm" onClick={() => decideProposal.mutate({ id: p.id, how: "apply" })}>Apply</Button>
+                  {(r.proposals ?? []).filter((p) => p.status === "pending").map((p) => {
+                    const proposalBusy = decideProposal.isPending && decideProposal.variables?.id === p.id;
+                    return (
+                      <div key={p.id} className="space-y-1.5 rounded-lg border border-line bg-elevated px-3 py-2 text-[12.5px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-fg">{p.title}</span>
+                              {p.impactTier === "high" && <Badge tone="warn">High impact</Badge>}
+                            </div>
+                            {p.summary && <p className="mt-0.5 text-[12px] text-muted">{p.summary}</p>}
+                          </div>
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={decideProposal.isPending}
+                              onClick={() => decideProposal.mutate({ id: p.id, how: "dismiss" })}
+                            >
+                              Dismiss
+                            </Button>
+                            <Button
+                              size="sm"
+                              loading={proposalBusy && decideProposal.variables?.how === "apply"}
+                              disabled={decideProposal.isPending}
+                              onClick={() => (p.impactTier === "high"
+                                ? setConfirmProposal(p)
+                                : decideProposal.mutate({ id: p.id, how: "apply", confirmed: false }))}
+                            >
+                              Apply
+                            </Button>
+                          </div>
+                        </div>
+                        {p.warning && (
+                          <p className="flex items-center gap-1.5 text-[12px] text-warn">
+                            <IconShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <span>{p.warning}</span>
+                          </p>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {r.result && (
                     <details>
                       <summary className="cursor-pointer text-[12.5px] font-medium text-brand-hover">Show output</summary>
@@ -414,6 +452,20 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
           )}
         </Field>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmProposal}
+        onClose={() => setConfirmProposal(null)}
+        onConfirm={() => {
+          if (!confirmProposal) return;
+          decideProposal.mutate({ id: confirmProposal.id, how: "apply", confirmed: true });
+        }}
+        busy={decideProposal.isPending}
+        title="Confirm high-impact action"
+        description={`Apply "${confirmProposal?.title ?? ""}"? ${confirmProposal?.warning || "This executes under your workspace permissions and records an audit receipt."}`}
+        confirmLabel="Confirm and Apply"
+        tone="primary"
+      />
 
       {dialogs}
     </section>

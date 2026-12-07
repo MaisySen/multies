@@ -213,7 +213,7 @@ function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onRea
             ))}
           </ul>
         )}
-        {!inThread && m.replyCount > 0 && <button onClick={onThread} className="mt-1 text-[12.5px] font-medium text-brand-hover hover:underline">{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</button>}
+        {!inThread && m.replyCount > 0 && <button type="button" onClick={onThread} className="mt-1 text-[12.5px] font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</button>}
         {taskLinks.length > 0 && m.body && !m.body.includes("<#task:") && <div className="mt-1 flex flex-wrap gap-1">{taskLinks.map((l) => <LinkChip key={l.id} l={l} />)}</div>}
         {!m.deleted && <Reactions reactions={m.reactions} myId={myId} onToggle={onReact} />}
       </div>
@@ -334,7 +334,7 @@ function Composer({ people, placeholder, onSend, testId, onType }: { people: Per
           {matches.map((p) => <li key={p.id}><button type="button" role="option" aria-selected={false} onClick={() => pick(p)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-hover"><Avatar label={initials(p.name)} className="h-5 w-5 text-[9px]" />{p.name}{(p.type === "agent" || p.isAgent) && <span className="inline-flex items-center gap-0.5 text-subtle" data-testid="mention-agent-badge"><IconAgent className="h-3 w-3" aria-hidden />{tr("mail.agent")}</span>}</button></li>)}
         </ul>
       )}
-      {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{files.map((f, i) => <span key={i} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[12px]">{f.name}<button type="button" aria-label={tr("chat.remove_name", { name: f.name })} onClick={() => setFiles((l) => l.filter((_, j) => j !== i))}><IconClose className="h-3 w-3" /></button></span>)}</div>}
+      {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{files.map((f, i) => <span key={i} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[12px]">{f.name}<button type="button" aria-label={tr("chat.remove_name", { name: f.name })} onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} className="inline-flex min-h-6 min-w-6 items-center justify-center rounded text-muted hover:text-fg max-sm:min-h-11 max-sm:min-w-11"><IconClose className="h-3 w-3" aria-hidden /></button></span>)}</div>}
       <div className="flex items-end gap-2">
         <label className="sr-only" htmlFor={`${testId ?? "composer"}-input`}>{tr("compose.message")}</label>
         <textarea ref={inputRef} id={`${testId ?? "composer"}-input`} data-testid={testId} value={text} onChange={(e) => { setText(e.target.value); if (e.target.value) onType?.(); if (on) requestAnimationFrame(picker.sync); }} rows={1} placeholder={placeholder}
@@ -585,7 +585,7 @@ export function ChatPage() {
             <Button variant="ghost" size="icon" aria-label={tr("chat.close_thread")} onClick={() => setParams((p) => { p.delete("thread"); return p; })}><IconClose className="h-4 w-4" /></Button>
           </header>
           <div className="flex-1 overflow-y-auto px-2 py-2">
-            {thread.data ? <ul>{row(thread.data.message, true)}<li className="my-2 border-t border-line" aria-hidden />{thread.data.replies.map((m) => row(m, true))}</ul> : <Skeleton className="h-24" />}
+            {thread.isError && !thread.data ? <LoadError onRetry={() => thread.refetch()} /> : thread.data ? <ul>{row(thread.data.message, true)}<li className="my-2 border-t border-line" aria-hidden />{thread.data.replies.map((m) => row(m, true))}</ul> : <Skeleton className="h-24" />}
             {current && <PendingBubbles outbox={live.outbox} channelId={current.id} parentId={threadId} authorName={me.data?.user.name ?? undefined} />}
           </div>
           {current && <ChatLiveLine store={live.typing} channelId={current.id} degraded={false} parentId={threadId} />}

@@ -47,7 +47,8 @@ function freeStarts(r: GridResource, bookings: RBooking[], now = Date.now()) {
 export function ResourcesTab() {
   const qc = useQueryClient();
   const me = useMe();
-  const isAdmin = me.data?.organization?.role !== "member";
+  const role = me.data?.organization?.role;
+  const isAdmin = role === "owner" || role === "admin";
   const [params, setParams] = useSearchParams();
   const [date, setDate] = useState(ymd(new Date()));
   const grid = useQuery({ queryKey: ["booking", "grid", date], queryFn: () => api.get<Grid>(`/booking/grid?date=${date}`) });
@@ -56,6 +57,7 @@ export function ResourcesTab() {
   const [editing, setEditing] = useState<Resource | "new" | null>(null);
   const [printing, setPrinting] = useState<Resource | null>(null);
   const [checkin, setCheckin] = useState<{ checkedIn: boolean; resource: Resource; booking?: RBooking } | null>(null);
+  const [busyById, setBusyById] = useState<Record<string, "cancel" | "approve" | "decline">>({});
   const { confirm, dialogs } = useDialogs();
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["booking", "grid"] }); void qc.invalidateQueries({ queryKey: ["booking", "inbox"] }); };
   const names = useMemo(() => Object.fromEntries((grid.data?.resources ?? []).map((r) => [r.id, r.name])), [grid.data]);
@@ -72,11 +74,19 @@ export function ResourcesTab() {
 
   const shift = (days: number) => { const d = new Date(`${date}T00:00:00`); d.setDate(d.getDate() + days); setDate(ymd(d)); };
   const cancel = async (b: RBooking) => {
+    if (busyById[b.id]) return;
     if (!(await confirm({ title: "Cancel this booking?", description: `${names[b.resourceId] ?? "Resource"}, ${whenLabel(b.startsAt)}`, confirmLabel: "Cancel booking", tone: "danger" }))) return;
-    try { await api.post(`/booking/resource-bookings/${b.id}/cancel`); toast.success("Booking cancelled"); refresh(); } catch (e) { showError(e as Error); }
+    setBusyById((m) => ({ ...m, [b.id]: "cancel" }));
+    try { await api.post(`/booking/resource-bookings/${b.id}/cancel`); toast.success("Booking cancelled"); refresh(); }
+    catch (e) { showError(e as Error); }
+    finally { setBusyById((m) => { const next = { ...m }; delete next[b.id]; return next; }); }
   };
   const decide = async (b: RBooking, approve: boolean) => {
-    try { await api.post(`/booking/resource-bookings/${b.id}/decide`, { approve }); toast.success(approve ? "Approved" : "Declined"); refresh(); } catch (e) { showError(e as Error); }
+    if (busyById[b.id]) return;
+    setBusyById((m) => ({ ...m, [b.id]: approve ? "approve" : "decline" }));
+    try { await api.post(`/booking/resource-bookings/${b.id}/decide`, { approve }); toast.success(approve ? "Approved" : "Declined"); refresh(); }
+    catch (e) { showError(e as Error); }
+    finally { setBusyById((m) => { const next = { ...m }; delete next[b.id]; return next; }); }
   };
 
   const g = grid.data;
@@ -202,13 +212,13 @@ export function ResourcesTab() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="My bookings">
-          {inbox.isPending ? <Skeleton className="h-24" /> : !inbox.data?.mine.length ? <p className="text-[14px] text-muted">Nothing booked. Pick a free time above.</p> : (
+          {inbox.isPending ? <Skeleton className="h-24" /> : inbox.isError && !inbox.data ? <Card><LoadError compact onRetry={() => inbox.refetch()} /></Card> : !inbox.data?.mine.length ? <p className="text-[14px] text-muted">Nothing booked. Pick a free time above.</p> : (
             <Card className="divide-y divide-line p-0">
               {inbox.data.mine.map((b) => (
                 <div key={b.id} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1"><p className="truncate text-[14px] font-medium">{names[b.resourceId] ?? "Resource"}{b.title ? `: ${b.title}` : ""}</p><p className="text-[13px] text-subtle">{whenLabel(b.startsAt)} to {timeLabel(b.endsAt)}</p></div>
                   {b.status === "pending" ? <Badge tone="warn">Waiting</Badge> : b.checkedInAt ? <Badge tone="ok">Checked in</Badge> : null}
-                  <Button variant="ghost" size="sm" onClick={() => cancel(b)}>Cancel</Button>
+                  <Button variant="ghost" size="sm" loading={busyById[b.id] === "cancel"} disabled={!!busyById[b.id]} onClick={() => cancel(b)}>Cancel</Button>
                 </div>
               ))}
             </Card>
@@ -216,13 +226,13 @@ export function ResourcesTab() {
         </Section>
         {isAdmin && (
           <Section title="Waiting for approval">
-            {!inbox.data?.pending.length ? <p className="text-[14px] text-muted">No requests waiting.</p> : (
+            {inbox.isPending ? <Skeleton className="h-24" /> : inbox.isError && !inbox.data ? <Card><LoadError compact onRetry={() => inbox.refetch()} /></Card> : !inbox.data?.pending.length ? <p className="text-[14px] text-muted">No requests waiting.</p> : (
               <Card className="divide-y divide-line p-0" data-testid="approvals">
                 {inbox.data.pending.map((b) => (
                   <div key={b.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                     <div className="min-w-0 flex-1"><p className="truncate text-[14px] font-medium">{b.userName} · {names[b.resourceId] ?? "Resource"}</p><p className="text-[13px] text-subtle">{whenLabel(b.startsAt)} to {timeLabel(b.endsAt)}{b.title ? ` · ${b.title}` : ""}</p></div>
-                    <Button size="sm" variant="ghost" onClick={() => decide(b, false)}>Decline</Button>
-                    <Button size="sm" onClick={() => decide(b, true)}>Approve</Button>
+                    <Button size="sm" variant="ghost" loading={busyById[b.id] === "decline"} disabled={!!busyById[b.id]} onClick={() => decide(b, false)}>Decline</Button>
+                    <Button size="sm" loading={busyById[b.id] === "approve"} disabled={!!busyById[b.id]} onClick={() => decide(b, true)}>Approve</Button>
                   </div>
                 ))}
               </Card>

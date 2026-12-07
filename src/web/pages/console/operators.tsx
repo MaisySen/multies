@@ -100,7 +100,7 @@ function OperatorsList() {
     canSubmit: validEmail,
     fields: (
       <div className="space-y-4">
-        <Field label="Email" hint={email && !validEmail ? "Enter the email address of their Multies account." : undefined}>
+        <Field label="Email" error={email && !validEmail ? "Enter the email address of their Multies account." : undefined}>
           {(p) => <Input {...p} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />}
         </Field>
         <RolePicker value={grantRole} onChange={setGrantRole} />

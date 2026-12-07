@@ -24,6 +24,7 @@ import { useUndoSeconds } from "@/web/lib/undo-send";
 import { UNDO_SEND_CHOICES } from "@/shared/undo-send";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
+import { useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
@@ -71,34 +72,36 @@ export function SettingsLayout() {
       <div className="min-w-0">
         {/* Phone: the hub is a grouped list; every pane gets a back row. */}
         {atHub ? (
-          <div className="md:hidden">
-            <PageHeader title={tr("common.settings")} />
-            <div className="mb-5"><SettingsSearch value={q} onChange={setQ} onEnter={go} /></div>
-            <nav aria-label={tr("common.settings")} className="space-y-6" data-testid="settings-hub">
-              {groups.map((g) => (
-                <section key={tl("nav", g.label)}>
-                  <h2 className="mb-1.5 px-4 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">{tl("nav", g.label)}</h2>
-                  <ul className="overflow-hidden rounded-[14px] border border-line bg-surface shadow-card">
-                    {g.items.map((t, i) => (
-                      <li key={t.to}>
-                        <NavLink to={t.to === "/app/settings" ? "/app/settings/general" : t.to} data-tour={navTourId(t.to, "pane")} className="flex min-h-[48px] items-center gap-3 pl-4 pr-3 transition-colors duration-150 active:bg-hover">
-                          <MonoTile pane={t} />
-                          <span className={cn("flex min-h-[48px] flex-1 items-center justify-between gap-2 py-2 text-[16px]", i > 0 && "border-t border-line")}>
-                            <span className="min-w-0">
-                              <span className="block truncate">{tl("nav", t.label)}</span>
-                              {t.hint && <span aria-hidden="true" className="mt-0.5 block truncate text-[12px] text-subtle">{t.hint}</span>}
+          !desktopPane ? (
+            <div className="md:hidden">
+              <PageHeader title={tr("common.settings")} />
+              <div className="mb-5"><SettingsSearch value={q} onChange={setQ} onEnter={go} /></div>
+              <nav aria-label={tr("common.settings")} className="space-y-6" data-testid="settings-hub">
+                {groups.map((g) => (
+                  <section key={tl("nav", g.label)}>
+                    <h2 className="mb-1.5 px-4 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">{tl("nav", g.label)}</h2>
+                    <ul className="overflow-hidden rounded-[14px] border border-line bg-surface shadow-card">
+                      {g.items.map((t, i) => (
+                        <li key={t.to}>
+                          <NavLink to={t.to === "/app/settings" ? "/app/settings/general" : t.to} data-tour={navTourId(t.to, "pane")} className="flex min-h-[48px] items-center gap-3 pl-4 pr-3 transition-colors duration-150 active:bg-hover">
+                            <MonoTile pane={t} />
+                            <span className={cn("flex min-h-[48px] flex-1 items-center justify-between gap-2 py-2 text-[16px]", i > 0 && "border-t border-line")}>
+                              <span className="min-w-0">
+                                <span className="block truncate">{tl("nav", t.label)}</span>
+                                {t.hint && <span aria-hidden="true" className="mt-0.5 block truncate text-[12px] text-subtle">{t.hint}</span>}
+                              </span>
+                              <IconChevronRight className="h-4 w-4 shrink-0 text-subtle" />
                             </span>
-                            <IconChevronRight className="h-4 w-4 shrink-0 text-subtle" />
-                          </span>
-                        </NavLink>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-              {!groups.length && <p className="px-4 text-[15px] text-muted">No setting matches “{q}”.</p>}
-            </nav>
-          </div>
+                          </NavLink>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+                {!groups.length && <p className="px-4 text-[15px] text-muted">No setting matches “{q}”.</p>}
+              </nav>
+            </div>
+          ) : null
         ) : (
           <NavLink to="/app/settings" end className="mb-2 inline-flex min-h-11 items-center gap-1 text-[16px] text-brand-hover md:hidden" data-testid="settings-back">
             <IconBack className="h-5 w-5" />{tr("common.settings")}
@@ -109,7 +112,11 @@ export function SettingsLayout() {
             <span className="max-md:hidden"><MonoTile pane={pane} /></span>
             <div className="min-w-0">
               <p className="text-[13px] font-semibold text-brand-hover max-md:hidden">{tr("common.settings")}</p>
-              <h1 className="large-title" data-testid="settings-title">{tl("nav", pane.label)}</h1>
+              {atHub && !desktopPane ? (
+                <p className="large-title" data-testid="settings-title">{tl("nav", pane.label)}</p>
+              ) : (
+                <h1 className="large-title" data-testid="settings-title">{tl("nav", pane.label)}</h1>
+              )}
               {pane.hint && desktopPane && <p className="mt-0.5 text-[13px] text-muted">{pane.hint}</p>}
             </div>
           </div>
@@ -121,7 +128,11 @@ export function SettingsLayout() {
 }
 
 export function GeneralSettings() {
-  const translateOn = !!useConfig().data?.translateR116; // R116
+  const config = useConfig().data;
+  const translateOn = !!config?.translateR116; // R116
+  const rulesFeatureOn = !!config?.tools && !!config.toolFeatures?.includes("rules");
+  const toolsSettings = useQuery({ queryKey: ["tools-settings"], enabled: rulesFeatureOn, queryFn: () => api.get<{ on: boolean }>("/tools/settings") });
+  const rulesOn = rulesFeatureOn && !!toolsSettings.data?.on;
   return (
     <div className="space-y-6">
       <PreferencesSection />
@@ -133,7 +144,7 @@ export function GeneralSettings() {
       <AiSection />
       <ToolsSection />
       <AttachmentIndexSection Section={Section} />
-      <SendRulesSettings Section={Section} /> {/* Tools P2: auto rules before sending */}
+      {rulesOn && <SendRulesSettings Section={Section} />} {/* Tools P2: auto rules before sending */}
       <XeroSection />
       <WorkspaceExport />
       <DangerZone />
@@ -224,6 +235,9 @@ function DangerZone() {
     onSuccess: () => { qc.clear(); toast.success(tr("settings.workspace_deleted")); navigate("/app"); },
   });
   const needsReauth = del.error instanceof ApiError && del.error.code === "reauth_required";
+  const delErrorMessage = del.error
+    ? (del.error instanceof Error ? tl("errors", del.error.message) : "Something went wrong. Please try again.")
+    : null;
   if (me.data?.organization?.role !== "owner") return null;
   return (
     <Section title={tr("settings.danger_zone")} description={tr("settings.deleting_a_workspace_removes_its_domains_mailbox")}>
@@ -231,9 +245,9 @@ function DangerZone() {
       <Dialog open={open} onClose={() => { setOpen(false); del.reset(); }} title={`Delete ${me.data.organization.name}?`} description={tr("settings.everything_in_this_workspace_is_permanently_dele")}
         footer={<><Button variant="secondary" onClick={() => { setOpen(false); del.reset(); }}>{tr("common.cancel")}</Button><Button variant="danger" loading={del.isPending} disabled={hasPassword ? !password : confirmWord !== "DELETE"} onClick={() => del.mutate()}>{tr("settings.delete_workspace")}</Button></>}>
         <div className="space-y-3">
-          {del.error instanceof ApiError && (
+          {delErrorMessage && (
             <div role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2.5 text-sm text-bad">
-              {del.error.message}
+              {delErrorMessage}
               {needsReauth && <> <a href="/login?next=/app/settings" className="font-medium underline underline-offset-2">{tr("settings.sign_in_again")}</a></>}
             </div>
           )}
@@ -290,7 +304,7 @@ function PreferencesSection() {
   const dirty = !!me.data && (timezone !== (me.data.user.timezone ?? "") || locale !== (me.data.user.locale ?? ""));
   return (
     <Section id="preferences" title={tr("settings.your_time_zone_and_language")} description={tr("settings.just_for_you_chat_mail_meetings_and_reminders_sh")}>
-      {me.isPending ? <Skeleton className="h-10 max-w-md" /> : (
+      {me.isPending ? <Skeleton className="h-10 max-w-md" /> : me.isError && !me.data ? <LoadErrorInline onRetry={() => void me.refetch()} /> : (
         <form className="grid max-w-xl gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
           <Field label={tr("settings.your_time_zone")}>{(p) => (
             <Select {...p} value={timezone} onChange={(e) => setTimezone(e.target.value)}>
@@ -339,7 +353,7 @@ function WorkspaceSection() {
   });
   return (
     <Section title={tr("settings.workspace")} description={tr("settings.the_name_your_team_sees_and_where_dates_and_bill")}>
-      {org.isPending ? <Skeleton className="h-10 max-w-md" /> : (
+      {org.isPending ? <Skeleton className="h-10 max-w-md" /> : org.isError && !org.data ? <LoadErrorInline onRetry={() => void org.refetch()} /> : (
         <form className="grid max-w-xl gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
           <Field label={tr("settings.workspace_name")} className="sm:col-span-2">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />}</Field>
           <Field label={tr("settings.time_zone")}>{(p) => (
@@ -364,6 +378,7 @@ function WorkspaceSection() {
 interface InboundKey { id: string; createdAt: string; lastUsedAt: string | null }
 
 function InboundSection() {
+  const { confirm, dialogs } = useDialogs();
   const qc = useQueryClient();
   const me = useMe();
   const platformAdmin = !!me.data?.user.platformAdmin;
@@ -395,12 +410,24 @@ function InboundSection() {
         <Step n={1} title={tr("settings.point_your_domain_at_cloudflare_email_routing")}>Add the domain on the Domains page and verify MX and SPF. For custom Cloudflare zones without hosted MX, enable <b className="font-medium">Email → Email Routing</b> in Cloudflare.</Step>
         <Step n={2} title={tr("settings.create_a_signing_key")}>
           <div className="mt-2 space-y-2">
-            {keys.isPending ? <Skeleton className="h-12" /> : keys.data?.map((k) => (
+            {keys.isPending ? <Skeleton className="h-12" /> : keys.isError ? <LoadErrorInline onRetry={() => void keys.refetch()} /> : keys.data?.map((k) => (
               <div key={k.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0">
                 <div className="flex min-w-0 items-center gap-2.5"><IconKey className="h-4 w-4 shrink-0 text-subtle" /><code className="truncate font-mono text-[12.5px]">{k.id}</code></div>
                 <div className="flex shrink-0 items-center gap-3 text-xs text-subtle">
                   <span>{k.lastUsedAt ? `used ${timeAgo(k.lastUsedAt)}` : "never used"}</span>
-                  <button onClick={() => revoke.mutate(k.id)} className="rounded p-1 hover:bg-hover hover:text-bad" aria-label={`Revoke ${k.id}`}><IconTrash className="h-3.5 w-3.5" /></button>
+                  <button
+                    type="button"
+                    disabled={revoke.isPending}
+                    onClick={async () => {
+                      if (await confirm({ title: `Revoke signing key ${k.id}?`, description: "Workers using this key will stop delivering inbound mail immediately.", confirmLabel: "Revoke key", tone: "danger" })) {
+                        revoke.mutate(k.id);
+                      }
+                    }}
+                    className="rounded p-1 hover:bg-hover hover:text-bad disabled:opacity-40"
+                    aria-label={`Revoke ${k.id}`}
+                  >
+                    <IconTrash className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -429,6 +456,7 @@ npx wrangler secret put MULTIES_KEY_SECRET`}</pre>
           </div>
         )}
       </Dialog>
+      {dialogs}
     </Section>
   );
 }

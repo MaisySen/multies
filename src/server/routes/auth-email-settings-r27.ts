@@ -7,7 +7,7 @@
 import { Hono, type Context } from "hono";
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppEnv } from "../context";
-import { clientIp, requireAuth } from "../middleware";
+import { clientIp, parseBody, requireAuth } from "../middleware";
 import {
   getAuthEmailSettings, previewAuthEmailSettings, putAuthEmailSettings, regenerateAuthEmailSecret, sendAuthEmailTest,
 } from "../services/mail/auth-email-settings";
@@ -15,7 +15,8 @@ import { AUTH_EMAIL_TYPES } from "../services/mail/auth-email-branding";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const auth = (c: Context<AppEnv>) => c.var.auth as any;
-const body = async (c: Context<AppEnv>) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+const ObjectBody = z.record(z.string(), z.unknown());
+const body = (c: Context<AppEnv>) => parseBody(c, ObjectBody);
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 const previewInput = (b: Record<string, unknown>) => ({ type: str(b.type), appName: str(b.appName), email: str(b.email), branding: b.branding });
 

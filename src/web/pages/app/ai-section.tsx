@@ -7,7 +7,10 @@ import { showError } from "@/web/lib/show-error";
 import { useMe } from "@/web/lib/queries";
 import { Badge, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Field, Input, Select } from "@/web/components/ui/input";
+import { LoadFailure } from "@/web/components/load-error-t1g";
+import { isWorkspaceAdminRole } from "@/shared/roles";
 import { Section } from "./settings";
 import { AiUsageLine, useAiUsage } from "./tools-ai"; // Tools P2: today's AI use for document helpers
 import { useConfig } from "@/web/lib/queries";
@@ -61,7 +64,7 @@ export function AiSection() {
     onError: (e) => showError(e),
   });
   const remove = useMutation({ mutationFn: () => api.del("/ai/key"), onSuccess: (s) => { refresh(s); toast.success(tr("home.ai_key_removed")); }, onError: (e) => showError(e) });
-  const isAdmin = me.data?.organization?.role !== "member";
+  const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const d = status.data;
   const info = d?.providers.find((p) => p.id === provider);
   // AI2: the new screen while AI_CONNECT_AI2 is on; off keeps the form below exactly as it was.
@@ -83,6 +86,13 @@ export function AiSection() {
   if (config.data?.aiConnectAi2 && status.isLoading) {
     return <Section id="ai" title="AI" description={tr("home.loading")}><div className="space-y-2" aria-busy="true"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div></Section>;
   }
+  if (status.isError && !d) {
+    return (
+      <Section id="ai" title="AI" description={config.data?.aiConnectAi2 ? tr("home.multies_never_charges_for_ai_built_in_ai_works_w") : BYO_AI_LINE}>
+        <LoadFailure error={status.error} onRetry={() => status.refetch()} block />
+      </Section>
+    );
+  }
   return (
     <Section id="ai" title="AI" description={<>{BYO_AI_LINE} {tr("home.multies_never_charges_for_ai")} <Link className="underline underline-offset-2 hover:text-fg" to="/agents#mcp">{tr("home.mcp_setup")}</Link></>}>
       <div className="space-y-4 text-sm">
@@ -93,11 +103,11 @@ export function AiSection() {
             {d.problem ? <Badge tone="bad" dot>{keyProblemBadge(d.problem)}</Badge> : <Badge tone="ok" dot>{tr("home.connected")}</Badge>}
             <span>{d.providerName}, {d.model}{tr("home.key_ending")} {d.keyHint}</span>
             {d.problemMessage && <span className="basis-full text-bad" role="status" data-testid="ai-key-problem">{d.problemMessage}</span>}
-            {isAdmin && <Button size="sm" variant="ghost" loading={remove.isPending} onClick={() => remove.mutate()}>{tr("home.remove_key")}</Button>}
+            {isAdmin && <ConfirmButton size="sm" variant="ghost" armedLabel="Tap again to remove" loading={remove.isPending} disabled={remove.isPending} onConfirm={() => remove.mutate()}>{tr("home.remove_key")}</ConfirmButton>}
           </div>
         ) : <p className="text-muted">{tr("home.no_key_added_so_the_assistant_is_off")}</p>}
         {isAdmin ? (
-          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (apiKey.trim().length >= 16 && !save.isPending) save.mutate(); }}>
             <Field label={tr("home.provider")}>{(p) => (
               <Select {...p} value={provider} onChange={(e) => setProvider(e.target.value as AiProviderId)}>
                 {(d?.providers ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -107,7 +117,7 @@ export function AiSection() {
             <Field label={tr("home.api_key")} className="sm:col-span-2" hint={info ? <>{tr("home.create_one_at")} <a className="underline underline-offset-2" href={info.keysUrl} target="_blank" rel="noreferrer">{info.name}</a>{tr("home.stored_encrypted")}</> : undefined}>
               {(p) => <Input {...p} type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" spellCheck={false} />}
             </Field>
-            <div className="sm:col-span-2"><Button type="submit" size="sm" loading={save.isPending} disabled={apiKey.trim().length < 16}>{d?.connected ? tr("home.replace_key") : tr("home.save_key")}</Button></div>
+            <div className="sm:col-span-2"><Button type="submit" size="sm" loading={save.isPending} disabled={apiKey.trim().length < 16 || save.isPending}>{d?.connected ? tr("home.replace_key") : tr("home.save_key")}</Button></div>
           </form>
         ) : <p className="text-muted">{tr("home.an_admin_can_add_an_ai_key")}</p>}
         {toolsAi.data && (

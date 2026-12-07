@@ -73,10 +73,10 @@ export function sampleMpar4(now: number): SampleMpar4 {
     id: "amsg_1",
     question: "Which tasks or deliveries need attention before Saturday market?",
     answer:
-      "You have 1 urgent task to order the new grinder [1] and an unpaid wholesale invoice from Harbour Design Co [2]. I prepared a follow-up task proposal below.",
+      "You have an upcoming BAS lodgement [1] and a wholesale order for Saturday markets [2]. I prepared a follow-up task proposal below.",
     status: "answered",
     sources: [
-      { n: 1, type: "tasks", id: "tsk_1", title: "Order the new grinder", url: "/app/tasks?task=tsk_1", cited: true },
+      { n: 1, type: "tasks", id: "tsk_s1", title: "Lodge the September quarter BAS", url: "/app/tasks?task=tsk_s1", cited: true },
       { n: 2, type: "mail", id: "msg_1", title: "Wholesale order for Saturday markets", url: "/app/mail?m=msg_1", cited: true },
     ],
     cards: [],
@@ -211,7 +211,7 @@ export function sampleMpar4(now: number): SampleMpar4 {
       {
         id: "crn_1",
         title: "Service Agreement: Northside Dental",
-        docId: "doc_1",
+        docId: "doc_plan",
         templateId: "au_service_agreement",
         reminders: 1,
         createdAt: iso(-1440),
@@ -459,7 +459,7 @@ export function mpar4Route(
       question: q,
       answer: `Based on your workspace items [1], here is the latest status for "${q}": all tasks and mail are synced and up to date.`,
       status: "answered",
-      sources: [{ n: 1, type: "tasks", id: "tsk_1", title: "Order the new grinder", url: "/app/tasks?task=tsk_1", cited: true }],
+      sources: [{ n: 1, type: "tasks", id: "tsk_s1", title: "Lodge the September quarter BAS", url: "/app/tasks?task=tsk_s1", cited: true }],
       cards: [],
       proposals: [],
       routing: { source: "byok", provider: "anthropic", model: "claude-sonnet-4-5" },
@@ -493,7 +493,7 @@ export function mpar4Route(
   }
   const askDoc = /^\/ask\/messages\/([^/]+)\/doc$/.exec(path);
   if (askDoc && method === "POST") {
-    return { docId: "doc_1" };
+    return { docId: "doc_plan" };
   }
 
   // ---------------- Contracts
@@ -510,7 +510,7 @@ export function mpar4Route(
     const b = (body ?? {}) as { templateId?: string; answers?: Record<string, string>; reminders?: boolean };
     const client = String(b.answers?.client_name ?? b.answers?.party_b ?? "Client").trim();
     const id = `crn_${++s.seq}`;
-    const docId = "doc_1";
+    const docId = "doc_plan";
     const title = `Contract: ${client}`;
     s.contractRuns.unshift({ id, title, docId, templateId: b.templateId ?? "au_service_agreement", reminders: b.reminders ? 1 : 0, createdAt: new Date().toISOString() });
     return { id, doc: { id: docId, title }, tasks: b.reminders ? [{ id: "tsk_rem1", title: `Review ${title}`, due: "2026-12-20" }] : [] };
@@ -559,7 +559,7 @@ export function mpar4Route(
         id: p.id,
         title: p.title,
         status: p.status,
-        votes: p.options.reduce((a, o) => a + o.yes, 0),
+        votes: p.options.reduce((a, o) => a + (o.yes ?? 0), 0),
         options: p.options.length,
         createdAt: new Date().toISOString(),
         mine: true,
@@ -694,6 +694,13 @@ export function mpar4Route(
 
   // ---------------- Sites
   if (path === "/sites" && method === "GET") return s.siteState;
+  if (path === "/sites/in-use" && method === "GET") {
+    return {
+      inUse: !!s.siteState.site,
+      canStart: s.siteState.canStart,
+      canEdit: !!s.siteState.site?.canEdit,
+    };
+  }
   if (path === "/sites/pages" && method === "GET") return { pages: s.sitePages };
   if (path === "/sites/pages" && method === "POST") {
     const b = (body ?? {}) as { title: string };

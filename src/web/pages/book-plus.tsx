@@ -289,6 +289,7 @@ export function TicketPage() {
   const code = params.get("c") ?? "";
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const t = useQuery({ queryKey: ["pub-ticket", id, code], retry: false, queryFn: () => api.get<PublicTicket>(`/pub/booking/tickets/${id}?c=${encodeURIComponent(code)}`) });
   if (t.isPending) return <Loading />;
   if (t.isError) return t.error instanceof ApiError && t.error.status === 404
@@ -296,8 +297,17 @@ export function TicketPage() {
     : <Missing title="We could not load your ticket" body="Check your connection and try again." retry={() => t.refetch()} />;
   const { ticket, event } = t.data;
   const cancel = async () => {
+    setCancelError(null);
     setBusy(true);
-    try { await api.post(`/pub/booking/tickets/${id}/cancel`, { c: code }); await t.refetch(); } finally { setBusy(false); setConfirming(false); }
+    try {
+      await api.post(`/pub/booking/tickets/${id}/cancel`, { c: code });
+      setConfirming(false);
+      await t.refetch();
+    } catch (err) {
+      setCancelError(errText(err));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Shell>
@@ -313,12 +323,15 @@ export function TicketPage() {
         {ticket.status !== "cancelled" && event.status !== "cancelled" && !event.past && (
           <div className="mt-6 border-t border-line pt-4">
             {confirming ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[14px]">Give up your place? Someone on the waitlist may take it.</span>
-                <Button variant="danger" size="sm" disabled={busy} onClick={cancel}>Yes, give it up</Button>
-                <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>Keep it</Button>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[14px]">Give up your place? Someone on the waitlist may take it.</span>
+                  <Button type="button" variant="danger" size="sm" disabled={busy} onClick={cancel}>Yes, give it up</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setConfirming(false); setCancelError(null); }}>Keep it</Button>
+                </div>
+                {cancelError && <p role="alert" className="mt-2 text-[14px] text-bad">{cancelError}</p>}
               </div>
-            ) : <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>I can't come</Button>}
+            ) : <Button type="button" variant="ghost" size="sm" onClick={() => { setCancelError(null); setConfirming(true); }}>I can't come</Button>}
           </div>
         )}
       </Card>

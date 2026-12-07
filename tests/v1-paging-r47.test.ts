@@ -57,7 +57,7 @@ describe("public task list paging", () => {
     const spec = (await (await ctx.app.request("/api/v1/openapi.json", { headers: { host: "localhost" } })).json()) as { paths: Record<string, { get?: { parameters?: { name: string }[]; description?: string } }> };
     const get = spec.paths["/tasks"].get!;
     expect(get.parameters!.map((p) => p.name)).toContain("cursor");
-    expect(get.description).toContain("Paging (R47)");
+    expect(get.description).toContain("Paging:");
     expect(spec.paths["/projects/{id}/tasks"].get!.parameters!.map((p) => p.name)).toContain("cursor");
   });
 });

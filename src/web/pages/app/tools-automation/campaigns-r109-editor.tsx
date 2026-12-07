@@ -246,7 +246,7 @@ export function JourneyPage() {
                 <li key={i}>
                   <Card className="space-y-3 p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="mr-auto text-sm font-semibold">Email {i + 1}</h3>
+                      <h2 className="mr-auto text-sm font-semibold">Email {i + 1}</h2>
                       {st && <span className="text-[12px] text-muted">{st.sent} sent · {rate(st.opened, st.sent)} opened · {rate(st.clicked, st.sent)} clicked</span>}
                       {editable && <Button size="sm" variant="ghost" onClick={() => setD({ ...d, steps: d.steps.filter((_, k) => k !== i) })} aria-label={`Delete email ${i + 1}`}>Delete</Button>}
                     </div>

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/web/lib/api";
+import { ApiError, api } from "@/web/lib/api";
 import type { FlowGraph, FlowTrigger } from "@/shared/flows";
 
 export interface FlowDto {
@@ -31,8 +31,13 @@ export const useConnectedApps = () => useQuery({
   staleTime: 60_000,
   retry: false,
   queryFn: async () => {
-    const res = await api.get<{ configured: boolean; accounts: { id: string; app: string; appName: string; name?: string | null; status: string }[] }>("/apps/accounts");
-    return res.configured ? res.accounts.filter((a) => a.status === "active") : [];
+    try {
+      const res = await api.get<{ accounts: { id: string; app: string; appName: string; name?: string | null; status: string }[] }>("/apps/accounts");
+      return (res.accounts ?? []).filter((a) => a.status === "active");
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 503)) return [];
+      throw e;
+    }
   },
 });
 

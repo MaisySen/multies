@@ -262,6 +262,7 @@ describe("MPAR4 screens", () => {
     await wrap(<BookingPollDetailScreen />, t);
     await screen.findByText("Q4 Wholesale Cupping Session");
     await fireEvent.press(screen.getByTestId("poll-pick-opt_1"));
+    await fireEvent.press(await screen.findByTestId("poll-pick-confirm-btn"));
     await waitFor(() => expect(t.calls.some((c) => c.method === "POST" && c.path === "/booking/polls/pol_1/pick")).toBe(true));
   });
 

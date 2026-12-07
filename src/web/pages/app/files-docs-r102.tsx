@@ -248,7 +248,7 @@ function DocPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const f = draft;
   const changed = d && f ? JSON.stringify(draftOf(d)) !== JSON.stringify(f) : false;
   const submit = () => {
-    if (!d || !f) return;
+    if (!d || !f || save.isPending) return;
     const amount = parseCentsInput(f.amount); const gst = parseCentsInput(f.gst);
     if (Number.isNaN(amount) || Number.isNaN(gst)) { toast.error(tr("files.use_an_amount_like_120_50")); return; }
     const o = draftOf(d);
@@ -326,8 +326,8 @@ function DocPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button type="submit" size="sm" disabled={!changed || save.isPending} data-testid="docs-save">{tr("common.save")}</Button>
                   {d.checked
-                    ? <Button type="button" size="sm" variant="secondary" onClick={() => save.mutate({ checked: false })} data-testid="docs-uncheck">{tr("files.move_back_to_to_check")}</Button>
-                    : <Button type="button" size="sm" variant="secondary" disabled={changed} onClick={() => save.mutate({ checked: true })} data-testid="docs-check"><IconCheck className="h-4 w-4" />{tr("files.mark_as_checked")}</Button>}
+                    ? <Button type="button" size="sm" variant="secondary" disabled={save.isPending} onClick={() => save.mutate({ checked: false })} data-testid="docs-uncheck">{tr("files.move_back_to_to_check")}</Button>
+                    : <Button type="button" size="sm" variant="secondary" disabled={changed || save.isPending} onClick={() => save.mutate({ checked: true })} data-testid="docs-check"><IconCheck className="h-4 w-4" />{tr("files.mark_as_checked")}</Button>}
                 </div>
               )}
             </form>
@@ -450,7 +450,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule: DocRule | null; onClose: (
   return (
     <Dialog open onClose={onClose} title={rule ? tr("files.edit_rule") : tr("files.add_a_rule")} className="max-w-lg"
       footer={<div className="flex justify-end gap-2"><Button size="sm" variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button size="sm" disabled={save.isPending} onClick={() => save.mutate()} data-testid="docs-rule-save">{rule ? tr("files.save_rule") : tr("files.add_rule")}</Button></div>}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(); }}>
         <label className="block text-xs font-medium text-muted">{tr("common.name")}<Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={tr("files.phone_bills")} className="mt-1" data-testid="docs-rule-name" /></label>
         <label className="block text-xs font-medium text-muted">{tr("files.when_the_text_has")}
           <Select value={match} onChange={(e) => setMatch(e.target.value as DocMatch)} className="mt-1" data-testid="docs-rule-match">

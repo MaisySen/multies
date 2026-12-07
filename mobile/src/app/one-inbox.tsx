@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { Pill } from "@/components/mpar3-ui";
-import { colors, font, lh, radius, space, TOUCH } from "@/theme";
+import { colors, lh, radius, space, TOUCH } from "@/theme";
 import { tr } from "@/i18n";
 import { success, tick, warning } from "@/lib/haptics";
 import { timeAgo } from "@/lib/format";
@@ -21,12 +21,31 @@ export default function OneInbox() {
   const [view, setView] = useState<InboxView>("inbox");
   const q = useOneInbox(lane, view);
   const act = useOneAct();
+  const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
+  const pendingRef = useRef<Set<string>>(new Set());
   const items = q.data?.items ?? [];
   const counts = q.data?.counts;
+  const isItemBusy = (it: OneItem) => {
+    const k = oneKey(it);
+    return !!pendingKeys[k] || (act.isPending && !!act.variables?.items?.some((x) => oneKey(x) === k));
+  };
   const run = async (action: "done" | "undone" | "snooze", it: OneItem) => {
+    const k = oneKey(it);
+    if (pendingRef.current.has(k) || isItemBusy(it)) return;
+    pendingRef.current.add(k);
+    setPendingKeys((prev) => ({ ...prev, [k]: true }));
     tick();
     try { await act.mutateAsync({ action, items: [it], ...(action === "snooze" ? { preset: "tomorrow" as const } : {}) }); success(); }
     catch (e) { warning(); Alert.alert("Couldn't update item", e instanceof Error ? e.message : "Try again."); }
+    finally {
+      pendingRef.current.delete(k);
+      setPendingKeys((prev) => {
+        if (!prev[k]) return prev;
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
   };
   const open = (it: OneItem) => { tick(); if (!it.read) act.mutate({ action: "read", items: [it] }); void openAppPath(it.link); };
   return (
@@ -43,7 +62,9 @@ export default function OneInbox() {
           </View>
           {q.isLoading ? <Loading label={tr("m.one.loading")} rows={5} /> : q.error && !q.data ? <Problem q={q} what={tr("m.one.title")} testID="one-problem" /> : items.length ? (
             <View style={s.list}>
-              {items.map((it, i) => (
+              {items.map((it, i) => {
+                const busy = isItemBusy(it);
+                return (
                 <View key={oneKey(it)} style={[s.row, i > 0 && s.line]} testID={`one-${it.id}`}>
                   <Pressable onPress={() => open(it)} accessibilityRole="button" accessibilityLabel={`${it.title}${it.who ? `, ${it.who}` : ""}${it.read ? "" : `, ${tr("common.unread")}`}`}
                     style={({ pressed }) => [s.main, pressed && { backgroundColor: colors.hover }]}>
@@ -56,15 +77,16 @@ export default function OneInbox() {
                     {!it.read ? <View style={s.dot} accessibilityElementsHidden importantForAccessibility="no" /> : null}
                   </Pressable>
                   {view === "done" ? (
-                    <RowBtn icon="undo" label={tr("m.one.undone_named", { name: it.title })} onPress={() => run("undone", it)} testID={`one-undone-${it.id}`} />
+                    <RowBtn icon="undo" label={tr("m.one.undone_named", { name: it.title })} onPress={() => run("undone", it)} disabled={busy} testID={`one-undone-${it.id}`} />
                   ) : (
                     <>
-                      {view === "inbox" ? <RowBtn icon="snooze" label={tr("m.one.later_named", { name: it.title })} onPress={() => run("snooze", it)} testID={`one-later-${it.id}`} /> : null}
-                      <RowBtn icon="check" label={tr("m.one.done_named", { name: it.title })} onPress={() => run("done", it)} testID={`one-done-${it.id}`} />
+                      {view === "inbox" ? <RowBtn icon="snooze" label={tr("m.one.later_named", { name: it.title })} onPress={() => run("snooze", it)} disabled={busy} testID={`one-later-${it.id}`} /> : null}
+                      <RowBtn icon="check" label={tr("m.one.done_named", { name: it.title })} onPress={() => run("done", it)} disabled={busy} testID={`one-done-${it.id}`} />
                     </>
                   )}
                 </View>
-              ))}
+                );
+              })}
             </View>
           ) : <EmptyState icon="check-circle" title={view === "inbox" ? tr("m.one.empty") : tr("m.one.empty_view")} body={view === "inbox" ? tr("m.one.empty_body") : undefined} />}
         </ScrollView>
@@ -73,9 +95,10 @@ export default function OneInbox() {
   );
 }
 
-function RowBtn({ icon, label, onPress, testID }: { icon: "check" | "snooze" | "undo"; label: string; onPress: () => void; testID?: string }) {
+function RowBtn({ icon, label, onPress, disabled, testID }: { icon: "check" | "snooze" | "undo"; label: string; onPress: () => void; disabled?: boolean; testID?: string }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID} style={({ pressed }) => [s.btn, pressed && { backgroundColor: colors.hover }]}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} testID={testID}
+      style={({ pressed }) => [s.btn, pressed && !disabled && { backgroundColor: colors.hover }, disabled && { opacity: 0.45 }]}>
       <Icon name={icon} size={20} color={colors.muted} />
     </Pressable>
   );

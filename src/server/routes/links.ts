@@ -178,6 +178,8 @@ export function linkPublicRoutes() {
       const code = normCode(c.req.param("code"));
       const r = CODE_RE.test(code) ? await resolveCode(c.var.deps, code, true) : null;
       if (!r) return gone(c, "missing");
+      const org = await hostOrg(c);
+      if (org !== undefined && org !== r.orgId) return gone(c, "missing");
       const st = stateOf(r, c.var.deps.now().getTime());
       if (st) return gone(c, st);
       const fd = await c.req.formData().catch(() => null);

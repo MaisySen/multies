@@ -241,6 +241,19 @@ export function chatRoute(chat: SampleChat, work: SampleWork, mail: Message[], m
     if (method === "GET" && !c) return { channel: present(chat, ch) };
     if (method === "POST" && c === "join") { ch.joined = true; return { channel: present(chat, ch) }; }
     if (method === "POST" && c === "read") { chat.lastRead[ch.id] = now; return { ok: true }; }
+    if (method === "POST" && c === "call") {
+      if (ch.archived) throw new ApiError(409, "archived", "This channel is archived. Unarchive it to start a call.");
+      const meetingId = `mtg_call_${++chat.seq}`;
+      const title = ch.kind === "dm" ? `Call with ${ch.name}` : `#${ch.name} call`;
+      const joinUrl = `https://multies.si/app/meetings/${meetingId}`;
+      const m: ChatMessage = {
+        id: `cmsg_${++chat.seq}`, channelId: ch.id, parentId: null, author: author(ME), body: `Started a call. Join: ${joinUrl}`,
+        mentions: [], links: [], attachments: [], replyCount: 0, lastReplyAt: null, editedAt: null, deleted: false, createdAt: now, updatedAt: now,
+      };
+      chat.messages.push(m);
+      chat.lastRead[ch.id] = now;
+      return { meeting: { id: meetingId, title, joinUrl, videoEnabled: false }, message: m, joined: true };
+    }
     if (method === "GET" && c === "messages") {
       let list = chat.messages.filter((m) => m.channelId === ch.id && !m.parentId);
       if (params.since) return { messages: list.filter((m) => m.createdAt > params.since || m.updatedAt > params.since), hasMore: false };

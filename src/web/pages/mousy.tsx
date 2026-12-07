@@ -14,7 +14,7 @@ export function MousyDownload({ compact = false }: { compact?: boolean }) {
   }, []);
   return (
     <div className={compact ? "space-y-1" : "space-y-3"}>
-      <a href={MOUSY_DOWNLOAD_URL} download className={buttonClass("primary", compact ? "sm" : "lg", compact ? "max-sm:w-full" : "w-full sm:w-auto")} aria-label="Download Mousy for macOS, ZIP archive">
+      <a href={MOUSY_DOWNLOAD_URL} download className={buttonClass("primary", compact ? "sm" : "lg", compact ? "max-sm:w-full" : "w-full sm:w-auto")} aria-label="Download for macOS (Mousy ZIP archive)">
         <IconDownload className="h-4 w-4" aria-hidden />Download for macOS
       </a>
       {platform === "other" && <p className="max-w-sm text-xs leading-relaxed text-muted">For your Mac, not this device. Open this page on a Mac with macOS 15 or later.</p>}

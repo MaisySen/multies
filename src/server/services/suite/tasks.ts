@@ -909,7 +909,16 @@ export async function updateTask(deps: Deps, actor: SuiteActor, idOrRef: string,
     if (sprintId !== t.sprintId) { set.sprintId = sprintId; changed.sprint = { from: t.sprintId, to: sprintId }; }
   }
   if (patch.triage === null && t.triageState) { set.triageState = null; changed.triage = "accepted"; }
-  await deps.db.update(tasks).set(set).where(eq(tasks.id, t.id));
+  if (patch.triage === null && t.triageState === "pending") {
+    const claimed = await deps.db
+      .update(tasks)
+      .set(set)
+      .where(and(eq(tasks.id, t.id), eq(tasks.triageState, "pending"), isNull(tasks.deletedAt)))
+      .returning({ id: tasks.id });
+    if (!claimed.length) throw new HttpError(404, "not_found", "Triage item not found.");
+  } else {
+    await deps.db.update(tasks).set(set).where(eq(tasks.id, t.id));
+  }
   if (set.projectId) await clearForeignValues(deps, t.id, set.projectId);
   if (patch.fields && Object.keys(patch.fields).length) changed.fields = await setTaskFieldValues(deps, actor.orgId, { id: t.id, projectId }, patch.fields);
   const task = await getTask(deps, actor, t.id);

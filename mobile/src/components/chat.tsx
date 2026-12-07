@@ -384,11 +384,11 @@ export function Composer({ people, placeholder, onSend, sending, testID = "compo
       ) : null}
       {error ? <Text style={{ color: colors.bad, fontSize: 13, paddingHorizontal: space.lg, paddingTop: space.sm }} accessibilityLiveRegion="polite" testID={`${testID}-error`}>{error}</Text> : null}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm, padding: space.sm, paddingHorizontal: space.md }}>
-        {allowFiles ? <IconButton icon="paperclip" label={tr("m.chat.attach_files")} onPress={attach} color={busy ? colors.subtle : colors.fg} testID={`${testID}-attach`} /> : null}
+        {allowFiles ? <IconButton icon="paperclip" label={tr("m.chat.attach_files")} onPress={attach} disabled={busy} color={busy ? colors.subtle : colors.fg} testID={`${testID}-attach`} /> : null}
         <TextInput value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor={colors.subtle} multiline testID={testID}
           accessibilityLabel={placeholder} accessibilityHint={tr("m.chat.type_to_mention_someone")}
           style={{ flex: 1, minHeight: TOUCH, maxHeight: 140, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface, color: colors.fg, paddingHorizontal: space.md, paddingTop: 11, paddingBottom: 11, fontSize: 16 }} />
-        <IconButton icon="send" label={tr("m.chat.send")} onPress={send} color={ready ? colors.brand : colors.subtle} testID={`${testID}-send`} />
+        <IconButton icon="send" label={tr("m.chat.send")} onPress={send} disabled={!ready} color={ready ? colors.brand : colors.subtle} testID={`${testID}-send`} />
       </View>
     </View>
   );

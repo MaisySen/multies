@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Animated, FlatList, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, Segmented } from "@/components/ui";
@@ -77,6 +77,23 @@ const SORT_OPTIONS: { id: SortBy; label: string }[] = [
 
 const todayIsoDay = () => new Date().toISOString().slice(0, 10);
 
+function showAlert(title: string, body?: string) {
+  if (Platform.OS === "web") globalThis.alert?.(body ? `${title}\n${body}` : title);
+  else Alert.alert(title, body);
+}
+
+function confirmAction(title: string, body: string, actionLabel: string, onConfirm: () => void) {
+  if (Platform.OS === "web") {
+    const ok = typeof window !== "undefined" && typeof window.confirm === "function" ? window.confirm(`${title}\n\n${body}`) : false;
+    if (ok) onConfirm();
+    return;
+  }
+  Alert.alert(title, body, [
+    { text: "Cancel", style: "cancel" },
+    { text: actionLabel, style: "destructive", onPress: onConfirm },
+  ]);
+}
+
 export default function TasksScreen() {
   const params = useLocalSearchParams<{ projectId?: string; spaceId?: string }>();
   const insets = useSafeAreaInsets();
@@ -105,15 +122,11 @@ export default function TasksScreen() {
   const [menuTask, setMenuTask] = useState<Task | null>(null);
   const [actionField, setActionField] = useState<TaskActionField | null>(null);
 
-  const [syncedParams, setSyncedParams] = useState<{ projectId?: string; spaceId?: string }>(() => ({
-    projectId: params.projectId,
-    spaceId: params.spaceId,
-  }));
-  if (params.projectId !== syncedParams.projectId || params.spaceId !== syncedParams.spaceId) {
-    setSyncedParams({ projectId: params.projectId, spaceId: params.spaceId });
-    if (params.projectId) setProjectId(params.projectId);
-    if (params.spaceId) setSpaceId(params.spaceId);
-  }
+  useEffect(() => {
+    setProjectId(params.projectId || null);
+    setSpaceId(params.spaceId || null);
+    setSprintFilter(null);
+  }, [params.projectId, params.spaceId]);
 
   useEffect(() => {
     loadLastQuery(kv()).then((saved) => {
@@ -253,7 +266,7 @@ export default function TasksScreen() {
 
   const submitQuickAdd = () => {
     const title = inlineTitle.trim();
-    if (!title) return;
+    if (!title || create.isPending) return;
     tick();
     const fallbackProject = effectiveProjectId ?? visibleProjects[0]?.id ?? allProjects[0]?.id;
     create.mutate(
@@ -264,7 +277,7 @@ export default function TasksScreen() {
       },
       {
         onSuccess: () => { setInlineTitle(""); success(); },
-        onError: (e) => Alert.alert("Couldn't add task", e.message),
+        onError: (e) => showAlert("Couldn't add task", e.message),
       },
     );
   };
@@ -287,7 +300,7 @@ export default function TasksScreen() {
       { ids: selectedIds, patch },
       {
         onSuccess: () => { success(); exitSelectMode(); },
-        onError: (e) => Alert.alert(`Couldn't ${label}`, e.message),
+        onError: (e) => showAlert(`Couldn't ${label}`, e.message),
       },
     );
   };
@@ -295,22 +308,16 @@ export default function TasksScreen() {
   const confirmBulkDelete = () => {
     if (!selectedIds.length) return;
     warning();
-    Alert.alert(
+    confirmAction(
       `Delete ${selectedIds.length} ${selectedIds.length === 1 ? "task" : "tasks"}?`,
       "Deleted tasks are removed from the workspace.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            bulkMut.bulkDelete.mutate(selectedIds, {
-              onSuccess: () => { success(); exitSelectMode(); },
-              onError: (e) => Alert.alert("Couldn't delete tasks", e.message),
-            });
-          },
-        },
-      ],
+      "Delete",
+      () => {
+        bulkMut.bulkDelete.mutate(selectedIds, {
+          onSuccess: () => { success(); exitSelectMode(); },
+          onError: (e) => showAlert("Couldn't delete tasks", e.message),
+        });
+      },
     );
   };
 
@@ -344,7 +351,7 @@ export default function TasksScreen() {
       },
       {
         onSuccess: () => { setNewViewName(""); success(); },
-        onError: (e) => Alert.alert("Couldn't save view", e.message),
+        onError: (e) => showAlert("Couldn't save view", e.message),
       },
     );
   };
@@ -381,7 +388,7 @@ export default function TasksScreen() {
               id: item.id,
               patch: match ? { statusId: match.id, status: match.category } : { status: targetCat },
             },
-            { onError: (e) => Alert.alert("Couldn't update task", e.message) },
+            { onError: (e) => showAlert("Couldn't update task", e.message) },
           );
         }}
         onQuickAction={(field) => openTaskMenu(item, field)}
@@ -460,8 +467,21 @@ export default function TasksScreen() {
           style={st.quickAddInput}
         />
         {inlineTitle.trim().length > 0 ? (
-          <Pressable testID="tasks-quick-add-submit" onPress={submitQuickAdd} accessibilityRole="button" accessibilityLabel="Add task" hitSlop={8} style={st.quickAddBtn}>
-            <Text style={{ color: colors.brandFg, fontWeight: "700", fontSize: 13 }}>Add</Text>
+          <Pressable
+            testID="tasks-quick-add-submit"
+            onPress={submitQuickAdd}
+            disabled={create.isPending}
+            accessibilityRole="button"
+            accessibilityLabel={create.isPending ? "Adding task" : "Add task"}
+            accessibilityState={{ disabled: create.isPending, busy: create.isPending }}
+            hitSlop={8}
+            style={[st.quickAddBtn, create.isPending && { opacity: 0.6 }]}
+          >
+            {create.isPending ? (
+              <ActivityIndicator size="small" color={colors.brandFg} />
+            ) : (
+              <Text style={{ color: colors.brandFg, fontWeight: "700", fontSize: 13 }}>Add</Text>
+            )}
           </Pressable>
         ) : null}
       </View>
@@ -482,7 +502,7 @@ export default function TasksScreen() {
           style={st.searchInput}
         />
         {draftQuery.length > 0 ? (
-          <Pressable onPress={clearQuery} hitSlop={10} accessibilityLabel="Clear search" testID="task-query-clear">
+          <Pressable onPress={clearQuery} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search" testID="task-query-clear">
             <Icon name="x" size={16} color={colors.muted} />
           </Pressable>
         ) : null}
@@ -543,6 +563,22 @@ export default function TasksScreen() {
           {listHeader}
           <Loading label="Loading tasks" rows={6} variant="task" />
         </>
+      ) : tasksQ.error && !rawTasks.length ? (
+        <>
+          {viewMode === "list" ? listHeader : (
+            <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+              {scopeControls}
+            </View>
+          )}
+          <View style={{ flex: 1, justifyContent: "center" }} testID="tasks-error">
+            <EmptyState
+              icon="alert-circle"
+              title="Couldn't load tasks"
+              body={queryErr ?? tasksQ.error.message}
+              action={<Button label="Retry" variant="secondary" onPress={() => void tasksQ.refetch()} testID="tasks-retry" />}
+            />
+          </View>
+        </>
       ) : viewMode === "board" ? (
         <View style={{ flex: 1 }}>
           <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
@@ -575,18 +611,24 @@ export default function TasksScreen() {
                     const prioInfo = PRIORITIES.find((p) => p.id === item.priority);
                     const isSelected = selectedIds.includes(item.id);
                     return (
-                      <Pressable
+                      <View
                         key={item.id}
-                        testID={`task-row-${item.id}`}
-                        onPress={() => (selectMode ? toggleSelect(item.id) : router.push(`/task/${item.id}`))}
-                        onLongPress={() => { haptic("thud"); openTaskMenu(item, null); }}
-                        style={({ pressed }) => [st.card, pressed && { opacity: 0.8 }, isSelected && { borderColor: colors.brand, borderWidth: 1.5 }]}
+                        style={[st.card, isSelected && { borderColor: colors.brand, borderWidth: 1.5 }]}
                       >
-                        <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={2}>{item.title}</Text>
-                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                          <Text style={font.tiny} numberOfLines={1}>{item.ref}{item.assignee ? ` · ${item.assignee.name}` : ""}</Text>
-                          {due ? <Text style={[font.tiny, { color: due.tone === "bad" ? colors.bad : due.tone === "warn" ? colors.warn : colors.muted }]}>{due.text}</Text> : null}
-                        </View>
+                        <Pressable
+                          testID={`task-row-${item.id}`}
+                          onPress={() => (selectMode ? toggleSelect(item.id) : router.push(`/task/${item.id}`))}
+                          onLongPress={() => { haptic("thud"); openTaskMenu(item, null); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={item.title}
+                          style={({ pressed }) => [{ gap: 6 }, pressed && { opacity: 0.8 }]}
+                        >
+                          <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={2}>{item.title}</Text>
+                          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                            <Text style={font.tiny} numberOfLines={1}>{item.ref}{item.assignee ? ` · ${item.assignee.name}` : ""}</Text>
+                            {due ? <Text style={[font.tiny, { color: due.tone === "bad" ? colors.bad : due.tone === "warn" ? colors.warn : colors.muted }]}>{due.text}</Text> : null}
+                          </View>
+                        </Pressable>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                           <MiniAction icon="refresh-cw" label={item.statusName || col.title} onPress={() => openTaskMenu(item, "status")} />
                           <MiniAction icon="flag" label={item.priority === "none" ? "Prio" : (prioInfo?.label ?? item.priority)} onPress={() => openTaskMenu(item, "priority")} />
@@ -596,12 +638,12 @@ export default function TasksScreen() {
                               if (next === "done") success(); else tick();
                               update.mutate(
                                 { id: item.id, patch: { status: next } },
-                                { onError: (e) => Alert.alert("Couldn't update task", e.message) },
+                                { onError: (e) => showAlert("Couldn't update task", e.message) },
                               );
                             }} />
                           ) : null}
                         </View>
-                      </Pressable>
+                      </View>
                     );
                   })}
                 </ScrollView>
@@ -655,13 +697,27 @@ export default function TasksScreen() {
             <Text style={[font.heading, { fontSize: 15 }]}>
               {selectedIds.length} selected
             </Text>
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <Pressable onPress={() => setSelectedIds(selectedIds.length === tasks.length ? [] : tasks.map((t) => t.id))} hitSlop={8} testID="bulk-select-all">
+            <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+              <Pressable
+                onPress={() => setSelectedIds(selectedIds.length === tasks.length ? [] : tasks.map((t) => t.id))}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={selectedIds.length === tasks.length ? "Clear all selected tasks" : "Select all tasks"}
+                style={{ minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 4 }}
+                testID="bulk-select-all"
+              >
                 <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 13 }}>
                   {selectedIds.length === tasks.length ? "Clear all" : "Select all"}
                 </Text>
               </Pressable>
-              <Pressable onPress={exitSelectMode} hitSlop={8} testID="bulk-cancel">
+              <Pressable
+                onPress={exitSelectMode}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel selection"
+                style={{ minHeight: TOUCH, justifyContent: "center", paddingHorizontal: 4 }}
+                testID="bulk-cancel"
+              >
                 <Text style={{ color: colors.muted, fontWeight: "600", fontSize: 13 }}>Cancel</Text>
               </Pressable>
             </View>
@@ -724,14 +780,12 @@ export default function TasksScreen() {
                 color={colors.muted}
                 onPress={() => {
                   warning();
-                  Alert.alert("Delete saved view?", v.name, [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Delete",
-                      style: "destructive",
-                      onPress: () => viewMut.remove.mutate(v.id, { onError: (e) => Alert.alert("Couldn't delete view", e.message) }),
-                    },
-                  ]);
+                  confirmAction(
+                    "Delete saved view?",
+                    v.name,
+                    "Delete",
+                    () => viewMut.remove.mutate(v.id, { onError: (e) => showAlert("Couldn't delete view", e.message) }),
+                  );
                 }}
               />
             </View>
@@ -841,7 +895,7 @@ function BulkBtn({
   testID?: string;
 }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} testID={testID} accessibilityRole="button"
+    <Pressable onPress={onPress} disabled={disabled} testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         st.bulkBtn,
         tone === "bad" && { backgroundColor: colors.badSoft, borderColor: "rgba(251,113,133,0.35)" },
@@ -890,55 +944,67 @@ function TaskRow({
   };
 
   return (
-    <View style={st.rowWrap}>
-      <Pressable
-        testID={`task-row-${item.id}`}
-        onPress={() => (selectMode ? onToggleSelect() : router.push(`/task/${item.id}`))}
-        onLongPress={onLongPress}
-        delayLongPress={350}
-        style={({ pressed }) => [st.rowMain, pressed && { backgroundColor: colors.hover }, selected && { backgroundColor: colors.brandSoft }]}
-      >
-        {selectMode ? (
-          <Pressable onPress={onToggleSelect} hitSlop={10} testID={`task-select-${item.id}`} style={st.checkTouch}>
-            <Icon name={selected ? "check-square" : "square"} size={22} color={selected ? colors.brand : colors.subtle} filled={selected} />
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={pop}
-            hitSlop={10}
-            testID={`toggle-${item.id}`}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: done }}
-            accessibilityLabel={done ? `Mark ${item.title} not done` : `Mark ${item.title} done`}
-            style={st.checkTouch}
-          >
-            <Animated.View style={{ transform: [{ scale: scale.anim }] }}>
-              <Icon name={done ? "check-circle" : "circle"} size={22} color={done ? colors.ok : PRIORITY_COLOR[item.priority]} filled={done} />
-            </Animated.View>
-          </Pressable>
-        )}
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={[font.body, done && { textDecorationLine: "line-through", color: colors.subtle }]} numberOfLines={2}>
-            {item.title}
-          </Text>
-          {(item.checklist && item.checklist.total > 0) || item.subtasks.total > 0 || item.labels.length > 0 ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              {item.checklist && item.checklist.total > 0 ? <Text style={font.tiny}>{`${item.checklist.done}/${item.checklist.total}`}</Text> : null}
-              {item.subtasks.total > 0 ? <Text style={font.tiny}>{`${item.subtasks.done}/${item.subtasks.total} sub`}</Text> : null}
-              {item.labels.slice(0, 2).map((l) => <Badge key={l} label={l} />)}
-            </View>
-          ) : null}
-          {!selectMode ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
-              <MiniAction icon="circle" label={item.statusName || (done ? "Done" : "Open")} onPress={() => onQuickAction("status")} testID={`task-quick-status-${item.id}`} />
-              <MiniAction icon="flag" label={prioInfo?.label ?? "Priority"} onPress={() => onQuickAction("priority")} testID={`task-quick-priority-${item.id}`} />
-              <MiniAction icon="calendar" label={due ? due.text : "Due date"} onPress={() => onQuickAction("due")} testID={`task-quick-due-${item.id}`} />
-              <MiniAction icon="user" label={item.assignee ? item.assignee.name : "Assign"} onPress={() => onQuickAction("assignee")} testID={`task-quick-assignee-${item.id}`} />
-            </View>
-          ) : null}
-        </View>
-        {item.priority !== "none" ? <View style={[st.prioDot, { backgroundColor: PRIORITY_COLOR[item.priority] }]} /> : null}
-      </Pressable>
+    <View style={[st.rowWrap, st.rowMain, selected && { backgroundColor: colors.brandSoft }]}>
+      {selectMode ? (
+        <Pressable
+          onPress={onToggleSelect}
+          hitSlop={6}
+          testID={`task-select-${item.id}`}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: selected }}
+          accessibilityLabel={selected ? `Deselect ${item.title}` : `Select ${item.title}`}
+          style={st.checkTouch}
+        >
+          <Icon name={selected ? "check-square" : "square"} size={22} color={selected ? colors.brand : colors.subtle} filled={selected} />
+        </Pressable>
+      ) : (
+        <Pressable
+          onPress={pop}
+          hitSlop={6}
+          testID={`toggle-${item.id}`}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done }}
+          accessibilityLabel={done ? `Mark ${item.title} not done` : `Mark ${item.title} done`}
+          style={st.checkTouch}
+        >
+          <Animated.View style={{ transform: [{ scale: scale.anim }] }}>
+            <Icon name={done ? "check-circle" : "circle"} size={22} color={done ? colors.ok : PRIORITY_COLOR[item.priority]} filled={done} />
+          </Animated.View>
+        </Pressable>
+      )}
+      <View style={{ flex: 1, gap: 4 }}>
+        <Pressable
+          testID={`task-row-${item.id}`}
+          onPress={() => (selectMode ? onToggleSelect() : router.push(`/task/${item.id}`))}
+          onLongPress={onLongPress}
+          delayLongPress={350}
+          accessibilityRole="button"
+          accessibilityLabel={item.title}
+          style={({ pressed }) => [{ flexDirection: "row", alignItems: "flex-start", gap: space.sm }, pressed && { opacity: 0.7 }]}
+        >
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[font.body, done && { textDecorationLine: "line-through", color: colors.subtle }]} numberOfLines={2}>
+              {item.title}
+            </Text>
+            {(item.checklist && item.checklist.total > 0) || item.subtasks.total > 0 || item.labels.length > 0 ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                {item.checklist && item.checklist.total > 0 ? <Text style={font.tiny}>{`${item.checklist.done}/${item.checklist.total}`}</Text> : null}
+                {item.subtasks.total > 0 ? <Text style={font.tiny}>{`${item.subtasks.done}/${item.subtasks.total} sub`}</Text> : null}
+                {item.labels.slice(0, 2).map((l) => <Badge key={l} label={l} />)}
+              </View>
+            ) : null}
+          </View>
+          {item.priority !== "none" ? <View style={[st.prioDot, { backgroundColor: PRIORITY_COLOR[item.priority] }]} /> : null}
+        </Pressable>
+        {!selectMode ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
+            <MiniAction icon="circle" label={item.statusName || (done ? "Done" : "Open")} onPress={() => onQuickAction("status")} testID={`task-quick-status-${item.id}`} />
+            <MiniAction icon="flag" label={prioInfo?.label ?? "Priority"} onPress={() => onQuickAction("priority")} testID={`task-quick-priority-${item.id}`} />
+            <MiniAction icon="calendar" label={due ? due.text : "Due date"} onPress={() => onQuickAction("due")} testID={`task-quick-due-${item.id}`} />
+            <MiniAction icon="user" label={item.assignee ? item.assignee.name : "Assign"} onPress={() => onQuickAction("assignee")} testID={`task-quick-assignee-${item.id}`} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -982,8 +1048,8 @@ const st = StyleSheet.create({
   },
   searchInput: { flex: 1, color: colors.fg, fontSize: 14, paddingVertical: 6 },
   rowWrap: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  rowMain: { flexDirection: "row", alignItems: "flex-start", gap: space.md, paddingHorizontal: space.lg, paddingVertical: 12, minHeight: TOUCH },
-  checkTouch: { minWidth: 28, minHeight: 28, alignItems: "center", justifyContent: "center", marginTop: 2 },
+  rowMain: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 10, minHeight: TOUCH },
+  checkTouch: { minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
   prioDot: { width: 8, height: 8, borderRadius: 4, marginTop: 8 },
   miniBtn: {
     flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, minHeight: 30,
@@ -1005,7 +1071,7 @@ const st = StyleSheet.create({
   },
   bulkBtn: {
     flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 12, minHeight: 40, borderRadius: radius.pill,
+    paddingHorizontal: 12, minHeight: TOUCH, borderRadius: radius.pill,
     borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated,
   },
   bulkBtnText: { color: colors.fg, fontSize: 13, fontWeight: "600" },

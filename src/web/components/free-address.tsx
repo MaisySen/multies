@@ -6,6 +6,7 @@ import { api, ApiError } from "@/web/lib/api";
 import { qk } from "@/web/lib/queries";
 import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Card } from "@/web/components/ui/misc";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { cn } from "@/web/lib/cn";
 
 export type FreeAddressInfo =
@@ -70,6 +71,13 @@ export function FreeAddressCard({ className, compact = false, onDone, onOpenInbo
   const d = info.data;
   const typed = local ?? (d && d.enabled ? d.suggestion : "");
   const check = useFreeAddressCheck(typed, !!d && d.enabled && d.available && !d.addresses[0]);
+  if (info.isError && !d) {
+    return (
+      <Card className={cn("p-4", className)} data-testid="free-address-error">
+        <LoadErrorInline onRetry={() => info.refetch()} />
+      </Card>
+    );
+  }
   if (!d || !d.enabled) return null;
   const mine = d.addresses[0];
   if (mine) {
@@ -88,6 +96,7 @@ export function FreeAddressCard({ className, compact = false, onDone, onOpenInbo
   const value = local ?? d.suggestion;
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (claim.isPending) return;
     setError(null);
     const v = value.trim().toLowerCase();
     if (v.length < 3) { setError("Use at least 3 letters or numbers."); return; }

@@ -127,7 +127,7 @@ export const PLANS: Record<PlanId, Plan> = {
   enterprise: {
     id: "enterprise",
     name: "Enterprise",
-    tagline: "For large organizations needing compliance, SSO, SCIM, and high scale.",
+    tagline: "For large organisations needing compliance, SSO, SCIM, and high scale.",
     priceMonthly: 149,
     limits: {
       domains: 250, mailboxes: 1000, aliases: 20_000, storagePerMailboxMb: 100 * GB, storageMb: 5000 * GB, dailySends: 100_000, seats: 1000,
@@ -145,7 +145,7 @@ export const PLANS: Record<PlanId, Plan> = {
   owner: {
     id: "owner",
     name: "Owner",
-    tagline: "Internal platform owner tier with all capabilities unlocked.",
+    tagline: "Internal platform owner tier with all capabilities included.",
     priceMonthly: 0,
     internal: true,
     limits: {
@@ -153,7 +153,7 @@ export const PLANS: Record<PlanId, Plan> = {
       agentInboxes: 1000, agentMessagesMonthly: 1_000_000, agentDailySends: 50_000, automationRunsMonthly: 1_000_000, agentMembers: 1000,
       toolRunsMonthly: 100_000, toolRunsDaily: 20_000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 250,
     },
-    features: ["All Enterprise capabilities unlocked", "Internal operator-managed capacity"],
+    features: ["All Enterprise capabilities included", "Internal operator-managed capacity"],
   },
 };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { quickRetry } from "@/web/lib/quick-retry-pol1"; // POL1
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -341,6 +341,7 @@ function ScheduleDialog({ open, onClose, onMade, webinar: startAsWebinar = false
   const [guests, setGuests] = useState("");
   const [repeat, setRepeat] = useState<RepeatState>(noRepeat);
   const [busy, setBusy] = useState(false);
+  const formId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -356,6 +357,7 @@ function ScheduleDialog({ open, onClose, onMade, webinar: startAsWebinar = false
   const isWebinar = webinar && webinarOn;
 
   const save = async (send: boolean) => {
+    if (busy) return;
     setBusy(true);
     try {
       const invitees = guests.split(/[\s,;]+/).map((g) => g.trim()).filter(Boolean);
@@ -377,8 +379,8 @@ function ScheduleDialog({ open, onClose, onMade, webinar: startAsWebinar = false
     } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onClose={onClose} title={isWebinar ? tr("meetings.schedule_a_webinar") : tr("meetings.schedule_a_meeting")} footer={hasGuests && !isWebinar ? <><Button variant="ghost" onClick={() => void save(false)} loading={busy}>{tr("meetings.save_without_inviting")}</Button><Button onClick={() => void save(true)} loading={busy}>{tr("meetings.save_and_send_invites")}</Button></> : <><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void save(false)} loading={busy}>{tr("meetings.save_without_inviting")}</Button></>}>
-      <div className="space-y-3">
+    <Dialog open={open} onClose={onClose} title={isWebinar ? tr("meetings.schedule_a_webinar") : tr("meetings.schedule_a_meeting")} footer={hasGuests && !isWebinar ? <><Button variant="ghost" onClick={() => void save(false)} loading={busy}>{tr("meetings.save_without_inviting")}</Button><Button type="submit" form={formId} loading={busy}>{tr("meetings.save_and_send_invites")}</Button></> : <><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button type="submit" form={formId} loading={busy}>{tr("meetings.save_without_inviting")}</Button></>}>
+      <form id={formId} onSubmit={(e) => { e.preventDefault(); void save(hasGuests && !isWebinar); }} className="space-y-3">
         <Field label={tr("common.title")}>{(fp) => (<Input {...fp} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={isWebinar ? tr("meetings.webinar") : tr("mywork.meeting")} />)}</Field>
         {webinarOn && (
           <div className="flex items-start justify-between gap-3 rounded-lg border border-line p-3" data-testid="schedule-webinar">
@@ -392,7 +394,7 @@ function ScheduleDialog({ open, onClose, onMade, webinar: startAsWebinar = false
         </div>
         <RepeatFields value={repeat} onChange={setRepeat} startDay={dayOfInput(at)} />
         <Field label={tr("tasks.guests")} hint={tr("meetings.email_addresses_separated_by_commas_each_gets_a")}>{(fp) => (<Input {...fp} value={guests} onChange={(e) => setGuests(e.target.value)} placeholder="maria@blueharbor.co" />)}</Field>
-      </div>
+      </form>
     </Dialog>
   );
 }
@@ -410,6 +412,9 @@ export function MeetingPage() {
   useEffect(() => { meetingPageOpened(id); return () => meetingPageClosed(id); }, [id]);
   const accountKept = useAccountKept();
   const [busy, setBusy] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState<"scheduled" | "ended" | "cancelled" | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
   const cfg = useConfig().data;
   // VID3: on a phone, videos recorded in the call wait here for a Save tap after hanging up.
@@ -436,31 +441,44 @@ export function MeetingPage() {
   };
   useJoinFromDock(!!m?.videoEnabled && m.status === "scheduled" && !call, () => void enter(), id); // Round 23 (?fromDock=1)
   const invite = async () => {
-    try { const r = await api.post<{ status: string }>(`/meetings/${id}/invite`, {}); toast.success(r.status === "sent" ? tr("meetings.invites_sent") : tr("meetings.invites_are_waiting_for_approval")); void qc.invalidateQueries({ queryKey: ["meeting", id] }); } catch (e) { showError(e as Error); }
+    if (inviting) return;
+    setInviting(true);
+    try { const r = await api.post<{ status: string }>(`/meetings/${id}/invite`, {}); toast.success(r.status === "sent" ? tr("meetings.invites_sent") : tr("meetings.invites_are_waiting_for_approval")); void qc.invalidateQueries({ queryKey: ["meeting", id] }); } catch (e) { showError(e as Error); } finally { setInviting(false); }
   };
   const setStatus = async (status: "scheduled" | "ended" | "cancelled") => {
+    if (updatingStatus) return;
+    if (status === "cancelled" && m) {
+      const ok = await confirm({
+        title: m.recurrence ? `Cancel series "${m.title}"?` : `Cancel "${m.title}"?`,
+        description: m.recurrence ? "This cancels every meeting in the series." : "This cancels the meeting for everyone.",
+        confirmLabel: m.recurrence ? tr("meetings.cancel_series") : tr("meetings.cancel_meeting"),
+      });
+      if (!ok) return;
+    }
+    setUpdatingStatus(status);
     try {
       await api.patch(`/meetings/${id}`, { status });
       void qc.invalidateQueries({ queryKey: ["meeting", id] });
       void qc.invalidateQueries({ queryKey: ["meetings"] });
       void qc.invalidateQueries({ queryKey: ["meetings", "upcoming"] });
-    } catch (e) { showError(e as Error); }
+    } catch (e) { showError(e as Error); } finally { setUpdatingStatus(null); }
   };
   const deleteMtg = async () => {
-    if (!m) return;
+    if (!m || deleting) return;
     const ok = await confirm({
       title: `Delete "${m.title}"?`,
       description: "This removes the meeting, its notes links, and its guest link.",
       confirmLabel: "Delete meeting",
     });
     if (!ok) return;
+    setDeleting(true);
     try {
       await api.del(`/meetings/${m.id}`);
       void qc.invalidateQueries({ queryKey: ["meetings"] });
       void qc.invalidateQueries({ queryKey: ["meetings", "upcoming"] });
       toast.success("Meeting deleted");
       navigate("/app/meetings");
-    } catch (e) { showError(e as Error); }
+    } catch (e) { showError(e as Error); } finally { setDeleting(false); }
   };
   if (!m) return q.error ? <Card data-testid="meeting-error"><OtherWorkspace error={q.error} /><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : <Skeleton className="h-40" />; // POL1
   if (call && call.view === "full") {
@@ -489,7 +507,7 @@ export function MeetingPage() {
     <div data-testid="meeting-page">
       {dialogs}
       {accountKept}
-      <PageHeader title={m.title} description={<>{when(m.startsAt)} · {m.durationMin} {tr("meetings.minutes_2")}{source && <> {tr("meetings.started_from")} <Link className="text-brand-hover hover:underline" to={source.to}>{source.label}</Link></>}</>}
+      <PageHeader title={m.title} description={<>{when(m.startsAt)} · {m.durationMin} {tr("meetings.minutes_2")}{source && <> {tr("meetings.started_from")} <Link className="text-brand-hover underline underline-offset-2" to={source.to}>{source.label}</Link></>}</>}
         actions={askOn ? <div className="flex flex-wrap items-center gap-2"><AskAboutButton kind="meetings" id={m.id} title={m.title} />{m.status === "scheduled" ? <Button className="max-sm:min-h-11" onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>}</div> : m.status === "scheduled" ? <Button className="max-sm:min-h-11" onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>} />
       {call && call.view === "dock" && (
         <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4" data-testid="meeting-minimized-banner">
@@ -515,7 +533,7 @@ export function MeetingPage() {
         <Card className="p-5">
           <h2 className="text-[13px] font-semibold">{tr("tasks.guests")}</h2>
           {m.invitees.length ? <ul className="mt-2 space-y-1 text-[13px]">{m.invitees.map((g) => <li key={g} className="flex items-center gap-2"><IconMail className="h-3.5 w-3.5 text-muted" />{g}</li>)}</ul> : <p className="mt-1 text-[13px] text-muted">{tr("meetings.no_guests_yet_share_the_link_or_schedule_with_gu")}</p>}
-          {m.invitees.length > 0 && m.status === "scheduled" && <div className="mt-3 flex items-center gap-3"><Button size="sm" variant="secondary" onClick={() => void invite()}>{m.invitesSentAt ? tr("meetings.send_invites_again") : tr("meetings.send_calendar_invites")}</Button>{m.invitesSentAt && <span className="text-[12px] text-subtle">{tr("mailfolder.sent")} {when(m.invitesSentAt)}</span>}</div>}
+          {m.invitees.length > 0 && m.status === "scheduled" && <div className="mt-3 flex items-center gap-3"><Button size="sm" variant="secondary" loading={inviting} disabled={inviting || !!updatingStatus} onClick={() => void invite()}>{m.invitesSentAt ? tr("meetings.send_invites_again") : tr("meetings.send_calendar_invites")}</Button>{m.invitesSentAt && <span className="text-[12px] text-subtle">{tr("mailfolder.sent")} {when(m.invitesSentAt)}</span>}</div>}
         </Card>
       </div>
       {webinarOn && <WebinarCard meetingId={m.id} status={m.status} />}
@@ -533,10 +551,10 @@ export function MeetingPage() {
       <div className="mt-4 flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" className="max-sm:min-h-11" onClick={() => setEditing(true)}><IconEdit className="h-4 w-4" />{m.recurrence ? tr("meetings.edit_series") : tr("meetings.edit")}</Button>
         <a href={`/api/meetings/${m.id}/ics`} download className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg max-sm:min-h-11"><IconDownload className="h-4 w-4" />{tr("meetings.calendar_file")}</a>
-        {m.status === "scheduled" && <><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void setStatus("ended")}>{tr("meetings.mark_as_ended")}</Button><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void setStatus("cancelled")}>{m.recurrence ? tr("meetings.cancel_series") : tr("meetings.cancel_meeting")}</Button></>}
+        {m.status === "scheduled" && <><Button size="sm" variant="ghost" className="max-sm:min-h-11" loading={updatingStatus === "ended"} disabled={!!updatingStatus || deleting} onClick={() => void setStatus("ended")}>{tr("meetings.mark_as_ended")}</Button><Button size="sm" variant="ghost" className="max-sm:min-h-11" loading={updatingStatus === "cancelled"} disabled={!!updatingStatus || deleting} onClick={() => void setStatus("cancelled")}>{m.recurrence ? tr("meetings.cancel_series") : tr("meetings.cancel_meeting")}</Button></>}
         {/* Review Z8: canReopen is false for a series between its meetings (it opens again on its own). */}
-        {(m.canReopen ?? m.status !== "scheduled") && (me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin") && <Button size="sm" variant="ghost" className="max-sm:min-h-11" data-testid="meeting-reopen" onClick={() => void setStatus("scheduled")}>{tr("meetings.reopen")}</Button>}
-        <Button size="sm" variant="ghost" className="text-bad hover:bg-bad/10 max-sm:min-h-11" data-testid="meeting-delete" onClick={() => void deleteMtg()}><IconTrash className="h-4 w-4" />Delete</Button>
+        {(m.canReopen ?? m.status !== "scheduled") && (me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin") && <Button size="sm" variant="ghost" className="max-sm:min-h-11" data-testid="meeting-reopen" loading={updatingStatus === "scheduled"} disabled={!!updatingStatus || deleting} onClick={() => void setStatus("scheduled")}>{tr("meetings.reopen")}</Button>}
+        <Button size="sm" variant="ghost" className="text-bad hover:bg-bad/10 max-sm:min-h-11" data-testid="meeting-delete" loading={deleting} disabled={deleting || !!updatingStatus} onClick={() => void deleteMtg()}><IconTrash className="h-4 w-4" />Delete</Button>
       </div>
       <MeetingNotes meetingId={m.id} />
       {meetTd3 && <MeetingSuggestions meetingId={m.id} />}
@@ -554,7 +572,9 @@ function EditMeetingDialog({ m, onClose, onSaved }: { m: Meeting; onClose: () =>
   const [guests, setGuests] = useState(() => m.invitees.join(", "));
   const [repeat, setRepeat] = useState<RepeatState>(() => repeatOf(m.recurrence));
   const [busy, setBusy] = useState(false);
+  const formId = useId();
   const save = async () => {
+    if (busy) return;
     setBusy(true);
     try {
       const startsAt = zonedInputToIso(at);
@@ -566,8 +586,8 @@ function EditMeetingDialog({ m, onClose, onSaved }: { m: Meeting; onClose: () =>
   };
   return (
     <Dialog open onClose={onClose} title={m.recurrence ? tr("meetings.edit_series") : tr("meetings.edit_meeting")} description={m.recurrence ? tr("meetings.changes_apply_to_every_meeting_in_the_series") : undefined}
-      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void save()} loading={busy}>{tr("common.save")}</Button></>}>
-      <div className="space-y-3">
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button type="submit" form={formId} loading={busy}>{tr("common.save")}</Button></>}>
+      <form id={formId} onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
         <Field label={tr("common.title")}>{(fp) => (<Input {...fp} value={title} onChange={(e) => setTitle(e.target.value)} />)}</Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_110px]">
           <Field label={`${m.recurrence ? "First meeting" : "Starts"} (${tz()})`}>{(fp) => (<Input {...fp} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />)}</Field>
@@ -575,7 +595,7 @@ function EditMeetingDialog({ m, onClose, onSaved }: { m: Meeting; onClose: () =>
         </div>
         <RepeatFields value={repeat} onChange={setRepeat} startDay={dayOfInput(at)} />
         <Field label={tr("tasks.guests")} hint={tr("meetings.email_addresses_separated_by_commas_each_gets_a")}>{(fp) => (<Input {...fp} value={guests} onChange={(e) => setGuests(e.target.value)} placeholder="maria@blueharbor.co" />)}</Field>
-      </div>
+      </form>
     </Dialog>
   );
 }

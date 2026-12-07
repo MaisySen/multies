@@ -196,6 +196,7 @@ export async function updateWebinar(deps: Deps, a: SuiteActor, meetingId: string
   if (patch.enabled) assertNotChatCall(m);
   if (!w) {
     if (patch.enabled === false) return getWebinar(deps, a, meetingId);
+    assertNotChatCall(m);
     if (m.status === "cancelled") throw new HttpError(409, "meeting_cancelled", "This meeting was cancelled.");
     const qa = await ensureQa(deps, a, m);
     await deps.db.insert(webinars).values({
@@ -490,8 +491,23 @@ export async function register(deps: Deps, slug: string, input: { name?: string;
   if (existing) {
     await deps.db.update(webinarRegistrations).set({ status: "registered", name, email, tokenHash, createdAt: now }).where(eq(webinarRegistrations.id, existing.id));
   } else {
-    await deps.db.insert(webinarRegistrations).values({ id: sortableId("wrg", now.getTime()), orgId: m.orgId, meetingId: m.id, name, email, emailKey: key, tokenHash, createdAt: now })
-      .onConflictDoNothing();
+    const inserted = await deps.db.insert(webinarRegistrations)
+      .values({ id: sortableId("wrg", now.getTime()), orgId: m.orgId, meetingId: m.id, name, email, emailKey: key, tokenHash, createdAt: now })
+      .onConflictDoNothing()
+      .returning({ id: webinarRegistrations.id });
+    if (!inserted.length) {
+      const conflict = await deps.db.select().from(webinarRegistrations)
+        .where(and(eq(webinarRegistrations.meetingId, m.id), eq(webinarRegistrations.emailKey, key))).get();
+      if (!conflict) throw new HttpError(409, "registration_conflict", "Please try registering again.");
+      if (conflict.status === "registered") {
+        await deps.db.update(webinarRegistrations).set({ tokenHash }).where(eq(webinarRegistrations.id, conflict.id));
+        tokenCache.clear();
+        await mailLink(deps, m, conflict.email, conflict.name, token, true);
+        return { status: "already" as const, message: "You're already registered. We sent your join link to that email again." };
+      }
+      await deps.db.update(webinarRegistrations).set({ status: "registered", name, email, tokenHash, createdAt: now }).where(eq(webinarRegistrations.id, conflict.id));
+      tokenCache.clear();
+    }
   }
   const mailed = await mailLink(deps, m, email, name, token, false);
   return { status: "registered" as const, joinUrl: joinUrl(deps, token), mailed };

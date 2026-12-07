@@ -52,6 +52,7 @@ export const PUBLIC_META: Record<string, PageMeta> = {
   "/forgot-password": { title: "Reset your password | Multies", description: "Get a link to set a new Multies password.", noindex: true },
   "/reset-password": { title: "Choose a new password | Multies", description: "Set a new password for your Multies account.", noindex: true },
   "/email-verified": { title: "Email verified | Multies", description: "Your email address is confirmed.", noindex: true },
+  "/oauth/authorize": { title: "Connect an app | Multies", description: "Review and approve an app connection request for your Multies workspace.", noindex: true },
   "/mnet/authorize": { title: "Connect Mnet | Multies", description: "Review a device approval request from Mnet.", noindex: true },
   "/mnet/devices": { title: "Mnet device approvals | Multies", description: "Manage your Mnet device approvals.", noindex: true },
   "/contact": { title: "Contact us | Multies", description: "Send the Multies team a message: questions, a demo for your team, or help moving your mail. We reply within one business day." },
@@ -98,6 +99,12 @@ export function metaFor(path: string): PageMeta {
   // R114: webinar registration, attendee and replay pages are real public pages; a shared registration link must not preview as not found.
   if (clean.startsWith("/w/")) {
     return { title: "Webinar | Multies", description: "Register for a webinar on Multies, then watch, ask questions and vote in polls from your own link.", noindex: true };
+  }
+  if (clean.startsWith("/i/")) {
+    return { title: "Invoice or quote | Multies", description: "View an invoice, quote or credit note shared with you on Multies.", noindex: true };
+  }
+  if (clean.startsWith("/dash/")) {
+    return { title: "Shared dashboard | Multies", description: "View a read only dashboard shared with you on Multies.", noindex: true };
   }
   if (clean === "/console" || clean.startsWith("/console/")) {
     return { title: "Operator console | Multies", description: "Multies platform operator console.", noindex: true };

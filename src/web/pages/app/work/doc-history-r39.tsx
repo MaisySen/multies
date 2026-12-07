@@ -14,6 +14,7 @@ import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { tone } from "@/web/components/app-bits";
@@ -186,6 +187,8 @@ export function DocHistoryPanel({ docId, open, onClose, currentText, beforeChang
               )}
               {list.isPending ? (
                 <div role="status" className="space-y-2 p-2" aria-label={tr("docs.loading_versions")}>{[0, 1, 2, 3].map((i) => <div key={i} className="flex items-center gap-2.5"><Skeleton className="h-7 w-7 rounded-full" /><div className="flex-1 space-y-1.5"><Skeleton className="h-3.5 w-2/3" /><Skeleton className="h-3 w-1/2" /></div></div>)}</div>
+              ) : list.isError ? (
+                <LoadError compact onRetry={() => list.refetch()} />
               ) : !versions.length ? (
                 <EmptyState icon={<IconHistory />} art={<HistoryArt />} title={tr("docs.no_earlier_versions_yet")} className="py-10"
                   body="A version is kept when a new editing session starts and before every restore. Save one now to mark this moment."
@@ -194,7 +197,7 @@ export function DocHistoryPanel({ docId, open, onClose, currentText, beforeChang
                 <ul role="listbox" aria-label={tr("docs.versions_newest_first")} className="space-y-0.5">
                   {versions.map((v) => (
                     <li key={v.id} role="presentation">
-                      <button id={`dver-${v.id}`} role="option" aria-selected={v.id === selected} data-testid="doc-version-row"
+                      <button type="button" id={`dver-${v.id}`} role="option" aria-selected={v.id === selected} data-testid="doc-version-row"
                         onClick={() => { setSelected(v.id); setPhoneDetail(true); }}
                         className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                           v.id === selected ? "bg-[color-mix(in_srgb,var(--color-brand)_12%,transparent)]" : "hover:bg-hover")}>
@@ -234,10 +237,16 @@ export function DocHistoryPanel({ docId, open, onClose, currentText, beforeChang
                     </div>
                   </div>
                   <div className="px-5 py-4">
-                    {detail.isPending ? <div className="space-y-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-4" style={{ width: `${90 - i * 12}%` }} />)}</div> : <DiffView ops={ops} />}
+                    {detail.isPending ? (
+                      <div className="space-y-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-4" style={{ width: `${90 - i * 12}%` }} />)}</div>
+                    ) : detail.isError ? (
+                      <LoadError compact onRetry={() => detail.refetch()} />
+                    ) : (
+                      <DiffView ops={ops} />
+                    )}
                   </div>
                 </div>
-              ) : !list.isPending && (
+              ) : !list.isPending && !list.isError && (
                 <p className="p-10 text-center text-[13px] text-subtle max-sm:hidden">{tr("docs.pick_a_version_to_see_what_changed_since")}</p>
               )}
             </section>

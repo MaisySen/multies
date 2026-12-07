@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCollapse } from "@/components/chrome";
-import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { NotificationBell } from "@/components/notification-bell";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -24,7 +24,8 @@ import type { ListFolder, MessageSummary } from "@/api/types";
 import { colors, radius, space, TOUCH } from "@/theme";
 import { tr } from "@/i18n";
 import { BulkBar, FolderSheet, SelectableRow } from "@/components/mail-bulk";
-import { BULK_MAX, allPickedOf, toggleId } from "@/lib/mpar3";
+import { BULK_MAX, allPickedOf, toggleId, type BulkAction } from "@/lib/mpar3";
+import { UNDO_WINDOW_MS } from "@/lib/swipe";
 import { displayName } from "@/lib/format";
 
 type View_ = ListFolder | "snoozed";
@@ -60,6 +61,14 @@ function InboxBody() {
   const [picking, setPicking] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const pickedRef = useRef<string[]>([]);
+  useEffect(() => { pickedRef.current = picked; }, [picked]);
+  const [bulkUndo, setBulkUndo] = useState<{ key: string; rowId: string; label: string; at: number; ids: string[]; inverse: BulkAction } | null>(null);
+  useEffect(() => {
+    if (!bulkUndo) return;
+    const t = setTimeout(() => setBulkUndo(null), UNDO_WINDOW_MS);
+    return () => clearTimeout(t);
+  }, [bulkUndo]);
   const endSelect = () => { setSelecting(false); setPicked([]); };
   const setFolder = (f: View_) => { setLabel(null); setRemote(null); endSelect(); setFolderRaw(f); };
   // PRIV1b (P57): a new tab or mailbox ends the selection and leaves a connected folder, as the folder picker does,
@@ -82,7 +91,7 @@ function InboxBody() {
   const overview = useOverview();
   const agents = useAgents();
   const offline = useOffline();
-  const { mode } = useSession();
+  const { mode, transport } = useSession();
   // R31: swipe right to archive, left to snooze, long-press for every action. Swiped rows hide at once with Undo.
   const undo = useUndoQueue();
   const collapse = useCollapse(); // R34: large title folds on scroll
@@ -98,6 +107,39 @@ function InboxBody() {
   const backNow = (scheduleId: string) => undo.push(scheduleId, tr("m.inbox.back_in_inbox"), () => mm.unsnooze.mutate(scheduleId, { onError: () => { warning(); } }));
   const tabName = tabs.find((t) => t.id === current)?.name ?? "";
   const allPicked = allPickedOf(picked.length, rows.length);
+  const handleBulkUndoable = (n: number, action: BulkAction) => {
+    const targetIds = [...pickedRef.current];
+    if (!targetIds.length) return;
+    const inverse: BulkAction | null =
+      action === "trash" ? (folder === "archive" ? "archive" : "inbox")
+      : action === "archive" ? "inbox"
+      : action === "read" ? "unread"
+      : action === "unread" ? "read"
+      : action === "star" ? "unstar"
+      : action === "unstar" ? "star"
+      : action === "move" && folder === "inbox" ? "inbox"
+      : null;
+    if (!inverse) return;
+    const verb =
+      action === "trash" ? "Moved to trash"
+      : action === "archive" ? "Archived"
+      : action === "read" ? "Marked read"
+      : action === "unread" ? "Marked unread"
+      : action === "move" ? "Moved"
+      : "Updated";
+    setBulkUndo({ key: `bulk#${Date.now()}`, rowId: "bulk", label: `${verb} (${n})`, at: Date.now(), ids: targetIds, inverse });
+  };
+  const undoBulk = async (item: NonNullable<typeof bulkUndo>) => {
+    setBulkUndo(null);
+    try {
+      await transport.request("POST", "/mail/messages/bulk", { ids: item.ids, action: item.inverse });
+      void list.refetch();
+      void overview.refetch();
+    } catch (e) {
+      warning();
+      Alert.alert("Couldn't undo", e instanceof Error ? e.message : tr("m.bulk.failed"));
+    }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -186,8 +228,15 @@ function InboxBody() {
       )}
       </>)}
       {actions.sheets}
-      <UndoToast pending={undo.newest} onUndo={undo.undo} bottom={space.lg + 64} />
-      {selecting ? <BulkBar ids={picked} mailbox={overview.data?.find((m) => m.id === (remote?.mailboxId ?? mailboxId)) ?? (connected.length === 1 && remote ? connected[0] : undefined)} onDone={endSelect} /> : null}
+      <UndoToast
+        pending={undo.newest ?? bulkUndo}
+        onUndo={(key) => {
+          if (bulkUndo && key === bulkUndo.key) void undoBulk(bulkUndo);
+          else undo.undo(key);
+        }}
+        bottom={space.lg + 64}
+      />
+      {selecting ? <BulkBar ids={picked} mailbox={overview.data?.find((m) => m.id === (remote?.mailboxId ?? mailboxId)) ?? (connected.length === 1 && remote ? connected[0] : undefined)} onDone={endSelect} confirmTrash onUndoable={handleBulkUndoable} /> : null}
       {picking ? (
         <FolderSheet visible onClose={() => setPicking(false)} mailboxes={connected} current={remote ? `${remote.mailboxId}|${remote.key}` : null}
           onPick={(mb, key, name) => { setPicking(false); setLabel(null); endSelect(); setRemote({ mailboxId: mb, key, name }); setFolderRaw("inbox"); }} />

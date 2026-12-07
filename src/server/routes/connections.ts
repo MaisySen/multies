@@ -49,6 +49,9 @@ export function connectionRoutes() {
   const run = async <T>(fn: () => Promise<T>) => {
     try { return await fn(); } catch (err) { if (err instanceof ConnectFailed) throw failed(err.problem); throw err; }
   };
+  const logSyncError = (deps: AppEnv["Variables"]["deps"], connectionId: string) => (err: unknown) => {
+    deps.log?.warn("mail_sync.failed", { connection: connectionId, error: err instanceof Error ? err.message : String(err) });
+  };
   return new Hono<AppEnv>()
     .use("*", requireAuth)
     .get("/", async (c) => c.json({
@@ -137,8 +140,8 @@ export function connectionRoutes() {
       if (result.more && !result.skipped) {
         const chainMs = deps.config.mailConnect.chainMs;
         const next: Promise<unknown> = deps.dispatchMailSync
-          ? deps.dispatchMailSync(conn.id).catch(() => undefined)
-          : chainMs > 0 ? new Promise((res) => setTimeout(res, chainMs)).then(() => syncAndChain(deps, conn.id)).catch(() => undefined) : Promise.resolve();
+          ? deps.dispatchMailSync(conn.id).catch(logSyncError(deps, conn.id))
+          : chainMs > 0 ? new Promise((res) => setTimeout(res, chainMs)).then(() => syncAndChain(deps, conn.id)).catch(logSyncError(deps, conn.id)) : Promise.resolve();
         try { c.executionCtx.waitUntil(next); } catch { void next; }
       }
       const fresh = (await openableConnections(deps, auth)).find((x) => x.id === conn.id);
@@ -150,7 +153,7 @@ export function connectionRoutes() {
       const b = await parseBody(c, z.object({ paused: z.boolean() }));
       const conn = await connectionFor(deps, auth, c.req.param("id"), "run"); // PRIV1b (P14)
       await setBackfillPaused(deps, conn.id, b.paused);
-      if (!b.paused && deps.dispatchMailSync) { try { c.executionCtx.waitUntil(deps.dispatchMailSync(conn.id).catch(() => undefined)); } catch { /* Node: the next scheduled pass */ } }
+      if (!b.paused && deps.dispatchMailSync) { try { c.executionCtx.waitUntil(deps.dispatchMailSync(conn.id).catch(logSyncError(deps, conn.id))); } catch { /* Node: the next scheduled pass */ } }
       const fresh = (await openableConnections(deps, auth)).find((x) => x.id === conn.id);
       return c.json({ connection: fresh });
     })
@@ -165,7 +168,8 @@ export function connectionRoutes() {
       const { deps, auth } = c.var;
       const out = await setFolderSync(deps, auth, c.req.param("id"), b.path, b.sync);
       if (b.sync) {
-        const work = (deps.dispatchMailSync ? deps.dispatchMailSync(c.req.param("id")) : syncConnection(deps, c.req.param("id"))).catch(() => undefined);
+        const connId = c.req.param("id");
+        const work = (deps.dispatchMailSync ? deps.dispatchMailSync(connId) : syncConnection(deps, connId)).catch(logSyncError(deps, connId));
         let waitUntil: ((p: Promise<unknown>) => void) | undefined;
         try { const ctx = c.executionCtx; waitUntil = ctx.waitUntil.bind(ctx); } catch { waitUntil = undefined; }
         if (waitUntil) waitUntil(work); else await work;
@@ -196,7 +200,7 @@ export function connectionRoutes() {
         const done = await oauthFinish(deps, auth, p, code, state);
         const conn = await createConnection(deps, auth, { email: done.email, password: done.refreshToken, preset: done.preset }, { secret: done.refreshToken, authKind: "oauth" });
         await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "mailbox.oauth_connected", targetType: "mailbox", targetId: conn.mailboxId, metadata: { provider: p } });
-        if (deps.dispatchMailSync) await deps.dispatchMailSync(conn.id).catch(() => undefined);
+        if (deps.dispatchMailSync) await deps.dispatchMailSync(conn.id).catch(logSyncError(deps, conn.id));
         return back({ connected: conn.email });
       } catch (err) {
         return back({ error: err instanceof HttpError ? err.message : "The sign in didn't finish. Try again." });

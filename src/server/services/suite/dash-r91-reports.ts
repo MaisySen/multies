@@ -151,7 +151,7 @@ export async function unsubscribe(deps: Deps, reportId: string, email: string, t
 
 // ---------------------------------------------------------------- PDF and mail
 
-const latin = (s: string) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
+const latin = (s: string) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...").replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
 
 /** A one or more page A4 PDF: name, time, then each card's number or top groups. */
 export async function reportPdf(d: PublicDashboard, when: string): Promise<Uint8Array> {

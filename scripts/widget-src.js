@@ -8,7 +8,7 @@
   var base = new URL(s.src).origin;
   var api = base + "/api/widget/" + encodeURIComponent(key);
   var store = "mq_chat_" + key;
-  var st = { open: false, cfg: null, token: null, last: 0, msgs: {}, timer: 0, typingAt: 0, mode: "chat", asked: false, status: "open" };
+  var st = { open: false, cfg: null, cfgBusy: false, cfgErr: false, token: null, last: 0, msgs: {}, timer: 0, typingAt: 0, mode: "chat", asked: false, status: "open", sending: false };
   try { var saved = JSON.parse(localStorage.getItem(store) || "null"); if (saved && saved.token) st.token = saved.token; } catch (_e) { /* private mode */ }
 
   var host = document.createElement("div");
@@ -53,7 +53,7 @@
     ".ft{border-top:1px solid var(--ln);padding:10px;display:flex;gap:8px;align-items:flex-end}",
     "textarea,input{width:100%;border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:14px;background:var(--bg);color:var(--fg);resize:none}",
     "textarea{min-height:44px;max-height:120px}label{display:block;font-size:12.5px;font-weight:600;margin:10px 0 4px}",
-    ".b{min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--c);color:var(--i);font-weight:600;cursor:pointer;font-size:14px}",
+    ".b{min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--c);color:var(--i);font-weight:600;cursor:pointer;font-size:14px}.b:disabled{opacity:.55;cursor:default}",
     ".ghost{background:transparent;color:var(--fg);border:1px solid var(--ln);font-weight:500}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}",
     ".form{padding:14px;overflow-y:auto;flex:1}.sug p{margin:8px 0 2px;font-size:12.5px;color:var(--mu)}.sug a{display:block;padding:6px 0;color:var(--fg);font-size:13.5px;text-decoration:underline}.err{color:#b91c1c;font-size:12.5px;margin:6px 0 0;min-height:0}.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}",
     ".card{align-self:stretch;border:1px solid var(--ln);border-radius:12px;padding:10px 12px}",
@@ -68,7 +68,7 @@
   fab.innerHTML = '<svg width="26" height="26" viewBox="0 0 256 256" aria-hidden="true" fill="currentColor"><path d="M128 24a104 104 0 0 0-91.8 152.9l-11.4 34a16 16 0 0 0 20.3 20.3l34-11.4A104 104 0 1 0 128 24Z"/></svg>';
   host.style.setProperty("--c", "#4338ca"); host.style.setProperty("--i", "#ffffff");
   root.appendChild(fab);
-  var panel = null, log = null, typingEl = null, input = null, errEl = null;
+  var panel = null, log = null, typingEl = null, input = null, sendBtn = null, errEl = null;
 
   function setColor(c) { host.style.setProperty("--c", c); host.style.setProperty("--i", ink(c)); }
   function save() { try { localStorage.setItem(store, JSON.stringify({ token: st.token })); } catch (_e) { /* ignore */ } }
@@ -80,10 +80,22 @@
     if (panel) panel.hidden = true;
     clearTimeout(st.timer); fab.focus();
   }
+  function loadConfig() {
+    if (st.cfgBusy) return;
+    st.cfgBusy = true;
+    if (panel) { panel.remove(); panel = null; }
+    req("GET", "/config").then(function (cfg) {
+      st.cfgBusy = false; st.cfgErr = false; st.cfg = cfg; setColor(cfg.color || "#4338ca");
+      if (st.open) build();
+    }).catch(function (e) {
+      st.cfgBusy = false; st.cfgErr = true;
+      if (st.open) buildError(e.message);
+    });
+  }
   function open() {
     st.open = true; fab.setAttribute("aria-expanded", "true"); fab.setAttribute("aria-label", "Close chat");
-    if (panel) { panel.hidden = false; focusFirst(); poll(); return; }
-    req("GET", "/config").then(function (cfg) { st.cfg = cfg; setColor(cfg.color || "#4338ca"); build(); }).catch(function (e) { buildError(e.message); });
+    if (panel && !st.cfgErr) { panel.hidden = false; focusFirst(); poll(); return; }
+    loadConfig();
   }
   function focusFirst() { var f = panel && panel.querySelector("textarea,input:not(.hp),button.b"); if (f) f.focus(); }
   function header() {
@@ -100,7 +112,8 @@
   }
   function buildError(msg) {
     st.cfg = st.cfg || { title: "Chat", online: false };
-    shell([header(), el("div", { "class": "form" }, [el("p", { text: msg || "The chat is not available right now." })])]);
+    var retryBtn = el("button", { "class": "b", type: "button", text: "Try again", onclick: function () { retryBtn.disabled = true; loadConfig(); } });
+    shell([header(), el("div", { "class": "form" }, [el("p", { role: "alert", text: msg || "The chat is not available right now." }), el("div", { "class": "row" }, [retryBtn])])]);
   }
   function build() {
     if (st.token) return chatView();
@@ -116,24 +129,31 @@
     errEl = el("p", { "class": "err", role: "alert" });
     var hp = el("input", { "class": "hp", tabindex: "-1", "aria-hidden": "true", autocomplete: "off", id: "mq-hp" });
     var intro = chosen ? "Leave a message and we will reply by email." : "We are away right now. Leave a message and we will reply by email.";
-    var form = el("form", { "class": "form", novalidate: "" }, [el("p", { text: intro })].concat(field("mq-n", "Name", "text", false, "name"), field("mq-e", "Email", "email", true, "email"), field("mq-m", "Message", "area", true), [hp, errEl, el("div", { "class": "row" }, [el("button", { "class": "b", type: "submit", text: "Send message" })])]));
+    var btn = el("button", { "class": "b", type: "submit", text: "Send message" });
+    var busy = false;
+    var form = el("form", { "class": "form", novalidate: "" }, [el("p", { text: intro })].concat(field("mq-n", "Name", "text", false, "name"), field("mq-e", "Email", "email", true, "email"), field("mq-m", "Message", "area", true), [hp, errEl, el("div", { "class": "row" }, [btn])]));
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (busy) return;
+      errEl.textContent = "";
       var email = root.getElementById ? root.getElementById("mq-e").value : form.querySelector("#mq-e").value;
       var text = form.querySelector("#mq-m").value;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { errEl.textContent = "Add your email so we can reply."; return; }
       if (!text.trim()) { errEl.textContent = "Write a message first."; return; }
+      busy = true; btn.disabled = true;
       req("POST", "/chats", { name: form.querySelector("#mq-n").value, email: email, text: text, page: location.href, hp: hp.value, offline: true }).then(function (r) {
         st.token = r.token; save();
         shell([header(), el("div", { "class": "form" }, [el("p", { role: "status", text: "Thanks. Your message reached the team and we will reply to " + email + "." })])]);
-      }).catch(function (er) { errEl.textContent = er.message; });
+      }).catch(function (er) { busy = false; btn.disabled = false; errEl.textContent = er.message; });
     });
     shell([header(), form]);
   }
   function startForm() {
     errEl = el("p", { "class": "err", role: "alert" });
     var sug = el("div", { "class": "sug", "aria-live": "polite" }); // R122: help center articles that may answer it
-    var form = el("form", { "class": "form", novalidate: "" }, [el("p", { text: st.cfg.greeting })].concat(field("mq-n", "Name", "text", false, "name"), field("mq-e", "Email", "email", true, "email"), field("mq-m", "Message", "area", true), [sug, errEl, el("div", { "class": "row" }, [el("button", { "class": "b", type: "submit", text: "Start chat" })])]));
+    var btn = el("button", { "class": "b", type: "submit", text: "Start chat" });
+    var busy = false;
+    var form = el("form", { "class": "form", novalidate: "" }, [el("p", { text: st.cfg.greeting })].concat(field("mq-n", "Name", "text", false, "name"), field("mq-e", "Email", "email", true, "email"), field("mq-m", "Message", "area", true), [sug, errEl, el("div", { "class": "row" }, [btn])]));
     var sugT = 0, sugQ = "";
     form.querySelector("#mq-m").addEventListener("input", function (e) {
       var v = e.target.value.trim();
@@ -152,12 +172,15 @@
     });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (busy) return;
+      errEl.textContent = "";
       var email = form.querySelector("#mq-e").value, text = form.querySelector("#mq-m").value;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { errEl.textContent = "Add your email to start the chat."; return; }
       if (!text.trim()) { errEl.textContent = "Write a message first."; return; }
+      busy = true; btn.disabled = true;
       req("POST", "/chats", { name: form.querySelector("#mq-n").value, email: email, text: text, page: location.href }).then(function (r) {
         st.token = r.token; save(); st.asked = true; chatView(); render(r);
-      }).catch(function (er) { errEl.textContent = er.message; });
+      }).catch(function (er) { busy = false; btn.disabled = false; errEl.textContent = er.message; });
     });
     shell([header(), form]);
   }
@@ -173,7 +196,8 @@
       var t = Date.now();
       if (st.token && t - st.typingAt > 3000) { st.typingAt = t; req("POST", "/chats/me/typing").catch(function () {}); }
     });
-    var foot = el("div", { "class": "ft" }, [input, el("button", { "class": "b", type: "button", onclick: send, text: "Send" })]);
+    sendBtn = el("button", { "class": "b", type: "button", onclick: send, text: "Send" });
+    var foot = el("div", { "class": "ft" }, [input, sendBtn]);
     var leave = st.cfg.online && !st.token ? el("div", { style: "padding:0 14px 8px" }, [el("button", { "class": "b ghost", type: "button", onclick: function () { offlineForm(true); }, text: "Leave a message instead" })]) : null;
     shell([header(), log, typingEl, errEl, leave, foot]);
     if (st.token) poll();
@@ -188,21 +212,43 @@
   function csatCard() {
     var card = el("div", { "class": "card" }, [el("p", { style: "margin:0", text: "How did we do?" })]);
     var row = el("div", { "class": "row", role: "group", "aria-label": "Your rating" });
+    var btns = [], busy = false;
     [["great", "Great"], ["okay", "Okay"], ["bad", "Not good"]].forEach(function (o) {
-      row.appendChild(el("button", { "class": "b ghost", type: "button", text: o[1], onclick: function () {
-        req("POST", "/chats/me/rating", { rating: o[0] }).then(function () { card.replaceChildren(el("p", { style: "margin:0", role: "status", text: "Thanks for telling us." })); }).catch(function (e) { errEl.textContent = e.message; });
-      } }));
+      var b = el("button", { "class": "b ghost", type: "button", text: o[1], onclick: function () {
+        if (busy) return;
+        busy = true;
+        btns.forEach(function (x) { x.disabled = true; });
+        req("POST", "/chats/me/rating", { rating: o[0] }).then(function () {
+          card.replaceChildren(el("p", { style: "margin:0", role: "status", text: "Thanks for telling us." }));
+        }).catch(function (e) {
+          busy = false;
+          btns.forEach(function (x) { x.disabled = false; });
+          errEl.textContent = e.message;
+        });
+      } });
+      btns.push(b);
+      row.appendChild(b);
     });
     card.appendChild(row);
     return card;
   }
   function emailCard() {
     var inp = el("input", { type: "email", autocomplete: "email", "aria-label": "Your email", placeholder: "you@example.com" });
+    var busy = false;
+    var btn = el("button", { "class": "b", type: "button", text: "Save email", onclick: function () {
+      if (busy) return;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inp.value)) { errEl.textContent = "That email does not look right."; return; }
+      errEl.textContent = "";
+      busy = true; btn.disabled = true; inp.disabled = true;
+      req("POST", "/chats/me/email", { email: inp.value }).then(function () {
+        card.replaceChildren(el("p", { style: "margin:0", role: "status", text: "Thanks. We will reply there if you leave." }));
+      }).catch(function (e) {
+        busy = false; btn.disabled = false; inp.disabled = false;
+        errEl.textContent = e.message;
+      });
+    } });
     var card = el("div", { "class": "card" }, [el("p", { style: "margin:0 0 6px", text: "Leave your email in case we reply after you go." }), inp,
-      el("div", { "class": "row" }, [el("button", { "class": "b", type: "button", text: "Save email", onclick: function () {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inp.value)) { errEl.textContent = "That email does not look right."; return; }
-        req("POST", "/chats/me/email", { email: inp.value }).then(function () { card.replaceChildren(el("p", { style: "margin:0", role: "status", text: "Thanks. We will reply there if you leave." })); }).catch(function (e) { errEl.textContent = e.message; });
-      } })])]);
+      el("div", { "class": "row" }, [btn])]);
     return card;
   }
   function render(r) {
@@ -217,15 +263,18 @@
     log.scrollTop = log.scrollHeight;
   }
   function send() {
+    if (st.sending) return;
     var text = input.value.trim();
     if (!text) return;
+    st.sending = true;
     errEl.textContent = "";
     input.disabled = true;
+    if (sendBtn) sendBtn.disabled = true;
     var p = st.token ? req("POST", "/chats/me/messages", { text: text }) : req("POST", "/chats", { text: text, page: location.href }).then(function (r) { st.token = r.token; save(); return r; });
     p.then(function (r) { input.value = ""; render(r); schedule(); }).catch(function (e) {
       if (e.status === 401) { st.token = null; save(); }
       errEl.textContent = e.message;
-    }).then(function () { input.disabled = false; input.focus(); });
+    }).then(function () { st.sending = false; input.disabled = false; if (sendBtn) sendBtn.disabled = false; input.focus(); });
   }
   function schedule() { clearTimeout(st.timer); if (st.open && st.token) st.timer = setTimeout(poll, document.hidden ? 15000 : 3000); }
   function poll() {

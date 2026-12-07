@@ -42,7 +42,7 @@ const deeper: { id: string; kicker: string; title: string; body: string; shot?: 
     id: "work",
     kicker: "Work",
     title: "Turn email into work, without another app.",
-    body: "Organize tasks in Team Spaces and Company Lobby across boards, sprints, docs, and calls.",
+    body: "Organise tasks in Team Spaces and Company Lobby across boards, sprints, docs, and calls.",
     shot: { name: "tasks", alt: "A Multies project board with task cards in columns." },
     points: [
       "Boards, lists, sprints, calendar, timeline, My Day, custom fields, and automations.",
@@ -185,7 +185,7 @@ export function Landing() {
           {/* R60 (trust): try it without a client mailbox, stated where people decide. */}
           <p className="mt-1 text-xs text-subtle" data-testid="hero-safe-trial">
             {tr("landing.testing_first_use_the_live_demo_or_a_free_test_a")}{" "}
-            <Link to="/trust#try" className="font-medium text-brand-hover hover:underline">{tr("landing.how_to_try_it_safely")}</Link>
+            <Link to="/trust#try" className="font-medium text-brand-hover underline underline-offset-2">{tr("landing.how_to_try_it_safely")}</Link>
           </p>
           {demo.paused ? <div className="mx-auto mt-4 max-w-lg"><DemoPausedNote /></div> : null}
         </div>
@@ -267,7 +267,7 @@ export function Landing() {
         <div className="mx-auto max-w-6xl px-5 py-20 sm:py-24">
           <h2 id="stack-title" className="text-3xl font-semibold tracking-tight sm:text-4xl">What a five-person team pays a year for email</h2>
           <p className="mt-3 max-w-2xl text-muted">Most email suites charge per person, every month. Multies Free is A$0 for up to 3 people, or A$30 a year with one Mailbox pack for up to 8 people.</p>
-          <div className="mt-8 overflow-x-auto rounded-xl border border-line" tabIndex={0} role="region" aria-labelledby="stack-title">
+          <div className="mt-8 overflow-x-auto rounded-xl border border-line" tabIndex={0} role="region" aria-label="Five-person email cost comparison table">
             <table className="w-full min-w-[28rem] text-left text-sm" data-testid="stack-maths">
               <thead>
                 <tr className="border-b border-line bg-surface/60">
@@ -318,9 +318,9 @@ export function Landing() {
             ))}
           </dl>
           <p className="mt-6 text-sm text-muted">
-            More detail: <Link to="/trust" className="font-medium text-brand-hover hover:underline">Trust</Link>
+            More detail: <Link to="/trust" className="font-medium text-brand-hover underline underline-offset-2">Trust</Link>
             <span aria-hidden> · </span>
-            <Link to="/pricing" className="font-medium text-brand-hover hover:underline">Pricing</Link>
+            <Link to="/pricing" className="font-medium text-brand-hover underline underline-offset-2">Pricing</Link>
           </p>
         </div>
       </section>

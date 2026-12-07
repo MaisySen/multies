@@ -29,6 +29,7 @@ import { nodeSocketOpenerLazy } from "./default-socket";
 import { classifyProblem, ConnectFailed } from "./problems";
 import { smtpVerify } from "./smtp";
 import { backfillProgress } from "./backfill-progress";
+import { oauthAvailable } from "./oauth";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
 
 /** The shared domain row every connected mailbox sits on. Never resolvable, never sent from. */
@@ -96,12 +97,12 @@ export async function testSettings(deps: Deps, s: Pick<ResolvedSettings, "preset
     const session = await imapConnector(deps)(s.imap, imapAuth, imapOpts(deps));
     try { await session.folders(); } finally { await session.close(); }
   } catch (err) {
-    throw failedTest(deps, classifyProblem(err, "imap", s.preset, s.imap.host), s.preset);
+    throw failedTest(deps, classifyProblem(err, "imap", s.preset, s.imap.host, { microsoftOauth: oauthAvailable(deps).includes("microsoft") }), s.preset);
   }
   try {
     await smtpVerify(socketOpener(deps), s.smtp, { user: s.username, secret: auth.secret, xoauth2: auth.xoauth2 });
   } catch (err) {
-    throw failedTest(deps, classifyProblem(err, "smtp", s.preset, s.smtp.host), s.preset);
+    throw failedTest(deps, classifyProblem(err, "smtp", s.preset, s.smtp.host, { microsoftOauth: oauthAvailable(deps).includes("microsoft") }), s.preset);
   }
 }
 

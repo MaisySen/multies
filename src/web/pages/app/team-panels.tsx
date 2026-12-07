@@ -12,6 +12,7 @@ import { Button } from "@/web/components/ui/button";
 import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { UpgradeGate } from "@/web/components/upgrade-gate";
 import { timeAgo } from "@/web/lib/format";
 import {
@@ -115,10 +116,10 @@ export function TeamStructurePanel({
       </Card>
     );
   }
-  if (unitsQuery.error) {
+  if (unitsQuery.isError) {
     return (
-      <Card className="p-6 text-sm text-bad" data-testid="team-structure-panel">
-        {unitsQuery.error.message}
+      <Card className="p-6" data-testid="team-structure-panel">
+        <LoadFailure block error={unitsQuery.error} onRetry={() => unitsQuery.refetch()} />
       </Card>
     );
   }
@@ -207,7 +208,8 @@ export function TeamStructurePanel({
                         </Button>
                         <ConfirmButton
                           armedLabel="Delete?"
-                          loading={delUnit.isPending}
+                          loading={delUnit.isPending && delUnit.variables === u.id}
+                          disabled={delUnit.isPending}
                           onConfirm={() => delUnit.mutate(u.id)}
                           aria-label={`Delete ${u.name}`}
                         >
@@ -429,6 +431,8 @@ function UnitMembersDialog({
 
         {list.isPending ? (
           <Skeleton className="h-24" />
+        ) : list.isError ? (
+          <LoadFailure error={list.error} onRetry={() => list.refetch()} />
         ) : !(list.data ?? []).length ? (
           <p className="text-sm text-muted">No members in this unit yet.</p>
         ) : (
@@ -442,7 +446,13 @@ function UnitMembersDialog({
                   </div>
                   <p className="truncate text-xs text-muted">{m.email}</p>
                 </div>
-                <Button size="sm" variant="secondary" loading={remove.isPending} onClick={() => remove.mutate(m.userId)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={remove.isPending && remove.variables === m.userId}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(m.userId)}
+                >
                   Remove
                 </Button>
               </li>
@@ -506,10 +516,10 @@ export function TeamLicencesPanel({
       </Card>
     );
   }
-  if (licencesQuery.error) {
+  if (licencesQuery.isError) {
     return (
-      <Card className="p-6 text-sm text-bad" data-testid="team-licences-panel">
-        {licencesQuery.error.message}
+      <Card className="p-6" data-testid="team-licences-panel">
+        <LoadFailure block error={licencesQuery.error} onRetry={() => licencesQuery.refetch()} />
       </Card>
     );
   }
@@ -664,10 +674,10 @@ export function TeamGuestsPanel({ myRole }: { myRole: Role }) {
       </Card>
     );
   }
-  if (guestsQuery.error) {
+  if (guestsQuery.isError) {
     return (
-      <Card className="p-6 text-sm text-bad" data-testid="team-guests-panel">
-        {guestsQuery.error.message}
+      <Card className="p-6" data-testid="team-guests-panel">
+        <LoadFailure block error={guestsQuery.error} onRetry={() => guestsQuery.refetch()} />
       </Card>
     );
   }
@@ -752,7 +762,8 @@ export function TeamGuestsPanel({ myRole }: { myRole: Role }) {
                   </label>
                   <ConfirmButton
                     armedLabel="Revoke?"
-                    loading={revokeOne.isPending}
+                    loading={revokeOne.isPending && revokeOne.variables === g.id}
+                    disabled={revokeOne.isPending}
                     onConfirm={() => revokeOne.mutate(g.id)}
                     aria-label={`Revoke guest ${g.email}`}
                   >

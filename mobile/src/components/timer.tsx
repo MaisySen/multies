@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
+import { showAlert } from "@/lib/web-alert";
 import { router } from "expo-router";
 import { Button, Field, Icon } from "@/components/ui";
 import { useRunningTimer, useTimerMutations } from "@/lib/queries";
@@ -23,7 +24,7 @@ export function TimerChip() {
         <Text style={{ color: colors.fg, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{clock(elapsed(run, now))}</Text>
         <Text style={{ color: colors.fg, flex: 1 }} numberOfLines={1}>{label}</Text>
       </Pressable>
-      <Pressable onPress={() => stop.mutate(undefined, { onError: (e) => Alert.alert("The timer didn't stop", e.message) })} disabled={stop.isPending}
+      <Pressable onPress={() => stop.mutate(undefined, { onError: (e) => showAlert("The timer didn't stop", e.message) })} disabled={stop.isPending}
         accessibilityRole="button" accessibilityLabel="Stop the timer" testID="timer-chip-stop"
         style={{ minHeight: 44, minWidth: 64, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: space.md }}>
         <Icon name="square" size={14} color={colors.brand} />
@@ -48,15 +49,15 @@ export function TaskTime({ task, detail }: { task: Task; detail: TaskView }) {
   const stopped = (detail.time?.entries ?? []).filter((e) => !e.running).reduce((n, e) => n + e.seconds, 0);
   const total = detail.time ? stopped + (mine ? elapsed(mine, now) : 0) : null;
 
-  const start = () => m.start.mutate({ taskId: task.id }, { onError: (e) => Alert.alert("The timer didn't start", e.message) });
-  const stop = () => m.stop.mutate(undefined, { onError: (e) => Alert.alert("The timer didn't stop", e.message) });
+  const start = () => m.start.mutate({ taskId: task.id }, { onError: (e) => showAlert("The timer didn't start", e.message) });
+  const stop = () => m.stop.mutate(undefined, { onError: (e) => showAlert("The timer didn't stop", e.message) });
   const save = () => {
     const mins = parseMinutes(minutes);
     if (mins === null) { setErr("Enter minutes, like 30, or hours and minutes, like 1:15."); return; }
     setErr(null);
     m.log.mutate({ taskId: task.id, minutes: mins, note: note.trim() || undefined }, {
       onSuccess: () => { setMinutes(""); setNote(""); setLogging(false); },
-      onError: (e) => Alert.alert("Time not logged", e.message),
+      onError: (e) => showAlert("Time not logged", e.message),
     });
   };
 

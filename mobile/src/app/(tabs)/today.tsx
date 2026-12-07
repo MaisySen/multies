@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import type { MessageSummary } from "@/api/types";
-import { Avatar, Badge, Icon, LargeTitle, PressableCard, TILE, type IconName, type TileColor } from "@/components/ui";
+import { Avatar, Badge, Button, Icon, LargeTitle, PressableCard, Skeleton, TILE, type IconName, type TileColor } from "@/components/ui";
 import { useCollapse } from "@/components/chrome";
 import { NotificationBell } from "@/components/notification-bell";
 import { useBadges } from "@/lib/use-badges";
@@ -19,7 +19,7 @@ import { badgeText } from "@/lib/social-inbox";
 import { socialSummary } from "@/lib/social";
 import { dayFrom } from "@/lib/tasks";
 import { daySummary, focusTasks, greeting, nextMeeting, topUnread, whenLabel } from "@/lib/today";
-import { LOCALE, displayName, shortDate } from "@/lib/format";
+import { displayName, shortDate } from "@/lib/format";
 import { groupCount, statCount } from "@/lib/numbers";
 import { tick } from "@/lib/haptics";
 import { HeroAction, Hero, SectionHeader, TintIcon, m4s } from "@/components/m4-ui";
@@ -39,14 +39,12 @@ export default function Today() {
   const b = useBadges();
   const tours = useToursMe();
   const meetings = useMeetings();
-  const mine = useTasks({ assignee: "me" });
   const inbox = useMessages("inbox");
   const qc = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   const collapse = useCollapse();
   const now = new Date();
   const next = nextMeeting(meetings.data?.meetings, now);
-  const focus = FEATURES.tasks ? focusTasks(mine.data, dayFrom(0, now)) : [];
   const first = (shotFixture()?.name ?? me?.user.name)?.split(" ")[0];
   const unreadMail = topUnread(inbox.data?.pages?.[0]?.messages, b.inbox ? 3 : 0);
   // 1.10.6: a Social card when posting is on for this workspace: the newest post, or how many need a look.
@@ -108,7 +106,11 @@ export default function Today() {
 
         <SectionHeader title={tr("m.today.unread_mail")} action={b.inbox ? tr("m.today.see_all") : undefined} onAction={() => go("/inbox")} testID="today-unread-header" />
         <View style={m4s.card} testID="today-unread">
-          {unreadMail.length ? unreadMail.map((m, i) => (
+          {inbox.isPending && !inbox.data ? (
+            <CardSkeleton rows={2} testID="today-unread-loading" />
+          ) : inbox.isError && !inbox.data ? (
+            <ErrorLine title={tr("m.inbox.couldn_t_load_your_mail")} onRetry={() => void inbox.refetch()} testID="today-unread-retry" />
+          ) : unreadMail.length ? unreadMail.map((m, i) => (
             <MailLine key={m.id} m={m} last={i === unreadMail.length - 1} now={now} onPress={() => go(`/thread/${m.id}`)} />
           )) : (
             b.inbox ? <QuietLine icon="inbox" tone="brand" text={tr("m.today.count_unread_in_your_inbox", { count: groupCount(b.inbox) })} onPress={() => go("/inbox")} />
@@ -116,35 +118,28 @@ export default function Today() {
           )}
         </View>
 
-        {FEATURES.tasks ? (
-          <>
-            <SectionHeader title={tr("m.today.due_today")} action={b.tasks ? tr("m.today.see_all") : undefined} onAction={() => go("/tasks")} testID="today-focus-header" />
-            <View style={m4s.card} testID="today-focus">
-              {focus.length ? focus.map((t, i) => {
-                const late = t.due!.slice(0, 10) < dayFrom(0, now);
-                return (
-                  <PressRow key={t.id} last={i === focus.length - 1} onPress={() => go(`/task/${t.id}`)} label={`${t.title}, ${late ? "overdue" : "due today"}`}>
-                    <Icon name={late ? "overdue" : "due"} size={20} color={late ? colors.bad : colors.brand} filled />
-                    <Text style={[font.body, { flex: 1 }]} numberOfLines={2}>{t.title}</Text>
-                    <Text style={{ color: late ? colors.bad : colors.subtle, fontSize: 13, fontWeight: "600" }}>{late ? tr("m.today.overdue") : tr("m.today.today")}</Text>
-                  </PressRow>
-                );
-              }) : b.tasks ? <QuietLine icon="tasks" tone="brand" text={tr("m.today.count_due_or_overdue_in_tasks", { count: groupCount(b.tasks) })} onPress={() => go("/tasks")} />
-                : <QuietLine icon="check" text={tr("m.today.nothing_due_today")} />}
-            </View>
-          </>
-        ) : null}
+        {FEATURES.tasks ? <DueTodaySection now={now} dueCount={b.tasks} onGo={go} /> : null}
 
         <SectionHeader title={tr("m.today.coming_up")} />
-        <PressableCard onPress={() => go("/meetings")} testID="today-meeting" accessibilityRole="button"
-          accessibilityLabel={next ? tr("m.today.next_meeting_title_when", { title: next.title, when: when }) : tr("m.today.no_meetings_coming_up")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-          <Tile icon="video" tile="teal" />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={font.headline} numberOfLines={2}>{next ? next.title : tr("m.today.no_meetings_coming_up")}</Text>
-            <Text style={[font.small, next ? { color: colors.brand, fontWeight: "600" } : null]} numberOfLines={1}>{next ? when : tr("m.today.your_calendar_is_clear")}</Text>
+        {meetings.isPending && !meetings.data ? (
+          <View style={m4s.card} testID="today-meeting-loading">
+            <CardSkeleton rows={1} />
           </View>
-          <Icon name="chevron-right" size={18} color={colors.subtle} />
-        </PressableCard>
+        ) : meetings.isError && !meetings.data ? (
+          <View style={m4s.card} testID="today-meeting">
+            <ErrorLine title={tr("m.common.couldn_t_load_tolowercase", { toLowerCase: tr("nav.meetings").toLowerCase() })} onRetry={() => void meetings.refetch()} testID="today-meeting-retry" />
+          </View>
+        ) : (
+          <PressableCard onPress={() => go("/meetings")} testID="today-meeting" accessibilityRole="button"
+            accessibilityLabel={next ? tr("m.today.next_meeting_title_when", { title: next.title, when: when }) : tr("m.today.no_meetings_coming_up")} style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+            <Tile icon="video" tile="teal" />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={font.headline} numberOfLines={2}>{next ? next.title : tr("m.today.no_meetings_coming_up")}</Text>
+              <Text style={[font.small, next ? { color: colors.brand, fontWeight: "600" } : null]} numberOfLines={1}>{next ? when : tr("m.today.your_calendar_is_clear")}</Text>
+            </View>
+            <Icon name="chevron-right" size={18} color={colors.subtle} />
+          </PressableCard>
+        )}
 
         {social ? (
           <PressableCard onPress={() => go(inboxOpen && !social.failed ? "/social?tab=inbox" : "/social")} testID="today-social" accessibilityRole="button"
@@ -219,5 +214,61 @@ function QuietLine({ icon, text, tone = "ok", onPress }: { icon: IconName; text:
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={text} style={({ pressed }) => [m4s.row, { minHeight: 56 }, pressed && { backgroundColor: colors.hover }]}>{body}</Pressable>
   ) : (
     <View style={[m4s.row, { minHeight: 56 }]} accessible accessibilityLabel={text}>{body}</View>
+  );
+}
+
+function DueTodaySection({ now, dueCount, onGo }: { now: Date; dueCount: number; onGo: (path: string) => void }) {
+  const mine = useTasks({ assignee: "me" });
+  const focus = focusTasks(mine.data, dayFrom(0, now));
+  return (
+    <>
+      <SectionHeader title={tr("m.today.due_today")} action={dueCount ? tr("m.today.see_all") : undefined} onAction={() => onGo("/tasks")} testID="today-focus-header" />
+      <View style={m4s.card} testID="today-focus">
+        {mine.isPending && !mine.data ? (
+          <CardSkeleton rows={2} testID="today-focus-loading" />
+        ) : mine.isError && !mine.data ? (
+          <ErrorLine title={tr("m.tasks.couldn_t_load_tasks")} onRetry={() => void mine.refetch()} testID="today-focus-retry" />
+        ) : focus.length ? focus.map((t, i) => {
+          const late = t.due!.slice(0, 10) < dayFrom(0, now);
+          return (
+            <PressRow key={t.id} last={i === focus.length - 1} onPress={() => onGo(`/task/${t.id}`)} label={`${t.title}, ${late ? "overdue" : "due today"}`}>
+              <Icon name={late ? "overdue" : "due"} size={20} color={late ? colors.bad : colors.brand} filled />
+              <Text style={[font.body, { flex: 1 }]} numberOfLines={2}>{t.title}</Text>
+              <Text style={{ color: late ? colors.bad : colors.subtle, fontSize: 13, fontWeight: "600" }}>{late ? tr("m.today.overdue") : tr("m.today.today")}</Text>
+            </PressRow>
+          );
+        }) : dueCount ? <QuietLine icon="tasks" tone="brand" text={tr("m.today.count_due_or_overdue_in_tasks", { count: groupCount(dueCount) })} onPress={() => onGo("/tasks")} />
+          : <QuietLine icon="check" text={tr("m.today.nothing_due_today")} />}
+      </View>
+    </>
+  );
+}
+
+function CardSkeleton({ rows = 2, testID }: { rows?: number; testID?: string }) {
+  return (
+    <View testID={testID} accessible accessibilityRole="progressbar" accessibilityLabel={tr("m.common.loading")}>
+      {Array.from({ length: rows }, (_, i) => (
+        <View key={i} style={[m4s.row, i < rows - 1 && m4s.sep, { minHeight: 56 }]}>
+          <Skeleton width={32} height={32} radius={16} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <Skeleton width={i % 2 ? "55%" : "70%"} height={13} />
+            <Skeleton width={i % 2 ? "75%" : "45%"} height={11} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function ErrorLine({ title, onRetry, testID }: { title: string; onRetry: () => void; testID: string }) {
+  return (
+    <View style={[m4s.row, { minHeight: 56 }]} accessibilityRole="alert">
+      <TintIcon icon="alert-circle" color={colors.bad} size={28} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[font.small, { color: colors.fg, fontWeight: "600" }]}>{title}</Text>
+        <Text style={[font.tiny, { color: colors.muted }]}>{tr("m.today.check_your_connection_and_try_again")}</Text>
+      </View>
+      <Button label={tr("m.common.retry")} variant="secondary" onPress={onRetry} testID={testID} />
+    </View>
   );
 }

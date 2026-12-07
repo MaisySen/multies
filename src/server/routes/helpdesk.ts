@@ -127,23 +127,28 @@ const CSS = `<style>
 main{background:var(--card);border:1px solid var(--line);border-radius:16px;max-width:440px;width:100%;padding:28px}
 h1{font-size:20px;margin:0 0 6px}p{margin:0 0 16px;color:var(--muted)}
 .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 16px}
+.opt{position:relative;display:block;margin:0;font-size:16px;font-weight:400}
+.opt input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.opt span{display:grid;place-items:center;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;padding:8px}
+.opt:hover span{border-color:var(--brand)}
+.opt input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}
+.opt input:checked+span{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand);font-weight:600}
 button{font:inherit;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;padding:8px}
 button:hover{border-color:var(--brand)}button:focus-visible,textarea:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-button[aria-pressed=true]{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
 .send{width:100%;background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
 @media (prefers-color-scheme:dark){.send{color:#111827}}
-label{display:block;font-size:14px;font-weight:600;margin:0 0 6px}textarea{width:100%;min-height:88px;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card);color:var(--fg);margin:0 0 16px}
-@media (prefers-reduced-motion:no-preference){button{transition:border-color .15s}}
+label[for=c]{display:block;font-size:14px;font-weight:600;margin:0 0 6px}textarea{width:100%;min-height:88px;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card);color:var(--fg);margin:0 0 16px}
+@media (prefers-reduced-motion:no-preference){.opt span,button{transition:border-color .15s}}
 </style>`;
 function page(title: string, body: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>${CSS}</head><body><main>${body}</main></body></html>`;
 }
 function form(tokenStr: string, chosen: CsatRating | null, workspace: string) {
-  const opts = CSAT_RATINGS.map((r) => `<button type="submit" name="rating" value="${r}" aria-pressed="${chosen === r}">${CSAT_LABEL[r]}</button>`).join("");
+  const opts = CSAT_RATINGS.map((r) => `<label class="opt"><input type="radio" name="rating" value="${r}"${chosen === r ? " checked" : ""} required><span>${CSAT_LABEL[r]}</span></label>`).join("");
   return page("How did we do?", `<h1>How did ${esc(workspace || "we")} do?</h1><p>Pick one. You can add a comment too.</p>
-<form method="post" action="/csat/${esc(tokenStr)}"><div class="opts" role="group" aria-label="Your rating">${opts}</div>
+<form method="post" action="/csat/${esc(tokenStr)}"><div class="opts" role="radiogroup" aria-label="Your rating">${opts}</div>
 <label for="c">Comment (optional)</label><textarea id="c" name="comment" maxlength="1000"></textarea>
-<button class="send" type="submit" name="rating" value="${chosen ?? "great"}">${chosen ? `Send ${CSAT_LABEL[chosen].toLowerCase()}` : "Send"}</button></form>`);
+<button class="send" type="submit">Send</button></form>`);
 }
 const thanks = (workspace: string, comment: boolean) => page("Thank you", `<h1>Thank you</h1><p>${comment ? "Your rating and comment" : "Your rating"} reached ${esc(workspace || "the team")}. You can close this page.</p>`);
 const gone = () => page("Survey not found", "<h1>This survey is no longer open</h1><p>The link may be old. If you still need help, reply to the last mail from the team.</p>");

@@ -1,12 +1,13 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
-import { members, organizations, orgScimMappings, orgScimTokens, orgUnitMembers, orgUnits, sessions, users } from "../db/schema";
+import { mailboxAccess, members, organizations, orgScimMappings, orgScimTokens, orgUnitMembers, orgUnits, sessions, users } from "../db/schema";
 import { newId, randomToken, sha256Hex } from "../lib/crypto";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { requirePerson } from "../lib/actor-kind";
 import { inIds } from "../lib/sql-chunks";
 import { audit } from "./audit";
 import { assertPlanFeature, effectivePlanId } from "./plans";
+import { endPersonalMail } from "./team";
 import { syncUnitChannelMembers } from "./team-spaces";
 import { closeUserSockets } from "../realtime/publish";
 import { planHasFeature } from "@/shared/plan-features";
@@ -393,7 +394,7 @@ export async function scimPatchUser(
   }
 
   if (active === false) {
-    await deps.db.delete(sessions).where(and(eq(sessions.userId, userId), isNull(sessions.impersonatedBy)));
+    await deps.db.delete(sessions).where(and(eq(sessions.userId, userId), eq(sessions.activeOrganizationId, orgId), isNull(sessions.impersonatedBy)));
     await closeUserSockets(deps, userId, [orgId]).catch(() => undefined);
     await deps.db
       .update(orgScimMappings)
@@ -428,12 +429,15 @@ export async function scimDeleteUser(deps: Deps, orgId: string, userId: string, 
   if (member.role === "owner") throw conflict("The workspace owner cannot be removed via SCIM.");
 
   await deps.db.delete(orgUnitMembers).where(and(eq(orgUnitMembers.orgId, orgId), eq(orgUnitMembers.userId, userId)));
-  await deps.db.delete(sessions).where(and(eq(sessions.userId, userId), isNull(sessions.impersonatedBy)));
+  await deps.db.delete(sessions).where(and(eq(sessions.userId, userId), eq(sessions.activeOrganizationId, orgId), isNull(sessions.impersonatedBy)));
   await deps.db.delete(members).where(and(eq(members.id, member.id), eq(members.organizationId, orgId)));
+  await deps.db.delete(mailboxAccess).where(and(eq(mailboxAccess.orgId, orgId), eq(mailboxAccess.userId, userId)));
+  await endPersonalMail(deps, orgId, userId, { userId: null, email: null });
   await deps.db
     .delete(orgScimMappings)
     .where(and(eq(orgScimMappings.orgId, orgId), eq(orgScimMappings.resourceType, "user"), eq(orgScimMappings.internalId, userId)));
   await closeUserSockets(deps, userId, [orgId]).catch(() => undefined);
+  await (await import("./suite/calls")).disconnectFromCalls(deps, orgId, `member-${userId}`).catch((err: unknown) => deps.reportError?.(err, { where: "scim_delete.calls" }));
 
   await audit(deps.db, {
     orgId,

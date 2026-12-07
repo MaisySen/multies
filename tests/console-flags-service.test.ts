@@ -56,6 +56,8 @@ async function raw(db: DB, key: string, scopeId: string, value: string, locked =
 
 afterEach(() => invalidateFlagOverrides());
 
+const OMIT_WHEN_FALSE = new Set(["socialYoutubeUploadR132", "socialGbpR132", "mnetDeviceBridge"]);
+
 describe("registry", () => {
   it("has unique keys, client keys and env names, and every requirement names a real flag", () => {
     expect(new Set(KEYS).size).toBe(KEYS.length);
@@ -75,7 +77,8 @@ describe("registry", () => {
       const known = new Set([...DEFS.flatMap((d) => (d.clientKey ? [d.clientKey] : [])), ...Object.keys(CONFIG_NON_FLAG_KEYS)]);
       expect(exposed.filter((k) => !known.has(k)), "add these /api/config booleans to src/shared/feature-flags.ts").toEqual([]);
       // And nothing in the registry claims a client name /api/config does not answer.
-      const missing = DEFS.filter((d) => d.clientKey && !exposed.includes(d.clientKey)).map((d) => d.key);
+      const omit = Object.keys(env).length === 0 ? OMIT_WHEN_FALSE : new Set<string>();
+      const missing = DEFS.filter((d) => d.clientKey && !omit.has(d.clientKey) && !exposed.includes(d.clientKey)).map((d) => d.key);
       expect(missing).toEqual([]);
       // Unauthenticated visitors only see publicConfig flags (plus global non-flag booleans).
       const anonBody = await (await app.request("/api/config")).json() as Record<string, unknown>;
@@ -116,8 +119,10 @@ describe("no rows equals today's env behaviour", () => {
       expect(clientFlagDiff(deps, ORG)).toEqual({});
       const answered = await configBooleans(app);
       for (const k of Object.keys(CONFIG_NON_FLAG_KEYS)) delete answered[k];
-      expect(clientFlags(deps)).toEqual(answered);
-      expect(clientFlags(deps, ORG)).toEqual(answered);
+      const stripFalseOmitted = (rec: Record<string, boolean>) =>
+        Object.fromEntries(Object.entries(rec).filter(([k, v]) => !OMIT_WHEN_FALSE.has(k) || v === true));
+      expect(stripFalseOmitted(clientFlags(deps))).toEqual(answered);
+      expect(stripFalseOmitted(clientFlags(deps, ORG))).toEqual(answered);
     });
   }
 

@@ -2,25 +2,44 @@
  * MPAR5: Custom Domains screen. View domain verification status, DNS records, run DNS check, or add a domain.
  */
 import { useState } from "react";
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, Card, EmptyState, IconButton, Loading } from "@/components/ui";
+import { Badge, Banner, Button, Card, EmptyState, IconButton, Loading } from "@/components/ui";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
-import { Sheet } from "@/components/mpar3-ui";
+import { Note, Sheet } from "@/components/mpar3-ui";
+import { ConfirmSheet } from "@/components/social";
 import { useDomains } from "@/lib/mpar5-queries";
+import { useSession } from "@/lib/session";
+import { showQuickToast } from "@/lib/quick-actions";
 import { success, tick, warning } from "@/lib/haptics";
 import { colors, font, radius, space } from "@/theme";
 
+const DOMAIN_RE = /^(?=.{1,253}$)(?!-)([a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,63}$/;
+
+function normalizeDomainInput(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/\.$/, "");
+}
+
+function isValidDomainInput(raw: string): boolean {
+  const clean = normalizeDomainInput(raw);
+  return DOMAIN_RE.test(clean) && !/\.(invalid|localhost)$/.test(clean);
+}
+
 export default function DomainsScreen() {
   const insets = useSafeAreaInsets();
+  const { me } = useSession();
+  const role = me?.organization?.role;
+  const canManage = role === "owner" || role === "admin";
   const q = useDomains();
   const [addOpen, setAddOpen] = useState(false);
   const [domainInput, setDomainInput] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; label: string } | null>(null);
 
   const header = (
     <ScreenHeader
       title="Domains"
-      right={<IconButton icon="plus" label="Add custom domain" onPress={() => setAddOpen(true)} testID="domains-add-open" />}
+      right={canManage ? <IconButton icon="plus" label="Add custom domain" onPress={() => { setAddError(null); setAddOpen(true); }} testID="domains-add-open" /> : undefined}
     />
   );
 
@@ -34,20 +53,34 @@ export default function DomainsScreen() {
   }
 
   const domains = q.data ?? [];
+  const normalized = normalizeDomainInput(domainInput);
+  const domainValid = isValidDomainInput(domainInput);
 
   const submitDomain = () => {
-    const clean = domainInput.trim().toLowerCase();
-    if (!clean) return;
+    if (!canManage || !domainValid || q.add.isPending) return;
+    setAddError(null);
     tick();
-    q.add.mutate(clean, {
-      onSuccess: () => { success(); setAddOpen(false); setDomainInput(""); },
-      onError: (e) => Alert.alert("Couldn't add domain", e.message),
+    q.add.mutate(normalized, {
+      onSuccess: () => {
+        success();
+        setAddOpen(false);
+        setDomainInput("");
+        setAddError(null);
+        showQuickToast("Domain added");
+      },
+      onError: (e) => {
+        warning();
+        setAddError(e instanceof Error ? e.message : "Couldn't add domain");
+      },
     });
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="domains-screen">
       {header}
+      {!canManage ? (
+        <Banner tone="neutral" icon="lock" text="Only workspace admins can add, verify, or remove custom domains." />
+      ) : null}
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { tick(); q.refetch(); }} tintColor={colors.brand} />}
@@ -58,8 +91,8 @@ export default function DomainsScreen() {
           <EmptyState
             icon="globe"
             title="No custom domains yet"
-            body="Add your company domain to send and receive on @yourcompany.com."
-            action={<Button label="Add custom domain" icon="globe" onPress={() => setAddOpen(true)} testID="domains-add-btn" />}
+            body={canManage ? "Add your company domain to send and receive on @yourcompany.com." : "Ask a workspace admin to add your company domain."}
+            action={canManage ? <Button label="Add custom domain" icon="globe" onPress={() => { setAddError(null); setAddOpen(true); }} testID="domains-add-btn" /> : undefined}
           />
         ) : (
           domains.map((d) => {
@@ -72,6 +105,8 @@ export default function DomainsScreen() {
             const mxOk = checkPass("mx", d.mxVerified);
             const spfOk = checkPass("spf", d.spfVerified);
             const dkimOk = checkPass("dkim", d.dkimVerified);
+            const removingThis = q.remove.isPending && q.remove.variables === d.id;
+            const verifyingThis = q.verify.isPending && q.verify.variables === d.id;
             return (
             <View key={d.id} testID={`domain-${d.id}`}>
             <Card style={{ gap: space.sm }}>
@@ -90,25 +125,32 @@ export default function DomainsScreen() {
                   <Text style={[font.small, { color: colors.fg }]} selectable>{rec.value}</Text>
                 </View>
               ))}
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Button
-                  label="Verify DNS"
-                  variant="secondary"
-                  onPress={() => q.verify.mutate(d.id, { onSuccess: () => success(), onError: (e) => Alert.alert("DNS check failed", e.message) })}
-                  loading={q.verify.isPending && q.verify.variables === d.id}
-                />
-                <Button
-                  label="Remove"
-                  variant="danger"
-                  onPress={() => {
-                    warning();
-                    Alert.alert("Remove domain?", label, [
-                      { text: "Cancel", style: "cancel" },
-                      { text: "Remove", style: "destructive", onPress: () => q.remove.mutate(d.id, { onError: (e) => Alert.alert("Couldn't remove domain", e.message) }) },
-                    ]);
-                  }}
-                />
-              </View>
+              {canManage ? (
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Button
+                    label="Verify DNS"
+                    variant="secondary"
+                    onPress={() => q.verify.mutate(d.id, {
+                      onSuccess: () => { success(); showQuickToast("DNS check complete"); },
+                      onError: (e) => { warning(); showQuickToast(e instanceof Error ? e.message : "DNS check failed", "bad"); },
+                    })}
+                    loading={verifyingThis}
+                    disabled={verifyingThis || removingThis}
+                    testID={`domain-verify-${d.id}`}
+                  />
+                  <Button
+                    label="Remove"
+                    variant="danger"
+                    loading={removingThis}
+                    disabled={q.remove.isPending}
+                    onPress={() => {
+                      warning();
+                      setRemoveTarget({ id: d.id, label });
+                    }}
+                    testID={`domain-remove-${d.id}`}
+                  />
+                </View>
+              ) : null}
             </Card>
             </View>
             );
@@ -116,25 +158,60 @@ export default function DomainsScreen() {
         )}
       </ScrollView>
 
-      <Sheet
-        visible={addOpen}
-        title="Add custom domain"
-        onClose={() => setAddOpen(false)}
-        footer={<Button label="Add domain" onPress={submitDomain} loading={q.add.isPending} disabled={!domainInput.includes(".")} testID="domains-new-submit" />}
-        testID="domains-add-sheet"
-      >
-        <TextInput
-          value={domainInput}
-          onChangeText={setDomainInput}
-          placeholder="yourcompany.com"
-          placeholderTextColor={colors.subtle}
-          accessibilityLabel="Custom domain"
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={st.input}
-          testID="domains-new-input"
-        />
-      </Sheet>
+      {canManage ? (
+        <Sheet
+          visible={addOpen}
+          title="Add custom domain"
+          onClose={() => { if (!q.add.isPending) setAddOpen(false); }}
+          footer={<Button label="Add domain" onPress={submitDomain} loading={q.add.isPending} disabled={!domainValid || q.add.isPending} testID="domains-new-submit" />}
+          testID="domains-add-sheet"
+        >
+          <TextInput
+            value={domainInput}
+            onChangeText={(v) => { setDomainInput(v); if (addError) setAddError(null); }}
+            placeholder="yourcompany.com"
+            placeholderTextColor={colors.subtle}
+            accessibilityLabel="Custom domain"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={st.input}
+            testID="domains-new-input"
+          />
+          {addError ? (
+            <Note tone="bad">{addError}</Note>
+          ) : domainInput.trim().length > 0 && !domainValid ? (
+            <Note tone="bad">Enter a valid domain like yourcompany.com</Note>
+          ) : null}
+        </Sheet>
+      ) : null}
+
+      <ConfirmSheet
+        visible={!!removeTarget}
+        title="Remove domain?"
+        body={removeTarget ? `${removeTarget.label} will stop sending and receiving mail in this workspace.` : ""}
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        busy={q.remove.isPending}
+        onConfirm={() => {
+          if (!removeTarget) return;
+          q.remove.mutate(removeTarget.id, {
+            onSuccess: () => {
+              success();
+              setRemoveTarget(null);
+              showQuickToast("Domain removed");
+            },
+            onError: (e) => {
+              warning();
+              setRemoveTarget(null);
+              showQuickToast(e instanceof Error ? e.message : "Couldn't remove domain", "bad");
+            },
+          });
+        }}
+        onClose={() => {
+          if (!q.remove.isPending) setRemoveTarget(null);
+        }}
+        testID="domains-remove-confirm"
+      />
     </View>
   );
 }

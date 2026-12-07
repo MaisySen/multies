@@ -17,8 +17,8 @@ export const SAMPLE_ONLY = Platform.OS === "web" || process.env.EXPO_PUBLIC_SAMP
 export const IDP = {
   domain: (process.env.EXPO_PUBLIC_IDP_DOMAIN || "multies.au.auth0.com").replace(/^https?:\/\//, "").replace(/\/$/, ""),
   clientId: process.env.EXPO_PUBLIC_IDP_CLIENT_ID || "W6wGvtK6pZYMwLakl3aZrMoOd4mU1fbF",
-  /** The app.json scheme ("mymail") plus a fixed path; registered as the client's callback. */
-  redirectUri: "mymail://auth/callback",
+  /** The app.json scheme ("mymail") or future "multies" override, plus fixed path; registered as the client's callback. */
+  redirectUri: process.env.EXPO_PUBLIC_IDP_REDIRECT_URI || "mymail://auth/callback",
 };
 
 export const EAS_PROJECT_ID = extra.eas?.projectId ?? process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? null;

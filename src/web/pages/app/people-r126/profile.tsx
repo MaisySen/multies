@@ -1,6 +1,6 @@
 /** R126 People: a staff profile, an asset page (where a QR label lands) and the label print sheet. */
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { quickRetry } from "@/web/lib/quick-retry-pol1";
@@ -45,7 +45,7 @@ export function StaffProfilePage() {
   const [awayOpen, setAwayOpen] = useState(false);
   const qc = useQueryClient();
   if (config.data && !on) return <PeopleOff />;
-  if (q.isError && notFoundOr(q.error)) return <EmptyState title="Profile not found" body="This person isn't in your workspace, or you can't see this page." action={<Link to="/app/contacts/staff" className="text-sm font-medium text-brand hover:underline">Back to Staff</Link>} />;
+  if (q.isError && notFoundOr(q.error)) return <EmptyState headingLevel="h1" title="Profile not found" body="This person isn't in your workspace, or you can't see this page." action={<Link to="/app/contacts/staff" className="text-sm font-medium text-brand hover:underline">Back to Staff</Link>} />;
   if (q.isError && !q.data) return <LoadError onRetry={() => q.refetch()} />;
   if (!q.data) return <div role="status" className="mx-auto max-w-4xl space-y-3" aria-busy="true" aria-label="Loading profile"><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>;
   const { person: p, manager, reports, away, runs, assets, canEdit, canAdmin } = q.data;
@@ -72,7 +72,7 @@ export function StaffProfilePage() {
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <Section title="About">
-          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-[13.5px]">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             <dt className="text-muted">Start date</dt><dd className="text-fg">{fmtDate(p.startDate) || "Not set"}</dd>
             <dt className="text-muted">Days off</dt><dd className="text-fg">{daysOffText(p.daysOff)}</dd>
             <dt className="text-muted">Skills</dt><dd className="flex flex-wrap gap-1">{p.skills.length ? p.skills.map((s) => <Badge key={s}>{s}</Badge>) : <span className="text-subtle">None added</span>}</dd>
@@ -233,6 +233,7 @@ function AssignRunDialog({ open, onClose, person, onSaved }: { open: boolean; on
 
 export function AssetPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const config = useConfig();
   const on = !!config.data?.peopleR126;
   const q = useQuery({ queryKey: pk.asset(id), queryFn: () => getAsset(id), enabled: on, ...quickRetry });
@@ -244,7 +245,7 @@ export function AssetPage() {
   const { confirm, dialogs } = useDialogs();
   useEffect(() => { setTo(q.data?.asset.assignedUserId ?? ""); }, [q.data?.asset.assignedUserId]);
   if (config.data && !on) return <PeopleOff />;
-  if (q.isError && notFoundOr(q.error)) return <EmptyState title="Asset not found" body="It isn't in your workspace, or it was removed." action={<Link to="/app/contacts/staff?view=assets" className="text-sm font-medium text-brand hover:underline">Back to Assets</Link>} />;
+  if (q.isError && notFoundOr(q.error)) return <EmptyState headingLevel="h1" title="Asset not found" body="It isn't in your workspace, or it was removed." action={<Link to="/app/contacts/staff?view=assets" className="text-sm font-medium text-brand hover:underline">Back to Assets</Link>} />;
   if (q.isError && !q.data) return <LoadError onRetry={() => q.refetch()} />;
   if (!q.data) return <div role="status" className="mx-auto max-w-4xl space-y-3" aria-busy="true" aria-label="Loading asset"><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>;
   const { asset: a, history, canEdit } = q.data;
@@ -258,7 +259,7 @@ export function AssetPage() {
   };
   const remove = async () => {
     if (!(await confirm({ title: `Delete ${a.tag}?`, description: "Its history goes too. This can't be undone.", confirmLabel: "Delete", tone: "danger" }))) return;
-    try { await api.del(`/people/assets/${encodeURIComponent(a.id)}`); await qc.invalidateQueries({ queryKey: pk.assets }); toast.success("Asset deleted"); window.history.back(); }
+    try { await api.del(`/people/assets/${encodeURIComponent(a.id)}`); await qc.invalidateQueries({ queryKey: pk.assets }); toast.success("Asset deleted"); navigate("/app/contacts/staff?view=assets", { replace: true }); }
     catch (e) { toast.error(errorMessage(e)); }
   };
   const ACTION: Record<string, string> = { created: "Added", assigned: "Assigned to", returned: "Returned by", status: "Status changed to", edited: "Edited" };
@@ -273,10 +274,10 @@ export function AssetPage() {
         </div>
         {canEdit && <span className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setEditing(true)} data-testid="asset-edit"><IconEdit className="h-4 w-4" aria-hidden="true" />Edit</Button><Button size="icon" variant="ghost" aria-label="Delete asset" onClick={() => void remove()}><IconTrash className="h-4 w-4" aria-hidden="true" /></Button></span>}
       </div>
-      <div className="grid gap-3 md:grid-cols-[1fr,auto]">
+      <div className="grid gap-3 md:grid-cols-[1fr_auto]">
         <div className="space-y-3">
           <Section title="Details">
-            <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-[13.5px]">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
               <dt className="text-muted">Serial</dt><dd className="break-all text-fg">{a.serial || "Not set"}</dd>
               <dt className="text-muted">Purchased</dt><dd className="text-fg">{fmtDate(a.purchaseDate) || "Not set"}</dd>
               <dt className="text-muted">Warranty end</dt><dd className="text-fg">{fmtDate(a.warrantyEnd) || "Not set"}</dd>

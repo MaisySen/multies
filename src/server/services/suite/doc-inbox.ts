@@ -12,12 +12,12 @@
  * edits need edit access; rules are written by owners and admins only. Workspace sessions only (no guests, portal or
  * keys: the routes use requireAuth like /api/drive). Nothing here runs on a hot read route.
  */
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../context";
 import type { DB } from "../../db";
-import { driveItems } from "../../db/schema";
+import { driveItems, orgUnitMembers, orgUnits } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
-import { inIds } from "../../lib/sql-chunks";
+import { chunkIds, inChunks, inIds } from "../../lib/sql-chunks";
 import { newId } from "../../lib/crypto";
 import { audit } from "../audit";
 import { attachmentBytes } from "../mail/store";
@@ -314,29 +314,102 @@ export async function nudgeOrg(deps: Deps, orgId: string) {
 
 // ---------------------------------------------------------------- reads (all through the drive access check)
 
-interface JoinRow extends InboxRow { name: string; content_type: string | null; size_bytes: number; space: "team" | "private" | "brand"; tags: string; parent_id: string | null; owner_id: string | null }
+interface JoinRow extends InboxRow { name: string; content_type: string | null; size_bytes: number; space: "team" | "private" | "brand"; tags: string; parent_id: string | null; owner_id: string | null; unit_id: string | null }
 const CAP_ROWS = 1000;
+
+/** Checks org-unit membership or leadership for team-space files (walking ancestor folders for inherited unitId). */
+async function allowedTeamUnits(db: DB, a: Actor, rows: JoinRow[]): Promise<(r: JoinRow) => boolean> {
+  const folders = new Map<string, { parentId: string | null; unitId: string | null }>();
+  const pending = new Set(rows.filter((r) => !r.unit_id && r.parent_id).map((r) => r.parent_id!));
+  for (let depth = 0; pending.size > 0 && depth < DRIVE_LIMITS.depth; depth++) {
+    const batch = [...pending];
+    pending.clear();
+    const fetched = await inChunks(batch, async (chunk) =>
+      await db.select({ id: driveItems.id, parentId: driveItems.parentId, unitId: driveItems.unitId })
+        .from(driveItems)
+        .where(and(eq(driveItems.orgId, a.orgId), inIds(driveItems.id, chunk)))
+        .all()
+    );
+    for (const f of fetched) {
+      folders.set(f.id, { parentId: f.parentId, unitId: f.unitId ?? null });
+      if (!f.unitId && f.parentId && !folders.has(f.parentId)) pending.add(f.parentId);
+    }
+  }
+  const unitOf = (r: JoinRow): string | null => {
+    if (r.unit_id) return r.unit_id;
+    let pid = r.parent_id;
+    const seen = new Set<string>();
+    while (pid && !seen.has(pid)) {
+      seen.add(pid);
+      const f = folders.get(pid);
+      if (!f) break;
+      if (f.unitId) return f.unitId;
+      pid = f.parentId;
+    }
+    return null;
+  };
+  const rowUnits = new Map<string, string | null>(rows.map((r) => [r.item_id, unitOf(r)]));
+  const unitIds = [...new Set([...rowUnits.values()].filter((u): u is string => !!u))];
+  const allowed = new Set<string>();
+  if (unitIds.length) {
+    const [leadUnits, memberUnits] = await Promise.all([
+      inChunks(unitIds, async (chunk) =>
+        await db.select({ id: orgUnits.id })
+          .from(orgUnits)
+          .where(and(eq(orgUnits.orgId, a.orgId), eq(orgUnits.leadUserId, a.userId), inIds(orgUnits.id, chunk)))
+          .all()
+      ),
+      inChunks(unitIds, async (chunk) =>
+        await db.select({ unitId: orgUnitMembers.unitId })
+          .from(orgUnitMembers)
+          .innerJoin(orgUnits, and(eq(orgUnits.id, orgUnitMembers.unitId), eq(orgUnits.orgId, a.orgId)))
+          .where(and(eq(orgUnitMembers.orgId, a.orgId), eq(orgUnitMembers.userId, a.userId), inIds(orgUnitMembers.unitId, chunk)))
+          .all()
+      ),
+    ]);
+    for (const u of leadUnits) allowed.add(u.id);
+    for (const m of memberUnits) allowed.add(m.unitId);
+  }
+  return (r: JoinRow) => {
+    const uid = rowUnits.get(r.item_id) ?? null;
+    return !uid || allowed.has(uid);
+  };
+}
 
 async function visibleRows(deps: Deps, a: Actor, ids?: number[]): Promise<{ rows: JoinRow[]; edit: Map<string, boolean> }> {
   if (ids && !ids.length) return { rows: [], edit: new Map() };
-  const rows = await deps.db.all<JoinRow>(sql`select d.*, i.name as name, i.content_type as content_type, i.size_bytes as size_bytes, i.space as space, i.tags as tags, i.parent_id as parent_id, i.owner_id as owner_id
+  const rows = await deps.db.all<JoinRow>(sql`select d.*, i.name as name, i.content_type as content_type, i.size_bytes as size_bytes, i.space as space, i.tags as tags, i.parent_id as parent_id, i.owner_id as owner_id, i.unit_id as unit_id
     from doc_inbox d join drive_items i on i.id = d.item_id
     where d.org_id = ${a.orgId} and i.org_id = ${a.orgId} and i.trashed_at is null and i.kind = 'file'
       ${ids ? sql`and d.id in (select value from json_each(${JSON.stringify(ids.slice(0, 500))}))` : sql``}
     order by d.created_at desc, d.id desc limit ${CAP_ROWS}`);
-  // Team and brand files, and the caller's own My files, are open to them; the rest go through the shares check.
+  // Workspace-wide team files, brand files (admin-editable), and the caller's own My files are open to them;
+  // org-unit team files require admin or unit membership/leadership, and other private files go through the shares check.
   const edit = new Map<string, boolean>();
+  const teamCheck: JoinRow[] = [];
   const rest: JoinRow[] = [];
   for (const r of rows) {
-    if (r.space === "team") edit.set(r.item_id, true);
-    else if (r.space === "brand") edit.set(r.item_id, isAdmin(a));
+    if (r.space === "team") {
+      if (isAdmin(a)) edit.set(r.item_id, true);
+      else teamCheck.push(r);
+    } else if (r.space === "brand") edit.set(r.item_id, isAdmin(a));
     else if (r.owner_id === a.userId) edit.set(r.item_id, true);
     else rest.push(r);
   }
+  if (teamCheck.length) {
+    const canOpenTeam = await allowedTeamUnits(deps.db, a, teamCheck);
+    for (const r of teamCheck) {
+      if (canOpenTeam(r)) edit.set(r.item_id, true);
+    }
+  }
   if (rest.length) {
-    const items = await deps.db.select().from(driveItems).where(inIds(driveItems.id, rest.slice(0, 200).map((r) => r.item_id))).all();
-    const acc = await accessForRows(deps.db, a, items);
-    for (const [id, v] of acc) edit.set(id, v.edit);
+    const items = await inChunks(rest.map((r) => r.item_id), async (chunk) =>
+      await deps.db.select().from(driveItems).where(and(eq(driveItems.orgId, a.orgId), inIds(driveItems.id, chunk))).all()
+    );
+    for (const chunk of chunkIds(items, 90)) {
+      const acc = await accessForRows(deps.db, a, chunk);
+      for (const [id, v] of acc) edit.set(id, v.edit);
+    }
   }
   return { rows: rows.filter((r) => edit.has(r.item_id)), edit };
 }

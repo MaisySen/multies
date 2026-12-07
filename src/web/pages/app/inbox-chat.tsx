@@ -30,6 +30,7 @@ import { LoadFailure } from "@/web/components/load-error-t1g";
 import { LinkedText } from "@/web/components/linked-text";
 export { mergeByDate };
 import type { InboxView } from "./inbox-assign";
+import { TicketPanel, useHelpdeskSettings } from "./helpdesk";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-chat"; // R104B
 
@@ -125,9 +126,12 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
   const [closedByServer, setClosedByServer] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [notes, setNotes] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const hds = useHelpdeskSettings();
+  const hdOn = !!hds.data?.on;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = window.setInterval(() => setNow(new Date()), 60_000); return () => window.clearInterval(t); }, []);
-  useEffect(() => { setPending([]); setClosedByServer(false); }, [id]);
+  useEffect(() => { setPending([]); setClosedByServer(false); setTicketOpen(false); }, [id]);
 
   // Mark read on open, and again when new messages arrive while it is open.
   const unread = q.data?.conversation.unreadCount ?? 0;
@@ -158,8 +162,30 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
     }
   };
 
-  if (q.isPending) return <Card className="p-5" data-testid="chat-view"><Skeleton className="h-6 w-1/2" /><Skeleton className="mt-6 h-10 w-2/3" /><Skeleton className="ml-auto mt-3 h-10 w-1/2" /><Skeleton className="mt-3 h-10 w-3/5" /></Card>;
-  if (q.error) return <Card className="p-6 text-sm text-bad" data-testid="chat-view">{errorMessage(q.error, "Couldn't open this chat. Try again.")}</Card>;
+  if (q.isPending) {
+    return (
+      <Card data-testid="chat-view"
+        className="overflow-hidden max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[var(--kb-h,0px)] max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-bg max-lg:shadow-none">
+        <div className="flex items-center border-b border-line bg-surface/90 px-3 py-2 max-lg:pt-[calc(0.5rem+env(safe-area-inset-top))] lg:hidden">
+          <button type="button" onClick={onBack} className="-ml-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover hover:bg-hover" aria-label={tr("chat.back_to_the_inbox")}><IconArrowLeft className="h-5 w-5" /></button>
+        </div>
+        <div className="p-5">
+          <Skeleton className="h-6 w-1/2" /><Skeleton className="mt-6 h-10 w-2/3" /><Skeleton className="ml-auto mt-3 h-10 w-1/2" /><Skeleton className="mt-3 h-10 w-3/5" />
+        </div>
+      </Card>
+    );
+  }
+  if (q.error) {
+    return (
+      <Card data-testid="chat-view"
+        className="overflow-hidden max-lg:fixed max-lg:inset-x-0 max-lg:top-0 max-lg:bottom-[var(--kb-h,0px)] max-lg:z-40 max-lg:rounded-none max-lg:border-0 max-lg:bg-bg max-lg:shadow-none">
+        <div className="flex items-center border-b border-line bg-surface/90 px-3 py-2 max-lg:pt-[calc(0.5rem+env(safe-area-inset-top))] lg:hidden">
+          <button type="button" onClick={onBack} className="-ml-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover hover:bg-hover" aria-label={tr("chat.back_to_the_inbox")}><IconArrowLeft className="h-5 w-5" /></button>
+        </div>
+        <LoadFailure error={q.error} onRetry={() => void q.refetch()} block />
+      </Card>
+    );
+  }
   const d = q.data;
   const c = d.conversation;
   const w = closedByServer ? { open: false, closesAt: d.window.closesAt } : (d.window.closesAt ? replyWindow(c.lastInboundAt, now) : d.window);
@@ -172,7 +198,7 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
       {/* Header. On a phone the view is full screen and its bottom follows the keyboard (--kb-h from lib/keyboard-inset). */}
       <div className="border-b border-line bg-surface/90 px-3 py-2.5 backdrop-blur max-lg:pt-[calc(0.625rem+env(safe-area-inset-top))] md:px-4">
         <div className="flex items-center gap-2">
-          <button onClick={onBack} className="-ml-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover hover:bg-hover lg:hidden" aria-label={tr("chat.back_to_the_inbox")}><IconArrowLeft className="h-5 w-5" /></button>
+          <button type="button" onClick={onBack} className="-ml-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover hover:bg-hover lg:hidden" aria-label={tr("chat.back_to_the_inbox")}><IconArrowLeft className="h-5 w-5" /></button>
           <Avatar label={initials(c.contactName)} className="h-9 w-9 shrink-0 text-[13px] max-sm:hidden" />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -184,6 +210,20 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
               <span className="truncate">{c.contactHandle !== c.contactName ? `+${c.contactHandle.replace(/^\+/, "")} · ` : ""}{d.channel.name}</span>
             </div>
           </div>
+          {hdOn && (
+            <Button
+              type="button"
+              variant={ticketOpen ? "secondary" : "ghost"}
+              size="sm"
+              className="lg:hidden max-sm:min-h-11"
+              onClick={() => setTicketOpen((o) => !o)}
+              aria-expanded={ticketOpen}
+              aria-controls="chat-mobile-ticket"
+              data-testid="chat-ticket-toggle"
+            >
+              Ticket
+            </Button>
+          )}
           <Button variant="ghost" size="icon" onClick={() => setNotes(true)} aria-label={tr("chat.notes")} title={tr("chat.notes")}><IconStickyNote className="h-[18px] w-[18px]" /></Button>
         </div>
         <ChatControls c={c} />
@@ -196,6 +236,12 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
           {disconnected && <Badge tone="warn">{tr("chat.this_number_is_disconnected")}</Badge>}
         </div>
       </div>
+
+      {hdOn && ticketOpen && (
+        <div id="chat-mobile-ticket" className="max-h-[45dvh] overflow-y-auto border-b border-line bg-bg p-3 lg:hidden">
+          <TicketPanel kind="chat" refId={id} />
+        </div>
+      )}
 
       {/* Messages */}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 md:px-5" data-testid="chat-messages" aria-live="polite">
@@ -281,7 +327,6 @@ function Ticks({ m }: { m: Pick<ChatMessage, "delivery"> }) {
 }
 
 function Bubbles({ messages, pending, conversationId, onRetry }: { messages: ChatMessage[]; pending: Pending[]; conversationId: string; onRetry: (p: Pending) => void }) {
-  const [active, setActive] = useState<string | null>(null);
   if (!messages.length && !pending.length) return <p className="py-10 text-center text-sm text-muted">{tr("chat.no_messages_yet")}</p>;
   let lastDay = "";
   return (
@@ -292,7 +337,7 @@ function Bubbles({ messages, pending, conversationId, onRetry }: { messages: Cha
         return (
           <li key={m.id}>
             {sep && <div className="my-3 text-center"><span className="rounded-full bg-fill px-2.5 py-0.5 text-[11px] font-medium text-subtle">{day}</span></div>}
-            <Bubble m={m} active={active === m.id} onToggle={() => setActive(active === m.id ? null : m.id)} conversationId={conversationId} />
+            <Bubble m={m} conversationId={conversationId} />
           </li>
         );
       })}
@@ -311,14 +356,14 @@ function Bubbles({ messages, pending, conversationId, onRetry }: { messages: Cha
   );
 }
 
-function Bubble({ m, active, onToggle, conversationId }: { m: ChatMessage; active: boolean; onToggle: () => void; conversationId: string }) {
+function Bubble({ m, conversationId }: { m: ChatMessage; conversationId: string }) {
   const out = m.direction === "out";
   const failed = m.delivery === "failed";
   const draft = m.delivery === "draft";
   const isImage = m.media && m.media.url && (m.kind === "image" || m.kind === "sticker" || m.media.contentType.startsWith("image/"));
   return (
     <div className={cn("group flex items-end gap-1.5", out ? "flex-row-reverse" : "flex-row")}>
-      <div onClick={onToggle} data-testid="chat-bubble" data-direction={m.direction} data-delivery={m.delivery}
+      <div data-testid="chat-bubble" data-direction={m.direction} data-delivery={m.delivery}
         className={cn("max-w-[80%] rounded-[18px] px-3.5 py-2 text-[15px] leading-snug sm:max-w-[70%]",
           out && draft ? "rounded-br-md border border-dashed border-brand/60 bg-brand/[0.06] text-fg"
             : out ? "rounded-br-md bg-brand text-white" : "rounded-bl-md bg-fill text-fg",
@@ -326,13 +371,13 @@ function Bubble({ m, active, onToggle, conversationId }: { m: ChatMessage; activ
         {draft && <span className="mb-1 flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-brand-hover" data-testid="draft-label"><IconAgent className="h-3.5 w-3.5" aria-hidden />{tr("chat.draft_by")} {m.agent?.name ?? tr("chat.an_agent")}</span>}
         {m.templateName && <span className={cn("mb-1 block text-[11px] font-medium uppercase tracking-wide", out && !failed && !draft ? "text-white/75" : "text-subtle")}>{tr("chat.template_templatename", { templateName: m.templateName })}</span>}
         {isImage && (
-          <a href={m.media!.url!} target="_blank" rel="noreferrer" className="-mx-1.5 -mt-0.5 mb-1 block overflow-hidden rounded-[12px]" onClick={(e) => e.stopPropagation()}>
+          <a href={m.media!.url!} target="_blank" rel="noreferrer" className="-mx-1.5 -mt-0.5 mb-1 block overflow-hidden rounded-[12px]">
             <img src={m.media!.url!} alt={m.text || m.media!.filename || tr("chat.image")} loading="lazy" className="max-h-64 w-full min-w-[160px] object-cover" />
           </a>
         )}
         {m.media && !isImage && (
-          <a href={m.media.url ?? undefined} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
-            className={cn("mb-1 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[13px]", out && !failed ? "bg-white/15" : "bg-surface")}>
+          <a href={m.media.url ?? undefined} target="_blank" rel="noreferrer"
+            className={cn("mb-1 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[13px]", out && !failed && !draft ? "bg-white/15" : "bg-surface")}>
             <IconFile className="h-5 w-5 shrink-0" aria-hidden />
             <span className="min-w-0"><span className="block truncate font-medium">{m.media.filename || tr("nav.file")}</span><span className="block text-[11px] opacity-75">{sizeLabel(m.media.size)}</span></span>
           </a>
@@ -348,7 +393,7 @@ function Bubble({ m, active, onToggle, conversationId }: { m: ChatMessage; activ
         {failed && <span className="mt-1 block text-[12px] font-medium text-bad" data-testid="bubble-error">{tr("chat.not_delivered")}{m.error ? `: ${m.error}` : ""}</span>}
         {draft && <DraftActions messageId={m.id} conversationId={conversationId} />}
       </div>
-      <MessageTaskButton messageId={m.id} conversationId={conversationId} visible={active} />
+      <MessageTaskButton messageId={m.id} conversationId={conversationId} />
     </div>
   );
 }
@@ -371,14 +416,14 @@ function DraftActions({ messageId, conversationId }: { messageId: string; conver
     }
   };
   return (
-    <span className="mt-2 flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+    <span className="mt-2 flex justify-end gap-2">
       <Button size="sm" variant="ghost" onClick={() => void act("discard")} loading={busy === "discard"} disabled={!!busy} data-testid="draft-discard"><IconTrash className="h-3.5 w-3.5" aria-hidden />{tr("branding.discard")}</Button>
       <Button size="sm" onClick={() => void act("approve")} loading={busy === "send"} disabled={!!busy} data-testid="draft-send"><IconSend className="h-3.5 w-3.5" aria-hidden />{tr("common.send")}</Button>
     </span>
   );
 }
 
-function MessageTaskButton({ messageId, conversationId, visible }: { messageId: string; conversationId: string; visible: boolean }) {
+function MessageTaskButton({ messageId, conversationId }: { messageId: string; conversationId: string }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -393,8 +438,7 @@ function MessageTaskButton({ messageId, conversationId, visible }: { messageId: 
   void conversationId;
   return (
     <button type="button" onClick={() => void make()} disabled={busy} aria-label={tr("chat.make_a_task_from_this_message")} title={tr("chat.make_a_task")} data-testid="message-task"
-      className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full text-subtle transition-opacity duration-150 hover:bg-hover hover:text-fg focus-visible:opacity-100 disabled:opacity-40 max-sm:h-11 max-sm:w-11",
-        visible ? "opacity-100" : "opacity-0 group-hover:opacity-100 max-sm:pointer-events-none max-sm:opacity-0")}>
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-subtle transition-opacity duration-150 hover:bg-hover hover:text-fg focus-visible:opacity-100 disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 max-sm:h-11 max-sm:w-11 max-sm:opacity-100">
       <IconListPlus className="h-4 w-4" aria-hidden />
     </button>
   );

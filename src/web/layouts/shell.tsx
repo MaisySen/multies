@@ -214,7 +214,12 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
                   </Link>
                   <button type="button" onClick={() => toggleFavourite({ kind: "project", id: p.id, label: p.name, to })} aria-pressed={fav}
                     aria-label={fav ? `Remove ${p.name} from favourites` : `Add ${p.name} to favourites`}
-                    className={cn("grid h-6 w-6 shrink-0 place-items-center rounded text-subtle hover:text-fg", fav ? "text-warn" : "hidden group-hover/row:grid group-focus-within/row:grid")}>
+                    className={cn(
+                      "grid h-6 w-6 shrink-0 place-items-center rounded text-subtle hover:text-fg",
+                      fav
+                        ? "text-warn"
+                        : "opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto group-focus-within/row:opacity-100 group-focus-within/row:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto",
+                    )}>
                     <IconStar filled={fav} className="h-3.5 w-3.5" aria-hidden />
                   </button>
                 </div>
@@ -250,7 +255,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
                 <div key={s.unit.id}>
                   <div className={cn(row, "gap-1.5 py-1", on ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
                     {unitProjects.length > 0 && (
-                      <button type="button" onClick={() => fold(spaceFoldKey)} aria-expanded={expanded} aria-label={`Toggle ${s.unit.name}`} className="grid h-4 w-4 shrink-0 place-items-center text-subtle hover:text-fg">
+                      <button type="button" onClick={() => fold(spaceFoldKey)} aria-expanded={expanded} aria-label={`Toggle ${s.unit.name}`} className="grid h-6 w-6 shrink-0 place-items-center rounded text-subtle hover:text-fg">
                         {expanded ? <IconChevronDown className="h-3 w-3" /> : <IconChevronRight className="h-3 w-3" />}
                       </button>
                     )}
@@ -263,6 +268,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
                     <div className="ml-5 space-y-px border-l border-line pl-2">
                       {unitProjects.map((p) => (
                         <Link key={p.id} to={`/app/tasks?project=${encodeURIComponent(p.id)}`}
+                          aria-current={openProject === p.id ? "page" : undefined}
                           className={cn("flex items-center gap-2 rounded px-1.5 py-1 text-[12.5px]", openProject === p.id ? "bg-brand-soft font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
                           <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: p.color }} aria-hidden />
                           <span className="min-w-0 flex-1 truncate">{p.name}</span>
@@ -295,12 +301,12 @@ export function Breadcrumbs({ projectName }: { projectName?: string | null }) {
   if (!crumbs.length) return <div className="min-w-0 flex-1" />;
   return (
     <nav aria-label={tr("shell.breadcrumb")} className="flex min-w-0 flex-1 items-center gap-1 text-[13px]" data-testid="breadcrumbs">
-      <ol className="flex min-w-0 items-center gap-1">
+      <ol className="flex min-w-0 items-center gap-1 overflow-hidden">
         {crumbs.map((c, i) => (
-          <li key={i} className="flex min-w-0 items-center gap-1">
+          <li key={i} className={cn("flex items-center gap-1", c.to ? (i > 0 ? "min-w-[44px]" : "min-w-7") : "min-w-0")}>
             {i > 0 && <IconChevronRight className="h-3 w-3 shrink-0 text-subtle" aria-hidden />}
-            {c.to ? <Link to={c.to} className="truncate rounded px-1 text-muted hover:bg-hover hover:text-fg">{tl("nav", c.label)}</Link>
-              : <span aria-current="page" className="truncate px-1 font-medium text-fg">{tl("nav", c.label)}</span>}
+            {c.to ? <Link to={c.to} className="inline-flex min-h-7 min-w-7 max-w-full items-center truncate rounded px-1.5 text-muted hover:bg-hover hover:text-fg">{tl("nav", c.label)}</Link>
+              : <span aria-current="page" className="inline-flex min-h-7 min-w-0 items-center truncate px-1.5 font-medium text-fg">{tl("nav", c.label)}</span>}
           </li>
         ))}
       </ol>

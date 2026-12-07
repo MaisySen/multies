@@ -251,7 +251,7 @@ function Column({ id, title, color, count, children, onAdd, limit, onSetLimit, o
           </button>
         )}
         {onSetLimit && <span className="ml-auto"><LimitMenu title={title} limit={limit} onSet={onSetLimit} /></span>}
-        <button onClick={onAdd} className={cn(!onSetLimit && "ml-auto", "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded sm:p-1")} aria-label={tr("tasks.add_a_task_to", { name: tl("taskstatus", title) })}><IconPlus className="h-3.5 w-3.5 max-sm:h-5 max-sm:w-5" /></button>
+        <button type="button" onClick={onAdd} className={cn(!onSetLimit && "ml-auto", "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-elevated hover:text-fg sm:h-auto sm:w-auto sm:rounded sm:p-1")} aria-label={tr("tasks.add_a_task_to", { name: tl("taskstatus", title) })}><IconPlus className="h-3.5 w-3.5 max-sm:h-5 max-sm:w-5" /></button>
       </header>
       {/* R75: quick add sits at the top of the column, where the eye lands, instead of under a long list. */}
       {onQuickAdd && <ColumnComposer title={title} onQuickAdd={onQuickAdd} />}

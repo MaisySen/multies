@@ -179,6 +179,25 @@ function MiniTile({ trackRef }: { trackRef: Parameters<typeof ParticipantTile>[0
   );
 }
 
+function useMediaToggles() {
+  const room = useRoomContext();
+  const { isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const canPublish = room.localParticipant.permissions?.canPublish !== false;
+  const toggleMic = () => {
+    if (!canPublish) return;
+    void room.localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(() => {
+      toast.info(tr("meetings.your_browser_blocked_the_screen_camera_or_microp"));
+    });
+  };
+  const toggleCam = () => {
+    if (!canPublish) return;
+    void room.localParticipant.setCameraEnabled(!isCameraEnabled).catch(() => {
+      toast.info(tr("meetings.your_browser_blocked_the_screen_camera_or_microp"));
+    });
+  };
+  return { room, isMicrophoneEnabled, isCameraEnabled, canPublish, toggleMic, toggleCam };
+}
+
 function CompactDockStage({
   session,
   root,
@@ -190,8 +209,7 @@ function CompactDockStage({
   collapsed: boolean;
   showControls?: boolean;
 }) {
-  const room = useRoomContext();
-  const { isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const { room, isMicrophoneEnabled, isCameraEnabled, canPublish, toggleMic, toggleCam } = useMediaToggles();
   const participants = useParticipants();
   const tracks = useTracks([Track.Source.ScreenShare, Track.Source.Camera], { onlySubscribed: true });
   const [hideSelf, setHideSelf] = useState(false);
@@ -211,20 +229,6 @@ function CompactDockStage({
   const secondaries = activeVideoTracks
     .filter((t) => t !== primary && !(hideSelf && t.participant.isLocal))
     .slice(0, 2);
-
-  const canPublish = room.localParticipant.permissions?.canPublish !== false;
-  const toggleMic = () => {
-    if (!canPublish) return;
-    void room.localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(() => {
-      toast.info(tr("meetings.your_browser_blocked_the_screen_camera_or_microp"));
-    });
-  };
-  const toggleCam = () => {
-    if (!canPublish) return;
-    void room.localParticipant.setCameraEnabled(!isCameraEnabled).catch(() => {
-      toast.info(tr("meetings.your_browser_blocked_the_screen_camera_or_microp"));
-    });
-  };
 
   const hasLocalCam = activeVideoTracks.some((t) => t.participant.isLocal && t.source === Track.Source.Camera);
 
@@ -325,15 +329,13 @@ function CompactDockStage({
 }
 
 function PhoneCollapsedControls() {
-  const room = useRoomContext();
-  const { isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
-  const canPublish = room.localParticipant.permissions?.canPublish !== false;
+  const { isMicrophoneEnabled, isCameraEnabled, canPublish, toggleMic, toggleCam } = useMediaToggles();
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
         disabled={!canPublish}
-        onClick={() => void room.localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(() => undefined)}
+        onClick={toggleMic}
         aria-pressed={!isMicrophoneEnabled}
         aria-label={isMicrophoneEnabled ? "Mute microphone" : "Unmute microphone"}
         data-testid="call-dock-mic"
@@ -347,7 +349,7 @@ function PhoneCollapsedControls() {
       <button
         type="button"
         disabled={!canPublish}
-        onClick={() => void room.localParticipant.setCameraEnabled(!isCameraEnabled).catch(() => undefined)}
+        onClick={toggleCam}
         aria-pressed={!isCameraEnabled}
         aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"}
         data-testid="call-dock-cam"

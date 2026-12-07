@@ -30,6 +30,38 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+function BookingErrorState({
+  isError,
+  error,
+  notFoundTitle,
+  notFoundBody,
+  retryTitle,
+  isFetching,
+  onRetry,
+}: {
+  isError: boolean;
+  error: unknown;
+  notFoundTitle: string;
+  notFoundBody: string;
+  retryTitle: string;
+  isFetching: boolean;
+  onRetry: () => void;
+}) {
+  const notFound = !isError || (error instanceof ApiError && error.status === 404);
+  return (
+    <Shell>
+      <Card>
+        <EmptyState
+          icon={<IconCalendarX />}
+          title={notFound ? notFoundTitle : retryTitle}
+          body={notFound ? notFoundBody : "Check your connection and try again."}
+          action={!notFound ? <Button variant="secondary" onClick={onRetry} disabled={isFetching}>{isFetching ? "Retrying..." : "Try again"}</Button> : undefined}
+        />
+      </Card>
+    </Shell>
+  );
+}
+
 export function BookingPage() {
   const { slug = "" } = useParams();
   const q = useQuery({ queryKey: ["book", slug], queryFn: () => api.get<PublicPage>(`/book/${encodeURIComponent(slug)}?days=21`), retry: false });
@@ -49,7 +81,17 @@ export function BookingPage() {
 
   if (q.isLoading) return <Shell><Skeleton className="h-80" /></Shell>;
   if (q.isError || !q.data) {
-    return <Shell><Card><EmptyState icon={<IconCalendarX />} title="This booking page isn't available" body="The link may be wrong, or the page is paused. Check with the person who sent it." /></Card></Shell>;
+    return (
+      <BookingErrorState
+        isError={q.isError}
+        error={q.error}
+        notFoundTitle="This booking page isn't available"
+        notFoundBody="The link may be wrong, or the page is paused. Check with the person who sent it."
+        retryTitle="Could not load this booking page"
+        isFetching={q.isFetching}
+        onRetry={() => q.refetch()}
+      />
+    );
   }
   const p = q.data.page;
 
@@ -152,7 +194,7 @@ export function BookingCancelPage() {
   const { slug = "", id = "" } = useParams();
   const [params] = useSearchParams();
   const token = params.get("t") ?? "";
-  const q = useQuery({ queryKey: ["book", "booking", id], queryFn: () => api.get<{ booking: { startsAt: string; status: string; name: string }; page: { title: string } }>(`/book/bookings/${encodeURIComponent(id)}?t=${encodeURIComponent(token)}`), retry: false });
+  const q = useQuery({ queryKey: ["book", "booking", id, token], queryFn: () => api.get<{ booking: { startsAt: string; status: string; name: string }; page: { title: string } }>(`/book/bookings/${encodeURIComponent(id)}?t=${encodeURIComponent(token)}`), retry: false });
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -163,7 +205,19 @@ export function BookingCancelPage() {
     catch (err) { setCancelError(err instanceof Error ? err.message : "Could not cancel booking. Try again."); setBusy(false); }
   };
   if (q.isLoading) return <Shell><Skeleton className="h-48" /></Shell>;
-  if (q.isError || !q.data) return <Shell><Card><EmptyState icon={<IconCalendarX />} title="Booking not found" body="The cancel link may be incomplete. Open it again from your confirmation email." /></Card></Shell>;
+  if (q.isError || !q.data) {
+    return (
+      <BookingErrorState
+        isError={q.isError}
+        error={q.error}
+        notFoundTitle="Booking not found"
+        notFoundBody="The cancel link may be incomplete. Open it again from your confirmation email."
+        retryTitle="Could not load this booking"
+        isFetching={q.isFetching}
+        onRetry={() => q.refetch()}
+      />
+    );
+  }
   const done = cancelled || q.data.booking.status === "cancelled";
   return (
     <Shell>

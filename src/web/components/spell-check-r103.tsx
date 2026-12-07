@@ -74,7 +74,7 @@ export function SpellButton({ getText, onFix, className, compact, openRef, wrapC
                     {issues.map((i) => (
                       <li key={`${i.word}>${i.suggestion}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-[14px]">
                         <span className="min-w-0 flex-1"><s className="text-muted">{i.word}</s> <span aria-hidden>{tr("docs.to")}</span> <strong>{i.suggestion}</strong>{i.count > 1 && <span className="text-[12px] text-subtle"> ({i.count} {tr("docs.times")}</span>}</span>
-                        <Button size="sm" onClick={() => fix([i])} aria-label={`Fix ${i.word} to ${i.suggestion}`}>{tr("docs.fix")}</Button>
+                        <Button size="sm" onClick={() => fix([i])} aria-label={`${tr("docs.fix")} ${i.word} ${tr("docs.to")} ${i.suggestion}`}>{tr("docs.fix")}</Button>
                         <Button size="sm" variant="ghost" onClick={() => setPref({ ignore: [...pref.ignore, i.word.toLowerCase()].slice(-500) })} aria-label={tr("docs.ignore_word", { word: i.word })}>{tr("docs.ignore")}</Button>
                       </li>
                     ))}

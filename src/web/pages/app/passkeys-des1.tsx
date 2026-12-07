@@ -90,7 +90,24 @@ export function PasskeysSection() {
                       </div>
                     </div>
                     {auth0Mfa.data?.managementConfigured && (
-                      <Button variant="ghost" size="sm" loading={removeAuth0Passkey.isPending} onClick={() => removeAuth0Passkey.mutate(p.id)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-bad hover:text-bad"
+                        aria-label={`Remove ${p.name || "passkey"}`}
+                        loading={removeAuth0Passkey.isPending && removeAuth0Passkey.variables === p.id}
+                        disabled={removeAuth0Passkey.isPending}
+                        onClick={async () => {
+                          const label = p.name || "this passkey";
+                          if (await confirm({
+                            title: `Remove ${label}?`,
+                            description: "You will not be able to sign in with it any more. You can still sign in the normal way.",
+                            confirmLabel: "Remove",
+                          })) {
+                            removeAuth0Passkey.mutate(p.id);
+                          }
+                        }}
+                      >
                         Remove
                       </Button>
                     )}

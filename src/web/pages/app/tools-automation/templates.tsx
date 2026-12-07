@@ -12,8 +12,11 @@ import { jobFile, waitForJobDone } from "@/web/lib/tool-jobs";
 import { Button } from "@/web/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Card, Skeleton } from "@/web/components/ui/misc";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { IconClose } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
+import { nextTabKey } from "@/web/lib/tab-keys";
 import type { ToolJob } from "@/shared/tools";
 import {
   TEMPLATE_FIELD_TYPES, fillTemplate, invoiceTotals, missingRequired, money, nextDocNumber, parseLines, templateDefaults,
@@ -105,7 +108,7 @@ function CustomEditor({ start, onDone }: { start: Partial<TemplateDef>; onDone: 
             <Input value={f.label} onChange={(e) => setField(i, { label: e.target.value })} aria-label="Label" placeholder="Label" className="w-44" />
             <Select value={f.type} onChange={(e) => setField(i, { type: e.target.value as TemplateFieldType })} aria-label="Type" className="w-32">{TEMPLATE_FIELD_TYPES.map((x) => <option key={x} value={x}>{x === "lines" ? "items" : x}</option>)}</Select>
             <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={!!f.required} onChange={(e) => setField(i, { required: e.target.checked })} />Required</label>
-            <button type="button" onClick={() => setT({ ...t, fields: t.fields.filter((_, j) => j !== i) })} aria-label="Remove field" className="rounded p-1 text-muted hover:bg-hover"><IconClose className="h-4 w-4" /></button>
+            <button type="button" onClick={() => setT({ ...t, fields: t.fields.filter((_, j) => j !== i) })} aria-label="Remove field" className="grid place-items-center rounded p-1 text-muted hover:bg-hover max-sm:min-h-11 max-sm:min-w-11"><IconClose className="h-4 w-4" /></button>
           </div>
         ))}
         <Button size="sm" variant="secondary" onClick={() => setT({ ...t, fields: [...t.fields, { key: `field_${t.fields.length + 1}`, label: "", type: "text" }] })}>Add a field</Button>
@@ -122,9 +125,20 @@ export function TemplatesPage() {
   const view = contracts && params.get("view") === "contracts" ? "contracts" : "documents";
   if (!contracts) return <DocumentTemplates />;
   const switcher = (
-    <div className="flex rounded-lg border border-line p-0.5" role="tablist" aria-label="Template kind">
+    <div
+      className="flex rounded-lg border border-line p-0.5"
+      role="tablist"
+      aria-label="Template kind"
+      onKeyDown={(e) => {
+        const next = nextTabKey(["documents", "contracts"] as const, view, e.key);
+        if (!next) return;
+        e.preventDefault();
+        setParams(next === "contracts" ? { view: "contracts" } : {}, { replace: true });
+        document.getElementById(`templates-view-tab-${next}`)?.focus();
+      }}
+    >
       {(["documents", "contracts"] as const).map((v) => (
-        <button key={v} role="tab" aria-selected={view === v} data-testid={`templates-view-${v}`} onClick={() => setParams(v === "contracts" ? { view: "contracts" } : {}, { replace: true })}
+        <button key={v} id={`templates-view-tab-${v}`} type="button" role="tab" aria-selected={view === v} tabIndex={view === v ? 0 : -1} data-testid={`templates-view-${v}`} onClick={() => setParams(v === "contracts" ? { view: "contracts" } : {}, { replace: true })}
           className={cn("min-h-[32px] rounded-md px-3 text-[13px]", view === v ? "bg-fill font-medium text-fg" : "text-muted hover:text-fg")}>{v === "documents" ? "Documents" : "Contracts"}</button>
       ))}
     </div>
@@ -139,6 +153,7 @@ function DocumentTemplates({ switcher }: { switcher?: React.ReactNode } = {}) {
   const [id, setId] = useState("builtin-invoice");
   const [values, setValues] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Partial<TemplateDef> | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<TemplateDef | null>(null);
   const [run, setRun] = useRunState();
   const t = q.data?.templates.find((x) => x.id === id) ?? q.data?.templates[0];
   const ctx = useMemo(() => ({ workspaceName: q.data?.workspaceName ?? "", logoDataUri: q.data?.logo, today: q.data?.today ?? "" }), [q.data]);
@@ -150,7 +165,7 @@ function DocumentTemplates({ switcher }: { switcher?: React.ReactNode } = {}) {
   const gst = values.gst ?? "yes";
   const preview = useMemo(() => (t ? fillTemplate(t, values, ctx) : ""), [t, values, ctx]);
   const missing = t ? missingRequired(t, values) : [];
-  const del = useMutation({ mutationFn: (x: string) => api.del(`/tools/templates/${x}`), onSuccess: () => { setId("builtin-invoice"); void qc.invalidateQueries({ queryKey: ["tools-templates"] }); }, onError: (e) => showError(e) });
+  const del = useMutation({ mutationFn: (x: string) => api.del(`/tools/templates/${x}`), onSuccess: () => { setConfirmDelete(null); setId("builtin-invoice"); void qc.invalidateQueries({ queryKey: ["tools-templates"] }); }, onError: (e) => showError(e) });
   const make = async () => {
     if (!t) return;
     setRun({ kind: "working", label: "Making the PDF" });
@@ -167,12 +182,24 @@ function DocumentTemplates({ switcher }: { switcher?: React.ReactNode } = {}) {
     <AutoPage entryKey="templates" title="Document templates" description="Fill in an invoice, quote or letter, check the preview, and get a PDF to send. Invoices work out line totals, GST and the total for you."
       actions={<div className="flex flex-wrap items-center gap-2">{switcher}<Button variant="secondary" onClick={() => setEditing({})}>New template</Button></div>}>
       {editing && <CustomEditor start={editing} onDone={() => setEditing(null)} />}
-      {q.isPending ? <Skeleton className="h-96 w-full" /> : t && (
+      {q.isPending ? <Skeleton className="h-96 w-full" /> : q.isError && !t ? <LoadFailure block error={q.error} onRetry={() => q.refetch()} /> : t && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <Card className="space-y-4 p-4">
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Document templates">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="tablist"
+              aria-label="Document templates"
+              onKeyDown={(e) => {
+                const ids = q.data!.templates.map((x) => x.id);
+                const next = nextTabKey(ids, t.id, e.key);
+                if (!next) return;
+                e.preventDefault();
+                setId(next);
+                document.getElementById(`doc-template-tab-${next}`)?.focus();
+              }}
+            >
               {q.data!.templates.map((x) => (
-                <button key={x.id} role="tab" aria-selected={x.id === t.id} onClick={() => setId(x.id)}
+                <button key={x.id} id={`doc-template-tab-${x.id}`} type="button" role="tab" aria-selected={x.id === t.id} tabIndex={x.id === t.id ? 0 : -1} onClick={() => setId(x.id)}
                   className={cn("rounded-full border px-3 py-1 text-[13px]", x.id === t.id ? "border-brand bg-brand/10 text-brand-hover" : "border-line text-muted hover:text-fg")}>{x.name}</button>
               ))}
             </div>
@@ -182,7 +209,7 @@ function DocumentTemplates({ switcher }: { switcher?: React.ReactNode } = {}) {
             {t.fields.map((f) => <FormField key={f.key} f={f} gst={gst} value={values[f.key] ?? ""} onChange={(v) => setValues((x) => ({ ...x, [f.key]: v }))} />)}
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={make} disabled={run.kind === "working" || missing.length > 0}>Make PDF</Button>
-              {!t.builtIn && <><Button variant="secondary" onClick={() => setEditing(t)}>Edit template</Button><Button variant="ghost" onClick={() => del.mutate(t.id)}>Delete</Button></>}
+              {!t.builtIn && <><Button variant="secondary" onClick={() => setEditing(t)}>Edit template</Button><Button variant="ghost" onClick={() => setConfirmDelete(t)} disabled={del.isPending}>Delete</Button></>}
               {t.builtIn && <Button variant="ghost" onClick={() => setEditing({ ...t, id: undefined, name: `${t.name} (my copy)`, builtIn: false, kind: "custom" })}>Copy and edit</Button>}
               {missing.length > 0 && <span className="text-[12px] text-muted">Fill in {missing.join(", ")}</span>}
               {run.kind === "working" && <span role="status" className="text-sm text-muted">{run.label}</span>}
@@ -196,6 +223,15 @@ function DocumentTemplates({ switcher }: { switcher?: React.ReactNode } = {}) {
           </Card>
         </div>
       )}
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={() => confirmDelete && del.mutate(confirmDelete.id)}
+        busy={del.isPending}
+        title={`Delete ${confirmDelete?.name ?? "template"}?`}
+        description="This removes the template from your workspace. This cannot be undone."
+        confirmLabel="Delete template"
+      />
     </AutoPage>
   );
 }

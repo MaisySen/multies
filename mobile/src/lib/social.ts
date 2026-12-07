@@ -179,7 +179,7 @@ export const POST_STATUS: Record<PostStatus, { label: string; tone: "neutral" | 
   done: { label: "Posted", tone: "ok" },
   partial: { label: "Partly posted", tone: "warn" },
   failed: { label: "Not posted", tone: "bad" },
-  canceled: { label: "Canceled", tone: "neutral" },
+  canceled: { label: "Cancelled", tone: "neutral" },
 };
 
 export const TARGET_STATUS: Record<TargetStatus, string> = { pending: "Waiting", sent: "Posted", failed: "Not posted", skipped: "Skipped" };
@@ -291,7 +291,7 @@ export function resultTitle(p: SocialPostView, now = Date.now()): string {
   const ok = p.targets.filter((t) => t.status === "sent").length;
   if (p.status === "done") return ok === 1 ? `Posted to ${networkName(p.targets.find((t) => t.status === "sent")?.app ?? p.targets[0]!.app)}` : `Posted to all ${ok} accounts`;
   if (p.status === "partial") return `Posted to ${ok} of ${p.targets.length} accounts`;
-  if (p.status === "canceled") return "Canceled";
+  if (p.status === "canceled") return "Cancelled";
   return "Not posted";
 }
 

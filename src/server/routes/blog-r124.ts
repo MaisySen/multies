@@ -21,6 +21,7 @@ import {
   BLOG_CSS, PER_PAGE, autoExcerpt, fmtPostDate, pageNumber, pagerHtml, postCardsHtml, postMetaHtml, publicImage, rssXml, subscribeBoxHtml, tagSlug, tagsHtml, type CardPost,
 } from "@/shared/blog-r124";
 import { missingSitePage } from "./sites";
+import { publicContentBase } from "../lib/user-content-origin";
 
 const Start = z.object({ title: z.string().max(200).optional(), description: z.string().max(400).optional() });
 const BlogPatch = z.object({
@@ -83,7 +84,7 @@ const previewImage = (src: string) => { const m = /^\/api\/doc-images\/(dim_[A-Z
 const previewHtml = (html: string, base: string) => html.split(`${base}/img/`).join("/api/doc-images/");
 
 function linksFor(deps: Deps): RenderLinks {
-  const app = deps.config.appUrl.replace(/\/+$/, "");
+  const app = publicContentBase(deps.config);
   return { formHref: (s) => `${app}/f/${encodeURIComponent(s)}`, bookingHref: (s) => `${app}/book/${encodeURIComponent(s)}` };
 }
 

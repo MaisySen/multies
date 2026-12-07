@@ -133,7 +133,7 @@ export const AREAS: readonly MarketingArea[] = [
       { t: "Time polls", b: "Offer a few times, let guests vote without an account, then pick the winner and send the invite." },
       { t: "Events with tickets", b: "Publish a free event. People get a ticket with a code by email, join a waitlist when it is full, and move up when a place opens." },
     ],
-    where: "Work, then Booking.",
+    where: "Chat, then Booking page.",
     shotAlt: "The Multies booking page with rooms and resources.",
   },
   {
@@ -183,7 +183,7 @@ export const AREAS: readonly MarketingArea[] = [
       { t: "Forms that do more", b: "File uploads, signatures, pages with progress and show or hide logic, plus your brand, a close date, an answer limit, a password and save and resume." },
       { t: "Forms that make tasks", b: "Public forms route website enquiries straight into tasks and triage lists for the right person, carrying answers, file uploads, and conditional fields into the workflow." },
     ],
-    where: "Docs for signing, and Forms under Work.",
+    where: "Docs for signing and Forms.",
     shotAlt: "The Multies forms page.",
   },
   {

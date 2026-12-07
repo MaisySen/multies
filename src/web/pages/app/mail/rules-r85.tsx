@@ -106,8 +106,8 @@ export function MailRulesPage() {
         actions={rules.data?.length ? <Button onClick={startNew} disabled={!firstBox} data-testid="rule-new"><IconPlus className="h-4 w-4" />New rule</Button> : undefined} />
       {rules.isPending || overview.isPending ? (
         <Card className="divide-y divide-line">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="flex items-center gap-3 p-4"><Skeleton className="h-6 w-10" /><div className="flex-1"><Skeleton className="mb-2 h-4 w-40" /><Skeleton className="h-3 w-72 max-w-full" /></div></div>)}</Card>
-      ) : rules.isError ? (
-        <LoadError onRetry={() => rules.refetch()} />
+      ) : rules.isError || overview.isError ? (
+        <LoadError onRetry={() => Promise.all([rules.isError ? rules.refetch() : null, overview.isError ? overview.refetch() : null])} />
       ) : !rules.data.length ? (
         <EmptyState icon={<IconWorkflow />} title="No rules yet"
           body={mailboxes.length ? "A rule does the same thing to every matching email, like labelling invoices or answering new customers while you're away." : "Add a mailbox first, then make rules for the mail it gets."}

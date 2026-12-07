@@ -9,11 +9,13 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type Keyboard
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { api, errorMessage } from "@/web/lib/api";
+import { ApiError, api, errorMessage } from "@/web/lib/api";
 import { useConfig, useOpenableMailboxes } from "@/web/lib/queries";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Select } from "@/web/components/ui/input";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { ToolsFrame } from "@/web/components/tools/tools-frame";
 import { IconClose, IconDownload, IconFileUp, IconPenLine, IconPlus, IconSend } from "@/web/components/ui/icon";
 import { ESIGN_NOTE, type SignField, type SignPage, type SignRequestInfo, type SignerStatus } from "@/shared/share-sign";
@@ -92,12 +94,15 @@ function PagePlacer({ pages, fields, setFields, selected, setSelected, labelOf, 
           <div data-page={p.page} className="relative overflow-hidden rounded-md border border-line bg-white shadow-sm" style={{ aspectRatio: `${p.width} / ${p.height}` }}>
             {p.img ? <img src={p.img} alt={`Page ${p.page}`} className="absolute inset-0 h-full w-full select-none" draggable={false} /> : <div className="absolute inset-0 grid place-items-center text-sm text-muted">Page {p.page}</div>}
             {fields.map((f, i) => f.page !== p.page ? null : (
-              <div key={i} role="button" tabIndex={0} aria-label={`${labelOf(f)} field on page ${p.page}. Arrow keys move it, Delete removes it.`} data-testid="sign-field" data-index={i}
-                onPointerDown={(e) => start(e, i, "move", p)} onPointerMove={(e) => move(e, p)} onPointerUp={() => { drag.current = null; }} onKeyDown={(e) => key(e, i, p)} onFocus={() => setSelected(i)}
-                className="absolute flex cursor-move touch-none items-center justify-center rounded border-2 text-[11px] font-medium"
-                style={{ left: `${(f.x / p.width) * 100}%`, top: `${(f.y / p.height) * 100}%`, width: `${(f.w / p.width) * 100}%`, height: `${(f.h / p.height) * 100}%`, borderColor: colorOf(f), background: `${colorOf(f)}22`, color: colorOf(f), outline: selected === i ? `2px solid ${colorOf(f)}` : undefined, outlineOffset: 2 }}>
-                <span className="truncate px-1">{labelOf(f)}</span>
-                {selected === i && <button type="button" aria-label="Remove field" className="absolute -right-2.5 -top-2.5 grid h-5 w-5 place-items-center rounded-full bg-fg text-bg" onPointerDown={(e) => { e.stopPropagation(); setFields(fields.filter((_, j) => j !== i)); setSelected(null); }}><IconClose className="h-3 w-3" /></button>}
+              <div key={i} data-testid="sign-field" data-index={i} className="absolute"
+                style={{ left: `${(f.x / p.width) * 100}%`, top: `${(f.y / p.height) * 100}%`, width: `${(f.w / p.width) * 100}%`, height: `${(f.h / p.height) * 100}%` }}>
+                <div role="button" tabIndex={0} aria-label={`${labelOf(f)} field on page ${p.page}. Arrow keys move it, Delete removes it.`}
+                  onPointerDown={(e) => start(e, i, "move", p)} onPointerMove={(e) => move(e, p)} onPointerUp={() => { drag.current = null; }} onKeyDown={(e) => key(e, i, p)} onFocus={() => setSelected(i)}
+                  className="flex h-full w-full cursor-move touch-none items-center justify-center rounded border-2 text-[11px] font-medium"
+                  style={{ borderColor: colorOf(f), background: `${colorOf(f)}22`, color: colorOf(f), outline: selected === i ? `2px solid ${colorOf(f)}` : undefined, outlineOffset: 2 }}>
+                  <span className="truncate px-1">{labelOf(f)}</span>
+                </div>
+                {selected === i && <button type="button" aria-label="Remove field" className="absolute -right-2.5 -top-2.5 grid h-5 w-5 place-items-center rounded-full bg-fg text-bg" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setFields(fields.filter((_, j) => j !== i)); setSelected(null); }}><IconClose className="h-3 w-3" /></button>}
                 <span aria-hidden="true" className="absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-nwse-resize rounded-sm border-2 bg-white" style={{ borderColor: colorOf(f) }} onPointerDown={(e) => start(e, i, "size", p)} onPointerMove={(e) => move(e, p)} onPointerUp={() => { drag.current = null; }} />
               </div>
             ))}
@@ -358,10 +363,17 @@ const REQ_STATUS: Record<SignRequestInfo["status"], { label: string; tone: "neut
 function RequestDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const [, setParams] = useSearchParams();
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const q = useQuery({ queryKey: ["tools-esign", id], queryFn: () => api.get<SignRequestInfo>(`/tools/esign/${id}`), refetchInterval: (d) => (d.state.data?.status === "finishing" ? 3000 : false) });
-  const cancel = useMutation({ mutationFn: () => api.post<SignRequestInfo>(`/tools/esign/${id}/cancel`), onSuccess: () => { toast.success("Request cancelled"); void qc.invalidateQueries({ queryKey: ["tools-esign"] }); }, onError: (e) => toast.error(errorMessage(e)) });
+  const cancel = useMutation({ mutationFn: () => api.post<SignRequestInfo>(`/tools/esign/${id}/cancel`), onSuccess: () => { setConfirmCancel(false); toast.success("Request cancelled"); void qc.invalidateQueries({ queryKey: ["tools-esign"] }); }, onError: (e) => toast.error(errorMessage(e)) });
   if (q.isLoading) return <Skeleton className="h-40 w-full" />;
-  if (!q.data) return <EmptyState title="Request not found" body={errorMessage(q.error)} />;
+  if (q.isError && !q.data) {
+    if (q.error instanceof ApiError && q.error.status === 404) {
+      return <EmptyState title="Request not found" body={errorMessage(q.error)} action={<Button size="sm" variant="secondary" onClick={() => setParams({ tab: "requests" })}>Back to requests</Button>} />;
+    }
+    return <LoadFailure block error={q.error} onRetry={() => q.refetch()} />;
+  }
+  if (!q.data) return <EmptyState title="Request not found" body="This signing request could not be found." action={<Button size="sm" variant="secondary" onClick={() => setParams({ tab: "requests" })}>Back to requests</Button>} />;
   const r = q.data;
   const st = REQ_STATUS[r.status];
   return (
@@ -384,7 +396,7 @@ function RequestDetail({ id }: { id: string }) {
         <div className="flex flex-wrap gap-2">
           {r.downloadUrl && <a className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg" href={`/api${r.downloadUrl.replace(/^\/api/, "")}`} download><IconDownload className="h-4 w-4" />Download signed copy</a>}
           {r.recordUrl && <a className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-4 text-sm font-medium hover:bg-hover" href={`/api${r.recordUrl.replace(/^\/api/, "")}`} download data-testid="sign-record-download"><IconDownload className="h-4 w-4" />Download record</a>}
-          {(r.status === "out" || r.status === "failed") && <Button variant="danger" onClick={() => cancel.mutate()} loading={cancel.isPending}>Cancel request</Button>}
+          {(r.status === "out" || r.status === "failed") && <Button variant="danger" onClick={() => setConfirmCancel(true)} loading={cancel.isPending}>Cancel request</Button>}
         </div>
       </Card>
       <Card className="p-5">
@@ -405,6 +417,15 @@ function RequestDetail({ id }: { id: string }) {
         </div>
       </Card>
       <p className="text-[12px] text-muted">{ESIGN_NOTE}</p>
+      <ConfirmDialog
+        open={confirmCancel}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={() => cancel.mutate()}
+        busy={cancel.isPending}
+        title={`Cancel ${r.title}?`}
+        description="Signing links stop working at once and the document files are deleted. This cannot be undone."
+        confirmLabel="Cancel request"
+      />
     </div>
   );
 }
@@ -416,6 +437,7 @@ function RequestList() {
   const [, setParams] = useSearchParams();
   const q = useQuery({ queryKey: ["tools-esign"], queryFn: () => api.get<{ requests: SignRequestInfo[] }>("/tools/esign") });
   if (q.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (q.isError && !q.data) return <LoadFailure block error={q.error} onRetry={() => q.refetch()} />;
   const list = (q.data?.requests ?? []).filter((r) => r.kind === "request");
   if (!list.length) return <EmptyState title="No signing requests yet" body="Open a PDF and choose Ask others to sign." />;
   return (
@@ -435,19 +457,32 @@ export function SignPage() {
   const [params, setParams] = useSearchParams();
   const tools = useQuery({ queryKey: ["tools"], enabled: !!config.data?.tools, queryFn: () => api.get<ToolsInfo>("/tools") });
   const on = !!tools.data?.features?.includes("esign");
-  if (config.data && (!config.data.tools || (tools.data && !on))) return <EmptyState title="E-sign is not available" body="Ask your workspace admin about Tools." />;
+  const unavailable = !!config.data && (!config.data.tools || (!!tools.data && !on));
+  const loadError = config.isError && !config.data
+    ? { error: config.error, retry: () => config.refetch() }
+    : tools.isError && !tools.data
+      ? { error: tools.error, retry: () => tools.refetch() }
+      : null;
   const request = params.get("request");
   const t = params.get("tab");
   const tab = request ? "requests" : t === "requests" ? "requests" : t === "templates" ? "templates" : "new";
   return (
     <ToolsFrame entryKey="esign" title="E-sign" description="Sign a PDF yourself, or send it for others to sign from your own mailbox." wide testId="sign-page">
-      <div className="flex gap-2" role="tablist">
-        {([["new", "Sign a document"], ["requests", "Requests"], ["templates", "Templates"]] as const).map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === "new" ? {} : { tab: k })} data-testid={`sign-tab-${k}`}
-            className={`rounded-lg border px-3 py-1.5 text-sm ${tab === k ? "border-brand bg-brand/5 font-medium" : "border-line hover:bg-hover"}`}>{label}</button>
-        ))}
-      </div>
-      {!on ? <Skeleton className="h-40 w-full" /> : request ? <RequestDetail id={request} /> : tab === "requests" ? <RequestList /> : tab === "templates" ? <TemplatesPanel /> : <NewDocument />}
+      {unavailable ? (
+        <EmptyState title="E-sign is not available" body="Ask your workspace admin about Tools." />
+      ) : loadError ? (
+        <LoadFailure block error={loadError.error} onRetry={loadError.retry} />
+      ) : (
+        <>
+          <div className="flex gap-2" role="tablist">
+            {([["new", "Sign a document"], ["requests", "Requests"], ["templates", "Templates"]] as const).map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === "new" ? {} : { tab: k })} data-testid={`sign-tab-${k}`}
+                className={`rounded-lg border px-3 py-1.5 text-sm ${tab === k ? "border-brand bg-brand/5 font-medium" : "border-line hover:bg-hover"}`}>{label}</button>
+            ))}
+          </div>
+          {!on ? <Skeleton className="h-40 w-full" /> : request ? <RequestDetail id={request} /> : tab === "requests" ? <RequestList /> : tab === "templates" ? <TemplatesPanel /> : <NewDocument />}
+        </>
+      )}
     </ToolsFrame>
   );
 }

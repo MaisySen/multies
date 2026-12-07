@@ -79,6 +79,8 @@ export interface PublicConfig {
   teamaiTd8?: boolean;
   /** TD10: CRM suggestions, saved analyses, shortcut switch (CRM_TD10). */
   crmTd10?: boolean;
+  /** R120: Client portals in Contacts and public portal pages. */
+  clientPortal?: boolean;
   portalTd9?: boolean;
   /** VID1: owners and admins can save a video of the whole call on their own device. */
   videoRecVid1?: boolean;
@@ -144,6 +146,8 @@ export interface PublicConfig {
   chatChannels?: boolean;
   /** R111: mail archive and retention (MAIL_ARCHIVE_R111): the Archive and retention pane and Audit log filters. */
   mailArchive?: boolean;
+  /** Flows engine switch. */
+  flows?: boolean;
   /** Tools P1: document tools (TOOLS_ENABLED with an engine configured). */
   tools?: boolean;
   /** Tools P2: the advanced Tools features on for this deployment (empty when Tools is off). The lead adds it to /api/config. */

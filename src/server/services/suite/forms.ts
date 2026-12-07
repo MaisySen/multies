@@ -168,7 +168,9 @@ export async function normaliseRouting(deps: Deps, orgId: string, fields: FormFi
 }
 
 function checkTarget(target: "task" | "contact" | "review", fields: FormField[]) {
-  if (target === "contact" && !fields.some((f) => f.type === "email")) throw new HttpError(422, "validation_failed", "A form that makes contacts needs an email field.");
+  if (target === "contact" && !fields.some((f) => f.type === "email" && f.required && !f.logic && !f.disableWhen)) {
+    throw new HttpError(422, "validation_failed", "A form that makes contacts needs an unconditional required email field.");
+  }
 }
 
 export async function createForm(deps: Deps, actor: SuiteActor, input: FormInput, opts: { id?: string; retry?: boolean } = {}) {
@@ -356,7 +358,11 @@ async function saveSubmission(deps: Deps, f: FormRow, fields: FormField[], answe
   if (f.target === "review") {
     entity = null;
   } else if (f.target === "contact") {
-    const email = answers[emailField!.id];
+    if (!emailField) {
+      const fallback = fields.find((x) => x.type === "email");
+      throw new HttpError(422, "validation_failed", "An email address is required.", fallback ? { field: fallback.id, fields: { [fallback.id]: `Please fill in "${fallback.label}".` } } : undefined);
+    }
+    const email = answers[emailField.id];
     const { contactIdFor, createContact, updateContact } = await import("./contacts");
     const phone = fields.find((x) => x.type === "phone" && answers[x.id]);
     const existing = await contactIdFor(deps, f.orgId, email);

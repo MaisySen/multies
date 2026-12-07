@@ -231,7 +231,8 @@ function Shell({ icon, head, at, children, to, testId }: { icon: React.ReactNode
 }
 
 function TimelineRow({ item: i, type, id }: { item: TimelineItem; type: "contact" | "company"; id: string }) {
-  const who = i.person && type === "company" ? <> · <Link to={`/app/contacts/${i.person.id}`} className="hover:text-fg hover:underline">{i.person.name}</Link></> : null;
+  const whoText = i.person && type === "company" ? <> · {i.person.name}</> : null;
+  const whoLink = i.person && type === "company" ? <> · <Link to={`/app/contacts/${i.person.id}`} className="hover:text-fg hover:underline">{i.person.name}</Link></> : null;
   const ico = "h-3.5 w-3.5 shrink-0";
   let body: React.ReactNode;
   if (i.mail) {
@@ -242,10 +243,10 @@ function TimelineRow({ item: i, type, id }: { item: TimelineItem; type: "contact
       </Shell>
     );
   } else if (i.entry) {
-    body = <EntryCard entry={i.entry} at={i.at} who={who} type={type} id={id} />;
+    body = <EntryCard entry={i.entry} at={i.at} who={whoLink} type={type} id={id} />;
   } else if (i.meeting) {
     body = (
-      <Shell icon={<IconMeetings className={ico} aria-hidden />} at={i.at} to={`/app/meetings`} head={<>{tr("contacts.meeting")} {i.meeting.status === "cancelled" ? "cancelled" : tr("contacts.durationmin_min", { durationMin: i.meeting.durationMin })}{who}</>}>
+      <Shell icon={<IconMeetings className={ico} aria-hidden />} at={i.at} to={`/app/meetings`} head={<>{tr("contacts.meeting")} {i.meeting.status === "cancelled" ? "cancelled" : tr("contacts.durationmin_min", { durationMin: i.meeting.durationMin })}{whoText}</>}>
         <div className="mt-1 text-[14px] font-medium">{i.meeting.title}</div>
       </Shell>
     );
@@ -265,7 +266,7 @@ function TimelineRow({ item: i, type, id }: { item: TimelineItem; type: "contact
     );
   } else if (i.form) {
     body = (
-      <Shell icon={<IconClipboardList className={ico} aria-hidden />} at={i.at} to="/app/forms" head={<>{tr("contacts.form_sent")} {i.form.formName}{who}</>}>
+      <Shell icon={<IconClipboardList className={ico} aria-hidden />} at={i.at} to="/app/forms" head={<>{tr("contacts.form_sent")} {i.form.formName}{whoText}</>}>
         {i.form.fields.length > 0 && (
           <dl className="mt-1 grid grid-cols-[minmax(0,120px)_1fr] gap-x-3 gap-y-0.5 text-[13px]">
             {i.form.fields.map((f, n) => <div key={n} className="contents"><dt className="truncate text-subtle">{f.label}</dt><dd className="truncate">{f.value}</dd></div>)}
@@ -297,6 +298,7 @@ function EntryCard({ entry: e, at, who, type, id }: { entry: Entry; at: string; 
   const [text, setText] = useState(editable.text);
   useEffect(() => { if (!editing) setText(editable.text); }, [editable.text, editing]);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const Ico = e.kind === "call" ? IconPhone : e.kind === "meeting" ? IconMeetings : IconNotes;
   const title = e.kind === "call" ? "Call" : e.kind === "meeting" ? "Meeting" : "Note";
   const bits = [title, e.kind === "call" ? outcomeLabel(e.outcome) : null, e.durationMin ? `${e.durationMin} min` : null, e.authorName].filter(Boolean).join(" · ");
@@ -305,11 +307,13 @@ function EntryCard({ entry: e, at, who, type, id }: { entry: Entry; at: string; 
     try { await api.patch(`/crm/entries/${e.id}`, { body: on ? labelsToTokens(text, editable.map) : text }); setEditing(false); await refresh(qc, type, id); } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
   const remove = async () => {
+    if (deleting) return;
+    setDeleting(true);
     try {
       await api.del(`/crm/entries/${e.id}`);
       await refresh(qc, type, id);
       toast(tr("contacts.title_deleted", { title }), { action: { label: tr("contacts.undo"), onClick: () => { void api.post(`/crm/entries/${e.id}/restore`).then(() => refresh(qc, type, id)).catch((err: Error) => showError(err)); } } });
-    } catch (err) { showError(err as Error); }
+    } catch (err) { showError(err as Error); } finally { setDeleting(false); }
   };
   return (
     <div className="group rounded-lg border border-line bg-surface p-3" data-testid="crm-entry">
@@ -330,7 +334,7 @@ function EntryCard({ entry: e, at, who, type, id }: { entry: Entry; at: string; 
       {e.canEdit && !editing && (
         <div className="mt-1 flex justify-end gap-1 opacity-100 transition-opacity duration-150 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
           <Button size="sm" variant="ghost" onClick={() => setEditing(true)} aria-label={`Edit ${title.toLowerCase()}`}><IconEdit className="h-4 w-4" />{tr("contacts.edit")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => void remove()} aria-label={`Delete ${title.toLowerCase()}`}><IconTrash className="h-4 w-4" />{tr("contacts.delete")}</Button>
+          <Button size="sm" variant="ghost" loading={deleting} onClick={() => void remove()} aria-label={`Delete ${title.toLowerCase()}`}><IconTrash className="h-4 w-4" />{tr("contacts.delete")}</Button>
         </div>
       )}
     </div>

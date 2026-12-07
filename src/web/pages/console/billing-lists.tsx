@@ -15,7 +15,7 @@ import {
 
 const billingHref = (orgId: string) => `/console/workspaces/${encodeURIComponent(orgId)}/billing`;
 
-const Workspace = ({ id, name, ownerEmail }: { id: string | null; name: string | null; ownerEmail?: string | null }) => <WorkspaceLink id={id} name={name} hint={workspaceHint(id, ownerEmail)} />;
+const Workspace = ({ id, name, ownerEmail, to }: { id: string | null; name: string | null; ownerEmail?: string | null; to?: string }) => <WorkspaceLink id={id} name={name} hint={workspaceHint(id, ownerEmail)} to={to} />;
 
 /** Whether the address narrows the list (a search or any of `keys`), so the empty state can say "match" or "yet". */
 function useNarrowed(keys: string[]): boolean {
@@ -35,7 +35,7 @@ export function PastDueList() {
       rowKey={(r) => r.orgId} rowHref={(r) => billingHref(r.orgId)}
       empty={{ icon: <IconCreditCard />, title: "Nobody is behind on payment", body: "Workspaces with a failed payment show here with how long they have before sending is paused." }}
       columns={[
-        { key: "name", header: "Workspace", sort: "name", cell: (r) => <Workspace id={r.orgId} name={r.name} ownerEmail={r.ownerEmail} /> },
+        { key: "name", header: "Workspace", sort: "name", cell: (r) => <Workspace id={r.orgId} name={r.name} ownerEmail={r.ownerEmail} to={billingHref(r.orgId)} /> },
         // The stage already says whether sending is paused, so there is no separate Sending column.
         { key: "stage", header: "Stage", cell: (r) => <StageBadge stage={r.stage} /> },
         { key: "days", header: "Days past due", sort: "pastDueSince", align: "right", cell: (r) => <span className="tabular-nums">{r.daysPastDue}</span> },
@@ -65,7 +65,7 @@ export function SubscriptionsList() {
         ? { icon: <IconCreditCard />, title: "No subscriptions match", body: "Try another search or clear the filters." }
         : { icon: <IconCreditCard />, title: "No subscriptions yet", body: "Workspaces with a Stripe customer, a subscription or a free plan show here." }}
       columns={[
-        { key: "name", header: "Workspace", sort: "name", cell: (r) => <Workspace id={r.orgId} name={r.name} ownerEmail={r.ownerEmail} /> },
+        { key: "name", header: "Workspace", sort: "name", cell: (r) => <Workspace id={r.orgId} name={r.name} ownerEmail={r.ownerEmail} to={billingHref(r.orgId)} /> },
         { key: "plan", header: "Plan", cell: (r) => <PlanCell plan={r.plan} comp={r.comp} /> },
         { key: "status", header: "Status", cell: (r) => (
           <span className="flex flex-wrap items-center gap-1.5"><SubscriptionBadge status={r.status} />{r.cancelAtPeriodEnd && <StatusBadge state="ending" label="Ends at period end" tone="warn" dot={false} />}</span>
@@ -111,7 +111,7 @@ export function CompsList() {
       rowKey={(r) => r.orgId} rowHref={(r) => billingHref(r.orgId)}
       empty={{ icon: <IconTag />, title: "No free plans given", body: "Workspaces an operator gave a free Business plan show here with the end date and note." }}
       columns={[
-        { key: "name", header: "Workspace", sort: "name", cell: (r) => <Workspace id={r.orgId} name={r.name} ownerEmail={r.ownerEmail} /> },
+        { key: "name", header: "Workspace", sort: "name", cell: (r) => <Workspace id={r.orgId} name={r.name} ownerEmail={r.ownerEmail} to={billingHref(r.orgId)} /> },
         { key: "until", header: "Free until", cell: (r) => (r.compUntil ? <Day at={r.compUntil} /> : <Empty>No end date</Empty>) },
         { key: "note", header: "Note", secondary: true, cell: (r) => (r.compNote ? <span className="line-clamp-2 max-w-sm">{r.compNote}</span> : <Empty />) },
         { key: "billing", header: "Still billed", cell: (r) => (

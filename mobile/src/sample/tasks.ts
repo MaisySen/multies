@@ -8,7 +8,17 @@ import { checklistRoute, filterByQuery, seedChecklists } from "./checklists";
  * Work management for the sample workspace: the same routes and shapes as /api/tasks, kept in
  * memory on the phone so "Explore with sample data" works with no server and no connection.
  */
-export interface SampleWork { project: Project; tasks: Task[]; comments: TaskComment[]; assignees: Assignee[]; seq: number; fields: CustomField[]; /** R27 */ checklists?: ChecklistItem[]; chkSeq?: number }
+export interface SampleWork { project: Project; projects?: Project[]; tasks: Task[]; comments: TaskComment[]; assignees: Assignee[]; seq: number; fields: CustomField[]; /** R27 */ checklists?: ChecklistItem[]; chkSeq?: number }
+
+const RETAIL_PROJECT: Project = {
+  id: "prj_retail", name: "Weekend Markets", key: "MKT", color: "#2fbf71",
+  statuses: [
+    { id: "sts_mkt_todo", name: "Planned", category: "todo", color: "#8a8f98", position: 0 },
+    { id: "sts_mkt_prep", name: "Packing", category: "doing", color: "#f5a524", position: 1 },
+    { id: "sts_mkt_ready", name: "On stall", category: "doing", color: "#3b82f6", position: 2 },
+    { id: "sts_mkt_done", name: "Packed up", category: "done", color: "#2fbf71", position: 3 },
+  ],
+};
 
 const STATUS_IDS: Record<TaskStatus, { id: string; name: string; color: string }> = {
   todo: { id: "sts_todo", name: "To do", color: "#8a8f98" },
@@ -33,7 +43,7 @@ export function sampleWork(now: number, messages: Message[]): SampleWork {
     id: "prj_ops", name: "Operations", key: "OPS", color: "#0071E3",
     statuses: (["todo", "doing", "done"] as TaskStatus[]).map((c, i) => ({ id: STATUS_IDS[c].id, name: STATUS_IDS[c].name, category: c, color: STATUS_IDS[c].color, position: i })),
   };
-  const work: SampleWork = { project, tasks: [], comments: [], assignees, seq: 0, fields: sampleFields(project.id) };
+  const work: SampleWork = { project, projects: [project, RETAIL_PROJECT], tasks: [], comments: [], assignees, seq: 0, fields: sampleFields(project.id) };
   const add = (t: Partial<Task> & Pick<Task, "title">, minutesAgo: number) =>
     create(work, { title: t.title, notes: t.notes, status: t.status, due: t.due, priority: t.priority, labels: t.labels, assigneeId: t.assigneeId }, ago(minutesAgo), t.source ?? null);
   const src = (id: string) => {
@@ -55,9 +65,19 @@ export function sampleWork(now: number, messages: Message[]): SampleWork {
   return work;
 }
 
-function statusOf(project: Project, status: TaskStatus) {
-  const s = project.statuses.find((x) => x.category === status)!;
-  return { statusId: s.id, statusName: s.name, statusColor: s.color, status };
+function projectOf(work: SampleWork, projectId?: string | null): Project {
+  if (!projectId || projectId === work.project.id) return work.project;
+  const list = work.projects ?? [work.project, RETAIL_PROJECT];
+  const found = list.find((p) => p.id === projectId);
+  if (!found) throw new ApiError(404, "not_found", "Project not found.");
+  return found;
+}
+
+function statusOf(project: Project, status: TaskStatus, statusId?: string) {
+  const s = (statusId ? project.statuses.find((x) => x.id === statusId) : undefined)
+    ?? project.statuses.find((x) => x.category === status)
+    ?? project.statuses[0];
+  return { statusId: s.id, statusName: s.name, statusColor: s.color, status: s.category };
 }
 
 function assigneeOf(work: SampleWork, id: AssigneeId | null | undefined): Pick<Task, "assignee" | "assigneeId"> {
@@ -72,9 +92,11 @@ function create(work: SampleWork, input: TaskCreate, at: string, source: Task["s
   if (!title) throw new ApiError(422, "validation_error", "Give the task a title.");
   const number = ++work.seq;
   const status = input.status ?? "todo";
+  const parent = input.parentId ? work.tasks.find((x) => x.id === input.parentId) : undefined;
+  const project = projectOf(work, input.projectId ?? parent?.projectId);
   const t: Task = {
-    id: `tsk_s${number}`, ref: `${work.project.key}-${number}`, projectId: work.project.id, number, title, notes: input.notes ?? "",
-    ...statusOf(work.project, status), ...assigneeOf(work, input.assigneeId),
+    id: `tsk_s${number}`, ref: `${project.key}-${number}`, projectId: project.id, number, title, notes: input.notes ?? "",
+    ...statusOf(project, status), ...assigneeOf(work, input.assigneeId),
     priority: input.priority ?? "none", labels: input.labels ?? [], start: null, due: input.due ?? null, parentId: input.parentId ?? null,
     position: number * 1000, source, subtasks: { total: 0, done: 0 }, checklist: { total: 0, done: 0 }, commentCount: 0, completedAt: status === "done" ? at : null,
     createdBy: { type: "member", id: "usr_sample" }, createdAt: at, updatedAt: at, version: 1, fields: {},
@@ -102,7 +124,13 @@ export function taskRoute(work: SampleWork, messages: Message[], method: string,
   const [root, a, b] = parts;
   const now = new Date().toISOString();
   if (root === "projects" && method === "GET" && !a) {
-    return { projects: [{ ...work.project, counts: Object.fromEntries((["todo", "doing", "done"] as TaskStatus[]).map((s) => [s, work.tasks.filter((t) => t.status === s && !t.parentId).length])) }] };
+    const list = work.projects ?? [work.project];
+    return {
+      projects: list.map((proj) => ({
+        ...proj,
+        counts: Object.fromEntries((["todo", "doing", "done"] as TaskStatus[]).map((s) => [s, work.tasks.filter((t) => t.projectId === proj.id && t.status === s && !t.parentId).length])),
+      })),
+    };
   }
   if (root === "changes" && method === "GET") return { changes: [], cursor: Number(params.since ?? 0), more: false };
   if (root === "notifications") return method === "GET" ? { notifications: [] } : { marked: 0 };
@@ -132,13 +160,13 @@ export function taskRoute(work: SampleWork, messages: Message[], method: string,
     return { task: create(work, input, now, m ? { threadId: m.threadId, messageId: m.id, from: m.from.name ?? m.from.address, subject: m.subject } : null) };
   }
   if (a === "from-email" && method === "POST") {
-    const input = body as { messageId?: string; threadId?: string; title?: string; notes?: string; due?: string; priority?: Task["priority"] };
+    const input = body as { messageId?: string; threadId?: string; title?: string; notes?: string; due?: string; priority?: Task["priority"]; projectId?: string };
     const inThread = messages.filter((x) => (input.messageId ? x.id === input.messageId : x.threadId === input.threadId));
     const pick = input.messageId ? inThread[0] : [...inThread].sort((x, y) => y.date.localeCompare(x.date))[0];
     if (!pick) throw new ApiError(404, "not_found", "Message not found.");
     const newest = messages.filter((x) => x.threadId === pick.threadId).sort((x, y) => y.date.localeCompare(x.date))[0];
     const title = (input.title ?? pick.subject.replace(/^(re|fwd?):\s*/i, "")) || "Follow up";
-    return { task: create(work, { title, notes: input.notes ?? latestOnly(newest.text).slice(0, 2000), due: input.due, priority: input.priority }, now,
+    return { task: create(work, { title, notes: input.notes ?? latestOnly(newest.text).slice(0, 2000), due: input.due, priority: input.priority, projectId: input.projectId }, now,
       { threadId: pick.threadId, messageId: pick.id, from: pick.from.name ?? pick.from.address, subject: pick.subject }) };
   }
   if (a === "assignees" && method === "GET") return { assignees: work.assignees };
@@ -169,7 +197,11 @@ export function taskRoute(work: SampleWork, messages: Message[], method: string,
     if (p.version !== undefined && p.version !== t.version) throw new ApiError(409, "version_conflict", "Someone else changed this task. Showing the latest.");
     if (p.title !== undefined) { if (!p.title.trim()) throw new ApiError(422, "validation_error", "Give the task a title."); t.title = p.title.trim(); }
     if (p.notes !== undefined) t.notes = p.notes;
-    if (p.status) { Object.assign(t, statusOf(work.project, p.status)); t.completedAt = p.status === "done" ? now : null; }
+    if (p.status || p.statusId) {
+      const resolved = statusOf(projectOf(work, t.projectId), p.status ?? t.status, p.statusId);
+      Object.assign(t, resolved);
+      t.completedAt = resolved.status === "done" ? now : null;
+    }
     if (p.due !== undefined) t.due = p.due;
     if (p.priority) t.priority = p.priority;
     if (p.labels) t.labels = p.labels;

@@ -225,7 +225,7 @@ function SsoProvidersPanel({ requireSso, orgId }: { requireSso: boolean; orgId: 
                     <Badge tone={p.enabled ? "ok" : "neutral"}>{p.enabled ? "Enabled" : "Paused"}</Badge>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => toggleEnabled.mutate(p)}>{p.enabled ? "Disable" : "Enable"}</Button>
+                    <Button size="sm" variant="secondary" disabled={toggleEnabled.isPending} loading={toggleEnabled.isPending && toggleEnabled.variables?.id === p.id} onClick={() => toggleEnabled.mutate(p)}>{p.enabled ? "Disable" : "Enable"}</Button>
                     <ConfirmButton
                       size="sm"
                       variant="secondary"

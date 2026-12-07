@@ -37,7 +37,7 @@ function MnetAuthorization({ qs }: { qs: string }) {
     onSuccess: (r) => { window.location.assign(r.redirectTo); },
   });
   const card = (children: React.ReactNode) => <section className="rounded-2xl border border-line bg-surface p-5 shadow-pop sm:p-7">{children}</section>;
-  if (info.isPending || info.fetchStatus !== "idle" || (info.error instanceof ApiError && info.error.status === 401)) return card(<p role="status">Checking Multies sign in...</p>);
+  if (info.isPending || (info.error instanceof ApiError && info.error.status === 401)) return card(<p role="status">Checking Multies sign in...</p>);
   if (info.error) return card(<><h1 className="text-xl font-semibold">Mnet sign in is unavailable</h1><p role="alert" className="mt-3 text-sm text-muted">{info.error.message}</p><p className="mt-3 text-sm text-muted">Return to Mnet and start sign in again. Nothing was approved.</p></>);
   if (cancelled) return card(<><h1 className="text-xl font-semibold">Device not approved</h1><p className="mt-3 text-sm text-muted">You can close this tab. Mnet has no access from this request.</p></>);
   const d = info.data;
@@ -80,6 +80,6 @@ function MnetAuthorization({ qs }: { qs: string }) {
         <Button type="submit" disabled={!workspaceId || !keyMatches || allow.isSuccess} loading={allow.isPending}>Approve device</Button>
       </div>
     </form>
-    <Link to="/mnet/devices" className="mt-3 inline-flex min-h-11 items-center text-sm text-accent underline-offset-4 hover:underline">Manage device approvals</Link>
+    <Link to="/mnet/devices" className="mt-3 inline-flex min-h-11 items-center text-sm text-accent underline underline-offset-4">Manage device approvals</Link>
   </>);
 }

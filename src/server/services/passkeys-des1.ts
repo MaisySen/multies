@@ -19,7 +19,7 @@ import { HttpError } from "../lib/errors";
 import { newId } from "../lib/crypto";
 import { audit } from "./audit";
 
-export const PK_COOKIE = "mymail_pk_des1";
+export const PK_COOKIE = "multies_pk_des1";
 export const CHALLENGE_TTL_MS = 5 * 60_000;
 export const MAX_PASSKEYS = 10;
 /** A passkey can be removed only from a session signed in during the last 15 minutes (Better Auth's freshAge). */

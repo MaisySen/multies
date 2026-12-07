@@ -133,7 +133,7 @@ export function fileRoutes() {
 // ---------------------------------------------------------------- the guest's side
 
 type GuestEnv = AppEnv & { Variables: AppEnv["Variables"] & { guest: GuestContext } };
-const secure = (c: Context) => new URL(c.req.url).protocol === "https:";
+const secure = (c: Context<GuestEnv>) => c.var.deps.config.appUrl.startsWith("https:") || new URL(c.req.url).protocol === "https:";
 
 const requireGuest: MiddlewareHandler<GuestEnv> = async (c, next) => {
   const g = await resolveGuest(c.var.deps, getCookie(c, GUEST_COOKIE));

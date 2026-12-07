@@ -560,21 +560,21 @@ export async function webReply(deps: Deps, a: AuthContext, id: string, text: str
     await addTicketNote(deps, a, t, body);
     return webThread(deps, a, id);
   }
+  const msgId = newId("hwm");
+  await deps.db.insert(hdWebMessages).values({ id: msgId, orgId: a.orgId, ticketId: t.id, author: "agent", authorUserId: a.userId, text: body, via: null, createdAt: now });
+  const clock = onTeamReply(clockOf(t), now);
+  await deps.db.update(hdTickets).set({ ...clockCols(clock), lastMessageAt: now, snippet: body.slice(0, 200), unread: 0, agentTypingAt: null, updatedAt: now }).where(eq(hdTickets.id, t.id));
   // A visitor who left an email and is gone gets the reply by mail too.
-  let via: string | null = null;
   const away = !t.visitorSeenAt || now - t.visitorSeenAt > 2 * 60_000;
   if (away && t.requesterEmail && ctx.settings.widget.mailboxId) {
     try {
       await sendMail(deps, a, { mailboxId: ctx.settings.widget.mailboxId, to: [t.requesterEmail], subject: `Re: ${t.subject}`, text: `${body}\n\n(Reply to this mail to continue the conversation.)` } as Parameters<typeof sendMail>[2], { noQueue: true });
-      via = "mail";
+      await deps.db.update(hdWebMessages).set({ via: "mail" }).where(eq(hdWebMessages.id, msgId));
     } catch (e) {
       if (e instanceof HttpError) throw new HttpError(e.status as 400, e.code, `Saved in the chat, but the mail did not go out: ${e.message}`);
       throw e;
     }
   }
-  await deps.db.insert(hdWebMessages).values({ id: newId("hwm"), orgId: a.orgId, ticketId: t.id, author: "agent", authorUserId: a.userId, text: body, via, createdAt: now });
-  const clock = onTeamReply(clockOf(t), now);
-  await deps.db.update(hdTickets).set({ ...clockCols(clock), lastMessageAt: now, snippet: body.slice(0, 200), unread: 0, agentTypingAt: null, updatedAt: now }).where(eq(hdTickets.id, t.id));
   return webThread(deps, a, id);
 }
 export async function agentTyping(deps: Deps, a: AuthContext, id: string) {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -40,7 +40,25 @@ export function DelegationsPage() {
     { id: "compliance", label: "Compliance eDiscovery", shown: canCompliance },
   ];
   const rawTab = params.get("tab") as TabId | null;
-  const activeTab: TabId = tabs.find((t) => t.shown && t.id === rawTab)?.id ?? "mine";
+  const visibleTabs = tabs.filter((t) => t.shown);
+  const activeTab: TabId = visibleTabs.find((t) => t.id === rawTab)?.id ?? "mine";
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const selectTab = (id: TabId) => setParams(id === "mine" ? {} : { tab: id }, { replace: true });
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!visibleTabs.length) return;
+    const i = visibleTabs.findIndex((t) => t.id === activeTab);
+    const next =
+      e.key === "ArrowRight" ? visibleTabs[(i + 1) % visibleTabs.length]
+      : e.key === "ArrowLeft" ? visibleTabs[(i - 1 + visibleTabs.length) % visibleTabs.length]
+      : e.key === "Home" ? visibleTabs[0]
+      : e.key === "End" ? visibleTabs[visibleTabs.length - 1]
+      : null;
+    if (!next) return;
+    e.preventDefault();
+    selectTab(next.id);
+    tabRefs.current[next.id]?.focus();
+  };
 
   return (
     <div className="space-y-5" data-testid="delegations-page">
@@ -51,17 +69,21 @@ export function DelegationsPage() {
         </p>
       </div>
 
-      <div role="tablist" aria-label="Delegations and compliance sections" className="flex w-full overflow-x-auto rounded-lg bg-fill p-0.5 sm:w-fit">
-        {tabs.filter((t) => t.shown).map((t) => (
+      <div role="tablist" aria-label="Delegations and compliance sections" onKeyDown={onTabKeyDown} className="flex w-full flex-wrap gap-0.5 rounded-lg bg-fill p-0.5 sm:w-fit">
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
+            ref={(el) => { tabRefs.current[t.id] = el; }}
+            id={`delegation-tab-${t.id}`}
             type="button"
             role="tab"
             aria-selected={activeTab === t.id}
-            onClick={() => setParams(t.id === "mine" ? {} : { tab: t.id }, { replace: true })}
+            aria-controls={`delegation-panel-${t.id}`}
+            tabIndex={activeTab === t.id ? 0 : -1}
+            onClick={() => selectTab(t.id)}
             data-testid={`delegation-tab-${t.id}`}
             className={cn(
-              "min-h-9 shrink-0 rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
+              "min-h-9 rounded-md px-3 py-1.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11",
               activeTab === t.id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg",
             )}
           >
@@ -70,21 +92,23 @@ export function DelegationsPage() {
         ))}
       </div>
 
-      {activeTab === "mine" && (
-        <Card className="p-5">
-          <MailboxPrivacyPanel />
-        </Card>
-      )}
-      {activeTab === "admin" && canAdminDelegations && (
-        <UpgradeGate feature="delegation_admin">
-          <WorkspaceDelegationsAdminPanel />
-        </UpgradeGate>
-      )}
-      {activeTab === "compliance" && canCompliance && (
-        <UpgradeGate feature="compliance_search">
-          <ComplianceSearchPanel />
-        </UpgradeGate>
-      )}
+      <div role="tabpanel" id={`delegation-panel-${activeTab}`} aria-labelledby={`delegation-tab-${activeTab}`}>
+        {activeTab === "mine" && (
+          <Card className="p-5">
+            <MailboxPrivacyPanel />
+          </Card>
+        )}
+        {activeTab === "admin" && canAdminDelegations && (
+          <UpgradeGate feature="delegation_admin">
+            <WorkspaceDelegationsAdminPanel />
+          </UpgradeGate>
+        )}
+        {activeTab === "compliance" && canCompliance && (
+          <UpgradeGate feature="compliance_search">
+            <ComplianceSearchPanel />
+          </UpgradeGate>
+        )}
+      </div>
     </div>
   );
 }

@@ -2,7 +2,6 @@
 // tap through at 390 light (every visible button, tab and link on each screen, up to a cap) and targeted form checks.
 // Writes <out>/results.json; SCREENS.md is built from it. Usage: node scripts/m5-all-screens.mjs <web-export-dir> <out-dir> [--taps] [--only=390-light]
 import { chromium } from "playwright";
-import { AxeBuilder } from "@axe-core/playwright";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";

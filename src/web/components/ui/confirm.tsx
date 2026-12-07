@@ -19,6 +19,7 @@ export function PromptDialog({ open, onClose, onSubmit, title, description, labe
   useInitialFocus(open, fieldRef);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const problem = validate?.(value) ?? null;
     setError(problem);
     if (!problem) onSubmit(value);
@@ -44,7 +45,7 @@ export function PromptDialog({ open, onClose, onSubmit, title, description, labe
  * R33: a two-tap confirm for destructive row actions, where a second modal on top of a modal would be clumsy.
  * The first tap arms it ("Remove?"), the second does it; it disarms itself after 3 s or when focus leaves.
  */
-export function ConfirmButton({ onConfirm, children, armedLabel, className, variant = "ghost", size = "sm", ...rest }: Omit<ButtonProps, "onClick"> & { onConfirm: () => void; armedLabel: string }) {
+export function ConfirmButton({ onConfirm, children, armedLabel, className, variant = "ghost", size = "sm", onBlur, "aria-label": ariaLabel, ...rest }: Omit<ButtonProps, "onClick"> & { onConfirm: () => void; armedLabel: string }) {
   const [armed, setArmed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -54,8 +55,9 @@ export function ConfirmButton({ onConfirm, children, armedLabel, className, vari
       size={size}
       variant={armed ? "danger" : variant}
       className={className}
+      aria-label={ariaLabel}
       aria-live="polite"
-      onBlur={() => setArmed(false)}
+      onBlur={(e) => { setArmed(false); onBlur?.(e); }}
       onClick={() => {
         if (armed) { clearTimeout(timer.current); setArmed(false); onConfirm(); return; }
         setArmed(true);
@@ -80,7 +82,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
   useInitialFocus(open, confirmRef);
   return (
     <Dialog open={open} onClose={onClose} title={title} description={description}>
-      <form onSubmit={(e) => { e.preventDefault(); onConfirm(); }} className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end" data-testid="confirm-dialog">
+      <form onSubmit={(e) => { e.preventDefault(); if (busy) return; onConfirm(); }} className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end" data-testid="confirm-dialog">
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button ref={confirmRef} type="submit" variant={tone === "danger" ? "danger" : "primary"} loading={busy}>{confirmLabel}</Button>
       </form>

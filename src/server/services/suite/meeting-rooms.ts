@@ -73,6 +73,7 @@ function presentRoom(
   orgSlug: string,
   unitName: string | null,
   deps: Deps,
+  canManage?: boolean,
 ): MeetingRoomView {
   const origin = deps.config.appUrl.replace(/\/+$/, "");
   return {
@@ -89,13 +90,14 @@ function presentRoom(
     joinUrl: `${origin}/app/rooms/${r.id}`,
     publicUrl: `${origin}/r/${encodeURIComponent(orgSlug)}/${encodeURIComponent(r.slug)}`,
     videoEnabled: meetingsEnabled(deps),
+    ...(canManage !== undefined ? { canManage } : {}),
     createdBy: r.createdBy ?? null,
     createdAt: new Date(Number(r.createdAt)).toISOString(),
     updatedAt: new Date(Number(r.updatedAt)).toISOString(),
   };
 }
 
-export async function listMeetingRooms(deps: Deps, orgId: string, opts: { unitId?: string } = {}): Promise<MeetingRoomView[]> {
+export async function listMeetingRooms(deps: Deps, orgId: string, opts: { unitId?: string } = {}, actor?: SuiteActor): Promise<MeetingRoomView[]> {
   const [org, rows, units] = await Promise.all([
     deps.db.select({ slug: organizations.slug }).from(organizations).where(eq(organizations.id, orgId)).get(),
     deps.db
@@ -107,17 +109,20 @@ export async function listMeetingRooms(deps: Deps, orgId: string, opts: { unitId
   ]);
   const orgSlug = org?.slug ?? orgId;
   const unitMap = new Map(units.map((u) => [u.id, u.name]));
-  return rows.map((r) => presentRoom(r, orgSlug, r.unitId ? unitMap.get(r.unitId) ?? null : null, deps));
+  return Promise.all(rows.map(async (r) => presentRoom(
+    r, orgSlug, r.unitId ? unitMap.get(r.unitId) ?? null : null, deps,
+    actor ? await canEditRoom(deps, actor, r) : undefined,
+  )));
 }
 
-export async function getMeetingRoom(deps: Deps, orgId: string, id: string): Promise<MeetingRoomView> {
+export async function getMeetingRoom(deps: Deps, orgId: string, id: string, actor?: SuiteActor): Promise<MeetingRoomView> {
   const r = await deps.db.select().from(meetingRooms).where(and(eq(meetingRooms.orgId, orgId), eq(meetingRooms.id, id))).get();
   if (!r) throw notFound("Meeting room");
   const [org, unit] = await Promise.all([
     deps.db.select({ slug: organizations.slug }).from(organizations).where(eq(organizations.id, orgId)).get(),
     r.unitId ? deps.db.select({ name: orgUnits.name }).from(orgUnits).where(eq(orgUnits.id, r.unitId)).get() : Promise.resolve(undefined),
   ]);
-  return presentRoom(r, org?.slug ?? orgId, unit?.name ?? null, deps);
+  return presentRoom(r, org?.slug ?? orgId, unit?.name ?? null, deps, actor ? await canEditRoom(deps, actor, r) : undefined);
 }
 
 export async function createMeetingRoom(

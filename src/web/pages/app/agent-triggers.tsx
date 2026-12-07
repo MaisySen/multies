@@ -13,8 +13,10 @@ import { showError } from "@/web/lib/show-error";
 import { timeAgo, zonedDateTime } from "@/web/lib/format";
 import { Badge, CopyButton, EmptyState, Switch } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmButton } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea, TimeInput } from "@/web/components/ui/input";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { TriggerHistory } from "./agent-trigger-history";
 import { SkeletonRows } from "@/web/components/ui/skeleton-rows"; // R30
 
@@ -67,12 +69,19 @@ export function AgentTriggersDialog({ agentUserId, agentName, onClose }: { agent
       )}
       {adding && <TriggerForm agentUserId={agentUserId} onCancel={() => setAdding(false)} onSaved={(r) => { setAdding(false); refresh(); if (r.secret && r.trigger.webhook) setSecret({ url: r.trigger.webhook.url, secret: r.secret }); }} />}
       {editing && <TriggerForm key={editing.id} agentUserId={agentUserId} initial={editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
-      {list.isLoading ? <SkeletonRows rows={2} rowHeight={64} label="Loading triggers" /> : triggers.length === 0 && !adding ? (
+      {list.isLoading ? (
+        <SkeletonRows rows={2} rowHeight={64} label="Loading triggers" />
+      ) : list.isError && !list.data ? (
+        <LoadError compact onRetry={() => list.refetch()} />
+      ) : triggers.length === 0 && !adding ? (
         <EmptyState className="py-8" icon={<IconZap />} title="No triggers yet" body="Add one to queue a run every morning, every few hours, or when another system calls a webhook." />
       ) : (
-        <ul className="divide-y divide-line rounded-xl border border-line" aria-label="Triggers">
-          {triggers.map((t) => <TriggerRow key={t.id} t={t} onChanged={refresh} onSecret={setSecret} onEdit={() => { setAdding(false); setEditing(t); }} />)}
-        </ul>
+        <>
+          {list.isError && <LoadErrorInline className="mb-3" onRetry={() => list.refetch()} />}
+          <ul className="divide-y divide-line rounded-xl border border-line" aria-label="Triggers">
+            {triggers.map((t) => <TriggerRow key={t.id} t={t} onChanged={refresh} onSecret={setSecret} onEdit={() => { setAdding(false); setEditing(t); }} />)}
+          </ul>
+        </>
       )}
       {list.data && <p className="mt-2 text-xs text-subtle tabular-nums">Up to {list.data.limit} triggers per workspace. An agent holds at most 3 queued runs.</p>}
     </Dialog>
@@ -90,7 +99,7 @@ function TriggerRow({ t, onChanged, onSecret, onEdit }: { t: AgentTriggerView; o
   const Icon = t.kind === "webhook" ? IconWebhook : IconCalendarClock;
   return (
     <li className="px-4 py-3" data-testid="agent-trigger">
-     <div className="flex items-start gap-3">
+     <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
       <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand" aria-hidden><Icon className="h-4 w-4" /></span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -104,13 +113,19 @@ function TriggerRow({ t, onChanged, onSecret, onEdit }: { t: AgentTriggerView; o
           {" · "}{t.lastFiredAt ? `Last fired ${timeAgo(t.lastFiredAt)} (${t.fireCount})` : "Never fired"}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg" aria-label={`History of ${t.name}`} aria-expanded={showHistory} title="History" onClick={() => setShowHistory((v) => !v)}><IconHistory className="h-4 w-4" /></button>
-        <button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg" aria-label={`Edit ${t.name}`} title="Edit" onClick={onEdit}><IconEdit className="h-4 w-4" /></button>
-        <button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg disabled:opacity-40" aria-label={`Run ${t.name} now`} title="Run now" disabled={!t.enabled || run.isPending} onClick={() => run.mutate()}><IconPlay className="h-4 w-4" /></button>
-        {t.kind === "webhook" && <button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg" aria-label={`Rotate the secret of ${t.name}`} title="New secret" onClick={() => rotate.mutate()}><IconRefresh className="h-4 w-4" /></button>}
-        <button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-bad" aria-label={`Delete ${t.name}`} title="Delete" onClick={() => del.mutate()}><IconTrash className="h-4 w-4" /></button>
-        <Switch checked={t.enabled} onChange={(v) => toggle.mutate(v)} label={`${t.name} on`} />
+      <div className="flex w-full flex-wrap items-center justify-end gap-1 sm:w-auto sm:shrink-0 sm:flex-nowrap">
+        <button type="button" className="inline-flex items-center justify-center rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:min-w-11" aria-label={`History of ${t.name}`} aria-expanded={showHistory} title="History" onClick={() => setShowHistory((v) => !v)}><IconHistory className="h-4 w-4" /></button>
+        <button type="button" className="inline-flex items-center justify-center rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:min-w-11" aria-label={`Edit ${t.name}`} title="Edit" onClick={onEdit}><IconEdit className="h-4 w-4" /></button>
+        <button type="button" className="inline-flex items-center justify-center rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg disabled:opacity-40 max-sm:min-h-11 max-sm:min-w-11" aria-label={`Run ${t.name} now`} title="Run now" disabled={!t.enabled || run.isPending} onClick={() => run.mutate()}><IconPlay className="h-4 w-4" /></button>
+        {t.kind === "webhook" && (
+          <ConfirmButton size="sm" variant="ghost" className="px-2 max-sm:min-w-11" aria-label={`Rotate the secret of ${t.name}`} title="New secret" armedLabel="Rotate?" loading={rotate.isPending} disabled={rotate.isPending} onConfirm={() => rotate.mutate()}>
+            <IconRefresh className="h-4 w-4" />
+          </ConfirmButton>
+        )}
+        <ConfirmButton size="sm" variant="ghost" className="px-2 hover:text-bad max-sm:min-w-11" aria-label={`Delete ${t.name}`} title="Delete" armedLabel="Delete?" loading={del.isPending} disabled={del.isPending} onConfirm={() => del.mutate()}>
+          <IconTrash className="h-4 w-4" />
+        </ConfirmButton>
+        <Switch checked={t.enabled} disabled={toggle.isPending} onChange={(v) => toggle.mutate(v)} label={`${t.name} on`} />
       </div>
      </div>
       {showHistory && <TriggerHistory triggerId={t.id} />}
@@ -178,7 +193,7 @@ function TriggerForm({ agentUserId, initial, onCancel, onSaved }: { agentUserId:
   const ready = f.name.trim() && (f.target === "task" ? f.taskId.trim() : pid);
   const toggleDay = (d: Day) => set("days", f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d]);
   return (
-    <form className="mb-4 space-y-3 rounded-xl border border-line p-4" aria-label={editing ? `Edit ${initial?.name}` : "New trigger"} onSubmit={(e) => { e.preventDefault(); if (ready) save.mutate(); }}>
+    <form className="mb-4 space-y-3 rounded-xl border border-line p-4" aria-label={editing ? `Edit ${initial?.name}` : "New trigger"} onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name">{(p) => <Input {...p} value={f.name} maxLength={80} placeholder="Morning triage" onChange={(e) => set("name", e.target.value)} />}</Field>
         <Field label="Starts" hint={editing ? "A trigger's kind can't change." : undefined}>{(p) => <Select {...p} value={f.kind} disabled={editing} onChange={(e) => set("kind", e.target.value as "schedule" | "webhook")}><option value="schedule">On a schedule</option><option value="webhook">From a webhook</option></Select>}</Field>
@@ -215,7 +230,14 @@ function TriggerForm({ agentUserId, initial, onCancel, onSaved }: { agentUserId:
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Run on">{(p) => <Select {...p} value={f.target} onChange={(e) => set("target", e.target.value as "project" | "task")}><option value="project">A new task each time</option><option value="task">One existing task</option></Select>}</Field>
         {f.target === "project" ? (
-          <Field label="Project">{(p) => <Select {...p} value={pid} onChange={(e) => set("projectId", e.target.value)}>{(projects.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}</Field>
+          projects.isError && !projects.data ? (
+            <div className="space-y-1">
+              <div className="text-[13px] font-medium">Project</div>
+              <LoadErrorInline onRetry={() => projects.refetch()} />
+            </div>
+          ) : (
+            <Field label="Project">{(p) => <Select {...p} value={pid} onChange={(e) => set("projectId", e.target.value)}>{(projects.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}</Field>
+          )
         ) : (
           <Field label="Task" hint="A reference like MB-12.">{(p) => <Input {...p} value={f.taskId} placeholder="MB-12" onChange={(e) => set("taskId", e.target.value)} />}</Field>
         )}

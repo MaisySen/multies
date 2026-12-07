@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { SITE_URL } from "@/web/components/seo-meta";
 import { IconAgent, IconArrowRight, IconCheck, IconClipboardCheck, IconFileCode, IconKey, IconRadio, IconShieldCheck } from "@/web/components/ui/icon";
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { ButtonLink } from "@/web/components/ui/button";
 import { CopyButton } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
@@ -108,7 +108,21 @@ const GUARDRAILS = [
 ];
 
 export function AgentsDevPage() {
+  const mcpKeys = Object.keys(MCP) as Array<keyof typeof MCP>;
   const [tab, setTab] = useState<keyof typeof MCP>("desktop");
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const onTabKey = (e: KeyboardEvent) => {
+    const i = mcpKeys.indexOf(tab);
+    const next = e.key === "ArrowRight" ? mcpKeys[(i + 1) % mcpKeys.length]
+      : e.key === "ArrowLeft" ? mcpKeys[(i - 1 + mcpKeys.length) % mcpKeys.length]
+      : e.key === "Home" ? mcpKeys[0]
+      : e.key === "End" ? mcpKeys[mcpKeys.length - 1]
+      : null;
+    if (!next) return;
+    e.preventDefault();
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
   return (
     <>
       <section className="pt-32 sm:pt-40">
@@ -163,14 +177,16 @@ data: {"type":"message.received","data":{"subject":"Your code",
       <section className="mx-auto max-w-5xl px-5 py-20" aria-labelledby="mcp">
         <h2 id="mcp" className="text-2xl font-semibold tracking-tight sm:text-3xl">Connect with MCP</h2>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">Multies' MCP server runs at <code className="font-mono text-fg">{BASE}/api/v1/mcp</code> (Streamable HTTP). Add it by URL and sign in, and the client works as you; or use an agent key and it acts as that agent, inside its guardrails.</p>
-        <div className="mt-6 flex flex-wrap gap-1 rounded-lg bg-fill p-0.5 text-sm sm:w-fit" role="tablist" aria-label="MCP clients">
+        <div className="mt-6 flex flex-wrap gap-1 rounded-lg bg-fill p-0.5 text-sm sm:w-fit" role="tablist" aria-label="MCP clients" onKeyDown={onTabKey}>
           {Object.entries(MCP).map(([id, m]) => (
-            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id as keyof typeof MCP)}
-              className={cn("rounded-md px-3 py-1.5", tab === id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")}>{m.label}</button>
+            <button key={id} ref={(el) => { tabRefs.current[id] = el; }} type="button" role="tab" id={`mcp-tab-${id}`} aria-selected={tab === id} aria-controls={`mcp-panel-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id as keyof typeof MCP)}
+              className={cn("rounded-md px-3 py-1.5 max-sm:min-h-11", tab === id ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")}>{m.label}</button>
           ))}
         </div>
-        <p className="mt-4 text-sm text-muted">{MCP[tab].note}</p>
-        <div className="mt-3"><Code code={MCP[tab].code} label={MCP[tab].label} /></div>
+        <div role="tabpanel" id={`mcp-panel-${tab}`} aria-labelledby={`mcp-tab-${tab}`}>
+          <p className="mt-4 text-sm text-muted">{MCP[tab].note}</p>
+          <div className="mt-3"><Code code={MCP[tab].code} label={MCP[tab].label} /></div>
+        </div>
         <div className="mt-10 overflow-hidden rounded-xl border border-line">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">MCP tools</caption>
@@ -180,7 +196,7 @@ data: {"type":"message.received","data":{"subject":"Your code",
             </tbody>
           </table>
         </div>
-        <Link to="/developers/mcp" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-hover hover:underline">See every tool, with scopes and examples <IconArrowRight className="h-4 w-4" aria-hidden /></Link>
+        <Link to="/developers/mcp" className="mt-4 inline-flex max-sm:min-h-11 items-center gap-1 text-sm font-medium text-brand-hover hover:underline">See every tool, with scopes and examples <IconArrowRight className="h-4 w-4" aria-hidden /></Link>
       </section>
 
       <section className="border-t border-line" aria-labelledby="guardrails">

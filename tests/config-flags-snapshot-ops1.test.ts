@@ -57,7 +57,8 @@ describe("/api/config with the flag engine", () => {
         await db.insert(featureFlagOverrides).values({ key: def.key, scopeId: "", value: value ? "on" : "off", locked: false, updatedAt: new Date() });
         invalidateFlagOverrides();
         const next = (await c.get("/api/config")).body as Record<string, unknown>;
-        const changed = Object.keys(base).filter((k) => JSON.stringify(base[k]) !== JSON.stringify(next[k]));
+        const allKeys = [...new Set([...Object.keys(base), ...Object.keys(next)])];
+        const changed = allKeys.filter((k) => JSON.stringify(base[k]) !== JSON.stringify(next[k]));
         const reqsMet = (def.requires ?? []).every((r) => envDefault(deps.config, r as FlagKey))
           && (def.needsConfig ?? []).every((p) => p !== "meetings" || base.meetings === true);
         if (value && !reqsMet) expect(changed, `${name} ${def.key}`).toEqual([]);

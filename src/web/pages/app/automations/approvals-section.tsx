@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -12,11 +13,14 @@ import type { RunDto } from "./api";
 /** R90: flow steps waiting for this person's OK, shown on Home, Approvals. Hidden when there are none. */
 export function FlowApprovalsSection() {
   const qc = useQueryClient();
+  const [busyId, setBusyId] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["flow-approvals"], retry: false, refetchInterval: 30_000, queryFn: async () => (await api.get<{ approvals: (RunDto & { asked: string })[] }>("/flows/approvals")).approvals });
   if (!q.data?.length) return null;
   const decide = async (id: string, decision: "approve" | "reject") => {
+    if (busyId === id) return;
+    setBusyId(id);
     try { await api.post(`/flows/runs/${id}/decide`, { decision }); toast.success(decision === "approve" ? "Approved" : "Rejected"); await qc.invalidateQueries({ queryKey: ["flow-approvals"] }); }
-    catch (e) { showError(e as Error); }
+    catch (e) { showError(e as Error); } finally { setBusyId(null); }
   };
   return (
     <section aria-label="Automation steps waiting for an OK" className="mb-6">
@@ -29,7 +33,7 @@ export function FlowApprovalsSection() {
               <p className="truncate text-[14px] font-medium">{r.asked || "OK to go on?"}</p>
               <p className="text-[12px] text-subtle"><Link className="underline underline-offset-2 hover:text-fg" to={`/app/automations/runs/${r.id}`}>{r.flowName}</Link> · {timeAgo(r.startedAt)}</p>
             </div>
-            <div className="flex gap-2"><Button size="sm" onClick={() => void decide(r.id, "approve")}>Approve</Button><Button size="sm" variant="outline" onClick={() => void decide(r.id, "reject")}>Reject</Button></div>
+            <div className="flex gap-2"><Button size="sm" disabled={busyId === r.id} loading={busyId === r.id} onClick={() => void decide(r.id, "approve")}>Approve</Button><Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => void decide(r.id, "reject")}>Reject</Button></div>
           </div>
         ))}
       </Card>

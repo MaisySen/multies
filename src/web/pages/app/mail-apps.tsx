@@ -4,15 +4,16 @@ import { IconCheck, IconDevices, IconKey, IconPlus, IconSmartphone, IconTrash } 
 import { GET_THE_APP } from "@/shared/get-the-app";
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
-import { api, ApiError } from "@/web/lib/api";
+import { api, errorMessage } from "@/web/lib/api";
 import { useOpenableMailboxes } from "@/web/lib/queries";
 import { CopyButton, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { Button, ButtonLink } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { timeAgo } from "@/web/lib/format";
 import { Section } from "./settings";
-import { LoadError } from "@/web/components/load-error-t1g";
+import { LoadError, LoadFailure } from "@/web/components/load-error-t1g";
 
 interface Endpoint { host: string; port: number; security: "ssl" | "starttls" }
 interface MailAccess { enabled: boolean; missing: string[]; imap: Endpoint; smtp: Endpoint }
@@ -125,19 +126,22 @@ function AppPasswords({ mailboxId, address }: { mailboxId: string; address: stri
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [created, setCreated] = useState<Created | null>(null);
+  const [revoking, setRevoking] = useState<AppPassword | null>(null);
   const create = useMutation({
     mutationFn: () => api.post<Created>(`/mail-access/mailboxes/${mailboxId}/app-passwords`, { name }),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: key }); setOpen(false); setName(""); setCreated(r); },
   });
   const revoke = useMutation({
     mutationFn: (id: string) => api.del(`/mail-access/app-passwords/${id}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: key }); toast.success("App password revoked. Devices using it are signed out."); },
+    onSuccess: () => { setRevoking(null); qc.invalidateQueries({ queryKey: key }); toast.success("App password revoked. Devices using it are signed out."); },
     onError: (e) => showError(e),
   });
   return (
     <Section title="App passwords" description={<>One per device, so you can sign out a lost phone without touching the others. For <span className="text-fg">{address}</span>.</>}>
       <div className="space-y-2">
-        {list.isPending ? <Skeleton className="h-12" /> : list.data?.length ? list.data.map((p) => (
+        {list.isPending ? <Skeleton className="h-12" /> : list.isError && !list.data ? (
+          <LoadFailure error={list.error} onRetry={() => list.refetch()} />
+        ) : list.data?.length ? list.data.map((p) => (
           <div key={p.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-b-0">
             <div className="flex min-w-0 items-center gap-2.5">
               <IconKey className="h-4 w-4 shrink-0 text-subtle" aria-hidden />
@@ -146,21 +150,31 @@ function AppPasswords({ mailboxId, address }: { mailboxId: string; address: stri
             </div>
             <div className="flex shrink-0 items-center gap-3 text-xs text-subtle">
               <span>created {timeAgo(p.createdAt)}</span>
-              <button onClick={() => revoke.mutate(p.id)} className="rounded p-1 hover:bg-hover hover:text-bad" aria-label={`Revoke ${p.name}`}><IconTrash className="h-3.5 w-3.5" /></button>
+              <button type="button" disabled={revoke.isPending} onClick={() => setRevoking(p)} className="rounded p-1 hover:bg-hover hover:text-bad disabled:opacity-40" aria-label={`Revoke ${p.name}`}><IconTrash className="h-3.5 w-3.5" /></button>
             </div>
           </div>
         )) : <p className="text-sm text-muted">No app passwords yet.</p>}
-        <Button size="sm" variant="secondary" onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />Create app password</Button>
+        <Button size="sm" variant="secondary" onClick={() => { create.reset(); setOpen(true); }}><IconPlus className="h-4 w-4" />Create app password</Button>
       </div>
 
       <Dialog open={open} onClose={() => setOpen(false)} title="New app password" description="Name it after the device or app, so you know which one to revoke later."
         footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button loading={create.isPending} disabled={!name.trim()} onClick={() => create.mutate()}>Create</Button></>}>
-        <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
-          <Field label="Name" hint="For example: Work laptop, iPhone, Outlook" error={create.error instanceof ApiError ? create.error.message : undefined}>
+        <form onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}>
+          <Field label="Name" hint="For example: Work laptop, iPhone, Outlook" error={create.error ? errorMessage(create.error, "Could not create app password. Try again.") : undefined}>
             {(p) => <Input {...p} autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}
           </Field>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!revoking}
+        onClose={() => setRevoking(null)}
+        onConfirm={() => revoking && revoke.mutate(revoking.id)}
+        busy={revoke.isPending}
+        title={revoking ? `Revoke "${revoking.name}"?` : "Revoke app password?"}
+        description="Any mail app using this password will stop signing in until you create a new one."
+        confirmLabel="Revoke"
+      />
 
       <Dialog open={!!created} onClose={() => setCreated(null)} title="Copy your app password" description="It is shown once. Paste it into your mail app as the password."
         footer={<Button onClick={() => setCreated(null)}><IconCheck className="h-4 w-4" />Done</Button>}>

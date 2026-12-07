@@ -103,6 +103,8 @@ export function RecoverRecording({ meetingId, className, onDark, phone }: { meet
       const { idbBackend } = await import("@/web/lib/video-store-vid2");
       await idbBackend.remove(m.id);
       setList((l) => l.filter((x) => x.id !== m.id));
+    } catch (e) {
+      toast.error(`Couldn't discard the recording: ${(e as Error).message || "the browser refused"}.`);
     } finally { setBusy(null); }
   };
   const when = new Date(m.startedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

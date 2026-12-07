@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { IconPlay } from "@/web/components/ui/icon";
 import { ProductShot } from "@/web/components/product-shot";
 import { cn } from "@/web/lib/cn";
@@ -29,8 +29,23 @@ export function LiveProduct({
   demoLoading?: boolean;
 }) {
   const titleId = useId();
+  const panelId = `${titleId}-panel`;
+  const tabId = (id: AreaId) => `${titleId}-tab-${id}`;
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [area, setArea] = useState<AreaId>("mail");
   const [view, setView] = useState<ViewMode>("desktop");
+
+  const onTabKeyDown = (index: number, e: KeyboardEvent<HTMLButtonElement>) => {
+    let next = -1;
+    if (e.key === "ArrowRight") next = (index + 1) % AREAS.length;
+    else if (e.key === "ArrowLeft") next = (index - 1 + AREAS.length) % AREAS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = AREAS.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    setArea(AREAS[next].id);
+    tabRefs.current[next]?.focus();
+  };
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -83,13 +98,18 @@ export function LiveProduct({
       </div>
 
       <div className="mb-2 flex gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label="Product areas">
-        {AREAS.map((a) => (
+        {AREAS.map((a, index) => (
           <button
             key={a.id}
+            ref={(el) => { tabRefs.current[index] = el; }}
+            id={tabId(a.id)}
             type="button"
             role="tab"
             aria-selected={area === a.id}
+            aria-controls={panelId}
+            tabIndex={area === a.id ? 0 : -1}
             onClick={() => setArea(a.id)}
+            onKeyDown={(e) => onTabKeyDown(index, e)}
             className={cn(
               "min-h-11 min-w-11 shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
               area === a.id ? "bg-fill text-fg" : "text-muted hover:text-fg",
@@ -114,7 +134,7 @@ export function LiveProduct({
             <span className="h-1.5 w-16 rounded-full bg-fg/20" />
           </div>
         )}
-        <div role="tabpanel">
+        <div id={panelId} role="tabpanel" aria-labelledby={tabId(current.id)} tabIndex={0}>
           <ProductShot name={current.id} alt={current.alt} priority={current.id === "mail"} className="rounded-none border-0 shadow-none" />
         </div>
       </div>

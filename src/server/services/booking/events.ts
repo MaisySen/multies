@@ -42,8 +42,8 @@ export function presentEvent(e: EventRow, appUrl: string) {
   };
 }
 export type EventView = ReturnType<typeof presentEvent>;
-function presentTicket(t: TicketRow) {
-  return { id: t.id, name: t.name, email: t.email, status: t.status, checkedInAt: t.checkedInAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() };
+function presentTicket(t: TicketRow, code?: string) {
+  return { id: t.id, name: t.name, email: t.email, status: t.status, checkedInAt: t.checkedInAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString(), ...(code ? { code } : {}) };
 }
 
 async function eventRow(deps: Deps, actor: SuiteActor, id: string) {
@@ -105,14 +105,15 @@ export async function saveEvent(deps: Deps, actor: SuiteActor, input: EventInput
 export async function listEvents(deps: Deps, actor: SuiteActor) {
   assertBookingPlus(deps);
   const rows = await deps.db.select().from(bookingEvents).where(eq(bookingEvents.orgId, actor.orgId)).orderBy(desc(bookingEvents.startsAt)).limit(200).all();
-  return rows.map((e) => ({ ...presentEvent(e, publicContentBase(deps.config)), mine: e.createdBy === actor.userId }));
+  return rows.map((e) => ({ ...presentEvent(e, publicContentBase(deps.config)), goingCount: e.goingCount, mine: e.createdBy === actor.userId }));
 }
 
 export async function eventDetail(deps: Deps, actor: SuiteActor, id: string) {
   assertBookingPlus(deps);
   const e = await eventRow(deps, actor, id);
   const tickets = await deps.db.select().from(eventTickets).where(eq(eventTickets.eventId, e.id)).orderBy(asc(eventTickets.createdAt)).limit(MAX_TICKETS_LIST).all();
-  return { event: presentEvent(e, publicContentBase(deps.config)), tickets: tickets.map(presentTicket) };
+  const presented = await Promise.all(tickets.map(async (t) => presentTicket(t, formatTicketCode(await codeFor(deps, t.id)))));
+  return { event: { ...presentEvent(e, publicContentBase(deps.config)), goingCount: e.goingCount }, tickets: presented };
 }
 
 export async function attendeesCsv(deps: Deps, actor: SuiteActor, id: string) {
@@ -151,29 +152,36 @@ export async function deleteEvent(deps: Deps, actor: SuiteActor, id: string) {
   return { ok: true };
 }
 
-/** Door check in: by the QR's ticket id and code, or by the typed code alone. */
-export async function checkInTicket(deps: Deps, actor: SuiteActor, id: string, input: { code: string; ticketId?: string | null; undo?: boolean }) {
+/** Door check in: by the QR's ticket id and code, by typed code, or by ticket id from the host attendee list. */
+export async function checkInTicket(deps: Deps, actor: SuiteActor, id: string, input: { code?: string; ticketId?: string | null; undo?: boolean }) {
   assertBookingPlus(deps);
   assertWritable(actor);
   const e = await eventRow(deps, actor, id);
   const code = normaliseTicketCode(input.code ?? "");
-  if (code.length !== 8) throw new HttpError(422, "validation_failed", "Enter the 8 character ticket code.");
-  const hash = await sha256Hex(`${e.id}:${code}`);
-  const t = await deps.db.select().from(eventTickets).where(and(eq(eventTickets.eventId, e.id), eq(eventTickets.codeHash, hash))).get();
+  let t: TicketRow | undefined;
+  if (code.length === 8) {
+    const hash = await sha256Hex(`${e.id}:${code}`);
+    t = await deps.db.select().from(eventTickets).where(and(eq(eventTickets.eventId, e.id), eq(eventTickets.codeHash, hash))).get();
+  } else if (!code && input.ticketId) {
+    t = await deps.db.select().from(eventTickets).where(and(eq(eventTickets.eventId, e.id), eq(eventTickets.id, input.ticketId))).get();
+  } else {
+    throw new HttpError(422, "validation_failed", "Enter the 8 character ticket code.");
+  }
   if (!t || (input.ticketId && input.ticketId !== t.id)) return { result: "unknown" as const };
-  if (t.status === "cancelled") return { result: "cancelled" as const, ticket: presentTicket(t) };
-  if (t.status === "waitlist") return { result: "waitlist" as const, ticket: presentTicket(t) };
+  const ticketCode = formatTicketCode(await codeFor(deps, t.id));
+  if (t.status === "cancelled") return { result: "cancelled" as const, ticket: presentTicket(t, ticketCode) };
+  if (t.status === "waitlist") return { result: "waitlist" as const, ticket: presentTicket(t, ticketCode) };
   if (input.undo) {
     if (t.checkedInAt) {
       await deps.db.update(eventTickets).set({ checkedInAt: null, updatedAt: deps.now() }).where(eq(eventTickets.id, t.id));
       await deps.db.update(bookingEvents).set({ checkedInCount: sql`max(0, ${bookingEvents.checkedInCount} - 1)` }).where(eq(bookingEvents.id, e.id));
     }
-    return { result: "undone" as const, ticket: presentTicket((await deps.db.select().from(eventTickets).where(eq(eventTickets.id, t.id)).get())!) };
+    return { result: "undone" as const, ticket: presentTicket((await deps.db.select().from(eventTickets).where(eq(eventTickets.id, t.id)).get())!, ticketCode) };
   }
-  if (t.checkedInAt) return { result: "already" as const, ticket: presentTicket(t) };
+  if (t.checkedInAt) return { result: "already" as const, ticket: presentTicket(t, ticketCode) };
   const done = await deps.db.update(eventTickets).set({ checkedInAt: deps.now(), updatedAt: deps.now() }).where(and(eq(eventTickets.id, t.id), sql`${eventTickets.checkedInAt} is null`)).returning({ id: eventTickets.id });
   if (done.length) await deps.db.update(bookingEvents).set({ checkedInCount: sql`${bookingEvents.checkedInCount} + 1` }).where(eq(bookingEvents.id, e.id));
-  return { result: done.length ? ("ok" as const) : ("already" as const), ticket: presentTicket((await deps.db.select().from(eventTickets).where(eq(eventTickets.id, t.id)).get())!) };
+  return { result: done.length ? ("ok" as const) : ("already" as const), ticket: presentTicket((await deps.db.select().from(eventTickets).where(eq(eventTickets.id, t.id)).get())!, ticketCode) };
 }
 
 function whenText(e: EventRow) {
@@ -213,7 +221,7 @@ async function mailTicket(deps: Deps, e: EventRow, ticketId: string, to: string,
   const { EventTicket } = await import("../../emails");
   const { createElement } = await import("react");
   const subject = why === "waitlist" ? `Waitlist: ${e.title}` : `Your ticket: ${e.title}`;
-  const qrUrl = why === "waitlist" ? null : `${deps.config.appUrl}/api/pub/booking/tickets/${ticketId}/qr.png?c=${code}`;
+  const qrUrl = why === "waitlist" ? null : `${publicContentBase(deps.config)}/api/pub/booking/tickets/${ticketId}/qr.png?c=${code}`;
   await sendSystemEmail(deps, {
     to, orgId: e.orgId, template: "event-ticket", subject, text, action: { label: why === "waitlist" ? "See my place" : "Show my ticket", url },
     element: createElement(EventTicket, { brand: emailBrand(deps), title: subject, text, qrUrl, code: why === "waitlist" ? null : formatTicketCode(code), action: { label: why === "waitlist" ? "See my place" : "Show my ticket", url } }),
@@ -275,7 +283,7 @@ export async function rsvp(deps: Deps, slug: string, input: { name: string; emai
     const { notify } = await import("../suite/notify");
     await notify(deps, e.orgId, e.createdBy, { type: "event.rsvp", entityType: "meeting", entityId: e.id, title: `${name} ${status === "going" ? "is going to" : "joined the waitlist for"} ${e.title}`, actorName: name });
   } catch { /* a missing notice never fails the RSVP */ }
-  return { status, ticketId: id, code, url: ticketUrl(deps.config.appUrl, id, code) };
+  return { status, ticketId: id, code, url: ticketUrl(publicContentBase(deps.config), id, code) };
 }
 
 async function ticketByCode(deps: Deps, id: string, code: string) {
@@ -290,7 +298,7 @@ async function ticketByCode(deps: Deps, id: string, code: string) {
 export async function publicTicket(deps: Deps, id: string, code: string) {
   const { t, e, code: c } = await ticketByCode(deps, id, code);
   const org = await deps.db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, e.orgId)).get();
-  return { ticket: { id: t.id, name: t.name, status: t.status, checkedIn: !!t.checkedInAt, code: formatTicketCode(c), url: ticketUrl(deps.config.appUrl, t.id, c) }, event: publicView(deps, e, org?.name ?? "") };
+  return { ticket: { id: t.id, name: t.name, status: t.status, checkedIn: !!t.checkedInAt, code: formatTicketCode(c), url: ticketUrl(publicContentBase(deps.config), t.id, c) }, event: publicView(deps, e, org?.name ?? "") };
 }
 
 export async function cancelTicket(deps: Deps, id: string, code: string) {
@@ -309,5 +317,5 @@ export async function cancelTicket(deps: Deps, id: string, code: string) {
 export async function ticketQrPng(deps: Deps, id: string, code: string) {
   const { t, code: c } = await ticketByCode(deps, id, code);
   const { qrPng } = await import("./qr-png");
-  return qrPng(ticketUrl(deps.config.appUrl, t.id, c));
+  return qrPng(ticketUrl(publicContentBase(deps.config), t.id, c));
 }

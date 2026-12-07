@@ -8,7 +8,8 @@ import { billingOverview, changePlan, confirmCheckout, previewAddons, previewPla
 import { getOrg } from "../services/plans";
 import { referralInfo } from "../services/billing/referrals";
 import { isStripeError } from "../services/billing/stripe-lazy";
-import { HttpError } from "../lib/errors";
+import { forbidden, HttpError } from "../lib/errors";
+import { hasWorkspacePermission } from "@/shared/roles";
 
 // R52: query schemas built once per isolate, not on every request (zod schema construction is real CPU on a warm request).
 const Q_BILLING_1 = z.object({ plan: z.enum(["pro", "business"]) });
@@ -77,7 +78,12 @@ export function billingRoutes() {
       return c.json(await wrapStripe(() => changePlan(c.var.deps, c.var.auth, plan)));
     })
     .post("/portal", async (c) => c.json({ url: (await wrapStripe(() => openPortal(c.var.deps, c.var.auth))).url }))
-    .get("/invoices", async (c) => c.json({ invoices: await wrapStripe(() => listInvoices(c.var.deps, c.var.auth.orgId)) }));
+    .get("/invoices", async (c) => {
+      if (!hasWorkspacePermission(c.var.auth.role, "billing.read")) {
+        throw forbidden("Only the workspace owner, an admin, or a billing admin can view invoices.");
+      }
+      return c.json({ invoices: await wrapStripe(() => listInvoices(c.var.deps, c.var.auth.orgId)) });
+    });
 }
 
 /** Provider webhooks. Signed, so no cookie auth or CSRF check applies. */

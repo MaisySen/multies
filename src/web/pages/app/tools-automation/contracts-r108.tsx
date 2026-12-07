@@ -4,7 +4,7 @@
  * (the e-sign page). Admins keep the workspace's own versions of templates and a clause library with versions.
  * Every template and generated document carries the "This is a template, not legal advice" note.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -148,32 +148,34 @@ function TemplateEditor({ start, onDone }: { start: { id?: string; baseId: strin
   const title = (k: string) => choices.find((c) => c.key === k)?.title ?? k;
   return (
     <Dialog open onClose={onDone} title={start.id ? "Edit template" : "Make your workspace's version"} description="Questions come from the standard template. Choose and order the clauses your workspace uses."
-      footer={<><Button variant="ghost" onClick={onDone}>Cancel</Button><Button onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || chosen.length === 0}>Save template</Button></>}>
+      footer={<><Button variant="ghost" onClick={onDone}>Cancel</Button><Button onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || chosen.length === 0 || base.isError || all.isError}>Save template</Button></>}>
       <div className="space-y-4">
         <Field label="Name">{(fp) => <Input {...fp} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}</Field>
         <Field label="Description" hint="One line so people know when to use it.">{(fp) => <Input {...fp} value={description} maxLength={240} onChange={(e) => setDescription(e.target.value)} />}</Field>
         <div className="space-y-2">
           <p className="text-[13px] font-medium">Clauses in order</p>
-          {!keys ? <Skeleton className="h-40 w-full" /> : (
-            <ol className="space-y-1" aria-label="Clauses in this template">
-              {chosen.map((k, i) => (
-                <li key={k} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1.5 text-[13px]">
-                  <span className="w-5 text-right text-subtle">{i + 1}.</span>
-                  <span className="min-w-0 flex-1 truncate">{title(k)}</span>
-                  <Button size="sm" variant="ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${title(k)} up`}>Up</Button>
-                  <Button size="sm" variant="ghost" onClick={() => move(i, 1)} disabled={i === chosen.length - 1} aria-label={`Move ${title(k)} down`}>Down</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setKeys(chosen.filter((x) => x !== k))} aria-label={`Remove ${title(k)}`}>Remove</Button>
-                </li>
-              ))}
-            </ol>
-          )}
-          {keys && (
-            <Field label="Add a clause">{(fp) => (
-              <Select {...fp} value="" onChange={(e) => { if (e.target.value) setKeys([...chosen, e.target.value]); }}>
-                <option value="">Choose a clause</option>
-                {choices.filter((c) => !chosen.includes(c.key)).map((c) => <option key={c.key} value={c.key}>{c.title}{c.standard ? "" : " (your clause)"}</option>)}
-              </Select>
-            )}</Field>
+          {base.isError || all.isError ? (
+            <LoadFailure block error={base.error ?? all.error} onRetry={() => { void base.refetch(); void all.refetch(); }} />
+          ) : !keys ? <Skeleton className="h-40 w-full" /> : (
+            <>
+              <ol className="space-y-1" aria-label="Clauses in this template">
+                {chosen.map((k, i) => (
+                  <li key={k} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1.5 text-[13px]">
+                    <span className="w-5 text-right text-subtle">{i + 1}.</span>
+                    <span className="min-w-0 flex-1 truncate">{title(k)}</span>
+                    <Button size="sm" variant="ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${title(k)} up`}>Up</Button>
+                    <Button size="sm" variant="ghost" onClick={() => move(i, 1)} disabled={i === chosen.length - 1} aria-label={`Move ${title(k)} down`}>Down</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setKeys(chosen.filter((x) => x !== k))} aria-label={`Remove ${title(k)}`}>Remove</Button>
+                  </li>
+                ))}
+              </ol>
+              <Field label="Add a clause">{(fp) => (
+                <Select {...fp} value="" onChange={(e) => { if (e.target.value) setKeys([...chosen, e.target.value]); }}>
+                  <option value="">Choose a clause</option>
+                  {choices.filter((c) => !chosen.includes(c.key)).map((c) => <option key={c.key} value={c.key}>{c.title}{c.standard ? "" : " (your clause)"}</option>)}
+                </Select>
+              )}</Field>
+            </>
           )}
         </div>
       </div>
@@ -231,6 +233,7 @@ function Preview({ built }: { built: BuiltContract }) {
 }
 
 const REVIEW = "Review";
+const PANE_TABS = ["questions", "preview"] as const;
 function Interview({ id, onBack }: { id: string; onBack: () => void }) {
   useToolsFocus(); // F13b (MB-309): the interview takes the full width; Back to templates brings the rail back
   const navigate = useNavigate();
@@ -244,6 +247,15 @@ function Interview({ id, onBack }: { id: string; onBack: () => void }) {
   const [step, setStep] = useState(0);
   const [showErrors, setShowErrors] = useState(false);
   const [pane, setPane] = useState<"questions" | "preview">("questions");
+  const paneRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onPaneKey = (e: KeyboardEvent, i: number) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = (i + d + PANE_TABS.length) % PANE_TABS.length;
+    paneRefs.current[n]?.focus();
+    setPane(PANE_TABS[n]);
+  };
   const [reminders, setReminders] = useState(true);
   const [made, setMade] = useState<{ doc: { id: string; title: string }; tasks: { id: string; title: string; due: string }[] } | null>(null);
   const [busy, setBusy] = useState<null | "doc" | "pdf" | "sign" | "word">(null);
@@ -319,7 +331,7 @@ function Interview({ id, onBack }: { id: string; onBack: () => void }) {
           </div>
         </div>
         <div className="flex rounded-lg border border-line p-0.5 xl:hidden" role="tablist" aria-label="Questions or preview">
-          {(["questions", "preview"] as const).map((p) => <button key={p} role="tab" aria-selected={pane === p} onClick={() => setPane(p)} className={cn("min-h-[36px] rounded-md px-3 text-[13px]", pane === p ? "bg-fill font-medium text-fg" : "text-muted")}>{p === "questions" ? "Questions" : "Preview"}</button>)}
+          {PANE_TABS.map((p, i) => <button key={p} ref={(el) => { paneRefs.current[i] = el; }} type="button" role="tab" aria-selected={pane === p} tabIndex={pane === p ? 0 : -1} onClick={() => setPane(p)} onKeyDown={(e) => onPaneKey(e, i)} className={cn("min-h-[36px] rounded-md px-3 text-[13px]", pane === p ? "bg-fill font-medium text-fg" : "text-muted")}>{p === "questions" ? "Questions" : "Preview"}</button>)}
         </div>
       </div>
       <LegalNote className="xl:hidden" jurisdiction={def.jurisdiction ?? CONTRACT_JURISDICTION} />
@@ -329,7 +341,7 @@ function Interview({ id, onBack }: { id: string; onBack: () => void }) {
           <nav aria-label="Interview steps">
             <ol className="flex flex-wrap gap-1.5">
               {sections.map((s, i) => (
-                <li key={s}><button onClick={() => (i <= cur || allOk ? setStep(i) : undefined)} aria-current={i === cur ? "step" : undefined} disabled={i > cur && !allOk}
+                <li key={s}><button type="button" onClick={() => (i <= cur || allOk ? setStep(i) : undefined)} aria-current={i === cur ? "step" : undefined} disabled={i > cur && !allOk}
                   className={cn("rounded-full border px-3 py-1 text-[12px]", i === cur ? "border-brand bg-brand/10 font-medium text-fg" : i < cur ? "border-line text-fg" : "border-line text-subtle")}>{i + 1}. {s}</button></li>
               ))}
             </ol>
@@ -351,7 +363,7 @@ function Interview({ id, onBack }: { id: string; onBack: () => void }) {
                     <dt className="text-xs text-muted">{x.label}</dt>
                     <dd className="flex items-start justify-between gap-3">
                       <span className={cn("min-w-0 whitespace-pre-line break-words [overflow-wrap:anywhere]", errors[x.key] && "text-bad")}>{answerText(x) || <span className="text-subtle">Not answered</span>}</span>
-                      <button className="-my-1 min-h-[32px] shrink-0 rounded-md px-2 text-xs font-medium text-brand hover:bg-hover" onClick={() => setStep(sections.indexOf(x.section))} aria-label={`Change ${x.label}`}>Change</button>
+                      <button type="button" className="-my-1 min-h-[32px] shrink-0 rounded-md px-2 text-xs font-medium text-brand hover:bg-hover" onClick={() => setStep(sections.indexOf(x.section))} aria-label={`Change ${x.label}`}>Change</button>
                     </dd>
                   </div>
                 ))}
@@ -420,11 +432,11 @@ function ClauseLibrary({ onBack }: { onBack: () => void }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(200px,2fr)_minmax(0,3fr)]">
         <Card className="space-y-2 p-3">
           <Field label="Find a clause">{(fp) => <Input {...fp} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="GST, privacy, ending" />}</Field>
-          {list.isPending ? <Skeleton className="h-64" /> : clauses.length === 0 ? <p className="p-2 text-[13px] text-subtle">No clauses match.</p> : (
+          {list.isPending ? <Skeleton className="h-64" /> : list.isError ? <LoadFailure error={list.error} onRetry={() => list.refetch()} /> : clauses.length === 0 ? <p className="p-2 text-[13px] text-subtle">No clauses match.</p> : (
             <ul className="max-h-[560px] space-y-1 overflow-y-auto" aria-label="Clauses">
               {clauses.map((c) => (
                 <li key={c.key}>
-                  <button onClick={() => { setSel(c.key); setDraft(null); }} aria-current={sel === c.key ? "true" : undefined}
+                  <button type="button" onClick={() => { setSel(c.key); setDraft(null); }} aria-current={sel === c.key ? "true" : undefined}
                     className={cn("flex w-full flex-col items-start gap-1 rounded-lg px-2.5 py-2 text-left text-[13px]", sel === c.key ? "bg-brand/10 text-fg" : "hover:bg-hover")}>
                     <span className={cn("min-w-0 leading-snug", c.retired && "text-subtle line-through")}>{c.title}</span>
                     <span>{c.retired ? <Badge tone="warn">Retired</Badge> : c.edited ? <Badge tone="brand">Version {c.version}</Badge> : <Badge>Standard</Badge>}</span>

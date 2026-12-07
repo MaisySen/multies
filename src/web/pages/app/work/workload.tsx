@@ -130,7 +130,7 @@ export function WorkloadView({ projectId, onOpen }: { projectId?: string; onOpen
       </div>
       <div role="tablist" aria-label="Estimate unit" className="inline-flex rounded-lg bg-fill p-0.5">
         {(["points", "hours"] as Unit[]).map((u) => (
-          <button key={u} role="tab" aria-selected={unit === u} onClick={() => setUnit(u)}
+          <button key={u} type="button" role="tab" aria-selected={unit === u} onClick={() => setUnit(u)}
             className={cn("rounded-md px-2.5 py-1 text-[12.5px]", unit === u ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")}>{u === "points" ? "Points" : "Hours"}</button>
         ))}
       </div>
@@ -172,7 +172,7 @@ export function WorkloadView({ projectId, onOpen }: { projectId?: string; onOpen
                 return (
                   <tr key={pk} className="border-b border-line align-top last:border-b-0" data-person={p.name}>
                     <td className="px-3 py-2.5">
-                      <button className="flex w-full items-center gap-2 text-left" aria-expanded={open} onClick={() => setCollapsed((s) => ({ ...s, [pk]: open }))}>
+                      <button type="button" className="flex w-full items-center gap-2 text-left" aria-expanded={open} onClick={() => setCollapsed((s) => ({ ...s, [pk]: open }))}>
                         {p.id === null
                           ? <span className="grid h-7 w-7 place-items-center rounded-full bg-fill text-muted"><IconUserRound className="h-3.5 w-3.5" /></span>
                           : p.isAgent ? <span className="grid h-7 w-7 place-items-center rounded-full bg-brand/10 text-brand-hover"><IconAgent className="h-3.5 w-3.5" /></span>
@@ -241,11 +241,11 @@ function Chip({ chip, person, col, people, cols, onOpen, onMove }: {
     <div ref={setNodeRef} style={style} data-testid="chip" data-ref={chip.ref}
       className={cn("group flex items-center gap-1.5 rounded-lg border border-line bg-elevated px-2 py-1.5 text-[12.5px] shadow-card", isDragging && "z-10 opacity-80 shadow-pop")}>
       <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tone(chip.projectColor) }} aria-hidden />
-      <button {...listeners} {...attributes} onClick={() => onOpen(chip.id)} className="min-w-0 flex-1 cursor-grab truncate text-left active:cursor-grabbing" aria-label={`${chip.ref} ${chip.title}`}>
+      <button type="button" {...listeners} {...attributes} onClick={() => onOpen(chip.id)} className="min-w-0 flex-1 cursor-grab truncate text-left active:cursor-grabbing" aria-label={`${chip.ref} ${chip.title}`}>
         <span className="text-subtle">{chip.ref}</span> {chip.title}
       </button>
       {chip.points != null && <span className="shrink-0 rounded bg-fill px-1 text-[11px] text-muted">{fmtLoad(chip.points)}{chip.unit === "hours" ? "h" : ""}</span>}
-      <Menu align="end" label={`Move ${chip.ref}`} trigger={<button className="shrink-0 rounded p-0.5 text-subtle opacity-60 hover:bg-hover hover:text-fg group-hover:opacity-100"><IconMore className="h-3.5 w-3.5" /></button>}>
+      <Menu align="end" label={`Move ${chip.ref}`} trigger={<button type="button" className="grid h-6 w-6 shrink-0 place-items-center rounded text-subtle opacity-60 hover:bg-hover hover:text-fg group-hover:opacity-100 max-sm:h-9 max-sm:w-9"><IconMore className="h-3.5 w-3.5" /></button>}>
         <MenuLabel>Move to person</MenuLabel>
         {people.filter((p) => (p.id ?? "none") !== person).map((p) => <MenuItem key={p.id ?? "none"} onSelect={() => onMove(chip, p.id ?? "none", col)}>{p.name}</MenuItem>)}
         <div className="my-1 border-t border-line" />
@@ -271,7 +271,7 @@ function CapacityEditor({ person, unit, fallback, editable }: { person: Workload
   const label = `${fmtLoad(value)} ${short} a week${person.capacitySource === "default" ? " (default)" : ""}`;
   if (!editing) {
     return editable
-      ? <button data-testid="capacity" className="mt-1 ml-9 inline-flex items-center gap-1 rounded text-[11.5px] text-muted hover:text-brand-hover" aria-label={`Weekly capacity for ${person.name}: ${label}. Change`}
+      ? <button type="button" data-testid="capacity" className="mt-1 ml-9 inline-flex items-center gap-1 rounded text-[11.5px] text-muted hover:text-brand-hover" aria-label={`Weekly capacity for ${person.name}: ${label}. Change`}
           onClick={() => { setDraft(String(value)); setEditing(true); }}><IconGauge className="h-3 w-3" />{label}</button>
       : <span data-testid="capacity" className="mt-1 ml-9 inline-flex items-center gap-1 text-[11.5px] text-subtle"><IconGauge className="h-3 w-3" />{label}</span>;
   }
@@ -285,7 +285,7 @@ function CapacityEditor({ person, unit, fallback, editable }: { person: Workload
       <span className="text-[11.5px] text-muted">{short}</span>
       <button type="submit" disabled={!valid || save.isPending} aria-label="Save capacity" className="grid h-6 w-6 place-items-center rounded-md text-brand-hover hover:bg-fill disabled:opacity-40"><IconCheck className="h-3.5 w-3.5" /></button>
       <button type="button" aria-label="Cancel" onClick={() => setEditing(false)} className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-fill"><IconClose className="h-3.5 w-3.5" /></button>
-      {person.capacitySource === "stored" && <button type="button" className="text-[11px] text-muted hover:text-fg" onClick={() => save.mutate(null)}>Use default</button>}
+      {person.capacitySource === "stored" && <button type="button" disabled={save.isPending} className="text-[11px] text-muted hover:text-fg disabled:opacity-40" onClick={() => save.mutate(null)}>Use default</button>}
     </form>
   );
 }

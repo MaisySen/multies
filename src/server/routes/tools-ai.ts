@@ -334,7 +334,13 @@ export function toolsAiRoutes() {
         const form = await c.req.formData().catch(() => null);
         const f = form?.get("file");
         if (!(f instanceof File)) throw new HttpError(400, "bad_request", "Choose a file.");
-        const parsed = applySchema.omit({ attachmentId: true }).safeParse({ target: form?.get("target"), translations: JSON.parse(String(form?.get("translations") ?? "{}")) as unknown });
+        let rawTranslations: unknown;
+        try {
+          rawTranslations = JSON.parse(String(form?.get("translations") ?? "{}"));
+        } catch {
+          throw new HttpError(400, "bad_request", "Something in the request is missing or not valid.");
+        }
+        const parsed = applySchema.omit({ attachmentId: true }).safeParse({ target: form?.get("target"), translations: rawTranslations });
         if (!parsed.success) throw new HttpError(400, "bad_request", "Something in the request is missing or not valid.");
         file = f; fname = f.name; target = parsed.data.target; translations = parsed.data.translations; source = "upload";
       } else {

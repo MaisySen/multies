@@ -15,9 +15,10 @@ export const NETWORK_CAPS: Record<string, NetworkCaps> = {
   linkedin: caps({ note: "Posting only. LinkedIn shares comments and results only with apps it has reviewed for company pages." }),
   pinterest: caps({ analytics: true }),
   reddit: caps({ comments: true, messages: true, mentions: true }),
-  threads: caps({ analytics: true, note: "Replies come once Threads approves reply access for Multies." }),
-  tiktok: caps({ note: "Videos are posted from the TikTok card. Comments and results are not shared with Multies yet." }),
+  threads: caps({ analytics: true, note: "Publishing and analytics supported." }),
+  tiktok: caps({ note: "Video publishing supported." }),
   twitter: caps({ note: "Posting only." }),
+  youtube: caps({ posts: false, comments: true, note: "Comments on your videos." }),
   testnet: caps({ comments: true, messages: true, mentions: true, analytics: true }),
 };
 
@@ -32,7 +33,8 @@ export function capList(app: string): string[] {
 /** The capabilities line under an account: "Posting only" for networks that share nothing back. */
 export function capLine(app: string): string {
   const list = capList(app);
-  return list.length <= 1 ? "Posting only" : list.join(", ");
+  if (list.length === 1 && list[0] === "Posts") return "Posting only";
+  return list.length ? list.join(", ") : "Posting only";
 }
 
 export const hasInbox = (app: string) => { const c = capsOf(app); return c.comments || c.messages || c.mentions; };
@@ -82,7 +84,11 @@ export function filterCount(c: InboxCounts | undefined, f: InboxFilter): number 
 /** Meta takes a reply to a Page or Instagram message only within 24 hours of the person's last message. */
 export const META_REPLY_WINDOW_MS = 24 * 3_600_000;
 const WINDOW_APPS = new Set(["facebook", "instagram", "testnet"]);
-const NAMES: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", reddit: "Reddit", testnet: "Test network", threads: "Threads", tiktok: "TikTok", pinterest: "Pinterest", twitter: "X" };
+const NAMES: Record<string, string> = {
+  facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", reddit: "Reddit", testnet: "Test network",
+  threads: "Threads", tiktok: "TikTok", pinterest: "Pinterest", twitter: "X",
+  youtube: "YouTube", google_business_profile: "Google Business Profile", snapchat: "Snapchat",
+};
 export const networkLabel = (app: string) => NAMES[app] ?? app.charAt(0).toUpperCase() + app.slice(1);
 
 export type ReplyWindow = { state: "none" } | { state: "open"; leftMs: number; text: string; soon: boolean } | { state: "closed"; text: string };

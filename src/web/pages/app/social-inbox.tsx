@@ -23,6 +23,7 @@ import {
   INBOX_KIND_LABEL, NOTE_MAX, REPLY_MAX, fillSavedReply, replyWindow,
   type InboxItemView, type InboxListResponse, type InboxNoteView, type InboxThreadResponse, type SavedReplyView,
 } from "@/shared/social-p2b";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { LoadError, SocialSwitcher, useSocialP2b } from "./social";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-channels";
@@ -153,6 +154,7 @@ function SavedRepliesDialog({ open, onClose, canManage }: { open: boolean; onClo
     <Dialog open={open} onClose={onClose} title="Saved replies" description={canManage ? "Answers the team reuses. {name} becomes the person's first name." : "Answers the team reuses. Owners and admins change them."}>
       <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-lg border border-line" data-testid="saved-replies-list">
         {saved.isPending ? <li className="p-3"><Skeleton className="h-8 rounded" /></li>
+          : saved.isError ? <li className="p-3"><LoadErrorInline onRetry={() => saved.refetch()} /></li>
           : !saved.data?.length ? <li className="p-3 text-[13px] text-muted">No saved replies yet.</li>
           : saved.data.map((r) => (
             <li key={r.id} className="flex items-start gap-2 p-3">
@@ -255,22 +257,22 @@ function Conversation({ id, list, onBack, now }: { id: string; list: InboxListRe
           <p className="truncate text-[12.5px] text-muted">{INBOX_KIND_LABEL[item.kind]} on {item.accountLabel}{item.authorHandle && item.authorHandle !== item.authorName ? ` · ${item.authorHandle}` : ""}</p>
         </div>
         {item.status === "open"
-          ? <Button size="sm" variant="outline" onClick={() => patch.mutate({ status: "done" })} loading={patch.isPending && patch.variables?.status === "done"} data-testid="inbox-done"><IconCheck className="h-4 w-4" aria-hidden />Mark done</Button>
-          : <Button size="sm" variant="outline" onClick={() => patch.mutate({ status: "open" })} loading={patch.isPending && patch.variables?.status === "open"} data-testid="inbox-reopen"><IconUndo className="h-4 w-4" aria-hidden />Reopen</Button>}
+          ? <Button size="sm" variant="outline" onClick={() => patch.mutate({ status: "done" })} loading={patch.isPending && patch.variables?.status === "done"} disabled={patch.isPending} data-testid="inbox-done"><IconCheck className="h-4 w-4" aria-hidden />Mark done</Button>
+          : <Button size="sm" variant="outline" onClick={() => patch.mutate({ status: "open" })} loading={patch.isPending && patch.variables?.status === "open"} disabled={patch.isPending} data-testid="inbox-reopen"><IconUndo className="h-4 w-4" aria-hidden />Reopen</Button>}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5 text-[13px] md:px-5">
         {list.canManage ? (
           <label className="flex items-center gap-2">
             <span className="whitespace-nowrap text-muted">Assigned to</span>
-            <Select value={item.assigneeId ?? ""} onChange={(e) => patch.mutate({ assigneeId: e.target.value || null })} className="h-9 w-44" data-testid="inbox-assign">
+            <Select value={item.assigneeId ?? ""} onChange={(e) => patch.mutate({ assigneeId: e.target.value || null })} disabled={patch.isPending} className="h-9 w-44" data-testid="inbox-assign">
               <option value="">No one</option>
               {list.people.map((p) => <option key={p.id} value={p.id}>{p.id === list.me ? `${p.name} (you)` : p.name}</option>)}
             </Select>
           </label>
         ) : isMine
-          ? <Button size="sm" variant="ghost" onClick={() => patch.mutate({ assigneeId: null })} data-testid="inbox-letgo">Let go</Button>
-          : <Button size="sm" variant="ghost" onClick={() => patch.mutate({ assigneeId: list.me })} disabled={!!item.assigneeId} data-testid="inbox-take">{item.assigneeId ? `With ${item.assigneeName ?? "a teammate"}` : "Take it"}</Button>}
+          ? <Button size="sm" variant="ghost" onClick={() => patch.mutate({ assigneeId: null })} loading={patch.isPending && patch.variables?.assigneeId === null} disabled={patch.isPending} data-testid="inbox-letgo">Let go</Button>
+          : <Button size="sm" variant="ghost" onClick={() => patch.mutate({ assigneeId: list.me })} loading={patch.isPending && patch.variables?.assigneeId === list.me} disabled={patch.isPending || !!item.assigneeId} data-testid="inbox-take">{item.assigneeId ? `With ${item.assigneeName ?? "a teammate"}` : "Take it"}</Button>}
         <Button size="sm" variant="ghost" onClick={() => setContactOpen(true)} data-testid="inbox-contact"><IconContacts className="h-4 w-4" aria-hidden />{item.contactName ? item.contactName : "Link to contact"}</Button>
         {item.taskId
           ? <Link to={`/app/tasks?task=${encodeURIComponent(item.taskId)}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 font-medium text-fg hover:bg-hover"><IconTasks className="h-4 w-4" aria-hidden />Open task</Link>
@@ -421,6 +423,12 @@ export function SocialInboxPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {list.error && data && (
+        <Card className="mb-3 px-4 py-2.5">
+          <LoadErrorInline onRetry={() => list.refetch()} />
+        </Card>
       )}
 
       {list.isPending ? (

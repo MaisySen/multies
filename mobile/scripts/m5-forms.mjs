@@ -1,14 +1,12 @@
 // M5: form checks on the web build (sample workspace) at 390 light: each form with invalid then valid input.
 // Usage: node scripts/m5-forms.mjs <web-export-dir> <out-dir>
 import { chromium } from "playwright";
-import { AxeBuilder } from "@axe-core/playwright";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 const dir = process.argv[2] ?? "dist-web";
 const out = process.argv[3] ?? "screens";
-const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 mkdirSync(out, { recursive: true });
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
 const server = createServer((req, res) => {

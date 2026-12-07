@@ -32,7 +32,7 @@ export function RowCheck({ checked, visible, label, onToggle }: { checked: boole
 function BarBtn({ label, hint, onClick, children, danger }: { label: string; hint?: string; onClick: () => void; children: React.ReactNode; danger?: boolean }) {
   return (
     <button type="button" onClick={onClick} title={hint ? `${label} (${hint})` : label} aria-label={label}
-      className={cn("inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 [&_svg]:h-4 [&_svg]:w-4", danger ? "hover:text-bad" : "hover:text-fg")}>
+      className={cn("inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 max-sm:h-11 max-sm:w-11 [&_svg]:h-4 [&_svg]:w-4", danger ? "hover:text-bad" : "hover:text-fg")}>
       {children}
     </button>
   );
@@ -78,7 +78,7 @@ export function BulkBar({ count, total, folder, connectionId, snoozeOpen, setSno
   const inTrash = folder === "trash";
   return (
     <div role="toolbar" aria-label={`${count} selected`} data-testid="bulk-bar"
-      className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-surface/95 px-2 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-surface/80 motion-safe:animate-fade-in">
+      className="sticky top-0 z-10 flex flex-wrap items-center gap-1 border-b border-line bg-surface/95 px-2 py-1.5 backdrop-blur supports-[backdrop-filter]:bg-surface/80 motion-safe:animate-fade-in">
       <BarBtn label={tr("mail.clear_selection")} hint="Esc" onClick={onClear}><IconClose /></BarBtn>
       <span className="min-w-0 truncate px-1 text-[13px] font-medium text-fg" aria-live="polite" data-testid="bulk-count">{more?.all ? more.chosen : `${count} selected`}</span>
       {!more?.all && count < total && <button type="button" onClick={onSelectAll} className="rounded-md px-1.5 py-0.5 text-[12.5px] text-brand hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60">{tr("mail.select_all_n", { n: total })}</button>}
@@ -90,7 +90,7 @@ export function BulkBar({ count, total, folder, connectionId, snoozeOpen, setSno
           <BarBtn label={tr("mail.snooze")} hint="H" onClick={() => setSnoozeOpen(!snoozeOpen)}><IconSnooze /></BarBtn>
           {snoozeOpen && <SnoozePresets onClose={() => setSnoozeOpen(false)} onPick={(preset) => { setSnoozeOpen(false); onAct({ action: "snooze", preset }); }} />}
         </div>
-        <label className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg focus-within:ring-2 focus-within:ring-brand/60" title={tr("mail.move_to")}>
+        <label className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg focus-within:ring-2 focus-within:ring-brand/60 max-sm:h-11 max-sm:w-11" title={tr("mail.move_to")}>
           <IconMove className="h-4 w-4" aria-hidden />
           <Select bare aria-label={tr("mail.move_to")} value="" data-testid="bulk-move" phoneClassName="absolute inset-0 cursor-pointer opacity-0"
             onChange={(e) => {

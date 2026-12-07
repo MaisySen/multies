@@ -9,6 +9,7 @@ import { IconDownload, IconMail, IconShieldCheck } from "@/web/components/ui/ico
 import { Button } from "@/web/components/ui/button";
 import { Badge, Card } from "@/web/components/ui/misc";
 import { PII_KINDS, toolDef, type PiiMatch, type ToolDef, type ToolJob } from "@/shared/tools";
+import { ApiError, errorMessage } from "@/web/lib/api";
 import { attachmentJob, jobFailure, jobText, uploadJob, waitForJob } from "@/web/lib/tool-jobs";
 import { attachToNewEmail } from "@/web/lib/compose-files"; // Tools P2: the one "Attach to a new email" path
 import { resultLine, sizeOf } from "./tool-fields";
@@ -16,7 +17,7 @@ import { resultLine, sizeOf } from "./tool-fields";
 type Phase =
   | { kind: "idle" }
   | { kind: "finding"; step: string }
-  | { kind: "review"; matches: PiiMatch[] }
+  | { kind: "review"; matches: PiiMatch[]; error?: string }
   | { kind: "burning"; step: string; matches: PiiMatch[] }
   | { kind: "done"; job: ToolJob }
   | { kind: "failed"; message: string };
@@ -68,11 +69,19 @@ export function AutoRedactPanel({ tool, fromMail, file, disabled, onUsage, onDon
   const busy = phase.kind === "finding" || phase.kind === "burning";
 
   const runOn = async (op: "pii-find" | "redact", options: Record<string, string>, step: (s: string) => void) => {
-    const job = fromMail ? await attachmentJob(op, [fromMail.id], options) : await uploadJob(op, [file!], options, (pct) => step(pct < 100 ? `Uploading ${pct}%` : "Working on it"));
+    let job: ToolJob;
+    try {
+      job = fromMail ? await attachmentJob(op, [fromMail.id], options) : await uploadJob(op, [file!], options, (pct) => step(pct < 100 ? `Uploading ${pct}%` : "Working on it"));
+    } catch (err) {
+      if (err instanceof ApiError || err instanceof TypeError) throw err;
+      const te = err as { status?: number; code?: string; message?: string };
+      if (typeof te.status === "number") throw new ApiError(te.status, te.code ?? "error", te.message ?? "That didn't work. Try again.");
+      throw err;
+    }
     step("Working on it");
     const done = await waitForJob(job.token);
     onUsage?.();
-    if (done.status !== "done") throw new Error(jobFailure(done));
+    if (done.status !== "done") throw new ApiError(422, "job_failed", jobFailure(done));
     return done;
   };
 
@@ -80,10 +89,15 @@ export function AutoRedactPanel({ tool, fromMail, file, disabled, onUsage, onDon
     setPhase({ kind: "finding", step: "Starting" });
     try {
       const job = await runOn("pii-find", { kinds: JSON.stringify([...kinds]) }, (s) => setPhase({ kind: "finding", step: s }));
-      const found = parseMatches(await jobText(job));
+      let raw: string;
+      try { raw = await jobText(job); } catch (err) {
+        if (err instanceof ApiError || err instanceof TypeError) throw err;
+        throw new ApiError(410, "expired", err instanceof Error && err.message ? err.message : "Couldn't read the result. Try again.");
+      }
+      const found = parseMatches(raw);
       setTicked(new Set(groupMatches(found).flatMap((g) => g.items.map((m) => m.key))));
       setPhase({ kind: "review", matches: found });
-    } catch (err) { setPhase({ kind: "failed", message: (err as Error).message }); }
+    } catch (err) { setPhase({ kind: "failed", message: errorMessage(err) }); }
   };
 
   const burn = async () => {
@@ -94,7 +108,7 @@ export function AutoRedactPanel({ tool, fromMail, file, disabled, onUsage, onDon
       const job = await runOn("redact", { phrases }, (s) => setPhase({ kind: "burning", step: s, matches: keep }));
       if (onDone && job.downloadUrl) { onDone(job); return; }
       setPhase({ kind: "done", job });
-    } catch (err) { setPhase({ kind: "failed", message: (err as Error).message }); }
+    } catch (err) { setPhase({ kind: "review", matches: keep, error: errorMessage(err) }); }
   };
 
   const toggle = (key: string) => setTicked((cur) => { const n = new Set(cur); if (n.has(key)) n.delete(key); else n.add(key); return n; });
@@ -190,6 +204,11 @@ export function AutoRedactPanel({ tool, fromMail, file, disabled, onUsage, onDon
             })}
             {phrases.length > PHRASES_MAX && <p className="text-[13px] text-danger" role="alert">That is too many to black out in one go. Untick some, run it, then run the result again.</p>}
             <p className="text-[12.5px] text-muted">{tool.note} The whole line holding each item is blacked out, and those pages become images.</p>
+            {phase.kind === "review" && phase.error && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3" role="alert" data-testid="autoredact-error">
+                <Badge tone="bad">Didn't work</Badge><p className="min-w-0 flex-1 text-sm">{phase.error}</p>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <Button type="button" onClick={burn} disabled={busy || !phrases || phrases.length > PHRASES_MAX} data-testid="autoredact-burn">
                 Black out {ticked.size === 1 ? "1 item" : `${ticked.size} items`}

@@ -1016,6 +1016,8 @@ export const hi: Bundle = {
   "priv1a.none_own": "इस वर्कस्पेस में आपका कोई निजी मेलबॉक्स नहीं है।",
   "priv1a.share_with": "इनसे शेयर करें",
   "priv1a.pick_person": "व्यक्ति चुनें",
+  "priv1a.share_level_for": "{name} के लिए एक्सेस स्तर",
+  "priv1a.share_level": "एक्सेस स्तर",
   "priv1a.level_read": "पढ़ना",
   "priv1a.level_reply": "पढ़ना और जवाब देना",
   "priv1a.level_send_as": "इसके नाम से भेजना",

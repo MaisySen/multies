@@ -169,13 +169,14 @@ export function PdfCodesPage() {
   const [spot, setSpot] = useState<Spot>("bottom-right");
   const [size, setSize] = useState(96);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [result, setResult] = useState<Uint8Array | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const opened = useRef<{ draw: (p: number, c: HTMLCanvasElement, w: number) => Promise<void>; close: () => void } | null>(null);
   const leaveGuard = useLeaveGuard(!!file && !result && !!text);
   useEffect(() => () => opened.current?.close(), []);
   const open = async (f: File) => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setPreviewFailed(false);
     try {
       const { openForEdit } = await import("@/web/lib/convert/pdf-edit");
       opened.current?.close();
@@ -183,7 +184,15 @@ export function PdfCodesPage() {
       opened.current = doc; setPages(doc.pages); setFile(f); setResult(null);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  useEffect(() => { if (file && canvas.current && opened.current) void opened.current.draw(0, canvas.current, 260).catch(() => {}); }, [file]);
+  useEffect(() => {
+    if (!file || !canvas.current || !opened.current) return;
+    let cancelled = false;
+    setPreviewFailed(false);
+    void opened.current.draw(0, canvas.current, 260).catch(() => {
+      if (!cancelled) setPreviewFailed(true);
+    });
+    return () => { cancelled = true; };
+  }, [file]);
   const run = async () => {
     if (!file) return;
     setBusy(true); setError(null);
@@ -193,7 +202,7 @@ export function PdfCodesPage() {
       setResult(await stampCode(new Uint8Array(await file.arrayBuffer()), { kind, text: text.trim(), pages: target, spot, size, label: true }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const reset = () => { opened.current?.close(); opened.current = null; setFile(null); setResult(null); setError(null); setPages([]); };
+  const reset = () => { opened.current?.close(); opened.current = null; setFile(null); setResult(null); setError(null); setPreviewFailed(false); setPages([]); };
   const first = pages[0];
   const box = kind === "qr" ? { w: size, h: size } : { w: size, h: Math.round(size / 3) + 12 };
   return (
@@ -227,8 +236,13 @@ export function PdfCodesPage() {
             <div className="space-y-2">
               <p className="text-[13px] font-medium text-muted">Page 1 preview</p>
               <div className="relative w-fit overflow-hidden rounded-lg border border-line bg-white" data-testid="pdf-codes-preview">
-                <canvas ref={canvas} className="block" style={{ width: 260 }} aria-label="First page" />
-                {first && (() => {
+                <canvas ref={canvas} className={previewFailed ? "hidden" : "block"} style={{ width: 260 }} aria-label="First page" />
+                {previewFailed && (
+                  <p className="flex w-[260px] items-center justify-center bg-fill px-3 py-8 text-center text-[13px] text-muted" role="status" data-testid="pdf-codes-preview-error">
+                    Preview could not be drawn for page 1. You can still place and add the code.
+                  </p>
+                )}
+                {!previewFailed && first && (() => {
                   const k = 260 / first.width, m = 24 * k, w = box.w * k, h = box.h * k, W = 260, H = first.height * k;
                   const left = spot.endsWith("left") ? m : spot.endsWith("right") ? W - m - w : (W - w) / 2;
                   const top = spot.startsWith("top") ? m : spot.startsWith("bottom") ? H - m - h : (H - h) / 2;

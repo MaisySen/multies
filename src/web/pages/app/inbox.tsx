@@ -14,6 +14,7 @@ import { qk, useMailboxes } from "@/web/lib/queries";
 import type { MailboxOverview } from "@/web/lib/types";
 import { canReplyIn } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66)
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
+import { LoadError, LoadFailure } from "@/web/components/load-error-t1g";
 import { mailDate, fullDate } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { useAgents } from "./agents";
@@ -104,7 +105,7 @@ export function TeamInboxPage() {
         <Card className={cn("overflow-hidden lg:max-h-[calc(100dvh-11rem)] lg:overflow-y-auto", anySelected && "hidden lg:block")}>
           {ticketsMode ? <TicketListBody list={tlist} view={tv.view} selectedId={tlist.data?.tickets.find((t) => (t.kind === "mail" && t.refId === selected) || (t.kind === "chat" && t.refId === selectedConv) || t.id === selectedTicket)?.id ?? null} onOpen={openTicket} />
             : pending ? <div className="space-y-3 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12" />)}</div>
-            : threads.error ? <p className="p-6 text-sm text-bad">{threads.error.message}</p>
+            : threads.error ? <LoadError onRetry={() => void threads.refetch()} />
             : !rows.length ? (filter === "all" || filter === "email"
               ? <EmptyState icon={<IconInbox />} art={<InboxZeroArt />} title={filter === "email" ? "No email here" : "No threads yet"} body={chatOn ? "Mail and customer chats show up here." : "Mail to your mailboxes and agent inboxes shows up here."} />
               : <EmptyState icon={<IconInbox />} title="No chats here" body="New customer messages on this channel show up here." />)
@@ -161,8 +162,22 @@ function ThreadView({ id, onBack, canReply, own, onReply, helpdesk }: { id: stri
       onReply({ ...base, mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", "), subject: dm.subject, text: dm.text, draftId: dm.id, resumed: true });
     }, () => forgetOpenReply(data.id));
   }, [data, canReply, own, onReply]);
-  if (thread.isPending) return <Card className="p-5"><Skeleton className="h-6 w-2/3" /><Skeleton className="mt-4 h-32" /></Card>;
-  if (thread.error) return <Card className="p-6 text-sm text-bad">{thread.error.message}</Card>;
+  if (thread.isPending) {
+    return (
+      <Card className="p-5">
+        <button type="button" onClick={onBack} className="mb-3 grid h-11 w-11 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg lg:hidden -ml-2" aria-label="Back to threads"><IconArrowLeft className="h-4 w-4" /></button>
+        <Skeleton className="h-6 w-2/3" /><Skeleton className="mt-4 h-32" />
+      </Card>
+    );
+  }
+  if (thread.error) {
+    return (
+      <Card className="p-6">
+        <button type="button" onClick={onBack} className="mb-2 grid h-11 w-11 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg lg:hidden -ml-2" aria-label="Back to threads"><IconArrowLeft className="h-4 w-4" /></button>
+        <LoadFailure block error={thread.error} onRetry={() => void thread.refetch()} />
+      </Card>
+    );
+  }
   const t = thread.data;
   return (
     <div className="space-y-3">

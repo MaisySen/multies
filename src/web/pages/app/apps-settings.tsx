@@ -13,7 +13,8 @@ import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { api, errorMessage } from "@/web/lib/api";
+import { ApiError, api, errorMessage } from "@/web/lib/api";
+import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
 import { timeAgo } from "@/web/lib/format";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
@@ -401,8 +402,12 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
       } else {
         connect.mutate(a.slug);
       }
-    } catch {
-      connect.mutate(a.slug);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        connect.mutate(a.slug);
+      } else {
+        showError(e instanceof Error ? e : new Error(errorMessage(e)));
+      }
     } finally {
       setInspectingApp(null);
     }
@@ -573,7 +578,7 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
           <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
           <Input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search apps, for example Instagram or Slack" className="pl-9" data-testid="apps-search" type="search" />
         </label>
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label="Categories" data-testid="apps-groups">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categories" data-testid="apps-groups">
           {[{ id: "all" as const, label: "All" }, ...APP_GROUPS].map((g) => {
             const n = g.id === "all" ? catalog.total : counts.get(g.id) ?? 0;
             if (g.id !== "all" && catalog.complete && !n) return null;

@@ -101,13 +101,15 @@ function EditDialog({ link, onClose }: { link: SavedLink | null; onClose: () => 
   const [title, setTitle] = useState("");
   const [tags, setTags] = useState("");
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => { if (link) { setTitle(link.title); setTags(link.tags.join(", ")); setNote(link.note); } }, [link]);
   const save = async () => {
-    if (!link) return;
-    try { await api.patch(`/docs-plus/links/${link.id}`, { title, tags: normalizeTags(tags), note }); void qc.invalidateQueries({ queryKey: KEY }); void qc.invalidateQueries({ queryKey: ["docs-links-tags-r103"] }); toast.success(tr("docs.link_updated")); onClose(); } catch (e) { showError(e as Error); }
+    if (!link || busy) return;
+    setBusy(true);
+    try { await api.patch(`/docs-plus/links/${link.id}`, { title, tags: normalizeTags(tags), note }); void qc.invalidateQueries({ queryKey: KEY }); void qc.invalidateQueries({ queryKey: ["docs-links-tags-r103"] }); toast.success(tr("docs.link_updated")); onClose(); } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={!!link} onClose={onClose} title={tr("docs.edit_link")} footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void save()}>{tr("common.save")}</Button></>}>
+    <Dialog open={!!link} onClose={() => { if (!busy) onClose(); }} title={tr("docs.edit_link")} footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>{tr("common.cancel")}</Button><Button onClick={() => void save()} loading={busy} disabled={busy}>{tr("common.save")}</Button></>}>
       <div className="space-y-3">
         <label className="block text-[13px] font-medium">{tr("common.title")}<Input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1" maxLength={300} /></label>
         <label className="block text-[13px] font-medium">{tr("tasks.tags")}<Input value={tags} onChange={(e) => setTags(e.target.value)} className="mt-1" /></label>
@@ -126,6 +128,7 @@ export function DocsLinksPage() {
   const [dialog, setDialog] = useState<"page" | "link" | null>(null);
   const [editing, setEditing] = useState<SavedLink | null>(null);
   const [removing, setRemoving] = useState<SavedLink | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
   const qs = new URLSearchParams();
   if (q.trim()) qs.set("q", q.trim());
@@ -140,8 +143,9 @@ export function DocsLinksPage() {
   }, [params, setParams]);
   const filtered = !!(q.trim() || tag || only === "pages");
   const remove = async () => {
-    if (!removing) return;
-    try { await api.del(`/docs-plus/links/${removing.id}`); toast.success(tr("docs.link_removed")); setRemoving(null); void qc.invalidateQueries({ queryKey: KEY }); void qc.invalidateQueries({ queryKey: ["docs-links-tags-r103"] }); } catch (e) { showError(e as Error); }
+    if (!removing || removingBusy) return;
+    setRemovingBusy(true);
+    try { await api.del(`/docs-plus/links/${removing.id}`); toast.success(tr("docs.link_removed")); setRemoving(null); void qc.invalidateQueries({ queryKey: KEY }); void qc.invalidateQueries({ queryKey: ["docs-links-tags-r103"] }); } catch (e) { showError(e as Error); } finally { setRemovingBusy(false); }
   };
   const pdf = async (l: SavedLink) => {
     if (!l.docId) return;
@@ -200,8 +204,8 @@ export function DocsLinksPage() {
       </div>
       <SaveDialog mode={dialog ?? "link"} open={!!dialog} onClose={() => setDialog(null)} />
       <EditDialog link={editing} onClose={() => setEditing(null)} />
-      <Dialog open={!!removing} onClose={() => setRemoving(null)} title={tr("docs.remove_this_link")} description={removing?.docId ? tr("docs.the_saved_doc_stays_in_docs") : tr("docs.it_leaves_the_team_library")}
-        footer={<><Button variant="ghost" onClick={() => setRemoving(null)}>{tr("common.cancel")}</Button><Button onClick={() => void remove()} data-testid="confirm-remove-link">{tr("common.remove")}</Button></>} />
+      <Dialog open={!!removing} onClose={() => { if (!removingBusy) setRemoving(null); }} title={tr("docs.remove_this_link")} description={removing?.docId ? tr("docs.the_saved_doc_stays_in_docs") : tr("docs.it_leaves_the_team_library")}
+        footer={<><Button variant="ghost" onClick={() => setRemoving(null)} disabled={removingBusy}>{tr("common.cancel")}</Button><Button onClick={() => void remove()} loading={removingBusy} disabled={removingBusy} data-testid="confirm-remove-link">{tr("common.remove")}</Button></>} />
     </div>
   );
 }

@@ -36,8 +36,8 @@ describe("R60 residency facts", () => {
   });
 
   it("marks planned connections and lists only real ones", () => {
-    const planned = CONNECTIONS.filter((c) => c.status === "planned").map((c) => c.name).join(" ");
-    expect(planned).toMatch(/WhatsApp/);
+    const planned = CONNECTIONS.filter((c) => c.status === "planned");
+    expect(planned).toEqual([]);
     // Not live on production (no secrets set), so not listed as available.
     const available = CONNECTIONS.filter((c) => c.status === "available").map((c) => c.name + c.detail).join(" ");
     expect(available).not.toMatch(/Xero|Google sign in/);

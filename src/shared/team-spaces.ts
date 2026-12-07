@@ -12,6 +12,7 @@ export interface MeetingRoomView {
   joinUrl: string;
   publicUrl: string;
   videoEnabled: boolean;
+  canManage?: boolean;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;

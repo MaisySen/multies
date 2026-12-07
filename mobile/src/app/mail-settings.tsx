@@ -1,4 +1,4 @@
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
@@ -23,7 +23,7 @@ export default function MailSettings() {
   const style: TabStyle | undefined = mm.setStyle.isPending ? mm.setStyle.variables : settings.data?.style;
   const tabName = (id: string) => tabs.data?.tabs.find((t) => t.id === id)?.name;
   const pick = (s: TabStyle) => {
-    if (s === style) return;
+    if (s === style || mm.setStyle.isPending) return;
     mm.setStyle.mutate(s, {
       onSuccess: () => { success(); settings.refetch(); },
       onError: () => { warning(); showQuickToast("Couldn't change the tabs", "bad"); },
@@ -43,9 +43,9 @@ export default function MailSettings() {
         {settings.isPending ? <Loading rows={2} label="Loading tabs" /> : settings.error && !settings.data ? (
           <GroupRow label="Couldn't load your tabs" sub="Tap to try again" icon="alert-circle" onPress={() => settings.refetch()} />
         ) : TAB_STYLES.map((t) => (
-          <GroupRow key={t.id} label={t.label} sub={t.hint} onPress={offline ? undefined : () => pick(t.id)} chevron={false} testID={`tab-style-${t.id}`}
+          <GroupRow key={t.id} label={t.label} sub={t.hint} onPress={offline || mm.setStyle.isPending ? undefined : () => pick(t.id)} chevron={false} testID={`tab-style-${t.id}`}
             hint={style === t.id ? "Chosen" : "Choose this style"}
-            right={style === t.id ? <Icon name="check" size={20} color={colors.brand} /> : undefined} />
+            right={style === t.id ? (mm.setStyle.isPending ? <ActivityIndicator size="small" color={colors.brand} /> : <Icon name="check" size={20} color={colors.brand} />) : undefined} />
         ))}
       </InsetGroup>
 

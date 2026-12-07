@@ -26,6 +26,7 @@ import { PENDING_FROM } from "../mail/pending-from";
 import { writeBudget } from "../write-budget";
 import { connectionSecret, imapConnector, type Connection } from ".";
 import { classifyProblem } from "./problems";
+import { oauthAvailable } from "./oauth";
 import { headerEnd, pickFolders, type FetchedMessage, type FolderPaths, type ImapSession, type RemoteFolder } from "./imap";
 import type { Folder } from "@/shared/mail";
 import type { ConnectPresetId } from "@/shared/mail-connect";
@@ -224,7 +225,7 @@ export async function syncConnection(deps: Deps, connectionId: string, opts: { f
     const access = c.authKind === "oauth" ? await (await import("./oauth")).accessTokenFor(deps, c, secret) : secret;
     session = await imapConnector(deps)({ host: c.imapHost, port: c.imapPort, security: c.imapSecurity }, { user: c.username, secret: access, xoauth2: c.authKind === "oauth" }, { allowSelfSigned: cfg.allowSelfSigned });
   } catch (err) {
-    const problem = classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost);
+    const problem = classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost, { microsoftOauth: oauthAvailable(deps).includes("microsoft") });
     const authProblem = ["auth_failed", "app_password_needed", "imap_disabled", "oauth_required", "web_login_required"].includes(problem.code);
     await deps.db.update(mailConnections).set({
       status: authProblem ? "auth_failed" : "error", lastError: problem.message,
@@ -345,7 +346,7 @@ export async function syncConnection(deps: Deps, connectionId: string, opts: { f
       }).where(and(eq(mailConnections.id, c.id), ne(mailConnections.status, "verifying"))), // Wave 2 review X5
     ]);
   } catch (err) {
-    const problem = classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost);
+    const problem = classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost, { microsoftOauth: oauthAvailable(deps).includes("microsoft") });
     result.error = problem.message;
     await deps.db.update(mailConnections).set({ status: "error", lastError: problem.message, nextSyncAt: new Date(now.getTime() + cfg.intervalMinutes * 60_000) }).where(and(eq(mailConnections.id, c.id), notPaused));
     deps.log?.warn("mail_sync.failed", { connection: c.id, code: problem.code });

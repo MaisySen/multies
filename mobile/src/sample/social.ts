@@ -86,6 +86,28 @@ export function socialRoute(s: SampleSocial, method: string, path: string, body:
   if (path === "/apps/connect" || /^\/apps\/accounts\/[^/]+\/(reconnect|confirm)$/.test(path)) {
     throw new ApiError(403, "sample", "Connecting accounts needs your real workspace. Sign in to connect.");
   }
+  const testApp = path.match(/^\/apps\/accounts\/([^/]+)\/test$/);
+  if (testApp && method === "POST") {
+    const id = decodeURIComponent(testApp[1]!);
+    const a = s.accounts.find((acc) => acc.id === id);
+    if (!a) throw new ApiError(404, "not_found", "Connected account not found.");
+    const ok = a.status === "active";
+    return {
+      ok,
+      code: ok ? null : "reconnect",
+      message: ok ? `${a.appName} connection is active.` : "This connection expired. Reconnect it to continue.",
+    };
+  }
+  const delApp = path.match(/^\/apps\/accounts\/([^/]+)$/);
+  if (delApp && method === "DELETE") {
+    const id = decodeURIComponent(delApp[1]!);
+    const i = s.accounts.findIndex((acc) => acc.id === id);
+    if (i < 0) throw new ApiError(404, "not_found", "Connected account not found.");
+    s.accounts.splice(i, 1);
+    const srcIdx = s.sources.findIndex((src) => src.accountId === id);
+    if (srcIdx >= 0) s.sources.splice(srcIdx, 1);
+    return { ok: true };
+  }
   const t = path.match(/^\/apps\/accounts\/([^/]+)\/targets$/);
   if (t && method === "GET") return { targets: t[1] === "ca_fb" ? [{ id: "pg_1", name: "Harbour Bakery" }, { id: "pg_2", name: "Harbour Bakery Events" }] : [] };
   if (path === "/social/posts" && method === "POST") {

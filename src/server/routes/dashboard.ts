@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { AppEnv } from "../context";
 import { hasWorkspacePermission } from "@/shared/roles";
-import { requireAuth } from "../middleware";
+import { requireAdmin, requireAuth } from "../middleware";
 import { deliveries, domains, invitations, mailboxes, members, organizations } from "../db/schema";
 import { getOrgCached, getPlanCached, usage } from "../services/plans";
 import { listAudit, memberSafeAudit } from "../services/audit";
@@ -15,7 +15,7 @@ const readMeta = (raw: string | null): OnboardingMeta & Record<string, unknown> 
 
 export function dashboardRoutes() {
   return new Hono<AppEnv>().use("*", requireAuth)
-  .post("/onboarding/dismiss", async (c) => {
+  .post("/onboarding/dismiss", requireAdmin, async (c) => {
     const { db, now } = c.var.deps;
     const org = await db.select({ metadata: organizations.metadata }).from(organizations).where(eq(organizations.id, c.var.auth.orgId)).get();
     const meta = { ...readMeta(org?.metadata ?? null), onboardingDismissedAt: now().toISOString() };

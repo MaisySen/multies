@@ -8,7 +8,7 @@ import { Link, useParams } from "react-router";
 import { ToolsFrame } from "@/web/components/tools/tools-frame";
 import { Button } from "@/web/components/ui/button";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
-import { CopyButton } from "@/web/components/ui/misc";
+import { CopyButton, Skeleton } from "@/web/components/ui/misc";
 import { QrCode } from "@/web/components/qr";
 import { api, errorMessage } from "@/web/lib/api";
 import { useToolFeatures } from "@/web/pages/app/tools-editors/runner";
@@ -402,8 +402,18 @@ export function UtilitiesPage() {
   const { id } = useParams();
   const features = useToolFeatures();
   const shown = UTILITIES.filter((u) => !u.feature || features.on(u.feature));
+  const rawDef = id ? UTILITIES.find((u) => u.id === id) : null;
   const def = id ? shown.find((u) => u.id === id) : null;
-  if (id && !def && !features.ready) return null; // a feature tile: wait for the Tools features before saying not found
+  if (id && !def && !features.ready) {
+    return (
+      <ToolsFrame entryKey="utilities" title={rawDef?.name ?? "Utilities"} description={rawDef ? `${rawDef.line}.` : "Loading tool..."} usage={false} wide testId="utilities-loading">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-64 w-full rounded-2xl" />
+          <Skeleton className="h-64 w-full rounded-2xl" />
+        </div>
+      </ToolsFrame>
+    );
+  }
   if (id && !def) return <NotFound embedded />;
   if (!def) {
     return (

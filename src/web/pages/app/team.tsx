@@ -6,7 +6,8 @@ import { IconAgent, IconAssign, IconClock, IconTeam, IconUserCheck, IconCrown, I
 import { AgentTriggersDialog } from "./agent-triggers"; // R28 (DF-3 slice 3)
 import { toast } from "sonner";
 import { showError } from "@/web/lib/show-error";
-import { api, ApiError } from "@/web/lib/api";
+import { api, ApiError, errorMessage } from "@/web/lib/api";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { qk, useDomains, useMailboxes, useMe, useTeam } from "@/web/lib/queries";
 import { teamPickable } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P24, P66)
 import type { InvitableRole, InviteCreated, LicenceTier, Mailbox, PendingInvite, Role, TeamMember } from "@/web/lib/types";
@@ -109,7 +110,7 @@ export function TeamSettings() {
   const activeTab = tabs.find((t) => t.shown && t.id === requestedTab)?.id ?? "members";
 
   if (team.isPending) return <Card className="p-6"><Skeleton className="h-5 w-40" /><Skeleton className="mt-4 h-12" /><Skeleton className="mt-2 h-12" /></Card>;
-  if (team.error) return <Card className="p-6 text-sm text-bad">{team.error.message}</Card>;
+  if (team.error) return <Card className="p-6"><LoadFailure block error={team.error} onRetry={() => void team.refetch()} /></Card>;
   const { invites, seats } = team.data;
   const members = team.data.members.filter((m) => m.kind !== "agent");
   const agentMembers = team.data.members.filter((m) => m.kind === "agent");
@@ -285,7 +286,7 @@ function MemberRow({ m, myRole, myId, mailboxes }: { m: TeamMember; myRole: Role
         <div className="sm:w-28"><RoleBadge role={m.role} /></div>
         <div className="w-8 max-sm:w-11">
           {(canEdit || canProfile || canChangeLicence) && (
-            <Menu label={`Actions for ${m.name}`} trigger={<button className="grid place-items-center rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" aria-label={`Actions for ${m.name}`}><IconMore className="h-4 w-4" /></button>}>
+            <Menu label={`Actions for ${m.name}`} trigger={<button type="button" className="grid place-items-center rounded-md p-1.5 text-subtle transition-colors hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11" aria-label={`Actions for ${m.name}`}><IconMore className="h-4 w-4" /></button>}>
               {canProfile && <MenuItem icon={<IconEdit />} onSelect={() => setProfiling(true)}>Edit title and bio</MenuItem>}
               {canEdit && !isWorkspaceAdminRole(m.role) && <MenuItem icon={<IconMail />} onSelect={() => setEditing(true)}>Mailbox access</MenuItem>}
               {canEdit && <MenuItem icon={<IconShield />} onSelect={() => setEditingRole(true)}>Change role</MenuItem>}
@@ -428,12 +429,13 @@ function InviteDialog({ open, onClose, myRole, mailboxes, onCreated, demo }: { o
     },
   });
   const err = invite.error instanceof ApiError ? invite.error : null;
+  const formError = invite.error && !err?.fields?.email ? errorMessage(invite.error, "Could not create invitation. Try again.") : null;
   if (demo || err?.code === "demo_invites_off") return <Dialog open={open} onClose={onClose} title="Invite a teammate"><DemoInvitesOff onClose={onClose} /></Dialog>;
   return (
     <Dialog open={open} onClose={onClose} title="Invite a teammate" description="They'll get a link to join this workspace."
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={invite.isPending} disabled={!email || (createPersonal && (!effectiveDomainId || !localPart.trim()))} onClick={() => invite.mutate()}>Create invitation</Button></>}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}>
-        {err && !err.fields?.email && <p className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{err.message}</p>}
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!invite.isPending && email && (!createPersonal || (effectiveDomainId && localPart.trim()))) invite.mutate(); }}>
+        {formError && <p role="alert" className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-sm text-bad">{formError}</p>}
         <Field label="Email" error={err?.fields?.email}>{(p) => <Input {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" autoFocus />}</Field>
         {/* R39 premium pass 5: the role as two tappable cards, each with one line on what it can do. */}
         <fieldset className="space-y-1.5" data-testid="invite-role">
@@ -707,7 +709,7 @@ function AgentRow({ a, extra, canManage, self, onKey }: { a: TeamMember; extra?:
         <div className="mt-0.5 text-xs text-subtle">{a.lastActiveAt ? `Active ${timeAgo(a.lastActiveAt)}` : `Added ${timeAgo(a.joinedAt)}`}</div>
       </div>
       {(canManage || self) && (
-        <Menu label={`Actions for ${a.name}`} trigger={<button className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg" aria-label={`Actions for ${a.name}`}><IconMore className="h-4 w-4" /></button>}>
+        <Menu label={`Actions for ${a.name}`} trigger={<button type="button" className="rounded-md p-1.5 text-subtle hover:bg-hover hover:text-fg" aria-label={`Actions for ${a.name}`}><IconMore className="h-4 w-4" /></button>}>
           <MenuItem icon={<IconEdit />} onSelect={() => setProfiling(true)}>{tr("team3.edit_profile")}</MenuItem>
           {canManage && <MenuItem icon={<IconKey />} onSelect={() => newKey.mutate()}>{tr("team3.new_api_key")}</MenuItem>}
           {canManage && <MenuItem icon={<IconZap />} onSelect={() => setTriggers(true)}>{tr("team3.triggers")}</MenuItem>}

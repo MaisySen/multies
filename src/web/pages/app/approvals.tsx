@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
@@ -50,7 +51,7 @@ export function ApprovalsPage() {
         ))}
       </div>
       {list.isPending ? <Card className="p-5"><Skeleton className="h-24" /></Card>
-        : list.error ? <Card className="p-6 text-sm text-bad">{list.error.message}</Card>
+        : list.error ? <Card className="p-6"><LoadError onRetry={() => void list.refetch()} /></Card>
         : !rows?.length ? (
           <Card><EmptyState icon={<IconClipboardCheck />} title={tab === "pending" ? "Nothing waiting" : "No decisions yet"}
             body={tab === "pending" ? "When an agent asks to send, the message shows up here for you to approve or reject." : "Approved and rejected messages show up here."} /></Card>
@@ -103,13 +104,13 @@ export function ApprovalCard({ a, compact }: { a: Approval; compact?: boolean })
       {a.status === "pending" && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button size="sm" loading={approve.isPending} onClick={() => approve.mutate()}><IconCheck className="h-4 w-4" />{editing ? "Approve edited" : "Approve and send"}</Button>
-          <Button size="sm" variant="secondary" onClick={() => setEditing(!editing)}><IconEdit className="h-4 w-4" />{editing ? "Cancel edit" : "Edit"}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setRejecting(true)}><IconClose className="h-4 w-4" />Reject</Button>
+          <Button size="sm" variant="secondary" onClick={() => { if (editing) { setSubject(a.subject); setText(a.text); } setEditing(!editing); }}><IconEdit className="h-4 w-4" />{editing ? "Cancel edit" : "Edit"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setNote(""); setRejecting(true); }}><IconClose className="h-4 w-4" />Reject</Button>
           {a.threadId && !compact && <Link to={`/app/inbox?thread=${a.threadId}`} className="ml-auto text-xs text-brand-hover hover:underline max-sm:-my-3.5 max-sm:py-3.5">See the thread</Link>}
         </div>
       )}
-      <Dialog open={rejecting} onClose={() => setRejecting(false)} title="Reject this message?" description="The agent gets your note with the decision."
-        footer={<><Button variant="secondary" onClick={() => setRejecting(false)}>Cancel</Button><Button variant="danger" loading={reject.isPending} onClick={() => reject.mutate()}>Reject</Button></>}>
+      <Dialog open={rejecting} onClose={() => { setRejecting(false); setNote(""); }} title="Reject this message?" description="The agent gets your note with the decision."
+        footer={<><Button variant="secondary" onClick={() => { setRejecting(false); setNote(""); }}>Cancel</Button><Button variant="danger" loading={reject.isPending} onClick={() => reject.mutate()}>Reject</Button></>}>
         <Field label="Note for the agent (optional)">{(p) => <Textarea {...p} rows={3} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="Too formal. Mention the 30 day terms." />}</Field>
       </Dialog>
     </Card>

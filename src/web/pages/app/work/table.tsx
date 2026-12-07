@@ -434,7 +434,7 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
                 <th key={col.id} className={cn("sticky top-0 border-b border-line bg-surface/95 px-3 py-2 font-medium backdrop-blur", col.id === "title" ? "md:left-9 z-30" : "z-20", col.width, col.hideOnPhone && "hidden md:table-cell")}
                   aria-sort={sort?.id === col.id ? (sort.desc ? "descending" : "ascending") : undefined}>
                   {col.sortKey ? (
-                    <button type="button" tabIndex={-1} className="inline-flex items-center gap-1 hover:text-fg" onClick={() => toggleSort(col.id)}>
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-fg" onClick={() => toggleSort(col.id)}>
                       {col.header}
                       {sort?.id === col.id ? (sort.desc ? <IconArrowDown className="h-3 w-3" /> : <IconArrowUp className="h-3 w-3" />) : null}
                     </button>
@@ -556,8 +556,8 @@ function BulkBar({ tasks, projects, people, fields, writes, onClear }: { tasks: 
     <div role="menu" aria-label={label} className="absolute bottom-full left-0 mb-2 max-h-72 min-w-52 animate-pop-in overflow-y-auto rounded-xl border border-line bg-elevated p-1 text-fg shadow-pop">{children}</div>
   );
   const barButton = (id: Exclude<Pop, null>, icon: ReactNode, text: string) => (
-    <button type="button" aria-haspopup="menu" aria-expanded={pop === id} onClick={() => setPop(pop === id ? null : id)}
-      className={cn("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] text-fg/90 transition-colors hover:bg-hover max-sm:px-2", pop === id && "bg-hover")}>
+    <button type="button" aria-haspopup="menu" aria-expanded={pop === id} disabled={busy} onClick={() => setPop(pop === id ? null : id)}
+      className={cn("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] text-fg/90 transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 max-sm:px-2", pop === id && "bg-hover")}>
       {icon}<span className="max-md:hidden">{text}</span>
     </button>
   );
@@ -656,19 +656,27 @@ function BulkBar({ tasks, projects, people, fields, writes, onClear }: { tasks: 
           {barButton("project", <IconMove className="h-4 w-4" />, "Move to")}
           {pop === "project" && panel(projects.filter((p) => !p.archived).map((p) => item(p.id, <><span className="h-2 w-2 rounded-full" style={{ background: tone(p.color) }} />{p.name}</>, () => void run({ projectId: p.id }, (t) => ({ ...t, projectId: p.id })))), "Move to project")}
         </div>
-        <button type="button" onClick={() => { setPop(null); setConfirm(true); }} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] text-bad transition-colors hover:bg-bad-soft">
+        <button type="button" disabled={busy} onClick={() => { setPop(null); setConfirm(true); }} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] text-bad transition-colors hover:bg-bad-soft disabled:pointer-events-none disabled:opacity-40">
           <IconTrash className="h-4 w-4" /><span className="max-md:hidden">Delete</span>
         </button>
         <span className="mx-1 h-5 w-px bg-line" />
-        <button type="button" aria-label="Clear selection" onClick={onClear} disabled={busy} className="grid h-8 w-8 place-items-center rounded-lg text-subtle transition-colors hover:bg-hover hover:text-fg">
+        <button type="button" aria-label="Clear selection" onClick={onClear} disabled={busy} className="grid h-8 w-8 place-items-center rounded-lg text-subtle transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40">
           <IconClose className="h-4 w-4" />
         </button>
       </div>
-      <Dialog open={confirm} onClose={() => setConfirm(false)} title={`Delete ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}?`}
+      <Dialog open={confirm} onClose={() => { if (!busy) setConfirm(false); }} title={`Delete ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}?`}
         description="Their subtasks go too. This can't be undone from here."
         footer={<>
-          <Button variant="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
-          <Button variant="danger" onClick={async () => { setConfirm(false); if (await writes.remove(ids)) onClear(); }}>Delete</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
+          <Button variant="danger" loading={busy} onClick={async () => {
+            if (busy) return;
+            setBusy(true);
+            try {
+              if (await writes.remove(ids)) { setConfirm(false); onClear(); }
+            } finally {
+              setBusy(false);
+            }
+          }}>Delete</Button>
         </>} />
     </>
   );

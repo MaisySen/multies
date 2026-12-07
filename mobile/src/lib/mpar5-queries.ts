@@ -11,35 +11,36 @@ import { APPS_RETURN, SOCIAL_RETURN, signInInBrowser, socialKeys } from "./socia
 import type { Task, TaskCreate } from "@/api/types";
 import { canPostTo, type ConnectedAccountView, type DirectStatusResponse } from "./social";
 import type { ConnectionView } from "./mail-connect";
-import { normalizeAiTrustState, type AiTrustState } from "./mpar5";
-import type {
-  AccountSessionItem,
-  AdminOverviewData,
-  AgentInboxItem,
-  AiControlSummary,
-  Auth0MfaStatusResponse,
-  BulkTaskPatch,
-  DashboardDataResponse,
-  DashboardSummary,
-  DomainItem,
-  LinkLibraryItem,
-  LobbyData,
-  PasskeyItem,
-  ReportDashboardData,
-  SavedTaskView,
-  ScimTokenSummary,
-  SocialAnalyticsData,
-  SocialLibraryItem,
-  Sprint,
-  SsoProviderSummary,
-  TeamAgentItem,
-  TeamOverview,
-  TeamSpaceDetail,
-  TeamSpaceSummary,
-  TemplateItem,
-  WorkloadData,
-  WorkspaceDelegation,
-  WorkspacePolicy,
+import {
+  normalizeAiTrustState,
+  type AccountSessionItem,
+  type AdminOverviewData,
+  type AgentInboxItem,
+  type AiControlSummary,
+  type AiTrustState,
+  type Auth0MfaStatusResponse,
+  type BulkTaskPatch,
+  type DashboardDataResponse,
+  type DashboardSummary,
+  type DomainItem,
+  type LinkLibraryItem,
+  type LobbyData,
+  type PasskeyItem,
+  type ReportDashboardData,
+  type SavedTaskView,
+  type ScimTokenSummary,
+  type SocialAnalyticsData,
+  type SocialLibraryItem,
+  type Sprint,
+  type SsoProviderSummary,
+  type TeamAgentItem,
+  type TeamOverview,
+  type TeamSpaceDetail,
+  type TeamSpaceSummary,
+  type TemplateItem,
+  type WorkloadData,
+  type WorkspaceDelegation,
+  type WorkspacePolicy,
 } from "./mpar5";
 
 const statusOf = (e: unknown) => (e as { status?: number } | null)?.status;
@@ -338,12 +339,16 @@ export function useTemplates(kind?: "project" | "task" | "doc") {
     retry,
   });
   const useTpl = useMutation({
-    mutationFn: (v: { id: string; name?: string }) =>
-      transport.request<{ project?: { id: string }; task?: { id: string }; doc?: { id: string } }>(
+    mutationFn: (v: { id: string; name?: string; projectId?: string }) => {
+      const body: { name?: string; projectId?: string } = {};
+      if (v.name) body.name = v.name;
+      if (v.projectId) body.projectId = v.projectId;
+      return transport.request<{ project?: { id: string }; task?: { id: string }; doc?: { id: string } }>(
         "POST",
         `/templates/${enc(v.id)}/use`,
-        v.name ? { name: v.name } : {},
-      ),
+        body,
+      );
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.projects });
       qc.invalidateQueries({ queryKey: keys.tasks });
@@ -486,7 +491,7 @@ export function useConnectionsHub() {
       await signInInBrowser(r.redirectUrl, returnUrl);
       const nextId = r.accountId || id;
       const replaces = nextId !== id ? id : undefined;
-      try { return (await api.confirmApp(nextId, replaces)).account; } catch { return null; }
+      return (await api.confirmApp(nextId, replaces)).account;
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: mpar5Keys.appAccounts });

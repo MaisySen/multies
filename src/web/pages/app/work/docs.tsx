@@ -61,11 +61,14 @@ export function DocsPage() {
   const [q, setQ] = useState("");
   const docs = useQuery({ queryKey: ["docs", q], queryFn: async () => (await api.get<{ docs: DocSummary[] }>(`/docs${q ? `?q=${encodeURIComponent(q)}` : ""}`)).docs });
   const visual = useConfig().data?.docsVisual !== false; // R89
+  const [creating, setCreating] = useState<"doc" | "whiteboard" | null>(null);
   const create = async (kind: "doc" | "whiteboard" = "doc") => {
+    if (creating) return;
+    setCreating(kind);
     try {
       const r = await api.post<{ doc: Doc }>("/docs", kind === "whiteboard" ? { title: "Untitled whiteboard", content: whiteboardDocContent() } : { title: "Untitled", text: "" });
       navigate(`/app/docs/${r.doc.id}`);
-    } catch (e) { showError(e as Error); }
+    } catch (e) { showError(e as Error); } finally { setCreating(null); }
   };
   // R30: /app/docs?new=1 (from the command menu) starts a new doc once, then opens it. R89: ?new=whiteboard.
   const [params] = useSearchParams();
@@ -92,10 +95,10 @@ export function DocsPage() {
       <div className="min-w-0 flex-1">
       {newCourse && <NewCourseDialog open onClose={() => setNewCourse(false)} />}
       {trashOpen && <TrashDialog open onClose={() => setTrashOpen(false)} />}
-      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 sm:max-w-[32rem] sm:justify-end">{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 max-sm:min-h-11 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
+      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 sm:max-w-[32rem] sm:justify-end">{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 max-sm:min-h-11 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} disabled={creating !== null} loading={creating === "whiteboard"} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
       <Input aria-label={tr("docs.search_docs")} placeholder={tr("docs.search_docs")} value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
       {docs.isError && !docs.data ? <LoadError onRetry={() => docs.refetch()} /> : docs.isPending ? <Skeleton className="h-40" /> : !docs.data?.length ? (
-        <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body="Write a brief or notes and link it to the work it belongs to." action={!q && <Button onClick={() => void create()}>{tr("mywork.new_doc")}</Button>} />
+        <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body="Write a brief or notes and link it to the work it belongs to." action={!q && <Button onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}>{tr("mywork.new_doc")}</Button>} />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="doc-list">
           {docs.data.map((d) => (
@@ -296,7 +299,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   return (
     <div className={cn("mx-auto transition-[max-width] duration-200", isBoard ? "max-w-none" : mode === "mindmap" || wide ? "max-w-6xl" : "max-w-3xl")} data-doc-kind={isBoard ? "whiteboard" : "doc"} data-mode={mode}>
       {dialogs}
-      <div className="mb-3 flex items-center gap-2 text-[12.5px] text-subtle max-sm:-mx-2 max-sm:-mt-3 max-sm:mb-1 max-sm:gap-0" data-testid="doc-bar">
+      <div className="mb-3 flex items-center gap-2 text-[12.5px] text-subtle sm:flex-wrap max-sm:-mx-2 max-sm:-mt-3 max-sm:mb-1 max-sm:gap-0" data-testid="doc-bar">
         {!embed && <Link to="/app/docs" className="inline-flex items-center gap-1 hover:text-fg max-sm:h-11 max-sm:shrink-0 max-sm:gap-0.5 max-sm:rounded-lg max-sm:pl-1 max-sm:pr-2 max-sm:text-[16px] max-sm:text-brand-hover max-sm:active:bg-hover"><IconArrowLeft className="h-3.5 w-3.5 max-sm:h-5 max-sm:w-5" />{tr("nav.docs")}</Link>}
         {session && (
           <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 max-sm:mr-1" data-testid="collab-presence" aria-label={peers.length ? `Also here: ${peers.map((p) => p.name).join(", ")}` : tr("docs.only_you_are_here")}>
@@ -347,10 +350,10 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
         )}
         {translateOn && !isBoard && <DocLangLazy editor={editor} title={title} />}
         <DocHistoryButton onOpen={openHistory} />
-        <button aria-label={tr("docs.save_as_template")} title={tr("docs.save_as_template")} className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-sm:hidden" onClick={() => void saveAsTemplate()}>
+        <button type="button" aria-label={tr("docs.save_as_template")} title={tr("docs.save_as_template")} className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-sm:hidden" onClick={() => void saveAsTemplate()}>
           <IconTemplate className="h-4 w-4" /><span className="max-2xl:hidden">{tr("docs.save_as_template")}</span>
         </button>
-        {!embed && <button aria-label={tr("docs.delete_doc")} className="inline-flex shrink-0 items-center justify-center rounded p-1 hover:text-bad max-sm:hidden" onClick={() => void deleteDoc()}><IconTrash className="h-4 w-4" /></button>}
+        {!embed && <button type="button" aria-label={tr("docs.delete_doc")} className="inline-flex shrink-0 items-center justify-center rounded p-1 hover:text-bad max-sm:hidden" onClick={() => void deleteDoc()}><IconTrash className="h-4 w-4" /></button>}
         {/* PAR1: on a phone the bar has no room for every action, so the less used ones sit in More (nothing is off screen). */}
         <div className="shrink-0 sm:hidden" data-testid="doc-more">
           <Menu label={tr("docs.more_doc_actions")} sheet trigger={<button type="button" aria-label={tr("docs.more_doc_actions")} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg"><IconMore className="h-5 w-5" aria-hidden /></button>}>

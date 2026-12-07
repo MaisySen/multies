@@ -30,6 +30,7 @@ export function TaskChecklist({ taskId, onSubtask }: { taskId: string; onSubtask
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [convertingId, setConvertingId] = useState<string | null>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const items = q.data?.items ?? [];
   const done = items.filter((i) => i.done).length;
@@ -55,6 +56,18 @@ export function TaskChecklist({ taskId, onSubtask }: { taskId: string; onSubtask
     [ids[i], ids[j]] = [ids[j], ids[i]];
     reorder(ids);
   };
+  const makeSubtask = async (id: string) => {
+    if (convertingId === id) return;
+    setConvertingId(id);
+    try {
+      await run(async () => {
+        await api.post(`/checklist-items/${id}/to-subtask`);
+        onSubtask?.();
+      });
+    } finally {
+      setConvertingId(null);
+    }
+  };
   const dropOn = (target: string) => {
     if (!dragId || dragId === target) return;
     const ids = items.map((x) => x.id).filter((x) => x !== dragId);
@@ -66,7 +79,7 @@ export function TaskChecklist({ taskId, onSubtask }: { taskId: string; onSubtask
   return (
     <section className="mt-6" aria-label="Checklist">
       <div className="flex items-center gap-2">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Checklist</h3>
+        <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Checklist</h2>
         {items.length > 0 && <span className="text-[12px] text-subtle" data-testid="checklist-progress">{done} of {items.length}</span>}
       </div>
       {items.length > 0 && (
@@ -91,7 +104,7 @@ export function TaskChecklist({ taskId, onSubtask }: { taskId: string; onSubtask
               <button type="button" onClick={() => setEditing(i.id)} title="Rename" aria-label={`Rename ${i.title}`} className={cn("min-w-0 flex-1 truncate text-left text-[13px]", i.done && "text-subtle line-through")}>{i.title}</button>
             )}
             <span className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
-              <button type="button" aria-label={`Make ${i.title} a subtask`} title="Make a subtask" onClick={() => void run(async () => { await api.post(`/checklist-items/${i.id}/to-subtask`); onSubtask?.(); })} className="rounded p-1 text-subtle hover:text-fg"><IconListTree className="h-3.5 w-3.5" /></button>
+              <button type="button" aria-label={`Make ${i.title} a subtask`} title="Make a subtask" disabled={convertingId === i.id} onClick={() => void makeSubtask(i.id)} className="rounded p-1 text-subtle hover:text-fg disabled:opacity-40"><IconListTree className="h-3.5 w-3.5" /></button>
               <button type="button" aria-label={`Delete ${i.title}`} title="Delete" onClick={() => { setLocal(items.filter((x) => x.id !== i.id)); void run(() => api.del(`/checklist-items/${i.id}`)); }} className="rounded p-1 text-subtle hover:text-bad"><IconTrash className="h-3.5 w-3.5" /></button>
             </span>
           </li>

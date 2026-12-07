@@ -5,6 +5,7 @@ import { IconAttachment, IconUpload } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { timeAgo } from "@/web/lib/format";
 import type { TaskFile } from "./data";
 import { tr } from "@/web/i18n"; // R104B
@@ -38,7 +39,7 @@ export function FileList({ files, uploadPath, downloadPath, onUploaded }: { file
   return (
     <section className="mt-6" aria-label={tr("nav.files")}>
       <div className="flex items-center justify-between">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("nav.files")}</h3>
+        <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("nav.files")}</h2>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => input.current?.click()}><IconUpload className="h-3.5 w-3.5" />{busy ? tr("files.uploading") : tr("files.upload")}</Button>
         <input ref={input} type="file" multiple hidden aria-label={tr("files.upload_a_file")} onChange={(e) => void upload(e.target.files)} />
       </div>
@@ -59,5 +60,13 @@ export function FileList({ files, uploadPath, downloadPath, onUploaded }: { file
 
 export function TaskFiles({ taskId }: { taskId: string }) {
   const q = useQuery({ queryKey: ["task-files", taskId], queryFn: async () => (await api.get<{ files: TaskFile[] }>(`/files?taskId=${taskId}`)).files });
+  if (q.isError) {
+    return (
+      <section className="mt-6" aria-label={tr("nav.files")}>
+        <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("nav.files")}</h2>
+        <LoadErrorInline onRetry={() => q.refetch()} className="mt-2" />
+      </section>
+    );
+  }
   return <FileList files={q.data ?? []} uploadPath={`/files?taskId=${taskId}`} downloadPath={(id) => `/files/${id}/download`} onUploaded={() => void q.refetch()} />;
 }

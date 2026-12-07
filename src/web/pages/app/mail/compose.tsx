@@ -233,7 +233,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
       minimized ? "sm:h-12" : "sm:h-[min(620px,85dvh)]",
     )}
       onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send(); }
+        if (!minimized && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send(); }
         if (e.key === "Escape") { e.stopPropagation(); close(); }
       }}>
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 max-sm:h-14 max-sm:pl-4 max-sm:pr-1.5">

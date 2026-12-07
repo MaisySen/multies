@@ -33,7 +33,7 @@ export const FEATURE_MIN_PLAN: Record<PlanFeature, PlanId> = {
 export const FEATURE_META: Record<PlanFeature, { label: string; summary: string }> = {
   org_structure: {
     label: "Company structure",
-    summary: "Organize people into departments, teams, and groups with leads and org charts.",
+    summary: "Organise people into departments, teams, and groups with leads and org charts.",
   },
   per_seat_licences: {
     label: "Per-seat licences",

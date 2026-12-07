@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,6 +9,8 @@ import { cn } from "@/web/lib/cn";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
+import { useDialogs } from "@/web/components/ui/confirm";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import {
   IconBuilding,
@@ -110,8 +112,10 @@ export function SpacesIndexPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((i) => <Skeleton key={i} className="h-36 rounded-xl" />)}
         </div>
-      ) : q.error ? (
-        <Card className="p-6 text-sm text-bad">{(q.error as Error).message}</Card>
+      ) : q.isError ? (
+        <Card className="p-6">
+          <LoadFailure block error={q.error} onRetry={() => q.refetch()} />
+        </Card>
       ) : !spaces.length ? (
         <Card className="p-8">
           <EmptyState
@@ -181,7 +185,14 @@ export function SpaceDetailPage() {
   const [folderName, setFolderName] = useState("");
   const [roomOpen, setRoomOpen] = useState(false);
   const [roomTitle, setRoomTitle] = useState("");
+  const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<Partial<Record<SpaceTab, HTMLButtonElement | null>>>({});
+  const tabsId = useId();
+  const channelFormId = useId();
+  const folderFormId = useId();
+  const roomFormId = useId();
+  const { confirm, dialogs } = useDialogs();
 
   const detail = useQuery({
     queryKey: ["space", id],
@@ -272,6 +283,8 @@ export function SpaceDetailPage() {
   });
 
   const uploadFile = async (file: File) => {
+    if (uploading) return;
+    setUploading(true);
     try {
       const res = await fetch(`/api/drive/upload?space=team&unitId=${encodeURIComponent(id)}&name=${encodeURIComponent(file.name)}`, {
         method: "PUT",
@@ -290,6 +303,8 @@ export function SpaceDetailPage() {
       refreshSpace();
     } catch (e) {
       showError(e as Error);
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -300,16 +315,56 @@ export function SpaceDetailPage() {
   }, [allMailboxes.data, d?.mailboxes]);
 
   if (detail.isPending) return <Skeleton className="h-64 rounded-xl" />;
-  if (detail.error || !d) {
+  if (detail.isError) {
     return (
       <Card className="p-6">
-        <p className="text-sm text-bad">{detail.error ? (detail.error as Error).message : "Team space not found."}</p>
+        <h1 className="sr-only">Space</h1>
+        <LoadFailure block error={detail.error} onRetry={() => detail.refetch()} />
+        <div className="mt-2 flex justify-center">
+          <Button variant="secondary" size="sm" onClick={() => navigate("/app/spaces")}>
+            Back to spaces
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+  if (!d) {
+    return (
+      <Card className="p-6">
+        <p className="text-sm text-bad">Team space not found.</p>
         <Button className="mt-3" variant="secondary" size="sm" onClick={() => navigate("/app/spaces")}>
           Back to spaces
         </Button>
       </Card>
     );
   }
+
+  const spaceTabs: [SpaceTab, string][] = [
+    ["overview", "Overview"],
+    ["work", `Work (${d.projects.length})`],
+    ["channels", `Channels & Mail (${d.channels.length + d.mailboxes.length})`],
+    ["drive", "Drive"],
+    ["calendar", "Calendar"],
+    ["rooms", `Rooms (${d.rooms.length})`],
+  ];
+
+  const onTabKeyDown = (e: KeyboardEvent) => {
+    const i = spaceTabs.findIndex(([k]) => k === tab);
+    const next =
+      e.key === "ArrowRight"
+        ? spaceTabs[(i + 1) % spaceTabs.length]
+        : e.key === "ArrowLeft"
+          ? spaceTabs[(i - 1 + spaceTabs.length) % spaceTabs.length]
+          : e.key === "Home"
+            ? spaceTabs[0]
+            : e.key === "End"
+              ? spaceTabs[spaceTabs.length - 1]
+              : null;
+    if (!next) return;
+    e.preventDefault();
+    setTab(next[0]);
+    tabRefs.current[next[0]]?.focus();
+  };
 
   return (
     <div className="space-y-6" data-testid="space-detail">
@@ -331,19 +386,22 @@ export function SpaceDetailPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-1 rounded-lg bg-fill p-0.5 text-sm sm:w-fit" role="tablist" aria-label="Space sections">
-        {([
-          ["overview", "Overview"],
-          ["work", `Work (${d.projects.length})`],
-          ["channels", `Channels & Mail (${d.channels.length + d.mailboxes.length})`],
-          ["drive", "Drive"],
-          ["calendar", "Calendar"],
-          ["rooms", `Rooms (${d.rooms.length})`],
-        ] as [SpaceTab, string][]).map(([key, label]) => (
+      <div
+        className="flex flex-wrap gap-1 rounded-lg bg-fill p-0.5 text-sm sm:w-fit"
+        role="tablist"
+        aria-label="Space sections"
+        onKeyDown={onTabKeyDown}
+      >
+        {spaceTabs.map(([key, label]) => (
           <button
             key={key}
+            ref={(el) => { tabRefs.current[key] = el; }}
+            type="button"
             role="tab"
+            id={`${tabsId}-tab-${key}`}
             aria-selected={tab === key}
+            aria-controls={`${tabsId}-panel-${key}`}
+            tabIndex={tab === key ? 0 : -1}
             onClick={() => setTab(key)}
             className={cn(
               "rounded-md px-3 py-1.5 text-[13px] transition-colors",
@@ -354,6 +412,8 @@ export function SpaceDetailPage() {
           </button>
         ))}
       </div>
+
+      <div role="tabpanel" id={`${tabsId}-panel-${tab}`} aria-labelledby={`${tabsId}-tab-${tab}`}>
 
       {tab === "overview" && (
         <div className="grid gap-4 lg:grid-cols-3">
@@ -508,7 +568,22 @@ export function SpaceDetailPage() {
                     {m.displayName && <div className="truncate text-[12px] text-muted">{m.displayName}</div>}
                   </div>
                   {d.canManage && (
-                    <Button size="sm" variant="ghost" onClick={() => unlinkMailbox.mutate(m.id)}>Remove</Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={unlinkMailbox.isPending && unlinkMailbox.variables === m.id}
+                      onClick={async () => {
+                        if (!(await confirm({
+                          title: `Remove ${m.address} from this space?`,
+                          description: "Members of this team space will lose automatic access to this shared inbox.",
+                          confirmLabel: "Remove",
+                          tone: "danger",
+                        }))) return;
+                        unlinkMailbox.mutate(m.id);
+                      }}
+                    >
+                      Remove
+                    </Button>
                   )}
                 </li>
               ))}
@@ -530,7 +605,7 @@ export function SpaceDetailPage() {
                   <Button size="sm" variant="secondary" onClick={() => setFolderOpen(true)}>
                     <IconFolderPlus className="h-4 w-4" />New folder
                   </Button>
-                  <Button size="sm" onClick={() => fileRef.current?.click()}>
+                  <Button size="sm" loading={uploading} onClick={() => fileRef.current?.click()}>
                     <IconUpload className="h-4 w-4" />Upload file
                   </Button>
                   <input
@@ -547,6 +622,8 @@ export function SpaceDetailPage() {
               </div>
               {driveList.isPending ? (
                 <Skeleton className="mt-4 h-32" />
+              ) : driveList.isError ? (
+                <LoadFailure className="mt-4" error={driveList.error} onRetry={() => driveList.refetch()} />
               ) : (
                 <ul className="mt-3 divide-y divide-line">
                   {(driveList.data?.items ?? []).map((item) => (
@@ -585,6 +662,8 @@ export function SpaceDetailPage() {
           </div>
           {cal.isPending ? (
             <Skeleton className="mt-4 h-40" />
+          ) : cal.isError ? (
+            <LoadFailure className="mt-4" error={cal.error} onRetry={() => cal.refetch()} />
           ) : cal.data ? (
             <div className="mt-4 grid gap-4 lg:grid-cols-3">
               <div>
@@ -667,6 +746,7 @@ export function SpaceDetailPage() {
           </ul>
         </Card>
       )}
+      </div>
 
       <Dialog
         open={channelOpen}
@@ -675,11 +755,18 @@ export function SpaceDetailPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setChannelOpen(false)}>Cancel</Button>
-            <Button loading={createChannel.isPending} onClick={() => createChannel.mutate()}>Create channel</Button>
+            <Button type="submit" form={channelFormId} loading={createChannel.isPending}>Create channel</Button>
           </>
         }
       >
-        <div className="space-y-3">
+        <form
+          id={channelFormId}
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!createChannel.isPending) createChannel.mutate();
+          }}
+        >
           <Field label="Channel name">
             {(p) => <Input {...p} value={channelName} onChange={(e) => setChannelName(e.target.value)} placeholder={d.unit.slug} />}
           </Field>
@@ -687,7 +774,7 @@ export function SpaceDetailPage() {
             <input type="checkbox" checked={channelPrivate} onChange={(e) => setChannelPrivate(e.target.checked)} />
             Private to space members only
           </label>
-        </div>
+        </form>
       </Dialog>
 
       <Dialog
@@ -697,13 +784,21 @@ export function SpaceDetailPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setFolderOpen(false)}>Cancel</Button>
-            <Button disabled={!folderName.trim()} loading={makeFolder.isPending} onClick={() => makeFolder.mutate()}>Create folder</Button>
+            <Button type="submit" form={folderFormId} disabled={!folderName.trim()} loading={makeFolder.isPending}>Create folder</Button>
           </>
         }
       >
-        <Field label="Folder name">
-          {(p) => <Input {...p} value={folderName} onChange={(e) => setFolderName(e.target.value)} placeholder="Runbooks" autoFocus />}
-        </Field>
+        <form
+          id={folderFormId}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (folderName.trim() && !makeFolder.isPending) makeFolder.mutate();
+          }}
+        >
+          <Field label="Folder name">
+            {(p) => <Input {...p} value={folderName} onChange={(e) => setFolderName(e.target.value)} placeholder="Runbooks" autoFocus />}
+          </Field>
+        </form>
       </Dialog>
 
       <Dialog
@@ -713,14 +808,24 @@ export function SpaceDetailPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setRoomOpen(false)}>Cancel</Button>
-            <Button disabled={!roomTitle.trim()} loading={makeRoom.isPending} onClick={() => makeRoom.mutate()}>Create room</Button>
+            <Button type="submit" form={roomFormId} disabled={!roomTitle.trim()} loading={makeRoom.isPending}>Create room</Button>
           </>
         }
       >
-        <Field label="Room title">
-          {(p) => <Input {...p} value={roomTitle} onChange={(e) => setRoomTitle(e.target.value)} placeholder={`${d.unit.name} Standup`} autoFocus />}
-        </Field>
+        <form
+          id={roomFormId}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (roomTitle.trim() && !makeRoom.isPending) makeRoom.mutate();
+          }}
+        >
+          <Field label="Room title">
+            {(p) => <Input {...p} value={roomTitle} onChange={(e) => setRoomTitle(e.target.value)} placeholder={`${d.unit.name} Standup`} autoFocus />}
+          </Field>
+        </form>
       </Dialog>
+
+      {dialogs}
     </div>
   );
 }

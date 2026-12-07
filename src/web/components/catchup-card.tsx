@@ -17,6 +17,7 @@ export function CatchupCard({ type, id, className }: { type: CatchupType; id: st
   const [hidden, setHidden] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null); // QUAL1 (audit row 12): the reason stays on the card
   const q = useQuery({
     queryKey: ["catchup", type, id], staleTime: Infinity, gcTime: 60_000, refetchOnWindowFocus: false, retry: false,
@@ -25,10 +26,19 @@ export function CatchupCard({ type, id, className }: { type: CatchupType; id: st
   const d = q.data;
   if (hidden || !d?.hasNew) return null;
   const caughtUp = async () => {
-    setHidden(true);
-    try { await api.post("/catchup/visit", { type, id }); } catch (e) { showError(e as Error); }
+    if (marking) return;
+    setMarking(true);
+    try {
+      await api.post("/catchup/visit", { type, id });
+      setHidden(true);
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setMarking(false);
+    }
   };
   const summarise = async () => {
+    if (busy) return;
     setBusy(true); setFailed(null);
     try { setSummary((await api.post<{ summary: string }>("/catchup/summary", { type, id })).summary); } catch (e) { setFailed(errorMessage(e)); } finally { setBusy(false); }
   };
@@ -56,13 +66,13 @@ export function CatchupCard({ type, id, className }: { type: CatchupType; id: st
           {summary && <p className="mt-2 rounded-lg bg-bg px-2.5 py-2 text-fg" data-testid="catchup-summary">{summary}</p>}
           {failed && <p role="alert" className="mt-2 rounded-lg bg-bad-soft px-2.5 py-2 text-bad" data-testid="catchup-summary-error">{failed}</p>}
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            <button onClick={() => void caughtUp()} className="rounded-md bg-brand px-2.5 py-1 text-[12.5px] font-medium text-white hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">Mark as caught up</button>
+            <button type="button" onClick={() => void caughtUp()} disabled={marking} aria-busy={marking || undefined} className="rounded-md bg-brand px-2.5 py-1 text-[12.5px] font-medium text-white hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 max-sm:min-h-11">{marking ? "Marking..." : "Mark as caught up"}</button>
             {d.canSummarise && !summary && (
-              <button onClick={() => void summarise()} disabled={busy} className="rounded-md border border-line px-2.5 py-1 text-[12.5px] hover:bg-fill disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{busy ? "Writing..." : failed ? "Try again" : "Write a summary"}</button>
+              <button type="button" onClick={() => void summarise()} disabled={busy} aria-busy={busy || undefined} className="rounded-md border border-line px-2.5 py-1 text-[12.5px] hover:bg-fill disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11">{busy ? "Writing..." : failed ? "Try again" : "Write a summary"}</button>
             )}
           </div>
         </div>
-        <button onClick={() => setHidden(true)} aria-label="Hide" className="grid h-6 w-6 place-items-center rounded text-subtle hover:bg-fill hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><IconClose className="h-3.5 w-3.5" /></button>
+        <button type="button" onClick={() => setHidden(true)} aria-label="Hide" className="grid h-6 w-6 shrink-0 place-items-center rounded text-subtle hover:bg-fill hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:w-11"><IconClose className="h-3.5 w-3.5" /></button>
       </div>
     </section>
   );

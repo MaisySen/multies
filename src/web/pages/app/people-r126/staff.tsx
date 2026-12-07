@@ -68,12 +68,12 @@ export function StaffPage() {
       </div>
       {view === "assets" ? <AssetsView isAdmin={!!staff.data?.isAdmin} /> : staff.isError && !staff.data ? <LoadError onRetry={() => staff.refetch()} /> : !staff.data ? (
         <div role="status" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading staff">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
-      ) : view === "org" ? <OrgChart people={staff.data.people} units={units} /> : view === "away" ? <AwayView people={staff.data.people} /> : <Directory people={staff.data.people} me={staff.data.me} units={units} />}
+      ) : view === "org" ? <OrgChart people={staff.data.people} units={units} /> : view === "away" ? <AwayView people={staff.data.people} /> : <Directory people={staff.data.people} me={staff.data.me} units={units} isAdmin={!!staff.data.isAdmin} />}
     </div>
   );
 }
 
-function Directory({ people, me, units }: { people: StaffPerson[]; me: string; units: StaffOrgUnit[] }) {
+function Directory({ people, me, units, isAdmin }: { people: StaffPerson[]; me: string; units: StaffOrgUnit[]; isAdmin: boolean }) {
   const [q, setQ] = useState("");
   const [team, setTeam] = useState("");
   const [unitId, setUnitId] = useState("");
@@ -110,8 +110,8 @@ function Directory({ people, me, units }: { people: StaffPerson[]; me: string; u
       </div>
       {!shown.length ? (
         <EmptyState icon={<IconUser className="h-5 w-5" />} title={people.length ? "No one matches" : "No staff yet"}
-          body={people.length ? "Try another name, team or skill." : "Invite your team in Settings > Team and they show up here."}
-          action={people.length ? <Button size="sm" variant="secondary" onClick={() => { setQ(""); setTeam(""); setUnitId(""); setSkill(""); }}>Clear filters</Button> : <Link to="/app/settings/team" className="text-sm font-medium text-brand hover:underline">Open Team settings</Link>} />
+          body={people.length ? "Try another name, team or skill." : isAdmin ? "Invite your team in Settings > Team and they show up here." : "Ask a workspace admin to invite your team and they will show up here."}
+          action={people.length ? <Button size="sm" variant="secondary" onClick={() => { setQ(""); setTeam(""); setUnitId(""); setSkill(""); }}>Clear filters</Button> : isAdmin ? <Link to="/app/settings/team" className="text-sm font-medium text-brand hover:underline">Open Team settings</Link> : undefined} />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="staff-list">
           {shown.map((p) => (

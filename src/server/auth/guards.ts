@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { checkWorkspaceBudget, isBudgetExempt, WORKSPACE_BUDGET_CODE, workspaceBudgetMessage } from "../services/workspace-budget";
 import { authHeaders } from "../lib/host-cookie";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import type { AppEnv, AuthContext, Deps } from "../context";
 import { forbidden, HttpError, unauthorized } from "../lib/errors";
 import { isLostRequestState, withAuthRequestState } from "../lib/request-state";
@@ -30,12 +30,21 @@ import { getOrgSecurityPolicySafe } from "../services/workspace-security";
  * routes/mcp.ts, so a person's session and an agent's key never stand in for each other.
  */
 
+const MEMBER_PAUSED_MESSAGE = "Your access to this workspace is paused or deactivated. Ask a workspace admin to resume your membership in Team or reactivate your account in your identity provider.";
+
+function isPausedAccountEscapePath(method: string, path: string): boolean {
+  if (method === "GET" && path === "/api/account/workspaces") return true;
+  if (method === "POST" && /^\/api\/account\/workspaces\/[^/]+\/switch$/.test(path)) return true;
+  if (method === "DELETE" && path === "/api/account") return true;
+  return false;
+}
+
 /**
  * Resolves the Better Auth session and the workspace it points at. Someone with no
  * workspace yet (a brand-new or social sign-in) gets a personal one here, so every
  * sign-in path ends in the same place.
  */
-export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJoin?: boolean } = {}): Promise<AuthContext | null> {
+export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJoin?: boolean; allowPaused?: boolean } = {}): Promise<AuthContext | null> {
   // R32: the WebSocket upgrades reach here without the app's cookie middleware; read the __Host- cookie too.
   const headers = authHeaders(rawHeaders, deps.config.mode === "production");
   const getSession = () => authFor(deps).api.getSession({ headers });
@@ -63,7 +72,11 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   let found = s.session.activeOrganizationId
     ? await memberWithOrg(and(eq(members.userId, s.user.id), eq(members.organizationId, s.session.activeOrganizationId)))
     : undefined;
-  found ??= await memberWithOrg(eq(members.userId, s.user.id));
+  if (!found || found.member.disabledAt) {
+    const active = await memberWithOrg(and(eq(members.userId, s.user.id), isNull(members.disabledAt)));
+    if (active) found = active;
+    else found ??= await memberWithOrg(eq(members.userId, s.user.id));
+  }
   let member = found?.member;
   let requireSso = found?.requireSso ?? false;
   let isDemo = found?.isDemo ?? false;
@@ -135,10 +148,10 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
       }
     }
   }
-  // Round 2 (PR 23): a paused member (an AI agent member, or the twin of a paused agent) has no session either, as its
+  // Round 2 (PR 23): a paused or SCIM-deactivated member has no session either, as its
   // keys are refused (api-keys.ts). The member row is already loaded: no extra read.
-  if (member.disabledAt) throw new HttpError(403, "member_paused", "This member is paused in this workspace. An admin can resume it in Team.");
-  if (member.organizationId !== s.session.activeOrganizationId) {
+  if (member.disabledAt && !opts.allowPaused) throw new HttpError(403, "member_paused", MEMBER_PAUSED_MESSAGE);
+  if (!member.disabledAt && member.organizationId !== s.session.activeOrganizationId) {
     await db.update(sessions).set({ activeOrganizationId: member.organizationId }).where(eq(sessions.id, s.session.id));
   }
   // OPS1 impersonation: an impersonated session is never an operator, whatever the person's role.
@@ -327,8 +340,9 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   // workspace, a switch or signing out are writes, which drop the copy first.
   const me = path === "/api/account/me";
   const autoJoin = !(method === "POST" && /^\/api\/invites\/[^/]+\/accept$/.test(path));
+  const allowPaused = isPausedAccountEscapePath(method, path);
   const read = (method === "GET" || method === "HEAD") && (me || !path.startsWith("/api/account")) && !path.startsWith("/api/admin") && !path.startsWith("/api/console");
-  if (!key) return resolveAuth(deps, headers, { autoJoin });
+  if (!key) return resolveAuth(deps, headers, { autoJoin, allowPaused });
   const now = Date.now();
   // Multiws: a copy made before this browser switched workspace (in any isolate) carries another mark and is not used.
   const mark = workspaceMark(headers);
@@ -340,7 +354,7 @@ export async function resolveAuthCached(deps: Deps, headers: Headers, method: st
   } else {
     authCache.delete(key);
   }
-  const auth = await resolveAuth(deps, headers, { autoJoin });
+  const auth = await resolveAuth(deps, headers, { autoJoin, allowPaused });
   // A write can change what the session points at (accepting an invite, switching workspace), so only reads
   // fill the cache. /me reads a copy another read made but never fills one (it is the first call after sign in).
   if (!read || me) return auth;
@@ -364,10 +378,13 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (auth.ssoBlocked && !c.req.path.startsWith("/api/account")) {
     throw new HttpError(403, "sso_required", "This workspace requires single sign on. Sign out, then sign in with your company's SSO.");
   }
-  if (auth.mfaBlocked && !isMfaEnrollmentPath(c.req.path)) {
-    throw new HttpError(403, "mfa_required", "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup.");
-  }
   const wsPolicy = auth.impersonatedBy ? null : await getOrgSecurityPolicySafe(c.var.deps.db, auth.orgId);
+  if (auth.mfaBlocked && !isMfaEnrollmentPath(c.req.path)) {
+    const msg = wsPolicy?.mfaScope === "all"
+      ? "This workspace requires two-step verification or a passkey. Open Settings, Account and security to finish setup."
+      : "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup.";
+    throw new HttpError(403, "mfa_required", msg);
+  }
   if (wsPolicy && wsPolicy.sessionMaxHours < 720 && auth.sessionId && auth.sessionCreatedAt) {
     const maxMs = wsPolicy.sessionMaxHours * 3_600_000;
     if (c.var.deps.now().getTime() - auth.sessionCreatedAt.getTime() > maxMs) {

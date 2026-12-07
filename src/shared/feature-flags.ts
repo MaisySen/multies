@@ -102,7 +102,7 @@ export const FEATURE_FLAGS = [
   // Contacts and CRM
   { key: "crmTimeline", env: "CRM_TIMELINE", configPath: "crmTimeline", label: "Contact timeline", description: "Contact and company timeline, logged calls and notes, segments, CSV import and deal forecast.", group: "Contacts and CRM", scope: "workspace", runtime: true, clientKey: "crmTimeline" },
   { key: "crmTd10", env: "CRM_TD10", configPath: "crmTd10", label: "CRM suggestions", description: "CRM suggestions from mail, a shortcut switch and saved analyses.", group: "Contacts and CRM", scope: "workspace", runtime: true, clientKey: "crmTd10" },
-  { key: "clientPortal", env: "CLIENT_PORTAL", configPath: "clientPortal", label: "Client portals", description: "Client portals in Contacts and the public portal pages.", group: "Contacts and CRM", scope: "global", runtime: true },
+  { key: "clientPortal", env: "CLIENT_PORTAL", configPath: "clientPortal", label: "Client portals", description: "Client portals in Contacts and the public portal pages.", group: "Contacts and CRM", scope: "global", runtime: true, clientKey: "clientPortal" },
   { key: "portalTd9", env: "PORTAL_TD9", configPath: "portalTd9", label: "Client portal access controls", description: "Portal access per area, a live project view and private comments. Needs client portals.", group: "Contacts and CRM", scope: "global", runtime: false, bootReason: "Off would drop the per area access levels clients have in a portal, an access control, so it is set at deploy.", clientKey: "portalTd9", requires: ["clientPortal"] },
   { key: "peopleR126", env: "PEOPLE_R126", configPath: "peopleR126", label: "Staff directory", description: "Staff directory, onboarding and assets in Contacts.", group: "Contacts and CRM", scope: "workspace", runtime: true, clientKey: "peopleR126" },
   { key: "mapsR115", env: "MAPS_R115", configPath: "mapsR115", label: "Maps", description: "Address lookup on contacts, companies and booking pages, map pins and visit routes.", group: "Contacts and CRM", scope: "workspace", runtime: true, clientKey: "maps" },
@@ -141,7 +141,7 @@ export const FEATURE_FLAGS = [
 
   // Sites and help
   { key: "helpdesk", env: "HELPDESK", configPath: "helpdesk", onWhenUnset: true, label: "Helpdesk and website chat", description: "Helpdesk mode on the shared inbox, the website chat widget and the one tap survey.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT },
-  { key: "helpCenter", env: "HELP_CENTER", configPath: "helpCenter", label: "Help center", description: "A help center in Docs with public help pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "helpCenter", publicConfig: true },
+  { key: "helpCenter", env: "HELP_CENTER", configPath: "helpCenter", label: "Help centre", description: "A help centre in Docs with public help pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "helpCenter", publicConfig: true },
   { key: "sites", env: "SITES_R123", configPath: "sites", label: "Sites", description: "Websites built in Docs, with public pages.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "sites", publicConfig: true },
   { key: "blogR124", env: "BLOG_R124", configPath: "blogR124", label: "Blog", description: "A blog inside Sites with a subscribe box and email to subscribers. Needs Sites.", group: "Sites and help", scope: "workspace", runtime: false, bootReason: BOOT_MOUNT, clientKey: "blog", publicConfig: true, requires: ["sites"] },
 
@@ -181,6 +181,9 @@ export function isFlagKey(key: string): key is FlagKey {
 export const CONFIG_NON_FLAG_KEYS: Readonly<Record<string, string>> = {
   analyticsPh: "On when the analytics keys are set.",
   socialTestNetwork: "A staging only test network.",
+  outboundEnabled: "On when outbound mail driver is active.",
+  mailApps: "On when the mail server is enabled.",
+  pushServer: "On when the push relay is enabled.",
   billingEnabled: "On when the Stripe key is set.",
   meetings: "On when the video service keys are set.",
   tools: "On when the document engine and its keys are set.",

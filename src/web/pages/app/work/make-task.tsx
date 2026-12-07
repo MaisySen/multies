@@ -41,9 +41,16 @@ export function chipLabel(t: Pick<Task, "ref" | "title" | "statusName">) {
 export function MakeTask({ messageId, threadId, compact, shortcut }: { messageId: string; threadId: string; compact?: boolean; shortcut?: boolean }) {
   const navigate = useNavigate();
   const { linked, busy, make, open } = useMakeTask(messageId, threadId);
+  const [startingMeeting, setStartingMeeting] = useState(false);
   // "t" makes a task from the open message, next to the reader's other shortcuts.
   const makeRef = useRef(make);
   makeRef.current = make;
+  const runMeeting = async () => {
+    if (startingMeeting) return;
+    setStartingMeeting(true);
+    try { await startMeeting({ type: "thread", id: threadId }, navigate); }
+    finally { setStartingMeeting(false); }
+  };
   useEffect(() => {
     if (!shortcut) return;
     const on = (e: KeyboardEvent) => {
@@ -58,19 +65,19 @@ export function MakeTask({ messageId, threadId, compact, shortcut }: { messageId
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {linked.data?.map((t) => (
-        <button key={t.id} onClick={() => open(t.id)} data-testid="linked-task" aria-label={chipLabel(t)}
+        <button key={t.id} type="button" onClick={() => open(t.id)} data-testid="linked-task" aria-label={chipLabel(t)}
           className={cn("inline-flex items-center gap-1 rounded-full border border-line bg-elevated px-2 py-0.5 text-[12px] hover:border-line-strong max-sm:min-h-11 max-sm:max-w-[70vw] max-sm:gap-1.5 max-sm:px-3.5 max-sm:text-[13px]", t.status === "done" ? "text-subtle line-through" : "text-fg")}>
           <IconTasks className="h-3 w-3 shrink-0 max-sm:h-4 max-sm:w-4" aria-hidden />
           <span className="max-sm:hidden">{t.ref} {t.statusName}</span>
           <span className="truncate sm:hidden">Task: {t.title || "Untitled"}</span>
         </button>
       ))}
-      <button onClick={make} disabled={busy} aria-label="Make task from this email" title={shortcut ? "Make task (t)" : "Make task"}
+      <button type="button" onClick={make} disabled={busy} aria-label="Make task from this email" title={shortcut ? "Make task (t)" : "Make task"}
         className={cn("inline-flex items-center gap-1.5 rounded-md text-[13px] text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center", compact ? "p-2" : "border border-line px-2.5 py-1.5 max-sm:px-3.5")}>
         <IconListPlus className="h-4 w-4" />{!compact && "Make task"}
       </button>
-      <button onClick={() => void startMeeting({ type: "thread", id: threadId }, navigate)} aria-label="Start a meeting about this email" title="Start a meeting"
-        className={cn("inline-flex items-center gap-1.5 rounded-md text-[13px] text-muted transition-colors hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center", compact ? "p-2" : "border border-line px-2.5 py-1.5 max-sm:px-3.5")}>
+      <button type="button" onClick={() => void runMeeting()} disabled={startingMeeting} aria-label="Start a meeting about this email" title="Start a meeting"
+        className={cn("inline-flex items-center gap-1.5 rounded-md text-[13px] text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center", compact ? "p-2" : "border border-line px-2.5 py-1.5 max-sm:px-3.5")}>
         <IconVideo className="h-4 w-4" />{!compact && "Meeting"}
       </button>
     </div>

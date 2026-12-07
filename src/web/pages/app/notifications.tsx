@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateInput } from "@/web/components/ui/input"; // R67 (MB-250)
 import { Link, useNavigate } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { IconBell, IconCheck, IconCheckCircle, IconCheckDouble, IconClock, IconInbox, IconMail, IconRead } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
@@ -138,18 +138,29 @@ export function NotificationsPage() {
   }, [focus, ids, items, open, done, toggleRead, undone]);
   useEffect(() => { if (focus) document.getElementById(`ntf-${focus}`)?.scrollIntoView({ block: "nearest" }); }, [focus]);
 
-  const markAll = async () => { try { await api.post("/notifications/read", filter === "all" ? {} : { category: filter }); await refresh(); } catch (e) { showError(e as Error); } };
+  const markAll = useMutation({
+    mutationFn: async () => {
+      await api.post("/notifications/read", filter === "all" ? {} : { category: filter });
+      await refresh();
+    },
+    onError: (e) => showError(e as Error),
+  });
   /** Everything shown in the Inbox to Done, in one request (the server writes in chunks). */
-  const doneAll = async () => {
-    const shown = [...ids];
-    if (!shown.length) return;
-    const ok = await optimistic((pg) => ({ ...pg, notifications: [], unread: Math.max(0, pg.unread - pg.notifications.filter((x) => !x.read).length), viewCounts: { ...pg.viewCounts, inbox: Math.max(0, pg.viewCounts.inbox - shown.length), done: pg.viewCounts.done + shown.length } }),
-      () => api.post("/notifications/done", { ids: shown }));
-    if (ok) {
-      lastDone.current = [...shown, ...lastDone.current].slice(0, 200);
-      toast.success(`${shown.length} marked done`, { id: "notif-undo", action: { label: "Undo", onClick: () => void Promise.all(shown.map((id) => api.post(`/notifications/${id}/undone`, {}))).then(refresh, (e: Error) => showError(e)) } });
-    }
-  };
+  const doneAll = useMutation({
+    mutationFn: async () => {
+      const shown = [...ids];
+      if (!shown.length) return { shown, ok: false };
+      const ok = await optimistic((pg) => ({ ...pg, notifications: [], unread: Math.max(0, pg.unread - pg.notifications.filter((x) => !x.read).length), viewCounts: { ...pg.viewCounts, inbox: Math.max(0, pg.viewCounts.inbox - shown.length), done: pg.viewCounts.done + shown.length } }),
+        () => api.post("/notifications/done", { ids: shown }));
+      return { shown, ok };
+    },
+    onSuccess: ({ shown, ok }) => {
+      if (ok && shown.length) {
+        lastDone.current = [...shown, ...lastDone.current].slice(0, 200);
+        toast.success(`${shown.length} marked done`, { id: "notif-undo", action: { label: "Undo", onClick: () => void Promise.all(shown.map((id) => api.post(`/notifications/${id}/undone`, {}))).then(refresh, (e: Error) => showError(e)) } });
+      }
+    },
+  });
   const counts = q.data?.counts;
   const vc = q.data?.viewCounts;
   const groups = groupByDay(items, view);
@@ -159,8 +170,8 @@ export function NotificationsPage() {
     <div>
       <PageHeader title={tr("common.notifications")} description={tr("notifications.mentions_work_assigned_to_you_comments_approvals")}
         actions={<div className="flex flex-wrap gap-2">{centre && <PauseMenu />}<Link to="/app/settings/notifications" className="inline-flex h-8 items-center rounded-lg px-3 text-[13px] text-muted transition-colors duration-150 hover:bg-elevated hover:text-fg max-sm:min-h-11">{tr("common.settings")}</Link>
-          <Button size="sm" variant="secondary" onClick={markAll} disabled={!q.data?.unread}><IconCheckDouble className="h-4 w-4" />{tr("notifications.mark_all_read")}</Button>
-          {view === "inbox" && <Button size="sm" variant="secondary" onClick={() => void doneAll()} disabled={!items.length}><IconCheck className="h-4 w-4" />{tr("notifications.mark_all_done")}</Button>}</div>} />
+          <Button size="sm" variant="secondary" onClick={() => markAll.mutate()} loading={markAll.isPending} disabled={!q.data?.unread || markAll.isPending}><IconCheckDouble className="h-4 w-4" />{tr("notifications.mark_all_read")}</Button>
+          {view === "inbox" && <Button size="sm" variant="secondary" onClick={() => doneAll.mutate()} loading={doneAll.isPending} disabled={!items.length || doneAll.isPending}><IconCheck className="h-4 w-4" />{tr("notifications.mark_all_done")}</Button>}</div>} />
       <AlertStatusLine />
       <div className="mb-3 inline-flex rounded-lg bg-fill p-0.5" role="tablist" aria-label={tr("notifications.notification_views")}>
         {TRIAGE_VIEWS.map((v) => (

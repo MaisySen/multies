@@ -255,11 +255,14 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
       ) : undefined} />
   );
 
+  const previewOpen = !!(openId && isDrive);
+
   return (
     <div className="w-full" data-testid="files-page">
-      {header}
-      <input ref={fileInput} type="file" multiple hidden data-testid="drive-file-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void upload(f); }} />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+      <div inert={previewOpen || undefined}>
+        {header}
+        <input ref={fileInput} type="file" multiple hidden data-testid="drive-file-input" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) void upload(f); }} />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
         <ScrollRow as="nav" aria-label={tr("nav.files")} activeKey={view} className="flex gap-1.5 pb-1 md:flex-col md:overflow-visible md:pb-0 md:[mask-image:none] md:[-webkit-mask-image:none]">
           <p className="hidden px-3 pb-1 text-xs font-medium text-subtle md:block">{tr("files.drive")}</p>
           {DRIVE_NAV.map((n) => <NavButton key={n.view} active={view === n.view} onClick={() => go({ view: n.view })} icon={n.icon} label={VIEW_LABEL[n.view]} testId={`drive-nav-${n.view}`} />)}
@@ -347,10 +350,11 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
             )}
           </Card>
         )}
+        </div>
       </div>
 
       {uploads.length > 0 && <UploadTray uploads={uploads} onClose={() => setUploads([])} />}
-      {openId && isDrive && <PreviewPanel id={openId} trashed={view === "trash"} onClose={() => go({ open: null })} onShare={() => setSharing(openId)} isAdmin={isAdmin} onChanged={refresh} />}
+      {previewOpen && <PreviewPanel id={openId} trashed={view === "trash"} onClose={() => go({ open: null })} onShare={() => setSharing(openId)} isAdmin={isAdmin} onChanged={refresh} />}
       <PromptDialog open={newFolder} onClose={() => setNewFolder(false)} title={tr("files.new_folder")} label={tr("files.folder_name")} confirmLabel={tr("common.create")} placeholder={tr("files.untitled_folder")}
         validate={(v) => (v.trim() ? null : "Give the folder a name.")}
         onSubmit={(name) => { setNewFolder(false); void api.post("/drive/folders", { space: SPACE_FOR[view as DriveView] ?? "team", parentId: folderId, name }).then(() => { toast.success("Folder created"); refresh(); }, showError); }} />
@@ -547,6 +551,13 @@ function UploadTray({ uploads, onClose }: { uploads: Upload[]; onClose: () => vo
   );
 }
 
+const PREVIEW_FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const getPreviewFocusables = (panel: HTMLElement) =>
+  Array.from(panel.querySelectorAll<HTMLElement>(PREVIEW_FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.closest("[aria-hidden='true'],[inert]") && el.getClientRects().length > 0,
+  );
+
 function PreviewPanel({ id, trashed, onClose, onShare, isAdmin, onChanged }: { id: string; trashed: boolean; onClose: () => void; onShare: () => void; isAdmin: boolean; onChanged: () => void }) {
   const qc = useQueryClient();
   const detail = useQuery({ queryKey: ["drive", "item", id], queryFn: () => api.get<DriveDetail>(`/drive/items/${encodeURIComponent(id)}${trashed ? "?trashed=1" : ""}`), retry: false });
@@ -554,13 +565,48 @@ function PreviewPanel({ id, trashed, onClose, onShare, isAdmin, onChanged }: { i
   const versionInput = useRef<HTMLInputElement>(null);
   const [pct, setPct] = useState<number | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => { setTab("preview"); }, [id]);
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") { e.preventDefault(); onCloseRef.current(); return; }
+      if (e.key === "Tab") {
+        const p = panel.current;
+        if (!p) return;
+        const focusables = getPreviewFocusables(p);
+        if (!focusables.length) {
+          e.preventDefault();
+          p.focus();
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const cur = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!cur || !p.contains(cur) || cur === p || cur === first) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!cur || !p.contains(cur) || cur === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
     window.addEventListener("keydown", onKey);
     panel.current?.focus();
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const saved = openerRef.current;
+      openerRef.current = null;
+      if (saved?.isConnected) saved.focus();
+    };
+  }, []);
   const it = detail.data?.item;
   const reload = () => { void qc.invalidateQueries({ queryKey: ["drive"] }); onChanged(); };
   const newVersion = async (file: File) => {

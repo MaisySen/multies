@@ -10,6 +10,7 @@ import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
 import { useTeam } from "@/web/lib/queries";
 import { Button } from "@/web/components/ui/button";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { Badge, CopyButton, Skeleton, Switch } from "@/web/components/ui/misc";
@@ -85,7 +86,7 @@ export function ShareDialog({ dashboardId, open, onClose }: { dashboardId: strin
                     <span className="text-[13px]">Made {when(l.createdAt)}</span>
                     <span className="text-[12.5px] text-muted">{l.expiresAt ? `Expires ${when(l.expiresAt)}` : "Never expires"}</span>
                     {l.hasPassword && <Badge>Password</Badge>}
-                    <Button variant="secondary" size="sm" className="ml-auto" onClick={() => revoke.mutate(l.id)} disabled={revoke.isPending}>Turn off</Button>
+                    <Button variant="secondary" size="sm" className="ml-auto" onClick={() => revoke.mutate(l.id)} loading={revoke.isPending && revoke.variables === l.id} disabled={revoke.isPending}>Turn off</Button>
                   </Row>
                 ))}</ul>
               )}
@@ -107,39 +108,51 @@ export function ReportsDialog({ dashboardId, open, onClose }: { dashboardId: str
   const qc = useQueryClient();
   const list = useQuery({ queryKey: pk.reports(dashboardId), enabled: open, queryFn: () => api.get<{ canManage: boolean; reports: Report[] }>(`/dashboards-plus/${dashboardId}/reports`) });
   const [editing, setEditing] = useState<Report | "new" | null>(null);
-  useEffect(() => { if (open) setEditing(null); }, [open]);
+  const [confirmDelete, setConfirmDelete] = useState<Report | null>(null);
+  useEffect(() => { if (open) { setEditing(null); setConfirmDelete(null); } }, [open]);
   const refresh = () => qc.invalidateQueries({ queryKey: pk.reports(dashboardId) });
   const toggle = useMutation({ mutationFn: (r: Report) => api.patch(`/dashboards-plus/reports/${r.id}`, { ...pick(r), enabled: !r.enabled }), onSuccess: refresh, onError: (e) => showError(e as Error) });
-  const del = useMutation({ mutationFn: (id: string) => api.del(`/dashboards-plus/reports/${id}`), onSuccess: async () => { toast("Report removed"); await refresh(); }, onError: (e) => showError(e as Error) });
+  const del = useMutation({ mutationFn: (id: string) => api.del(`/dashboards-plus/reports/${id}`), onSuccess: async () => { setConfirmDelete(null); toast("Report removed"); await refresh(); }, onError: (e) => showError(e as Error) });
   const send = useMutation({ mutationFn: (id: string) => api.post<{ sent: number }>(`/dashboards-plus/reports/${id}/send`), onSuccess: async (r) => { toast(r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? "person" : "people"}` : "Nobody to send to: everyone unsubscribed"); await refresh(); }, onError: (e) => showError(e as Error) });
   return (
-    <Dialog open={open} onClose={onClose} title={editing ? (editing === "new" ? "New emailed report" : "Edit report") : "Emailed reports"} className="sm:max-w-xl"
-      description={editing ? undefined : "Mail this dashboard's numbers on a schedule, with a PDF and a link. Every email has a one click unsubscribe."}>
-      <div data-testid="reports-dialog">
-        {list.isPending ? <Skeleton className="h-24" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.canManage ? <Note>Only the owner or a workspace admin can schedule reports for this dashboard.</Note>
-          : editing ? <ReportForm dashboardId={dashboardId} report={editing === "new" ? null : editing} onDone={async () => { setEditing(null); await refresh(); }} onCancel={() => setEditing(null)} />
-          : (
-            <div className="space-y-4">
-              {!list.data.reports.length ? <Note>No reports yet. A weekly report on Monday morning is a good start.</Note> : (
-                <ul className="space-y-2">{list.data.reports.map((r) => (
-                  <Row key={r.id} testid="report-row">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium">{describeReport(r)}</p>
-                      <p className="truncate text-[12.5px] text-muted">{r.recipients.length} {r.recipients.length === 1 ? "person" : "people"}{r.unsubscribed.length ? `, ${r.unsubscribed.length} unsubscribed` : ""} · next {when(r.nextRunAt)}{r.lastRunAt ? ` · last sent ${when(r.lastRunAt)}` : ""}</p>
-                      {r.lastError && <p className="text-[12.5px] text-danger">{r.lastError}</p>}
-                    </div>
-                    <Switch checked={r.enabled} onChange={() => toggle.mutate(r)} label={`Send ${lc(describeReport(r))}`} />
-                    <Button variant="secondary" size="sm" onClick={() => send.mutate(r.id)} disabled={send.isPending}>Send now</Button>
-                    <Button variant="secondary" size="sm" onClick={() => setEditing(r)}>Edit</Button>
-                    <button type="button" aria-label="Remove report" className="rounded p-1 text-subtle hover:bg-hover hover:text-fg" onClick={() => del.mutate(r.id)}><IconTrash className="h-4 w-4" /></button>
-                  </Row>
-                ))}</ul>
-              )}
-              <div className="flex justify-end"><Button onClick={() => setEditing("new")}><IconPlus className="h-4 w-4" />New report</Button></div>
-            </div>
-          )}
-      </div>
-    </Dialog>
+    <>
+      <Dialog open={open} onClose={onClose} title={editing ? (editing === "new" ? "New emailed report" : "Edit report") : "Emailed reports"} className="sm:max-w-xl"
+        description={editing ? undefined : "Mail this dashboard's numbers on a schedule, with a PDF and a link. Every email has a one click unsubscribe."}>
+        <div data-testid="reports-dialog">
+          {list.isPending ? <Skeleton className="h-24" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.canManage ? <Note>Only the owner or a workspace admin can schedule reports for this dashboard.</Note>
+            : editing ? <ReportForm dashboardId={dashboardId} report={editing === "new" ? null : editing} onDone={async () => { setEditing(null); await refresh(); }} onCancel={() => setEditing(null)} />
+            : (
+              <div className="space-y-4">
+                {!list.data.reports.length ? <Note>No reports yet. A weekly report on Monday morning is a good start.</Note> : (
+                  <ul className="space-y-2">{list.data.reports.map((r) => (
+                    <Row key={r.id} testid="report-row">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium">{describeReport(r)}</p>
+                        <p className="truncate text-[12.5px] text-muted">{r.recipients.length} {r.recipients.length === 1 ? "person" : "people"}{r.unsubscribed.length ? `, ${r.unsubscribed.length} unsubscribed` : ""} · next {when(r.nextRunAt)}{r.lastRunAt ? ` · last sent ${when(r.lastRunAt)}` : ""}</p>
+                        {r.lastError && <p className="text-[12.5px] text-danger">{r.lastError}</p>}
+                      </div>
+                      <Switch checked={r.enabled} onChange={() => toggle.mutate(r)} disabled={toggle.isPending && toggle.variables?.id === r.id} label={`Send ${lc(describeReport(r))}`} />
+                      <Button variant="secondary" size="sm" onClick={() => send.mutate(r.id)} loading={send.isPending && send.variables === r.id} disabled={send.isPending}>Send now</Button>
+                      <Button variant="secondary" size="sm" onClick={() => setEditing(r)}>Edit</Button>
+                      <button type="button" aria-label="Remove report" disabled={del.isPending && del.variables === r.id} className="rounded p-1 text-subtle hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40" onClick={() => setConfirmDelete(r)}><IconTrash className="h-4 w-4" /></button>
+                    </Row>
+                  ))}</ul>
+                )}
+                <div className="flex justify-end"><Button onClick={() => setEditing("new")}><IconPlus className="h-4 w-4" />New report</Button></div>
+              </div>
+            )}
+        </div>
+      </Dialog>
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => { if (!del.isPending) setConfirmDelete(null); }}
+        onConfirm={() => { if (confirmDelete) del.mutate(confirmDelete.id); }}
+        title="Remove report?"
+        description={confirmDelete ? `Stop sending "${describeReport(confirmDelete)}" to ${confirmDelete.recipients.length} ${confirmDelete.recipients.length === 1 ? "person" : "people"}.` : undefined}
+        confirmLabel="Remove"
+        busy={del.isPending}
+      />
+    </>
   );
 }
 const pick = (r: Report) => ({ frequency: r.frequency, hour: r.hour, weekday: r.weekday, monthDay: r.monthDay, timeZone: r.timeZone, withPdf: r.withPdf, recipients: r.recipients, enabled: r.enabled });
@@ -259,8 +272,8 @@ export function AlertsDialog({ dashboardId, cards, open, presetCard, onClose }: 
                   <p className="truncate text-[13px] font-medium">{title(a.widgetId)} {a.direction} {a.threshold.toLocaleString()}</p>
                   <p className="truncate text-[12.5px] text-muted">{a.state === "crossed" ? `Crossed${a.lastFiredAt ? ` ${when(a.lastFiredAt)}` : ""}` : "Watching"}{a.lastValue !== null ? ` · now ${a.lastValue.toLocaleString()}` : ""}{a.byMail ? " · email" : ""}{a.quietStart !== null ? ` · quiet ${hourLabel(a.quietStart)} to ${hourLabel(a.quietEnd ?? 0)}` : ""}</p>
                 </div>
-                <Switch checked={a.enabled} onChange={() => toggle.mutate(a)} label={`Alert on ${title(a.widgetId)}`} />
-                <button type="button" aria-label="Remove alert" className="rounded p-1 text-subtle hover:bg-hover hover:text-fg" onClick={() => del.mutate(a.id)}><IconTrash className="h-4 w-4" /></button>
+                <Switch checked={a.enabled} onChange={() => toggle.mutate(a)} disabled={toggle.isPending && toggle.variables?.id === a.id} label={`Alert on ${title(a.widgetId)}`} />
+                <button type="button" aria-label="Remove alert" disabled={del.isPending && del.variables === a.id} className="rounded p-1 text-subtle hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40" onClick={() => del.mutate(a.id)}><IconTrash className="h-4 w-4" /></button>
               </Row>
             ))}</ul>
           )}
@@ -281,6 +294,8 @@ export function SourcesDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [refreshEvery, setRefreshEvery] = useState("daily");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Source | null>(null);
+  useEffect(() => { if (open) setConfirmDelete(null); }, [open]);
   const fileRef = useRef<HTMLInputElement>(null);
   const reset = () => { setName(""); setUrl(""); setFile(null); setErr(null); if (fileRef.current) fileRef.current.value = ""; };
   const refresh = () => qc.invalidateQueries({ queryKey: pk.sources });
@@ -290,7 +305,7 @@ export function SourcesDialog({ open, onClose }: { open: boolean; onClose: () =>
     onError: (e) => setErr((e as Error).message),
   });
   const reload = useMutation({ mutationFn: (id: string) => api.post<{ source: Source }>(`/dashboards-plus/sources/${id}/refresh`), onSuccess: async (r) => { if (r.source.lastError) toast(r.source.lastError); else toast("Updated"); await refresh(); }, onError: (e) => showError(e as Error) });
-  const del = useMutation({ mutationFn: (id: string) => api.del(`/dashboards-plus/sources/${id}`), onSuccess: async () => { toast("Data source removed"); await refresh(); }, onError: (e) => showError(e as Error) });
+  const del = useMutation({ mutationFn: (id: string) => api.del(`/dashboards-plus/sources/${id}`), onSuccess: async () => { setConfirmDelete(null); toast("Data source removed"); await refresh(); }, onError: (e) => showError(e as Error) });
   const pickFile = async (f: File | undefined) => {
     setErr(null);
     if (!f) return setFile(null);
@@ -300,46 +315,57 @@ export function SourcesDialog({ open, onClose }: { open: boolean; onClose: () =>
   };
   const ready = mode === "csv" ? !!file : /^https:\/\//.test(url.trim());
   return (
-    <Dialog open={open} onClose={onClose} title="Data sources" className="sm:max-w-xl" description="Bring in a CSV file or a published sheet, then ask questions of it from Add widget. Up to 1 MB, 5,000 rows and 30 columns.">
-      <div className="space-y-6" data-testid="sources-dialog">
-        <Section title="Add a source">
-          <div role="tablist" aria-label="Source type" className="inline-flex rounded-lg bg-fill p-0.5">
-            {(["csv", "url"] as const).map((m) => (
-              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setErr(null); }}
-                className={cn("rounded-md px-3 py-1.5 text-[13px]", mode === m ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg")}>{m === "csv" ? "Upload a CSV" : "CSV link"}</button>
-            ))}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {mode === "csv" ? (
-              <Field label="File">{(fp) => (<><input {...fp} ref={fileRef} type="file" accept=".csv,text/csv" onChange={(e) => void pickFile(e.target.files?.[0])} className="block w-full text-[13px] text-muted file:mr-3 file:rounded-md file:border-0 file:bg-fill file:px-3 file:py-1.5 file:text-[13px] file:text-fg" /></>)}</Field>
-            ) : (
-              <>
-                <Field label="Link" hint="A published sheet or any public https CSV link" className="sm:col-span-2">{(fp) => (<><Input {...fp} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></>)}</Field>
-                <Field label="Refresh">{(fp) => (<><Select {...fp} value={refreshEvery} onChange={(e) => setRefreshEvery(e.target.value)}><option value="hourly">Every hour</option><option value="daily">Every day</option><option value="manual">Only when I ask</option></Select></>)}</Field>
-              </>
+    <>
+      <Dialog open={open} onClose={onClose} title="Data sources" className="sm:max-w-xl" description="Bring in a CSV file or a published sheet, then ask questions of it from Add widget. Up to 1 MB, 5,000 rows and 30 columns.">
+        <div className="space-y-6" data-testid="sources-dialog">
+          <Section title="Add a source">
+            <div role="tablist" aria-label="Source type" className="inline-flex rounded-lg bg-fill p-0.5">
+              {(["csv", "url"] as const).map((m) => (
+                <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setErr(null); }}
+                  className={cn("rounded-md px-3 py-1.5 text-[13px]", mode === m ? "bg-surface font-medium text-fg shadow-sm" : "text-muted hover:text-fg")}>{m === "csv" ? "Upload a CSV" : "CSV link"}</button>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {mode === "csv" ? (
+                <Field label="File">{(fp) => (<><input {...fp} ref={fileRef} type="file" accept=".csv,text/csv" onChange={(e) => void pickFile(e.target.files?.[0])} className="block w-full text-[13px] text-muted file:mr-3 file:rounded-md file:border-0 file:bg-fill file:px-3 file:py-1.5 file:text-[13px] file:text-fg" /></>)}</Field>
+              ) : (
+                <>
+                  <Field label="Link" hint="A published sheet or any public https CSV link" className="sm:col-span-2">{(fp) => (<><Input {...fp} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" /></>)}</Field>
+                  <Field label="Refresh">{(fp) => (<><Select {...fp} value={refreshEvery} onChange={(e) => setRefreshEvery(e.target.value)}><option value="hourly">Every hour</option><option value="daily">Every day</option><option value="manual">Only when I ask</option></Select></>)}</Field>
+                </>
+              )}
+              <Field label="Name">{(fp) => (<><Input {...fp} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={mode === "csv" ? "Sales by month" : "Leads sheet"} /></>)}</Field>
+            </div>
+            {err && <p role="alert" className="text-[13px] text-danger">{err}</p>}
+            <div className="flex justify-end"><Button onClick={() => add.mutate()} disabled={!ready || add.isPending}>{add.isPending ? "Reading" : "Add source"}</Button></div>
+          </Section>
+          <Section title="Sources in this workspace">
+            {list.isPending ? <Skeleton className="h-16" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.sources.length ? <p className="text-[13px] text-muted">No data sources yet.</p> : (
+              <ul className="space-y-2">{list.data.sources.map((s) => (
+                <Row key={s.id} testid="source-row">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium" title={s.name}>{s.name}</p>
+                    <p className="truncate text-[12.5px] text-muted">{s.rowCount.toLocaleString()} rows · {s.columns.length} columns · updated {when(s.refreshedAt)}{s.kind === "url" ? ` · ${s.refresh === "manual" ? "refresh by hand" : `refresh ${s.refresh}`}` : ""}</p>
+                    {s.lastError && <p className="text-[12.5px] text-danger">{s.lastError}</p>}
+                  </div>
+                  {s.kind === "url" && <Button variant="secondary" size="sm" onClick={() => reload.mutate(s.id)} loading={reload.isPending && reload.variables === s.id} disabled={reload.isPending}>Refresh</Button>}
+                  {s.canManage && <button type="button" aria-label={`Remove ${s.name}`} disabled={del.isPending && del.variables === s.id} className="rounded p-1 text-subtle hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40" onClick={() => setConfirmDelete(s)}><IconTrash className="h-4 w-4" /></button>}
+                </Row>
+              ))}</ul>
             )}
-            <Field label="Name">{(fp) => (<><Input {...fp} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={mode === "csv" ? "Sales by month" : "Leads sheet"} /></>)}</Field>
-          </div>
-          {err && <p role="alert" className="text-[13px] text-danger">{err}</p>}
-          <div className="flex justify-end"><Button onClick={() => add.mutate()} disabled={!ready || add.isPending}>{add.isPending ? "Reading" : "Add source"}</Button></div>
-        </Section>
-        <Section title="Sources in this workspace">
-          {list.isPending ? <Skeleton className="h-16" /> : list.isError ? <LoadError onRetry={() => void list.refetch()} /> : !list.data?.sources.length ? <p className="text-[13px] text-muted">No data sources yet.</p> : (
-            <ul className="space-y-2">{list.data.sources.map((s) => (
-              <Row key={s.id} testid="source-row">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium" title={s.name}>{s.name}</p>
-                  <p className="truncate text-[12.5px] text-muted">{s.rowCount.toLocaleString()} rows · {s.columns.length} columns · updated {when(s.refreshedAt)}{s.kind === "url" ? ` · ${s.refresh === "manual" ? "refresh by hand" : `refresh ${s.refresh}`}` : ""}</p>
-                  {s.lastError && <p className="text-[12.5px] text-danger">{s.lastError}</p>}
-                </div>
-                {s.kind === "url" && <Button variant="secondary" size="sm" onClick={() => reload.mutate(s.id)} disabled={reload.isPending}>Refresh</Button>}
-                {s.canManage && <button type="button" aria-label={`Remove ${s.name}`} className="rounded p-1 text-subtle hover:bg-hover hover:text-fg" onClick={() => del.mutate(s.id)}><IconTrash className="h-4 w-4" /></button>}
-              </Row>
-            ))}</ul>
-          )}
-        </Section>
-      </div>
-    </Dialog>
+          </Section>
+        </div>
+      </Dialog>
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => { if (!del.isPending) setConfirmDelete(null); }}
+        onConfirm={() => { if (confirmDelete) del.mutate(confirmDelete.id); }}
+        title={confirmDelete ? `Remove ${confirmDelete.name}?` : "Remove data source?"}
+        description="Cards using this data source will stop updating."
+        confirmLabel="Remove"
+        busy={del.isPending}
+      />
+    </>
   );
 }
 

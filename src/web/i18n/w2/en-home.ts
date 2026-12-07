@@ -29,7 +29,7 @@ export const enHome = {
   "home.couldn_t_remove_the_logo": "Couldn't remove the logo.",
   "home.couldn_t_upload_the_logo": "Couldn't upload the logo.",
   "home.create_one_at": "Create one at",
-  "home.customize": "Customize",
+  "home.customize": "Customise",
   "home.default": "Default",
   "home.done": ", done",
   "home.drag_title": "Drag {title}",

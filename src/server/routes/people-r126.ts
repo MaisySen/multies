@@ -13,9 +13,19 @@ import {
   listAssets, listAway, listStaff, listTemplates, removeRun, saveTemplate, updateAsset, updateProfile,
 } from "../services/people-r126";
 
-const body = async (c: Context<AppEnv>) => {
-  const b = (await c.req.json().catch(() => null)) as unknown;
-  return (b && typeof b === "object" && !Array.isArray(b) ? b : {}) as Record<string, unknown>;
+const body = async (c: Context<AppEnv>): Promise<Record<string, unknown>> => {
+  const text = await c.req.text();
+  if (!text) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "bad_json", "Malformed JSON body.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new HttpError(400, "bad_json", "Malformed JSON body.");
+  }
+  return parsed as Record<string, unknown>;
 };
 
 export function peopleRoutes() {

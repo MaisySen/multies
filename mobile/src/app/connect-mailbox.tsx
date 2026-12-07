@@ -8,7 +8,7 @@ import {
   type ConnectForm, type ConnectPresetId, type ConnectSecurity, type ConnectionView,
 } from "@/lib/mail-connect";
 import { ApiError } from "@/api/errors";
-import { colors, font, radius, space } from "@/theme";
+import { colors, font, radius, space, TOUCH } from "@/theme";
 import { openInApp } from "@/lib/web-open";
 
 const STEP_LABEL = { imap: "Receiving mail (IMAP)", smtp: "Sending mail (SMTP)" } as const;
@@ -172,7 +172,7 @@ export default function ConnectMailbox() {
           hint={preset.help} />
         {preset.appPasswordUrl ? (
           <Button variant="ghost" icon="external-link" label={`Make an app password at ${preset.label}`} testID="app-password-link"
-            onPress={() => { void openInApp(preset.appPasswordUrl!); }} style={{ alignSelf: "flex-start", minHeight: 36, paddingHorizontal: 0 }} />
+            onPress={() => { void openInApp(preset.appPasswordUrl!); }} style={{ alignSelf: "flex-start", minHeight: TOUCH, paddingHorizontal: 0 }} />
         ) : null}
         {preset.oauthPreferred && !reconnectId ? (
           <Banner tone="warn" icon="info" text="Microsoft turns off app passwords on many accounts. If the test says Microsoft's own sign in is needed, use a free address or your own domain for now." />

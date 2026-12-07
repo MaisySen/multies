@@ -50,6 +50,7 @@ export default function DocComments() {
     if (p) { setProblem(p); warning(); return; }
     edit.mutate(editing, { onSuccess: () => { setEditing(null); setProblem(null); success(); }, onError: (e) => { setProblem(plainProblem(e)); warning(); } });
   };
+  const goBack = () => { if (router.canGoBack()) router.back(); else router.replace((id ? `/doc/${id}` : "/docs") as never); };
   const confirmRemove = (c: CommentView) => Alert.alert("Delete this comment?", "It is removed for everyone.", [
     { text: "Cancel", style: "cancel" },
     { text: "Delete", style: "destructive", onPress: () => remove.mutate(c.id, { onError: (e) => Alert.alert("Couldn't delete it", plainProblem(e)) }) },
@@ -81,7 +82,7 @@ export default function DocComments() {
           <View style={st.tools}>
             {c.canEdit ? <Small label="Edit" onPress={() => { setEditing({ id: c.id, body: c.body }); setProblem(null); }} testID={`comment-edit-${c.id}`} /> : null}
             {mod ? <Small label={mod.label} onPress={() => moderate.mutate({ id: c.id, status: mod.status }, { onError: (e) => Alert.alert("Couldn't change it", plainProblem(e)) })} testID={`comment-mod-${c.id}`} /> : null}
-            {c.canRemove ? <Small label="Delete" danger onPress={() => confirmRemove(c)} testID={`comment-delete-${c.id}`} /> : null}
+            {c.canRemove && !remove.isPending ? <Small label="Delete" danger onPress={() => confirmRemove(c)} testID={`comment-delete-${c.id}`} /> : null}
           </View>
         ) : null}
       </View>
@@ -90,7 +91,7 @@ export default function DocComments() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
-      <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={() => router.back()} testID="comments-close" /> }} />
+      <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={goBack} testID="comments-close" /> }} />
       <ScrollView contentContainerStyle={{ paddingVertical: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />}>
         <Text style={st.header} accessibilityRole="header">Team, {data.team.length}</Text>

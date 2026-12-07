@@ -541,6 +541,7 @@ async function runWorkspaceStep(deps: Deps, actor: SuiteActor, input: ImportInpu
   let stopped: string | null = null;
   const timeUp = () => Date.now() - started > STEP_MS;
   while (p < names.length + 3 && !stopped) {
+    if (p > phase && await budgetStop(deps)) { stopped = "write_budget"; break; }
     if (p > phase && timeUp()) { stopped = "time"; break; }
     if (p < names.length) {
       const name = names[p];
@@ -557,7 +558,8 @@ async function runWorkspaceStep(deps: Deps, actor: SuiteActor, input: ImportInpu
     const k = p - names.length;
     const items: unknown[] = k === 0 ? (w.contacts ? readContacts(w.contacts).contacts : []) : k === 1 ? (w.calendar ? parseIcsEvents(w.calendar).events : []) : w.pages;
     while (offset < items.length) {
-      if (timeUp() || await budgetStop(deps)) { stopped = "time"; break; }
+      if (await budgetStop(deps)) { stopped = "write_budget"; break; }
+      if (timeUp()) { stopped = "time"; break; }
       const part = items.slice(offset, offset + (k === 2 ? 10 : CHUNK));
       if (k === 0) created.contacts = [...(created.contacts ?? []), ...(await insertContacts(deps, actor, part as ContactIn[])).ids];
       else if (k === 1) created.meetings = [...(created.meetings ?? []), ...(await insertMeetings(deps, actor, part as EventIn[], kid ? part.map((_, i) => kid("mtg", `calendar:${offset + i}`)) : undefined))];

@@ -84,8 +84,12 @@ export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; m
     (p.to !== "/app/settings/tours" || (!!config?.toursR130 && isWorkspaceAdminRole(role))) &&
     (p.to !== "/app/settings/channels" || !!config?.chatChannels) &&
     (p.to !== "/app/settings/mail-archive" || (!!config?.mailArchive && (!role || hasWorkspacePermission(role, "security.archive.manage") || role === "member"))) &&
-    (p.to !== "/app/settings/data-requests" || !!config?.reporting) &&
-    (p.to !== "/app/settings/team-ai" || !!config?.teamaiTd8);
+    (p.to !== "/app/settings/data-requests" || (!!config?.reporting && (!role || isWorkspaceAdminRole(role)))) &&
+    (p.to !== "/app/settings/team-ai" || !!config?.teamaiTd8) &&
+    (p.to !== "/app/settings/sign-up-emails" || !role || isWorkspaceAdminRole(role)) &&
+    (p.to !== "/app/settings/developers" || !role || isWorkspaceAdminRole(role)) &&
+    (p.to !== "/app/settings/import" || !role || isWorkspaceAdminRole(role)) &&
+    (p.to !== "/app/settings/domains" || isWorkspaceAdminRole(role));
 }
 
 export function matchPanes(q: string): Pane[] {

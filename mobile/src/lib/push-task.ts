@@ -20,7 +20,14 @@ async function backgroundApi(): Promise<Api | null> {
   if ((await secureStorage.get(MODE_KEY).catch(() => null)) === "sample") return null;
   const raw = await secureStorage.get(JAR_KEY).catch(() => null);
   if (!raw) return null;
-  let jar: Jar = JSON.parse(raw) as Jar;
+  let jar: Jar;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    jar = parsed as Jar;
+  } catch {
+    return null;
+  }
   return endpoints(new HttpTransport({ get: () => jar, set: (j) => { jar = j; secureStorage.set(JAR_KEY, JSON.stringify(j)).catch(() => {}); } }));
 }
 

@@ -16,6 +16,7 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { LinkedText } from "@/web/components/linked-text";
 import { IconMore, IconPin, IconPlus } from "@/web/components/ui/icons";
 import { CHAT_PLUS_LIMITS as L, DECISION_BLOCK_NEEDS_REASON, DECISION_REASON_PLACEHOLDER, DECISION_RESULT_LABEL, POLL_KIND_LABEL, STANCE_LABEL, type PollKind, type Stance } from "@/shared/chat-plus";
@@ -111,18 +112,23 @@ function TopicDialog({ channelId, topic, onClose, onDone }: { channelId: string;
 /** Topic chip on a message, and the Move to topic dialog. */
 export function MoveToTopic({ open, messageId, channelId, current, onClose, onMoved }: { open: boolean; messageId: string; channelId: string; current: string | null; onClose: () => void; onMoved: () => void }) {
   const topics = useQuery({ queryKey: ["chat-plus", "topics", channelId], enabled: open, queryFn: async () => (await api.get<{ topics: Topic[] }>(`/chat-plus/channels/${channelId}/topics`)).topics });
+  const [busy, setBusy] = useState(false);
   const move = async (topicId: string | null) => {
-    try { await api.post(`/chat-plus/messages/${messageId}/topic`, { topicId }); onMoved(); } catch (e) { showError(e as Error); }
+    if (busy) return;
+    setBusy(true);
+    try { await api.post(`/chat-plus/messages/${messageId}/topic`, { topicId }); onMoved(); } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onClose={onClose} title={tr("chat.move_to_topic")} description={tr("chat.the_message_and_its_thread_move_together")}>
-      <ul className="space-y-1" aria-label={tr("chat.topics")}>
-        <li><button type="button" className="w-full rounded-lg px-3 py-2 text-left text-[13.5px] hover:bg-hover disabled:opacity-50" disabled={!current} onClick={() => void move(null)}>{tr("chat.no_topic")}</button></li>
-        {(topics.data ?? []).map((t) => (
-          <li key={t.id}><button type="button" className="w-full rounded-lg px-3 py-2 text-left text-[13.5px] hover:bg-hover disabled:opacity-50" disabled={t.id === current} onClick={() => void move(t.id)} data-testid="move-topic-option">{t.resolved ? "✓ " : ""}{t.name}</button></li>
-        ))}
-        {topics.data && !topics.data.length && <li className="px-3 py-2 text-[13px] text-subtle">{tr("chat.no_topics_yet_start_one_from_the_topic_bar")}</li>}
-      </ul>
+      {topics.isPending ? <Skeleton className="h-24" /> : topics.isError && !topics.data ? <LoadErrorInline onRetry={() => topics.refetch()} /> : (
+        <ul className="space-y-1" aria-label={tr("chat.topics")}>
+          <li><button type="button" className="w-full rounded-lg px-3 py-2 text-left text-[13.5px] hover:bg-hover disabled:opacity-50" disabled={busy || !current} onClick={() => void move(null)}>{tr("chat.no_topic")}</button></li>
+          {(topics.data ?? []).map((t) => (
+            <li key={t.id}><button type="button" className="w-full rounded-lg px-3 py-2 text-left text-[13.5px] hover:bg-hover disabled:opacity-50" disabled={busy || t.id === current} onClick={() => void move(t.id)} data-testid="move-topic-option">{t.resolved ? "✓ " : ""}{t.name}</button></li>
+          ))}
+          {topics.data && !topics.data.length && <li className="px-3 py-2 text-[13px] text-subtle">{tr("chat.no_topics_yet_start_one_from_the_topic_bar")}</li>}
+        </ul>
+      )}
     </Dialog>
   );
 }
@@ -163,6 +169,7 @@ function NewPollDialog({ kind, channelId, topicId, meetingId, onClose, onDone }:
   }[kind];
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (busy || !question.trim()) return;
     setBusy(true);
     try {
       await api.post("/chat-plus/polls", { kind, question, options: kind === "poll" ? options : undefined, multi, anonymous, closesAt: ends ? new Date(ends).toISOString() : null, channelId: channelId ?? null, topicId, meetingId: meetingId ?? null });
@@ -171,7 +178,7 @@ function NewPollDialog({ kind, channelId, topicId, meetingId, onClose, onDone }:
   };
   return (
     <Dialog open onClose={onClose} title={copy.title} className="sm:max-w-lg"
-      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void submit()} disabled={busy || !question.trim()} data-testid="poll-create">{tr("chat.post")}</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => void submit()} loading={busy} disabled={busy || !question.trim()} data-testid="poll-create">{tr("chat.post")}</Button></>}>
       <form className="space-y-3" onSubmit={(e) => void submit(e)}>
         <Field label={copy.label}>{(p) => <Input {...p} autoFocus value={question} maxLength={L.question} placeholder={copy.ph} onChange={(e) => setQuestion(e.target.value)} data-testid="poll-question" />}</Field>
         {kind === "poll" && (
@@ -236,8 +243,13 @@ export function PollCard({ pollId, version, guest }: { pollId: string; version?:
 
 export function PollBody({ poll, onChange }: { poll: PollView; onChange: () => void }) {
   const qc = useQueryClient();
-  const act = async (path: string, body: unknown = {}) => {
-    try { const r = await api.post<{ poll: PollView }>(path, body); qc.setQueryData(["chat-plus", "poll", poll.id], r.poll); onChange(); } catch (e) { showError(e as Error); }
+  const [busy, setBusy] = useState(false);
+  const act: Act = async (path, body = {}) => {
+    if (busy) return false;
+    setBusy(true);
+    try { const r = await api.post<{ poll: PollView }>(path, body); qc.setQueryData(["chat-plus", "poll", poll.id], r.poll); onChange(); return true; }
+    catch (e) { showError(e as Error); return false; }
+    finally { setBusy(false); }
   };
   const status = poll.open ? (poll.closesAt ? timeLeft(poll.closesAt) : "Open") : "Closed";
   return (
@@ -247,25 +259,25 @@ export function PollBody({ poll, onChange }: { poll: PollView; onChange: () => v
         <h3 className="min-w-0 flex-1 text-[14px] font-semibold"><LinkedText text={poll.question} newTabOnly /></h3>
         <span className={cn("text-[11.5px]", poll.open ? "text-subtle" : "text-muted")} data-testid="poll-status">{status}</span>
       </header>
-      {(poll.kind === "poll" || poll.kind === "decision") && <ChoiceList poll={poll} act={act} />}
-      {poll.kind === "cloud" && <Cloud poll={poll} act={act} />}
-      {poll.kind === "qa" && <Questions poll={poll} act={act} />}
+      {(poll.kind === "poll" || poll.kind === "decision") && <ChoiceList poll={poll} act={act} busy={busy} />}
+      {poll.kind === "cloud" && <Cloud poll={poll} act={act} busy={busy} />}
+      {poll.kind === "qa" && <Questions poll={poll} act={act} busy={busy} />}
       <footer className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-subtle">
         <span>{poll.kind === "qa" ? `${poll.questions?.length ?? 0} ${(poll.questions?.length ?? 0) === 1 ? "question" : "questions"}` : `${poll.voters} ${poll.voters === 1 ? "vote" : "votes"}`}{poll.anonymous ? " · anonymous" : ""} {tr("chat.by")} {poll.createdByName}</span>
-        {poll.canManage && poll.open && <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void act(`/chat-plus/polls/${poll.id}/close`)} data-testid="poll-close">{tr("chat.close_now")}</Button>}
+        {poll.canManage && poll.open && <Button variant="ghost" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(`/chat-plus/polls/${poll.id}/close`)} data-testid="poll-close">{tr("chat.close_now")}</Button>}
       </footer>
     </section>
   );
 }
 
-type Act = (path: string, body?: unknown) => Promise<void>;
+type Act = (path: string, body?: unknown) => Promise<boolean>;
 
-function ChoiceList({ poll, act }: { poll: PollView; act: Act }) {
+function ChoiceList({ poll, act, busy }: { poll: PollView; act: Act; busy: boolean }) {
   const [reason, setReason] = useState(poll.myReason ?? "");
   const [pendingBlock, setPendingBlock] = useState(false);
   const total = Math.max(1, poll.tally?.reduce((t, x) => t + x.count, 0) ?? 0);
   const pick = (key: string) => {
-    if (!poll.canVote) return;
+    if (!poll.canVote || busy) return;
     // R100b: Block without a reason says so next to the field and puts the cursor there.
     if (poll.kind === "decision" && key === "block" && !reason.trim()) { setPendingBlock(true); document.getElementById(`reason-${poll.id}`)?.focus(); return; }
     const mine = poll.mine.includes(key);
@@ -286,10 +298,10 @@ function ChoiceList({ poll, act }: { poll: PollView; act: Act }) {
           const pct = Math.round((t.count / total) * 100);
           return (
             <li key={t.key}>
-              <button type="button" disabled={!poll.canVote} aria-pressed={mine} onClick={() => pick(t.key)} data-testid="poll-choice"
+              <button type="button" disabled={!poll.canVote || busy} aria-pressed={mine} onClick={() => pick(t.key)} data-testid="poll-choice"
                 title={t.names.length ? t.names.join(", ") : undefined}
                 className={cn("relative flex min-h-10 w-full items-center gap-2 overflow-hidden rounded-lg border px-3 text-left text-[13px] transition-colors duration-150 disabled:cursor-default",
-                  mine ? "border-brand" : "border-line", poll.canVote && "hover:bg-hover")}>
+                  mine ? "border-brand" : "border-line", poll.canVote && !busy && "hover:bg-hover")}>
                 <span aria-hidden className={cn("absolute inset-y-0 left-0", t.key === "block" ? "bg-danger/15" : "bg-brand/15")} style={{ width: `${pct}%` }} />
                 <span className="relative flex-1 truncate">{mine ? "✓ " : ""}{t.label}</span>
                 <span className="relative text-[12px] tabular-nums text-muted">{t.count}</span>
@@ -316,7 +328,7 @@ function ChoiceList({ poll, act }: { poll: PollView; act: Act }) {
   );
 }
 
-function Cloud({ poll, act }: { poll: PollView; act: Act }) {
+function Cloud({ poll, act, busy }: { poll: PollView; act: Act; busy: boolean }) {
   const [text, setText] = useState(poll.mine.join(", "));
   const max = Math.max(1, ...(poll.cloud ?? []).map((w) => w.count));
   return (
@@ -327,32 +339,32 @@ function Cloud({ poll, act }: { poll: PollView; act: Act }) {
         </p>
       ) : <p className="py-2 text-center text-[12.5px] text-subtle">{tr("chat.no_words_yet")}</p>}
       {poll.canVote && (
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void act(`/chat-plus/polls/${poll.id}/vote`, { choices: [text] }); }}>
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!busy && text.trim()) void act(`/chat-plus/polls/${poll.id}/vote`, { choices: [text] }); }}>
           <label className="sr-only" htmlFor={`cloud-${poll.id}`}>{tr("chat.your_words")}</label>
           <Input id={`cloud-${poll.id}`} placeholder={tr("chat.up_to_three_words_split_with_commas")} value={text} onChange={(e) => setText(e.target.value)} data-testid="cloud-input" />
-          <Button type="submit" size="sm" disabled={!text.trim()} data-testid="cloud-send">{tr("common.send")}</Button>
+          <Button type="submit" size="sm" loading={busy} disabled={!text.trim()} data-testid="cloud-send">{tr("common.send")}</Button>
         </form>
       )}
     </div>
   );
 }
 
-function Questions({ poll, act }: { poll: PollView; act: Act }) {
+function Questions({ poll, act, busy }: { poll: PollView; act: Act; busy: boolean }) {
   const [text, setText] = useState("");
   return (
     <div>
       {poll.canVote && (
-        <form className="mb-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void act(`/chat-plus/polls/${poll.id}/questions`, { body: text }).then(() => setText("")); }}>
+        <form className="mb-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!busy && text.trim()) void act(`/chat-plus/polls/${poll.id}/questions`, { body: text }).then((ok) => { if (ok) setText(""); }); }}>
           <label className="sr-only" htmlFor={`q-${poll.id}`}>{tr("chat.your_question")}</label>
           <Input id={`q-${poll.id}`} placeholder={tr("chat.ask_a_question")} maxLength={L.item} value={text} onChange={(e) => setText(e.target.value)} data-testid="qa-input" />
-          <Button type="submit" size="sm" disabled={!text.trim()} data-testid="qa-ask">{tr("chat.ask")}</Button>
+          <Button type="submit" size="sm" loading={busy} disabled={!text.trim()} data-testid="qa-ask">{tr("chat.ask")}</Button>
         </form>
       )}
       {!poll.questions?.length ? <p className="text-[12.5px] text-subtle">{tr("chat.no_questions_yet")}</p> : (
         <ol className="space-y-1.5" aria-label={tr("chat.questions")}>
           {poll.questions.map((q) => (
             <li key={q.id} className={cn("flex items-start gap-2 rounded-lg border border-line px-2 py-1.5", q.answered && "bg-fill")} data-testid="qa-item">
-              <button type="button" aria-pressed={q.upvoted} aria-label={`${q.votes} ${q.votes === 1 ? "upvote" : "upvotes"}, upvote ${q.body}`} disabled={!poll.canVote || q.mineQuestion || q.answered}
+              <button type="button" aria-pressed={q.upvoted} aria-label={`${q.votes} ${q.votes === 1 ? "upvote" : "upvotes"}, upvote ${q.body}`} disabled={busy || !poll.canVote || q.mineQuestion || q.answered}
                 onClick={() => void act(`/chat-plus/questions/${q.id}/upvote`)} data-testid="qa-upvote"
                 className={cn("flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-md border text-[11px] tabular-nums", q.upvoted ? "border-brand text-brand-hover" : "border-line text-muted", "disabled:cursor-default")}>
                 <span aria-hidden>▲</span>{q.votes}
@@ -361,7 +373,7 @@ function Questions({ poll, act }: { poll: PollView; act: Act }) {
                 <p className="text-[13px]"><LinkedText text={q.body} newTabOnly /></p>
                 <p className="text-[11.5px] text-muted">{q.authorName}{q.answered ? " · answered" : ""}</p>
               </div>
-              {poll.canManage && <Button variant="ghost" size="sm" onClick={() => void act(`/chat-plus/questions/${q.id}/answered`, { answered: !q.answered })}>{q.answered ? tr("chat.reopen") : tr("chat.answered")}</Button>}
+              {poll.canManage && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act(`/chat-plus/questions/${q.id}/answered`, { answered: !q.answered })}>{q.answered ? tr("chat.reopen") : tr("chat.answered")}</Button>}
             </li>
           ))}
         </ol>
@@ -407,7 +419,7 @@ export function AnnouncementsFeed({ onOpenMessage }: { onOpenMessage: (channelId
   }, [unseen.join(","), qc]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex-1 overflow-y-auto px-4 py-3 max-sm:px-2" data-testid="announcements-feed">
-      {feed.isPending ? <Skeleton className="h-40" /> : !feed.data?.announcements.length ? (
+      {feed.isPending ? <Skeleton className="h-40" /> : feed.isError && !feed.data ? <LoadError onRetry={() => feed.refetch()} /> : !feed.data?.announcements.length ? (
         <EmptyState icon={<IconPin />} title={tr("chat.no_announcements_yet")} body={feed.data?.canPost ? "Post one from a channel: Add, then Announcement. It is pinned and shows here for everyone who can see the channel." : "When an admin posts an announcement in a channel you can see, it shows here."} />
       ) : (
         <ul className="mx-auto max-w-2xl space-y-3">
@@ -438,7 +450,7 @@ function ReceiptsDialog({ messageId, onClose }: { messageId: string; onClose: ()
   const q = useQuery({ queryKey: ["chat-plus", "receipts", messageId], queryFn: () => api.get<{ seenCount: number; audience: number; seen: { name: string; readAt: string }[] | null }>(`/chat-plus/announcements/${messageId}/receipts`) });
   return (
     <Dialog open onClose={onClose} title={tr("chat.seen_by")} description={q.data ? `${q.data.seenCount} of ${q.data.audience} people` : undefined}>
-      {q.isPending ? <Skeleton className="h-16" /> : q.data?.seen ? (
+      {q.isPending ? <Skeleton className="h-16" /> : q.isError && !q.data ? <LoadErrorInline onRetry={() => q.refetch()} /> : q.data?.seen ? (
         <ul className="max-h-72 space-y-1 overflow-y-auto">{q.data.seen.map((s, i) => <li key={i} className="flex justify-between text-[13px]"><span>{s.name}</span><time className="text-subtle" dateTime={s.readAt}>{mailDate(s.readAt)}</time></li>)}</ul>
       ) : <p className="text-[13px] text-muted">{tr("chat.only_the_poster_and_admins_see_names")}</p>}
     </Dialog>
@@ -453,7 +465,7 @@ export function MeetingLivePanel({ meetingId, isAdmin }: { meetingId: string; is
   return (
     <div className="space-y-3 p-3" data-testid="meeting-live">
       <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold">{tr("chat.live_polls_and_questions")}</h3><ChatPlusAdd meetingId={meetingId} isAdmin={isAdmin} onDone={() => void q.refetch()} compact /></div>
-      {q.isPending ? <Skeleton className="h-24" /> : !q.data?.length ? <p className="text-[12.5px] text-subtle">{tr("chat.nothing_yet_use_add_to_run_a_poll_take_questions")}</p>
+      {q.isPending ? <Skeleton className="h-24" /> : q.isError && !q.data ? <LoadErrorInline onRetry={() => q.refetch()} /> : !q.data?.length ? <p className="text-[12.5px] text-subtle">{tr("chat.nothing_yet_use_add_to_run_a_poll_take_questions")}</p>
         : q.data.map((p) => <PollBody key={p.id} poll={p} onChange={() => void q.refetch()} />)}
     </div>
   );

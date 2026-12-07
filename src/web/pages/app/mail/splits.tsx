@@ -10,7 +10,9 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
 import { Dialog } from "@/web/components/ui/dialog";
+import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Button } from "@/web/components/ui/button";
+import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Select, PHONE_PICK } from "@/web/components/ui/input";
 import { Switch } from "@/web/components/ui/misc";
 import { mailDate } from "@/web/lib/format";
@@ -92,6 +94,7 @@ function LiveCount({ draft, mailboxId }: { draft: Draft; mailboxId: string }) {
   const q = useQuery({ queryKey: ["mail", "split-preview", debounced], enabled: ready, queryFn: () => api.post<{ threads: number }>("/mail/splits/preview", JSON.parse(debounced)) });
   if (!ready) return <span className="text-subtle">Fill in each rule to see matches</span>;
   if (q.isPending) return <span className="text-subtle">Counting</span>;
+  if (q.isError) return <LoadErrorInline onRetry={() => q.refetch()} className="font-normal" />;
   const n = q.data?.threads ?? 0;
   return <span data-testid="split-preview-count">{n === 1 ? "1 thread matches" : `${n} threads match`}</span>;
 }
@@ -134,7 +137,7 @@ function SplitForm({ draft, setDraft, mailboxId, builtIn }: { draft: Draft; setD
         <Switch checked={draft.leavesImportant} onChange={(v) => setDraft({ ...draft, leavesImportant: v })} label={`Take this mail out of ${builtIn}`} />
         <span>Take this mail out of {builtIn}<span className="block text-subtle">Off: it shows here and stays where it was too.</span></span>
       </label>
-      <p className="text-[13px] font-medium" aria-live="polite"><LiveCount draft={draft} mailboxId={mailboxId} /></p>
+      <div className="text-[13px] font-medium" aria-live="polite"><LiveCount draft={draft} mailboxId={mailboxId} /></div>
     </div>
   );
 }
@@ -142,7 +145,8 @@ function SplitForm({ draft, setDraft, mailboxId, builtIn }: { draft: Draft; setD
 export function EditSplitsDialog({ open, onClose, mailboxId, splits, tabs = [], style = "classic" }: { open: boolean; onClose: () => void; mailboxId: string; splits: MailSplit[]; tabs?: SplitTab[]; style?: TabStyle }) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
-  useEffect(() => { if (!open) setDraft(null); }, [open]);
+  const [deleting, setDeleting] = useState<MailSplit | null>(null);
+  useEffect(() => { if (!open) { setDraft(null); setDeleting(null); } }, [open]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["mail"] });
   const save = useMutation({
     mutationFn: (d: Draft) => {
@@ -152,7 +156,7 @@ export function EditSplitsDialog({ open, onClose, mailboxId, splits, tabs = [], 
     onSuccess: (_r, d) => { toast.success(d.id ? "Tab saved" : "Tab added"); setDraft(null); void refresh(); },
     onError: (e) => showError(e),
   });
-  const del = useMutation({ mutationFn: (id: string) => api.del(`/mail/splits/${id}`), onSuccess: () => { toast.success("Tab removed"); void refresh(); }, onError: (e) => showError(e) });
+  const del = useMutation({ mutationFn: (id: string) => api.del(`/mail/splits/${id}`), onSuccess: () => { toast.success("Tab removed"); setDeleting(null); void refresh(); }, onError: (e) => showError(e) });
   const reorder = useMutation({ mutationFn: (ids: string[]) => api.post("/mail/splits/reorder", { ids }), onSuccess: () => void refresh(), onError: (e) => showError(e) });
   const move = (i: number, dir: -1 | 1) => {
     const ids = splits.map((s) => s.id);
@@ -163,29 +167,33 @@ export function EditSplitsDialog({ open, onClose, mailboxId, splits, tabs = [], 
   };
   const valid = !!draft && draft.name.trim().length > 0 && draft.rules.every((r) => !fieldNeedsValue(r.field) || r.value.trim());
   return (
-    <Dialog open={open} onClose={onClose} title={draft ? (draft.id ? "Edit tab" : "New tab") : "Inbox tabs"}
-      description={draft ? "Rules decide which mail lands in this tab." : STYLE_INTRO[style]}
-      footer={draft
-        ? <><Button variant="ghost" onClick={() => setDraft(null)}>Back</Button><Button disabled={!valid} loading={save.isPending} onClick={() => draft && save.mutate(draft)} data-testid="split-save">Save tab</Button></>
-        : <><Button variant="ghost" onClick={onClose}>Done</Button>{style !== "off" && <Button onClick={() => setDraft(blank())} data-testid="split-new"><IconPlus className="h-4 w-4" />New tab</Button>}</>}>
-      {draft ? <SplitForm draft={draft} setDraft={setDraft} mailboxId={mailboxId} builtIn={style === "categories" ? "Primary, Updates and Promotions" : "Important and Other"} /> : (<div className="space-y-5">
-        <TabStyleSection tabs={tabs} />
-        {style === "off" ? null : splits.length === 0
-          ? <p className="text-sm text-muted">No tabs of your own yet. A tab of your own holds mail that matches rules, like everything from one domain.</p>
-          : <ul className="divide-y divide-line rounded-xl border border-line" aria-label="Your tabs">
-            {splits.map((s, i) => (
-              <li key={s.id} className="flex items-center gap-1 px-3 py-2">
-                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm hover:underline" onClick={() => setDraft({ id: s.id, name: s.name, rules: s.rules.map((r) => ({ field: r.field, value: r.value ?? "" })), match: s.match, leavesImportant: s.leavesImportant })}>
-                  {s.name}<span className="ml-2 text-xs text-subtle">{s.rules.length === 1 ? "1 rule" : `${s.rules.length} rules`}</span>
-                </button>
-                <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="grid h-8 w-8 place-items-center rounded-md text-subtle hover:bg-hover hover:text-fg disabled:opacity-30" aria-label={`Move ${s.name} up`}><IconArrowUp className="h-4 w-4" /></button>
-                <button type="button" disabled={i === splits.length - 1} onClick={() => move(i, 1)} className="grid h-8 w-8 place-items-center rounded-md text-subtle hover:bg-hover hover:text-fg disabled:opacity-30" aria-label={`Move ${s.name} down`}><IconArrowDown className="h-4 w-4" /></button>
-                <button type="button" onClick={() => del.mutate(s.id)} className="grid h-8 w-8 place-items-center rounded-md text-subtle hover:bg-bad-soft hover:text-bad" aria-label={`Delete ${s.name}`}><IconTrash className="h-4 w-4" /></button>
-              </li>
-            ))}
-          </ul>}
-      </div>)}
-    </Dialog>
+    <>
+      <Dialog open={open} onClose={onClose} title={draft ? (draft.id ? "Edit tab" : "New tab") : "Inbox tabs"}
+        description={draft ? "Rules decide which mail lands in this tab." : STYLE_INTRO[style]}
+        footer={draft
+          ? <><Button variant="ghost" onClick={() => setDraft(null)}>Back</Button><Button disabled={!valid} loading={save.isPending} onClick={() => draft && save.mutate(draft)} data-testid="split-save">Save tab</Button></>
+          : <><Button variant="ghost" onClick={onClose}>Done</Button>{style !== "off" && <Button onClick={() => setDraft(blank())} data-testid="split-new"><IconPlus className="h-4 w-4" />New tab</Button>}</>}>
+        {draft ? <SplitForm draft={draft} setDraft={setDraft} mailboxId={mailboxId} builtIn={style === "categories" ? "Primary, Updates and Promotions" : "Important and Other"} /> : (<div className="space-y-5">
+          <TabStyleSection tabs={tabs} />
+          {style === "off" ? null : splits.length === 0
+            ? <p className="text-sm text-muted">No tabs of your own yet. A tab of your own holds mail that matches rules, like everything from one domain.</p>
+            : <ul className="divide-y divide-line rounded-xl border border-line" aria-label="Your tabs">
+              {splits.map((s, i) => (
+                <li key={s.id} className="flex items-center gap-1 px-3 py-2">
+                  <button type="button" className="min-w-0 flex-1 truncate text-left text-sm hover:underline" onClick={() => setDraft({ id: s.id, name: s.name, rules: s.rules.map((r) => ({ field: r.field, value: r.value ?? "" })), match: s.match, leavesImportant: s.leavesImportant })}>
+                    {s.name}<span className="ml-2 text-xs text-subtle">{s.rules.length === 1 ? "1 rule" : `${s.rules.length} rules`}</span>
+                  </button>
+                  <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="grid h-8 w-8 place-items-center rounded-md text-subtle hover:bg-hover hover:text-fg disabled:opacity-30 max-sm:h-11 max-sm:w-11" aria-label={`Move ${s.name} up`}><IconArrowUp className="h-4 w-4" /></button>
+                  <button type="button" disabled={i === splits.length - 1} onClick={() => move(i, 1)} className="grid h-8 w-8 place-items-center rounded-md text-subtle hover:bg-hover hover:text-fg disabled:opacity-30 max-sm:h-11 max-sm:w-11" aria-label={`Move ${s.name} down`}><IconArrowDown className="h-4 w-4" /></button>
+                  <button type="button" disabled={del.isPending} onClick={() => setDeleting(s)} className="grid h-8 w-8 place-items-center rounded-md text-subtle hover:bg-bad-soft hover:text-bad disabled:opacity-30 max-sm:h-11 max-sm:w-11" aria-label={`Delete ${s.name}`}><IconTrash className="h-4 w-4" /></button>
+                </li>
+              ))}
+            </ul>}
+        </div>)}
+      </Dialog>
+      <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={() => deleting && del.mutate(deleting.id)} busy={del.isPending}
+        title={`Delete the tab ${deleting?.name ?? ""}?`} description="Mail in it stays in your inbox. Only this tab and its rules are removed." />
+    </>
   );
 }
 

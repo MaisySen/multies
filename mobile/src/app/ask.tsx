@@ -4,7 +4,7 @@
  * with linked source citations, human-approved Action Preview Cards, and Save as Doc.
  */
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
@@ -197,7 +197,11 @@ export default function AskScreen() {
               </View>
             ) : null}
 
-            {(m.proposals ?? []).map((p) => (
+            {(m.proposals ?? []).map((p) => {
+              const applyingProposal = actions.applyProposal.isPending && actions.applyProposal.variables?.id === p.id;
+              const dismissingProposal = actions.dismissProposal.isPending && actions.dismissProposal.variables === p.id;
+              const proposalBusy = applyingProposal || dismissingProposal;
+              return (
               <View key={p.id} style={st.proposalCard} testID={`ask-proposal-${p.id}`}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
                   <Text style={[font.headline, { flex: 1 }]}>{p.title}</Text>
@@ -209,24 +213,37 @@ export default function AskScreen() {
                   <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
                     <Button
                       label={tr("m.mpar4.ask_apply")}
-                      onPress={() => actions.applyProposal.mutate({ id: p.id }, { onError: (e) => Alert.alert("Couldn't apply change", e.message) })}
-                      loading={actions.applyProposal.isPending}
+                      onPress={() => {
+                        if (proposalBusy) return;
+                        actions.applyProposal.mutate({ id: p.id }, { onError: (e) => Alert.alert("Couldn't apply change", e.message) });
+                      }}
+                      loading={applyingProposal}
+                      disabled={proposalBusy}
                       style={{ flex: 1 }}
                       testID={`ask-proposal-apply-${p.id}`}
                     />
                     <Button
                       label={tr("m.mpar4.ask_dismiss")}
                       variant="secondary"
-                      onPress={() => actions.dismissProposal.mutate(p.id, { onError: (e) => Alert.alert("Couldn't dismiss proposal", e.message) })}
-                      loading={actions.dismissProposal.isPending}
+                      onPress={() => {
+                        if (proposalBusy) return;
+                        actions.dismissProposal.mutate(p.id, { onError: (e) => Alert.alert("Couldn't dismiss proposal", e.message) });
+                      }}
+                      loading={dismissingProposal}
+                      disabled={proposalBusy}
                       testID={`ask-proposal-dismiss-${p.id}`}
                     />
                   </View>
                 ) : null}
               </View>
-            ))}
+              );
+            })}
 
-            {m.cards.map((c) => (
+            {m.cards.map((c) => {
+              const applyingCard = actions.applyCard.isPending && actions.applyCard.variables?.id === c.id;
+              const dismissingCard = actions.dismissCard.isPending && actions.dismissCard.variables === c.id;
+              const cardBusy = applyingCard || dismissingCard;
+              return (
               <View key={c.id} style={st.proposalCard} testID={`ask-card-${c.id}`}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
                   <Text style={[font.headline, { flex: 1 }]}>{c.title}</Text>
@@ -237,34 +254,58 @@ export default function AskScreen() {
                   <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
                     <Button
                       label={c.actionLabel || tr("m.mpar4.ask_apply")}
-                      onPress={() => actions.applyCard.mutate({ id: c.id }, { onError: (e) => Alert.alert("Couldn't apply action", e.message) })}
+                      onPress={() => {
+                        if (cardBusy) return;
+                        actions.applyCard.mutate({ id: c.id }, { onError: (e) => Alert.alert("Couldn't apply action", e.message) });
+                      }}
+                      loading={applyingCard}
+                      disabled={cardBusy}
                       style={{ flex: 1 }}
                       testID={`ask-card-apply-${c.id}`}
                     />
-                    <Button label={tr("m.mpar4.ask_dismiss")} variant="secondary" onPress={() => actions.dismissCard.mutate(c.id, { onError: (e) => Alert.alert("Couldn't dismiss card", e.message) })} />
+                    <Button
+                      label={tr("m.mpar4.ask_dismiss")}
+                      variant="secondary"
+                      onPress={() => {
+                        if (cardBusy) return;
+                        actions.dismissCard.mutate(c.id, { onError: (e) => Alert.alert("Couldn't dismiss card", e.message) });
+                      }}
+                      loading={dismissingCard}
+                      disabled={cardBusy}
+                      testID={`ask-card-dismiss-${c.id}`}
+                    />
                   </View>
                 ) : null}
               </View>
-            ))}
+              );
+            })}
 
             <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-              <Pressable
-                onPress={async () => {
-                  try {
-                    await actions.saveToDoc.mutateAsync({ messageId: m.id, share: true });
-                    setStatusNotice("Saved to Docs.");
-                  } catch (e) {
-                    setFormError(e instanceof Error ? e.message : "Could not save doc.");
-                  }
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={tr("m.mpar4.ask_save_doc")}
-                testID={`ask-save-doc-${m.id}`}
-                style={st.saveDocBtn}
-              >
-                <Icon name="file-text" size={14} color={colors.brand} />
-                <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "600" }}>{tr("m.mpar4.ask_save_doc")}</Text>
-              </Pressable>
+              {(() => {
+                const savingDoc = actions.saveToDoc.isPending && actions.saveToDoc.variables?.messageId === m.id;
+                return (
+                  <Pressable
+                    onPress={async () => {
+                      if (savingDoc) return;
+                      try {
+                        await actions.saveToDoc.mutateAsync({ messageId: m.id, share: true });
+                        setStatusNotice("Saved to Docs.");
+                      } catch (e) {
+                        setFormError(e instanceof Error ? e.message : "Could not save doc.");
+                      }
+                    }}
+                    disabled={savingDoc}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr("m.mpar4.ask_save_doc")}
+                    accessibilityState={{ disabled: savingDoc, busy: savingDoc }}
+                    testID={`ask-save-doc-${m.id}`}
+                    style={({ pressed }) => [st.saveDocBtn, savingDoc && { opacity: 0.55 }, pressed && !savingDoc && { opacity: 0.6 }]}
+                  >
+                    {savingDoc ? <ActivityIndicator size="small" color={colors.brand} /> : <Icon name="file-text" size={14} color={colors.brand} />}
+                    <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "600" }}>{tr("m.mpar4.ask_save_doc")}</Text>
+                  </Pressable>
+                );
+              })()}
             </View>
           </Card>
         ))}

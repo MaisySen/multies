@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
+import { ConfirmSheet } from "@/components/social";
 import { Badge, Banner, Button, Icon, type IconName } from "@/components/ui";
 import { useConnectionActions, useConnections, useFreeAddress, useOverview } from "@/lib/queries";
 import { connectionStatusLabel, connectionTone, isFullConnection, lastSyncLabel, type ConnectionLimited, type ConnectionView } from "@/lib/mail-connect";
-import { colors, font, radius, space } from "@/theme";
+import { colors, font, radius, space, TOUCH } from "@/theme";
 
 /**
  * Email addresses: the three ways to get one (connect an existing mailbox, a free address on the
@@ -103,19 +104,47 @@ function LimitedConnectionCard({ c }: { c: ConnectionLimited }) {
 
 function ConnectionCard({ c }: { c: ConnectionView }) {
   const { sync, remove } = useConnectionActions();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
   const busy = (sync.isPending && sync.variables === c.id) || (remove.isPending && remove.variables === c.id);
+  const go = () => {
+    setErrMsg(null);
+    remove.mutate(c.id, {
+      onSuccess: () => setConfirmOpen(false),
+      onError: (e) => {
+        const msg = (e as Error).message;
+        setConfirmOpen(false);
+        setErrMsg(msg);
+        if (Platform.OS !== "web") Alert.alert("Couldn't remove", msg);
+      },
+    });
+  };
   const confirmRemove = () => {
-    const go = () => remove.mutate(c.id, { onError: (e) => Alert.alert("Couldn't remove", (e as Error).message) });
-    if (Platform.OS === "web") return go();
+    if (Platform.OS === "web") {
+      setConfirmOpen(true);
+      return;
+    }
     Alert.alert(`Remove ${c.email}?`, "Multies stops syncing it and deletes the stored password. Mail already synced stays in the workspace.", [
       { text: "Cancel", style: "cancel" },
       { text: "Remove", style: "destructive", onPress: go },
     ]);
   };
-  const syncNow = () => sync.mutate(c.id, {
-    onSuccess: (r) => { if (r.result.error) Alert.alert("Sync stopped", r.result.error); },
-    onError: (e) => Alert.alert("Couldn't sync", (e as Error).message),
-  });
+  const syncNow = () => {
+    setErrMsg(null);
+    sync.mutate(c.id, {
+      onSuccess: (r) => {
+        if (r.result.error) {
+          setErrMsg(r.result.error);
+          if (Platform.OS !== "web") Alert.alert("Sync stopped", r.result.error);
+        }
+      },
+      onError: (e) => {
+        const msg = (e as Error).message;
+        setErrMsg(msg);
+        if (Platform.OS !== "web") Alert.alert("Couldn't sync", msg);
+      },
+    });
+  };
   return (
     <View testID={`connection-${c.id}`} style={{ backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: space.lg, gap: space.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
@@ -125,15 +154,27 @@ function ConnectionCard({ c }: { c: ConnectionView }) {
       </View>
       <Text style={font.small}>{c.providerLabel}. {lastSyncLabel(c.lastSyncAt)}{c.messagesSynced ? `, ${c.messagesSynced} messages` : ""}.</Text>
       {c.lastError ? <Text style={{ color: c.status === "auth_failed" ? colors.warn : colors.bad, fontSize: 14 }}>{c.lastError}</Text> : null}
+      {errMsg ? <Banner tone="bad" icon="alert-circle" text={errMsg} /> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
         {c.status === "auth_failed" ? (
           <Button label="Reconnect" icon="key" variant="secondary" testID={`reconnect-${c.id}`} disabled={busy}
-            onPress={() => router.push({ pathname: "/connect-mailbox", params: { reconnect: c.id, email: c.email, preset: c.provider } })} style={{ minHeight: 36 }} />
+            onPress={() => router.push({ pathname: "/connect-mailbox", params: { reconnect: c.id, email: c.email, preset: c.provider } })} style={{ minHeight: TOUCH }} />
         ) : (
-          <Button label="Sync now" icon="refresh-cw" variant="secondary" testID={`sync-${c.id}`} loading={sync.isPending && sync.variables === c.id} disabled={busy} onPress={syncNow} style={{ minHeight: 36 }} />
+          <Button label="Sync now" icon="refresh-cw" variant="secondary" testID={`sync-${c.id}`} loading={sync.isPending && sync.variables === c.id} disabled={busy} onPress={syncNow} style={{ minHeight: TOUCH }} />
         )}
-        <Button label="Remove" icon="trash-2" variant="ghost" testID={`remove-${c.id}`} loading={remove.isPending && remove.variables === c.id} disabled={busy} onPress={confirmRemove} style={{ minHeight: 36 }} />
+        <Button label="Remove" icon="trash-2" variant="ghost" testID={`remove-${c.id}`} loading={remove.isPending && remove.variables === c.id} disabled={busy} onPress={confirmRemove} style={{ minHeight: TOUCH }} />
       </View>
+      <ConfirmSheet
+        visible={confirmOpen}
+        title={`Remove ${c.email}?`}
+        body="Multies stops syncing it and deletes the stored password. Mail already synced stays in the workspace."
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        busy={remove.isPending && remove.variables === c.id}
+        testID={`remove-confirm-${c.id}`}
+        onConfirm={go}
+        onClose={() => { if (!remove.isPending) setConfirmOpen(false); }}
+      />
     </View>
   );
 }

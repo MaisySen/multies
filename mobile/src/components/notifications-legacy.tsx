@@ -36,9 +36,12 @@ export function LegacyNotifications() {
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); all.refetch(); }} />}>
       {offline ? <Banner text="You're offline. These are the notifications saved on this phone." /> : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md }}>
-        {NOTIFICATION_FILTERS.map((f) => (
-          <Chip key={f.id} label={f.label} selected={filter === f.id} onPress={() => setFilter(f.id)} count={f.category ? counts[f.category] || undefined : unread || undefined} />
-        ))}
+        {NOTIFICATION_FILTERS.map((f) => {
+          const c = f.category ? counts[f.category] || undefined : unread || undefined;
+          return (
+            <Chip key={f.id} label={f.label} selected={filter === f.id} onPress={() => setFilter(f.id)} count={c} countLabel={c ? `${f.label}, ${c} unread` : undefined} />
+          );
+        })}
       </ScrollView>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.lg, paddingBottom: space.sm }}>
         <Text style={font.small}>{unread ? `${unread} unread` : "All caught up"}</Text>

@@ -2,7 +2,7 @@
  * MPAR4: Workspace Sites hub on the phone (pages, pending comments moderation, and 30-day stats).
  */
 import { useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card, EmptyState, Loading } from "@/components/ui";
@@ -30,6 +30,7 @@ export default function SitesScreen() {
   const [newPageTitle, setNewPageTitle] = useState("");
   const [siteName, setSiteName] = useState("");
   const [siteSlug, setSiteSlug] = useState("");
+  const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string } | null>(null);
 
   const header = <ScreenHeader title={tr("m.mpar4.sites_title")} />;
   if (siteQ.isPending) {
@@ -62,6 +63,8 @@ export default function SitesScreen() {
               <TextInput value={siteSlug} onChangeText={setSiteSlug} placeholder={siteQ.data.suggestedSlug} placeholderTextColor={colors.subtle} autoCapitalize="none" style={st.input} testID="site-start-slug" />
               <Button
                 label="Start site"
+                loading={actions.startSite.isPending}
+                disabled={actions.startSite.isPending}
                 onPress={() =>
                   actions.startSite.mutate(
                     { name: siteName || siteQ.data.orgName || "Our Site", slug: siteSlug || siteQ.data.suggestedSlug },
@@ -102,7 +105,7 @@ export default function SitesScreen() {
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
-        refreshControl={<RefreshControl refreshing={pagesQ.isRefetching} onRefresh={() => { pagesQ.refetch(); commentsQ.refetch(); statsQ.refetch(); }} tintColor={colors.brand} />}
+        refreshControl={<RefreshControl refreshing={pagesQ.isRefetching || commentsQ.isRefetching || statsQ.isRefetching} onRefresh={() => { pagesQ.refetch(); commentsQ.refetch(); statsQ.refetch(); }} tintColor={colors.brand} />}
       >
         <View style={{ padding: space.lg }}>
           <Hero title={s.name} subtitle={s.url} testID="sites-hero">
@@ -118,6 +121,8 @@ export default function SitesScreen() {
                 <TextInput value={newPageTitle} onChangeText={setNewPageTitle} placeholder="New page title" placeholderTextColor={colors.subtle} style={[st.input, { flex: 1 }]} testID="site-new-page-title" />
                 <Button
                   label="Add page"
+                  loading={actions.createPage.isPending}
+                  disabled={actions.createPage.isPending || !newPageTitle.trim()}
                   onPress={async () => {
                     if (!newPageTitle.trim()) return;
                     try {
@@ -132,41 +137,73 @@ export default function SitesScreen() {
                 />
               </View>
             ) : null}
-            <InsetGroup header={tr("m.mpar4.sites_pages")} testID="sites-pages-list">
-              {(pagesQ.data ?? []).map((p) => (
-                <GroupRow
-                  key={p.id}
-                  icon="file-text"
-                  tile={sitePageStatus(p) === "published" ? "green" : "gray"}
-                  label={p.title}
-                  sub={`/${p.slug}  ·  ${p.views} views`}
-                  value={sitePageStatus(p)}
-                  onPress={() => router.push({ pathname: "/site-page/[id]", params: { id: p.id } })}
-                  testID={`site-page-row-${p.id}`}
-                />
-              ))}
-            </InsetGroup>
+            {pagesQ.isPending ? (
+              <Loading label="Loading pages" rows={4} variant="task" />
+            ) : pagesQ.isError ? (
+              <Problem q={pagesQ} what="Pages" testID="sites-pages" />
+            ) : (pagesQ.data ?? []).length === 0 ? (
+              <EmptyState icon="file-text" title="No pages yet" body="Add a page above to start building your site." />
+            ) : (
+              <InsetGroup header={tr("m.mpar4.sites_pages")} testID="sites-pages-list">
+                {(pagesQ.data ?? []).map((p) => (
+                  <GroupRow
+                    key={p.id}
+                    icon="file-text"
+                    tile={sitePageStatus(p) === "published" ? "green" : "gray"}
+                    label={p.title}
+                    sub={`/${p.slug}  ·  ${p.views} views`}
+                    value={sitePageStatus(p)}
+                    onPress={() => router.push({ pathname: "/site-page/[id]", params: { id: p.id } })}
+                    testID={`site-page-row-${p.id}`}
+                  />
+                ))}
+              </InsetGroup>
+            )}
           </View>
         ) : null}
 
         {tab === "comments" ? (
           <View style={{ paddingHorizontal: space.lg, gap: space.md }} testID="sites-comments-panel">
-            {(commentsQ.data ?? []).length ? (
-              (commentsQ.data ?? []).map((c) => (
-                <View key={c.id} testID={`site-comment-${c.id}`}>
-                  <Card style={{ padding: space.md, gap: space.sm }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <Text style={font.headline}>{c.name}</Text>
-                      <Badge label={c.pageTitle || "Page"} tone="neutral" />
-                    </View>
-                    <Text style={font.body}>{c.body}</Text>
-                    <View style={{ flexDirection: "row", gap: space.sm }}>
-                      <Button label="Approve" onPress={() => actions.moderateComment.mutate({ id: c.id, status: "approved" }, { onError: (e) => Alert.alert("Couldn't approve comment", e.message) })} style={{ flex: 1 }} testID={`site-cmt-approve-${c.id}`} />
-                      <Button label="Reject" variant="danger" onPress={() => actions.moderateComment.mutate({ id: c.id, status: "rejected" }, { onError: (e) => Alert.alert("Couldn't reject comment", e.message) })} style={{ flex: 1 }} testID={`site-cmt-reject-${c.id}`} />
-                    </View>
-                  </Card>
-                </View>
-              ))
+            {commentsQ.isPending ? (
+              <Loading label="Loading comments" rows={3} variant="task" />
+            ) : commentsQ.isError ? (
+              <Problem q={commentsQ} what="Comments" testID="sites-comments" />
+            ) : (commentsQ.data ?? []).length ? (
+              (commentsQ.data ?? []).map((c) => {
+                const moderatingThis = actions.moderateComment.isPending && actions.moderateComment.variables?.id === c.id;
+                const approvingThis = moderatingThis && actions.moderateComment.variables?.status === "approved";
+                const rejectingThis = moderatingThis && actions.moderateComment.variables?.status === "rejected";
+                return (
+                  <View key={c.id} testID={`site-comment-${c.id}`}>
+                    <Card style={{ padding: space.md, gap: space.sm }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+                        <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{c.name}</Text>
+                        <Badge label={c.pageTitle || "Page"} tone="neutral" />
+                      </View>
+                      <Text style={font.body}>{c.body}</Text>
+                      <View style={{ flexDirection: "row", gap: space.sm }}>
+                        <Button
+                          label="Approve"
+                          loading={approvingThis}
+                          disabled={moderatingThis}
+                          onPress={() => actions.moderateComment.mutate({ id: c.id, status: "approved" }, { onError: (e) => Alert.alert("Couldn't approve comment", e.message) })}
+                          style={{ flex: 1 }}
+                          testID={`site-cmt-approve-${c.id}`}
+                        />
+                        <Button
+                          label="Reject"
+                          variant="danger"
+                          loading={rejectingThis}
+                          disabled={moderatingThis}
+                          onPress={() => setRejectTarget({ id: c.id, name: c.name })}
+                          style={{ flex: 1 }}
+                          testID={`site-cmt-reject-${c.id}`}
+                        />
+                      </View>
+                    </Card>
+                  </View>
+                );
+              })
             ) : (
               <EmptyState icon="message-circle" title="No pending comments" body="Comments waiting for approval show here." />
             )}
@@ -175,19 +212,73 @@ export default function SitesScreen() {
 
         {tab === "stats" ? (
           <View style={{ paddingHorizontal: space.lg, gap: space.md }} testID="sites-stats-panel">
-            <Card style={{ padding: space.md, gap: 4 }}>
-              <Text style={font.small}>Views in last 30 days</Text>
-              <Text style={font.largeTitle}>{String(statsQ.data?.totalViews ?? 0)}</Text>
-            </Card>
-            {(statsQ.data?.pages ?? []).map((p) => (
-              <Card key={p.id} style={{ padding: space.md, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={font.headline}>{p.title}</Text>
-                <Text style={font.small}>{`${p.views} views`}</Text>
-              </Card>
-            ))}
+            {statsQ.isPending ? (
+              <Loading label="Loading stats" rows={3} variant="task" />
+            ) : statsQ.isError ? (
+              <Problem q={statsQ} what="Stats" testID="sites-stats" />
+            ) : (
+              <>
+                <Card style={{ padding: space.md, gap: 4 }}>
+                  <Text style={font.small}>Views in last 30 days</Text>
+                  <Text style={font.largeTitle}>{String(statsQ.data?.totalViews ?? 0)}</Text>
+                </Card>
+                {(statsQ.data?.pages ?? []).map((p) => (
+                  <Card key={p.id} style={{ padding: space.md, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
+                    <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{p.title}</Text>
+                    <Text style={font.small}>{`${p.views} views`}</Text>
+                  </Card>
+                ))}
+              </>
+            )}
           </View>
         ) : null}
       </ScrollView>
+      <Modal
+        visible={!!rejectTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { if (!actions.moderateComment.isPending) setRejectTarget(null); }}
+      >
+        <View style={st.modalBackdrop}>
+          <View style={st.modalCard} accessibilityViewIsModal testID="site-cmt-reject-modal">
+            <Text style={font.headline} accessibilityRole="header">
+              {rejectTarget ? `Reject comment from ${rejectTarget.name}?` : "Reject comment?"}
+            </Text>
+            <Text style={font.small}>This comment will be rejected and will not appear on your site.</Text>
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Button
+                label="Cancel"
+                variant="secondary"
+                disabled={actions.moderateComment.isPending}
+                onPress={() => setRejectTarget(null)}
+                style={{ flex: 1 }}
+                testID="site-cmt-reject-cancel"
+              />
+              <Button
+                label="Reject"
+                variant="danger"
+                loading={actions.moderateComment.isPending}
+                disabled={actions.moderateComment.isPending}
+                onPress={() => {
+                  if (!rejectTarget) return;
+                  actions.moderateComment.mutate(
+                    { id: rejectTarget.id, status: "rejected" },
+                    {
+                      onSuccess: () => setRejectTarget(null),
+                      onError: (e) => {
+                        setRejectTarget(null);
+                        Alert.alert("Couldn't reject comment", e.message);
+                      },
+                    },
+                  );
+                }}
+                style={{ flex: 1 }}
+                testID="site-cmt-reject-confirm"
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -200,4 +291,6 @@ const st = StyleSheet.create({
   tabText: { fontSize: 13, fontWeight: "500", color: colors.muted },
   tabTextActive: { color: colors.fg, fontWeight: "600" },
   input: { minHeight: 42, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface, color: colors.fg, paddingHorizontal: space.md },
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "center", padding: space.lg },
+  modalCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: space.md, borderWidth: 1, borderColor: colors.line },
 });

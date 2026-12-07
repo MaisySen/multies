@@ -3,6 +3,7 @@
  * job a bar action becomes in "everything" mode (delete there is a move to Trash, so it can be undone).
  */
 import type { BulkAction } from "./mail-selection";
+import { formatCount } from "./format-count";
 
 /** Jobs over this many messages ask first (or any job whose total isn't known up front). */
 export const BIG_JOB = 500;
@@ -25,7 +26,7 @@ const TAIL: Partial<Record<JobAction, string>> = { read: " as read", unread: " a
 
 /** "Archive 3,100 messages in Inbox?" plus the line under it and the button. */
 export function jobConfirmWords(action: JobAction, count: number | null, where: string, extra?: string) {
-  const n = count === null ? "every message" : `${count.toLocaleString("en-US")} ${count === 1 ? "message" : "messages"}`;
+  const n = count === null ? "every message" : `${formatCount(count)} ${count === 1 ? "message" : "messages"}`;
   const place = where ? (where.startsWith("“") ? ` matching ${where}` : ` in ${where}`) : "";
   const tail = action === "move" && extra ? ` to ${extra}` : action === "snooze" && extra ? ` until ${extra}` : TAIL[action] ?? "";
   const title = `${VERB[action]} ${n}${place}${tail}?`;

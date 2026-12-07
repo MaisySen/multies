@@ -9,6 +9,7 @@ import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { success, tick, warning } from "@/lib/haptics";
 import { useAiControl } from "@/lib/mpar5-queries";
+import { ApiError } from "@/api/errors";
 import { colors, font, space } from "@/theme";
 
 export default function AiControlScreen() {
@@ -61,7 +62,9 @@ export default function AiControlScreen() {
           />
         }
       >
-        {trust.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load Workspace AI switch." /> : null}
+        {trust.isError && !(trust.error instanceof ApiError && trust.error.status === 404) ? (
+          <Banner tone="warn" icon="alert-circle" text="Couldn't load Workspace AI switch." />
+        ) : null}
         {control.isError ? <Banner tone="warn" icon="alert-circle" text="Couldn't load AI inventory." /> : null}
         {t ? (
           <InsetGroup header="Workspace AI Trust">
