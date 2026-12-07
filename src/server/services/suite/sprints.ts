@@ -123,21 +123,27 @@ export function dayIn(d: Date, timeZone: string) {
 }
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
 
+const chunk = <T>(rows: T[], n: number) => Array.from({ length: Math.ceil(rows.length / n) }, (_, i) => rows.slice(i * n, i * n + n));
+
 export async function listSprints(deps: Deps, actor: SuiteActor, projectId: string) {
   const p = await projectOf(deps, actor.orgId, projectId);
   const rows = await deps.db.select().from(sprints).where(and(eq(sprints.orgId, actor.orgId), eq(sprints.projectId, p.id), isNull(sprints.deletedAt))).orderBy(asc(sprints.startAt));
   const ids = rows.map((r) => r.id);
   const counts = new Map<string, { tasks: number; done: number; points: number; donePoints: number }>();
   if (ids.length) {
-    const ts = await deps.db.select({ sprintId: tasks.sprintId, status: tasks.status, points: tasks.points }).from(tasks)
-      .where(and(sql`+${tasks.orgId} = ${actor.orgId}`, inArray(tasks.sprintId, ids.slice(0, 90)), isNull(tasks.deletedAt)));
+    const parts = await Promise.all(chunk(ids, 90).map((part) =>
+      deps.db.select({ sprintId: tasks.sprintId, status: tasks.status, points: tasks.points }).from(tasks)
+        .where(and(sql`+${tasks.orgId} = ${actor.orgId}`, inIds(tasks.sprintId, part), isNull(tasks.deletedAt))),
+    ));
     // R46 D1 reads: "+org_id" stops SQLite reading every task of the workspace through the workspace index (about 1,090
     // rows a call on production) and lets it use tasks_sprint_idx (only the tasks in these sprints).
-    for (const t of ts) {
-      const c = counts.get(t.sprintId!) ?? { tasks: 0, done: 0, points: 0, donePoints: 0 };
-      c.tasks++; c.points += t.points ?? 0;
-      if (t.status === "done") { c.done++; c.donePoints += t.points ?? 0; }
-      counts.set(t.sprintId!, c);
+    for (const ts of parts) {
+      for (const t of ts) {
+        const c = counts.get(t.sprintId!) ?? { tasks: 0, done: 0, points: 0, donePoints: 0 };
+        c.tasks++; c.points += t.points ?? 0;
+        if (t.status === "done") { c.done++; c.donePoints += t.points ?? 0; }
+        counts.set(t.sprintId!, c);
+      }
     }
   }
   return {
@@ -236,7 +242,10 @@ export async function startSprint(deps: Deps, actor: SuiteActor, id: string) {
   // Starting early moves the start to now, so the chart has no empty days before it.
   const startAt = now < s.startAt ? now : s.startAt;
   const set = { status: "active" as const, startedAt: now, startAt, snapshot: JSON.stringify(snap), updatedAt: now, version: s.version + 1 };
-  await deps.db.update(sprints).set(set).where(and(eq(sprints.id, s.id), eq(sprints.orgId, actor.orgId), eq(sprints.status, "planned")));
+  const started = await deps.db.update(sprints).set(set)
+    .where(and(eq(sprints.id, s.id), eq(sprints.orgId, actor.orgId), eq(sprints.status, "planned"), eq(sprints.version, s.version)))
+    .returning({ id: sprints.id });
+  if (!started.length) throw new HttpError(409, "sprint_not_planned", "This sprint is no longer planned. Reload and try again.");
   return presentSprint({ ...s, ...set });
 }
 
@@ -249,26 +258,29 @@ export async function completeSprint(deps: Deps, actor: SuiteActor, id: string, 
   const chart = await burndownFor(deps, actor, s, { timeZone: opts.timeZone, now });
   const members = await memberRows(deps, actor.orgId, s.id);
   const open = members.filter((m) => m.status !== "done").map((m) => m.id);
-  let next: Sprint | null = null;
-  if (carryOver === "next" && open.length) {
-    const planned = await deps.db.select().from(sprints)
-      .where(and(eq(sprints.orgId, actor.orgId), eq(sprints.projectId, s.projectId), eq(sprints.status, "planned"), isNull(sprints.deletedAt)))
-      .orderBy(asc(sprints.startAt)).limit(1).get();
-    next = planned ? presentSprint(planned) : await createSprint(deps, actor, s.projectId, {});
-  }
   const snap = { ...parseSnap(s.snapshot), end: chart };
   const set = { status: "completed" as const, completedAt: now, carriedOver: open.length, snapshot: JSON.stringify(snap), updatedAt: now, version: s.version + 1 };
-  const { runBatch } = await import("../../db");
-  await runBatch(deps.db, [
-    deps.db.update(sprints).set(set).where(and(eq(sprints.id, s.id), eq(sprints.orgId, actor.orgId))),
-    ...chunk(open, 90).map((ids) => deps.db.update(tasks).set({ sprintId: next?.id ?? null, updatedAt: now, version: sql`${tasks.version} + 1` }).where(and(eq(tasks.orgId, actor.orgId), inArray(tasks.id, ids)))),
-    ...feedRows(deps, actor.orgId, open, now), // R46 (MB-234)
-  ]);
+  const claimed = await deps.db.update(sprints).set(set)
+    .where(and(eq(sprints.id, s.id), eq(sprints.orgId, actor.orgId), eq(sprints.status, "active"), eq(sprints.version, s.version)))
+    .returning({ id: sprints.id });
+  if (!claimed.length) throw new HttpError(409, "sprint_not_active", "This sprint is no longer active. Reload and try again.");
+  let next: Sprint | null = null;
+  if (open.length) {
+    if (carryOver === "next") {
+      const planned = await deps.db.select().from(sprints)
+        .where(and(eq(sprints.orgId, actor.orgId), eq(sprints.projectId, s.projectId), eq(sprints.status, "planned"), isNull(sprints.deletedAt)))
+        .orderBy(asc(sprints.startAt)).limit(1).get();
+      next = planned ? presentSprint(planned) : await createSprint(deps, actor, s.projectId, {});
+    }
+    const { runBatch } = await import("../../db");
+    await runBatch(deps.db, [
+      ...chunk(open, 90).map((ids) => deps.db.update(tasks).set({ sprintId: next?.id ?? null, updatedAt: now, version: sql`${tasks.version} + 1` }).where(and(eq(tasks.orgId, actor.orgId), inArray(tasks.id, ids), eq(tasks.sprintId, s.id)))),
+      ...feedRows(deps, actor.orgId, open, now), // R46 (MB-234)
+    ]);
+  }
   await notifyLiveChanges(deps, actor.orgId, 0); // R47 (MB-139)
   return { sprint: presentSprint({ ...s, ...set }), carriedOver: open.length, carriedTo: next ? { type: "sprint" as const, sprint: next } : { type: "backlog" as const } };
 }
-
-const chunk = <T>(rows: T[], n: number) => Array.from({ length: Math.ceil(rows.length / n) }, (_, i) => rows.slice(i * n, i * n + n));
 
 async function moveTasks(deps: Deps, actor: SuiteActor, s: SprintRow | null, projectId: string, idsOrRefs: string[], op: "add" | "remove") {
   assertWritable(actor);

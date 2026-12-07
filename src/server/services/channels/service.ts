@@ -339,15 +339,19 @@ export async function sendMessage(deps: Deps, a: AuthContext, convId: string, b:
   return storeOutbound(deps, a, c, ch, opts, { kind: "text", text }, () => adapter.sendText(creds, c.contactExternalId, text));
 }
 
-export async function listTemplates(deps: Deps, a: AuthContext, convId: string): Promise<ChatTemplate[]> {
-  const { ch } = await openConversation(deps, a, convId);
-  if (ch.status !== "active") return [];
+async function fetchTemplates(adapter: ReturnType<typeof adapterFor>, creds: Awaited<ReturnType<typeof credentialsOf>>): Promise<ChatTemplate[]> {
   try {
-    return await adapterFor(deps, ch.provider).listTemplates(await credentialsOf(deps, ch));
+    return await adapter.listTemplates(creds);
   } catch (e) {
     if (e instanceof ProviderError) throw new HttpError(502, "provider_refused", e.message);
     throw e;
   }
+}
+
+export async function listTemplates(deps: Deps, a: AuthContext, convId: string): Promise<ChatTemplate[]> {
+  const { ch } = await openConversation(deps, a, convId);
+  if (ch.status !== "active") return [];
+  return fetchTemplates(adapterFor(deps, ch.provider), await credentialsOf(deps, ch));
 }
 
 export async function sendTemplate(deps: Deps, a: AuthContext, convId: string, b: { name: string; language: string; params: string[] }, opts: SendOpts = {}) {
@@ -355,7 +359,7 @@ export async function sendTemplate(deps: Deps, a: AuthContext, convId: string, b
   if (ch.status !== "active") throw new HttpError(409, "channel_disconnected", "This channel is disconnected. An admin can reconnect it in Settings.");
   const adapter = adapterFor(deps, ch.provider);
   const creds = await credentialsOf(deps, ch);
-  const tpl = (await adapter.listTemplates(creds)).find((t) => t.name === b.name && t.language === b.language);
+  const tpl = (await fetchTemplates(adapter, creds)).find((t) => t.name === b.name && t.language === b.language);
   if (!tpl) throw new HttpError(422, "validation_failed", "That template is not approved for this number.");
   if (b.params.length !== tpl.params || b.params.some((p) => !p.trim())) throw new HttpError(422, "validation_failed", `Fill in all ${tpl.params} blanks in the template.`);
   const values = b.params.map((p) => p.trim());

@@ -93,7 +93,7 @@ export async function ensurePlatformDomain(deps: Deps, name: string) {
   // in their hands (and their delete would cascade). Refuse loudly; support releases the name, the squatter's data stays.
   if (existing && existing.orgId !== PLATFORM_ORG) throw new HttpError(409, "platform_domain_taken", `${name} is held by a workspace, so it can't be used for shared addresses. Contact support.`);
   if (existing) return existing;
-  await deps.db.insert(organizations).values({ id: PLATFORM_ORG, name: "Multies platform", slug: "mymail-platform" }).onConflictDoNothing();
+  await deps.db.insert(organizations).values({ id: PLATFORM_ORG, name: "Multies platform", slug: "multies-platform" }).onConflictDoNothing();
   const { publicKeyB64, privateKeyPem } = await generateDkimKeyPair();
   const id = newId("dom");
   const now = deps.now();
@@ -120,12 +120,15 @@ export async function freeAddressInfo(deps: Deps, auth: Pick<AuthContext, "orgId
     ? await deps.db.select({ id: mailboxes.id, address: mailboxes.address, displayName: mailboxes.displayName }).from(mailboxes)
       .where(and(eq(mailboxes.orgId, auth.orgId), eq(mailboxes.domainId, row.id), eq(mailboxes.kind, "person")))
     : [];
+  const isDemo = !!org?.isDemo;
   const canClaim = !auth.role || isWorkspaceAdminRole(auth.role);
   return {
     enabled: true as const,
     domain,
     dailySends: deps.config.freeMail.dailySends,
-    available: !org?.isDemo && canClaim,
+    available: !isDemo && canClaim,
+    isDemo,
+    canClaim,
     suggestion: suggestFreeLocalPart(auth.name, org?.name ?? "", auth.email),
     addresses: taken,
   };

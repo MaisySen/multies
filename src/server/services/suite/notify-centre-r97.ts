@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, gt, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { notificationPrefs, notifications, users } from "../../db/schema";
+import { members, notificationPrefs, notifications, users } from "../../db/schema";
 import { registerJob } from "../jobs";
 import { sendSystemEmail } from "../system-mail";
 import { CATEGORIES, categoryOf, linkFor, LOST_MAIL_TITLE, lostMailNotifications, mergePrefs, type Category } from "./notify";
@@ -28,7 +28,12 @@ interface MailJob { orgId: string; userId: string; type: string; entityType: str
 
 registerJob("notify.mail", async (deps, payload) => {
   const p = payload as MailJob;
-  const user = await deps.db.select({ email: users.email }).from(users).where(eq(users.id, p.userId)).get();
+  const user = await deps.db
+    .select({ email: users.email })
+    .from(users)
+    .innerJoin(members, and(eq(members.userId, users.id), eq(members.organizationId, p.orgId)))
+    .where(eq(users.id, p.userId))
+    .get();
   if (!user?.email) return;
   const label = CATEGORY_TITLES[categoryOf(p.type)];
   const who = p.actorName ? `${p.actorName}: ` : "";
@@ -71,7 +76,12 @@ export async function sendDigest(deps: Deps, row: { userId: string; orgId: strin
   }
   const total = [...by.values()].reduce((s, l) => s + l.length, 0);
   if (!total) return 0;
-  const user = await deps.db.select({ email: users.email }).from(users).where(eq(users.id, row.userId)).get();
+  const user = await deps.db
+    .select({ email: users.email })
+    .from(users)
+    .innerJoin(members, and(eq(members.userId, users.id), eq(members.organizationId, row.orgId)))
+    .where(eq(users.id, row.userId))
+    .get();
   if (!user?.email) return 0;
   let budget = DIGEST_MAX_ITEMS;
   const groups = CATEGORIES.filter((c) => by.has(c)).map((c) => {

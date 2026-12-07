@@ -18,7 +18,7 @@ import { isKnownPage } from "@/shared/known-routes";
 
 afterEach(() => nav.setNavModel(false));
 
-const FLAGS: NavFlagKey[] = ["sites", "tools", "files", "scheduling", "operator", "flows", "socialP2", "helpCenter", "socialP2b", "docsPlus"];
+const FLAGS: NavFlagKey[] = ["sites", "tools", "files", "scheduling", "operator", "flows", "socialP2", "helpCenter", "socialP2b", "docsPlus", "workspaceAi"];
 /** Every switch combination would be 1024 cases; all off, all on, each one alone and each one missing covers every page rule. */
 const COMBOS: NavFlagSet[] = [
   {}, Object.fromEntries(FLAGS.map((f) => [f, true])),
@@ -32,7 +32,7 @@ function oldPhoneList(flags: NavFlagSet): string[] {
   const block = src.slice(src.indexOf("const nav: NavItem[] = ["), src.indexOf("];", src.indexOf("const nav: NavItem[] = [")));
   const tos = [...block.matchAll(/to: "([^"]+)"/g)].map((m) => m[1]);
   expect(tos.length).toBeGreaterThan(20);
-  return [...tos, ...(flags.tools ? ["/app/tools"] : []), ...(flags.files ? ["/app/files"] : []), ...(flags.scheduling ? ["/app/scheduling"] : []), ...(flags.operator ? ["/console"] : [])]; // OPS1: the operator console moved from /app/admin
+  return [...tos, ...(flags.workspaceAi ? ["/app/ai"] : []), ...(flags.tools ? ["/app/tools"] : []), ...(flags.files ? ["/app/files"] : []), ...(flags.scheduling ? ["/app/scheduling"] : []), ...(flags.operator ? ["/console"] : [])]; // OPS1: the operator console moved from /app/admin
 }
 const settingsPanes = (groups: typeof SETTINGS_GROUPS, flags: NavFlagSet) => groups.flatMap((g) => g.items).map((p) => p.to).filter((to) => to !== "/console" || !!flags.operator); // OPS1
 

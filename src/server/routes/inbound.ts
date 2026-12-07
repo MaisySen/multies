@@ -79,7 +79,7 @@ async function deliverSigned(deps: Deps, body: Uint8Array<ArrayBuffer>, from: st
 export function inboundKeyRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
-    .get("/", async (c) => c.json({ keys: await listInboundKeys(c.var.deps, c.var.auth.orgId) }))
+    .get("/", requireAdmin, async (c) => c.json({ keys: await listInboundKeys(c.var.deps, c.var.auth.orgId) }))
     .post("/", requireAdmin, async (c) => {
       const { auth, deps } = c.var;
       const key = await createInboundKey(deps, auth.orgId);

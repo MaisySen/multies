@@ -41,7 +41,8 @@ export function checkCsvUrl(raw: string): string {
   if (!isPublicHost(u.hostname) || /(^|\.)(local|internal|localhost|lan|home|corp)$/i.test(u.hostname)) throw bad("The link must point to a public address.");
   const sheet = u.hostname === "docs.google.com" && u.pathname.match(/^\/spreadsheets\/d\/([A-Za-z0-9_-]+)/);
   if (sheet && !u.pathname.includes("/export") && !u.pathname.includes("/pub")) {
-    const gid = u.searchParams.get("gid") ?? (u.hash.match(/gid=(\d+)/)?.[1] ?? "0");
+    const queryGid = u.searchParams.get("gid");
+    const gid = queryGid && /^\d+$/.test(queryGid) ? queryGid : (u.hash.match(/gid=(\d+)/)?.[1] ?? "0");
     return `https://docs.google.com/spreadsheets/d/${sheet[1]}/export?format=csv&gid=${gid}`;
   }
   return u.toString();

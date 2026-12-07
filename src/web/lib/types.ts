@@ -79,6 +79,8 @@ export interface PublicConfig {
   teamaiTd8?: boolean;
   /** TD10: CRM suggestions, saved analyses, shortcut switch (CRM_TD10). */
   crmTd10?: boolean;
+  /** R120: Client portals in Contacts and public portal pages. */
+  clientPortal?: boolean;
   portalTd9?: boolean;
   /** VID1: owners and admins can save a video of the whole call on their own device. */
   videoRecVid1?: boolean;

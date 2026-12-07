@@ -134,6 +134,8 @@ export async function inviteGuest(deps: Deps, actor: SuiteActor, projectId: stri
       if (Number.isNaN(parsed.getTime()) || parsed <= now) throw badRequest("Guest access expiry must be a future date.");
       expiresAt = parsed;
     }
+  } else if (existing?.expiresAt && existing.expiresAt <= now) {
+    expiresAt = null;
   }
   const by = createdBy(actor);
   const values = {
@@ -321,7 +323,7 @@ export async function resolveGuest(deps: Deps, cookie: string | undefined): Prom
   const now = deps.now();
   if (g.expiresAt && g.expiresAt <= now) return null;
   // R41: a later device's session (id.nonce.signature) or the first device's stored one (id.secret).
-  if (sig ? !safeEqual(sig, await deviceSig(deps, g.id, secret, g.sessionHash)) : g.sessionHash !== await sha256Hex(secret)) return null;
+  if (sig ? !safeEqual(sig, await deviceSig(deps, g.id, secret, g.sessionHash)) : !safeEqual(g.sessionHash, await sha256Hex(secret))) return null;
   if (!g.lastSeenAt || now.getTime() - g.lastSeenAt.getTime() > 3_600_000) await deferrableWrite(deps, "last_seen", `guest:${g.id}`, () => deps.db.update(projectGuests).set({ lastSeenAt: now }).where(eq(projectGuests.id, g.id))); // R32: deferrable
   return { guest: g, actor: { orgId: g.orgId, userId: "", email: g.email, name: `${g.name || g.email} (guest)`, role: "member" } };
 }

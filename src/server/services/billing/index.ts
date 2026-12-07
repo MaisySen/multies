@@ -450,6 +450,7 @@ export async function listInvoices(deps: Deps, orgId: string) {
  * mirrors the subscription right away, so the plan changes without waiting for a webhook.
  */
 export async function confirmCheckout(deps: Deps, auth: AuthContext, sessionId: string) {
+  assertOwner(auth);
   const stripe = await client(deps);
   const session = await stripe.checkout.sessions.retrieve(sessionId);
   const sessionOrg = session.metadata?.orgId ?? session.client_reference_id;

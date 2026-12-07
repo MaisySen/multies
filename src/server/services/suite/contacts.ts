@@ -199,10 +199,12 @@ export async function listContacts(deps: Deps, orgId: string, q: { q?: string; c
   if (q.lastOlderThanDays) conds.push(sql`(${contacts.lastContactAt} is null or ${contacts.lastContactAt} < ${deps.now().getTime() - q.lastOlderThanDays * day})`);
   if (q.hasOpenDeal) conds.push(sql`exists (select 1 from ${deals} where ${deals.contactId} = ${contacts.id} and ${deals.deletedAt} is null and ${deals.stage} not in ('won','lost'))`);
   if (q.q) conds.push(containsAny([contacts.name, contacts.email], q.q));
+  const limit = Math.max(1, Math.min(q.limit !== undefined && Number.isFinite(q.limit) ? Math.trunc(q.limit) : 100, 500));
+  const offset = Math.max(0, q.offset !== undefined && Number.isFinite(q.offset) ? Math.trunc(q.offset) : 0);
   // One round trip for the page with its companies, and the count beside it.
   const [rows, total] = await Promise.all([
     deps.db.select({ c: contacts, co: companies }).from(contacts).leftJoin(companies, eq(companies.id, contacts.companyId)).where(and(...conds))
-      .orderBy(sql`${contacts.lastContactAt} desc nulls last`, asc(contacts.email)).limit(Math.min(q.limit ?? 100, 500)).offset(q.offset ?? 0),
+      .orderBy(sql`${contacts.lastContactAt} desc nulls last`, asc(contacts.email)).limit(limit).offset(offset),
     deps.db.select({ n: sql<number>`count(*)` }).from(contacts).where(and(...conds)).get(),
   ]);
   return { contacts: rows.map((r) => presentContact(r.c, r.co)), total: Number(total?.n ?? rows.length) };

@@ -622,7 +622,8 @@ export async function postDraft(deps: Deps, a: A, id: string, input: Record<stri
   const [ch] = await deps.db.all<{ kind: string }>(sql`select kind from chat_channels where id = ${c} and org_id = ${a.orgId} limit 1`);
   if (!ch || ch.kind !== "channel") throw notFound("Channel");
   const m = await postMessage(deps, a, c, { body: r.result.slice(0, CAP.draftChars) });
-  await deps.db.run(sql`update teamai_runs set review_status = 'approved', reviewed_by = ${a.userId}, reviewed_at = ${deps.now().getTime()} where id = ${r.id}`);
+  await deps.db.run(sql`update teamai_runs set review_status = 'approved', reviewed_by = ${a.userId}, reviewed_at = ${deps.now().getTime()}, message_id = ${m.id} where id = ${r.id} and org_id = ${a.orgId}`);
+  await audit(deps.db, { orgId: a.orgId, actorUserId: a.userId, actorEmail: a.email, action: "teamai.run_approved", targetType: "teamai_run", targetId: r.id });
   return { messageId: m.id };
 }
 

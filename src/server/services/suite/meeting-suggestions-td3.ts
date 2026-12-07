@@ -9,7 +9,7 @@
  * call, and the manual path (select text, make task) works with AI on or off.
  * Privacy: transcript, notes, titles and quotes never reach logs or Sentry; logs carry ids, counts and status only.
  */
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { docs, meetingRecordings, meetingSuggestions, members, users } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
@@ -126,7 +126,7 @@ export async function meetingSuggestionsView(deps: Deps, a: SuiteActor, meetingI
     attendees(deps, a.orgId, m, people),
     deps.db.select({ id: meetingRecordings.id, startedAt: meetingRecordings.startedAt, status: meetingRecordings.status, transcript: meetingRecordings.transcript })
       .from(meetingRecordings).where(and(eq(meetingRecordings.orgId, a.orgId), eq(meetingRecordings.meetingId, meetingId))).orderBy(desc(meetingRecordings.startedAt)).limit(20),
-    m.docId ? deps.db.select({ text: docs.plainText }).from(docs).where(and(eq(docs.orgId, a.orgId), eq(docs.id, m.docId))).get() : Promise.resolve(undefined),
+    m.docId ? deps.db.select({ text: docs.plainText }).from(docs).where(and(eq(docs.orgId, a.orgId), eq(docs.id, m.docId), isNull(docs.deletedAt))).get() : Promise.resolve(undefined),
     aiGateView(deps, a.orgId),
   ]);
   return {
@@ -146,7 +146,7 @@ export async function sourceText(deps: Deps, a: SuiteActor, meetingId: string, s
   const m = await getMeeting(deps, a, meetingId);
   if (src.source === "notes") {
     if (!m.docId) return { source: "notes" as const, sourceId: null, text: "" };
-    const d = await deps.db.select({ text: docs.plainText }).from(docs).where(and(eq(docs.orgId, a.orgId), eq(docs.id, m.docId))).get();
+    const d = await deps.db.select({ text: docs.plainText }).from(docs).where(and(eq(docs.orgId, a.orgId), eq(docs.id, m.docId), isNull(docs.deletedAt))).get();
     return { source: "notes" as const, sourceId: m.docId, text: (d?.text ?? "").slice(0, PASTED_MAX) };
   }
   const where = [eq(meetingRecordings.orgId, a.orgId), eq(meetingRecordings.meetingId, meetingId)];

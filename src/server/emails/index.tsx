@@ -6,6 +6,7 @@
 import { Body, Button, Column, Container, Head, Heading, Hr, Html, Img, Link, Preview, Row, Section, Text } from "@react-email/components";
 import { render } from "@react-email/render";
 import type { ReactNode } from "react";
+import { isWorkspaceRole, ROLE_META } from "@/shared/roles";
 
 const brand = "#0071E3";
 const font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif";
@@ -81,10 +82,15 @@ export function Reset(p: { brand: Brand; email: string; url: string }) {
   );
 }
 
+function inviteRolePhrase(role: string): string {
+  const label = isWorkspaceRole(role) ? ROLE_META[role].label.toLowerCase() : "member";
+  return /^[aeiou]/.test(label) ? `an ${label}` : `a ${label}`;
+}
+
 export function Invite(p: { brand: Brand; inviter: string; inviterEmail: string; workspace: string; role: string; url: string }) {
   return (
     <Layout brand={p.brand} preview={`${p.inviter} invited you to ${p.workspace}`} title={`Join ${p.workspace}`} action={{ label: "Accept invitation", url: p.url }} reason="You received this because a workspace owner invited you to">
-      <Text style={s.p}>{p.inviter} ({p.inviterEmail}) invited you to the {p.workspace} workspace as {p.role === "admin" ? "an admin" : "a member"}.</Text>
+      <Text style={s.p}>{p.inviter} ({p.inviterEmail}) invited you to the {p.workspace} workspace as {inviteRolePhrase(p.role)}.</Text>
       <Text style={s.p}>The invitation expires in 7 days.</Text>
     </Layout>
   );

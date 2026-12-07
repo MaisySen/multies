@@ -40,6 +40,7 @@ export function serverNavFlags(deps: NavDeps, who: NavWho): NavFlagSet & { socia
     helpCenter: on("helpCenter"),
     docsPlus: on("docsPlus"),
     sites: on("sites"), // shown only once the workspace has a site: see whenUsed
+    workspaceAi: on("askR110") || on("teamaiTd8"),
     social: who.role === "owner" || who.role === "admin" || on("socialP2"),
   };
 }

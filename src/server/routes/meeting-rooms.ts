@@ -55,9 +55,9 @@ const RoomLobbyDecideBody = z.object({
 export function meetingRoomRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
-    .get("/", async (c) => c.json({ rooms: await listMeetingRooms(c.var.deps, c.var.auth.orgId, { unitId: c.req.query("unitId") || undefined }) }))
+    .get("/", async (c) => c.json({ rooms: await listMeetingRooms(c.var.deps, c.var.auth.orgId, { unitId: c.req.query("unitId") || undefined }, c.var.auth) }))
     .post("/", async (c) => c.json({ room: await createMeetingRoom(c.var.deps, c.var.auth, await parseBody(c, RoomCreateBody)) }, 201))
-    .get("/:id", async (c) => c.json({ room: await getMeetingRoom(c.var.deps, c.var.auth.orgId, c.req.param("id")) }))
+    .get("/:id", async (c) => c.json({ room: await getMeetingRoom(c.var.deps, c.var.auth.orgId, c.req.param("id"), c.var.auth) }))
     .patch("/:id", async (c) => c.json({ room: await updateMeetingRoom(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, RoomPatchBody)) }))
     .delete("/:id", async (c) => c.json(await deleteMeetingRoom(c.var.deps, c.var.auth, c.req.param("id"))))
     .get("/:id/lobby", async (c) => c.json(await listRoomLobby(c.var.deps, c.var.auth, c.req.param("id"))))

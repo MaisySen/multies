@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Deps } from "../context";
+import { HttpError } from "../lib/errors";
 import type { SuiteActor } from "../services/suite/common";
 import { getBacklinks, getDocTree, MAX_DEPTH, moveDoc, type TreeNode } from "../services/suite/doc-tree";
 import { resolveTaskId } from "../services/suite/tasks";
@@ -35,7 +36,7 @@ export function registerR24DocTools(server: McpServer, deps: Deps, actor: Scoped
     inputSchema: { docId: z.string().min(1).max(64), parentId: z.string().min(1).max(64).nullable().optional(), beforeId: z.string().min(1).max(64).optional(), afterId: z.string().min(1).max(64).optional() },
   }, tool(async (x: { docId: string; parentId?: string | null; beforeId?: string; afterId?: string }) => {
     writable();
-    if (x.beforeId && x.afterId) throw new Error("Send beforeId or afterId, not both.");
+    if (x.beforeId && x.afterId) throw new HttpError(422, "validation_failed", "Send beforeId or afterId, not both.");
     return moveDoc(deps, a, x.docId, { parentId: x.parentId, beforeId: x.beforeId, afterId: x.afterId });
   }) as never);
 

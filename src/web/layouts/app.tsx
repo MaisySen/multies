@@ -96,7 +96,6 @@ const nav: NavItem[] = [
   { to: "/app/triage", label: "Triage", icon: IconTodo, group: "work" },
   { to: "/app/docs", label: "Docs", icon: IconDocs, group: "work" },
   { to: "/app/social", label: "Social", icon: IconMegaphone, group: "work" }, // P1 layout: posting left Settings
-  { to: "/app/ai", label: "Workspace AI", icon: IconAgent, group: "work" },
   { to: "/app/agents", label: "Agents", icon: IconAgent, group: "work" }, // P1 layout: a daily tool, not a setting
   { to: "/app/meetings", label: "Meetings", icon: IconVideo, group: "work" },
   { to: "/app/goals", label: "Goals", icon: IconTarget, group: "work" },
@@ -137,6 +136,7 @@ const withTools = (items: NavItem[], files = false): NavItem[] => items.flatMap(
 /** The booking page sits under Meetings when the server has scheduling switched on. */
 /** TD6: One inbox sits above Notifications in the phone drawer while INBOX_TD6 is on. */
 const withOneInbox = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/notifications" ? [{ to: ONE_INBOX_PATH, label: "One inbox", icon: IconLayers, group: "work" as const }, n] : [n])) : items);
+const withWorkspaceAi = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/agents" ? [{ to: "/app/ai", label: "Workspace AI", icon: IconAgent, group: "work" as const }, n] : [n])) : items);
 const withScheduling: NavItem[] = nav.flatMap((n) => (n.to === "/app/meetings" ? [n, { to: "/app/scheduling", label: "Booking page", icon: IconCalendarClock, group: "work" as const }] : [n]));
 
 const DRAWER_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -342,9 +342,7 @@ export function AppLayout() {
   }
   const { user, organization } = me.data;
   const signOutLocal = async (target: string) => {
-    await leaveCallForAccountChange();
-    await clearOfflineData();
-    try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ }
+    await leaveCallForAccountChange(); await clearOfflineData(); try { await (await authClientModule()).authClient.signOut(); } catch { /* already signed out */ }
     await clearOfflineData();
     qc.clear();
     navigate(target);
@@ -487,7 +485,7 @@ export function AppLayout() {
   // R79: the desktop shell: icon rail, a resizable sidebar for the open section (Cmd or Ctrl + backslash folds it),
   // and a top bar with breadcrumbs, search, Create and View. Tablets and phones keep their own bars (R46).
   const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && !!sitesUse.data?.inUse, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
-    helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices };
+    helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices, workspaceAi: !!config.data?.askR110 || !!config.data?.teamaiTd8 };
   const sections = visibleSections(navFlags);
   const section = sectionFor(loc.pathname, sections);
   const navCounts: NavCounts = {
@@ -532,7 +530,7 @@ export function AppLayout() {
         <Suspense fallback={null}><MoreSheet sections={sections} counts={navCounts} active={section.id} canPost={navFlags.social} onNavigate={() => setDrawer(false)} /></Suspense>
       ) : (
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" aria-label={tr("shell.app")}>
-        {navGroups(withOneInbox(!!config.data?.inboxTd6, ([...((config.data?.tools ? (x: NavItem[]) => withTools(x, !!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus) : (x: NavItem[]) => x)(config.data?.scheduling ? withScheduling : nav)), ...(me.data?.user.platformAdmin ? [{ to: "/console", label: "Operator", icon: IconShield, end: false, group: "admin" as const }] : [])] as NavItem[]))).map(({ group, items }, gi) => (
+        {navGroups(withWorkspaceAi(navFlags.workspaceAi, withOneInbox(!!config.data?.inboxTd6, ([...((config.data?.tools ? (x: NavItem[]) => withTools(x, !!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus) : (x: NavItem[]) => x)(config.data?.scheduling ? withScheduling : nav)), ...(me.data?.user.platformAdmin ? [{ to: "/console", label: "Operator", icon: IconShield, end: false, group: "admin" as const }] : [])] as NavItem[])))).map(({ group, items }, gi) => (
           <div key={group} className={cn(gi > 0 && "pt-4 max-lg:pt-5")}>
           <div data-testid="nav-group" className="px-2.5 pb-1 text-[11.5px] font-semibold text-subtle max-lg:pb-1.5 max-lg:text-[12px] max-lg:uppercase max-lg:tracking-[0.05em]">{tl("nav", GROUP_LABEL[group])}</div>
           {/* R46 mobile: on a phone each group is one rounded card, like the system settings lists. */}

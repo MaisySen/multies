@@ -59,15 +59,26 @@ async function bumpDay(db: DB, orgId: string, t: number) {
     on conflict(org_id, kind) do update set n = case when report_day.day = ${day} then report_day.n + 1 else 1 end, day = ${day}`);
 }
 
+async function sendEmailChecked(deps: Deps, msg: { to: string; orgId: string; subject: string; text: string; action?: { label: string; url: string } }, where: string): Promise<{ mailed: boolean; detail?: string }> {
+  try {
+    const { sendSystemEmail } = await import("../system-mail");
+    const res = await sendSystemEmail(deps, msg);
+    const mailed = res.delivered || (deps.outbound.name === "log" && res.via === "none" && res.detail === "External email delivery isn't available yet.");
+    return mailed ? { mailed: true } : { mailed: false, detail: res.detail || "Could not send email." };
+  } catch (err) {
+    deps.reportError?.(err, { where });
+    return { mailed: false, detail: "Could not send email." };
+  }
+}
+
 async function sendVerify(deps: Deps, r: { orgId: string; email: string; type: DataRequestType; token: string; workspace: string }) {
   const url = `${deps.config.appUrl}/data-request/verify/${r.token}`;
   const what = r.type === "export" ? "a copy of" : "deletion of";
-  const { sendSystemEmail } = await import("../system-mail");
-  await sendSystemEmail(deps, {
+  return sendEmailChecked(deps, {
     to: r.email, orgId: r.orgId, subject: `Confirm your data request to ${r.workspace}`,
     text: `Someone asked ${r.workspace} for ${what} the data it holds about this email address.\n\nIf that was you, confirm it here (the link works for 48 hours):\n${url}\n\nIf it wasn't you, ignore this email and nothing happens.`,
     action: { label: "Confirm my request", url },
-  }).catch((err) => deps.reportError?.(err, { where: "data_request_verify_email" }));
+  }, "data_request_verify_email");
 }
 
 async function orgName(db: DB, orgId: string) {
@@ -84,8 +95,8 @@ async function create(deps: Deps, orgId: string, body: { email: string; type: Da
   await deps.db.run(sql`insert into data_requests (id, org_id, email, type, status, source, created_by, verify_hash, verify_expires_at, due_at, created_at, updated_at)
     values (${id}, ${orgId}, ${email}, ${body.type}, 'unverified', ${source}, ${actor?.userId ?? null}, ${await sha256Hex(token)}, ${t + L.verifyMs}, ${dataDueAt(t)}, ${t}, ${t})`);
   await log(deps.db, { orgId, requestId: id, actor, action: source === "public" ? "requested" : "entered", kinds: [...DATA_KINDS], t });
-  await sendVerify(deps, { orgId, email, type: body.type, token, workspace: await orgName(deps.db, orgId) });
-  return id;
+  const mail = await sendVerify(deps, { orgId, email, type: body.type, token, workspace: await orgName(deps.db, orgId) });
+  return { id, mail };
 }
 
 // ------------------------------------------------------------------ public
@@ -142,8 +153,8 @@ export async function setSettings(deps: Deps, a: Actor, body: { publicEnabled: b
 
 export async function adminCreate(deps: Deps, a: Actor, body: { email: string; type: DataRequestType }) {
   assertAdmin(a); await assertOrg(deps, a.orgId);
-  const id = await create(deps, a.orgId, body, "admin", a);
-  return getRequest(deps, a, id);
+  const { id, mail } = await create(deps, a.orgId, body, "admin", a);
+  return { ...(await getRequest(deps, a, id)), mailed: mail.mailed, ...(mail.detail ? { mailDetail: mail.detail } : {}) };
 }
 
 export async function listRequests(deps: Deps, a: Actor) {
@@ -247,18 +258,18 @@ export async function sendDownloadLink(deps: Deps, a: Actor, id: string) {
   assertReady(r, t);
   if (r.type !== "export") throw new HttpError(409, "not_export", "Download links are for export requests.");
   const token = randomToken(24);
-  await deps.db.run(sql`update data_requests set download_hash = ${await sha256Hex(token)}, download_expires_at = ${t + L.downloadMs}, status = 'done', done_at = ${t}, updated_at = ${t} where id = ${id}`);
-  const m = await findMatches(deps.db, a.orgId, r.email);
-  await log(deps.db, { orgId: a.orgId, requestId: id, actor: a, action: "download_link_sent", kinds: [...DATA_KINDS], counts: countsOf(m), t });
   const url = `${deps.config.appUrl}/data-request/download/${token}`;
   const ws = await orgName(deps.db, a.orgId);
-  const { sendSystemEmail } = await import("../system-mail");
-  await sendSystemEmail(deps, {
+  const mail = await sendEmailChecked(deps, {
     to: r.email, orgId: a.orgId, subject: `Your data from ${ws}`,
     text: `Here is a copy of the data ${ws} holds about you, as a ZIP file (JSON and CSV).\n\nDownload it here (the link works for 7 days):\n${url}`,
     action: { label: "Download my data", url },
-  }).catch((err) => deps.reportError?.(err, { where: "data_request_download_email" }));
-  return getRequest(deps, a, id);
+  }, "data_request_download_email");
+  if (!mail.mailed) throw new HttpError(502, "email_failed", mail.detail ?? "Could not email the download link. Please try again or download the ZIP.");
+  await deps.db.run(sql`update data_requests set download_hash = ${await sha256Hex(token)}, download_expires_at = ${t + L.downloadMs}, status = 'done', done_at = ${t}, updated_at = ${t} where id = ${id}`);
+  const m = await findMatches(deps.db, a.orgId, r.email);
+  await log(deps.db, { orgId: a.orgId, requestId: id, actor: a, action: "download_link_sent", kinds: [...DATA_KINDS], counts: countsOf(m), t });
+  return { ...(await getRequest(deps, a, id)), mailed: true };
 }
 
 export async function publicDownload(deps: Deps, token: string) {
@@ -304,10 +315,11 @@ export async function deleteData(deps: Deps, a: Actor, id: string, body: { confi
   await log(deps.db, { orgId: a.orgId, requestId: id, actor: a, action: "deleted", kinds, counts, t });
   const ws = await orgName(deps.db, a.orgId);
   const lines = kinds.map((k) => `${DATA_KIND_LABELS[k]}: ${counts[k] ?? 0}`).join("\n");
-  const { sendSystemEmail } = await import("../system-mail");
-  await sendSystemEmail(deps, { to: email, orgId: a.orgId, subject: `Your data was deleted from ${ws}`, text: `As you asked, ${ws} deleted the data it held about this email address.\n\n${lines}` })
-    .catch((err) => deps.reportError?.(err, { where: "data_request_deleted_email" }));
-  return getRequest(deps, a, id);
+  const mail = await sendEmailChecked(deps, {
+    to: email, orgId: a.orgId, subject: `Your data was deleted from ${ws}`,
+    text: `As you asked, ${ws} deleted the data it held about this email address.\n\n${lines}`,
+  }, "data_request_deleted_email");
+  return { ...(await getRequest(deps, a, id)), mailed: mail.mailed, ...(mail.detail ? { mailDetail: mail.detail } : {}) };
 }
 
 export async function cancelRequest(deps: Deps, a: Actor, id: string) {
@@ -324,8 +336,9 @@ export async function resendVerify(deps: Deps, a: Actor, id: string) {
   const t = now(deps);
   if (r.status !== "unverified") throw new HttpError(409, "not_waiting", "This request isn't waiting for an email check.");
   const token = randomToken(24);
+  const mail = await sendVerify(deps, { orgId: a.orgId, email: r.email, type: r.type, token, workspace: await orgName(deps.db, a.orgId) });
+  if (!mail.mailed) throw new HttpError(502, "email_failed", mail.detail ?? "Could not send the confirmation email. Please try again.");
   await deps.db.run(sql`update data_requests set verify_hash = ${await sha256Hex(token)}, verify_expires_at = ${t + L.verifyMs}, updated_at = ${t} where id = ${id}`);
   await log(deps.db, { orgId: a.orgId, requestId: id, actor: a, action: "check_resent", t });
-  await sendVerify(deps, { orgId: a.orgId, email: r.email, type: r.type, token, workspace: await orgName(deps.db, a.orgId) });
-  return getRequest(deps, a, id);
+  return { ...(await getRequest(deps, a, id)), mailed: true };
 }

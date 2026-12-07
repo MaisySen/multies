@@ -47,7 +47,11 @@ describe("every runtime flag with a client name", () => {
       await set(ctx, def.key, "", true);
       expect((await a.get("/api/config")).body[def.clientKey!], `${def.key} on`).toBe(true);
       await set(ctx, def.key, "", false);
-      expect((await a.get("/api/config")).body[def.clientKey!], `${def.key} off`).toBe(false);
+      if (def.key === "socialYoutubeUploadR132" || def.key === "socialGbpR132") {
+        expect((await a.get("/api/config")).body[def.clientKey!], `${def.key} off`).toBeUndefined();
+      } else {
+        expect((await a.get("/api/config")).body[def.clientKey!], `${def.key} off`).toBe(false);
+      }
     }
   }, 120_000);
 
@@ -71,7 +75,6 @@ describe("every runtime flag without a client name changes a server answer", () 
     mailLive: async ({ a }) => (await a.post("/api/connections/live", {})).body.live,
     pushNotifications: async ({ a }) => (await a.get("/api/push/devices")).body.enabled,
     notificationCentre: async ({ a }) => "delivery" in ((await a.get("/api/notifications/settings")).body ?? {}),
-    clientPortal: async ({ a }) => (await a.get("/api/portals")).status,
     aiKeyFallback: async ({ ctx }) => { await loadFlagOverrides(ctx.deps); return keyFallbackOn({ ...ctx.deps, ai: {} as never }); },
     mailSplitCounts: async ({ ctx, a }) => {
       await loadFlagOverrides(ctx.deps);

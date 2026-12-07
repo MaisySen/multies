@@ -5,6 +5,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AppEnv } from "../context";
+import { parseBody } from "../middleware";
 import { scopeOf as suiteScopeOf } from "../services/suite/common";
 import { createSplit, deleteSplit, getSplit, listSplits, previewSplit, reorderSplits, splitTabs, updateSplit, type SplitActor } from "../services/mail/splits";
 import { getMailPrefs, readStatusOf, setMailPrefs } from "../services/mail/read-status";
@@ -23,8 +24,7 @@ const MailboxQ = z.object({ mailboxId: z.string().max(64).optional().openapi({ p
 const actor = (c: Context<AppEnv>) => c.var.auth as unknown as SplitActor & { role?: WorkspaceRole };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const send = (c: Context<AppEnv>, data: unknown, status: 200 | 201 = 200) => c.json(data as any, status) as any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const jsonBody = async (c: Context<AppEnv>, schema: { parse: (v: unknown) => any }) => schema.parse(await c.req.json().catch(() => ({})));
+const jsonBody = parseBody;
 const pid = (c: Context<AppEnv>) => c.req.param("id") ?? "";
 // PRIV1b (P27): the suite rule, so an agent key gets its agent's mailboxes, not its creator's admin scope.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -27,6 +27,11 @@ import * as B from "../services/suite/data-requests-r112";
 import { DATA_KINDS, DATA_REQUEST_TYPES, REPORT_STATUSES, randomPreview } from "@/shared/reporting-r112";
 
 const Pid = z.string().min(8).max(40);
+const parsePid = (raw: string | undefined): string => {
+  const parsed = Pid.safeParse(raw);
+  if (!parsed.success) throw notFound("Page");
+  return parsed.data;
+};
 const NewReport = z.object({ what: z.string().max(25_000), when: z.string().max(500).optional(), where: z.string().max(500).optional(), who: z.string().max(2000).optional(), website: z.string().max(200).optional() }).strict();
 const Reader = z.object({ caseNo: z.string().max(40), token: z.string().max(200) }).strict();
 const Reply = Reader.extend({ text: z.string().max(12_000) }).strict();
@@ -66,9 +71,9 @@ function zipResponse(z: { zip: Uint8Array; name: string }) {
 export function reportPublicRoutes() {
   return new Hono<AppEnv>()
     .use("*", async (c, next) => { if (!A.reportingOn(c.var.deps)) throw notFound("Page"); await next(); noStore(c); c.res.headers.delete("set-cookie"); })
-    .get("/:pid", async (c) => c.json(await A.publicChannel(c.var.deps, Pid.parse(c.req.param("pid")))))
+    .get("/:pid", async (c) => c.json(await A.publicChannel(c.var.deps, parsePid(c.req.param("pid")))))
     .post("/:pid/cases", async (c) => {
-      const pid = Pid.parse(c.req.param("pid"));
+      const pid = parsePid(c.req.param("pid"));
       const { body, files } = await readWithFiles(c, NewReport);
       // The hidden trap field: a person never fills it. The answer looks the same, and nothing is kept.
       if (body.website) return c.json(randomPreview());
@@ -76,16 +81,16 @@ export function reportPublicRoutes() {
     })
     .post("/:pid/login", async (c) => {
       const b = await parseBody(c, z.object({ caseNo: z.string().max(40), passphrase: z.string().max(200) }).strict());
-      return c.json(await A.reporterLogin(c.var.deps, Pid.parse(c.req.param("pid")), b.caseNo, b.passphrase));
+      return c.json(await A.reporterLogin(c.var.deps, parsePid(c.req.param("pid")), b.caseNo, b.passphrase));
     })
-    .post("/:pid/thread", async (c) => { const b = await parseBody(c, Reader); return c.json(await A.reporterThread(c.var.deps, Pid.parse(c.req.param("pid")), b.caseNo, b.token)); })
+    .post("/:pid/thread", async (c) => { const b = await parseBody(c, Reader); return c.json(await A.reporterThread(c.var.deps, parsePid(c.req.param("pid")), b.caseNo, b.token)); })
     .post("/:pid/reply", async (c) => {
       const { body, files } = await readWithFiles(c, Reply);
-      return c.json(await A.reporterReply(c.var.deps, Pid.parse(c.req.param("pid")), body.caseNo, body.token, body.text, files));
+      return c.json(await A.reporterReply(c.var.deps, parsePid(c.req.param("pid")), body.caseNo, body.token, body.text, files));
     })
     .post("/:pid/file", async (c) => {
       const b = await parseBody(c, Reader.extend({ fileId: z.string().max(80) }).strict());
-      return fileResponse(await A.reporterFile(c.var.deps, Pid.parse(c.req.param("pid")), b.caseNo, b.token, b.fileId));
+      return fileResponse(await A.reporterFile(c.var.deps, parsePid(c.req.param("pid")), b.caseNo, b.token, b.fileId));
     });
 }
 
@@ -94,11 +99,11 @@ export function dataRequestPublicRoutes() {
     .use("*", async (c, next) => { if (!A.reportingOn(c.var.deps)) throw notFound("Page"); await next(); noStore(c); })
     .post("/verify", async (c) => c.json(await B.verifyRequest(c.var.deps, (await parseBody(c, z.object({ token: z.string().max(100) }).strict())).token)))
     .post("/download", async (c) => zipResponse(await B.publicDownload(c.var.deps, (await parseBody(c, z.object({ token: z.string().max(100) }).strict())).token)))
-    .get("/:pid", async (c) => c.json(await B.publicRequestPage(c.var.deps, Pid.parse(c.req.param("pid")))))
+    .get("/:pid", async (c) => c.json(await B.publicRequestPage(c.var.deps, parsePid(c.req.param("pid")))))
     .post("/:pid", async (c) => {
       const b = await parseBody(c, NewRequest);
       if (b.website) return c.json({ ok: true });
-      return c.json(await B.publicCreate(c.var.deps, Pid.parse(c.req.param("pid")), { email: b.email, type: b.type }));
+      return c.json(await B.publicCreate(c.var.deps, parsePid(c.req.param("pid")), { email: b.email, type: b.type }));
     });
 }
 

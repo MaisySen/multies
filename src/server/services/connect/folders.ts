@@ -11,6 +11,7 @@ import { badRequest } from "../../lib/errors";
 import { connectionFor, connectionSecret, imapConnector, type Connection } from ".";
 import { pickFolders, type RemoteFolder } from "./imap";
 import { classifyProblem, ConnectFailed } from "./problems";
+import { oauthAvailable } from "./oauth";
 import { FOLDER_LIST_TTL_MS, MAX_EXTRA_FOLDERS, parseState, syncedKeys, type SyncState } from "./sync";
 import type { ConnectPresetId } from "@/shared/mail-connect";
 
@@ -31,7 +32,7 @@ async function readList(deps: Deps, c: Connection): Promise<RemoteFolder[]> {
   try {
     session = await imapConnector(deps)({ host: c.imapHost, port: c.imapPort, security: c.imapSecurity }, { user: c.username, secret }, { allowSelfSigned: deps.config.mailConnect.allowSelfSigned });
   } catch (err) {
-    throw new ConnectFailed(classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost));
+    throw new ConnectFailed(classifyProblem(err, "imap", c.provider as ConnectPresetId, c.imapHost, { microsoftOauth: oauthAvailable(deps).includes("microsoft") }));
   }
   try { return (await session.listFolders()).filter((f) => !f.noSelect); } finally { await session.close().catch(() => undefined); }
 }

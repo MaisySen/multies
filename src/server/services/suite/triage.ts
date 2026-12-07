@@ -169,10 +169,16 @@ export async function declineTriage(deps: Deps, actor: SuiteActor, id: string, i
   const t = await pendingRow(deps, actor, id);
   const now = deps.now();
   const reason = (input.reason ?? "").trim().slice(0, 500);
-  await deps.db.update(tasks).set({ deletedAt: now, triageState: null, triageSnoozedUntil: null, triageReason: reason || null, updatedAt: now, version: t.version + 1 }).where(eq(tasks.id, t.id));
+  const claimed = await deps.db
+    .update(tasks)
+    .set({ deletedAt: now, triageState: null, triageSnoozedUntil: null, triageReason: reason || null, updatedAt: now, version: sql`${tasks.version} + 1` })
+    .where(and(eq(tasks.id, t.id), eq(tasks.orgId, actor.orgId), eq(tasks.triageState, "pending"), isNull(tasks.deletedAt)))
+    .returning({ id: tasks.id, version: tasks.version });
+  if (!claimed.length) throw notFound();
+  const nextVersion = claimed[0].version;
   await removeChildren(deps, actor, t.id, now, opts); // AIS1 review: its subtasks go with it
   await recordWrite(deps, actor, {
-    entityType: "task", entityId: t.id, op: "delete", version: t.version + 1, verb: "triage_declined",
+    entityType: "task", entityId: t.id, op: "delete", version: nextVersion, verb: "triage_declined",
     data: { title: t.title, ...(reason ? { reason } : {}) }, event: "task.deleted", eventData: { id: t.id },
   });
   let reply: { sent: boolean; attempted?: boolean; to?: string; skipped?: string; detail?: string } = { sent: false };
@@ -205,6 +211,13 @@ export async function mergeTriage(deps: Deps, actor: SuiteActor, id: string, tar
   const target = await getTask(deps, actor, targetId);
   if (target.triage) throw new HttpError(422, "validation_failed", "Accept that item first, or merge into a task that isn't in Triage.");
   const now = deps.now();
+  const claimed = await deps.db
+    .update(tasks)
+    .set({ deletedAt: now, triageState: null, triageSnoozedUntil: null, duplicateOf: target.id, updatedAt: now, version: sql`${tasks.version} + 1` })
+    .where(and(eq(tasks.id, t.id), eq(tasks.orgId, actor.orgId), eq(tasks.triageState, "pending"), isNull(tasks.deletedAt)))
+    .returning({ id: tasks.id, version: tasks.version });
+  if (!claimed.length) throw notFound();
+  const nextVersion = claimed[0].version;
   const by = createdBy(actor);
   const fromLine = t.sourceFrom ? `From ${t.sourceFrom}` : "";
   const body = [`Merged from Triage: ${t.title}`, fromLine, t.notes.trim()].filter(Boolean).join("\n\n").slice(0, 20_000);
@@ -217,14 +230,13 @@ export async function mergeTriage(deps: Deps, actor: SuiteActor, id: string, tar
     ...(takeThread ? { threadId: t.threadId, messageId: t.messageId, sourceFrom: t.sourceFrom, sourceSubject: t.sourceSubject } : {}),
   }).where(eq(tasks.id, target.id));
   if (t.threadId && !takeThread) await link(deps, actor.orgId, { type: "task", id: target.id }, { type: "thread", id: t.threadId }, "merged");
-  await deps.db.update(tasks).set({ deletedAt: now, triageState: null, triageSnoozedUntil: null, duplicateOf: target.id, updatedAt: now, version: t.version + 1 }).where(eq(tasks.id, t.id));
   await removeChildren(deps, actor, t.id, now, {}); // AIS1 review: its subtasks go with it
   await recordWrite(deps, actor, {
     entityType: "task", entityId: target.id, op: "update", version: target.version, verb: "triage_merged",
     data: { from: t.id, title: t.title, commentId, ...(takeThread ? { threadId: t.threadId } : {}) }, event: "task.commented",
     eventData: { taskId: target.id, comment: { id: commentId, taskId: target.id, body, author: { type: by.createdByType, id: by.createdById, name: actor.name || actor.email }, createdAt: now.toISOString() } },
   });
-  await recordWrite(deps, actor, { entityType: "task", entityId: t.id, op: "delete", version: t.version + 1, verb: "triage_merged", data: { into: target.id, title: t.title }, event: "task.deleted", eventData: { id: t.id } });
+  await recordWrite(deps, actor, { entityType: "task", entityId: t.id, op: "delete", version: nextVersion, verb: "triage_merged", data: { into: target.id, title: t.title }, event: "task.deleted", eventData: { id: t.id } });
   const merged = await getTask(deps, actor, target.id);
   await emitTriage(deps, actor, "triage.merged", { id: t.id, title: t.title, source: t.triageSource ?? null, into: merged });
   return { task: merged, merged: t.id };

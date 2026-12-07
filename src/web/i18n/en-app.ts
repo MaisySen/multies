@@ -778,6 +778,8 @@ export const enApp: Bundle = {
   "priv1a.none_own": "You have no personal mailboxes in this workspace.",
   "priv1a.share_with": "Share with",
   "priv1a.pick_person": "Pick a person",
+  "priv1a.share_level_for": "Access level for {name}",
+  "priv1a.share_level": "Access level",
   "priv1a.level_read": "Read",
   "priv1a.level_reply": "Read and reply",
   "priv1a.level_send_as": "Send as",

@@ -211,8 +211,8 @@ export function toolsAutomationRoutes() {
     });
 }
 
-const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
-<style>body{font-family:system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:0 20px;color:#1f2430}button{font:inherit;padding:10px 18px;border-radius:8px;border:0;background:#2f5bea;color:#fff;cursor:pointer}p{line-height:1.5}</style></head><body>${body}</body></html>`;
+const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>
+<style>:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:0 20px;color:#1f2430;background:#fff}@media(prefers-color-scheme:dark){body{background:#14161b;color:#e8eaf0}}button{font:inherit;padding:10px 18px;border-radius:8px;border:0;background:#2f5bea;color:#fff;cursor:pointer}p{line-height:1.5}</style></head><body><main>${body}</main></body></html>`;
 
 /**
  * Public unsubscribe for mail merge emails (no sign in). The link shows a button; the button is a

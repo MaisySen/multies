@@ -60,9 +60,13 @@ export function idempotency(scopeOf: (c: Parameters<MiddlewareHandler<AppEnv>>[0
         throw new HttpError(422, "idempotency_key_reused", "This Idempotency-Key was already used with a different request.");
       }
       if (existing.state === "done") {
-        return new Response(existing.responseBody ?? "", {
-          status: existing.responseStatus ?? 200,
-          headers: { "content-type": "application/json", "idempotent-replayed": "true" },
+        const status = existing.responseStatus ?? 200;
+        const nullBody = status === 204 || status === 205 || status === 304;
+        return new Response(nullBody ? null : (existing.responseBody ?? ""), {
+          status,
+          headers: nullBody
+            ? { "idempotent-replayed": "true" }
+            : { "content-type": "application/json", "idempotent-replayed": "true" },
         });
       }
       // R40: "running" with a stored 5xx means the first attempt failed and may be retried; with no status it

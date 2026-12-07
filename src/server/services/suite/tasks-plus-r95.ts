@@ -6,7 +6,7 @@
  */
 import { and, asc, desc, eq, isNull, lt, ne, gte } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { dayPlanItems, organizations, projects, tasks, timesheets, users } from "../../db/schema";
+import { dayPlanItems, members, organizations, projects, tasks, timesheets, users } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { sortableId, type SuiteActor } from "./common";
@@ -192,9 +192,13 @@ async function sheetRow(deps: Deps, orgId: string, personId: string, week: strin
   return deps.db.select().from(timesheets).where(and(eq(timesheets.orgId, orgId), eq(timesheets.personId, personId), eq(timesheets.weekStart, week))).get();
 }
 
-async function presentSheet(deps: Deps, _orgId: string, personId: string, week: string, row: SheetRow | undefined) {
+async function presentSheet(deps: Deps, orgId: string, personId: string, week: string, row: SheetRow | undefined) {
   const ids = [personId, ...(row?.decidedBy ? [row.decidedBy] : [])];
-  const us = await deps.db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inIds(users.id, ids));
+  const us = await deps.db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(members)
+    .innerJoin(users, eq(users.id, members.userId))
+    .where(and(eq(members.organizationId, orgId), inIds(members.userId, ids)));
   const name = (id: string) => { const u = us.find((x) => x.id === id); return u ? (u.name || u.email) : "Former member"; };
   return { week, person: { id: personId, name: name(personId) }, status: (row?.status ?? "open") as SheetStatus, note: row?.note ?? "",
     submittedAt: row?.submittedAt?.toISOString() ?? null, decidedAt: row?.decidedAt?.toISOString() ?? null, decidedBy: row?.decidedBy ? name(row.decidedBy) : null, version: row?.version ?? 0 };
@@ -216,6 +220,17 @@ export async function getSheet(deps: Deps, actor: SuiteActor, week: string, pers
   if (actor.agentId) throw new HttpError(403, "members_only", "Timesheets belong to signed in members.");
   const w = checkWeek(week);
   const pid = personArg(actor, person);
+  if (pid !== actor.userId && !isAdmin(actor)) {
+    throw new HttpError(403, "admin_only", "Only an admin can view another member's timesheet.");
+  }
+  if (pid !== actor.userId) {
+    const member = await deps.db
+      .select({ id: members.id })
+      .from(members)
+      .where(and(eq(members.organizationId, actor.orgId), eq(members.userId, pid)))
+      .get();
+    if (!member) throw notFound("Member");
+  }
   return presentSheet(deps, actor.orgId, pid, w, await sheetRow(deps, actor.orgId, pid, w));
 }
 

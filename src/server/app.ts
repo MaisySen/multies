@@ -9,6 +9,7 @@ import { mapsRoutes } from "./routes/maps-r115"; // R115: maps
 import { recordWorkspaceWrites, runMetered } from "./services/workspace-budget";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { ZodError } from "zod";
 import { isD1LimitError, READ_ONLY_BODY } from "./lib/d1-limit";
 import { busyBody, d1BusyKind } from "./lib/d1-busy";
 import { noteD1LimitHit, writeBudget } from "./services/write-budget";
@@ -17,7 +18,7 @@ import { API_CSP, CAMPAIGN_PUBLIC_CSP, EMBED_FORM_PATH, PRIVATE_PAGE_PATH, appCs
 import { installCspReport } from "./routes/csp-report-r30";
 import { installMonitoringTunnel } from "./routes/monitoring-tunnel-pol3";
 import type { AppEnv, Deps } from "./context";
-import { HttpError, isNoValuesToSet, nothingToChange } from "./lib/errors";
+import { HttpError, isNoValuesToSet, nothingToChange, zodToHttp } from "./lib/errors";
 import { CLIENT_IP_HEADER, clientIp, csrfGuard, requireAuth, stripClientIpHeader } from "./middleware";
 import { jsonLogger, requestIdFrom } from "./lib/logger";
 import { verifySessionCookieToken } from "./lib/crypto";
@@ -187,7 +188,7 @@ export function requestIp(ip: string, localAddresslessUnlimited?: boolean): stri
 const LOOPBACK = /^(?:::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$|^::1$/i;
 
 /** Writes that can change another person's access or end their sessions (R40 sec). */
-const ACCESS_WRITE = /^\/api\/(team|org|admin|console|invites|account)(\/|$)|^\/api\/auth\/(revoke|change-password|reset-password|organization|admin|two-factor|delete-user)/;
+const ACCESS_WRITE = /^\/api\/(team|org|admin|console|invites|account|scim|passkeys|sso)(\/|$)|^\/api\/auth\/(revoke|change-password|reset-password|organization|admin|two-factor|delete-user)/;
 
 /** OPS1: the operator routes (console and the older /api/admin), which never charge the operator's own workspace. */
 const isOperatorPath = (p: string) => p === "/api/console" || p.startsWith("/api/console/") || p === "/api/admin" || p.startsWith("/api/admin/");
@@ -202,6 +203,10 @@ export function createApp(deps: Deps) {
     if (err instanceof HTTPException) return err.getResponse();
     if (err instanceof HttpError) {
       return c.json({ error: { code: err.code, message: err.message, details: err.details } }, err.status);
+    }
+    if (err instanceof ZodError) {
+      const e = zodToHttp(err);
+      return c.json({ error: { code: e.code, message: e.message, details: e.details } }, e.status);
     }
     if (err instanceof APIError) {
       // Better Auth errors raised from server-side calls (team routes and similar).
@@ -359,6 +364,7 @@ export function createApp(deps: Deps) {
   app.use("/api/webhooks/*", rateLimit("webhooks", ipKey));
   app.use("/api/connections/webhooks/*", rateLimit("webhooks", ipKey)); // R83: TikTok webhook (signed)
   app.use("/api/inbound/*", rateLimit("webhooks", ipKey));
+  app.use("/api/auth-hooks/*", rateLimit("webhooks", ipKey));
   // OAuth for MCP (round 20): registration and token calls come from AI apps, not from a session.
   const isOAuthPublic = (p: string) => p === "/api/oauth/register" || p === "/api/oauth/token" || p === "/api/oauth/revoke";
   app.use("/api/oauth/*", async (c, next) => (isOAuthPublic(c.req.path) && c.req.method === "POST" ? oauthLimiter(c, next) : next()));
@@ -370,7 +376,7 @@ export function createApp(deps: Deps) {
   const appLimiter = rateLimit("app", async (c) => (await verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret)) ?? c.var.ip);
   app.use("/api/*", async (c, next) => {
     const p = c.req.path;
-    if (p.startsWith("/api/auth/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/inbound/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/scim/") || isOAuthPublic(p)) return next();
+    if (p.startsWith("/api/auth/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/inbound/") || p.startsWith("/api/auth-hooks/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/scim/") || isOAuthPublic(p)) return next();
     // Incoming hooks and the booking page limit themselves in memory, so a public call costs no limiter write.
     if (p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || p.startsWith("/api/book/") || p.startsWith("/api/widget/") || p.startsWith("/api/check/")) return next();
     // R112: an anonymous report never meets the address based limiter (the case number has its own lock, the page a daily cap).
@@ -384,7 +390,7 @@ export function createApp(deps: Deps) {
     if (p.startsWith("/api/campaign-public/")) return next(); // R109: cookie free public pages keyed by a random token (one click unsubscribe is a form POST by design, RFC 8058)
     if (p.startsWith("/api/widget/")) return next(); // R119: the website chat is public and cookie free (origin checked per key)
     if (p.startsWith("/api/scim/") || p.startsWith("/api/sso/saml/")) return next(); // SCIM 2.0 Bearer API & SAML HTTP-POST ACS
-    if (p.startsWith("/api/inbound/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || isOAuthPublic(p)) return next();
+    if (p.startsWith("/api/inbound/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/auth-hooks/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || isOAuthPublic(p)) return next();
     return csrfGuard(c, next);
   });
 
@@ -664,6 +670,7 @@ export function createApp(deps: Deps) {
       askR110: cf.askR110,
       askTd1: cf.askTd1, // TD1: Ask v2 and AI trust controls
       crmTd10: cf.crmTd10, // TD10: CRM suggestions, saved analyses, shortcut switch
+      clientPortal: cf.clientPortal, // R120: Client portals
       portalTd9: cf.portalTd9, // TD9: portal access per area, project view, private comments
       videoRecVid1: cf.videoRecVid1, // VID1: admins save a video of the call on their own device
       videoRecVid2: cf.videoRecVid2, // VID2: pause, layouts, crash safe, chat and transcript files

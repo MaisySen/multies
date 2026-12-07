@@ -99,7 +99,7 @@ export async function entries(deps: Deps, p: DavPrincipal, col: CollectionId): P
       const url = b.meetingId ? `${app}/app/meetings/${b.meetingId}` : `${app}/app/calendar`;
       const fm: FeedMeeting = { id: b.id, title: `${page}: ${b.name}`, startsAt: b.startsAt, durationMin: b.durationMin, status: b.status === "cancelled" ? "cancelled" : "scheduled", recurrence: null, recurrenceTz: null, version: b.status === "cancelled" ? 2 : 1, updatedAt: changed, url };
       return { name: nameFor(b.id, ".ics"), etag: `"b${b.status}-${changed.getTime()}"`, entityId: b.id, contentType: "text/calendar; charset=utf-8; component=vevent", canWrite: false,
-        render: () => buildObject({ meetings: [fm], dues: [] }, { uid: `booking-${b.id}@mymail` }) };
+        render: () => buildObject({ meetings: [fm], dues: [] }, { uid: `booking-${b.id}@multies` }) };
     });
   }
   const rows = await deps.db.select({ c: contacts, company: companies.name }).from(contacts).leftJoin(companies, eq(companies.id, contacts.companyId))

@@ -116,8 +116,19 @@ const hrefs = (xml: string) => [...xml.matchAll(/<d:response><d:href>([^<]*)<\/d
 const PROP_ETAG = `<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>`;
 const me = async (c: Client) => (await c.get("/api/account/me")).body as { user: { id: string } };
 
-const EVENT = (uid: string, title: string, start = "20261110T010000Z", end = "20261110T013000Z", extra = "") =>
-  `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20261101T000000Z\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:${title}\r\n${extra}ATTENDEE:mailto:stranger@x.io\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+const relIso = (days: number, hour = 1) => {
+  const d = new Date(Date.now() + days * 86_400_000);
+  d.setUTCHours(hour, 0, 0, 0);
+  return d.toISOString().replace(".000Z", "Z");
+};
+const relDay = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const icsUtc = (isoStr: string) => isoStr.replace(/[-:]/g, "");
+const icsDay = (dayStr: string) => dayStr.replace(/-/g, "");
+const defaultPhoneStart = icsUtc(relIso(10, 1));
+const defaultPhoneEnd = icsUtc(new Date(Date.parse(relIso(10, 1)) + 30 * 60_000).toISOString().replace(".000Z", "Z"));
+
+const EVENT = (uid: string, title: string, start = defaultPhoneStart, end = defaultPhoneEnd, extra = "") =>
+  `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:${icsUtc(relIso(-1, 0))}\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:${title}\r\n${extra}ATTENDEE:mailto:stranger@x.io\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
 
 describe("R99 DAV server", () => {
   beforeAll(async () => {
@@ -203,9 +214,15 @@ describe("R99 DAV server", () => {
   });
 
   it("shows each person only their own meetings; edits need the maker or an admin; ETag mismatch is 412", async () => {
-    const mine = (await owner.post("/api/meetings", { title: "Owner only", startsAt: "2026-11-05T01:00:00Z" })).body.meeting;
-    const shared = (await owner.post("/api/meetings", { title: "Owner with Maya", startsAt: "2026-11-06T01:00:00Z", invitees: ["maya@acme.io"] })).body.meeting;
-    const mayas = (await maya.post("/api/meetings", { title: "Maya private", startsAt: "2026-11-07T01:00:00Z" })).body.meeting;
+    const mineStart = relIso(5, 1);
+    const sharedStart = relIso(6, 1);
+    const sharedNewStart = relIso(6, 2);
+    const sharedNewEnd = relIso(6, 3);
+    const mayasStart = relIso(7, 1);
+    const invitesStart = relIso(8, 1);
+    const mine = (await owner.post("/api/meetings", { title: "Owner only", startsAt: mineStart })).body.meeting;
+    const shared = (await owner.post("/api/meetings", { title: "Owner with Maya", startsAt: sharedStart, invitees: ["maya@acme.io"] })).body.meeting;
+    const mayas = (await maya.post("/api/meetings", { title: "Maya private", startsAt: mayasStart })).body.meeting;
     const ownerList = hrefs(await (await dav("/dav/cal/meetings/", { auth: O(), depth: "1", body: PROP_ETAG })).text());
     expect(ownerList).toEqual(expect.arrayContaining([`/dav/cal/meetings/${mine.id}.ics`, `/dav/cal/meetings/${shared.id}.ics`]));
     expect(ownerList).not.toContain(`/dav/cal/meetings/${mayas.id}.ics`);
@@ -230,21 +247,23 @@ describe("R99 DAV server", () => {
     expect(stale.status).toBe(412);
     expect(await stale.text()).toContain("<d:getetag/>");
     // Right ETag: title, start and length change; invitees and the video link stay (Multies wins).
-    const ok = await dav(`/dav/cal/meetings/${shared.id}.ics`, { method: "PUT", auth: O(), body: EVENT(`${shared.id}@mymail`, "Renamed", "20261106T020000Z", "20261106T030000Z"), headers: { "if-match": etag } });
+    const ok = await dav(`/dav/cal/meetings/${shared.id}.ics`, { method: "PUT", auth: O(), body: EVENT(`${shared.id}@mymail`, "Renamed", icsUtc(sharedNewStart), icsUtc(sharedNewEnd)), headers: { "if-match": etag } });
     expect(ok.status).toBe(204);
     expect(ok.headers.get("etag")).toBeNull();
     const row = (await ctx.db.select().from(meetings).where(eq(meetings.id, shared.id)).get())!;
     expect(row).toMatchObject({ title: "Renamed", durationMin: 60 });
-    expect(row.startsAt.toISOString()).toBe("2026-11-06T02:00:00.000Z");
+    expect(row.startsAt.toISOString()).toBe(sharedNewStart.replace("Z", ".000Z"));
     expect(JSON.parse(row.invitees)).toEqual(["maya@acme.io"]);
     // The owner (an admin) may edit Maya's meeting when it is in the owner's calendar.
-    const invitesOwner = (await maya.post("/api/meetings", { title: "Maya asks Olive", startsAt: "2026-11-08T01:00:00Z", invitees: ["owner@acme.io"] })).body.meeting;
+    const invitesOwner = (await maya.post("/api/meetings", { title: "Maya asks Olive", startsAt: invitesStart, invitees: ["owner@acme.io"] })).body.meeting;
     expect((await dav(`/dav/cal/meetings/${invitesOwner.id}.ics`, { method: "PUT", auth: O(), body: EVENT("u", "Moved by admin") })).status).toBe(204);
   });
 
   it("creates meetings from the phone under the phone's name and UID, weekly rules kept, all day refused, delete works", async () => {
     const name = "6F1E2B3C-AAAA-4BBB-8CCC-1234567890AB.ics";
-    const put = await dav(`/dav/cal/meetings/${name}`, { method: "PUT", auth: M(), body: EVENT("phone-uid-1", "From the phone", "20261112T230000Z", "20261112T233000Z", "RRULE:FREQ=WEEKLY;COUNT=3\r\n"), headers: { "if-none-match": "*" } });
+    const phoneStart = icsUtc(relIso(12, 23));
+    const phoneEnd = icsUtc(new Date(Date.parse(relIso(12, 23)) + 30 * 60_000).toISOString().replace(".000Z", "Z"));
+    const put = await dav(`/dav/cal/meetings/${name}`, { method: "PUT", auth: M(), body: EVENT("phone-uid-1", "From the phone", phoneStart, phoneEnd, "RRULE:FREQ=WEEKLY;COUNT=3\r\n"), headers: { "if-none-match": "*" } });
     expect(put.status).toBe(201);
     const list = await (await dav("/dav/cal/meetings/", { auth: M(), depth: "1", body: PROP_ETAG })).text();
     expect(hrefs(list)).toContain(`/dav/cal/meetings/${name}`);
@@ -252,10 +271,10 @@ describe("R99 DAV server", () => {
     expect(body).toContain("UID:phone-uid-1");
     expect(body).toContain("RRULE:FREQ=WEEKLY");
     expect(body).not.toContain("stranger@x.io");
-    expect((await dav(`/dav/cal/meetings/${name}`, { method: "PUT", auth: M(), body: EVENT("phone-uid-1", "Again"), headers: { "if-none-match": "*" } })).status).toBe(412);
-    expect((await dav("/dav/cal/meetings/allday.ics", { method: "PUT", auth: M(), body: EVENT("ad", "Holiday", "20261120", "20261121").replace("DTSTART:", "DTSTART;VALUE=DATE:").replace("DTEND:", "DTEND;VALUE=DATE:") })).status).toBe(403);
+    expect((await dav(`/dav/cal/meetings/${name}`, { method: "PUT", auth: M(), body: EVENT("phone-uid-1", "Again", phoneStart, phoneEnd), headers: { "if-none-match": "*" } })).status).toBe(412);
+    expect((await dav("/dav/cal/meetings/allday.ics", { method: "PUT", auth: M(), body: EVENT("ad", "Holiday", icsDay(relDay(20)), icsDay(relDay(21))).replace("DTSTART:", "DTSTART;VALUE=DATE:").replace("DTEND:", "DTEND;VALUE=DATE:") })).status).toBe(403);
     expect((await dav("/dav/cal/meetings/bad.ics", { method: "PUT", auth: M(), body: "not ical" })).status).toBe(400);
-    expect((await dav("/dav/cal/meetings/../x.ics", { method: "PUT", auth: M(), body: EVENT("z", "z") })).status).toBeGreaterThanOrEqual(400);
+    expect((await dav("/dav/cal/meetings/../x.ics", { method: "PUT", auth: M(), body: EVENT("z", "z", phoneStart, phoneEnd) })).status).toBeGreaterThanOrEqual(400);
     expect((await dav(`/dav/cal/meetings/${name}`, { method: "DELETE", auth: M() })).status).toBe(204);
     expect((await dav(`/dav/cal/meetings/${name}`, { method: "GET", auth: M() })).status).toBe(404);
   });
@@ -269,7 +288,7 @@ describe("R99 DAV server", () => {
     const same = await (await dav("/dav/cal/meetings/", { method: "REPORT", auth: O(), body: `<d:sync-collection xmlns:d="DAV:"><d:sync-token>${token}</d:sync-token><d:prop><d:getetag/></d:prop></d:sync-collection>` })).text();
     expect(hrefs(same)).toEqual([]);
     expect(same).toContain(`<d:sync-token>${token}</d:sync-token>`);
-    const fresh = (await owner.post("/api/meetings", { title: "New after token", startsAt: "2026-11-09T01:00:00Z" })).body.meeting;
+    const fresh = (await owner.post("/api/meetings", { title: "New after token", startsAt: relIso(9, 1) })).body.meeting;
     const gone = all[0].split("/").pop()!.replace(".ics", "");
     await owner.del(`/api/meetings/${gone}`);
     const diff = await (await dav("/dav/cal/meetings/", { method: "REPORT", auth: O(), body: `<d:sync-collection xmlns:d="DAV:"><d:sync-token>${token}</d:sync-token><d:prop><d:getetag/><c:calendar-data xmlns:c="urn:ietf:params:xml:ns:caldav"/></d:prop></d:sync-collection>` })).text();
@@ -293,18 +312,22 @@ describe("R99 DAV server", () => {
   });
 
   it("serves due dates of my open tasks; a phone may move the day only", async () => {
-    const t = (await owner.post("/api/tasks", { title: "Send the quote", due: "2026-11-20", assignee: `member:${ownerId}` })).body.task;
-    await owner.post("/api/tasks", { title: "Maya's task", due: "2026-11-21", assignee: `member:${mayaId}` });
+    const due1 = relDay(10);
+    const due2 = relDay(11);
+    const dueMoved = relDay(15);
+    const dueMovedEnd = relDay(16);
+    const t = (await owner.post("/api/tasks", { title: "Send the quote", due: due1, assignee: `member:${ownerId}` })).body.task;
+    await owner.post("/api/tasks", { title: "Maya's task", due: due2, assignee: `member:${mayaId}` });
     const list = await (await dav("/dav/cal/tasks/", { auth: O(), depth: "1", body: PROP_ETAG })).text();
     expect(hrefs(list)).toContain(`/dav/cal/tasks/${t.id}.ics`);
     expect(list).not.toContain("Maya");
     const g = await dav(`/dav/cal/tasks/${t.id}.ics`, { method: "GET", auth: O() });
-    expect(await g.text()).toContain("DTSTART;VALUE=DATE:20261120");
-    const moved = EVENT(`task-${t.id}@mymail`, "Due: Changed title", "20261125", "20261126").replace("DTSTART:", "DTSTART;VALUE=DATE:").replace("DTEND:", "DTEND;VALUE=DATE:");
+    expect(await g.text()).toContain(`DTSTART;VALUE=DATE:${icsDay(due1)}`);
+    const moved = EVENT(`task-${t.id}@mymail`, "Due: Changed title", icsDay(dueMoved), icsDay(dueMovedEnd)).replace("DTSTART:", "DTSTART;VALUE=DATE:").replace("DTEND:", "DTEND;VALUE=DATE:");
     expect((await dav(`/dav/cal/tasks/${t.id}.ics`, { method: "PUT", auth: O(), body: moved, headers: { "if-match": g.headers.get("etag")! } })).status).toBe(204);
     const row = (await ctx.db.select().from(tasks).where(eq(tasks.id, t.id)).get())!;
     expect(row.title).toBe("Send the quote");
-    expect(row.dueAt!.toISOString().slice(0, 10)).toBe("2026-11-25");
+    expect(row.dueAt!.toISOString().slice(0, 10)).toBe(dueMoved);
     expect((await dav(`/dav/cal/tasks/${t.id}.ics`, { method: "DELETE", auth: O() })).status).toBe(403);
     expect((await dav("/dav/cal/tasks/new.ics", { method: "PUT", auth: O(), body: EVENT("n", "New") })).status).toBe(403);
     expect((await dav("/dav/cal/bookings/x.ics", { method: "PUT", auth: O(), body: EVENT("n", "New") })).status).toBe(403);

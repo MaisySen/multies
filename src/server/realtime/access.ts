@@ -3,8 +3,13 @@
  * key) on a page of this same site. Which channels they hear is decided per event by its
  * audience (see hub.ts), so private channels and DMs only ever reach their members.
  */
+import { eq } from "drizzle-orm";
 import type { Deps } from "../context";
+import { forgetCachedAuth } from "../auth/guards";
+import { sessions } from "../db/schema";
+import { HttpError } from "../lib/errors";
 import { resolveAuthFor } from "../middleware";
+import { getOrgSecurityPolicySafe } from "../services/workspace-security";
 
 /** OPS1 security (L2): sessionId and, for an operator's impersonation session, when it expires (epoch ms). */
 export type ChatLiveAccess = { ok: true; userId: string; orgId: string; sessionId: string; until?: number } | { ok: false; status: number; message: string };
@@ -28,8 +33,29 @@ export async function chatLiveAccess(deps: Deps, request: Request): Promise<Chat
   }
   // OPS1 impersonation: through the shared check. The socket only ever receives (the hub answers pings and nothing else),
   // so view and act sessions both may listen; typing and presence are HTTP writes that requireAuth refuses in view mode.
-  const auth = await resolveAuthFor(deps, headers, { method: "GET", path: "/api/chat/live" }).catch(() => null);
-  if (!auth?.userId || !auth.orgId || !auth.sessionId || auth.ssoBlocked) return { ok: false, status: 401, message: "Sign in first." };
+  let auth: Awaited<ReturnType<typeof resolveAuthFor>>;
+  try {
+    auth = await resolveAuthFor(deps, headers, { method: "GET", path: "/api/chat/live" });
+  } catch (err) {
+    if (err instanceof HttpError) return { ok: false, status: err.status, message: err.message.replace(/[\r\n]+/g, " ") };
+    throw err;
+  }
+  if (!auth?.userId || !auth.orgId || !auth.sessionId) return { ok: false, status: 401, message: "Sign in first." };
+  if (auth.ssoBlocked) {
+    return { ok: false, status: 403, message: "This workspace requires single sign on. Sign out, then sign in with your company's SSO." };
+  }
+  if (auth.mfaBlocked) {
+    return { ok: false, status: 403, message: "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup." };
+  }
+  const wsPolicy = auth.impersonatedBy ? null : await getOrgSecurityPolicySafe(deps.db, auth.orgId);
+  if (wsPolicy && wsPolicy.sessionMaxHours < 720 && auth.sessionCreatedAt) {
+    const maxMs = wsPolicy.sessionMaxHours * 3_600_000;
+    if (deps.now().getTime() - auth.sessionCreatedAt.getTime() > maxMs) {
+      forgetCachedAuth(headers);
+      await deps.db.delete(sessions).where(eq(sessions.id, auth.sessionId)).catch(() => undefined);
+      return { ok: false, status: 401, message: "Your session reached this workspace's maximum session duration. Please sign in again." };
+    }
+  }
   return { ok: true, userId: auth.userId, orgId: auth.orgId, sessionId: auth.sessionId, ...(auth.impersonation ? { until: auth.impersonation.expiresAt.getTime() } : {}) };
 }
 

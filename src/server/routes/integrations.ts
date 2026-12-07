@@ -67,10 +67,26 @@ const InboxPatch = z.object({ status: z.enum(["open", "done"]).optional(), assig
 const SavedBody = z.object({ title: z.string().max(200), body: z.string().max(4000) });
 const LOGO_HOST = "https://logos.composio.dev/api/";
 
-function runLater(c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }, work: () => Promise<unknown>) {
+function runLater(
+  c: {
+    executionCtx: { waitUntil(p: Promise<unknown>): void };
+    var: {
+      deps: {
+        reportError?: (err: unknown, context?: Record<string, unknown>) => unknown;
+        log?: { warn(msg: string, fields?: Record<string, unknown>): void };
+      };
+    };
+  },
+  work: () => Promise<unknown>,
+  where = "social.background",
+) {
   let waitUntil: ((p: Promise<unknown>) => void) | undefined;
   try { const ctx = c.executionCtx; waitUntil = ctx.waitUntil.bind(ctx); } catch { waitUntil = undefined; }
-  const p = work().catch(() => undefined);
+  const { reportError, log } = c.var.deps;
+  const p = work().catch((err: unknown) => {
+    reportError?.(err, { where });
+    log?.warn("social_background_failed", { where, error: err instanceof Error ? err.message : String(err) });
+  });
   if (waitUntil) waitUntil(p);
   return p;
 }
@@ -106,12 +122,8 @@ export function appConnectionRoutes() {
       return c.json({ account: await (await svc()).connectWithFields(c.var.deps, c.var.auth, b.app, b.fields, b.label, clientIp(c)) }, 201);
     })
     .post("/accounts/:id/confirm", async (c) => {
-      let replaces: string | null | undefined;
-      try {
-        const raw = await c.req.json();
-        replaces = ConfirmBody.parse(raw)?.replacesAccountId;
-      } catch { replaces = undefined; }
-      return c.json({ account: await (await svc()).confirmConnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c), replaces) });
+      const b = await parseBody(c, ConfirmBody);
+      return c.json({ account: await (await svc()).confirmConnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c), b?.replacesAccountId) });
     })
     .post("/accounts/:id/reconnect", async (c) => c.json(await (await svc()).reconnect(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c))))
     .post("/accounts/:id/test", async (c) => c.json(await (await svc()).testAccountConnection(c.var.deps, c.var.auth, c.req.param("id"))))
@@ -157,7 +169,7 @@ export function socialRoutes() {
     .post("/posts/:id/approve", async (c) => {
       const s = await p2();
       const r = await s.approvePost(c.var.deps, c.var.auth, c.req.param("id"), clientIp(c));
-      if (r.sendNow) { const deps = c.var.deps; void runLater(c, () => s.sendNow(deps, r.post.id)); }
+      if (r.sendNow) { const deps = c.var.deps; void runLater(c, () => s.sendNow(deps, r.post.id), "social.approve.sendNow"); }
       return c.json({ post: r.post });
     })
     .post("/posts/:id/changes", async (c) => c.json({ post: (await (await p2()).askForChanges(c.var.deps, c.var.auth, c.req.param("id"), (await parseBody(c, NoteBody)).note ?? "", clientIp(c))).post }))
@@ -169,8 +181,8 @@ export function socialRoutes() {
       const s = await social();
       const post = await s.updatePost(c.var.deps, c.var.auth, c.req.param("id"), b, { ip: clientIp(c) });
       const deps = c.var.deps; const auth = c.var.auth;
-      if (post.status === "review") void runLater(c, async () => (await p2()).tellApprovers(deps, auth, post));
-      if (post.status === "scheduled" && Date.parse(post.runAt) <= deps.now().getTime()) void runLater(c, () => s.sendNow(deps, post.id));
+      if (post.status === "review") void runLater(c, async () => (await p2()).tellApprovers(deps, auth, post), "social.patch.tellApprovers");
+      if (post.status === "scheduled" && Date.parse(post.runAt) <= deps.now().getTime()) void runLater(c, () => s.sendNow(deps, post.id), "social.patch.sendNow");
       return c.json({ post });
     })
     .get("/slots", async (c) => c.json({ slots: await (await p2()).listSlots(c.var.deps, c.var.auth) }))
@@ -208,11 +220,11 @@ export function socialRoutes() {
       const b = await parseBody(c, PostBody);
       const s = await social();
       const post = await s.createPost(c.var.deps, c.var.auth, b, { ip: clientIp(c) });
-      if (post.status === "review") { const deps = c.var.deps; const auth = c.var.auth; void runLater(c, async () => (await p2()).tellApprovers(deps, auth, post)); }
+      if (post.status === "review") { const deps = c.var.deps; const auth = c.var.auth; void runLater(c, async () => (await p2()).tellApprovers(deps, auth, post), "social.create.tellApprovers"); }
       // A post set for now goes out right after this answer (the cron pass would take it within 15 minutes anyway).
       if (post.status === "scheduled" && Date.parse(post.runAt) <= c.var.deps.now().getTime()) {
         const deps = c.var.deps;
-        void runLater(c, () => s.sendNow(deps, post.id));
+        void runLater(c, () => s.sendNow(deps, post.id), "social.create.sendNow");
       }
       return c.json({ post }, 201);
     })
@@ -241,7 +253,7 @@ export function socialRoutes() {
       const s = await social();
       const post = await s.retryPost(c.var.deps, c.var.auth, c.req.param("id"));
       const deps = c.var.deps;
-      void runLater(c, () => s.sendNow(deps, post.id));
+      void runLater(c, () => s.sendNow(deps, post.id), "social.retry.sendNow");
       return c.json({ post });
     });
 }

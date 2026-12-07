@@ -11,7 +11,7 @@
  * and tests only). Lists are bounded; nothing here runs on a hot read route.
  */
 import { inIds } from "../../lib/sql-chunks";
-import { and, asc, desc, eq, inArray, isNull, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../context";
 import type { DB } from "../../db";
 import { driveItems, driveShares, driveStars, driveVersions, orgUnitMembers, orgUnits, users } from "../../db/schema";
@@ -146,6 +146,14 @@ async function isUnitMemberOrLead(db: DB, orgId: string, unitId: string, userId:
   return unit.leadUserId === userId || !!mem;
 }
 
+async function accessibleUnitIds(db: DB, orgId: string, userId: string): Promise<string[]> {
+  const [led, memberOf] = await Promise.all([
+    db.select({ id: orgUnits.id }).from(orgUnits).where(and(eq(orgUnits.orgId, orgId), eq(orgUnits.leadUserId, userId))).all(),
+    db.select({ unitId: orgUnitMembers.unitId }).from(orgUnitMembers).where(and(eq(orgUnitMembers.orgId, orgId), eq(orgUnitMembers.userId, userId))).all(),
+  ]);
+  return [...new Set([...led.map((u) => u.id), ...memberOf.map((m) => m.unitId)])];
+}
+
 /** What the actor may do with an item, given its folders (nearest first). */
 async function accessOf(db: DB, a: Actor, item: Row, chain: Row[]): Promise<Access> {
   if (item.space === "brand") return { view: true, edit: isAdmin(a), del: isAdmin(a), share: false, role: isAdmin(a) ? "owner" : "view" };
@@ -247,7 +255,17 @@ export async function listDrive(deps: Deps, a: Actor, view: DriveView, opts: { f
       const pg = page(rows);
       return { view: listView, folder, path, canAdd, items: await shape(db, a, pg.rows, () => acc), next: pg.next };
     }
-    const unitCond = space !== "team" ? undefined : requestedUnit ? eq(driveItems.unitId, requestedUnit) : (q ? undefined : isNull(driveItems.unitId));
+    let unitCond: SQL | undefined;
+    if (space === "team") {
+      if (requestedUnit) {
+        unitCond = eq(driveItems.unitId, requestedUnit);
+      } else if (!q) {
+        unitCond = isNull(driveItems.unitId);
+      } else if (!isAdmin(a)) {
+        const unitIds = await accessibleUnitIds(db, a.orgId, a.userId);
+        unitCond = unitIds.length ? or(isNull(driveItems.unitId), inIds(driveItems.unitId, unitIds)) : isNull(driveItems.unitId);
+      }
+    }
     const where = and(eq(driveItems.orgId, a.orgId), eq(driveItems.space, space), unitCond, live, spaceOwner ? eq(driveItems.ownerId, spaceOwner) : undefined,
       q ? undefined : isNull(driveItems.parentId), nameLike);
     const rows = await db.select().from(driveItems).where(where).orderBy(...order).limit(L.page + 1).offset(offset).all();
@@ -312,10 +330,11 @@ async function folderNames(db: DB, orgId: string, ids: (string | null)[]) {
 /** Where new things go: a folder the actor can edit, or a space root. */
 async function target(db: DB, a: Actor, space: DriveSpace, parentId: string | null | undefined, unitId?: string | null) {
   if (parentId) {
-    const { item, acc } = await loadItem(db, a, parentId);
+    const { item, chain, acc } = await loadItem(db, a, parentId);
     if (item.kind !== "folder") throw notFound("Folder");
     if (!acc.edit) throw new HttpError(403, "forbidden", item.space === "brand" ? "Only admins can change the brand library." : "You can only view this folder.");
-    return { space: item.space, ownerId: item.ownerId, parentId: item.id, unitId: item.unitId ?? null };
+    const destUnit = item.space === "team" ? (item.unitId ?? chain.find((c) => !!c.unitId)?.unitId ?? null) : null;
+    return { space: item.space, ownerId: item.ownerId, parentId: item.id, unitId: destUnit };
   }
   if (space === "brand" && !isAdmin(a)) throw new HttpError(403, "forbidden", "Only admins can change the brand library.");
   const scopedUnit = space === "team" && unitId ? unitId : null;
@@ -511,10 +530,10 @@ const bulkIds = (ids: string[]) => {
   return u;
 };
 
-export async function moveItems(deps: Deps, a: Actor, body: { ids: string[]; parentId: string | null; space?: DriveSpace }) {
+export async function moveItems(deps: Deps, a: Actor, body: { ids: string[]; parentId: string | null; space?: DriveSpace; unitId?: string | null }) {
   const db = deps.db;
   const ids = bulkIds(body.ids);
-  const t = await target(db, a, body.space ?? "team", body.parentId);
+  const t = await target(db, a, body.space ?? "team", body.parentId, body.unitId);
   const destChain = t.parentId ? new Set([t.parentId, ...(await ancestors(db, a.orgId, t.parentId)).map((c) => c.id)]) : new Set<string>();
   const taken = await siblingNames(db, a.orgId, t);
   const now = deps.now().getTime();
@@ -525,13 +544,13 @@ export async function moveItems(deps: Deps, a: Actor, body: { ids: string[]; par
     if (destChain.has(item.id)) throw new HttpError(422, "validation_failed", `A folder can't go inside itself.`);
     if ((item.space === "brand") !== (t.space === "brand") && !isAdmin(a)) throw new HttpError(403, "forbidden", "Only admins can change the brand library.");
     if (item.space === "private" && t.space !== "private" && !acc.share) throw new HttpError(403, "forbidden", `Only the owner can move ${item.name} out of My files.`);
-    if (item.parentId === t.parentId && item.space === t.space && item.ownerId === t.ownerId) continue;
+    if (item.parentId === t.parentId && item.space === t.space && item.ownerId === t.ownerId && (item.unitId ?? null) === t.unitId) continue;
     const name = uniqueName(item.name, taken);
     taken.add(name);
-    await db.update(driveItems).set({ parentId: t.parentId, space: t.space, ownerId: t.ownerId, name, updatedAt: now, updatedBy: a.userId }).where(eq(driveItems.id, item.id));
-    if (item.kind === "folder" && (item.space !== t.space || item.ownerId !== t.ownerId)) {
+    await db.update(driveItems).set({ parentId: t.parentId, space: t.space, ownerId: t.ownerId, unitId: t.unitId, name, updatedAt: now, updatedBy: a.userId }).where(eq(driveItems.id, item.id));
+    if (item.kind === "folder" && (item.space !== t.space || item.ownerId !== t.ownerId || (item.unitId ?? null) !== t.unitId)) {
       const sub = await descendants(db, a.orgId, [item.id], { includeTrashed: true });
-      for (let i = 0; i < sub.length; i += 80) await db.update(driveItems).set({ space: t.space, ownerId: t.ownerId }).where(inArray(driveItems.id, sub.slice(i, i + 80).map((s) => s.id)));
+      for (let i = 0; i < sub.length; i += 80) await db.update(driveItems).set({ space: t.space, ownerId: t.ownerId, unitId: t.unitId }).where(inArray(driveItems.id, sub.slice(i, i + 80).map((s) => s.id)));
     }
     // Leaving My files drops its shares; they no longer mean anything in a team space.
     if (item.space === "private" && t.space !== "private") await db.delete(driveShares).where(and(eq(driveShares.orgId, a.orgId), eq(driveShares.itemId, item.id)));

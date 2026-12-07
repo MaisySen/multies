@@ -235,7 +235,7 @@ export async function decideProposal(
           const mbId = String(payload.mailboxId ?? row.targetId ?? "");
           const mb = await deps.db.select().from(mailboxes).where(and(eq(mailboxes.id, mbId), eq(mailboxes.orgId, actor.orgId))).get();
           if (!mb) throw notFound("Mailbox");
-          if (!mb.personal) await assertMailboxAccess(deps.db, actor as unknown as AuthContext, mb.id, "send");
+          await assertMailboxAccess(deps.db, actor as unknown as AuthContext, mb.id, "send");
           const msgId = await storeMessage(deps.db, {
             bodyStore: deps.bodyStore,
             orgId: actor.orgId,

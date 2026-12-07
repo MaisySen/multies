@@ -37,8 +37,8 @@ describe("Y5: the call ends when the account or workspace changes", () => {
     const src = readFileSync("src/web/layouts/app.tsx", "utf8");
     // The SSO sign out and the account menu's sign out.
     expect(src).toMatch(/leaveCallForAccountChange\(\); await clearOfflineData\(\); try \{ await \(await authClientModule\(\)\)\.authClient\.signOut\(\)/);
-    expect(src).toMatch(/const signOut = async \(\) => \{\s*await leaveCallForAccountChange\(\);/);
+    expect(src).toMatch(/const signOut = async \([^)]*\) => \{[\s\S]*?await leaveCallForAccountChange\(\);[\s\S]*?signOutEverywhere/);
     expect(src).toMatch(/await leaveCallForAccountChange\(\);[^\n]*\n\s*await api\.post\(`\/account\/workspaces\/\$\{id\}\/switch`\)/);
-    expect(src).toMatch(/await leaveCallForAccountChange\(\); await api\.post\("\/account\/workspaces", \{ name \}\)/);
+    expect(src).toMatch(/await leaveCallForAccountChange\(\); await api\.post\("\/account\/workspaces", \{ name(?:: trimmed)? \}\)/);
   });
 });

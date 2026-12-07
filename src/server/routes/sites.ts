@@ -14,7 +14,7 @@ import { HttpError } from "../lib/errors";
 import { RateLimiter } from "../lib/rate-limit";
 import { issueChallenge, requireShield } from "../services/spam-shield";
 import { deviceOf, isBotAgent, referrerOf } from "@/shared/links";
-import { SHIELD_HONEYPOT_NAME, type ShieldAnswer } from "@/shared/spam-shield";
+import { SHIELD_HONEYPOT_NAME, SHIELD_MIN_FILL_MS, type ShieldAnswer } from "@/shared/spam-shield";
 import { escHtml, renderPageHtml, type RenderLinks } from "@/shared/sites";
 import { blogNavItem, blogSitemapUrls } from "./blog-r124";
 import {
@@ -85,15 +85,15 @@ function commentsHtml(site: PublicSite, pageSlug: string, list: { id: string; na
   return `<section class="comments" aria-labelledby="c-title"><h2 id="c-title">Comments</h2>${items}${form}</section>`;
 }
 
-export const COMMENTS_JS = `(function(){var f=document.getElementById("site-comment");if(!f)return;var st=document.getElementById("c-status");var ch=null;var loaded=Date.now();
+export const COMMENTS_JS = `(function(){var f=document.getElementById("site-comment");if(!f)return;var st=document.getElementById("c-status");var ch=null;var got=0;
 function hex(b){return new Uint8Array(b)}function zeros(u){var n=0;for(var i=0;i<u.length;i++){if(u[i]===0){n+=8;continue}return n+Math.clz32(u[i])-24}return n}
-function get(){return fetch(f.getAttribute("data-shield"),{credentials:"omit"}).then(function(r){return r.json()}).then(function(j){ch=j.challenge;return ch})}
+function get(){return fetch(f.getAttribute("data-shield"),{credentials:"omit"}).then(function(r){return r.json()}).then(function(j){ch=j.challenge;got=Date.now();return ch})}
 function solve(c){var e=new TextEncoder();var n=0;return new Promise(function(res,rej){function step(){var k=0;(function one(){if(n>Math.pow(2,Math.min(c.difficulty,22)+6))return rej(new Error("work"));crypto.subtle.digest("SHA-256",e.encode(c.salt+":"+n)).then(function(d){if(zeros(hex(d))>=c.difficulty)return res(n);n++;k++;if(k<4000)one();else setTimeout(step,0)})})()}step()})}
 get().catch(function(){});
 f.addEventListener("submit",function(ev){ev.preventDefault();var b=f.querySelector("button");var name=f.elements.name.value.trim(),body=f.elements.body.value.trim();
 if(!name){st.textContent="Add your name.";f.elements.name.focus();return}if(!body){st.textContent="Write a comment first.";f.elements.body.focus();return}
-b.disabled=true;st.textContent="Sending";var wait=Math.max(0,1600-(Date.now()-loaded));
-new Promise(function(r){setTimeout(r,wait)}).then(function(){return ch||get()}).then(function(c){return solve(c).then(function(nonce){return fetch(f.action,{method:"POST",credentials:"omit",headers:{"content-type":"application/json"},body:JSON.stringify({name:name,body:body,shield:{challenge:c,nonce:nonce,hp:f.elements.${SHIELD_HONEYPOT_NAME}.value}})})})})
+b.disabled=true;st.textContent="Sending";
+(ch?Promise.resolve(ch):get()).then(function(c){var wait=Math.max(0,${SHIELD_MIN_FILL_MS + 300}-(Date.now()-got));return new Promise(function(r){setTimeout(function(){r(c)},wait)})}).then(function(c){return solve(c).then(function(nonce){return fetch(f.action,{method:"POST",credentials:"omit",headers:{"content-type":"application/json"},body:JSON.stringify({name:name,body:body,shield:{challenge:c,nonce:nonce,hp:f.elements.${SHIELD_HONEYPOT_NAME}.value}})})})})
 .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})}).then(function(x){ch=null;get().catch(function(){});if(x.ok){f.reset();st.textContent="Thanks. Your comment shows here once the team approves it."}else{st.textContent=(x.j&&x.j.error&&x.j.error.message)||"That did not go through. Try again."}})
 .catch(function(){st.textContent="That did not go through. Check your connection and try again."}).then(function(){b.disabled=false})})})();`;
 

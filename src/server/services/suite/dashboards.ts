@@ -242,7 +242,10 @@ export async function updateDashboard(deps: Deps, actor: SuiteActor, id: string,
     set.shared = patch.shared;
   }
   if (patch.widgets) set.layout = JSON.stringify({ widgets: await normalise(deps, actor, patch.widgets, parseLayout(r.layout)) });
-  await deps.db.update(dashboards).set(set).where(and(eq(dashboards.id, id), eq(dashboards.orgId, actor.orgId)));
+  const updated = await deps.db.update(dashboards).set(set)
+    .where(and(eq(dashboards.id, id), eq(dashboards.orgId, actor.orgId), eq(dashboards.version, r.version)))
+    .returning({ id: dashboards.id });
+  if (!updated.length) throw new HttpError(409, "version_conflict", "Someone changed this dashboard. Reload to see their changes.");
   return getDashboard(deps, actor, id);
 }
 
@@ -252,7 +255,7 @@ export async function addWidget(deps: Deps, actor: SuiteActor, id: string, widge
   // as it is, with no second widget. The dashboard is read here anyway, so the check costs nothing.
   if (opts.id && opts.retry && d.widgets.some((w) => w.id === opts.id)) return d;
   if (d.widgets.length >= MAX_WIDGETS) throw new HttpError(422, "too_many_widgets", `A dashboard holds up to ${MAX_WIDGETS} widgets.`);
-  return updateDashboard(deps, actor, id, { widgets: [...d.widgets, { ...widget, id: opts.id }] });
+  return updateDashboard(deps, actor, id, { widgets: [...d.widgets, { ...widget, id: opts.id }], version: d.version });
 }
 
 export async function deleteDashboard(deps: Deps, actor: SuiteActor, id: string) {
@@ -521,7 +524,7 @@ export async function dashboardData(deps: Deps, actor: SuiteActor, id: string, o
   const [vs, ps] = await Promise.all([
     viewIds.length ? deps.db.select().from(savedViews).where(and(eq(savedViews.orgId, actor.orgId), inIds(savedViews.id, viewIds), isNull(savedViews.deletedAt),
       personOf(actor) ? or(isNull(savedViews.userId), eq(savedViews.userId, personOf(actor))) : isNull(savedViews.userId))) : [],
-    deps.db.select({ id: projects.id, name: projects.name, key: projects.key, color: projects.color }).from(projects).where(eq(projects.orgId, actor.orgId)),
+    deps.db.select({ id: projects.id, name: projects.name, key: projects.key, color: projects.color }).from(projects).where(and(eq(projects.orgId, actor.orgId), isNull(projects.deletedAt))),
   ]);
   const projectSet = new Set(ps.map((p) => p.id));
   let people: Promise<Map<string, string>> | undefined;

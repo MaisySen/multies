@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "../../db";
 import { attachments, deliveries, mailboxDelegations, mailboxes, mailConnections, messages } from "../../db/schema";
-import { notFound } from "../../lib/errors";
+import { badRequest, notFound } from "../../lib/errors";
 import type { Folder } from "@/shared/mail";
 import { inChunks, inIds } from "../../lib/sql-chunks";
 import { PENDING_FROM } from "./pending-from";
@@ -91,10 +91,10 @@ export async function listMessages(db: DB, orgId: string, q: { mailboxId?: strin
   // Round 20: e.g. snoozed threads hidden from Inbox (services/mail/schedules.ts).
   if (q.extra) conds.push(q.extra);
   if (q.cursor) {
-    const dot = q.cursor.indexOf(".");
-    const t = new Date(Number(q.cursor.slice(0, dot)));
-    const id = q.cursor.slice(dot + 1);
-    conds.push(or(lt(messages.date, t), and(eq(messages.date, t), lt(messages.id, id)))!);
+    const m = /^(\d+)\.([A-Za-z0-9_]+)$/.exec(q.cursor);
+    const t = m ? new Date(Number(m[1])) : null;
+    if (!m || !t || Number.isNaN(t.getTime())) throw badRequest("That page link is not valid.");
+    conds.push(or(lt(messages.date, t), and(eq(messages.date, t), lt(messages.id, m[2]!)))!);
   }
   const rows = await db.select().from(messages).where(and(...conds)).orderBy(desc(messages.date), desc(messages.id)).limit(limit + 1);
   const page = rows.slice(0, limit);
