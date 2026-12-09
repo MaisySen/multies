@@ -23,6 +23,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "qa:d1-retry": "node scripts/qa/d1-retry-check/run.mjs",
+    "build:release": "npm run build:web && npm run build:worker && npm run verify:worker",
+    "verify:worker": "node scripts/verify-worker-release.mjs",
     "build:worker": "tsx scripts/build-llms.ts && tsx scripts/build-worker.ts",
     "build:preview": "npm run build:web && tsx scripts/build-worker.ts --profile preview",
     "test:e2e": "playwright test",
