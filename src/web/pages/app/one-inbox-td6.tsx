@@ -22,6 +22,7 @@ import { CaughtUpArt } from "@/web/components/illustrations";
 import { KindTile } from "@/web/components/premium4-r39";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { useConfig } from "@/web/lib/queries";
+import { PositionHoldStore } from "@/web/lib/position-holds";
 import { INBOX_KEYS, INBOX_SOURCE_LABELS, INBOX_SOURCES, inboxKeyAction, type InboxKind, type InboxLane, type InboxSource, type InboxView } from "@/shared/inbox-td6";
 
 export interface OneItem {
@@ -79,11 +80,15 @@ function OneInbox() {
   const [showKeys, setShowKeys] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const key = useMemo(() => ["one-inbox", "list", lane, view, source] as const, [lane, view, source]);
+  const scopeKey = `${lane}:${view}:${source}`;
+  const holdRef = useRef<PositionHoldStore | null>(null);
+  if (!holdRef.current) holdRef.current = new PositionHoldStore();
   const q = useQuery({ queryKey: key, retry: 1, queryFn: () => api.get<OnePage>(`/one-inbox?lane=${lane}&view=${view}${source !== "all" ? `&source=${source}` : ""}`) });
-  const items = useMemo(() => q.data?.items ?? [], [q.data]);
+  const rawItems = useMemo(() => q.data?.items ?? [], [q.data]);
+  const items = useMemo(() => holdRef.current!.apply(scopeKey, rawItems, keyOf), [scopeKey, rawItems]);
   const ids = useMemo(() => items.map(keyOf), [items]);
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ["one-inbox"] }), [qc]);
-  useEffect(() => { setPicked(new Set()); setFocus(null); setSnoozeFor(null); }, [lane, view, source]);
+  useEffect(() => { setPicked(new Set()); setFocus(null); setSnoozeFor(null); holdRef.current?.clear(scopeKey); }, [lane, view, source, scopeKey]);
 
   /** Optimistic change of the loaded page, rolled back when the server says no. */
   const optimistic = useCallback(async (change: (p: OnePage) => OnePage, call: () => Promise<unknown>) => {
@@ -129,9 +134,10 @@ function OneInbox() {
 
   const setRead = useCallback(async (list: OneItem[], read: boolean) => {
     if (!list.length) return;
+    for (const it of list) holdRef.current?.capture(scopeKey, keyOf(it), ids);
     const ks = new Set(list.map(keyOf));
     await optimistic((p) => ({ ...p, items: p.items.map((i) => (ks.has(keyOf(i)) ? { ...i, read } : i)) }), () => api.post("/one-inbox/act", { action: read ? "read" : "unread", items: refs(list) }));
-  }, [optimistic]);
+  }, [optimistic, scopeKey, ids]);
 
   const move = useCallback(async (it: OneItem) => {
     const to: InboxLane = it.lane === "important" ? "noise" : "important";

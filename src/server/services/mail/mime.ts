@@ -118,3 +118,25 @@ export function makeSnippet(text: string, html?: string): string {
     .join(" ");
   return cleanSnippet(unquoted);
 }
+
+/** Strips Multies open-tracking pixel images so replies/forwards never count self-opens. */
+export function stripOwnTrackingPixels(html: string): string {
+  if (!html) return html;
+  return html.replace(/<img\b[^>]*\bsrc\s*=\s*["']?[^"'\s>]*\/r\/o\/[A-Za-z0-9_-]{16,64}\.gif[^"'\s>]*["']?[^>]*\/?>/gi, "");
+}
+
+/** Builds Gmail-compatible quoted reply/forward HTML markup with own tracking pixels stripped. */
+export function prepareQuotedReplyHtml(opts: {
+  kind: "reply" | "forward";
+  headerLine: string;
+  bodyHtml?: string;
+  bodyText?: string;
+  replyToId?: string;
+}): string {
+  const cleanBody = opts.bodyHtml
+    ? stripOwnTrackingPixels(opts.bodyHtml)
+    : `<div style="white-space:pre-wrap">${(opts.bodyText ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>`;
+  const attr = opts.replyToId ? ` data-replying-to-id="${opts.replyToId.replace(/"/g, "&quot;")}"` : "";
+  const safeHeader = opts.headerLine.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<div class="multies_quote gmail_quote"${attr}><div dir="ltr" class="gmail_attr">${safeHeader}<br></div><blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex">${cleanBody}</blockquote></div>`;
+}

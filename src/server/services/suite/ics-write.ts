@@ -5,6 +5,7 @@
  * data always gives the same bytes and the same ETag.
  */
 import { vtimezone } from "./vtimezone";
+import { sanitizeExternalEventDescription } from "@/shared/calendar-sanitize";
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 
@@ -81,7 +82,7 @@ export function buildFeed(input: { meetings: FeedMeeting[]; dues: FeedDue[]; nam
         ? [`DTSTART;TZID=${m.recurrenceTz}:${icsLocal(m.startsAt, m.recurrenceTz!)}`, `DTEND;TZID=${m.recurrenceTz}:${icsLocal(end, m.recurrenceTz!)}`, `RRULE:${m.recurrence}`]
         : [`DTSTART:${icsUtc(m.startsAt)}`, `DTEND:${icsUtc(end)}`]),
       `SUMMARY:${icsEscape(m.title)}`, `URL:${m.url}`, `LOCATION:${icsEscape(m.url)}`,
-      `DESCRIPTION:${icsEscape(`Join in Multies: ${m.url}`)}`,
+      `DESCRIPTION:${icsEscape(sanitizeExternalEventDescription(`Join in Multies: ${m.url}`, "text"))}`,
       `STATUS:${m.status === "cancelled" ? "CANCELLED" : "CONFIRMED"}`, "END:VEVENT",
     );
   }

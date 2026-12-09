@@ -91,14 +91,14 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
   const me = useMe();
   const members = useMemo(() => (people.data ?? []).filter((p) => p.type === "member" && !p.isAgent).map((p) => ({ id: p.id.replace(/^member:/, ""), name: p.name, email: p.email })) /* assignee ids read "member:<user id>" */, [people.data]);
   const liveProjects = useMemo(() => (projects.data ?? []).filter((p) => !p.archived).map((p) => ({ id: p.id, name: p.name, key: p.key })), [projects.data]);
-  const parsed = useMemo(() => (r98 ? parseFilterWords(search, members, liveProjects) : { text: search, filters: {}, problems: [] as string[] }), [r98, search, members, liveProjects]);
+  const parsed = useMemo(() => (r98 ? parseFilterWords(search, members, liveProjects) : { text: search, filters: {}, problems: [] as string[], excludeTerms: [] as string[], rawPassThrough: undefined }), [r98, search, members, liveProjects]);
   const effective: Filters = useMemo(() => ({ ...filters, ...parsed.filters }), [filters, parsed.filters]);
-  const r98s = useSearchR98(parsed.text, effective, open && !page && r98, strict);
+  const r98s = useSearchR98(parsed.rawPassThrough ?? parsed.text, effective, open && !page && r98, strict);
   useEffect(() => { setStrict(false); }, [parsed.text]);
   const owner = me.data?.organization ? `${me.data.user.id}:${me.data.organization.id}` : null;
   useInstantIndex(open && r98, owner);
   // Instant hits fill the wait; once the server answers for this query its grouped results take over.
-  const hits = r98 && open && !page && !(r98s.data && !r98s.loading) ? instantHits(parsed.text, effective) : [];
+  const hits = r98 && open && !page && !(r98s.data && !r98s.loading) ? instantHits(parsed.text, effective, 5, new Date(), parsed.excludeTerms ?? []) : [];
   const hitKeys = new Set(hits.map((h) => `${h.type}:${h.id}`));
   const content = r98 ? r98s : legacy;
   const shown = r98 && r98s.data

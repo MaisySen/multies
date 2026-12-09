@@ -28,7 +28,7 @@ export async function onMailStored(deps: Deps, m: StoredMail) {
     const { upsertFromMail } = await import("./contacts");
     // PRIV1a (MB-366): who writes to someone's personal mailbox stays private; it never fills the workspace's contacts.
     if (personal || m.isBulk) return;
-    await upsertFromMail(deps, m.orgId, m.direction === "inbound" ? [m.from] : [...(m.to ?? []), ...(m.cc ?? [])], m.date);
+    await upsertFromMail(deps, m.orgId, m.direction === "inbound" ? [m.from] : [...(m.to ?? []), ...(m.cc ?? [])], m.date, { direction: m.direction });
   });
   await step("tasks", async () => {
     if (!m.threadId) return;

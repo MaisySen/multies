@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { IconClose, IconInfo, IconMinus, IconSend, IconTrash, IconUndo, IconWarning } from "@/web/components/ui/icon";
+import { IconCalendarDays, IconClose, IconInfo, IconMinus, IconSend, IconTrash, IconUndo, IconWarning } from "@/web/components/ui/icon";
+import { computeAvailability, type BusyCalendarItem } from "@/shared/availability";
 import { Link } from "react-router";
 import { useDomains, useMe } from "@/web/lib/queries";
 import { toast } from "sonner";
@@ -225,6 +226,20 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
     requestAnimationFrame(() => { bodyRef.current?.focus(); bodyRef.current?.setSelectionRange(cursor, cursor); });
   };
   const snippetKeys = useSnippetShortcut(d, bodyRef, applySnippet);
+  const insertAvailability = async () => {
+    try {
+      const now = new Date();
+      const to = new Date(now.getTime() + 7 * 86_400_000);
+      const res = await api.get<{ events: { start: string; end: string; allDay: boolean }[] }>(`/calendar/events?from=${encodeURIComponent(now.toISOString())}&to=${encodeURIComponent(to.toISOString())}`).catch(() => ({ events: [] }));
+      const tz = me.data?.user?.timezone || me.data?.organization?.timezone || undefined;
+      const { text } = computeAvailability(res.events as BusyCalendarItem[], { range: "next_7_days", timeZone: tz });
+      if (!text) { toast.info("No open slots found in the next 7 days."); return; }
+      setD((x) => ({ ...x, text: x.text ? `${x.text.trimEnd()}\n\n${text}` : text }));
+      toast.success("Availability inserted");
+    } catch {
+      toast.error("Couldn't load calendar availability");
+    }
+  };
 
   return (
     <div role="dialog" aria-label={tr("compose.new_message")} className={cn(
@@ -312,6 +327,11 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
               </label>
               <RemindSelect value={remindDays} onChange={setRemindDays} />
               <SavedRepliesButton draft={d} bodyRef={bodyRef} onApply={applySnippet} />
+              <button type="button" onClick={() => void insertAvailability()} data-testid="compose-availability-btn" title="Insert calendar availability"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:px-2.5">
+                <IconCalendarDays className="h-3.5 w-3.5 max-sm:h-4 max-sm:w-4" aria-hidden />
+                <span className="max-sm:hidden">Availability</span>
+              </button>
             </div>
             <button type="button" onClick={discard} className="inline-flex shrink-0 items-center justify-center rounded-md p-2 text-muted hover:bg-hover hover:text-bad max-sm:h-11 max-sm:w-11 max-sm:rounded-full" aria-label={tr("compose.discard")}><IconTrash className="h-4 w-4 max-sm:h-5 max-sm:w-5" /></button>
           </div>

@@ -43,8 +43,8 @@ export function mailScheduleRoutes() {
       return c.json(await scheduleSend(c.var.deps, c.var.auth, b.message, b, { remindDays: b.remindDays }), 201);
     })
     .post("/remind", async (c) => {
-      const b = await parseBody(c, z.object({ messageId: z.string().min(1).max(64), days: z.number().int().min(1).max(60) }));
-      return c.json(await remindIfNoReply(c.var.deps, c.var.auth, b.messageId, b.days), 201);
+      const b = await parseBody(c, z.object({ messageId: z.string().min(1).max(64), days: z.number().int().min(1).max(60), condition: z.enum(["if_no_reply", "always"]).optional() }));
+      return c.json(await remindIfNoReply(c.var.deps, c.var.auth, b.messageId, b.days, c.var.deps.now(), { condition: b.condition }), 201);
     })
     .post("/opened", async (c) => {
       const b = await parseBody(c, z.object({ messageId: z.string().min(1).max(64) }));

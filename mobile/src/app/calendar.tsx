@@ -2,7 +2,10 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import * as Clipboard from "expo-clipboard";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
+import { showQuickToast } from "@/lib/quick-actions";
+import { formatMobileAvailability } from "@/lib/availability";
 import { Button, Field, Icon, IconButton, Loading, Segmented } from "@/components/ui";
 import { Label, Note, Pill, Sheet, SheetAction } from "@/components/mpar3-ui";
 import { colors, font, lh, radius, space, TOUCH } from "@/theme";
@@ -70,6 +73,12 @@ export default function CalendarScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="calendar-screen">
       <ScreenHeader title={tr("m.cal.title")} right={
         <View style={{ flexDirection: "row" }}>
+          <IconButton icon="copy" label="Copy availability" onPress={() => {
+            tick();
+            const text = formatMobileAvailability((q.data?.events ?? []).map((e) => ({ start: e.start, end: e.end, allDay: e.allDay })));
+            if (!text) { warning(); showQuickToast("No open slots found"); return; }
+            void Clipboard.setStringAsync(text).then(() => { success(); showQuickToast("Availability copied"); });
+          }} testID="calendar-copy-availability" />
           <IconButton icon="settings" label={tr("m.cal.settings")} onPress={() => router.push("/calendar-settings")} testID="calendar-settings-link" />
           <IconButton icon="plus" label={tr("m.cal.add")} onPress={() => { tick(); setAdding(true); }} testID="calendar-add" />
         </View>

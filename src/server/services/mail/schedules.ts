@@ -214,35 +214,68 @@ export async function scheduleSend(deps: Deps, actor: ScheduleActor, raw: unknow
 
 // ---------------------------------------------------------------- remind if no reply
 
-export async function remindIfNoReply(deps: Deps, actor: ScheduleActor, messageId: string, days: number, from = deps.now()) {
+export type RemindCondition = "if_no_reply" | "always";
+
+export async function remindIfNoReply(
+  deps: Deps,
+  actor: ScheduleActor,
+  messageId: string,
+  days: number,
+  from = deps.now(),
+  opts: { condition?: RemindCondition } = {},
+) {
   writable(actor);
   if (!Number.isInteger(days) || days < 1 || days > 60) throw badRequest("Pick between 1 and 60 days.");
   const head = await threadHead(deps, actor, { messageId }, "reply");
+  const condition: RemindCondition = opts.condition === "always" ? "always" : "if_no_reply";
   await deps.db.delete(mailSchedules).where(and(eq(mailSchedules.mailboxId, head.mailboxId), eq(mailSchedules.threadId, head.threadId), eq(mailSchedules.kind, "remind")));
   const id = newId("msch");
   const dueAt = new Date(from.getTime() + days * 86_400_000);
-  await deps.db.insert(mailSchedules).values({ id, orgId: actor.orgId, mailboxId: head.mailboxId, userId: actor.userId || null, kind: "remind", threadId: head.threadId, messageId, dueAt, createdAt: deps.now() });
-  return { id, threadId: head.threadId, dueAt: dueAt.toISOString() };
+  const payload = JSON.stringify({ condition, baselineMessageId: messageId, baselineAt: from.toISOString() });
+  await deps.db.insert(mailSchedules).values({ id, orgId: actor.orgId, mailboxId: head.mailboxId, userId: actor.userId || null, kind: "remind", threadId: head.threadId, messageId, dueAt, payload, createdAt: from });
+  return { id, threadId: head.threadId, dueAt: dueAt.toISOString(), condition };
 }
 
 /**
- * A new message in a thread (services/suite/hooks.ts, inbound only) cancels its reminder and wakes
+ * A new message in a thread (services/suite/hooks.ts, inbound only) cancels its if_no_reply reminder and wakes
  * its snooze. 0 writes when the thread has none (the usual case); the table holds live items only.
  */
 export async function cancelOnReply(deps: Deps, mailboxId: string, threadId: string) {
   if (!threadId) return 0;
+  const rows = await deps.db.select({ id: mailSchedules.id, kind: mailSchedules.kind, payload: mailSchedules.payload })
+    .from(mailSchedules)
+    .where(and(eq(mailSchedules.mailboxId, mailboxId), eq(mailSchedules.threadId, threadId), inArray(mailSchedules.kind, ["snooze", "remind"])));
+  const cancelIds = rows.filter((r) => {
+    if (r.kind === "snooze") return true;
+    try {
+      const p = r.payload ? (JSON.parse(r.payload) as { condition?: string }) : {};
+      return p.condition !== "always";
+    } catch { return true; }
+  }).map((r) => r.id);
+  if (!cancelIds.length) return 0;
   const gone = await deps.db.delete(mailSchedules)
-    .where(and(eq(mailSchedules.mailboxId, mailboxId), eq(mailSchedules.threadId, threadId), inArray(mailSchedules.kind, ["snooze", "remind"])))
+    .where(inIds(mailSchedules.id, cancelIds))
     .returning({ id: mailSchedules.id });
   return gone.length;
 }
 
-/** True when the other side wrote in this thread after `since` (also catches connected mailbox syncs). */
+/** True when the other side wrote in this thread after `baselineAt` (skipped when condition is `always`). */
 async function repliedSince(deps: Deps, r: Row) {
+  let since = r.createdAt;
+  if (r.payload) {
+    try {
+      const p = JSON.parse(r.payload) as { condition?: string; baselineAt?: string };
+      if (p.condition === "always") return false;
+      if (p.baselineAt) {
+        const d = new Date(p.baselineAt);
+        if (!Number.isNaN(d.getTime())) since = d;
+      }
+    } catch { /* legacy null/non-JSON payload uses createdAt */ }
+  }
   const mb = await deps.db.select({ address: mailboxes.address }).from(mailboxes).where(eq(mailboxes.id, r.mailboxId)).get();
   const hit = await deps.db.select({ id: messages.id }).from(messages)
     .where(and(eq(messages.mailboxId, r.mailboxId), eq(messages.threadId, r.threadId ?? ""), inArray(messages.folder, ["inbox", "archive", "trash"]),
-      gt(messages.createdAt, r.createdAt), sql`lower(${messages.fromAddress}) <> ${(mb?.address ?? "").toLowerCase()}`))
+      gt(messages.createdAt, since), sql`lower(${messages.fromAddress}) <> ${(mb?.address ?? "").toLowerCase()}`))
     .limit(1).get();
   return !!hit;
 }

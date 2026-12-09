@@ -53,7 +53,11 @@ export default function Search() {
   useEffect(() => { if (wantLocal) searchCache(kv(), q, boxIds === undefined ? undefined : boxIds ? boxIds.split(",") : []).then(setLocal); }, [q, wantLocal, boxIds]);
   const local = wantLocal ? cachedHits : null;
 
-  const remember = () => { const next = pushRecent(recent, cleanQuery(text) || q); if (next !== recent) { setRecent(next); saveRecent(kv(), next); } };
+  const remember = () => {
+    const used = cleanQuery(text) || q;
+    const next = pushRecent(recent, used);
+    if (next !== recent) { setRecent(next); void saveRecent(kv(), next, used); }
+  };
   const use = (s: string) => { tick(); setText(s); setQ(cleanQuery(s)); input.current?.blur(); };
   const clearRecent = () => { tick(); setRecent([]); saveRecent(kv(), []); };
   const pick = (c: TypeChoice) => { tick(); setChoice(c); };
@@ -202,6 +206,16 @@ export default function Search() {
               </Pressable>
             );
           })}
+        </ScrollView>
+      ) : null}
+      {!canSearch(q) ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={st.chips} testID="search-operator-hints">
+          {["type:mail ", "type:task ", "type:doc ", "after:", "-draft"].map((op) => (
+            <Pressable key={op} onPress={() => { tick(); setText((cur) => (cur ? `${cur.trimEnd()} ${op}` : op)); input.current?.focus(); }}
+              style={st.chip} testID={`search-op-${op.trim().replace(/[^a-z0-9]/g, "")}`}>
+              <Text style={{ color: colors.muted, fontSize: 13, fontWeight: "500" }}>{op.trim()}</Text>
+            </Pressable>
+          ))}
         </ScrollView>
       ) : null}
       {local ? <Banner text={tr("m.search.offline_searching_mail_saved_on_this_phone")} /> : null}

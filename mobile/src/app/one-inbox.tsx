@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
@@ -10,6 +10,7 @@ import { timeAgo } from "@/lib/format";
 import { openAppPath } from "@/lib/web-open";
 import { SOURCE_ICON, oneKey, type InboxLane, type InboxView, type OneItem } from "@/lib/mpar3";
 import { isOff, useOneAct, useOneInbox } from "@/lib/mpar3-queries";
+import { MobilePositionHoldStore } from "@/lib/position-holds";
 
 /**
  * MPAR3: One inbox, as on the web (TD6): mail, chat mentions, tasks and assistant replies in one list, sorted into
@@ -19,11 +20,16 @@ import { isOff, useOneAct, useOneInbox } from "@/lib/mpar3-queries";
 export default function OneInbox() {
   const [lane, setLane] = useState<InboxLane>("important");
   const [view, setView] = useState<InboxView>("inbox");
+  const scopeKey = `${lane}:${view}`;
+  const holdRef = useRef<MobilePositionHoldStore | null>(null);
+  if (!holdRef.current) holdRef.current = new MobilePositionHoldStore();
+  useEffect(() => { holdRef.current?.clear(scopeKey); }, [scopeKey]);
   const q = useOneInbox(lane, view);
   const act = useOneAct();
   const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
   const pendingRef = useRef<Set<string>>(new Set());
-  const items = q.data?.items ?? [];
+  const rawItems = useMemo(() => q.data?.items ?? [], [q.data]);
+  const items = useMemo(() => holdRef.current!.apply(scopeKey, rawItems, oneKey), [scopeKey, rawItems]);
   const counts = q.data?.counts;
   const isItemBusy = (it: OneItem) => {
     const k = oneKey(it);
@@ -47,7 +53,12 @@ export default function OneInbox() {
       });
     }
   };
-  const open = (it: OneItem) => { tick(); if (!it.read) act.mutate({ action: "read", items: [it] }); void openAppPath(it.link); };
+  const open = (it: OneItem) => {
+    tick();
+    holdRef.current?.capture(scopeKey, oneKey(it), items.map(oneKey));
+    if (!it.read) act.mutate({ action: "read", items: [it] });
+    void openAppPath(it.link);
+  };
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="one-inbox-screen">
       <ScreenHeader title={tr("m.one.title")} back={tr("common.back")} />

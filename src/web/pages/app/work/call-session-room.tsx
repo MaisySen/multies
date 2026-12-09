@@ -11,13 +11,22 @@ import { api } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { loadPrefs, roomMedia, type JoinPrefs } from "@/web/lib/prejoin-prefs";
 import { endCallSession, getCallSession, sessionFor, setCallState, startCallSession, type CallJoin, type CallSession, type CallView } from "@/web/lib/call-session-meet";
+import { checkAutoRejoinTiming, EndedCallRegistry, shouldAttemptRejoin } from "@/web/lib/call-lifecycle";
 
 const leftTimers = new Map<string, number>();
+const endedCalls = new EndedCallRegistry(20);
 
 /** Tells the server this app left the call, a moment after hanging up, so an empty room ends the call once. */
-export function reportLeft(meetingId: string) {
+export function reportLeft(meetingId: string, immediate = false) {
   const prev = leftTimers.get(meetingId);
   if (prev !== undefined) window.clearTimeout(prev);
+  if (immediate) {
+    leftTimers.delete(meetingId);
+    const ac = new AbortController();
+    const guard = window.setTimeout(() => ac.abort(), 10_000);
+    void api.post(`/chat/calls/${meetingId}/left`, {}, { signal: ac.signal }).catch(() => undefined).finally(() => window.clearTimeout(guard));
+    return;
+  }
   const t = window.setTimeout(() => {
     leftTimers.delete(meetingId);
     void api.post(`/chat/calls/${meetingId}/left`, {}).catch(() => undefined);
@@ -49,6 +58,7 @@ export function beginCall(o: {
     window.clearTimeout(pendingTimer);
     leftTimers.delete(o.meetingId);
   }
+  endedCalls.clear(o.meetingId);
   const existing = sessionFor(o.meetingId);
   if (existing) return startCallSession({ ...o, connection: existing.connection }).session;
   const media = roomMedia(o.prefs ?? loadPrefs());
@@ -57,18 +67,27 @@ export function beginCall(o: {
   if (replaced && replaced.kind !== "room") reportLeft(replaced.meetingId);
 
   let connected = false;
+  let disconnectScheduledAt: number | null = null;
   const onConnected = () => {
     connected = true;
+    disconnectScheduledAt = null;
     setCallState(room, "connected");
   };
   const onReconnecting = () => {
+    disconnectScheduledAt = Date.now();
     setCallState(room, "reconnecting");
   };
   const onReconnected = () => {
+    if (disconnectScheduledAt !== null && !checkAutoRejoinTiming(disconnectScheduledAt, 0).ok) {
+      endCallSession(session.meetingId);
+      if (session.kind !== "room") reportLeft(session.meetingId, true);
+      return;
+    }
     connected = true;
+    disconnectScheduledAt = null;
     setCallState(room, "connected");
   };
-  const onDisconnected = () => {
+  const onDisconnected = (reason?: unknown) => {
     room.off(RoomEvent.Connected, onConnected);
     room.off(RoomEvent.Reconnecting, onReconnecting);
     room.off(RoomEvent.Reconnected, onReconnected);
@@ -76,6 +95,11 @@ export function beginCall(o: {
     stopLocalRoomTracks(room);
     const s = getCallSession();
     if (!s || s.connection !== room) return; // hung up here: already handled
+    if (endedCalls.hasEnded(s.meetingId) || !shouldAttemptRejoin(reason == null ? null : String(reason))) {
+      endCallSession(s.meetingId);
+      if (s.kind !== "room") reportLeft(s.meetingId, true);
+      return;
+    }
     if (connected) {
       endCallSession(s.meetingId);
       if (s.kind !== "room") reportLeft(s.meetingId);
@@ -113,12 +137,16 @@ export function beginCall(o: {
   return session;
 }
 
-/** Leave: hang up, forget the call, and tell the server (unless permanent room). */
+/** Leave: hang up, notify server before slow media cleanup, and remember ended call id. */
 export function leaveCall(meetingId: string) {
+  endedCalls.markEnded(meetingId);
   const active = getCallSession();
+  if (active?.meetingId === meetingId && active.kind !== "room") {
+    reportLeft(meetingId, true);
+  }
   if (active?.meetingId === meetingId) stopLocalRoomTracks(active.connection as Room);
   const ended = endCallSession(meetingId);
-  if (ended && ended.kind !== "room") reportLeft(meetingId);
+  if (ended && ended.kind !== "room" && active?.meetingId !== meetingId) reportLeft(meetingId, true);
 }
 
 /** The call's room for everything inside (the video grid, controls, recording, the lobby list). */

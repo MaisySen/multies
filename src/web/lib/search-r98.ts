@@ -9,6 +9,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import MiniSearch from "minisearch";
 import { api } from "@/web/lib/api";
 import { SEARCH_MIN_CHARS, useDebounced, type SearchGroup, type SearchItem } from "@/web/lib/search";
+import { matchesExclusions, parseSearchOperators } from "@/shared/search-operators";
 
 export type R98Type = "mail" | "tasks" | "docs" | "chat" | "contacts" | "deals" | "attachments" | "files" | "notes";
 export type TypeChoice = "all" | "mail" | "tasks" | "docs" | "chat" | "contacts" | "files" | "notes";
@@ -65,9 +66,10 @@ const TYPE_WORDS: Record<string, TypeChoice> = { mail: "mail", email: "mail", em
  * before:2026-10-31. Each one found becomes a chip and leaves the words. A word that matches nobody stays a problem
  * to show ("No person called x").
  */
-export function parseFilterWords(text: string, people: { id: string; name: string; email?: string | null }[], projects: { id: string; name: string; key: string }[]): { text: string; filters: Partial<Filters>; problems: string[] } {
+export function parseFilterWords(text: string, people: { id: string; name: string; email?: string | null }[], projects: { id: string; name: string; key: string }[]): { text: string; filters: Partial<Filters>; problems: string[]; excludeTerms?: string[]; rawPassThrough?: string } {
   const filters: Partial<Filters> = {};
   const problems: string[] = [];
+  const ops = parseSearchOperators(text);
   const rest = text.replace(/(^|\s)(type|from|by|in|project|after|before):("[^"]*"|\S*)/gi, (whole, lead: string, key: string, raw: string) => {
     const value = raw.replace(/^"|"$/g, "").trim();
     if (!value) return whole;
@@ -89,7 +91,9 @@ export function parseFilterWords(text: string, people: { id: string; name: strin
     } else problems.push(`Use a date like 2026-10-31 after ${k}:`);
     return lead;
   });
-  return { text: rest.replace(/\s+/g, " ").trim(), filters, problems };
+  const cleaned = rest.replace(/\s+/g, " ").trim();
+  const positiveText = ops.excludeTerms.length ? ops.text : cleaned;
+  return { text: positiveText, filters, problems: [...problems, ...ops.problems.filter((p) => !problems.includes(p))], excludeTerms: ops.excludeTerms, rawPassThrough: ops.excludeTerms.length ? text.trim() : undefined };
 }
 
 /** The query string for /api/search with these filters. */
@@ -172,17 +176,21 @@ async function refresh(owner: string) {
 }
 
 /** Instant hits for the words in the box, filtered like the server search. Up to `limit`. */
-export function instantHits(words: string, f: Filters, limit = 5, now = new Date()): IndexEntry[] {
+export function instantHits(words: string, f: Filters, limit = 5, now = new Date(), excludeTerms: string[] = []): IndexEntry[] {
   const s = store;
-  if (!s || words.trim().length < SEARCH_MIN_CHARS) return [];
+  const ops = parseSearchOperators(words);
+  const query = ops.text.trim();
+  const excludes = excludeTerms.length ? excludeTerms : ops.excludeTerms;
+  if (!s || query.length < SEARCH_MIN_CHARS) return [];
   const want = serverTypes(f.type);
   const r = dateRange(f, now);
   // Semgrep (QUAL1): MiniSearch's own search (tokens and a trie), not String.prototype.search, so no RegExp is built.
-  const hits = s.mini.search(words.trim()); // nosemgrep: ajinabraham.njsscan.dos.regex_injection.regex_injection_dos
+  const hits = s.mini.search(query); // nosemgrep: ajinabraham.njsscan.dos.regex_injection.regex_injection_dos
   const out: IndexEntry[] = [];
   for (const h of hits) {
     const e = s.byKey.get(String(h.id));
     if (!e) continue;
+    if (excludes.length && !matchesExclusions(e.title, `${e.subtitle} ${e.keys ?? ""}`, excludes)) continue;
     if (want && !(want as string[]).includes(e.type)) continue;
     if (f.project && e.projectId !== f.project.id) continue;
     if (f.person && e.personId !== f.person.id) continue;

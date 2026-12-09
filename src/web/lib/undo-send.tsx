@@ -13,6 +13,21 @@ import { scopeOf } from "./offline-lists"; // PRIV1b (P52)
 /** One queue for the whole tab, so a held message keeps counting down after Compose closes or the page changes. */
 export const sendHold = createSendHold();
 
+/** Per-hold claim map blocking rapid double clicks on the Undo toast button. */
+const undoClaims = new Map<string, "pending" | "done">();
+
+export function claimUndoSend(hold: Pick<HeldSend, "id" | "undo">): boolean {
+  if (undoClaims.has(hold.id)) return false;
+  undoClaims.set(hold.id, "pending");
+  const ok = hold.undo();
+  if (ok) {
+    undoClaims.set(hold.id, "done");
+  } else {
+    undoClaims.delete(hold.id);
+  }
+  return ok;
+}
+
 // The choice lives on this device only: no account field, no migration, no database write.
 const listeners = new Set<() => void>();
 function readSeconds(): UndoSendSeconds {
@@ -138,7 +153,7 @@ function HeldToast({ h, label }: { h: HeldSend; label: string }) {
             <button type="button" className={buttonClass("ghost", "icon", "text-muted")} onClick={() => void h.sendNow()} aria-label="Send now" title="Send now">
               <IconSend className="h-3.5 w-3.5" />
             </button>
-            <button type="button" className={buttonClass("secondary", "sm", "gap-1.5 px-2.5 font-semibold text-brand")} onClick={() => h.undo()} aria-keyshortcuts="Z">
+            <button type="button" className={buttonClass("secondary", "sm", "gap-1.5 px-2.5 font-semibold text-brand")} onClick={() => claimUndoSend(h)} aria-keyshortcuts="Z">
               <IconUndo className="h-3.5 w-3.5" />Undo<span className="hidden sm:inline-flex" aria-hidden><Kbd>Z</Kbd></span>
             </button>
           </div>

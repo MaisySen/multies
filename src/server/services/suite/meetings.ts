@@ -15,6 +15,7 @@ import { assertWritable, createdBy, iso, parseDate, recordWrite, scopeOf, sortab
 import { link, resolveTaskId } from "./tasks";
 import { admittedGuest, cleanGuestName, guestJoinIdentity } from "./meeting-lobby-r32";
 import { vtimezone } from "./vtimezone";
+import { sanitizeExternalEventDescription } from "@/shared/calendar-sanitize";
 import { closedReason, shownStatus } from "./meeting-open-meet";
 import { assertZone, describeRecurrence, expandWeekly, normaliseRecurrence, parseRrule, toRrule, weekdayIn, type Recurrence, type RecurrenceInput } from "./meeting-recurrence";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
@@ -324,7 +325,7 @@ export function buildIcs(m: { id: string; title: string; startsAt: Date; duratio
       ? [`DTSTART;TZID=${m.recurrenceTz}:${icsLocal(m.startsAt, m.recurrenceTz)}`, `DTEND;TZID=${m.recurrenceTz}:${icsLocal(end, m.recurrenceTz)}`, `RRULE:${m.recurrence}`]
       : [`DTSTART:${icsDate(m.startsAt)}`, `DTEND:${icsDate(end)}`]),
     `SUMMARY:${icsText(m.title)}`, `LOCATION:${icsText(opts.guestUrl)}`, `URL:${opts.guestUrl}`,
-    `DESCRIPTION:${icsText(`Join the video meeting: ${opts.guestUrl}\n\nNo account or app needed. Open the link in a browser.`)}`,
+    `DESCRIPTION:${icsText(sanitizeExternalEventDescription(`Join the video meeting: ${opts.guestUrl}\n\nNo account or app needed. Open the link in a browser.`, "text"))}`,
     `ORGANIZER;CN=${icsText(opts.organizer.name || opts.organizer.address)}:mailto:${opts.organizer.address}`,
     ...opts.invitees.map((e) => `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${e}`),
     `STATUS:${opts.method === "CANCEL" ? "CANCELLED" : "CONFIRMED"}`, "END:VEVENT", "END:VCALENDAR",

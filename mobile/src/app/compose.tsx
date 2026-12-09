@@ -22,6 +22,7 @@ import { ConfirmSheet } from "@/components/social";
 import { insertAt, type ComposeFile, type SendLaterPreset } from "@/lib/mpar3";
 import { useSendLater } from "@/lib/mpar3-queries";
 import { showQuickToast } from "@/lib/quick-actions";
+import { formatMobileAvailability } from "@/lib/availability";
 import { toolFeatureOn, useWebConfig } from "@/lib/web-config";
 import { tick, success } from "@/lib/haptics";
 
@@ -227,6 +228,20 @@ export default function Compose() {
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} testID="compose-extras">
           <ExtraButton icon="paperclip" label={tr("m.compose3.attach")} onPress={attach} testID="compose-attach" />
           <ExtraButton icon="layers" label={tr("m.compose3.saved_replies")} onPress={() => { tick(); setSheet("replies"); }} testID="compose-replies" />
+          <ExtraButton icon="calendar" label="Availability" onPress={() => {
+            tick();
+            const now = new Date();
+            const to = new Date(now.getTime() + 7 * 86_400_000);
+            void api.calendarEvents(now.toISOString(), to.toISOString())
+              .then((res) => {
+                const avail = formatMobileAvailability(res.events.map((e) => ({ start: e.start, end: e.end, allDay: e.allDay })));
+                if (avail) { putText(avail); success(); } else showQuickToast("No open slots found");
+              })
+              .catch(() => {
+                const avail = formatMobileAvailability([]);
+                if (avail) { putText(avail); success(); }
+              });
+          }} testID="compose-availability" />
           <ExtraButton icon="clock" label={tr("m.compose3.send_later")} onPress={() => { tick(); setSheet("later"); }} testID="compose-later" />
           {secureOn ? <ExtraButton icon="lock" label={tr("m.compose3.send_securely")} testID="compose-secure"
             onPress={() => { tick(); setSecretSeed(text.slice(sel.current.start, sel.current.end)); setSheet("secure"); }} /> : null}

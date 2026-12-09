@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { IconCalendarPlus, IconEye, IconEyeOff } from "@/web/components/ui/icon";
+import { toast } from "sonner";
+import { IconCalendarPlus, IconCopy, IconEye, IconEyeOff } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { tr } from "@/web/i18n"; // POL4 (HQ MB-356)
+import { computeAvailability, type AvailabilityRange, type BusyCalendarItem } from "@/shared/availability";
+import { useMe } from "@/web/lib/queries";
 import "@/web/i18n/w2/en-calendar"; // R104B
 
 /**
@@ -46,12 +49,45 @@ export function useOtherCalendars() {
     className: "mm-meeting-event", extendedProps: { readOnly: true, href: appPath(e.url) },
   })) : [];
   const toggle = (id: string) => setHidden((h) => { const n = new Set(h); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  return { setRange, events: [...meetings, ...fcEvents], meetingCount: meetings.length, showMeetings, toggleMeetings: () => setShowMeetings((v) => !v), sources: enabled, hidden, toggle, errors: events.data?.errors ?? [], loading: events.isFetching };
+  const rawEvents = events.data?.events ?? [];
+  return { setRange, events: [...meetings, ...fcEvents], rawEvents, meetingCount: meetings.length, showMeetings, toggleMeetings: () => setShowMeetings((v) => !v), sources: enabled, hidden, toggle, errors: events.data?.errors ?? [], loading: events.isFetching };
+}
+
+export function CopyAvailabilityButton({ events, range = "next_7_days", onInsert }: { events: ExternalEvent[]; range?: AvailabilityRange; onInsert?: (text: string) => void }) {
+  const me = useMe();
+  const timeZone = me.data?.user?.timezone || me.data?.organization?.timezone || undefined;
+  const copy = async () => {
+    const busy: BusyCalendarItem[] = events.map((e) => ({ start: e.start, end: e.end, allDay: e.allDay }));
+    const { text } = computeAvailability(busy, { range, timeZone });
+    if (!text) {
+      toast.info("No open slots found in that window.");
+      return;
+    }
+    if (onInsert) {
+      onInsert(text);
+      toast.success("Availability added");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Availability copied");
+    } catch {
+      toast.error("Couldn't copy availability");
+    }
+  };
+  return (
+    <button type="button" onClick={() => void copy()} data-testid="copy-availability-btn"
+      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[12.5px] font-medium text-fg transition-colors hover:bg-hover max-sm:h-11 max-sm:px-3.5">
+      <IconCopy className="size-3.5 text-muted" aria-hidden />
+      Copy availability
+    </button>
+  );
 }
 
 export function OtherCalendarsBar({ layer }: { layer: ReturnType<typeof useOtherCalendars> }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 px-1 text-[12.5px]" data-testid="other-calendars">
+      <CopyAvailabilityButton events={layer.rawEvents} />
       <button type="button" onClick={layer.toggleMeetings} aria-pressed={layer.showMeetings} aria-label={layer.showMeetings ? tr("calendar.hide_meetings") : tr("calendar.show_meetings")} data-testid="calendar-meetings-toggle"
         className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 transition-colors max-sm:h-11 max-sm:px-3.5", layer.showMeetings ? "border-line bg-fill text-fg" : "border-line text-subtle")}>
         <span className="size-2 rounded-full" style={{ background: layer.showMeetings ? "#0071E3" : "transparent", boxShadow: "inset 0 0 0 1.5px #0071E3" }} aria-hidden />

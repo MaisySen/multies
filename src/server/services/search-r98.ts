@@ -32,6 +32,7 @@ import { scrubSensitiveEgress } from "../lib/ai-egress-scrub";
 import { isPersonSession, type CallerLike } from "../lib/actor-kind"; // Wave 2 review X8
 import { featureOn } from "./console/flags"; // OPS1 feature flags
 import { hasScope, isPresetScope, searchTypesForScope } from "../lib/api-scopes"; // MPLAT-55
+import { matchesExclusions, parseSearchOperators } from "@/shared/search-operators";
 
 // ---------------------------------------------------------------- words, typos, ranking (pure)
 
@@ -501,24 +502,42 @@ export function overloadReportDue(now: number): boolean {
  */
 export async function searchR98(deps: Deps, v: SearchViewer, rawQuery: string, opts: { types?: SearchType[]; limit?: number; budgetMs?: number; filters?: SearchFilters; strict?: boolean } = {}): Promise<SearchResultR98> {
   const started = Date.now();
-  const q = (rawQuery ?? "").replace(/\s+/g, " ").trim().slice(0, SEARCH_MAX_CHARS);
+  const parsedOps = parseSearchOperators((rawQuery ?? "").replace(/\s+/g, " ").trim());
+  const q = (parsedOps.hasOperators ? parsedOps.text : (rawQuery ?? "").replace(/\s+/g, " ").trim()).slice(0, SEARCH_MAX_CHARS);
   const words = queryWords(q);
-  if (q.length < SEARCH_MIN_CHARS || !words.length) throw new HttpError(422, "validation_failed", `Type at least ${SEARCH_MIN_CHARS} characters to search.`);
+  const hasFilterOnly = !!(opts.filters?.person || opts.filters?.project || opts.filters?.from || opts.filters?.to || parsedOps.hasOperators);
+  if ((q.length < SEARCH_MIN_CHARS || !words.length) && !hasFilterOnly) throw new HttpError(422, "validation_failed", `Type at least ${SEARCH_MIN_CHARS} characters to search.`);
+  if (parsedOps.cost > 80) throw new HttpError(422, "validation_failed", "Too many search filters in one query.");
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? SEARCH_DEFAULT_LIMIT), 1), 20);
-  const f = opts.filters ?? {};
+  const f: SearchFilters = {
+    ...(opts.filters ?? {}),
+    ...(!opts.filters?.from && parsedOps.after ? { from: parsedOps.after } : {}),
+    ...(!opts.filters?.to && parsedOps.before ? { to: parsedOps.before } : {}),
+  };
   let types = allowedTypes(deps, v, opts.types);
+  if (parsedOps.types.length) {
+    const want = new Set<string>(parsedOps.types);
+    types = types.filter((t) => want.has(t));
+  }
   if (f.person) types = types.filter((t) => FILTER_TYPES.person.includes(t));
   if (f.project) types = types.filter((t) => FILTER_TYPES.project.includes(t));
+  if (parsedOps.status.length || parsedOps.priority.length || parsedOps.assignee.length) {
+    types = types.filter((t) => t === "tasks");
+  }
   // A guest cannot filter by person (they cannot see the workspace's people); the filter then finds nothing.
   if (v.kind === "guest" && f.person) types = [];
   const person = v.kind === "guest" ? null : await personOf(deps, v.actor.orgId, f.person);
   const base = { deps, v, words, limit, f, person, memo: new Map<string, Promise<unknown>>() };
   const done = new Map<SearchType, SearchItem[]>();
   const fixes = new Map<string, string>();
+  const applyExcludes = (candidates: Candidate[]) => parsedOps.excludeTerms.length
+    ? candidates.filter((cand) => matchesExclusions(cand.title || cand.item.title, `${cand.body} ${cand.item.subtitle}`, parsedOps.excludeTerms))
+    : candidates;
   const runOne = async (t: SearchType) => {
-    const exact = rank({ ...base, fuzzy: false }, await GROUPS[t]({ ...base, fuzzy: false }));
+    if (!words.length) return [];
+    const exact = rank({ ...base, fuzzy: false }, applyExcludes(await GROUPS[t]({ ...base, fuzzy: false })));
     if (exact.items.length || opts.strict || !words.some((w) => typoBudget(w))) return exact.items;
-    const loose = rank({ ...base, fuzzy: true }, await GROUPS[t]({ ...base, fuzzy: true }));
+    const loose = rank({ ...base, fuzzy: true }, applyExcludes(await GROUPS[t]({ ...base, fuzzy: true })));
     for (const [k, val] of loose.corrected) if (!fixes.has(k)) fixes.set(k, val);
     return loose.items;
   };

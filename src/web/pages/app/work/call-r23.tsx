@@ -15,8 +15,20 @@ import { useConfig } from "@/web/lib/queries";
 import { cn } from "@/web/lib/cn";
 import { lazyPage } from "@/web/components/lazy-page";
 import { getCallSession, sessionFor, useCallSession } from "@/web/lib/call-session-meet";
+import { createRingCoordinator } from "@/web/lib/call-lifecycle";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-meetings"; // R104B
+
+/** Elects a single browser tab to ring audibly for an incoming call. */
+export function useIncomingCallRing(callId: string | null | undefined, audible = true): boolean {
+  const [winner, setWinner] = useState(false);
+  useEffect(() => {
+    if (!callId) { setWinner(false); return; }
+    const coord = createRingCoordinator(callId, { audible, onDecision: setWinner });
+    return () => { coord.release(); setWinner(false); };
+  }, [callId, audible]);
+  return winner;
+}
 
 export interface CallStatus {
   meetingId: string; title: string; channelId: string | null; state: "live" | "waiting" | "ended";

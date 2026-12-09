@@ -19,6 +19,13 @@ const FREE_MAIL = new Set([
   "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com", "zoho.com", "fastmail.com", "bigpond.com", "bigpond.net.au",
   "optusnet.com.au", "iinet.net.au", "tpg.com.au", "westnet.com.au", "internode.on.net", "dodo.com.au", "outlook.com.au", "mail.com", "hey.com",
 ]);
+/** Common infrastructure, transactional-mail, and disposable domains that should not auto-create CRM company rows. */
+export const GENERIC_VENDOR_DOMAINS = new Set([
+  "stripe.com", "github.com", "gitlab.com", "cloudflare.com", "vercel.com", "netlify.com",
+  "aws.amazon.com", "amazonaws.com", "google.com", "microsoft.com", "apple.com",
+  "sendgrid.net", "mailgun.org", "postmarkapp.com", "mandrillapp.com", "amazonses.com", "sparkpostmail.com",
+  "mailinator.com", "guerrillamail.com", "tempmail.com", "yopmail.com", "10minutemail.com",
+]);
 export const ROBOT = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer[-_.]?daemon|postmaster|bounces?|notif(y|ications?)?|alerts?|receipts?|calendar|dmarc([-_.]?reports?)?|reports?|digest|updates|newsletters?|news|automated|auto[-_.]?(reply|responder|generated|confirm)|marketing|promo(tions)?|campaigns?|system|daemon|prvs=|srs[01]=)([+._-].*)?@|[-_.]no[-_.]?reply@/i;
 
 const AUTOMATED_DOMAIN = /(^|\.)(amazonses\.com|sendgrid\.net|mailgun\.org|postmarkapp\.com|mandrillapp\.com|mcsv\.net|rsgsv\.net|sparkpostmail\.com)$|^(bounces?|noreply|no-reply)\./i;
@@ -35,6 +42,7 @@ export function isAutomatedAddress(email: string): boolean {
 }
 
 export const isFreeMail = (domain: string) => FREE_MAIL.has(domain.toLowerCase());
+export const isGenericVendorDomain = (domain: string) => GENERIC_VENDOR_DOMAINS.has(domain.toLowerCase());
 
 /** "harbourcoffee.com.au" to "Harbourcoffee". */
 export function companyNameFromDomain(domain: string) {
@@ -60,7 +68,7 @@ export async function isOwnAddress(deps: Deps, orgId: string, address: string, o
 
 export async function ensureCompany(deps: Deps, a: SuiteActor, domain: string) {
   const d = domain.toLowerCase();
-  if (!d || isFreeMail(d)) return null;
+  if (!d || isFreeMail(d) || isGenericVendorDomain(d)) return null;
   const existing = await deps.db.select({ id: companies.id }).from(companies).where(and(eq(companies.orgId, a.orgId), eq(companies.domain, d))).get();
   if (existing) return existing.id;
   const now = deps.now();
@@ -73,14 +81,27 @@ export async function ensureCompany(deps: Deps, a: SuiteActor, domain: string) {
 
 const system = (orgId: string): SuiteActor => ({ orgId, userId: "", email: "system", name: "Multies", system: true });
 
+export async function inboundCompanySeedingEnabled(deps: Deps, orgId: string): Promise<boolean> {
+  const row = await deps.db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, `crm_inbound_company_seed:${orgId}`)).get();
+  return row?.value === "1";
+}
+
 /**
  * Called whenever mail is stored: each outside correspondent gets (or updates) a contact.
- * Returns the ids touched. Never throws into mail delivery.
+ * Outbound mail seeds company records by default; inbound cold mail skips auto-company creation
+ * unless the workspace opts in (`crm_inbound_company_seed:<orgId>` = "1"). Never throws into mail delivery.
  */
-export async function upsertFromMail(deps: Deps, orgId: string, people: { address: string; name?: string }[], at: Date) {
+export async function upsertFromMail(
+  deps: Deps,
+  orgId: string,
+  people: { address: string; name?: string }[],
+  at: Date,
+  opts: { direction?: "inbound" | "outbound" } = {},
+) {
   const out: string[] = [];
   try {
     const own = await ownDomains(deps, orgId);
+    const seedCompany = opts.direction === "outbound" || !opts.direction ? true : await inboundCompanySeedingEnabled(deps, orgId);
     const seen = new Set<string>();
     for (const p of people) {
       const email = p.address?.trim().toLowerCase();
@@ -101,7 +122,7 @@ export async function upsertFromMail(deps: Deps, orgId: string, people: { addres
         continue;
       }
       const a = system(orgId);
-      const companyId = await ensureCompany(deps, a, email.split("@")[1] ?? "");
+      const companyId = seedCompany ? await ensureCompany(deps, a, email.split("@")[1] ?? "") : null;
       const now = deps.now();
       const id = sortableId("con", now.getTime());
       const ins = await deps.db.insert(contacts).values({ id, orgId, companyId, name, email, source: "mail", messageCount: 1, firstContactAt: at, lastContactAt: at, ...createdBy(a), createdAt: now, updatedAt: now })
