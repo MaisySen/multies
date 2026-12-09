@@ -101,7 +101,7 @@ export const colorFor = (sectionId: string): TileColor => COLOR[sectionId] ?? "b
 /** Web pages the app has its own screen for. Anything else opens the web page in the in-app browser. */
 const NATIVE: Record<string, string> = {
   "/app": "/today", "/app/my-work": "/today", "/app/notifications": "/notifications", "/app/approvals": "/review",
-  "/app/mail": "/inbox", "/app/chat": "/chat", "/app/meetings": "/meetings", "/app/tasks": "/tasks", "/app/portfolio": "/portfolio",
+  "/app/mail": "/inbox", "/app/chat": "/chat", "/app/channels": "/channels", "/app/settings/channels": "/channels", "/app/meetings": "/meetings", "/app/tasks": "/tasks", "/app/portfolio": "/portfolio",
   "/app/docs": "/docs", "/app/files": "/files", "/app/social": "/social", "/app/contacts": "/contacts", "/app/deals": "/deals", "/app/expenses": "/expenses", "/app/tools": "/tools",
   "/app/automations/runs": "/runs", "/app/activity": "/notifications", "/app/settings": "/settings",
   // M3 (1.10.11): new app screens, and web pages an existing app screen already covers.
@@ -248,6 +248,9 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
   if (sectionId === "agents") {
     if (on("askR110")) out.push({ to: "/app/ai", label: "Workspace AI", icon: "agents" });
     out.push({ to: "/app/ai-control", label: "AI Control", icon: "aiControl" });
+  }
+  if (sectionId === "chat") {
+    out.push({ to: "/app/channels", label: "WhatsApp & Channels", icon: "chat" });
   }
   if (sectionId === "tools" && on("contractsR108")) out.push({ to: "/app/tools/contracts", label: "Contracts", icon: "reports" });
   if (sectionId === "docs") {

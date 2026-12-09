@@ -1,0 +1,17 @@
+{
+  "name": "multies-whatsapp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Opt-in self-hosted WhatsApp Linked-Device bridge sidecar for Multies using MIT @whiskeysockets/baileys",
+  "type": "module",
+  "main": "src/server.mjs",
+  "scripts": {
+    "start": "node src/server.mjs"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.16"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

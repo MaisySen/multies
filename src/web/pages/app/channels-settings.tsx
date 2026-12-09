@@ -242,8 +242,115 @@ function ChannelsSettingsPane() {
       )}
 
       {active.length > 0 && <ChannelList title="Connected" channels={active} canManage={s.canManage} onChange={refresh} />}
+      {s.enabled && <LinkedDeviceBridgeCard status={s} channels={active} onChange={refresh} />}
       {past.length > 0 && <ChannelList title="Disconnected" channels={past} canManage={false} onChange={refresh} />}
     </div>
+  );
+}
+
+function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: ChannelsStatus; channels: ChannelSummary[]; onChange: () => void }) {
+  const [bridgeUrl, setBridgeUrl] = useState("");
+  const [qrToken, setQrToken] = useState<string | null>(null);
+  const [secretHint, setSecretHint] = useState<string | null>(null);
+  const linked = channels.find((c) => c.bridgeMode === "linked_device");
+
+  const connect = useMutation({
+    mutationFn: (mock: boolean) => api.post<{ channel: ChannelSummary; qrToken: string; bridgeSecret: string }>("/channels/bridge/connect", {
+      ...(mock ? { mock: true } : { bridgeUrl: bridgeUrl.trim() }),
+    }),
+    onSuccess: (r) => {
+      setQrToken(r.qrToken);
+      setSecretHint(r.bridgeSecret);
+      toast.success("Linked-device WhatsApp bridge initialized. Pair your phone to start syncing.");
+      onChange();
+    },
+    onError: (e) => toast.error(errorMessage(e, "Couldn't initialize linked-device bridge.")),
+  });
+
+  const pairMock = useMutation({
+    mutationFn: (channelId: string) => api.post("/channels/bridge/mock/pair", { channelId }),
+    onSuccess: () => {
+      setQrToken(null);
+      toast.success("Mock WhatsApp phone linked.");
+      onChange();
+    },
+    onError: (e) => toast.error(errorMessage(e, "Couldn't pair mock phone.")),
+  });
+
+  const rotateLease = useMutation({
+    mutationFn: (channelId: string) => api.post<{ leaseEpoch: number }>(`/channels/bridge/${encodeURIComponent(channelId)}/rotate-lease`, {}),
+    onSuccess: (r) => {
+      toast.success(`Bridge lease rotated to epoch ${r.leaseEpoch}. Re-pair your bridge container.`);
+      onChange();
+    },
+    onError: (e) => toast.error(errorMessage(e, "Couldn't rotate bridge lease.")),
+  });
+
+  return (
+    <section aria-labelledby="wa-bridge-heading" data-testid="wa-bridge-panel">
+      <h2 id="wa-bridge-heading" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">
+        Opt-In Linked-Device Bridge
+      </h2>
+      <Card className="space-y-3 p-4 md:px-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-[15px] font-medium">Self-Hosted WhatsApp Linked Device</p>
+            <p className="text-[13px] text-muted">
+              Optional track for teams hosting their own sidecar container with phone QR pairing and 1:1/group sync. Human-only sends are enforced to avoid automation flags.
+            </p>
+          </div>
+          {linked && (
+            <span data-testid="wa-bridge-health">
+              <Badge tone={linked.healthStatus === "connected" ? "ok" : "warn"}>
+                {linked.healthStatus === "connected" ? "Paired" : linked.healthStatus ?? "qr_ready"} · epoch {linked.leaseEpoch ?? 1}
+              </Badge>
+            </span>
+          )}
+        </div>
+
+        {status.canManage && !linked && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <input
+              type="url"
+              value={bridgeUrl}
+              onChange={(e) => setBridgeUrl(e.target.value)}
+              placeholder="https://wa-bridge.example.com"
+              className="min-w-[220px] flex-1 rounded-lg border border-line bg-canvas px-3 py-1.5 text-sm"
+              aria-label="Self-hosted WhatsApp bridge URL"
+            />
+            <Button size="sm" variant="outline" disabled={!bridgeUrl.trim()} loading={connect.isPending} onClick={() => connect.mutate(false)}>
+              Connect self-hosted bridge
+            </Button>
+            {status.bridgeMock && (
+              <Button size="sm" variant="primary" loading={connect.isPending} onClick={() => connect.mutate(true)} data-testid="wa-bridge-connect-mock">
+                Connect mock linked device
+              </Button>
+            )}
+          </div>
+        )}
+
+        {qrToken && (
+          <div className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs" data-testid="wa-bridge-qr">
+            <p className="font-medium text-fg">Pairing token ready</p>
+            <p className="mt-0.5 break-all font-mono text-muted">{qrToken}</p>
+            {secretHint && <p className="mt-1 text-subtle">Webhook secret saved encrypted on server.</p>}
+          </div>
+        )}
+
+        {status.canManage && linked && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {status.bridgeMock && linked.healthStatus !== "connected" && (
+              <Button size="sm" variant="primary" loading={pairMock.isPending} onClick={() => pairMock.mutate(linked.id)} data-testid="wa-bridge-pair-mock">
+                Complete mock QR pair
+              </Button>
+            )}
+            <Button size="sm" variant="outline" loading={rotateLease.isPending} onClick={() => rotateLease.mutate(linked.id)} data-testid="wa-bridge-rotate-lease">
+              Rotate lease epoch
+            </Button>
+          </div>
+        )}
+      </Card>
+    </section>
   );
 }
 
@@ -263,9 +370,16 @@ function ChannelList({ title, channels, canManage, onChange }: { title: string; 
             <ProviderTile provider={c.provider} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-medium">{c.name}</p>
-              <p className="truncate text-[13px] text-muted">{PROVIDER_LABEL[c.provider]}{c.handle && c.handle !== c.name ? ` · ${c.handle}` : ""} · {c.status === "disconnected" && c.disconnectedAt ? `disconnected ${timeAgo(c.disconnectedAt)}` : `connected ${timeAgo(c.connectedAt)}`}</p>
+              <p className="truncate text-[13px] text-muted">
+                {PROVIDER_LABEL[c.provider]}
+                {c.bridgeMode === "linked_device" ? " · Linked device" : " · Coexistence"}
+                {c.handle && c.handle !== c.name ? ` · ${c.handle}` : ""}
+                {" · "}
+                {c.status === "disconnected" && c.disconnectedAt ? `disconnected ${timeAgo(c.disconnectedAt)}` : `connected ${timeAgo(c.connectedAt)}`}
+                {c.lastSyncAt ? ` · synced ${timeAgo(c.lastSyncAt)}` : ""}
+              </p>
               {c.status === "error" && c.lastError && <p className="mt-1 text-[13px] text-bad" data-testid="channel-error">{c.lastError}</p>}
-              {c.status === "active" && c.provider === "whatsapp" && Date.now() - Date.parse(c.connectedAt) < 14 * 86_400_000 && (
+              {c.status === "active" && c.provider === "whatsapp" && c.bridgeMode !== "linked_device" && Date.now() - Date.parse(c.connectedAt) < 14 * 86_400_000 && (
                 <p className="mt-1 text-[13px] text-muted" data-testid="channel-payment-hint">Add a payment method in WhatsApp Manager so customers keep getting your replies. Meta bills your business directly.</p>
               )}
             </div>

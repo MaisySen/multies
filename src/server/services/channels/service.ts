@@ -45,10 +45,14 @@ export const summarizeChannel = (c: ChannelRow): ChannelSummary => ({
   id: c.id, provider: c.provider, name: c.name, handle: c.handle, status: c.status,
   connectedAt: c.connectedAt.toISOString(), disconnectedAt: c.disconnectedAt ? c.disconnectedAt.toISOString() : null,
   lastError: c.status === "error" ? (c.lastError ?? "Connect this channel again.") : null,
+  bridgeMode: c.bridgeMode ?? "cloud",
+  leaseEpoch: c.leaseEpoch ?? 0,
+  lastSyncAt: c.lastSyncAt ? c.lastSyncAt.toISOString() : null,
+  healthStatus: c.healthStatus ?? "ok",
 });
 
 export async function channelsStatus(deps: Deps, a: AuthContext): Promise<ChannelsStatus> {
-  const { meta, mock, dailySoftCap } = deps.config.channels;
+  const { meta, mock, bridgeMock, dailySoftCap } = deps.config.channels;
   const [enabled, rows, counter] = await Promise.all([
     orgEnabled(deps, a.orgId),
     deps.db.select().from(msgChannels).where(eq(msgChannels.orgId, a.orgId)).orderBy(asc(msgChannels.createdAt)),
@@ -57,7 +61,7 @@ export async function channelsStatus(deps: Deps, a: AuthContext): Promise<Channe
   ]);
   const today = counter?.count ?? 0;
   return {
-    available: !!meta || mock, mock, enabled, canManage: isAdmin(a),
+    available: !!meta || mock || bridgeMock, mock, bridgeMock, enabled, canManage: isAdmin(a),
     channels: rows.map(summarizeChannel),
     embeddedSignup: meta ? { appId: meta.appId, configId: meta.configId, graphVersion: meta.graphVersion } : null,
     agentAutoSend: await agentAutoSend(deps, a.orgId),
@@ -72,7 +76,7 @@ async function agentAutoSend(deps: Deps, orgId: string) {
 
 export async function setEnabled(deps: Deps, a: AuthContext, enabled?: boolean, agentAutoSendOn?: boolean) {
   if (!isAdmin(a)) throw forbidden("Only owners and admins can change channels.");
-  if (enabled && !deps.config.channels.meta && !deps.config.channels.mock) throw new HttpError(409, "channel_unavailable", "Messaging channels are not set up on this server yet.");
+  if (enabled && !deps.config.channels.meta && !deps.config.channels.mock && !deps.config.channels.bridgeMock) throw new HttpError(409, "channel_unavailable", "Messaging channels are not set up on this server yet.");
   const set: { channelsEnabled?: boolean; channelsAgentAutosend?: boolean } = {};
   if (enabled !== undefined) set.channelsEnabled = enabled;
   if (agentAutoSendOn !== undefined) set.channelsAgentAutosend = agentAutoSendOn;
@@ -150,13 +154,23 @@ const API_SENDER = "api";
 /** Who is replying through the API: an agent inbox key or a member's key. Null for a person in the app. */
 export type AgentSender = { agentId: string | null };
 
+const parseParticipants = (raw: string | null | undefined): Array<{ id: string; name?: string | null }> => {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is { id: string; name?: string | null } => !!x && typeof x === "object" && typeof (x as { id?: unknown }).id === "string") : [];
+  } catch { return []; }
+};
+
 function summarize(c: ConvRow, provider: ChannelRow["provider"], names: Map<string, string>): ConversationSummary {
+  const participants = parseParticipants(c.participantsJson);
   return {
     id: c.id, channelId: c.channelId, provider, contactName: c.contactName || c.contactExternalId, contactHandle: c.contactExternalId,
     snippet: c.snippet, lastMessageAt: c.lastMessageAt.toISOString(), lastInboundAt: c.lastInboundAt ? c.lastInboundAt.toISOString() : null,
     unreadCount: c.unreadCount, status: c.status,
     assignee: c.assigneeUserId ? { userId: c.assigneeUserId, name: names.get(c.assigneeUserId) ?? "Teammate" } : null,
     labels: parseLabels(c.labels),
+    ...(c.isGroup ? { isGroup: true, participantCount: c.participantCount ?? participants.length, participants } : {}),
   };
 }
 
@@ -206,6 +220,9 @@ function toMessage(m: MsgRow, names: Map<string, string>): ChatMessage {
     templateName: m.templateName,
     provenance: m.direction === "in" ? "external" : "workspace",
     untrusted: m.direction === "in",
+    origin: (m.origin as ChatMessage["origin"]) ?? (m.direction === "in" ? "inbound" : "outbound"),
+    senderExternalId: m.senderExternalId ?? null,
+    senderName: m.senderName ?? null,
   };
 }
 
@@ -216,6 +233,7 @@ const MSG_COLS = {
   mediaName: msgMessages.mediaName, mediaType: msgMessages.mediaType, mediaSize: msgMessages.mediaSize,
   mediaB64: sql<string | null>`CASE WHEN ${msgMessages.mediaB64} IS NULL THEN NULL ELSE '1' END`, mediaKey: msgMessages.mediaKey,
   templateName: msgMessages.templateName, sentByUserId: msgMessages.sentByUserId, sentByAgentId: msgMessages.sentByAgentId, draftPayload: msgMessages.draftPayload,
+  origin: msgMessages.origin, senderExternalId: msgMessages.senderExternalId, senderName: msgMessages.senderName,
   date: msgMessages.date, createdAt: msgMessages.createdAt,
 };
 
@@ -315,6 +333,12 @@ export async function sendMessage(deps: Deps, a: AuthContext, convId: string, b:
   if (!text && !b.file) throw new HttpError(422, "validation_failed", "Write a message or attach a file.");
   if (text.length > TEXT_MAX) throw new HttpError(422, "validation_failed", `Keep a message under ${TEXT_MAX} characters.`);
   if (ch.status !== "active") throw new HttpError(409, "channel_disconnected", "This channel is disconnected. An admin can reconnect it in Settings.");
+  if (ch.bridgeMode === "linked_device") {
+    const { assertBridgeSendAllowed, sendViaBridge } = await import("./bridge");
+    assertBridgeSendAllowed(ch.id, opts, deps.now().getTime());
+    if (b.file) throw new HttpError(422, "validation_failed", "Linked-device WhatsApp replies support text messages.");
+    return storeOutbound(deps, a, c, ch, opts, { kind: "text", text, origin: "bridge_out" }, () => sendViaBridge(deps, ch, c.contactExternalId, text));
+  }
   if (!replyWindow(c.lastInboundAt, deps.now()).open) throw windowClosed();
   if (opts.agent && b.file) throw new HttpError(422, "validation_failed", "Agents can reply with text or a template.");
   if (await agentMustDraft(deps, a.orgId, opts)) {

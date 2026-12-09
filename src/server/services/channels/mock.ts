@@ -59,3 +59,57 @@ export async function mockInboundPayload(i: { endpointId: string; from: string; 
   });
   return { body, signature: `sha256=${await hmacSha256Hex(MOCK_APP_SECRET, body)}` };
 }
+
+/** Signed Meta Coexistence smb_message_echoes webhook payload for tests/local dev. */
+export async function mockSmbEchoPayload(i: { endpointId: string; to: string; text: string; id?: string; at?: Date }) {
+  const ts = Math.floor((i.at ?? new Date()).getTime() / 1000).toString();
+  const body = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: "0", changes: [{ field: "smb_message_echoes", value: {
+      messaging_product: "whatsapp",
+      metadata: { display_phone_number: "61400000000", phone_number_id: i.endpointId },
+      message_echoes: [{ from: "61400000000", to: i.to, id: i.id ?? `wamid.ECHO.${randomToken(10)}`, timestamp: ts, type: "text", text: { body: i.text } }],
+    } }] }],
+  });
+  return { body, signature: `sha256=${await hmacSha256Hex(MOCK_APP_SECRET, body)}` };
+}
+
+/** Signed Meta Coexistence history sync payload for tests/local dev. */
+export async function mockHistoryPayload(i: { endpointId: string; customerWaId: string; customerName?: string; items: Array<{ id: string; text: string; fromMe?: boolean; at?: Date }> }) {
+  const body = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: "0", changes: [{ field: "history", value: {
+      messaging_product: "whatsapp",
+      metadata: { display_phone_number: "61400000000", phone_number_id: i.endpointId },
+      contacts: i.customerName ? [{ profile: { name: i.customerName }, wa_id: i.customerWaId }] : [],
+      history: [{
+        threads: [{
+          id: i.customerWaId,
+          messages: i.items.map((m) => ({
+            id: m.id,
+            from: m.fromMe ? "61400000000" : i.customerWaId,
+            to: m.fromMe ? i.customerWaId : "61400000000",
+            timestamp: Math.floor((m.at ?? new Date()).getTime() / 1000).toString(),
+            type: "text",
+            text: { body: m.text },
+            history_context: { from_me: !!m.fromMe },
+          })),
+        }],
+      }],
+    } }] }],
+  });
+  return { body, signature: `sha256=${await hmacSha256Hex(MOCK_APP_SECRET, body)}` };
+}
+
+/** Signed Meta Coexistence smb_app_state_sync payload for tests/local dev. */
+export async function mockStateSyncPayload(i: { endpointId: string; waId: string; name: string }) {
+  const body = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: "0", changes: [{ field: "smb_app_state_sync", value: {
+      messaging_product: "whatsapp",
+      metadata: { display_phone_number: "61400000000", phone_number_id: i.endpointId },
+      state_sync: [{ type: "contact", action: "add", contact: { full_name: i.name, phone_number: i.waId } }],
+    } }] }],
+  });
+  return { body, signature: `sha256=${await hmacSha256Hex(MOCK_APP_SECRET, body)}` };
+}

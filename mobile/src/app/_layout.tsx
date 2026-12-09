@@ -183,6 +183,8 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="mail-settings" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.fg }, title: "Mail" }} />
         <Stack.Screen name="mail-rule/[id]" options={{ title: "Rule" }} />
         <Stack.Screen name="ask" options={{ headerShown: false, title: "Workspace AI" }} />
+        <Stack.Screen name="channels" options={{ headerShown: false, title: "WhatsApp & Channels" }} />
+        <Stack.Screen name="channel-chat/[id]" options={{ headerShown: false, title: "Channel Chat" }} />
         <Stack.Screen name="contracts" options={{ headerShown: false, title: "Contracts" }} />
         <Stack.Screen name="contract/[id]" options={{ headerShown: false, title: "Contract" }} />
         <Stack.Screen name="booking-poll/[id]" options={{ headerShown: false, title: "Time poll" }} />

@@ -107,7 +107,7 @@ import { savedDashboardRoutes } from "./routes/dashboards";
 import { computedRoutes } from "./routes/computed";
 import { triageRoutes } from "./routes/triage";
 import { threadCommentRoutes } from "./routes/thread-comments";
-import { channelRoutes, metaWebhookRoutes } from "./routes/channels"; // C1: chat channels
+import { bridgeWebhookRoutes, channelRoutes, metaWebhookRoutes } from "./routes/channels"; // C1: chat channels + bridge
 import { checklistItemRoutes, checklistTaskRoutes, guestChecklistRoutes } from "./routes/checklists"; // R26 (MB-85)
 import { agentRunRoutes, agentRunTaskRoutes } from "./routes/agent-runs-r27"; // R27 (DF-3 slice 2)
 import { catchupRoutes } from "./routes/catchup-r31"; // R31: catch-up
@@ -1105,6 +1105,7 @@ export function createApp(deps: Deps) {
   app.route("/api/auth-hooks", authHookWebhookRoutes());
   app.route("/api/auth-email-settings", authEmailSettingsRoutes()); // R27: Sign-up emails settings
   app.route("/api/webhooks/meta", metaWebhookRoutes()); // C1: WhatsApp, Messenger and Instagram webhooks (signed)
+  app.route("/api/webhooks/whatsapp-bridge", bridgeWebhookRoutes()); // WA-2: Linked-device WhatsApp bridge webhook
   app.route("/api/webhooks", providerWebhookRoutes());
   app.route("/api/deliverability", deliverabilityRoutes());
   app.route("/api/inbound-keys", inboundKeyRoutes());

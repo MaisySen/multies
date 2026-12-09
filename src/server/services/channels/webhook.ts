@@ -11,7 +11,7 @@
  */
 import { hmacSha256Hex, safeEqual } from "../../lib/crypto";
 import type { ChatMessageKind } from "@/shared/channels";
-import type { InboundMessage, StatusUpdate, WebhookBatch } from "./provider";
+import type { InboundMessage, StateSyncUpdate, StatusUpdate, WebhookBatch } from "./provider";
 
 /**
  * The secret the local test provider signs with (CHANNELS_MOCK only; never accepted in production: loadConfig refuses
@@ -137,15 +137,85 @@ export function parseWebhook(body: unknown, now: Date = new Date()): WebhookBatc
     if (object === "whatsapp_business_account") {
       for (const chRaw of arr(entry.changes).slice(0, BATCH_MAX)) {
         const ch = obj(chRaw);
-        if (ch.field !== "messages") continue;
+        const field = str(ch.field, 64);
         const v = obj(ch.value);
         const endpointId = str(obj(v.metadata).phone_number_id, 64);
         if (!endpointId) continue;
         const names = new Map<string, string>();
-        for (const c of arr(v.contacts)) { const co = obj(c); const wa = str(co.wa_id, 64); const n = str(obj(co.profile).name, 200); if (wa && n) names.set(wa, n); }
-        const messages = arr(v.messages).slice(0, BATCH_MAX).map((m) => waMessage(obj(m), names, now)).filter((m): m is InboundMessage => !!m);
-        const statuses = arr(v.statuses).slice(0, BATCH_MAX).map((s) => waStatus(obj(s), now)).filter((s): s is StatusUpdate => !!s);
-        if (messages.length || statuses.length) out.push({ family: "whatsapp", endpointId, messages, statuses });
+        for (const c of arr(v.contacts)) {
+          const co = obj(c);
+          const wa = str(co.wa_id, 64);
+          const n = str(obj(co.profile).name, 200);
+          if (wa && n) names.set(wa, n);
+        }
+
+        if (field === "messages") {
+          const messages = arr(v.messages).slice(0, BATCH_MAX).map((m) => waMessage(obj(m), names, now)).filter((m): m is InboundMessage => !!m);
+          const statuses = arr(v.statuses).slice(0, BATCH_MAX).map((s) => waStatus(obj(s), now)).filter((s): s is StatusUpdate => !!s);
+          if (messages.length || statuses.length) out.push({ family: "whatsapp", endpointId, messages, statuses });
+        } else if (field === "smb_message_echoes") {
+          const rawEchoes = arr(v.message_echoes).length ? arr(v.message_echoes) : arr(v.messages);
+          const messages: InboundMessage[] = [];
+          for (const raw of rawEchoes.slice(0, BATCH_MAX)) {
+            const mo = obj(raw);
+            const customerId = str(mo.to, 64) || str(mo.from, 64);
+            const id = str(mo.id, 256);
+            if (!id || !customerId) continue;
+            const parsed = waMessage({ ...mo, from: customerId }, names, now);
+            if (!parsed) continue;
+            messages.push({
+              ...parsed,
+              direction: "out",
+              origin: "smb_echo",
+              senderExternalId: str(mo.from, 64) || str(obj(v.metadata).display_phone_number, 64) || null,
+            });
+          }
+          if (messages.length) out.push({ family: "whatsapp", endpointId, messages, statuses: [] });
+        } else if (field === "history") {
+          const businessPhone = str(obj(v.metadata).display_phone_number, 64).replace(/\D/g, "");
+          const messages: InboundMessage[] = [];
+          for (const chunkRaw of arr(v.history).slice(0, 50)) {
+            const chunk = obj(chunkRaw);
+            for (const threadRaw of arr(chunk.threads).slice(0, BATCH_MAX)) {
+              const thread = obj(threadRaw);
+              const threadId = str(thread.id, 64);
+              for (const rawMsg of arr(thread.messages).slice(0, BATCH_MAX)) {
+                const mo = obj(rawMsg);
+                const msgId = str(mo.id, 256);
+                if (!msgId) continue;
+                const hc = obj(mo.history_context);
+                const fromRaw = str(mo.from, 64);
+                const toRaw = str(mo.to, 64);
+                const fromMe =
+                  hc.from_me === true ||
+                  mo.from_me === true ||
+                  (!!businessPhone && fromRaw.replace(/\D/g, "") === businessPhone && !!toRaw);
+                const customerId = fromMe ? (toRaw || threadId || fromRaw) : (fromRaw || threadId);
+                if (!customerId) continue;
+                const parsed = waMessage({ ...mo, from: customerId }, names, now);
+                if (!parsed) continue;
+                messages.push({
+                  ...parsed,
+                  direction: fromMe ? "out" : "in",
+                  origin: "history",
+                  senderExternalId: fromRaw || null,
+                });
+              }
+            }
+          }
+          if (messages.length) out.push({ family: "whatsapp", endpointId, messages, statuses: [] });
+        } else if (field === "smb_app_state_sync") {
+          const stateSync: StateSyncUpdate[] = [];
+          for (const itemRaw of arr(v.state_sync).slice(0, BATCH_MAX)) {
+            const item = obj(itemRaw);
+            const contact = obj(item.contact);
+            const waId = str(contact.phone_number, 64) || str(item.wa_id, 64) || str(contact.wa_id, 64);
+            if (!waId) continue;
+            const fullName = str(contact.full_name, 200) || str(contact.first_name, 100) || str(item.name, 200) || null;
+            stateSync.push({ waId, name: fullName, action: str(item.action, 32) || undefined });
+          }
+          if (stateSync.length) out.push({ family: "whatsapp", endpointId, messages: [], statuses: [], stateSync });
+        }
       }
     } else if (object === "page" || object === "instagram") {
       const endpointId = str(entry.id, 64);

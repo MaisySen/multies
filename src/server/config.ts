@@ -359,7 +359,7 @@ export interface AppConfig {
   tasksPlus?: boolean;
   /** R102: Smart document inbox, Files > Documents: reading uploads, rules, detected fields, Unpaid bills and Tax documents (DOC_INBOX_R102=on). Off unless set. */
   docInbox?: boolean;
-  channels: { enabled: boolean; meta?: { appId: string; appSecret: string; verifyToken: string; configId: string; graphVersion: string }; mock: boolean; dailySoftCap: number };
+  channels: { enabled: boolean; meta?: { appId: string; appSecret: string; verifyToken: string; configId: string; graphVersion: string }; mock: boolean; bridgeMock: boolean; dailySoftCap: number };
   /**
    * Free addresses (round 17): a Multies-owned domain that every workspace can take an address on
    * (name@FREE_MAIL_DOMAIN) with no domain of its own. One shared domain, already verified with the
@@ -513,6 +513,7 @@ const EnvSchema = z.object({
   META_ES_CONFIG_ID: z.string().optional(),
   META_GRAPH_VERSION: z.string().optional(),
   CHANNELS_MOCK: z.string().optional(),
+  WHATSAPP_BRIDGE_MOCK: z.string().optional(),
   CHAT_CHANNELS: z.string().optional(),
   HELPDESK: z.string().optional(),
   ESIGN_V2: z.string().optional(),
@@ -815,12 +816,15 @@ function channelsConfig(env: z.infer<typeof EnvSchema>, mode: AppConfig["mode"])
   const version = /^v\d{1,3}\.\d$/.test(env.META_GRAPH_VERSION?.trim() ?? "") ? env.META_GRAPH_VERSION!.trim() : "v26.0";
   const mockAsked = env.CHANNELS_MOCK === "on" || env.CHANNELS_MOCK === "1" || env.CHANNELS_MOCK === "true";
   if (mockAsked && mode === "production") throw new ConfigError("CHANNELS_MOCK is for local tests only and cannot be on in production.");
+  const bridgeMockAsked = env.WHATSAPP_BRIDGE_MOCK === "on" || env.WHATSAPP_BRIDGE_MOCK === "1" || env.WHATSAPP_BRIDGE_MOCK === "true";
+  if (bridgeMockAsked && mode === "production") throw new ConfigError("WHATSAPP_BRIDGE_MOCK is for local tests only and cannot be on in production.");
   const cap = Number(env.CHANNELS_DAILY_SOFT_CAP);
   const enabled = env.CHAT_CHANNELS === "on" || env.CHAT_CHANNELS === "1" || env.CHAT_CHANNELS === "true";
   return {
     enabled,
     meta: id && secret && verify && cfg ? { appId: id, appSecret: secret, verifyToken: verify, configId: cfg, graphVersion: version } : undefined,
     mock: mockAsked,
+    bridgeMock: bridgeMockAsked,
     dailySoftCap: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 2000,
   };
 }

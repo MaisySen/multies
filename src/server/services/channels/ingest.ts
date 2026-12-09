@@ -39,7 +39,9 @@ export async function ingestBatches(deps: Deps, batches: WebhookBatch[]): Promis
   for (const b of batches) {
     const ch = rows.find((r) => r.externalId === b.endpointId && (r.provider === b.family || (b.family === "whatsapp" && r.provider === "mock")));
     if (!ch) { res.unknownEndpoint++; continue; }
+    let synced = false;
     for (const m of b.messages) {
+      if (m.origin === "smb_echo" || m.origin === "history" || m.origin === "bridge_in" || m.origin === "bridge_out") synced = true;
       const r = await ingestMessage(deps, ch, m);
       if (r === "duplicate") { res.duplicates++; continue; }
       res.stored++;
@@ -47,6 +49,21 @@ export async function ingestBatches(deps: Deps, batches: WebhookBatch[]): Promis
       if (r.job) res.mediaJobs.push(r.job);
     }
     for (const s of b.statuses) res.statuses += await applyStatus(deps, ch.id, s);
+    if (b.stateSync?.length) {
+      synced = true;
+      for (const u of b.stateSync) {
+        if (u.name) {
+          await deps.db.update(msgConversations)
+            .set({ contactName: u.name.slice(0, 200) })
+            .where(and(eq(msgConversations.channelId, ch.id), eq(msgConversations.contactExternalId, u.waId)));
+        }
+      }
+    }
+    if (synced) {
+      await deps.db.update(msgChannels)
+        .set({ lastSyncAt: deps.now(), healthStatus: "ok" })
+        .where(eq(msgChannels.id, ch.id));
+    }
   }
   return res;
 }
@@ -60,29 +77,39 @@ async function countInbound(deps: Deps, orgId: string, now: Date): Promise<numbe
 }
 
 async function ingestMessage(deps: Deps, ch: ChannelRow, m: InboundMessage): Promise<"duplicate" | { over: boolean; job: (() => Promise<void>) | null }> {
-  // Read, not a write: Meta's retries of a delivery we already stored cost nothing more.
+  // Read, not a write: Meta's retries and coexistence echoes we already stored cost nothing more.
   const dup = await deps.db.select({ id: msgMessages.id }).from(msgMessages).where(and(eq(msgMessages.channelId, ch.id), eq(msgMessages.externalId, m.externalId))).get();
   if (dup) return "duplicate";
   const now = deps.now();
-  const count = await countInbound(deps, ch.orgId, now);
-  const over = count > deps.config.channels.dailySoftCap;
+  const dir = m.direction ?? "in";
+  const origin = m.origin ?? (dir === "out" ? "outbound" : "inbound");
+  const isHistory = origin === "history";
+  const isLiveInbound = dir === "in" && !isHistory;
+  const count = isLiveInbound ? await countInbound(deps, ch.orgId, now) : 0;
+  const over = isLiveInbound && count > deps.config.channels.dailySoftCap;
 
   const date = m.date.getTime() > now.getTime() + 300_000 ? now : m.date;
   const snippet = snippetOf(m.kind, m.text);
-  const name = (m.contactName ?? "").slice(0, 200);
+  const rawName = (m.isGroup && m.groupName ? m.groupName : (m.contactName ?? "")).slice(0, 200);
+  const participantsJson = m.participants?.length ? JSON.stringify(m.participants.slice(0, 200)) : null;
+  const participantCount = m.participantCount ?? (m.participants?.length ?? null);
   const conv = await deps.db.insert(msgConversations).values({
-    id: newId("cv"), orgId: ch.orgId, channelId: ch.id, contactExternalId: m.from, contactName: name || m.from,
-    snippet, lastMessageAt: date, lastInboundAt: date, unreadCount: 1, status: "open", createdAt: now,
+    id: newId("cv"), orgId: ch.orgId, channelId: ch.id, contactExternalId: m.from, contactName: rawName || m.from,
+    snippet, lastMessageAt: date, lastInboundAt: dir === "in" ? date : null, unreadCount: isLiveInbound ? 1 : 0, status: "open",
+    isGroup: !!m.isGroup, participantCount, participantsJson, createdAt: now,
   }).onConflictDoUpdate({
     target: [msgConversations.channelId, msgConversations.contactExternalId],
     set: {
       snippet: sql`CASE WHEN ${msgConversations.lastMessageAt} <= ${date.getTime()} THEN ${snippet} ELSE ${msgConversations.snippet} END`,
       lastMessageAt: sql`MAX(${msgConversations.lastMessageAt}, ${date.getTime()})`,
-      lastInboundAt: sql`MAX(COALESCE(${msgConversations.lastInboundAt}, 0), ${date.getTime()})`,
-      unreadCount: sql`${msgConversations.unreadCount} + 1`,
-      // A customer writing again reopens a done conversation.
-      status: sql`CASE WHEN ${msgConversations.status} = 'done' THEN 'open' ELSE ${msgConversations.status} END`,
-      ...(name ? { contactName: name } : {}),
+      ...(dir === "in" ? { lastInboundAt: sql`MAX(COALESCE(${msgConversations.lastInboundAt}, 0), ${date.getTime()})` } : {}),
+      ...(isLiveInbound ? { unreadCount: sql`${msgConversations.unreadCount} + 1` } : {}),
+      // Only a live inbound customer message reopens a closed conversation (not echoes or history sync).
+      ...(isLiveInbound ? { status: sql`CASE WHEN ${msgConversations.status} = 'done' THEN 'open' ELSE ${msgConversations.status} END` } : {}),
+      ...(rawName ? { contactName: rawName } : {}),
+      ...(m.isGroup !== undefined ? { isGroup: m.isGroup } : {}),
+      ...(participantCount !== null ? { participantCount } : {}),
+      ...(participantsJson ? { participantsJson } : {}),
     },
   }).returning({ id: msgConversations.id }).get();
 
@@ -90,8 +117,9 @@ async function ingestMessage(deps: Deps, ch: ChannelRow, m: InboundMessage): Pro
   const mediaName = m.media ? (m.media.filename || `${m.kind}${extFor(m.media.mimeType)}`).slice(0, 255) : null;
   const mediaType = m.media ? (m.media.mimeType ?? "application/octet-stream").slice(0, 128) : null;
   await deps.db.insert(msgMessages).values({
-    id, orgId: ch.orgId, channelId: ch.id, conversationId: conv!.id, direction: "in", externalId: m.externalId,
-    kind: m.kind, text: m.text, delivery: "received", date, createdAt: now, mediaName, mediaType,
+    id, orgId: ch.orgId, channelId: ch.id, conversationId: conv!.id, direction: dir, externalId: m.externalId,
+    kind: m.kind, text: m.text, delivery: dir === "out" ? "sent" : "received", date, createdAt: now, mediaName, mediaType,
+    origin, senderExternalId: m.senderExternalId ?? null, senderName: m.senderName ?? null,
   }).onConflictDoNothing();
 
   // Over the soft cap the text still lands (nothing is lost) but files are no longer copied.

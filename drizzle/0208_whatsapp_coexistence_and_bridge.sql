@@ -1,0 +1,12 @@
+ALTER TABLE msg_channels ADD COLUMN bridge_mode text NOT NULL DEFAULT 'cloud';
+ALTER TABLE msg_channels ADD COLUMN bridge_url text;
+ALTER TABLE msg_channels ADD COLUMN bridge_secret_enc text;
+ALTER TABLE msg_channels ADD COLUMN lease_epoch integer NOT NULL DEFAULT 0;
+ALTER TABLE msg_channels ADD COLUMN last_sync_at integer;
+ALTER TABLE msg_channels ADD COLUMN health_status text NOT NULL DEFAULT 'ok';
+ALTER TABLE msg_conversations ADD COLUMN is_group integer NOT NULL DEFAULT 0;
+ALTER TABLE msg_conversations ADD COLUMN participant_count integer;
+ALTER TABLE msg_conversations ADD COLUMN participants_json text;
+ALTER TABLE msg_messages ADD COLUMN origin text NOT NULL DEFAULT 'inbound';
+ALTER TABLE msg_messages ADD COLUMN sender_external_id text;
+ALTER TABLE msg_messages ADD COLUMN sender_name text;

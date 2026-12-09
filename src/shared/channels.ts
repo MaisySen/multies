@@ -13,6 +13,9 @@ export type ChatDelivery = "draft" | "pending" | "sent" | "delivered" | "read" |
 /** Meta's customer service window: a free form reply is allowed until 24 h after the customer's last message. */
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+export type ChannelBridgeMode = "cloud" | "linked_device";
+export type ChatMessageOrigin = "inbound" | "outbound" | "smb_echo" | "history" | "bridge_in" | "bridge_out";
+
 export interface ChannelSummary {
   id: string;
   provider: ChannelProvider;
@@ -25,6 +28,10 @@ export interface ChannelSummary {
   disconnectedAt: string | null;
   /** Why the channel needs attention (status "error"), in plain words. */
   lastError: string | null;
+  bridgeMode?: ChannelBridgeMode;
+  leaseEpoch?: number;
+  lastSyncAt?: string | null;
+  healthStatus?: string;
 }
 
 /** GET /api/channels/status */
@@ -33,6 +40,8 @@ export interface ChannelsStatus {
   available: boolean;
   /** Only the local test provider is on (never in production). */
   mock: boolean;
+  /** Built-in linked-device bridge emulator is on (never in production). */
+  bridgeMock?: boolean;
   /** The workspace switch (admins turn it on in Settings, Channels). Off by default. */
   enabled: boolean;
   /** The caller is an owner or admin. */
@@ -61,6 +70,9 @@ export interface ConversationSummary {
   status: ConversationStatus;
   assignee: { userId: string; name: string } | null;
   labels: string[];
+  isGroup?: boolean;
+  participantCount?: number | null;
+  participants?: Array<{ id: string; name?: string | null }>;
 }
 
 export interface ChatMessage {
@@ -80,6 +92,9 @@ export interface ChatMessage {
   templateName: string | null;
   provenance?: "external" | "workspace";
   untrusted?: boolean;
+  origin?: ChatMessageOrigin;
+  senderExternalId?: string | null;
+  senderName?: string | null;
 }
 
 /** GET /api/channels/conversations/:id */

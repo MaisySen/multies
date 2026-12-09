@@ -127,6 +127,24 @@ export default function More() {
                 {state.problem !== "old" ? <Button label={tr("m.more.retry")} variant="secondary" onPress={() => q.refetch()} testID="more-retry" /> : null}
               </View>
             ) : null}
+            <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}>
+              <Pressable
+                testID="more-channels-link"
+                accessibilityRole="button"
+                onPress={() => { tick(); router.push("/channels" as never); }}
+                style={({ pressed }) => [{
+                  flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                  paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: TOUCH,
+                  borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
+                }, pressed && { backgroundColor: colors.hover }]}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                  <Icon name="message-circle" size={18} color={colors.brand} />
+                  <Text style={[font.body, { fontWeight: "600", color: colors.fg }]}>WhatsApp & Channels Inbox</Text>
+                </View>
+                <Icon name="chevron-right" size={18} color={colors.subtle} />
+              </Pressable>
+            </View>
             <View testID="more-grid" style={{ flexDirection: "row", flexWrap: "wrap", gap, paddingHorizontal: space.lg, paddingTop: space.sm }}>
               {shown.map((s) => (
                 <Tile key={s.id} s={s} n={sectionCount(s, liveCounts)} width={tileW} editing={editing} hidden={hidden.includes(s.id)}

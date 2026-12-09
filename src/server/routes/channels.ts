@@ -30,6 +30,20 @@ const TemplateBody = z.object({ name: z.string().min(1).max(512), language: z.st
 const NoteBody = z.object({ body: z.string().min(1).max(4000) });
 const MockInbound = z.object({ channelId: z.string().max(64), from: z.string().regex(/^\d{6,20}$/), name: z.string().max(100).optional(), text: z.string().max(4096).optional(), image: z.boolean().optional() });
 const MockAge = z.object({ conversationId: z.string().max(64), hours: z.number().min(0).max(24 * 30) });
+const BridgeConnectBody = z.object({ name: z.string().max(80).optional(), bridgeUrl: z.string().max(500).optional(), mock: z.boolean().optional() });
+const BridgePairBody = z.object({ channelId: z.string().max(64), handle: z.string().max(80).optional() });
+const BridgeMockInboundBody = z.object({
+  channelId: z.string().max(64),
+  from: z.string().min(3).max(128),
+  contactName: z.string().max(200).optional(),
+  text: z.string().min(1).max(4096),
+  direction: z.enum(["in", "out"]).optional(),
+  isGroup: z.boolean().optional(),
+  groupName: z.string().max(200).optional(),
+  participants: z.array(z.object({ id: z.string().max(128), name: z.string().max(120).optional() })).max(100).optional(),
+  senderExternalId: z.string().max(128).optional(),
+  senderName: z.string().max(200).optional(),
+});
 
 /**
  * R59: the master switch (CHAT_CHANNELS=on). Off, every channel path answers exactly what an unknown endpoint answers
@@ -102,6 +116,50 @@ export function channelRoutes() {
     .post("/mock/age", async (c) => {
       const b = await parseBody(c, MockAge);
       return c.json(await (await svc()).mockAge(c.var.deps, c.var.auth, b.conversationId, b.hours));
+    })
+    // Opt-in WA-2 Linked-Device Bridge routes
+    .post("/bridge/connect", async (c) => {
+      const { connectLinkedBridge } = await import("../services/channels/bridge");
+      return c.json(await connectLinkedBridge(c.var.deps, c.var.auth, await parseBody(c, BridgeConnectBody)), 201);
+    })
+    .get("/bridge/:channelId/qr", async (c) => {
+      const { getBridgeQr } = await import("../services/channels/bridge");
+      return c.json(await getBridgeQr(c.var.deps, c.var.auth, c.req.param("channelId")));
+    })
+    .get("/bridge/:channelId/status", async (c) => {
+      const { getBridgeStatus } = await import("../services/channels/bridge");
+      return c.json(await getBridgeStatus(c.var.deps, c.var.auth, c.req.param("channelId")));
+    })
+    .post("/bridge/:channelId/rotate-lease", async (c) => {
+      const { rotateBridgeLease } = await import("../services/channels/bridge");
+      return c.json(await rotateBridgeLease(c.var.deps, c.var.auth, c.req.param("channelId")));
+    })
+    .post("/bridge/mock/pair", async (c) => {
+      const { mockPairBridge } = await import("../services/channels/bridge");
+      const b = await parseBody(c, BridgePairBody);
+      return c.json(await mockPairBridge(c.var.deps, c.var.auth, b.channelId, b.handle));
+    })
+    .post("/bridge/mock/inbound", async (c) => {
+      const { mockBridgeInbound } = await import("../services/channels/bridge");
+      return c.json(await mockBridgeInbound(c.var.deps, c.var.auth, await parseBody(c, BridgeMockInboundBody)));
+    });
+}
+
+/** Public webhook receiver for self-hosted Linked-Device WhatsApp Bridges (HMAC + lease_epoch fenced). */
+export function bridgeWebhookRoutes() {
+  return new Hono<AppEnv>()
+    .use("*", channelsGate)
+    .post("/", async (c) => {
+      const len = Number(c.req.header("content-length") ?? 0);
+      if (len > WEBHOOK_MAX_BYTES) return c.text("Too large", 413);
+      const raw = await c.req.text();
+      if (raw.length > WEBHOOK_MAX_BYTES) return c.text("Too large", 413);
+      const { handleBridgeWebhookPost } = await import("../services/channels/bridge");
+      const r = await handleBridgeWebhookPost(c.var.deps, raw, c.req.header("x-multies-bridge-signature"));
+      if (r.work) await runLater(c, r.work);
+      if (r.status === 409) return c.json({ error: { code: r.code ?? "stale_lease_epoch", message: "Bridge lease epoch is stale." } }, 409);
+      if (r.status === 500) return c.text("Try again", 500);
+      return c.text(r.status === 200 ? "EVENT_RECEIVED" : "Forbidden", r.status);
     });
 }
 

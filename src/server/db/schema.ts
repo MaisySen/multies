@@ -2517,6 +2517,12 @@ export const msgChannels = sqliteTable("msg_channels", {
   handle: text("handle"),
   tokenEnc: text("token_enc"),
   status: text("status", { enum: ["active", "disconnected", "error"] }).notNull().default("active"),
+  bridgeMode: text("bridge_mode", { enum: ["cloud", "linked_device"] }).notNull().default("cloud"),
+  bridgeUrl: text("bridge_url"),
+  bridgeSecretEnc: text("bridge_secret_enc"),
+  leaseEpoch: integer("lease_epoch").notNull().default(0),
+  lastSyncAt: ts("last_sync_at"),
+  healthStatus: text("health_status").notNull().default("ok"),
   lastError: text("last_error"),
   connectedBy: text("connected_by"),
   connectedAt: ts("connected_at").notNull(),
@@ -2547,6 +2553,9 @@ export const msgConversations = sqliteTable("msg_conversations", {
   assigneeUserId: text("assignee_user_id").references(() => users.id, { onDelete: "set null" }),
   /** JSON string[] */
   labels: text("labels").notNull().default("[]"),
+  isGroup: integer("is_group", { mode: "boolean" }).notNull().default(false),
+  participantCount: integer("participant_count"),
+  participantsJson: text("participants_json"),
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex("msg_conversations_contact_uq").on(t.channelId, t.contactExternalId),
@@ -2582,6 +2591,9 @@ export const msgMessages = sqliteTable("msg_messages", {
   sentByUserId: text("sent_by_user_id"),
   /** The agent inbox an MCP key replied as, when that is how the reply was written. */
   sentByAgentId: text("sent_by_agent_id"),
+  origin: text("origin").notNull().default("inbound"),
+  senderExternalId: text("sender_external_id"),
+  senderName: text("sender_name"),
   date: ts("date").notNull(),
   createdAt: createdAt(),
 }, (t) => [

@@ -1289,6 +1289,13 @@
                         "when":  1794300207000,
                         "tag":  "0207_tables_stage_guards",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  205,
+                        "version":  "6",
+                        "when":  1794300208000,
+                        "tag":  "0208_whatsapp_coexistence_and_bridge",
+                        "breakpoints":  true
                     }
                 ]
 }

@@ -2192,5 +2192,11 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "-- Wave 3: idempotent table row inserts, table stage requirements, and routine parameter knobs.\nALTER TABLE `table_rows` ADD COLUMN `intent_id` text;\nCREATE UNIQUE INDEX IF NOT EXISTS `table_rows_intent_uq` ON `table_rows` (`org_id`, `doc_id`, `intent_id`) WHERE `intent_id` IS NOT NULL;\nALTER TABLE `doc_tables` ADD COLUMN `stage_requirements_json` text;\nALTER TABLE `teamai_routines` ADD COLUMN `knobs_json` text NOT NULL DEFAULT '[]';"
     ]
+  },
+  {
+    "name": "0208_whatsapp_coexistence_and_bridge",
+    "statements": [
+      "ALTER TABLE msg_channels ADD COLUMN bridge_mode text NOT NULL DEFAULT 'cloud';\nALTER TABLE msg_channels ADD COLUMN bridge_url text;\nALTER TABLE msg_channels ADD COLUMN bridge_secret_enc text;\nALTER TABLE msg_channels ADD COLUMN lease_epoch integer NOT NULL DEFAULT 0;\nALTER TABLE msg_channels ADD COLUMN last_sync_at integer;\nALTER TABLE msg_channels ADD COLUMN health_status text NOT NULL DEFAULT 'ok';\nALTER TABLE msg_conversations ADD COLUMN is_group integer NOT NULL DEFAULT 0;\nALTER TABLE msg_conversations ADD COLUMN participant_count integer;\nALTER TABLE msg_conversations ADD COLUMN participants_json text;\nALTER TABLE msg_messages ADD COLUMN origin text NOT NULL DEFAULT 'inbound';\nALTER TABLE msg_messages ADD COLUMN sender_external_id text;\nALTER TABLE msg_messages ADD COLUMN sender_name text;"
+    ]
   }
 ];

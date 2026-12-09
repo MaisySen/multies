@@ -1,0 +1,19 @@
+services:
+  whatsapp-bridge:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8795:8795"
+    environment:
+      PORT: "8795"
+      MULTIES_CHANNEL_ID: "${MULTIES_CHANNEL_ID}"
+      MULTIES_BRIDGE_SECRET: "${MULTIES_BRIDGE_SECRET}"
+      BRIDGE_MASTER_KEY: "${BRIDGE_MASTER_KEY}"
+      MULTIES_WEBHOOK_URL: "${MULTIES_WEBHOOK_URL}"
+      MULTIES_LEASE_EPOCH: "${MULTIES_LEASE_EPOCH:-1}"
+      BRIDGE_AUTH_DIR: "/data/auth"
+    volumes:
+      - bridge_auth:/data/auth
+
+volumes:
+  bridge_auth:

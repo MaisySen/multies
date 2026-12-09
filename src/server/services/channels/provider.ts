@@ -3,20 +3,36 @@
  * documented webhook and Graph API shapes; the mock (mock.ts) answers the same calls locally for unit and E2E
  * runs. Nothing outside services/channels talks to a provider directly.
  */
-import type { ChannelProvider, ChatDelivery, ChatMessageKind, ChatTemplate } from "@/shared/channels";
+import type { ChannelProvider, ChatDelivery, ChatDirection, ChatMessageKind, ChatMessageOrigin, ChatTemplate } from "@/shared/channels";
 
 export interface InboundMedia { id?: string; url?: string; mimeType?: string; filename?: string; sha256?: string }
 
+export interface GroupParticipant { id: string; name?: string | null }
+
 export interface InboundMessage {
-  /** Meta's message id (wamid... or mid...). */
+  /** Meta's message id (wamid... or mid...) or bridge message id. */
   externalId: string;
-  /** The customer: WhatsApp wa_id, or the page scoped id. */
+  /** The customer: WhatsApp wa_id / group jid, or the page scoped id. */
   from: string;
   contactName: string | null;
   date: Date;
   kind: ChatMessageKind;
   text: string;
   media: InboundMedia | null;
+  direction?: ChatDirection;
+  origin?: ChatMessageOrigin;
+  isGroup?: boolean;
+  groupName?: string | null;
+  participantCount?: number | null;
+  participants?: GroupParticipant[] | null;
+  senderExternalId?: string | null;
+  senderName?: string | null;
+}
+
+export interface StateSyncUpdate {
+  waId: string;
+  name?: string | null;
+  action?: string;
 }
 
 export interface StatusUpdate {
@@ -34,6 +50,7 @@ export interface WebhookBatch {
   endpointId: string;
   messages: InboundMessage[];
   statuses: StatusUpdate[];
+  stateSync?: StateSyncUpdate[];
 }
 
 export interface ChannelCredentials {
