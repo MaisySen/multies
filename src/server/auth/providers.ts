@@ -1,5 +1,7 @@
 import { genericOAuth, auth0 } from "better-auth/plugins/generic-oauth";
 import type { AppConfig } from "../config";
+import type { Deps } from "../context";
+import { collectOperatorIdpMfa, operatorIdpMfaEnabled } from "./operator-idp-mfa";
 import { providerEmailVerified } from "./social-connections";
 
 /** The provider id; it is also the last segment of the callback path /api/auth/callback/auth0. */
@@ -32,9 +34,15 @@ export function idpProviderConfig(config: Pick<AppConfig, "auth">) {
   };
 }
 
-export function idpPlugins(config: Pick<AppConfig, "auth">) {
-  const c = idpProviderConfig(config);
-  return c ? [genericOAuth({ config: [c] })] : [];
+export function idpPlugins(deps: Pick<Deps, "db" | "config" | "now">) {
+  const c = idpProviderConfig(deps.config);
+  if (!c) return [];
+  if (!operatorIdpMfaEnabled(deps)) return [genericOAuth({ config: [c] })];
+  return [genericOAuth({ config: [{ ...c, accountSubject: async ({ tokens, profile }) => {
+    const subject = profile.sub ?? "";
+    await collectOperatorIdpMfa(deps, tokens.idToken, subject);
+    return subject;
+  } }] })];
 }
 
 /** Direct social sign in for deployments without the identity provider (self host). */

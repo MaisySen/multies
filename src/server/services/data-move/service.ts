@@ -532,7 +532,8 @@ export async function undoMove(deps: Deps, actor: SuiteActor, id: string) {
   }
   // PRIV1b (P44): Undo never deletes mail under a legal hold; checked before anything is removed.
   // The scope is read once, then each chunk is tested in memory.
-  const held = c.messages?.length && deps.config.mailArchive ? await heldScope(deps, actor.orgId) : null;
+  // OPS1: legal holds are enforced whatever the mailArchive flag says (one indexed read; none held, nothing refused).
+  const held = c.messages?.length ? await heldScope(deps, actor.orgId) : null;
   if (held?.active && c.messages) {
     for (let i = 0; i < c.messages.length; i += 90) {
       const rows = await deps.db.select({ mailboxId: messages.mailboxId, folder: messages.folder, sentByUserId: messages.sentByUserId }).from(messages)

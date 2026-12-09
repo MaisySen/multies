@@ -485,6 +485,13 @@ export function WebmailPage() {
   // R79: the list and the reader, placed by the person's reading pane choice below.
   const listSection = (
       <section data-mail-pane={paned ? mailPane : undefined} className={cn("flex min-w-0 flex-col", paned ? "h-full" : mailPane === "off" && wideMail ? (selected ? "hidden" : "flex flex-1") : cn("border-r border-line md:w-[340px] lg:w-[380px] xl:w-[420px]", selected ? "hidden md:flex" : "flex flex-1 md:flex-none"))} aria-label={tr("mail.messages")}>
+        {/* The desktop mailbox sidebar is hidden below md. Give phones the same allowed list in the mail header. */}
+        {mailboxes.length > 1 && <div className="shrink-0 border-b border-line px-3 py-2 md:hidden" data-testid="mobile-mailbox-picker">
+          <Select aria-label={tr("mail.mailbox")} value={mailboxId} className="w-full"
+            onChange={(e) => setParam({ mailbox: e.target.value, folder: null, m: null, label: null, q: null, split: null })}>
+            {mailboxes.map((box) => <option key={box.id} value={box.id}>{box.address}{box.folders.inbox?.unread ? ` (${box.folders.inbox.unread})` : ""}</option>)}
+          </Select>
+        </div>}
         <div className="flex items-center gap-2 border-b border-line p-3">
           <Select aria-label={tr("mail.folder")} value={q ? "search" : label ? `label:${label}` : folder} onChange={(e) => {
             const v = e.target.value;

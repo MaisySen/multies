@@ -22,6 +22,7 @@ import {
   type ArchiveFilters, type ArchiveHit, type LegalHoldView, type MailCaseView, type RetentionPreview, type RetentionView,
 } from "@/shared/mail-archive";
 import { containsText } from "../../lib/like-search";
+import { featureOn, flagOrgCond, passWorkspaces } from "../console/flags"; // OPS1 feature flags
 
 type Actor = Pick<AuthContext, "orgId" | "userId" | "email" | "role">;
 const iso = (d: Date | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -162,7 +163,7 @@ export async function runRetentionForOrg(deps: Deps, orgId: string): Promise<{ d
   const now = deps.now();
   const row = await policyRow(deps, orgId);
   // Rule 1: only an explicit policy, switched on by that workspace, past its grace.
-  if (!deps.config.mailArchive) return { deleted: 0, skipped: "flag_off" };
+  if (!featureOn(deps, "mailArchive", orgId)) return { deleted: 0, skipped: "flag_off" }; // OPS1: per workspace flag
   if (!row || !row.enabled || row.keepYears == null) return { deleted: 0, skipped: "no_policy" };
   if (!row.startsAt || row.startsAt > now) return { deleted: 0, skipped: "grace" };
   const cutoff = retentionCutoff(now, row.keepYears, await orgZone(deps, orgId));
@@ -198,10 +199,11 @@ export async function runRetentionForOrg(deps: Deps, orgId: string): Promise<{ d
 
 /** The cron pass: workspaces with a policy on, past grace, due (a day since the last pass, or a backlog left). */
 export async function runRetentionPass(deps: Deps, opts: { maxOrgs?: number } = {}) {
-  if (!deps.config.mailArchive) return { orgs: 0, deleted: 0 };
+  const fw = await passWorkspaces(deps, "mailArchive"); // OPS1 security review N1: per workspace overrides count
+  if (!fw) return { orgs: 0, deleted: 0 };
   const now = deps.now();
   const due = await deps.db.select({ orgId: mailRetentionPolicies.orgId }).from(mailRetentionPolicies)
-    .where(and(eq(mailRetentionPolicies.enabled, true), lte(mailRetentionPolicies.startsAt, now),
+    .where(and(eq(mailRetentionPolicies.enabled, true), lte(mailRetentionPolicies.startsAt, now), flagOrgCond(mailRetentionPolicies.orgId, fw),
       or(isNull(mailRetentionPolicies.lastRunAt), lt(mailRetentionPolicies.lastRunAt, new Date(now.getTime() - RETENTION_INTERVAL_MS)), eq(mailRetentionPolicies.backlog, true))))
     // PRIV1b (P58): never run first, then the longest waiting, so a backlog or a failing workspace can't starve the rest.
     .orderBy(sql`${mailRetentionPolicies.lastRunAt} is not null`, asc(mailRetentionPolicies.lastRunAt))
@@ -255,13 +257,15 @@ async function anyHeld(deps: Deps, orgId: string, boxIds: string[], senders: str
 }
 /** Guard for every person driven permanent delete: 409 when any (non draft) message is under a legal hold. */
 export async function assertNotHeld(deps: Deps, orgId: string, rows: HeldRow[]) {
-  if (!deps.config.mailArchive) return;
+  // OPS1: enforced whatever the mailArchive flag says: an active hold is a compliance control. With no hold rows the
+  // read below finds none and nothing is refused (the env-off behaviour, at the cost of one indexed read).
   const kept = rows.filter((r) => r.folder !== "drafts");
   if (!kept.length) return;
   if (await anyHeld(deps, orgId, kept.map((r) => r.mailboxId), kept.map((r) => r.sentByUserId).filter((u): u is string => !!u))) throw legalHold("mail");
 }
 export async function assertMailboxNotHeld(deps: Deps, orgId: string, mailboxId: string) {
-  if (!deps.config.mailArchive) return;
+  // OPS1: enforced whatever the mailArchive flag says: an active hold is a compliance control. With no hold rows the
+  // read below finds none and nothing is refused (the env-off behaviour, at the cost of one indexed read).
   if (await anyHeld(deps, orgId, [mailboxId], [])) throw legalHold("mailbox");
 }
 

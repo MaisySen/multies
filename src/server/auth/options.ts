@@ -15,10 +15,13 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins/organization";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { admin } from "better-auth/plugins/admin";
+import { adminAc, defaultAc, userAc } from "better-auth/plugins/admin/access"; // OPS1 impersonation
+import { ALWAYS_BLOCKED_MESSAGE, IMPERSONATION_SECONDS } from "../services/console/impersonation"; // OPS1 impersonation
 import { haveIBeenPwned } from "better-auth/plugins/haveibeenpwned";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { lastLoginMethod } from "better-auth/plugins";
 import { idpPlugins, socialProviders } from "./providers";
+import { CONSOLE_MFA_ACR, recordOperatorIdpMfa, sessionHasOperatorIdpMfa, startOperatorIdpMfa } from "./operator-idp-mfa";
 import { instanceRateLimitStore, loginMethodFor, resolveLoginMethod, sessionOptions, cookieOptions } from "./session";
 import { accountLinkingOptions, afterAccountLinked } from "./linking";
 import { localPasswordEnabled } from "./config";
@@ -35,6 +38,7 @@ import { emailBrand, sendSystemEmail } from "../services/system-mail";
 import { sendInviteEmail } from "../services/invite-email";
 import { beforeUserDelete } from "../services/privacy";
 import { HttpError } from "../lib/errors";
+import { isOperatorRole } from "@/shared/operator-permissions"; // OPS1 security (M2)
 import { getPlan } from "../services/plans";
 import { inIds } from "../lib/sql-chunks";
 
@@ -51,9 +55,49 @@ const SECURITY_EVENTS: Record<string, string> = {
   "/change-email": "account.email_change_requested",
 };
 
+/** OPS1 security (M2): the two-step endpoints that prove a second factor, and how. */
+const SECOND_FACTOR_PATHS: Record<string, "totp" | "otp" | "backup_code" | undefined> = {
+  "/two-factor/verify-totp": "totp",
+  "/two-factor/verify-otp": "otp",
+  "/two-factor/verify-backup-code": "backup_code",
+};
+
+/** OPS1 security (M2): an operator turned two-step sign in on or off (services/console/operators.ts). */
+const operatorTwoFactorChanged = async (deps: Deps, user: { id: string; email: string; role?: string | null }, change: "on" | "off") =>
+  (await import("../services/console/operators")).operatorFactorChanged(deps, user, change);
+
+/**
+ * Protected-account factor changes fail closed. Set up two-step before granting privileges, or use a recent
+ * sign-in through a provider explicitly configured as enforcing MFA. The same eligible session must start
+ * and finish a first setup, including one that was pending before a release. A protected account may not
+ * remove its last verified method without an approved federated recovery method already in use.
+ */
+const OPERATOR_SETUP_PROOF = "For this operator account, use a recent sign-in through your approved provider, or arrange two-step setup with an owner before granting operator access.";
+const OPERATOR_DISABLE_PROOF = "Keep two-step sign in on for this operator account. To turn it off, first sign in again through your approved provider.";
+const FACTOR_MINTING_REFUSED: Record<string, { when: "setup" | "disable" | "any_factor" | "enrolment"; message: string; pending?: string }> = {
+  "/two-factor/get-totp-uri": {
+    when: "any_factor",
+    message: "For your safety, sign out and sign in again with your password and two-step code before you view your authenticator setup.",
+    pending: "For your safety, the authenticator setup is shown only once. To see it again, start setting up two-step sign in again.",
+  },
+  "/two-factor/generate-backup-codes": {
+    when: "any_factor",
+    message: "For your safety, sign out and sign in again with your password and two-step code before you make new backup codes.",
+    pending: "Finish setting up two-step sign in first. Your backup codes were shown when you started.",
+  },
+  "/two-factor/disable": { when: "disable", message: "For your safety, sign out and sign in again with your password and two-step code (or a backup code) before you turn off two-step sign in." },
+  "/two-factor/enable": { when: "setup", message: "For your safety, sign out and sign in again with your password and two-step code before you set up two-step sign in again." },
+  "/two-factor/verify-totp": { when: "enrolment", message: "For your safety, finish setting up two-step sign in where you started it, or start setting it up again." },
+};
+
 /** PRIV1b (P48): account recovery steps that also end every app (MCP OAuth grant) the person signed in. */
 const ENDS_APP_GRANTS = new Set(["/change-password", "/set-password", "/revoke-sessions", "/revoke-other-sessions"]);
 const endAppGrants = async (deps: Deps, userId: string) => (await import("../services/developer/oauth")).revokeUserGrants(deps, userId);
+
+// OPS1 impersonation: the admin plugin's permissions per operator tier (what each tier's console actions call in process).
+const opsReadAc = defaultAc.newRole({ user: [], session: ["list"] });
+const opsBillingAc = defaultAc.newRole({ user: [], session: ["list", "revoke"] });
+const opsSupportAc = defaultAc.newRole({ user: ["ban", "impersonate"], session: ["list", "revoke"] });
 
 const ID_PREFIX: Record<string, string> = {
   user: "usr", session: "ses", account: "acc", verification: "vrf", organization: "org",
@@ -188,6 +232,44 @@ export function authOptions(deps: Deps) {
     hooks: {
       // Account lockout (services/lockout.ts): checked before a password sign-in.
       before: createAuthMiddleware(async (ctx) => {
+        // OPS1 impersonation: a browser holding an impersonation session may not use Better Auth over HTTP (password,
+        // email, two-step, passkeys, sessions, sign out; Stop replaces it), except reading its session. In process calls
+        // (ctx.request unset) come from our own routes, which requireAuth already checked.
+        if (ctx.request && ctx.path !== "/get-session") {
+          const token = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+          const row = token ? await db.select({ id: schema.sessions.id, userId: schema.sessions.userId, loginMethod: schema.sessions.loginMethod, createdAt: schema.sessions.createdAt, impersonatedBy: schema.sessions.impersonatedBy }).from(schema.sessions).where(eq(schema.sessions.token, token)).get() : undefined;
+          if (row?.impersonatedBy) throw new APIError("FORBIDDEN", { code: "IMPERSONATION_BLOCKED", message: ALWAYS_BLOCKED_MESSAGE });
+          const minting = FACTOR_MINTING_REFUSED[ctx.path];
+          if (row && minting && config.operator.requireTwoFactor) {
+            const u = await db.select({ email: schema.users.email, role: schema.users.role, twoFactorEnabled: schema.users.twoFactorEnabled }).from(schema.users).where(eq(schema.users.id, row.userId)).get();
+            if (u && (await import("../services/console/users")).isProtectedAccount(config, { id: row.userId, email: u.email, role: u.role ?? null })) {
+              const { isFreshSignIn, meetsTwoFactorRule } = await import("./operator");
+              const enrolled = !!u.twoFactorEnabled;
+              const signIn = { userId: row.userId, twoFactor: enrolled, loginMethod: row.loginMethod ?? undefined, sessionId: row.id };
+              const freshSso = isFreshSignIn(deps, { sessionCreatedAt: row.createdAt }) && await sessionHasOperatorIdpMfa(deps, signIn);
+              const refuse = (message: string) => { throw new APIError("FORBIDDEN", { code: "SECOND_FACTOR_REQUIRED", message }); };
+              if (minting.when === "enrolment") {
+                if (!enrolled) {
+                  if (!freshSso) refuse(OPERATOR_SETUP_PROOF);
+                  if (await (await import("./two-factor-session")).enrolmentStartedBy(deps, row.userId) !== row.id) refuse(minting.message);
+                }
+              } else if (minting.when === "setup" && !enrolled) {
+                if (!freshSso) refuse(OPERATOR_SETUP_PROOF);
+              } else if (minting.when === "disable") {
+                if (!freshSso) refuse(OPERATOR_DISABLE_PROOF);
+              } else if (enrolled) {
+                if (!(await meetsTwoFactorRule(deps, signIn))) refuse(minting.message);
+              } else if (minting.when === "any_factor") {
+                const pending = await db.select({ id: schema.twoFactors.id }).from(schema.twoFactors).where(eq(schema.twoFactors.userId, row.userId)).get();
+                if (pending) refuse(minting.pending ?? minting.message);
+              }
+            }
+          }
+        }
+        if (ctx.path === "/sign-in/social" && ctx.request && ctx.body?.provider === "auth0" && !ctx.body.idToken
+          && await startOperatorIdpMfa(deps, ctx.body.callbackURL)) {
+          ctx.body.additionalParams = { ...ctx.body.additionalParams, acr_values: CONSOLE_MFA_ACR, max_age: "0" };
+        }
         if (ctx.path !== "/sign-in/email") return;
         const email = typeof ctx.body?.email === "string" ? ctx.body.email : "";
         if (!email) return;
@@ -201,6 +283,35 @@ export function authOptions(deps: Deps) {
         }
       }),
       after: createAuthMiddleware(async (ctx) => {
+        // OPS1 security (M2): a session that proved a second factor is marked for the operator console
+        // (auth/two-factor-session.ts). A verify endpoint that hands out a NEW session is either a sign in's second step
+        // (no session before it) or the end of an enrolment (signed in; the plugin swaps the session, with a new id,
+        // after the first accepted code). Either way the code was just proven. A signed in re-check of a code hands out
+        // no new session: Better Auth may still set newSession when it rolls the session's expiry forward (once a day),
+        // but that keeps the id, so it is neither a sign in nor an enrolment: no mark, no audit row, no owner email.
+        const refused = ctx.context.returned instanceof Error;
+        const before = ctx.context.session?.session;
+        const swapped = !before || (!!ctx.context.newSession?.session && ctx.context.newSession.session.id !== before.id);
+        if (!refused && swapped && SECOND_FACTOR_PATHS[ctx.path] && ctx.context.newSession?.user && ctx.context.newSession.session) {
+          const user = ctx.context.newSession.user as { id: string; email: string; role?: string | null };
+          const enrolled = !!before;
+          const { markTwoFactorSession } = await import("./two-factor-session");
+          await markTwoFactorSession(deps, user, ctx.context.newSession.session.id, enrolled ? "enrolment" : SECOND_FACTOR_PATHS[ctx.path]!);
+          // An operator turning two-step sign in on: the platform audit log, and every owner is told.
+          if (enrolled && isOperatorRole(user.role)) await operatorTwoFactorChanged(deps, user, "on");
+        }
+        // OPS1 security (M2 re-check): an operator starting a two-step setup. Only this session may finish it.
+        if (!refused && ctx.path === "/two-factor/enable" && ctx.context.session?.user && ctx.context.session.session) {
+          const user = ctx.context.session.user as { id: string; email: string; role?: string | null };
+          await (await import("./two-factor-session")).noteEnrolmentStarted(deps, user, ctx.context.session.session.id);
+        }
+        // OPS1 security (M2): two-step off. The person's marked sessions stop counting (the console refuses them until
+        // they turn it on again and sign in with the code); an operator's change is audited and every owner is told.
+        if (!refused && ctx.path === "/two-factor/disable" && ctx.context.session?.user) {
+          const user = ctx.context.session.user as { id: string; email: string; role?: string | null };
+          await (await import("./two-factor-session")).clearTwoFactorMarks(deps, user.id);
+          if (isOperatorRole(user.role)) await operatorTwoFactorChanged(deps, user, "off");
+        }
         // Security events on the account go to the audit log of the person's workspace.
         const securityAction = SECURITY_EVENTS[ctx.path];
         if (securityAction) {
@@ -299,6 +410,7 @@ export function authOptions(deps: Deps) {
             const m = last ? undefined : await db.select().from(schema.members).where(eq(schema.members.userId, session.userId)).get();
             return { data: { ...session, activeOrganizationId: last?.orgId ?? m?.organizationId ?? null, loginMethod: loginMethodFor(ctx?.path, ctx?.params) } };
           },
+          after: async (session, ctx) => { await recordOperatorIdpMfa(deps, session, ctx); },
         },
       },
     },
@@ -371,14 +483,23 @@ export function authOptions(deps: Deps) {
         },
       }),
       twoFactor({ issuer: config.appName, backupCodeOptions: { amount: 10, length: 10 } }),
-      admin({ defaultRole: "user", adminRoles: ["admin"] }),
+      // OPS1 impersonation: the plugin authorises only roles in its `roles` map, so each operator tier gets the plugin
+      // permissions its console tier uses in process (our requireOperator is the real gate; /api/auth/admin/* is 404
+      // over HTTP, app.ts). Every operator tier is an admin role, which makes the plugin refuse operators as
+      // impersonation targets. Impersonation sessions last 30 minutes (operator_impersonations holds our own expiry).
+      admin({
+        defaultRole: "user",
+        roles: { admin: adminAc, user: userAc, ops_admin: opsSupportAc, ops_billing: opsBillingAc, ops_support: opsSupportAc, ops_readonly: opsReadAc },
+        adminRoles: ["admin", "ops_admin", "ops_billing", "ops_support", "ops_readonly"],
+        impersonationSessionDuration: IMPERSONATION_SECONDS,
+      }),
       // Records how each person last signed in, so a workspace can require SSO. No cookie.
       lastLoginMethod({
         storeInDatabase: true,
         beforeStoreCookie: () => false,
         customResolveMethod: resolveLoginMethod,
       }),
-      ...idpPlugins(config),
+      ...idpPlugins(deps),
       multiesAuthPlugin(deps),
       ...(config.auth.breachCheck && localPassword ? [haveIBeenPwned({ customPasswordCompromisedMessage: "This password has appeared in a data breach. Please choose a different one." })] : []),
     ],

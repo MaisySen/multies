@@ -6,7 +6,7 @@ import { legacyIdp, loadConfig, resolveLocalPassword } from "@/server/config";
 import { unverifiedIssuer } from "@/server/auth/mobile";
 import { authMode, idpIssuer, idpLogoutUrl, mayLinkByEmail, verifyIdToken } from "@/server/auth";
 import { setJwksForTests } from "@/server/auth/tokens";
-import { accounts, users } from "@/server/db/schema";
+import { accounts, appSettings, platformAuditLogs, users } from "@/server/db/schema";
 
 const DOMAIN = "multies-test.us.auth0.com";
 const ISS = `https://${DOMAIN}/`;
@@ -22,12 +22,12 @@ beforeAll(async () => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-async function idToken(claims: Record<string, unknown>, opts: { iss?: string; aud?: string; exp?: number } = {}) {
+async function idToken(claims: Record<string, unknown>, opts: { iss?: string; aud?: string | string[]; exp?: number; iat?: number } = {}) {
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({ email_verified: true, ...claims })
     .setProtectedHeader({ alg: "RS256", kid: "k1" })
     .setIssuer(opts.iss ?? ISS).setAudience(opts.aud ?? "web-client").setSubject(String(claims.sub ?? "auth0|abc"))
-    .setIssuedAt(now - 5).setExpirationTime(opts.exp ?? now + 600)
+    .setIssuedAt(opts.iat ?? now - 5).setExpirationTime(opts.exp ?? now + 600)
     .sign(privateKey);
 }
 
@@ -262,5 +262,139 @@ describe("previous tenant for older phone app builds (round 19)", () => {
     expect(unverifiedIssuer("x")).toBeNull();
     const body = btoa(JSON.stringify({ iss: LEGACY_ISS })).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
     expect(unverifiedIssuer(`h.${body}.s`)).toBe(LEGACY_ISS);
+  });
+});
+
+
+describe("Console federation requires fresh signed evidence for this web session", () => {
+  const base = { ...IDP, APP_URL: "http://localhost", OPERATOR_SSO_METHODS: "auth0", OPERATOR_REQUIRE_2FA: "on" };
+  const idpState = () => ({ tokenCalls: [] as URLSearchParams[] } as { idToken?: string; tokenCalls: URLSearchParams[] });
+  type Fake = ReturnType<typeof idpState>;
+  type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
+  const badge = (status: number) => ({ status });
+  const now = () => Math.floor(Date.now() / 1000);
+  const me = "/api/console/me";
+  const op = "/api/console/operators";
+  const readiness = op + "/recovery-readiness";
+  const identity = (name: string) => ({ sub: "google-oauth2|" + name, email: name + "@example.test", name });
+  let ipSeq = 0;
+  async function callback(ctx: TestApp, idp: Fake, who: ReturnType<typeof identity>, opts: { mfa?: number | true; extra?: Record<string, unknown>; aud?: string | string[]; expectOrdinary?: boolean; iat?: number; replayState?: boolean; ordinary?: boolean; clientData?: Record<string, unknown> } = {}) {
+    const c = new Client(ctx.app);
+    const ip = `198.51.100.${++ipSeq % 250}`;
+    const next = opts.ordinary ? "/app" : "/console";
+    const start = await c.call("POST", "/api/auth/sign-in/social", { provider: "auth0", callbackURL: next, disableRedirect: true, additionalData: opts.clientData }, { "cf-connecting-ip": ip });
+    expect(start.status).toBe(200);
+    const qp = new URL(start.body.url).searchParams;
+    expect(qp.get("nonce")).toBeTruthy();
+    expect(qp.get("acr_values")).toBe(opts.ordinary ? null : "http://schemas.openid.net/pape/policies/2007/06/multi-factor");
+    expect(qp.get("max_age")).toBe(opts.ordinary ? null : "0");
+    const t = now();
+    idp.idToken = await idToken({ ...who, nonce: qp.get("nonce"), ...(opts.mfa === undefined ? {} : { amr: ["pwd", "mfa"], auth_time: opts.mfa === true ? t : opts.mfa }), ...opts.extra }, { iat: opts.iat ?? t, aud: opts.aud });
+    const query = `/api/auth/callback/auth0?code=fixture&state=${encodeURIComponent(qp.get("state")!)}`;
+    const cookies = c.cookie;
+    const cb = await ctx.app.request(query, { headers: { host: "localhost", cookie: cookies, "cf-connecting-ip": ip } });
+    expect(cb.status).toBe(302);
+    if (opts.expectOrdinary !== false) expect(cb.headers.get("location")).toBe(next);
+    for (const sc of cb.headers.getSetCookie()) {
+      const [pair] = sc.split(";"); const i = pair.indexOf("="); c.jar.set(pair.slice(0, i), pair.slice(i + 1));
+    }
+    if (opts.expectOrdinary !== false) expect(await c.get("/api/account/me")).toMatchObject(badge(200));
+    if (opts.replayState) {
+      const replay = await ctx.app.request(query, { headers: { host: "localhost", cookie: cookies, "cf-connecting-ip": ip } });
+      expect(replay.headers.getSetCookie().some((v) => /session_token=[^;]+/.test(v) && !/max-age=0/i.test(v))).toBe(false);
+    }
+    return c;
+  }
+  async function marks(ctx: TestApp) { return (await ctx.db.select().from(appSettings).all()).filter(v => v.key.startsWith("operator_idp_mfa_native_v1:")); }
+  async function elevateFixture(ctx: TestApp, person: ReturnType<typeof identity>) {
+    const u = await ctx.db.select().from(users).where(eq(users.email, person.email)).get();
+    expect(u?.id).toBeTruthy();
+    expect(u?.twoFactorEnabled).toBe(false);
+    await ctx.db.update(users).set({ role: "admin" }).where(eq(users.id, u!.id));
+    return u!.id;
+  }
+
+  it("preserves the existing account and only grants Console access to the new session that passed two-step", async () => {
+    const idp = idpState(); fakeIdp(idp);
+    const ctx = await makeTestApp(base);
+    const who = identity("primary");
+    const old = await callback(ctx, idp, who);
+    await elevateFixture(ctx, who);
+    expect((await old.get(me)).body.error.code).toBe("two_factor_required");
+    const everyday = await callback(ctx, idp, who, { mfa: true, ordinary: true });
+    expect((await everyday.get(me)).body.error.details).toEqual({ reason: "provider_two_step_required" });
+    const good = await callback(ctx, idp, who, { mfa: true, replayState: true });
+    const r = await good.get(me);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await good.get(readiness)).body).toMatchObject({ ready: false, verifiedOwners: 1 });
+    expect((await good.get("/api/account/me")).body.session.loginMethod).toBe("auth0");
+    expect((await old.get(me)).body.error.code).toBe("two_factor_required");
+    expect(await marks(ctx)).toHaveLength(1);
+    const phone = new Client(ctx.app);
+    const s = await phone.post("/api/auth/mobile/exchange", { idToken: await idToken({ ...who, amr: ["pwd", "mfa"], auth_time: now() }, { iat: now(), aud: "native-client" }) });
+    expect(s.status).toBe(200);
+    expect((await phone.get("/api/account/me")).status).toBe(200);
+    expect((await phone.get(me)).body.error.code).toBe("two_factor_required");
+    expect(await marks(ctx)).toHaveLength(1);
+    await ctx.db.delete(accounts).where(eq(accounts.accountId, who.sub));
+    expect((await good.get(me)).body.error.code).toBe("two_factor_required");
+  });
+
+  it("denies plain SSO, stale or future challenge dates, a borrowed state/nonce and unlinked identity claims", async () => {
+    const idp = idpState(); fakeIdp(idp);
+    const ctx = await makeTestApp({ ...base, OPERATOR_SSO_METHODS: "auth0,google" });
+    const who = identity("guarded");
+    // A successful first OAuth registration is not an already-linked account.
+    const first = await callback(ctx, idp, who, { mfa: true });
+    await elevateFixture(ctx, who);
+    expect((await first.get(me)).body.error.code).toBe("two_factor_required");
+    for (const opts of [
+      { extra: { amr: ["mfa"] }, clientData: { serverContext: { multiesOperatorMfaStartedAt: now() - 120 } } },
+      { extra: { auth_time: now(), amr: ["pwd"] } },
+      { extra: { auth_time: now(), amr: "mfa" } },
+      { extra: { "https://multies.si/claims/operator_mfa_at": now() } }, // retired trial marker is never proof
+      { mfa: now() - 30, clientData: { serverContext: { multiesOperatorMfaStartedAt: now() - 120 } } },
+      { mfa: now() + 30 }, { mfa: true as const, iat: now() - 30 },
+      { mfa: true as const, extra: { azp: "another-client" } },
+      { mfa: true as const, aud: ["web-client", "another-client"] },
+    ]) {
+      const c = await callback(ctx, idp, who, opts);
+      expect((await c.get(me)).body.error.code).toBe("two_factor_required");
+      expect(await marks(ctx)).toHaveLength(0);
+    }
+    // Better Auth itself refuses a mismatched nonce before any app session is made.
+    const wrongNonce = await callback(ctx, idp, who, { mfa: true, extra: { nonce: "incorrect" }, expectOrdinary: false });
+    expect((await wrongNonce.get(me)).status).toBe(401);
+    // A new provider subject sharing a verified email must not acquire the original role's MFA proof.
+    const other = await callback(ctx, idp, { ...who, sub: "google-oauth2|new-subject" }, { mfa: true, expectOrdinary: false });
+    expect((await other.get(me)).status).not.toBe(200);
+    expect(await marks(ctx)).toHaveLength(0);
+  });
+
+  it("uses separate verified federated sign-ins for a normal audited backup grant and restore", async () => {
+    const idp = idpState(); fakeIdp(idp);
+    const ctx = await makeTestApp(base);
+    const primary = identity("owner-one"), backup = identity("owner-two");
+    await callback(ctx, idp, primary);
+    const primaryId = await elevateFixture(ctx, primary);
+    await callback(ctx, idp, backup);
+    const p = await callback(ctx, idp, primary, { mfa: true });
+    const reason = "Isolated two-step continuity rehearsal";
+    const grant = (c: Client, email: string) => c.post(op, { email, role: "admin", reason });
+    const remove = (c: Client, id: string) => c.call("DELETE", `${op}/${id}`, { reason });
+    expect((await grant(p, backup.email)).body.error.code).toBe("two_factor_off");
+    expect((await remove(p, primaryId)).body.error.code).toBe("last_owner");
+    const b = await callback(ctx, idp, backup, { mfa: true });
+    expect((await b.get(me)).body.error.code).toBe("forbidden");
+    expect((await grant(p, backup.email)).status).toBe(201);
+    expect((await b.get(readiness)).body).toMatchObject({ ready: true, verifiedOwners: 2 });
+    expect((await remove(b, primaryId)).status).toBe(200);
+    expect((await p.get("/api/account/me")).status).toBe(200);
+    expect((await p.get(me)).body.error.code).toBe("forbidden");
+    expect((await grant(b, primary.email)).status).toBe(201);
+    const newPrimary = await callback(ctx, idp, primary, { mfa: true });
+    expect((await newPrimary.get(readiness)).body).toMatchObject({ ready: true, verifiedOwners: 2 });
+    const audit = await ctx.db.select().from(platformAuditLogs).where(eq(platformAuditLogs.reason, reason)).all();
+    expect(audit.map(x => x.action).sort()).toEqual(["operator.granted", "operator.granted", "operator.removed"]);
   });
 });

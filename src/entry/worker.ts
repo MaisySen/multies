@@ -57,6 +57,7 @@ import { ChatHub as ChatHubClass } from "../server/realtime/chat-hub-do";
 import { bindTestSessionEnv } from "../server/test-session-env-r45";
 import { OPENAPI_ORIGIN_PLACEHOLDER } from "../server/routes/v1"; // R46
 import { isWorkersDevHost, withRobotsHeader } from "@/server/lib/robots-host";
+import { featurePassOn, loadFlagOverridesSafe } from "../server/services/console/flags"; // OPS1 feature flags
 
 interface D1Database { prepare(query: string): unknown }
 interface Fetcher { fetch(input: Request | string, init?: RequestInit): Promise<Response> }
@@ -414,7 +415,11 @@ async function collabUpgrade(request: Request, env: WorkerEnv, docId: string): P
   const { app, deps } = await getReady(env);
   const access = await collabAccess(app, deps, request, docId);
   if (!access.ok) return Response.json({ error: { code: "collab_denied", message: access.message } }, { status: access.status });
-  const headers = new Headers({ upgrade: "websocket", "x-collab-read-only": access.readOnly ? "1" : "0" });
+  const headers = new Headers({ upgrade: "websocket", "x-collab-read-only": access.readOnly ? "1" : "0", "x-collab-silent": access.silent ? "1" : "0" }); // OPS1 impersonation: silent
+  if (access.impersonation) { // OPS1 security (L2): the room re-checks this row before an edit and closes past the expiry
+    headers.set("x-collab-impersonation", access.impersonation.id);
+    headers.set("x-collab-until", String(access.impersonation.until));
+  }
   for (const name of ["sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-extensions"]) {
     const v = request.headers.get(name);
     if (v) headers.set(name, v);
@@ -448,6 +453,13 @@ async function builtOpenApi(env: WorkerEnv, url: URL): Promise<Response | null> 
  */
 async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
+  // Send old Operator bookmarks to the same protected Console, not an empty legacy panel.
+  if (request.method === "GET" || request.method === "HEAD") {
+    const old = cleanPath(url.pathname);
+    const destination = old === "/admin" || old === "/app/admin" ? "/console"
+      : old === "/admin/reports" || old === "/app/admin/reports" ? "/console/moderation" : null;
+    if (destination) return new Response(null, { status: 302, headers: { location: `${destination}${url.search}`, "cache-control": "no-store" } });
+  }
   // R30: the two responses served outside the app get the API headers too (a 101 upgrade cannot carry them).
   const apiHeaders = { csp: API_CSP, hsts: isHttps(url.origin) };
   if (url.pathname === "/api/internal/migrate") return withSecurityHeaders(await deployMigrate(request, env), apiHeaders);
@@ -593,29 +605,31 @@ const handler = {
 
   async scheduled(_event: unknown, env: WorkerEnv, ctx: ExecutionContext) {
     const { deps } = await getReady(env);
+    // OPS1 feature flags: the background passes follow the platform wide value (a global kill switch stops them too).
+    await loadFlagOverridesSafe(deps);
     // R43: what the maintenance run reports is sent before the run ends.
     // R50 (CPU limit): the cron pass rotates its hourly housekeeping across the four passes of each hour.
     ctx.waitUntil(runMaintenanceIfMigrated(deps, { rotate: true }).finally(() => flushReporting()));
     // Tools P2: share and signing, mail merge, AI usage housekeeping and the attachment index, each on its own.
     for (const p of toolsCronPasses(deps)) ctx.waitUntil(p);
     // R111: mail retention (MAIL_ARCHIVE_R111): only workspaces whose admin turned a policy on, past its 7 day grace.
-    if (deps.config.mailArchive) {
+    if (featurePassOn(deps, "mailArchive")) { // OPS1 security review N1: and below, a workspace override counts
       ctx.waitUntil(import("../server/services/mail/archive-r111").then((m) => m.runRetentionPass(deps)).catch((err: unknown) => deps.reportError?.(err, { where: "mail.retention_pass" })));
     }
     // R105: repeating invoices and payment reminders (INVOICES_ENABLED), bounded per pass.
-    if (deps.config.invoicesEnabled) {
+    if (featurePassOn(deps, "invoicesEnabled")) {
       ctx.waitUntil(import("../server/services/invoices/deliver").then((m) => m.runInvoiceCron(deps)).catch((err: unknown) => deps.reportError?.(err, { where: "invoices.cron" })));
     }
     // R129: course due soon and overdue reminders (COURSES_R129), 100 a pass.
-    if (deps.config.coursesR129) {
+    if (featurePassOn(deps, "coursesR129")) {
       ctx.waitUntil(import("../server/services/courses-r129").then((m) => m.runCourseReminders(deps)).catch((err: unknown) => deps.reportError?.(err, { where: "courses.reminders" })));
     }
     // TD8: Team AI routines due now and runs left waiting (TEAMAI_TD8), 10 runs a pass on the workspace's own key.
-    if (deps.config.teamaiTd8) {
+    if (featurePassOn(deps, "teamaiTd8")) {
       ctx.waitUntil(import("../server/services/teamai-td8").then((m) => m.runTeamAiPass(deps)).catch((err: unknown) => deps.reportError?.(err, { where: "teamai.pass" })));
     }
     // R97: due notification digests (50 a run, only rows whose digest time has come).
-    if (deps.config.notificationCentre !== false) {
+    if (featurePassOn(deps, "notificationCentre")) {
       ctx.waitUntil(import("../server/services/suite/notify-centre-r97").then((m) => m.runNotificationDigests(deps)).catch((err: unknown) => deps.reportError?.(err, { where: "notify.digest_pass" })));
     }
   },

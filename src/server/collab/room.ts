@@ -20,6 +20,19 @@ export const MESSAGE_QUERY_AWARENESS = 3;
 
 /** Close code a room uses when its state was thrown away; clients reload the saved doc. */
 export const CLOSE_RESET = 4000;
+/** OPS1 security (L2): close code for an operator's impersonation socket whose impersonation ended. */
+export const CLOSE_IMPERSONATION_ENDED = 4003;
+
+/** OPS1 security (L2): true when this message would change the document (a sync step 2 or an update). */
+export function isWriteMessage(data: Uint8Array): boolean {
+  try {
+    const decoder = decoding.createDecoder(data);
+    if (decoding.readVarUint(decoder) !== MESSAGE_SYNC) return false;
+    return decoding.peekVarUint(decoder) !== syncProtocol.messageYjsSyncStep1;
+  } catch {
+    return false;
+  }
+}
 
 export const COMPACT_AFTER = 100;
 
@@ -28,6 +41,8 @@ export interface CollabConn {
   send(data: Uint8Array): void;
   /** Read-only people receive edits but their updates are dropped. */
   readOnly?: boolean;
+  /** OPS1 impersonation: its awareness (presence, cursor) updates are dropped too, so it is never shown to others. */
+  silent?: boolean;
 }
 
 /** Where a room keeps its state between wakes. */
@@ -114,6 +129,7 @@ export class CollabRoom {
         syncProtocol.readSyncMessage(decoder, enc, this.doc, conn);
         if (encoding.length(enc) > 1) safeSend(conn, encoding.toUint8Array(enc));
       } else if (type === MESSAGE_AWARENESS) {
+        if (conn.silent) return; // OPS1 impersonation
         awarenessProtocol.applyAwarenessUpdate(this.awareness, decoding.readVarUint8Array(decoder), conn);
       } else if (type === MESSAGE_QUERY_AWARENESS) {
         const states = this.awareness.getStates();

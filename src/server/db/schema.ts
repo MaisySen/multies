@@ -25,7 +25,7 @@ export const users = sqliteTable("users", {
   locale: text("locale"),
   createdAt: createdAt(),
   updatedAt: ts("updated_at").notNull().default(new Date(0)).$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-}, (t) => [uniqueIndex("users_email_uq").on(t.email)]);
+}, (t) => [uniqueIndex("users_email_uq").on(t.email), index("users_created_idx").on(t.createdAt) /* OPS1 (0177): newest accounts; one index write per sign up */]);
 
 /** A tenant. Every resource below belongs to exactly one organization. */
 export const organizations = sqliteTable("organizations", {
@@ -73,6 +73,10 @@ export const organizations = sqliteTable("organizations", {
   legacyStorageMb: integer("legacy_storage_mb"),
   /** R62 (0094): the workspace's referral code, made the first time an owner opens the referral link. */
   referralCode: text("referral_code"),
+  /** OPS1 (0174): when an operator's comp (compPlan) ends; null means no end date. Set only from the operator console. */
+  compUntil: ts("comp_until"),
+  /** OPS1 (0174): the operator's note on why this workspace is comped. */
+  compNote: text("comp_note"),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("organizations_slug_uq").on(t.slug), uniqueIndex("organizations_referral_code_uq").on(t.referralCode).where(sql`${t.referralCode} IS NOT NULL`)]);
 
@@ -130,6 +134,19 @@ export const sessions = sqliteTable("sessions", {
   createdAt: createdAt(),
   updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
 }, (t) => [uniqueIndex("sessions_token_uq").on(t.token), index("sessions_user_idx").on(t.userId)]);
+
+/** Platform-only intent and receipt for supported Operator role and session administration. */
+export const operatorAccessAudit = sqliteTable("operator_access_audit", {
+  id: text("id").primaryKey(),
+  action: text("action", { enum: ["role_change", "sessions_revoked"] }).notNull(),
+  actorId: text("actor_id").notNull(),
+  targetId: text("target_id").notNull(),
+  observedOperator: integer("observed_operator", { mode: "boolean" }).notNull(),
+  requestedOperator: integer("requested_operator", { mode: "boolean" }),
+  requestedAt: ts("requested_at").notNull(),
+  outcome: text("outcome", { enum: ["pending", "applied", "unconfirmed"] }).notNull().default("pending"),
+  finishedAt: ts("finished_at"),
+}, (t) => [index("operator_access_audit_target_at_idx").on(t.targetId, t.requestedAt)]);
 
 /** Sign-in methods: a password ("credential") or a linked OAuth/OIDC identity. */
 export const accounts = sqliteTable("accounts", {
@@ -349,7 +366,13 @@ export const deliveries = sqliteTable("deliveries", {
   providerMessageId: text("provider_message_id"),
   detail: text("detail"),
   createdAt: createdAt(),
-}, (t) => [index("deliveries_org_idx").on(t.orgId, t.createdAt), index("deliveries_provider_msg_idx").on(t.providerMessageId).where(sql`${t.providerMessageId} IS NOT NULL`)]);
+}, (t) => [
+  index("deliveries_org_idx").on(t.orgId, t.createdAt), index("deliveries_provider_msg_idx").on(t.providerMessageId).where(sql`${t.providerMessageId} IS NOT NULL`),
+  // OPS1 (0177): the console's delivery problems across workspaces. Partial: only failed, rejected, bounced and
+  // complained rows are in it, so an ordinary delivery (and its sent/delivered status changes) writes no entry.
+  // Queries must repeat this exact IN list for SQLite to use it (services/console/mail.ts DELIVERY_FAILED_SQL).
+  index("deliveries_failed_created_idx").on(t.createdAt).where(sql`${t.status} IN ('failed', 'rejected', 'bounced', 'complained')`),
+]);
 
 /** Signing keys the Cloudflare Email Worker uses to deliver inbound mail. */
 export const inboundKeys = sqliteTable("inbound_keys", {
@@ -446,6 +469,8 @@ export const billingEvents = sqliteTable("billing_events", {
   id: text("id").primaryKey(),
   type: text("type").notNull(),
   orgId: text("org_id"),
+  /** OPS1 (0174): a short plain summary of the event for the operator console (amount, status, plan), never card details. */
+  summary: text("summary"),
   createdAt: createdAt(),
 });
 
@@ -549,7 +574,9 @@ export const webhookDeliveries = sqliteTable("webhook_deliveries", {
   nextAttemptAt: ts("next_attempt_at"),
   deliveredAt: ts("delivered_at"),
   createdAt: createdAt(),
-}, (t) => [index("webhook_deliveries_endpoint_idx").on(t.endpointId, t.createdAt), index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt)]);
+}, (t) => [
+  index("webhook_deliveries_endpoint_idx").on(t.endpointId, t.createdAt), index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+]);
 
 /** Addresses we will not send to again: hard bounces, spam complaints and manual blocks. */
 export const suppressions = sqliteTable("suppressions", {
@@ -559,7 +586,7 @@ export const suppressions = sqliteTable("suppressions", {
   reason: text("reason", { enum: ["hard_bounce", "complaint", "manual"] }).notNull(),
   detail: text("detail"),
   createdAt: createdAt(),
-}, (t) => [uniqueIndex("suppressions_org_address_uq").on(t.orgId, t.address)]);
+}, (t) => [uniqueIndex("suppressions_org_address_uq").on(t.orgId, t.address), index("suppressions_created_idx").on(t.createdAt) /* OPS1 (0177): one index write per suppression (a hard bounce, complaint or manual block) */]);
 
 /** DMARC aggregate (RUA) reports received for a workspace's domains (RFC 7489, appendix C). */
 export const dmarcReports = sqliteTable("dmarc_reports", {
@@ -709,7 +736,11 @@ export const sendApprovals = sqliteTable("send_approvals", {
   error: text("error"),
   expiresAt: ts("expires_at").notNull(),
   createdAt: createdAt(),
-}, (t) => [index("send_approvals_org_status_idx").on(t.orgId, t.status, t.createdAt), index("send_approvals_agent_idx").on(t.agentId, t.createdAt)]);
+}, (t) => [
+  index("send_approvals_org_status_idx").on(t.orgId, t.status, t.createdAt), index("send_approvals_agent_idx").on(t.agentId, t.createdAt),
+  // OPS1 (0177): approvals waiting across workspaces (and the cron's expiry probe). Partial: an entry while pending only.
+  index("send_approvals_pending_created_idx").on(t.createdAt).where(sql`${t.status} = 'pending'`),
+]);
 
 /** An ordered event log per workspace: what agents stream (SSE) and poll for. */
 export const agentEvents = sqliteTable("agent_events", {
@@ -814,7 +845,7 @@ export const importJobs = sqliteTable("import_jobs", {
   heartbeatAt: ts("heartbeat_at"),
   finishedAt: ts("finished_at"),
   createdAt: createdAt(),
-}, (t) => [index("import_jobs_org_idx").on(t.orgId), index("import_jobs_status_idx").on(t.status)]);
+}, (t) => [index("import_jobs_org_idx").on(t.orgId), index("import_jobs_status_idx").on(t.status), index("import_jobs_created_idx").on(t.createdAt) /* OPS1 (0177): one index write per import started */]);
 
 /**
  * A person's existing mailbox at another provider (round 18), connected over IMAP and SMTP.
@@ -1818,7 +1849,9 @@ export const oauthGrants = sqliteTable("oauth_grants", {
   lastUsedAt: ts("last_used_at"),
   revokedAt: ts("revoked_at"),
   createdAt: createdAt(),
-}, (t) => [index("oauth_grants_org_idx").on(t.orgId, t.userId)]);
+}, (t) => [
+  index("oauth_grants_org_idx").on(t.orgId, t.userId),
+]);
 
 // ---------------------------------------------------------------- round 20: chat reactions
 
@@ -2154,6 +2187,8 @@ export const agentRuns = sqliteTable("agent_runs", {
   uniqueIndex("agent_runs_active_uq").on(t.taskId, t.agentUserId).where(sql`${t.status} IN ('queued', 'running')`),
   index("agent_runs_queued_idx").on(t.agentUserId).where(sql`${t.status} = 'queued'`),
   index("agent_runs_creator_td6_idx").on(t.orgId, t.createdByUserId, t.finishedAt), // TD6 assistant replies
+  // OPS1 (0177): failed runs across workspaces. Partial, so a run that succeeds or is cancelled writes no entry.
+  index("agent_runs_failed_created_idx").on(t.createdAt).where(sql`${t.status} = 'failed'`),
 ]);
 
 /**
@@ -2393,7 +2428,7 @@ export const dataMoves = sqliteTable("data_moves", {
   fileMeta: text("file_meta"),
   /** R43: the kept file is deleted by this time at the latest (7 days after it was kept). */
   fileExpiresAt: ts("file_expires_at"),
-}, (t) => [index("data_moves_org_idx").on(t.orgId, t.createdAt), index("data_moves_status_step_idx").on(t.status, t.lastStepAt)]);
+}, (t) => [index("data_moves_org_idx").on(t.orgId, t.createdAt), index("data_moves_status_step_idx").on(t.status, t.lastStepAt), index("data_moves_created_idx").on(t.createdAt) /* OPS1 (0177): one index write per import or export started */]);
 
 
 /**
@@ -4872,3 +4907,100 @@ export const userPrefsTd10 = sqliteTable("user_prefs_td10", {
   shortcutsOff: integer("shortcuts_off", { mode: "boolean" }).notNull().default(false),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.orgId] })]);
+
+// ---- OPS1: operator console (0171 to 0176) ------------------------------------------------------------------------
+
+/**
+ * OPS1 (0171): the platform audit log. One row per operator action in the console (and the older /api/admin routes),
+ * append only. No foreign keys: a row outlives the workspace or person it names. before, after and metadata are JSON.
+ */
+export const platformAuditLogs = sqliteTable("platform_audit_logs", {
+  id: text("id").primaryKey(),
+  actorUserId: text("actor_user_id"),
+  actorEmail: text("actor_email"),
+  /** The operator role at the time (admin, ops_admin, ops_billing, ops_support, ops_readonly). */
+  actorRole: text("actor_role"),
+  /** Dotted verb, e.g. "workspace.suspended", "operator.role_changed". */
+  action: text("action").notNull(),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  /** The workspace the action touched, when there is one. */
+  orgId: text("org_id"),
+  reason: text("reason"),
+  before: text("before"),
+  after: text("after"),
+  metadata: text("metadata"),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  requestId: text("request_id"),
+  /** operator_impersonations.id when the action happened during an impersonation. */
+  impersonationId: text("impersonation_id"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("platform_audit_created_idx").on(t.createdAt),
+  index("platform_audit_actor_idx").on(t.actorUserId, t.createdAt),
+  index("platform_audit_org_idx").on(t.orgId, t.createdAt),
+  index("platform_audit_target_idx").on(t.targetId, t.createdAt),
+  index("platform_audit_action_idx").on(t.action, t.createdAt),
+]);
+
+/** OPS1 (0172): an operator's private note on a workspace or a person. Never shown to customers. */
+export const operatorNotes = sqliteTable("operator_notes", {
+  id: text("id").primaryKey(),
+  /** "workspace" or "user". */
+  targetType: text("target_type", { enum: ["workspace", "user"] }).notNull(),
+  targetId: text("target_id").notNull(),
+  body: text("body").notNull(),
+  pinned: integer("pinned", { mode: "boolean" }).notNull().default(false),
+  authorUserId: text("author_user_id"),
+  authorEmail: text("author_email"),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
+  /** Soft delete, so the audit trail can still name the note. */
+  deletedAt: ts("deleted_at"),
+}, (t) => [index("operator_notes_target_idx").on(t.targetType, t.targetId, t.createdAt)]);
+
+/** OPS1 (0173): an operator viewing (or acting) as a person, with its reason and time limit. */
+export const operatorImpersonations = sqliteTable("operator_impersonations", {
+  id: text("id").primaryKey(),
+  operatorUserId: text("operator_user_id").notNull(),
+  operatorEmail: text("operator_email"),
+  targetUserId: text("target_user_id").notNull(),
+  targetOrgId: text("target_org_id"),
+  /** The Better Auth session made for the impersonation (sessions.id). */
+  sessionId: text("session_id"),
+  mode: text("mode", { enum: ["view", "act"] }).notNull().default("view"),
+  reason: text("reason").notNull(),
+  startedAt: ts("started_at").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+  endedAt: ts("ended_at"),
+  /** stopped, expired or revoked. */
+  endedReason: text("ended_reason"),
+}, (t) => [
+  index("operator_impersonations_session_idx").on(t.sessionId),
+  index("operator_impersonations_operator_idx").on(t.operatorUserId, t.startedAt),
+  index("operator_impersonations_target_idx").on(t.targetUserId, t.startedAt),
+]);
+
+/**
+ * OPS1 (0175): runtime feature flag overrides. scopeId "" is the global row, otherwise a workspace id. With no rows,
+ * every flag reads its environment default as before. A locked global row is a kill switch workspaces cannot override.
+ */
+export const featureFlagOverrides = sqliteTable("feature_flag_overrides", {
+  key: text("key").notNull(),
+  scopeId: text("scope_id").notNull().default(""),
+  /** "on" or "off" for a switch; other flags may store a short value. */
+  value: text("value").notNull(),
+  locked: integer("locked", { mode: "boolean" }).notNull().default(false),
+  note: text("note"),
+  updatedBy: text("updated_by"),
+  updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [primaryKey({ columns: [t.key, t.scopeId] }), index("feature_flag_overrides_scope_idx").on(t.scopeId)]);
+
+/** OPS1 (0176): one number per platform metric per UTC day ("2026-11-21"), for the console's trend charts. */
+export const platformMetricsDaily = sqliteTable("platform_metrics_daily", {
+  day: text("day").notNull(),
+  metric: text("metric").notNull(),
+  value: real("value").notNull().default(0),
+  updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [primaryKey({ columns: [t.day, t.metric] }), index("platform_metrics_daily_metric_idx").on(t.metric, t.day)]);

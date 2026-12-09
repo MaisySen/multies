@@ -1,8 +1,9 @@
+import { isOperatorRole } from "@/shared/operator-permissions"; // OPS1: any operator role opens the console
 import { optionalWritesPaused } from "../services/write-budget";
 import { exportWorkspace, personalData } from "../services/privacy";
 import { Hono } from "hono";
 import { z } from "zod";
-import { and, count, desc, eq, gt, isNotNull, like, ne, notLike, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNotNull, isNull, like, ne, notLike, sql } from "drizzle-orm";
 import type { AppEnv } from "../context";
 import type { DB } from "../db";
 import { parseBody, requireAuth } from "../middleware";
@@ -23,6 +24,8 @@ import { createWorkspace, deleteWorkspace, listWorkspaces, switchWorkspace } fro
 import { markWorkspace } from "../auth/workspace-mark";
 import { cleanLocale, isCountry, isTimeZone } from "@/shared/locale";
 import { autoWorkspaceName } from "@/shared/person-name";
+import { clientFlagDiff } from "../services/console/flags"; // OPS1 feature flags
+import { accountAnnouncement } from "../services/console/announcements"; // OPS1 announcements
 
 /**
  * Product-level account endpoints. Sign-up, sign-in, sessions, 2FA, password reset
@@ -214,7 +217,9 @@ export function accountRoutes() {
     .get("/sessions", async (c) => {
       const { auth, deps } = c.var;
       const rows = await deps.db.select({ id: sessions.id, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent, createdAt: sessions.createdAt, updatedAt: sessions.updatedAt })
-        .from(sessions).where(and(eq(sessions.userId, auth.userId), gt(sessions.expiresAt, deps.now()))).orderBy(desc(sessions.updatedAt)).limit(50).all();
+        // OPS1 impersonation: an operator's support session is not the person's device, so it is not listed (nor can it be
+        // signed out from here mid support); the workspace's activity log records that it happened.
+        .from(sessions).where(and(eq(sessions.userId, auth.userId), gt(sessions.expiresAt, deps.now()), isNull(sessions.impersonatedBy))).orderBy(desc(sessions.updatedAt)).limit(50).all();
       c.header("cache-control", "no-store");
       return c.json({ sessions: rows.map((r) => ({ ...r, current: r.id === auth.sessionId })) });
     })
@@ -233,9 +238,12 @@ export function accountRoutes() {
       // isolate copy (services/plans.ts); one that is not yet onboarded is always read fresh, so finishing
       // onboarding in another isolate can never show the onboarding again.
       const cachedOrg = peekOrgCached(auth.orgId);
-      const [org, extras] = await Promise.all([
+      const [org, extras, announcement] = await Promise.all([
         cachedOrg && readOrgMeta(cachedOrg.metadata).onboardedAt ? cachedOrg : c.var.deps.db.select().from(organizations).where(eq(organizations.id, auth.orgId)).get(),
         meExtras(c.var.deps, auth),
+        // OPS1 announcements: "all" ones, plus "admins" ones for this workspace's owners and admins (30 s per isolate
+        // cache, never a write). The wall clock, so this path does not consume a stepping deps.now (tests).
+        accountAnnouncement(c.var.deps, new Date(), auth.role).catch(() => null),
       ]);
       const prefs = extras.prefs;
       const onboardedAt = readOrgMeta(org?.metadata).onboardedAt;
@@ -245,17 +253,26 @@ export function accountRoutes() {
       // a sign in move gives them a new sign in identity). They use the workspace zone until they
       // set their own in Settings.
       const established = workspaceOnboarded && (auth.role !== "member" || personPredates(prefs?.createdAt, onboardedAt));
+      // OPS1 impersonation: the banner's data; and while viewed, no onboarding or invite prompt (those would write).
+      const imp = auth.impersonation ?? null;
       return c.json({
-        user: { id: auth.userId, email: auth.email, name: auth.name, emailVerified: !!auth.emailVerified, twoFactor: !!auth.twoFactor, platformAdmin: auth.platformRole === "admin", timezone: prefs?.timezone ?? (established ? org?.timezone ?? null : null), locale: prefs?.locale ?? null },
+        user: { id: auth.userId, email: auth.email, name: auth.name, emailVerified: !!auth.emailVerified, twoFactor: !!auth.twoFactor, platformAdmin: isOperatorRole(auth.platformRole), timezone: prefs?.timezone ?? (established ? org?.timezone ?? null : null), locale: prefs?.locale ?? null },
         organization: org ? { id: org.id, name: org.name, plan: org.plan, isDemo: org.isDemo, role: auth.role, timezone: org.timezone, country: org.country, requireSso: org.requireSso, onboarded: workspaceOnboarded } : null,
         // A short onboarding once per person (their zone and language), plus the workspace's name, country and zone for its owner or admins.
         onboarding: {
-          needed: !!org && !org.isDemo && !prefs?.timezone && !established,
-          workspace: !!org && !org.isDemo && !workspaceOnboarded && auth.role !== "member",
+          needed: !imp && !!org && !org.isDemo && !prefs?.timezone && !established,
+          workspace: !imp && !!org && !org.isDemo && !workspaceOnboarded && auth.role !== "member",
         },
-        session: { loginMethod: auth.loginMethod ?? "email", ssoBlocked: !!auth.ssoBlocked },
+        session: {
+          loginMethod: auth.loginMethod ?? "email", ssoBlocked: !!auth.ssoBlocked,
+          impersonation: imp ? { mode: imp.mode, expiresAt: imp.expiresAt.toISOString(), secondsLeft: Math.max(0, Math.floor((imp.expiresAt.getTime() - c.var.deps.now().getTime()) / 1000)), operatorEmail: imp.operatorEmail } : null,
+        },
         hasPassword: extras.hasPassword,
-        pendingInvites: extras.pendingInvites,
+        pendingInvites: imp ? [] : extras.pendingInvites,
+        // OPS1 feature flags: only the /api/config flags whose value for this workspace differs from the platform wide
+        // one (an operator's workspace override); the web app's useConfig merges them over /api/config.
+        flags: clientFlagDiff(c.var.deps, auth.orgId),
+        announcement,
       });
     })
     .post("/onboarding", async (c) => {
