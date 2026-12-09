@@ -111,9 +111,57 @@ export async function tableDetail(deps: Deps, viewer: Viewer, docId: string) {
   for (const [id, t] of targets) linked[id] = { title: t.title, fields: id === docId ? fields : await fieldsOf(deps, viewer.actor.orgId, id) };
   return {
     table: { id: docId, title, editAccess: meta.editAccess, rowCount: meta.rowCount, canEdit: canEdit(viewer, meta), canManage: viewer.kind === "member" && viewer.actor.scope !== "read" && (viewer.actor.role === "owner" || viewer.actor.role === "admin" || viewer.actor.userId === meta.createdBy), guest: viewer.kind === "guest",
+      stageRequirements: parseStageRequirements(meta.stageRequirementsJson),
       canDelete: featureOn(deps, "polishPol1", viewer.actor.orgId) && viewer.kind === "member" && canTrash(viewer.actor, "table", meta.createdBy) }, // POL1
     fields, views, linked,
   };
+}
+
+function parseStageRequirements(raw: string | null | undefined): Record<string, string[]> {
+  if (!raw) return {};
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string" && ID.test(x)).slice(0, 30);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function isCellFilled(val: unknown): boolean {
+  if (val === null || val === undefined || val === false) return false;
+  if (typeof val === "string") return val.trim().length > 0;
+  if (Array.isArray(val)) return val.length > 0;
+  return true;
+}
+
+function assertStageRequirements(fields: TField[], reqs: Record<string, string[]>, cells: Record<string, TCell>) {
+  const keys = Object.keys(reqs);
+  if (!keys.length) return;
+  const fieldById = new Map(fields.map((f) => [f.id, f]));
+  const missingNames: string[] = [];
+  for (const f of fields) {
+    if (f.type !== "select" && f.type !== "multiselect") continue;
+    const raw = cells[f.id];
+    const selected = Array.isArray(raw) ? raw.map(String) : (typeof raw === "string" && raw ? [raw] : []);
+    for (const optId of selected) {
+      const optLabel = f.config.options?.find((o) => o.id === optId)?.label;
+      const needed = reqs[optId] ?? (optLabel ? reqs[optLabel] : undefined) ?? [];
+      for (const reqFieldId of needed) {
+        if (!isCellFilled(cells[reqFieldId])) {
+          const name = fieldById.get(reqFieldId)?.name ?? reqFieldId;
+          if (!missingNames.includes(name)) missingNames.push(name);
+        }
+      }
+    }
+  }
+  if (missingNames.length) {
+    throw unprocessable("stage_requirements_missing", `Fill in required fields before entering this stage: ${missingNames.join(", ")}.`);
+  }
 }
 
 /** Other tables in this workspace (for a linked record field). */
@@ -415,15 +463,17 @@ async function allocate(deps: Deps, orgId: string, docId: string, n: number): Pr
 }
 
 /** Inserts rows (already checked), up to 250 per statement through json_each (one bound value per statement). */
-async function insertRows(deps: Deps, actor: SuiteActor, docId: string, fields: TField[], list: Record<string, TCell>[]): Promise<string[]> {
+async function insertRows(deps: Deps, actor: SuiteActor, docId: string, fields: TField[], list: Record<string, TCell>[], intentIds: (string | undefined)[] = []): Promise<string[]> {
   if (!list.length) return [];
   const first = await allocate(deps, actor.orgId, docId, list.length);
   const now = deps.now().getTime();
-  const made = list.map((cells, i) => ({ id: sortableId("row", now), q: first + i, c: JSON.stringify(cells), s: searchTextOf(fields, cells) }));
+  const made = list.map((cells, i) => ({
+    id: sortableId("row", now), q: first + i, c: JSON.stringify(cells), s: searchTextOf(fields, cells), intent: intentIds[i] ?? null,
+  }));
   for (let i = 0; i < made.length; i += 250) {
     const chunk = JSON.stringify(made.slice(i, i + 250));
-    await deps.db.run(sql`insert into table_rows (id, org_id, doc_id, seq, position, cells, search_text, created_by, created_at, updated_by, updated_at, version)
-      select json_extract(j.value, '$.id'), ${actor.orgId}, ${docId}, json_extract(j.value, '$.q'), json_extract(j.value, '$.q'), json_extract(j.value, '$.c'), json_extract(j.value, '$.s'), ${actor.userId || null}, ${now}, ${actor.userId || null}, ${now}, 1 from json_each(${chunk}) as j`);
+    await deps.db.run(sql`insert into table_rows (id, org_id, doc_id, seq, position, cells, search_text, created_by, created_at, updated_by, updated_at, version, intent_id)
+      select json_extract(j.value, '$.id'), ${actor.orgId}, ${docId}, json_extract(j.value, '$.q'), json_extract(j.value, '$.q'), json_extract(j.value, '$.c'), json_extract(j.value, '$.s'), ${actor.userId || null}, ${now}, ${actor.userId || null}, ${now}, 1, json_extract(j.value, '$.intent') from json_each(${chunk}) as j`);
   }
   return made.map((m) => m.id);
 }
@@ -676,7 +726,7 @@ export async function getRow(deps: Deps, viewer: Viewer, docId: string, rowId: s
 
 const clipText = (s: string) => (s.length > 120 ? `${s.slice(0, 117)}...` : s);
 
-export async function createRows(deps: Deps, actor: SuiteActor, docId: string, list: Record<string, unknown>[], opts: { formViewId?: string } = {}) {
+export async function createRows(deps: Deps, actor: SuiteActor, docId: string, list: Record<string, unknown>[], opts: { formViewId?: string; intentIds?: (string | undefined)[] } = {}) {
   const viewer = member(actor);
   assertWritable(actor);
   const { meta } = await loadMeta(deps, viewer, docId);
@@ -691,18 +741,46 @@ export async function createRows(deps: Deps, actor: SuiteActor, docId: string, l
     if (!list[0] || !Object.values(list[0]).some((x) => x !== null && x !== "" && x !== false && !(Array.isArray(x) && !x.length))) throw unprocessable("empty_form", "Fill in at least one field.");
   } else assertEdit(viewer, meta);
   if (list.length > LIMITS.pasteRows) throw unprocessable("too_many_rows", `Add up to ${LIMITS.pasteRows} rows at a time.`);
+  const rawIntents = list.map((item, i) => {
+    const raw = opts.intentIds?.[i] ?? (typeof (item as { __intentId?: unknown }).__intentId === "string" ? String((item as { __intentId?: unknown }).__intentId) : undefined);
+    return raw && raw.trim() ? raw.trim().slice(0, 80) : undefined;
+  });
+  const stageReqs = parseStageRequirements(meta.stageRequirementsJson);
   const checked = list.map((c) => coerceAll(allowed, c).cells);
-  for (const c of checked) await assertRefs(deps, viewer, fields, c);
-  const ids = await insertRows(deps, actor, docId, fields, checked);
-  for (const id of ids.slice(0, 20)) await recordWrite(deps, actor, { entityType: "table_row" as never, entityId: id, op: "create", verb: opts.formViewId ? "submitted" : "created", data: { docId } });
-  await touch(deps, actor.orgId, docId);
-  const rows = await deps.db.select().from(tableRows).where(and(eq(tableRows.orgId, actor.orgId), inIds(tableRows.id, ids.slice(0, 90))));
+  for (const c of checked) {
+    await assertRefs(deps, viewer, fields, c);
+    assertStageRequirements(fields, stageReqs, c);
+  }
+  // Idempotent lookup by intentId
+  const existingByIndex = new Map<number, string>();
+  const toInsertCells: Record<string, TCell>[] = [];
+  const toInsertIntents: (string | undefined)[] = [];
+  const toInsertIndexes: number[] = [];
+  for (let i = 0; i < checked.length; i++) {
+    const intent = rawIntents[i];
+    if (intent) {
+      const prior = await deps.db.select({ id: tableRows.id }).from(tableRows)
+        .where(and(eq(tableRows.orgId, actor.orgId), eq(tableRows.docId, docId), eq(tableRows.intentId, intent), isNull(tableRows.deletedAt))).get();
+      if (prior) { existingByIndex.set(i, prior.id); continue; }
+    }
+    toInsertCells.push(checked[i]!);
+    toInsertIntents.push(intent);
+    toInsertIndexes.push(i);
+  }
+  const insertedIds = toInsertCells.length ? await insertRows(deps, actor, docId, fields, toInsertCells, toInsertIntents) : [];
+  const finalIds = new Array<string>(checked.length);
+  for (const [idx, eid] of existingByIndex) finalIds[idx] = eid;
+  toInsertIndexes.forEach((idx, k) => { finalIds[idx] = insertedIds[k]!; });
+  for (const id of insertedIds.slice(0, 20)) await recordWrite(deps, actor, { entityType: "table_row" as never, entityId: id, op: "create", verb: opts.formViewId ? "submitted" : "created", data: { docId } });
+  if (insertedIds.length) await touch(deps, actor.orgId, docId);
+  const uniqueIds = [...new Set(finalIds)].slice(0, 90);
+  const rows = uniqueIds.length ? await deps.db.select().from(tableRows).where(and(eq(tableRows.orgId, actor.orgId), inIds(tableRows.id, uniqueIds))) : [];
   rows.sort((a, b) => a.seq - b.seq);
   return present(deps, viewer, docId, fields, rows);
 }
 
 /** Changes cells on rows (one row from the grid, or a pasted block). Each row writes one history entry with old and new text. */
-export async function updateRows(deps: Deps, actor: SuiteActor, docId: string, updates: { id: string; cells: Record<string, unknown>; version?: number }[]) {
+export async function updateRows(deps: Deps, actor: SuiteActor, docId: string, updates: { id: string; cells: Record<string, unknown>; version?: number; baseVersion?: number }[]) {
   const viewer = member(actor);
   const { meta } = await loadMeta(deps, viewer, docId);
   assertEdit(viewer, meta);
@@ -710,6 +788,7 @@ export async function updateRows(deps: Deps, actor: SuiteActor, docId: string, u
   const fields = await fieldsOf(deps, actor.orgId, docId);
   const checked = updates.map((u) => ({ ...u, cells: coerceAll(fields, u.cells).cells }));
   for (const u of checked) await assertRefs(deps, viewer, fields, u.cells);
+  const stageReqs = parseStageRequirements(meta.stageRequirementsJson);
   const before = new Map<string, RowRow>();
   for (let i = 0; i < checked.length; i += 90) {
     const got = await deps.db.select().from(tableRows).where(and(eq(tableRows.orgId, actor.orgId), eq(tableRows.docId, docId), inIds(tableRows.id, checked.slice(i, i + 90).map((u) => u.id)), isNull(tableRows.deletedAt)));
@@ -720,6 +799,7 @@ export async function updateRows(deps: Deps, actor: SuiteActor, docId: string, u
   for (const u of checked) {
     const old = before.get(u.id);
     if (!old) throw notFound("Row");
+    if (u.baseVersion !== undefined && u.baseVersion !== old.version) throw new HttpError(409, "version_conflict", "Row was changed concurrently. Refresh and retry.");
     if (u.version !== undefined && u.version !== old.version) throw new HttpError(409, "row_changed", "Someone changed this row. It has been refreshed, try again.");
     const prev = parseCells(old.cells);
     const next = { ...prev };
@@ -731,6 +811,7 @@ export async function updateRows(deps: Deps, actor: SuiteActor, docId: string, u
       if (v === null) delete next[fid]; else next[fid] = v;
       diff.push({ f: fid, name: f.name, from: f.type === "link" || f.type === "attachment" ? `${(prev[fid] as string[] | undefined)?.length ?? 0} items` : clipText(a), to: f.type === "link" || f.type === "attachment" ? `${(v as string[] | null)?.length ?? 0} items` : clipText(b) });
     }
+    assertStageRequirements(fields, stageReqs, next);
     if (!diff.length) continue;
     writes.push({ id: u.id, c: JSON.stringify(next), s: searchTextOf(fields, next) });
     if (writes.length <= 50) await recordWrite(deps, actor, { entityType: "table_row" as never, entityId: u.id, op: "update", version: old.version + 1, verb: "edited", data: { docId, changes: diff.slice(0, 20) } });
@@ -820,13 +901,15 @@ export async function deleteView(deps: Deps, actor: SuiteActor, docId: string, v
   await deps.db.delete(tableViews).where(and(eq(tableViews.id, viewId), eq(tableViews.orgId, actor.orgId)));
   return { ok: true };
 }
-export async function updateSettings(deps: Deps, actor: SuiteActor, docId: string, body: { editAccess: "everyone" | "admins" }) {
+export async function updateSettings(deps: Deps, actor: SuiteActor, docId: string, body: { editAccess?: "everyone" | "admins"; stageRequirements?: Record<string, string[]> }) {
   const viewer = member(actor);
   assertWritable(actor);
   const { meta } = await loadMeta(deps, viewer, docId);
   if (!(actor.role === "owner" || actor.role === "admin" || actor.userId === meta.createdBy)) throw new HttpError(403, "forbidden", "Only admins and the person who made this table can change who edits it.");
-  await deps.db.update(docTables).set({ editAccess: body.editAccess, updatedAt: deps.now() }).where(and(eq(docTables.docId, docId), eq(docTables.orgId, actor.orgId)));
-  return { editAccess: body.editAccess };
+  const nextAccess = body.editAccess ?? meta.editAccess;
+  const nextReqs = body.stageRequirements !== undefined ? JSON.stringify(parseStageRequirements(JSON.stringify(body.stageRequirements))) : meta.stageRequirementsJson;
+  await deps.db.update(docTables).set({ editAccess: nextAccess, stageRequirementsJson: nextReqs, updatedAt: deps.now() }).where(and(eq(docTables.docId, docId), eq(docTables.orgId, actor.orgId)));
+  return { editAccess: nextAccess, stageRequirements: parseStageRequirements(nextReqs) };
 }
 
 // ---------------------------------------------------------------- CSV

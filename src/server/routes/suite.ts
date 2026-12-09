@@ -18,7 +18,7 @@ import {
 } from "../services/suite/tasks";
 import { createDoc, deleteDoc, getDoc, listDocs, updateDoc } from "../services/suite/docs";
 import {
-  cleanupAutomatedContacts, contactDetail, createContact, createDeal, deleteContact, deleteDeal, getCompany, listCompanies, listContacts, listDeals, previewAutomatedContacts, updateCompany, updateContact, updateDeal,
+  cleanupAutomatedContacts, contactDetail, createContact, createDeal, deleteContact, deleteDeal, getCompany, listCompanies, listContacts, listDeals, mergeCompanies, mergeContacts, previewAutomatedContacts, updateCompany, updateContact, updateDeal,
 } from "../services/suite/contacts";
 import { automationUsage, createAutomation, deleteAutomation, listAutomations, RECIPES, updateAutomation } from "../services/suite/automations";
 import { getDelivery, getPrefs, listNotifications, markNotificationsRead, markNotificationUnread, setDelivery, setPrefs, type Prefs } from "../services/suite/notify";
@@ -176,6 +176,7 @@ export function contactRoutes() {
     .post("/", async (c) => c.json({ contact: await createContact(c.var.deps, c.var.auth, await parseBody(c, ContactCreate)) }, 201))
     .get("/cleanup", async (c) => c.json(await previewAutomatedContacts(c.var.deps, c.var.auth)))
     .post("/cleanup", async (c) => c.json(await cleanupAutomatedContacts(c.var.deps, c.var.auth)))
+    .post("/merge", async (c) => c.json(await mergeContacts(c.var.deps, c.var.auth, await parseBody(c, z.object({ primaryId: z.string().min(1).max(64), duplicateId: z.string().min(1).max(64) })))))
     .get("/:id", async (c) => c.json(await contactDetail(c.var.deps, c.var.auth, c.req.param("id"))))
     .patch("/:id", async (c) => c.json({ contact: await updateContact(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, ContactPatch)) }))
     .delete("/:id", async (c) => c.json(await deleteContact(c.var.deps, c.var.auth, c.req.param("id"))));
@@ -185,6 +186,7 @@ export function companyRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
     .get("/", async (c) => c.json({ companies: await listCompanies(c.var.deps, c.var.auth.orgId, { q: c.req.query("q") }) }))
+    .post("/merge", async (c) => c.json(await mergeCompanies(c.var.deps, c.var.auth, await parseBody(c, z.object({ primaryId: z.string().min(1).max(64), duplicateId: z.string().min(1).max(64) })))))
     .get("/:id", async (c) => c.json(await getCompany(c.var.deps, c.var.auth.orgId, c.req.param("id"))))
     .patch("/:id", async (c) => c.json(await updateCompany(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, z.object({ name: z.string().trim().min(1).max(120).optional(), notes: z.string().max(20_000).optional() })))));
 }

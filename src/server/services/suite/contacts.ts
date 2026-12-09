@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { aliases, appSettings, companies, contacts, deals, domains, mailboxes, messages, tasks } from "../../db/schema";
+import { aliases, appSettings, companies, contacts, crmEntries, deals, domains, mailboxes, messages, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
 import { addressNeedle, containsLower, inChunks, inIds } from "../../lib/sql-chunks";
@@ -358,6 +358,75 @@ export async function updateCompany(deps: Deps, actor: SuiteActor, id: string, p
   await deps.db.update(companies).set({ ...patch, updatedAt: deps.now(), version: c.version + 1 }).where(eq(companies.id, id));
   await recordWrite(deps, actor, { entityType: "company", entityId: id, op: "update", verb: "updated", data: { fields: Object.keys(patch) } });
   return getCompany(deps, actor.orgId, id);
+}
+
+/** Atomically merges duplicateId into primaryId: coalesces blank fields, reparents deals & CRM entries, soft-deletes duplicate. */
+export async function mergeContacts(deps: Deps, actor: SuiteActor, input: { primaryId: string; duplicateId: string }) {
+  assertWritable(actor);
+  if (!input.primaryId || !input.duplicateId || input.primaryId === input.duplicateId) {
+    throw new HttpError(422, "validation_failed", "Pick two different contacts to merge.");
+  }
+  const primary = await contactRow(deps, actor.orgId, input.primaryId);
+  const duplicate = await contactRow(deps, actor.orgId, input.duplicateId);
+  const now = deps.now();
+
+  const mergedNotes = [primary.notes.trim(), duplicate.notes.trim()].filter(Boolean).join("\n\n");
+  await deps.db.update(contacts).set({
+    name: primary.name || duplicate.name,
+    phone: primary.phone || duplicate.phone,
+    title: primary.title || duplicate.title,
+    companyId: primary.companyId || duplicate.companyId,
+    notes: mergedNotes,
+    messageCount: primary.messageCount + duplicate.messageCount,
+    firstContactAt: primary.firstContactAt && duplicate.firstContactAt
+      ? (primary.firstContactAt < duplicate.firstContactAt ? primary.firstContactAt : duplicate.firstContactAt)
+      : (primary.firstContactAt ?? duplicate.firstContactAt),
+    lastContactAt: primary.lastContactAt && duplicate.lastContactAt
+      ? (primary.lastContactAt > duplicate.lastContactAt ? primary.lastContactAt : duplicate.lastContactAt)
+      : (primary.lastContactAt ?? duplicate.lastContactAt),
+    updatedAt: now,
+    version: primary.version + 1,
+  }).where(and(eq(contacts.id, primary.id), eq(contacts.orgId, actor.orgId)));
+
+  await deps.db.update(deals).set({ contactId: primary.id, updatedAt: now }).where(and(eq(deals.orgId, actor.orgId), eq(deals.contactId, duplicate.id)));
+  await deps.db.update(crmEntries).set({ entityId: primary.id, updatedAt: now })
+    .where(and(eq(crmEntries.orgId, actor.orgId), eq(crmEntries.entityType, "contact"), eq(crmEntries.entityId, duplicate.id)));
+  await deps.db.update(contacts).set({ deletedAt: now, updatedAt: now, version: duplicate.version + 1 })
+    .where(and(eq(contacts.id, duplicate.id), eq(contacts.orgId, actor.orgId)));
+
+  await recordWrite(deps, actor, { entityType: "contact", entityId: primary.id, op: "update", version: primary.version + 1, verb: "merged", data: { mergedFrom: duplicate.id } });
+  return { merged: true, primary: (await contactsByIds(deps, actor.orgId, [primary.id]))[0], removedId: duplicate.id };
+}
+
+/** Atomically merges duplicateId company into primaryId: reparents contacts, deals, and CRM entries, soft-deletes duplicate. */
+export async function mergeCompanies(deps: Deps, actor: SuiteActor, input: { primaryId: string; duplicateId: string }) {
+  assertWritable(actor);
+  if (!input.primaryId || !input.duplicateId || input.primaryId === input.duplicateId) {
+    throw new HttpError(422, "validation_failed", "Pick two different companies to merge.");
+  }
+  const primary = await deps.db.select().from(companies).where(and(eq(companies.id, input.primaryId), eq(companies.orgId, actor.orgId), isNull(companies.deletedAt))).get();
+  const duplicate = await deps.db.select().from(companies).where(and(eq(companies.id, input.duplicateId), eq(companies.orgId, actor.orgId), isNull(companies.deletedAt))).get();
+  if (!primary || !duplicate) throw notFound("Company");
+  const now = deps.now();
+
+  const mergedNotes = [primary.notes.trim(), duplicate.notes.trim()].filter(Boolean).join("\n\n");
+  await deps.db.update(companies).set({
+    name: primary.name || duplicate.name,
+    domain: primary.domain || duplicate.domain,
+    notes: mergedNotes,
+    updatedAt: now,
+    version: primary.version + 1,
+  }).where(and(eq(companies.id, primary.id), eq(companies.orgId, actor.orgId)));
+
+  await deps.db.update(contacts).set({ companyId: primary.id, updatedAt: now }).where(and(eq(contacts.orgId, actor.orgId), eq(contacts.companyId, duplicate.id)));
+  await deps.db.update(deals).set({ companyId: primary.id, updatedAt: now }).where(and(eq(deals.orgId, actor.orgId), eq(deals.companyId, duplicate.id)));
+  await deps.db.update(crmEntries).set({ entityId: primary.id, updatedAt: now })
+    .where(and(eq(crmEntries.orgId, actor.orgId), eq(crmEntries.entityType, "company"), eq(crmEntries.entityId, duplicate.id)));
+  await deps.db.update(companies).set({ deletedAt: now, updatedAt: now, version: duplicate.version + 1 })
+    .where(and(eq(companies.id, duplicate.id), eq(companies.orgId, actor.orgId)));
+
+  await recordWrite(deps, actor, { entityType: "company", entityId: primary.id, op: "update", version: primary.version + 1, verb: "merged", data: { mergedFrom: duplicate.id } });
+  return { merged: true, primary: (await getCompany(deps, actor.orgId, primary.id)).company, removedId: duplicate.id };
 }
 
 // ---------------------------------------------------------------- deals

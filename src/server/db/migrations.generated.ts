@@ -2186,5 +2186,11 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "-- 3-tier composed memory rollups (daily, weekly, profile) with workspace vs personal isolation.\nCREATE TABLE IF NOT EXISTS `ai_memory_rollups` (\n  `id` text PRIMARY KEY NOT NULL,\n  `org_id` text NOT NULL,\n  `scope` text NOT NULL DEFAULT 'workspace',\n  `user_id` text NOT NULL DEFAULT '',\n  `tier` text NOT NULL,\n  `period_key` text NOT NULL,\n  `summary` text NOT NULL,\n  `source_count` integer NOT NULL DEFAULT 0,\n  `source_ids_json` text NOT NULL DEFAULT '[]',\n  `created_at` integer NOT NULL,\n  `updated_at` integer NOT NULL\n);\nCREATE UNIQUE INDEX IF NOT EXISTS `ai_memory_rollups_uq` ON `ai_memory_rollups` (`org_id`, `scope`, `user_id`, `tier`, `period_key`);\nCREATE INDEX IF NOT EXISTS `ai_memory_rollups_org_idx` ON `ai_memory_rollups` (`org_id`, `scope`, `user_id`, `updated_at`);"
     ]
+  },
+  {
+    "name": "0207_tables_stage_guards",
+    "statements": [
+      "-- Wave 3: idempotent table row inserts, table stage requirements, and routine parameter knobs.\nALTER TABLE `table_rows` ADD COLUMN `intent_id` text;\nCREATE UNIQUE INDEX IF NOT EXISTS `table_rows_intent_uq` ON `table_rows` (`org_id`, `doc_id`, `intent_id`) WHERE `intent_id` IS NOT NULL;\nALTER TABLE `doc_tables` ADD COLUMN `stage_requirements_json` text;\nALTER TABLE `teamai_routines` ADD COLUMN `knobs_json` text NOT NULL DEFAULT '[]';"
+    ]
   }
 ];

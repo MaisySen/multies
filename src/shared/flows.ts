@@ -16,6 +16,20 @@ export const TASK_TRIGGERS: readonly FlowTrigger[] = ["task_created", "status_ch
 export type NodeKind = "trigger" | "condition" | "wait" | "approval" | "action" | "stop";
 export type Branch = "next" | "yes" | "no" | "error";
 
+export interface FlowKnobSpec {
+  key: string;
+  label: string;
+  kind: "text" | "number" | "boolean" | "select";
+  defaultValue?: string | number | boolean;
+  options?: string[];
+  required?: boolean;
+}
+export interface FlowUnusableItem {
+  id: string;
+  label: string;
+  reason: string;
+}
+
 export interface FlowNode { id: string; kind: NodeKind; label?: string; config: Record<string, unknown>; x: number; y: number }
 export interface FlowEdge { id: string; from: string; to: string; branch: Branch }
 export interface FlowGraph { nodes: FlowNode[]; edges: FlowEdge[] }

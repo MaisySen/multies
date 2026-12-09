@@ -26,8 +26,8 @@ import { runWorkspaceAgent } from "./ai/agent-loop";
 import { listProposalsForRunIds } from "./ai/tools/apply-proposal";
 import { publishChat } from "../realtime/publish";
 import {
-  TEAMAI_CAPS as CAP, FINISHED_RUN_STATUSES, REASON_TEXT, ROUTINE_OUTPUTS, ROUTINE_TRIGGERS, citedNumbers, cleanText, dayStart, extractMentionedAgentTarget, mentionsAssistant, nextRunAt, questionOf,
-  FREE_LIMIT_REPLY, freeWindowStart, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState,
+  TEAMAI_CAPS as CAP, FINISHED_RUN_STATUSES, REASON_TEXT, ROUTINE_OUTPUTS, ROUTINE_TRIGGERS, citedNumbers, cleanText, dayStart, extractMentionedAgentTarget, mentionsAssistant, nextRunAt, normalizeKnobs, questionOf,
+  FREE_LIMIT_REPLY, freeWindowStart, validateKnobValues, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState,
 } from "@/shared/teamai-td8";
 import { featureOn, flagOrgCond, passWorkspaces } from "./console/flags";
 
@@ -427,6 +427,7 @@ export async function listRoutines(deps: Deps, a: A): Promise<Routine[]> {
     recipients: parseJson<string[]>(r.recipients, []),
     reviewMode: (r.review_mode === "auto" ? "auto" : "review_queue"),
     allowedTools: parseJson<string[]>(r.allowed_tools, ["read"]),
+    knobs: normalizeKnobs(parseJson<unknown[]>(r.knobs_json, [])),
     consecutiveFailures: Number(r.consecutive_failures ?? 0),
     pausedReason: r.paused_reason ?? null,
   }));
@@ -480,7 +481,9 @@ async function routineInput(deps: Deps, a: A, input: Record<string, unknown>, cu
     : "review_queue";
   const allowedToolsList = Array.isArray(input.allowedTools) ? input.allowedTools.filter((x): x is string => typeof x === "string").slice(0, 20) : parseJson<string[]>(cur?.allowed_tools, ["read"]);
   const allowedTools = JSON.stringify(allowedToolsList.length ? allowedToolsList : ["read"]);
-  return { name, trigger, output, hour, weekday, instructionId, channelId, formId, projectId, enabled, budgetDailyUnits, maxToolCalls, stopConditions, recipients, reviewMode, allowedTools };
+  const knobsList = input.knobs !== undefined ? normalizeKnobs(input.knobs) : normalizeKnobs(parseJson<unknown[]>(cur?.knobs_json, []));
+  const knobsJson = JSON.stringify(knobsList);
+  return { name, trigger, output, hour, weekday, instructionId, channelId, formId, projectId, enabled, budgetDailyUnits, maxToolCalls, stopConditions, recipients, reviewMode, allowedTools, knobsJson };
 }
 
 async function zoneOf(deps: Deps, orgId: string) { return (await orgRow(deps, orgId))?.timezone || "UTC"; }
@@ -493,9 +496,9 @@ export async function createRoutine(deps: Deps, a: A, input: Record<string, unkn
   const now = deps.now().getTime();
   const next = v.enabled ? nextRunAt(now, await zoneOf(deps, a.orgId), v.trigger, v.hour, v.weekday) : null;
   const id = newId("tar");
-  await deps.db.run(sql`insert into teamai_routines (id, org_id, name, instruction_id, trigger, hour, weekday, form_id, project_id, output, channel_id, enabled, owner_user_id, budget_daily_units, max_tool_calls, stop_conditions, recipients, review_mode, allowed_tools, created_by, created_by_name, created_at, updated_at, next_run_at)
+  await deps.db.run(sql`insert into teamai_routines (id, org_id, name, instruction_id, trigger, hour, weekday, form_id, project_id, output, channel_id, enabled, owner_user_id, budget_daily_units, max_tool_calls, stop_conditions, recipients, review_mode, allowed_tools, knobs_json, created_by, created_by_name, created_at, updated_at, next_run_at)
     values (${id}, ${a.orgId}, ${v.name}, ${v.instructionId}, ${v.trigger}, ${v.hour}, ${v.weekday}, ${v.formId}, ${v.projectId}, ${v.output}, ${v.channelId}, ${v.enabled ? 1 : 0},
-      ${a.userId}, ${v.budgetDailyUnits}, ${v.maxToolCalls}, ${v.stopConditions}, ${v.recipients}, ${v.reviewMode}, ${v.allowedTools},
+      ${a.userId}, ${v.budgetDailyUnits}, ${v.maxToolCalls}, ${v.stopConditions}, ${v.recipients}, ${v.reviewMode}, ${v.allowedTools}, ${v.knobsJson},
       ${a.userId}, ${(a.name || a.email).slice(0, 120)}, ${now}, ${now}, ${next})`);
   await audit(deps.db, { orgId: a.orgId, actorUserId: a.userId, actorEmail: a.email, action: "teamai.routine_created", targetType: "teamai_routine", targetId: id, metadata: { trigger: v.trigger, output: v.output } });
   return (await listRoutines(deps, a)).find((r) => r.id === id)!;
@@ -509,7 +512,7 @@ export async function updateRoutine(deps: Deps, a: A, id: string, input: Record<
   const next = v.enabled ? nextRunAt(now, await zoneOf(deps, a.orgId), v.trigger, v.hour, v.weekday) : null;
   await deps.db.run(sql`update teamai_routines set name = ${v.name}, instruction_id = ${v.instructionId}, trigger = ${v.trigger}, hour = ${v.hour}, weekday = ${v.weekday}, form_id = ${v.formId},
     project_id = ${v.projectId}, output = ${v.output}, channel_id = ${v.channelId}, enabled = ${v.enabled ? 1 : 0}, budget_daily_units = ${v.budgetDailyUnits}, max_tool_calls = ${v.maxToolCalls},
-    stop_conditions = ${v.stopConditions}, recipients = ${v.recipients}, review_mode = ${v.reviewMode}, allowed_tools = ${v.allowedTools},
+    stop_conditions = ${v.stopConditions}, recipients = ${v.recipients}, review_mode = ${v.reviewMode}, allowed_tools = ${v.allowedTools}, knobs_json = ${v.knobsJson},
     paused_reason = ${v.enabled ? null : cur.paused_reason ?? null}, consecutive_failures = ${v.enabled ? 0 : Number(cur.consecutive_failures ?? 0)},
     updated_at = ${now}, next_run_at = ${next}
     where id = ${id} and org_id = ${a.orgId}`);
@@ -534,6 +537,79 @@ export async function runRoutineNow(deps: Deps, a: A, id: string): Promise<RunEn
   if (!runId) throw new HttpError(409, "limit_reached", "Daily limit reached, try again tomorrow.");
   await processRun(deps, runId);
   return getRun(deps, a, runId);
+}
+
+/** Side-effect-free simulation evaluating routine config, knob values, target resources, and readiness. */
+export async function dryRunRoutine(
+  deps: Deps,
+  a: A,
+  id: string,
+  input: { knobValues?: Record<string, unknown> } = {},
+): Promise<{
+  ok: boolean;
+  dryRun: true;
+  routineId: string;
+  wouldOutput: RoutineOutput;
+  resolvedKnobs: Record<string, unknown>;
+  unusableItems: { id: string; label: string; reason: string }[];
+  steps: { label: string; ok: boolean; detail: string }[];
+}> {
+  const r = await routineRow(deps, a.orgId, id);
+  const specs = normalizeKnobs(parseJson<unknown[]>(r.knobs_json, []));
+  const { resolved, errors } = validateKnobValues(specs, input.knobValues ?? {});
+  const unusableItems: { id: string; label: string; reason: string }[] = errors.map((reason, i) => ({
+    id: `knob_${i}`,
+    label: "Parameter check",
+    reason,
+  }));
+  const steps: { label: string; ok: boolean; detail: string }[] = [];
+
+  const [ins] = await deps.db.all<{ id: string; name: string; archived_at: number | null }>(
+    sql`select id, name, archived_at from teamai_instructions where id = ${r.instruction_id} and org_id = ${a.orgId} limit 1`,
+  );
+  if (!ins || ins.archived_at) {
+    unusableItems.push({ id: r.instruction_id, label: "Instruction set", reason: "Instruction set is deleted or archived." });
+    steps.push({ label: "Load Skill", ok: false, detail: "Skill missing or archived" });
+  } else {
+    steps.push({ label: "Load Skill", ok: true, detail: ins.name });
+  }
+
+  if (r.output === "chat") {
+    const ch = r.channel_id
+      ? await deps.db.all<{ id: string; name: string; archived: number }>(
+          sql`select id, name, archived from chat_channels where id = ${r.channel_id} and org_id = ${a.orgId} limit 1`,
+        )
+      : [];
+    if (!ch[0] || ch[0].archived) {
+      unusableItems.push({ id: r.channel_id ?? "channel", label: "Output channel", reason: "Target channel is archived or removed." });
+      steps.push({ label: "Check destination channel", ok: false, detail: "Channel unavailable" });
+    } else {
+      steps.push({ label: "Check destination channel", ok: true, detail: `#${ch[0].name}` });
+    }
+  } else {
+    steps.push({ label: "Output destination", ok: true, detail: "Review Queue draft (no external post)" });
+  }
+
+  if (r.trigger === "form_response" && r.form_id) {
+    const f = await deps.db.all<{ id: string; name: string }>(sql`select id, name from forms where id = ${r.form_id} and org_id = ${a.orgId} limit 1`);
+    if (!f[0]) unusableItems.push({ id: r.form_id, label: "Trigger form", reason: "Form not found." });
+    else steps.push({ label: "Check trigger form", ok: true, detail: f[0].name });
+  }
+  if (r.trigger === "task_created" && r.project_id) {
+    const p = await deps.db.all<{ id: string; name: string }>(sql`select id, name from projects where id = ${r.project_id} and org_id = ${a.orgId} and deleted_at is null limit 1`);
+    if (!p[0]) unusableItems.push({ id: r.project_id, label: "Trigger project", reason: "Project archived or removed." });
+    else steps.push({ label: "Check trigger project", ok: true, detail: p[0].name });
+  }
+
+  return {
+    ok: unusableItems.length === 0,
+    dryRun: true,
+    routineId: r.id,
+    wouldOutput: r.output,
+    resolvedKnobs: resolved,
+    unusableItems,
+    steps,
+  };
 }
 
 // ---------------------------------------------------------------- run log & review queue

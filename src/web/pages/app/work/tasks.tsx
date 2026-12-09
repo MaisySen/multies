@@ -21,6 +21,7 @@ import { api, ApiError, isTransientError } from "@/web/lib/api";
 import { ErrorRetry } from "@/web/components/reconnecting-r40"; // R40 (MB-205)
 
 import { showError } from "@/web/lib/show-error";
+import { findDuplicateTasks } from "@/shared/task-dedup";
 import { Button } from "@/web/components/ui/button";
 import { requireText, useDialogs } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -498,7 +499,7 @@ export function TasksPage() {
       </div>
 
       {openId && <TaskPanel id={openId} onClose={() => set({ task: null })} docked={dockTask} />}
-      {newTask && <NewTaskDialog projects={list} projectId={projectId || list[0]?.id} statusId={newTask.statusId} onClose={() => setNewTask(null)}
+      {newTask && <NewTaskDialog projects={list} projectId={projectId || list[0]?.id} statusId={newTask.statusId} existingTasks={tasks.data} onClose={() => setNewTask(null)}
         onCreate={async (body, more) => { const r = await create.mutateAsync(body); if (more) { toast.success(`Added ${r.task.ref}`); return; } setNewTask(null); open(r.task.id); }} />}
       {editing && <ProjectDialog project={editing === "new" ? null : editing} defaultUnitId={spaceId || null} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); set({ project: p.id }); }} />}
     </div>
@@ -506,7 +507,8 @@ export function TasksPage() {
 }
 
 // F13b (MB-306): My Work opens the same dialog in place.
-export function NewTaskDialog({ projects, projectId, statusId, onClose, onCreate }: { projects: Project[]; projectId?: string; statusId?: string; onClose: () => void; onCreate: (b: Record<string, unknown>, more: boolean) => Promise<void> }) {
+export function NewTaskDialog({ projects, projectId, statusId, existingTasks, onClose, onCreate }: { projects: Project[]; projectId?: string; statusId?: string; existingTasks?: Task[]; onClose: () => void; onCreate: (b: Record<string, unknown>, more: boolean) => Promise<void> }) {
+  const qc = useQueryClient();
   const people = useAssignees();
   const [title, setTitle] = useState("");
   const [pid, setPid] = useState(projectId ?? "");
@@ -518,6 +520,12 @@ export function NewTaskDialog({ projects, projectId, statusId, onClose, onCreate
   const [busy, setBusy] = useState(false);
   const p = projects.find((x) => x.id === pid);
   const titleRef = useRef<HTMLInputElement>(null);
+  const dupCandidates = useMemo(() => {
+    if (existingTasks?.length) return existingTasks;
+    const cached = qc.getQueriesData<Task[]>({ queryKey: ["tasks"] });
+    return cached.flatMap(([, rows]) => (Array.isArray(rows) ? rows : []));
+  }, [existingTasks, qc]);
+  const duplicateHints = useMemo(() => findDuplicateTasks(title, dupCandidates), [title, dupCandidates]);
   // R40 (MB-208): "Add another" keeps the dialog open with the same project, column and fields, clears the title and
   // puts the cursor back, so five tasks in a row is type, Enter, type, Enter. Plain Create task opens the new task.
   const [keepGoing, setKeepGoing] = useState(!!statusId);
@@ -539,6 +547,14 @@ export function NewTaskDialog({ projects, projectId, statusId, onClose, onCreate
           // Enter in the title adds the task: the form has more than one text field since R67 (dates are text fields), so
           // the browser no longer submits it on Enter by itself.
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} />}</Field>
+        {duplicateHints.length > 0 && (
+          <div className="rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12px] text-fg" data-testid="task-dedup-hint">
+            <span className="font-medium">Possible similar task{duplicateHints.length > 1 ? "s" : ""}: </span>
+            {duplicateHints.map((d, idx) => (
+              <span key={d.id}>{idx > 0 ? ", " : ""}{d.ref ? `${d.ref} ` : ""}{d.title}</span>
+            ))}
+          </div>
+        )}
         <TypePicker value={type} onChange={setType} />
         <div className="grid grid-cols-2 gap-3">
           <Field label={tr("tasks.project")}>{(f) => <Select {...f} value={pid} onChange={(e) => { setPid(e.target.value); setSid(""); }}>{projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}</Field>

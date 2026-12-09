@@ -18,6 +18,7 @@ import {
   CALL_OUTCOMES, IMPORT_BATCH, TIMELINE_KINDS, createCompany, createEntry, createSegment, deleteEntry, deleteSegment, forecast, importBatch, importCheck,
   listSegments, restoreEntry, segmentContacts, setNextStep, timelinePage, updateEntry, updateSegment, type TimelineKind,
 } from "../services/suite/crm-r94";
+import { mergeCompanies, mergeContacts } from "../services/suite/contacts";
 import { flagOn } from "../services/console/flag-gate"; // OPS1 feature flags
 
 const EntryBody = z.object({
@@ -51,6 +52,8 @@ export function crmRoutes() {
     .post("/entries/:id/restore", async (c) => c.json({ entry: await restoreEntry(c.var.deps, c.var.auth, c.req.param("id")) }))
     .post("/next-step", async (c) => c.json({ nextStep: await setNextStep(c.var.deps, c.var.auth, await parseBody(c, NextStepBody)) }, 201))
     .post("/companies", async (c) => c.json({ company: await createCompany(c.var.deps, c.var.auth, await parseBody(c, CompanyBody)) }, 201))
+    .post("/contacts/merge", async (c) => c.json(await mergeContacts(c.var.deps, c.var.auth, await parseBody(c, z.object({ primaryId: z.string().min(1).max(64), duplicateId: z.string().min(1).max(64) })))))
+    .post("/companies/merge", async (c) => c.json(await mergeCompanies(c.var.deps, c.var.auth, await parseBody(c, z.object({ primaryId: z.string().min(1).max(64), duplicateId: z.string().min(1).max(64) })))))
     .get("/contacts", async (c) => {
       const q = c.req.query();
       let filters: Record<string, unknown> = { ...q };

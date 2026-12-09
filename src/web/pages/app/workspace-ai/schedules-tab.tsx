@@ -17,8 +17,8 @@ import { Badge, Card, CopyButton, EmptyState, Skeleton, Switch } from "@/web/com
 import { IconClock, IconList, IconShieldAlert } from "@/web/components/ui/icon";
 import { LoadError } from "@/web/components/load-error-t1g";
 import {
-  REASON_TEXT, ROUTINE_TRIGGERS, TEAMAI_CAPS, TRIGGER_LABEL, WEEKDAYS, describeSchedule, whenInZone,
-  type InstructionSet, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type TeamAiState,
+  REASON_TEXT, ROUTINE_TRIGGERS, TEAMAI_CAPS, TRIGGER_LABEL, WEEKDAYS, describeSchedule, normalizeKnobs, whenInZone,
+  type InstructionSet, type KnobSpec, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type TeamAiState, type UnusableItem,
 } from "@/shared/teamai-td8";
 
 const STATUS_TONE: Record<RunEntry["status"], "neutral" | "ok" | "warn" | "bad"> = {
@@ -63,6 +63,7 @@ function RoutineDialog({ s, initial, onClose }: { s: TeamAiState; initial: Routi
     budgetDailyUnits: initial?.budgetDailyUnits ?? 200,
     maxToolCalls: initial?.maxToolCalls ?? 6,
     maxConsecutiveFailures: initial?.stopConditions?.maxConsecutiveFailures ?? 3,
+    knobs: (initial?.knobs ?? []) as KnobSpec[],
   });
 
   const set = <K extends keyof typeof v>(k: K, x: (typeof v)[K]) => setV((o) => ({ ...o, [k]: x }));
@@ -83,6 +84,7 @@ function RoutineDialog({ s, initial, onClose }: { s: TeamAiState; initial: Routi
         budgetDailyUnits: Number(v.budgetDailyUnits) || 200,
         maxToolCalls: Number(v.maxToolCalls) || 6,
         stopConditions: { maxConsecutiveFailures: Number(v.maxConsecutiveFailures) || 3 },
+        knobs: normalizeKnobs(v.knobs),
       };
       return initial ? api.patch(`/team-ai/routines/${encodeURIComponent(initial.id)}`, payload) : api.create("/team-ai/routines", payload);
     },
@@ -170,6 +172,33 @@ function RoutineDialog({ s, initial, onClose }: { s: TeamAiState; initial: Routi
           <Field label="Max tools/run">{(x) => <Input {...x} type="number" min={1} max={12} value={v.maxToolCalls} onChange={(e) => set("maxToolCalls", Number(e.target.value))} />}</Field>
           <Field label="Pause after fails">{(x) => <Input {...x} type="number" min={1} max={20} value={v.maxConsecutiveFailures} onChange={(e) => set("maxConsecutiveFailures", Number(e.target.value))} />}</Field>
         </div>
+        <div className="space-y-2 rounded-lg border border-line bg-fill/30 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] font-medium text-fg">Parameters (knobs)</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              onClick={() => set("knobs", [...v.knobs, { key: `param_${v.knobs.length + 1}`, label: `Parameter ${v.knobs.length + 1}`, kind: "text", defaultValue: "" }])}
+              data-testid="routine-add-knob"
+            >
+              Add parameter
+            </Button>
+          </div>
+          {v.knobs.map((k, idx) => (
+            <div key={idx} className="grid grid-cols-[1fr_1fr_90px_auto] items-center gap-1.5">
+              <Input aria-label="Parameter key" value={k.key} onChange={(e) => set("knobs", v.knobs.map((item, j) => j === idx ? { ...item, key: e.target.value } : item))} placeholder="key" />
+              <Input aria-label="Parameter default" value={String(k.defaultValue ?? "")} onChange={(e) => set("knobs", v.knobs.map((item, j) => j === idx ? { ...item, defaultValue: e.target.value } : item))} placeholder="default value" />
+              <Select aria-label="Parameter type" value={k.kind} onChange={(e) => set("knobs", v.knobs.map((item, j) => j === idx ? { ...item, kind: e.target.value as KnobSpec["kind"] } : item))}>
+                <option value="text">Text</option>
+                <option value="number">Number</option>
+                <option value="boolean">Bool</option>
+                <option value="select">Select</option>
+              </Select>
+              <Button size="sm" variant="ghost" type="button" onClick={() => set("knobs", v.knobs.filter((_, j) => j !== idx))}>Remove</Button>
+            </div>
+          ))}
+        </div>
       </div>
     </Dialog>
   );
@@ -182,6 +211,12 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
 
   const [edit, setEdit] = useState<{ r: Routine | null } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [dryRunResult, setDryRunResult] = useState<{
+    routineId: string;
+    ok: boolean;
+    steps: { label: string; ok: boolean; detail: string }[];
+    unusableItems: UnusableItem[];
+  } | null>(null);
   const [approveRun, setApproveRun] = useState<RunEntry | null>(null);
   const [channelId, setChannelId] = useState("");
   const [confirmProposal, setConfirmProposal] = useState<NonNullable<RunEntry["proposals"]>[number] | null>(null);
@@ -247,6 +282,21 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
     try { await api.del(`/team-ai/runs/${encodeURIComponent(r.id)}`); await refreshAll(); } catch (e) { toast.error(errorMessage(e)); }
   };
 
+  const dryRun = async (r: Routine) => {
+    setBusyId(`dry:${r.id}`);
+    try {
+      const res = await api.post<{ ok: boolean; routineId: string; steps: { label: string; ok: boolean; detail: string }[]; unusableItems: UnusableItem[] }>(
+        `/team-ai/routines/${encodeURIComponent(r.id)}/dry-run`,
+        {},
+      );
+      setDryRunResult(res);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const routines = routinesQ.data?.routines ?? [];
   const runs = runsQ.data?.runs ?? [];
   const pendingReview = runs.filter((r) => r.reviewStatus === "pending_review");
@@ -298,12 +348,32 @@ export function WorkspaceAiSchedulesTab({ s }: { s: TeamAiState }) {
                     {s.isAdmin && (
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <Switch checked={r.enabled} onChange={(x) => void toggleRoutine(r, x)} label={`${r.name} active`} />
+                        <Button size="sm" variant="secondary" loading={busyId === `dry:${r.id}`} onClick={() => void dryRun(r)} data-testid="routine-dry-run-btn">Dry run</Button>
                         <Button size="sm" variant="secondary" loading={busyId === r.id} disabled={!canRunNow(s.ai)} onClick={() => void runNow(r)}>Run now</Button>
                         <Button size="sm" variant="ghost" onClick={() => setEdit({ r })}>Edit</Button>
                         <Button size="sm" variant="ghost" onClick={() => void deleteRoutine(r)}>Delete</Button>
                       </div>
                     )}
                   </div>
+                  {dryRunResult?.routineId === r.id && (
+                    <div className="mt-3 rounded-lg border border-line bg-fill/40 p-3 text-[12.5px]" data-testid="routine-dry-run-result">
+                      <p className="font-medium text-fg">
+                        Dry run: {dryRunResult.ok ? "Ready (no side effects triggered)" : "Issues detected"}
+                      </p>
+                      <ul className="mt-1.5 space-y-1 text-muted">
+                        {dryRunResult.steps.map((st, idx) => (
+                          <li key={idx}>{st.ok ? "OK" : "Blocked"} - {st.label}: {st.detail}</li>
+                        ))}
+                      </ul>
+                      {dryRunResult.unusableItems.length > 0 && (
+                        <ul className="mt-2 space-y-1 text-bad">
+                          {dryRunResult.unusableItems.map((u) => (
+                            <li key={u.id}>{u.label}: {u.reason}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </Card>
               </li>
             ))}

@@ -4326,6 +4326,7 @@ export const docTables = sqliteTable("doc_tables", {
   editAccess: text("edit_access", { enum: ["everyone", "admins"] }).notNull().default("everyone"),
   nextSeq: integer("next_seq").notNull().default(1),
   rowCount: integer("row_count").notNull().default(0),
+  stageRequirementsJson: text("stage_requirements_json"),
   createdBy: text("created_by"),
   createdAt: createdAt(),
   updatedAt: ts("updated_at"),
@@ -4360,7 +4361,8 @@ export const tableRows = sqliteTable("table_rows", {
   updatedAt: ts("updated_at"),
   deletedAt: ts("deleted_at"),
   version: integer("version").notNull().default(1),
-}, (t) => [index("table_rows_doc_pos_idx").on(t.orgId, t.docId, t.position), index("table_rows_doc_seq_idx").on(t.orgId, t.docId, t.seq)]);
+  intentId: text("intent_id"),
+}, (t) => [index("table_rows_doc_pos_idx").on(t.orgId, t.docId, t.position), index("table_rows_doc_seq_idx").on(t.orgId, t.docId, t.seq), uniqueIndex("table_rows_intent_uq").on(t.orgId, t.docId, t.intentId).where(sql`${t.intentId} IS NOT NULL`)]);
 
 /** R125: a saved view (grid, kanban, calendar or form) with its settings as JSON. */
 export const tableViews = sqliteTable("table_views", {
@@ -5179,6 +5181,7 @@ export const teamaiRoutines = sqliteTable("teamai_routines", {
   recipients: text("recipients").notNull().default("[]"),
   reviewMode: text("review_mode").notNull().default("review_queue"),
   allowedTools: text("allowed_tools").notNull().default('["read"]'),
+  knobsJson: text("knobs_json").notNull().default("[]"),
   consecutiveFailures: integer("consecutive_failures").notNull().default(0),
   pausedReason: text("paused_reason"),
   createdBy: text("created_by"),

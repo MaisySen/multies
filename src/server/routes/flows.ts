@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
 import {
-  cancelRun, createFlow, decideApproval, deleteFlow, getFlow, getRun, listApprovals, listFlows, listRuns, retryRun, runNow, updateFlow,
+  cancelRun, createFlow, decideApproval, deleteFlow, dryRunFlow, getFlow, getRun, listApprovals, listFlows, listRuns, retryRun, runNow, updateFlow,
 } from "../services/suite/flows";
 import { checkFlowNow } from "../services/suite/flow-watch";
 import { MAX_NODES, type FlowGraph } from "@/shared/flows";
@@ -39,5 +39,6 @@ export function flowRoutes() {
     .patch("/:id", requireAdmin, async (c) => c.json(await updateFlow(c.var.deps, c.var.auth, c.req.param("id"), (await parseBody(c, patchSchema)) as { name?: string; description?: string | null; graph?: FlowGraph; enabled?: boolean })))
     .delete("/:id", requireAdmin, async (c) => c.json(await deleteFlow(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/:id/run", requireAdmin, async (c) => c.json(await runNow(c.var.deps, c.var.auth, c.req.param("id"), (await parseBody(c, runSchema)).note)))
+    .post("/:id/dry-run", async (c) => c.json(await dryRunFlow(c.var.deps, c.var.auth.orgId, c.req.param("id"), (await c.req.json().catch(() => ({}))) as Record<string, unknown>)))
     .post("/:id/check", requireAdmin, async (c) => c.json(await checkFlowNow(c.var.deps, c.var.auth.orgId, c.req.param("id"))));
 }

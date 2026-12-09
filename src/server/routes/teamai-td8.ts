@@ -9,7 +9,7 @@ import { HttpError } from "../lib/errors";
 import { RateLimiter } from "../lib/rate-limit";
 import {
   acceptMemory, addMemory, assertTeamAiOpen, createInstruction, createRoutine, createSkillEval,
-  deleteInstruction, deleteMemory, deleteRoutine, deleteRun, deleteSkillEval, exportSkill,
+  deleteInstruction, deleteMemory, deleteRoutine, deleteRun, deleteSkillEval, dryRunRoutine, exportSkill,
   getRun, listInstructions, listMemory, listRoutines, listRuns, listSkillEvals, listSkillVersions,
   postDraft, reviewRun, runRoutineNow, runSkillEval, teamAiState, tryInstruction,
   updateInstruction, updateMemory, updateRoutine,
@@ -59,6 +59,7 @@ export function teamAiRoutes() {
     .patch("/routines/:id", async (c) => c.json(await updateRoutine(c.var.deps, c.var.auth, c.req.param("id"), await body(c))))
     .delete("/routines/:id", async (c) => c.json(await deleteRoutine(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/routines/:id/run", async (c) => c.json(await runRoutineNow(c.var.deps, c.var.auth, c.req.param("id"))))
+    .post("/routines/:id/dry-run", async (c) => c.json(await dryRunRoutine(c.var.deps, c.var.auth, c.req.param("id"), await body(c))))
     .get("/runs", async (c) => c.json(await listRuns(c.var.deps, c.var.auth, { before: c.req.query("before"), limit: c.req.query("limit") })))
     .get("/runs/:id", async (c) => c.json(await getRun(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/runs/:id/review", async (c) => c.json(await reviewRun(c.var.deps, c.var.auth, c.req.param("id"), await body(c))))

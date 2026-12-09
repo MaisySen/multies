@@ -82,6 +82,21 @@ export interface InstructionSet {
   id: string; name: string; body: string; shared: boolean; ownerId: string; ownerName: string; mine: boolean; canEdit: boolean; updatedAt: string;
   version?: number; description?: string; allowedTools?: string[]; defaultScope?: string | null; requireApproval?: boolean;
 }
+export type KnobKind = "text" | "number" | "boolean" | "select";
+export interface KnobSpec {
+  key: string;
+  label: string;
+  kind: KnobKind;
+  defaultValue?: string | number | boolean;
+  options?: string[];
+  required?: boolean;
+}
+export interface UnusableItem {
+  id: string;
+  label: string;
+  reason: string;
+}
+
 export interface Routine {
   id: string; name: string; instructionId: string; instructionName: string | null; trigger: RoutineTrigger; hour: number; weekday: number;
   formId: string | null; projectId: string | null; output: RoutineOutput; channelId: string | null; channelName: string | null;
@@ -89,7 +104,61 @@ export interface Routine {
   ownerUserId?: string | null; budgetDailyUnits?: number; maxToolCalls?: number;
   stopConditions?: { maxConsecutiveFailures?: number };
   recipients?: string[]; reviewMode?: "review_queue" | "auto"; allowedTools?: string[];
+  knobs?: KnobSpec[];
   consecutiveFailures?: number; pausedReason?: string | null;
+}
+
+export function normalizeKnobs(raw: unknown): KnobSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const out: KnobSpec[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 12)) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const key = String(o.key ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    const label = String(o.label ?? key).trim().slice(0, 80);
+    const kind = o.kind === "number" || o.kind === "boolean" || o.kind === "select" ? o.kind : "text";
+    if (!key || !label || seen.has(key)) continue;
+    seen.add(key);
+    const options = kind === "select" && Array.isArray(o.options)
+      ? o.options.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => x.trim().slice(0, 60)).slice(0, 20)
+      : undefined;
+    out.push({
+      key,
+      label,
+      kind,
+      ...(o.defaultValue !== undefined ? { defaultValue: o.defaultValue as string | number | boolean } : {}),
+      ...(options?.length ? { options } : {}),
+      ...(o.required ? { required: true } : {}),
+    });
+  }
+  return out;
+}
+
+export function validateKnobValues(specs: KnobSpec[], values: Record<string, unknown> = {}): { resolved: Record<string, unknown>; errors: string[] } {
+  const resolved: Record<string, unknown> = {};
+  const errors: string[] = [];
+  for (const k of specs) {
+    const raw = values[k.key] !== undefined ? values[k.key] : k.defaultValue;
+    if (raw === undefined || raw === null || raw === "") {
+      if (k.required) errors.push(`${k.label} is required.`);
+      continue;
+    }
+    if (k.kind === "number") {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) errors.push(`${k.label} must be a number.`);
+      else resolved[k.key] = n;
+    } else if (k.kind === "boolean") {
+      resolved[k.key] = Boolean(raw);
+    } else if (k.kind === "select") {
+      const s = String(raw);
+      if (k.options?.length && !k.options.includes(s)) errors.push(`${k.label} must be one of: ${k.options.join(", ")}.`);
+      else resolved[k.key] = s;
+    } else {
+      resolved[k.key] = String(raw).slice(0, 500);
+    }
+  }
+  return { resolved, errors };
 }
 export interface RunEntry {
   id: string; kind: RunKind; label: string; status: RunStatus; reason: string | null; reasonText: string | null;

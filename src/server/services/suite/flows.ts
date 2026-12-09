@@ -649,3 +649,49 @@ export async function pruneFlowRuns(deps: Deps) {
   await deps.db.delete(flowRuns).where(and(lt(flowRuns.startedAt, cut), inArray(flowRuns.status, ["succeeded", "failed", "cancelled"])));
   await deps.db.delete(flowDigestItems).where(lt(flowDigestItems.sentAt, new Date(deps.now().getTime() - 7 * 86_400_000)));
 }
+
+/** Side-effect-free simulation walking flow graph nodes and checking referenced targets. */
+export async function dryRunFlow(deps: Deps, orgId: string, id: string, sampleTrigger: Record<string, unknown> = {}) {
+  assertFlows(deps, orgId);
+  const f = await getFlowRow(deps, orgId, id);
+  const g = parseGraph(f.graph);
+  const vars = { trigger: sampleTrigger, steps: {} as Record<string, unknown> };
+  const unusableItems: { id: string; label: string; reason: string }[] = [];
+  const steps: { nodeId: string; kind: string; label: string; branch: Branch | null; preview?: string }[] = [];
+
+  let cur: FlowNode | undefined = triggerNode(g);
+  const visited = new Set<string>();
+  while (cur && !visited.has(cur.id) && steps.length < 40) {
+    visited.add(cur.id);
+    if (cur.kind === "trigger") {
+      steps.push({ nodeId: cur.id, kind: cur.kind, label: cur.label ?? "Trigger", branch: "next" });
+      cur = nodeById(g, nextNode(g, cur.id, "next"));
+    } else if (cur.kind === "condition") {
+      const ok = evaluateCondition(cur.config as Partial<ConditionConfig>, vars);
+      const br: Branch = ok ? "yes" : "no";
+      steps.push({ nodeId: cur.id, kind: cur.kind, label: cur.label ?? "Condition", branch: br });
+      cur = nodeById(g, nextNode(g, cur.id, br));
+    } else if (cur.kind === "action") {
+      const a = cur.config.action as FlowAction;
+      let preview: string | undefined;
+      if (a === "post_to_channel" && cur.config.channelId) {
+        const ch = await deps.db.select({ id: chatChannels.id, archived: chatChannels.archived, name: chatChannels.name })
+          .from(chatChannels).where(and(eq(chatChannels.id, String(cur.config.channelId)), eq(chatChannels.orgId, orgId))).get();
+        if (!ch || ch.archived) unusableItems.push({ id: cur.id, label: cur.label ?? ACTION_LABEL[a] ?? a, reason: "Destination channel not found or archived." });
+        preview = fillPlaceholders(String(cur.config.text ?? cur.config.message ?? ""), vars);
+      } else if (a === "create_task") {
+        preview = fillPlaceholders(String(cur.config.title ?? ""), vars);
+      } else if (a === "send_webhook" && cur.config.endpointId) {
+        const wh = await deps.db.select({ id: webhookEndpoints.id }).from(webhookEndpoints).where(and(eq(webhookEndpoints.id, String(cur.config.endpointId)), eq(webhookEndpoints.orgId, orgId))).get();
+        if (!wh) unusableItems.push({ id: cur.id, label: cur.label ?? "Send webhook", reason: "Webhook endpoint no longer exists." });
+      }
+      steps.push({ nodeId: cur.id, kind: cur.kind, label: cur.label ?? ACTION_LABEL[a] ?? "Action", branch: "next", ...(preview ? { preview } : {}) });
+      cur = nodeById(g, nextNode(g, cur.id, "next"));
+    } else {
+      steps.push({ nodeId: cur.id, kind: cur.kind, label: cur.label ?? KIND_LABEL[cur.kind], branch: cur.kind === "stop" ? null : "next" });
+      if (cur.kind === "stop") break;
+      cur = nodeById(g, nextNode(g, cur.id, "next"));
+    }
+  }
+  return { ok: unusableItems.length === 0, dryRun: true as const, flowId: f.id, steps, unusableItems };
+}

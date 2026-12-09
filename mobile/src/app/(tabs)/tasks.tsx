@@ -33,6 +33,7 @@ import {
   type Task,
 } from "@/lib/tasks";
 import { kv } from "@/lib/kv";
+import { findMobileDuplicateTasks } from "@/lib/task-dedup";
 import { loadLastQuery, normaliseQuery, QUERY_SUGGESTIONS, queryErrorText, saveLastQuery, toggleTerm } from "@/lib/task-query";
 import { haptic, success, tick, warning } from "@/lib/haptics";
 import { SPRING, animateList, useReduceMotion } from "@/lib/motion";
@@ -175,6 +176,7 @@ export default function TasksScreen() {
 
   const tasksQ = useTasks(apiFilter);
   const rawTasks = useMemo(() => tasksQ.data ?? [], [tasksQ.data]);
+  const quickAddDupes = useMemo(() => findMobileDuplicateTasks(inlineTitle, rawTasks).slice(0, 2), [inlineTitle, rawTasks]);
 
   const tasks = useMemo(() => {
     let list = filterTasksBySpace(rawTasks, allProjects, spaceId);
@@ -485,6 +487,25 @@ export default function TasksScreen() {
           </Pressable>
         ) : null}
       </View>
+
+      {quickAddDupes.length > 0 ? (
+        <View style={st.dedupBanner} testID="tasks-quick-add-dedup">
+          <Text style={st.dedupText}>Similar open task already exists:</Text>
+          {quickAddDupes.map((d) => (
+            <Pressable
+              key={d.id}
+              onPress={() => { tick(); router.push(`/task/${d.id}`); }}
+              accessibilityRole="button"
+              style={st.dedupLink}
+            >
+              <Text numberOfLines={1} style={st.dedupLinkText}>
+                {d.ref ? `${d.ref}: ` : ""}{d.title}
+              </Text>
+              <Text style={st.dedupOpen}>Open</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {/* Search / query bar + suggestion chips */}
       <View style={st.searchRow}>
@@ -1042,6 +1063,14 @@ const st = StyleSheet.create({
   },
   quickAddInput: { flex: 1, color: colors.fg, fontSize: 15, paddingVertical: 8 },
   quickAddBtn: { backgroundColor: colors.brandFill, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill },
+  dedupBanner: {
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.warn,
+    backgroundColor: colors.elevated, paddingHorizontal: space.md, paddingVertical: space.xs, gap: 4,
+  },
+  dedupText: { color: colors.warn, fontSize: 12, fontWeight: "600" },
+  dedupLink: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 2 },
+  dedupLinkText: { flex: 1, color: colors.fg, fontSize: 13 },
+  dedupOpen: { color: colors.brand, fontSize: 12, fontWeight: "700" },
   searchRow: {
     flexDirection: "row", alignItems: "center", gap: space.sm,
     backgroundColor: colors.elevated, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 40,
