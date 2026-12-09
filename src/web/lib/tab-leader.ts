@@ -51,15 +51,18 @@ export class TabLeader {
 
     const makeChannel =
       this.opts.channelFactory ??
-      (typeof BroadcastChannel !== "undefined" ? (name: string) => new BroadcastChannel(name) : null);
+      (typeof BroadcastChannel !== "undefined"
+        ? (name: string) => new BroadcastChannel(name) as unknown as BroadcastChannelLike
+        : null);
     if (makeChannel) {
       try {
-        this.channel = makeChannel(this.channelName);
-        this.channel.onmessage = (ev) => {
+        const ch = makeChannel(this.channelName);
+        ch.onmessage = (ev) => {
           const msg = parseLeaderMessage(ev?.data);
           if (!msg || this.leader) return;
           this.opts.onMessage?.(msg);
         };
+        this.channel = ch;
       } catch {
         this.channel = null;
       }

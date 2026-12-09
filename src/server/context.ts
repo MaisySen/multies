@@ -99,6 +99,7 @@ export interface AuthContext {
   sessionCreatedAt?: Date;
   /** OPS1: the operator's user id when this session is an impersonation (Better Auth admin plugin), else null. */
   impersonatedBy?: string | null;
+  agentVia?: string | null;
   // OPS1 impersonation: the operator_impersonations row behind an impersonated session (mode and OUR expiry), else null.
   impersonation?: import("./services/console/impersonation").ActiveImpersonation | null;
 }

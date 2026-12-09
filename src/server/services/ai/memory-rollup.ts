@@ -9,7 +9,7 @@ import type { Deps } from "../../context";
 import { newId } from "../../lib/crypto";
 import { scrubSensitiveEgress } from "../../lib/ai-egress-scrub";
 import { cleanText } from "@/shared/teamai-td8";
-import type { SuiteActor } from "./suite/common";
+import type { SuiteActor } from "../suite/common";
 
 export type MemoryRollupTier = "daily" | "weekly" | "profile";
 export type MemoryRollupScope = "workspace" | "personal";
@@ -39,7 +39,7 @@ function isoWeekKey(ms: number): string {
   return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
 }
 
-async function safeAll<T>(run: () => Promise<T[]>): Promise<T[]> {
+async function safeAll<T>(run: () => PromiseLike<T[]> | T[]): Promise<T[]> {
   try {
     return await run();
   } catch {

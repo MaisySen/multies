@@ -22,9 +22,7 @@ export function reportLeft(meetingId: string, immediate = false) {
   if (prev !== undefined) window.clearTimeout(prev);
   if (immediate) {
     leftTimers.delete(meetingId);
-    const ac = new AbortController();
-    const guard = window.setTimeout(() => ac.abort(), 10_000);
-    void api.post(`/chat/calls/${meetingId}/left`, {}, { signal: ac.signal }).catch(() => undefined).finally(() => window.clearTimeout(guard));
+    void api.post(`/chat/calls/${meetingId}/left`, {}).catch(() => undefined);
     return;
   }
   const t = window.setTimeout(() => {

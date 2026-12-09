@@ -52,8 +52,9 @@ async function bootBaileys() {
   }
   const store = createEncryptedAuthStore(AUTH_DIR, MASTER_KEY);
   const baileys = await import("@whiskeysockets/baileys");
-  const { makeWASocket, useMultiFileAuthState, DisconnectReason } = baileys;
-  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { makeWASocket, DisconnectReason } = baileys;
+  const loadAuthState = baileys.useMultiFileAuthState;
+  const { state, saveCreds } = await loadAuthState(AUTH_DIR);
 
   sock = makeWASocket({ auth: state, printQRInTerminal: false });
   sock.ev.on("creds.update", async () => {

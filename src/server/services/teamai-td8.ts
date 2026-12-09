@@ -404,7 +404,7 @@ type RoutineRow = {
   id: string; name: string; instruction_id: string; trigger: RoutineTrigger; hour: number; weekday: number; form_id: string | null; project_id: string | null;
   output: RoutineOutput; channel_id: string | null; enabled: number; created_by: string | null; created_by_name: string; next_run_at: number | null; last_run_at: number | null; last_status: string | null;
   owner_user_id?: string | null; budget_daily_units?: number; max_tool_calls?: number; stop_conditions?: string; recipients?: string;
-  review_mode?: string; allowed_tools?: string; consecutive_failures?: number; paused_reason?: string | null;
+  review_mode?: string; allowed_tools?: string; knobs_json?: string | null; consecutive_failures?: number; paused_reason?: string | null;
 };
 async function routineRow(deps: Deps, orgId: string, id: string): Promise<RoutineRow> {
   const [r] = await deps.db.all<RoutineRow>(sql`select * from teamai_routines where id = ${id} and org_id = ${orgId} limit 1`);

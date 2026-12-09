@@ -25,7 +25,7 @@ interface RegisteredToolEntry {
     openWorldHint?: boolean;
   };
   enabled?: boolean;
-  handler: (args: unknown, extra: unknown) => Promise<unknown>;
+  handler: (args: unknown, extra: unknown) => Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>;
 }
 
 const ok = (data: unknown) => ({
@@ -51,13 +51,13 @@ function visibleToolsFor(full: McpServer, actor: Scoped): Map<string, Registered
 }
 
 async function runWrappedTool(entry: RegisteredToolEntry, args: unknown, extra: unknown) {
-  let parsed = args ?? {};
+  let parsed: unknown = args ?? {};
   if (entry.inputSchema) {
     const check = await entry.inputSchema.safeParseAsync(parsed);
     if (!check.success) {
       return fail(`invalid_arguments: ${check.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
     }
-    parsed = check.data;
+    parsed = check.data as unknown;
   }
   return entry.handler(parsed, extra);
 }
