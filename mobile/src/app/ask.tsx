@@ -27,6 +27,7 @@ export default function AskScreen() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [freshChat, setFreshChat] = useState(false);
   const [question, setQuestion] = useState("");
+  const [optimisticQuestion, setOptimisticQuestion] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -105,13 +106,17 @@ export default function AskScreen() {
     }
     setFormError(null);
     setStatusNotice(null);
+    setOptimisticQuestion(res.text);
+    if (!textOverride) setQuestion("");
     try {
       const reply = await actions.ask.mutateAsync({ question: res.text, threadId: activeThreadId });
       setFreshChat(false);
       setThreadId(reply.thread.id);
-      if (!textOverride) setQuestion("");
     } catch (e) {
       setFormError(e instanceof Error ? e.message : "Could not send question.");
+      if (!textOverride) setQuestion(res.text);
+    } finally {
+      setOptimisticQuestion(null);
     }
   };
 
@@ -160,7 +165,7 @@ export default function AskScreen() {
           </ScrollView>
         ) : null}
 
-        {!messages.length && prompts.length ? (
+        {!messages.length && !optimisticQuestion && prompts.length ? (
           <View style={{ gap: space.sm }} testID="ask-prompts">
             <Text style={[font.tiny, { color: colors.muted, fontWeight: "600" }]}>TRY ASKING</Text>
             {prompts.map((p) => (
@@ -309,6 +314,20 @@ export default function AskScreen() {
             </View>
           </Card>
         ))}
+
+        {optimisticQuestion ? (
+          <Card style={{ padding: space.md, gap: space.sm }}>
+            <View testID="ask-optimistic-turn" style={{ gap: space.sm }}>
+              <View style={st.questionBubble}>
+                <Text style={[font.headline, { color: colors.brandHover }]}>{optimisticQuestion}</Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                <ActivityIndicator size="small" color={colors.brand} />
+                <Text style={font.small}>Thinking…</Text>
+              </View>
+            </View>
+          </Card>
+        ) : null}
       </ScrollView>
 
       <View style={[st.composer, { paddingBottom: Math.max(space.md, insets.bottom) }]}>

@@ -11,18 +11,31 @@ function isJson(text: string): boolean {
   try { JSON.parse(text); return true; } catch { return false; }
 }
 
+function isCompactRequest(c: { req: { path: string; query: (k: string) => string | undefined; header: (k: string) => string | undefined } }): boolean {
+  if (c.req.path === "/mcp/compact" || c.req.path.endsWith("/mcp/compact")) return true;
+  if (c.req.query("mode") === "compact") return true;
+  return (c.req.header("x-multies-mcp-mode") ?? "").toLowerCase() === "compact";
+}
+
 export function registerMcpRoute(api: OpenAPIHono<AppEnv>) {
-  api.all("/mcp", async (c) => {
+  const dispatch = async (c: Parameters<Parameters<typeof api.all>[1]>[0]) => {
     const base = c.var.auth as Scoped;
     // T1G (T1-1): a body that is not JSON is the caller's mistake: a JSON-RPC parse error (400), never a 500.
     if (c.req.method === "POST") {
       const raw = await c.req.raw.clone().text();
       if (!isJson(raw)) return c.json({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error: the request body is not valid JSON." }, id: null }, 400);
     }
-    const { handleMcp } = await import("./mcp-server");
     // R37: per connection choice (?tools=scoped or ?tools=all, or the X-Multies-Tools header) beats the key's own setting.
     const choice = toolListChoice(c.req.query("tools"), c.req.header("x-multies-tools"));
     const toolList = choice ?? base.toolList;
-    return handleMcp(c, { ...base, toolList, sessionId: `mcp:${base.sessionId}` });
-  });
+    const actor = { ...base, toolList, sessionId: `mcp:${base.sessionId}` };
+    if (isCompactRequest(c)) {
+      const { handleCompactMcp } = await import("./mcp-compact");
+      return handleCompactMcp(c, actor);
+    }
+    const { handleMcp } = await import("./mcp-server");
+    return handleMcp(c, actor);
+  };
+  api.all("/mcp", dispatch);
+  api.all("/mcp/compact", dispatch);
 }

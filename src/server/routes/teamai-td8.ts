@@ -14,6 +14,7 @@ import {
   postDraft, reviewRun, runRoutineNow, runSkillEval, teamAiState, tryInstruction,
   updateInstruction, updateMemory, updateRoutine,
 } from "../services/teamai-td8";
+import { buildMemoryRollups, listMemoryRollups } from "../services/ai/memory-rollup";
 
 const body = async (c: Context<AppEnv>) => {
   const b = (await c.req.json().catch(() => null)) as unknown;
@@ -36,6 +37,8 @@ export function teamAiRoutes() {
     })
     .get("/state", async (c) => c.json(await teamAiState(c.var.deps, c.var.auth)))
     .get("/memory", async (c) => c.json({ memory: await listMemory(c.var.deps, c.var.auth) }))
+    .get("/memory/rollups", async (c) => c.json({ rollups: await listMemoryRollups(c.var.deps, c.var.auth) }))
+    .post("/memory/rollup", async (c) => c.json(await buildMemoryRollups(c.var.deps, c.var.auth)))
     .post("/memory", async (c) => c.json(await addMemory(c.var.deps, c.var.auth, await body(c)), 201))
     .patch("/memory/:id", async (c) => c.json(await updateMemory(c.var.deps, c.var.auth, c.req.param("id"), await body(c))))
     .post("/memory/:id/accept", async (c) => c.json(await acceptMemory(c.var.deps, c.var.auth, c.req.param("id"))))

@@ -181,9 +181,11 @@ const secured = [{ bearerAuth: [] }];
 
 // ---------------------------------------------------------------- auth
 
+const isMcpPath = (p: string) => p === "/mcp" || p.endsWith("/mcp") || p === "/mcp/compact" || p.endsWith("/mcp/compact");
+
 const apiKeyAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const header = c.req.header("authorization");
-  const isMcp = c.req.path === "/mcp" || c.req.path.endsWith("/mcp");
+  const isMcp = isMcpPath(c.req.path);
   // OAuth access tokens (round 20) are issued for the MCP endpoint only; API keys work everywhere.
   const auth = header ? ((await resolveApiKey(c.var.deps, header)) ?? (isMcp ? await resolveOAuthToken(c.var.deps, header) : null)) : null;
   if (!auth) {
@@ -209,9 +211,9 @@ const apiKeyAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   // MCP speaks JSON-RPC over POST; its write tools check the key's scope themselves.
   const isReadPostPreview = /\/work-imports\/preview$/.test(c.req.path) || /\/data-moves\/imports\/preview$/.test(c.req.path);
-  if (auth.scope === "read" && c.req.method !== "GET" && !c.req.path.endsWith("/mcp") && !isReadPostPreview && !isSnippetRender(c.req.method, c.req.path) && !isSplitPreview(c.req.method, c.req.path) && !isAuthHookPreview(c.req.method, c.req.path)) throw new HttpError(403, "read_only_key", "This API key can only read.");
+  if (auth.scope === "read" && c.req.method !== "GET" && !isMcp && !isReadPostPreview && !isSnippetRender(c.req.method, c.req.path) && !isSplitPreview(c.req.method, c.req.path) && !isAuthHookPreview(c.req.method, c.req.path)) throw new HttpError(403, "read_only_key", "This API key can only read.");
   // R36: a key with per area scopes needs the route's scope (preset "full" and "read" keys keep the check above).
-  if (!isPresetScope(auth.scope) && !c.req.path.endsWith("/mcp")) {
+  if (!isPresetScope(auth.scope) && !isMcp) {
     const sub = c.req.path.replace(/^.*?\/api\/v1(?=\/|$)/, "") || "/";
     if (c.req.method === "DELETE" && /^\/chat\/messages\/[^/]+$/.test(sub)) {
       if (!hasScope(auth.scope, "chat:write") && !hasScope(auth.scope, "chat:moderate")) return c.json(insufficientScopeBody("chat:moderate"), 403);
@@ -221,8 +223,9 @@ const apiKeyAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     }
   }
   if (auth.orgSuspended) throw new HttpError(403, "workspace_suspended", "This workspace is suspended. Contact support to review it.");
-  c.set("auth", auth);
-  noteRequestCaller(auth); // AIS1: audit entries and task changes name this key or connected app (lib/request-caller.ts)
+  const agentVia = c.req.header("x-multies-agent-via") ?? c.req.header("x-agent-via") ?? null;
+  c.set("auth", agentVia ? { ...auth, agentVia } : auth);
+  noteRequestCaller(agentVia ? { ...auth, agentVia } : auth); // AIS1: audit entries and task changes name this key or connected app (lib/request-caller.ts)
   await enforceWorkspaceBudget(c, auth.orgId);
   await next();
 };

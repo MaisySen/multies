@@ -741,7 +741,10 @@ export function scheduledSteps(deps: Deps): CronStep[] {
   // R129: course due soon and overdue reminders (COURSES_R129), 100 a pass.
   if (featurePassOn(deps, "coursesR129")) steps.push(lazy("courses.reminders", "courses.reminders", () => import("../server/services/courses-r129").then((m) => m.runCourseReminders(deps))));
   // TD8: Team AI routines due now and runs left waiting (TEAMAI_TD8), 10 runs a pass on the workspace's own key.
-  if (featurePassOn(deps, "teamaiTd8")) steps.push(lazy("teamai.pass", "teamai.pass", () => import("../server/services/teamai-td8").then((m) => m.runTeamAiPass(deps))));
+  if (featurePassOn(deps, "teamaiTd8")) {
+    steps.push(lazy("teamai.pass", "teamai.pass", () => import("../server/services/teamai-td8").then((m) => m.runTeamAiPass(deps))));
+    steps.push(lazy("teamai.memory_rollup", "teamai.memory_rollup", () => import("../server/services/ai/memory-rollup").then((m) => m.runMemoryRollupPass(deps))));
+  }
   // R97: due notification digests (50 a run, only rows whose digest time has come).
   if (featurePassOn(deps, "notificationCentre")) steps.push(lazy("notify.digest_pass", "notify.digest_pass", () => import("../server/services/suite/notify-centre-r97").then((m) => m.runNotificationDigests(deps))));
   return steps;

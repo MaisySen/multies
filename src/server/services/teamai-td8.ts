@@ -197,15 +197,8 @@ export async function deleteMemory(deps: Deps, a: A, id: string): Promise<{ ok: 
 }
 
 async function activeMemory(deps: Deps, orgId: string, ownerUserId?: string | null): Promise<string[]> {
-  const now = deps.now().getTime();
-  const rows = await deps.db.all<{ text: string }>(sql`select text from teamai_memory where org_id = ${orgId}
-    and ((coalesce(scope, 'workspace') = 'workspace' and status = 'active') or (${ownerUserId ?? ""} <> '' and scope = 'personal' and owner_user_id = ${ownerUserId ?? ""}))
-    and (expires_at is null or expires_at > ${now})
-    order by created_at asc limit ${CAP.memoryMax}`);
-  const out: string[] = [];
-  let used = 0;
-  for (const r of rows) { if (used + r.text.length > 8_000) break; out.push(scrubSensitiveEgress(r.text)); used += r.text.length; }
-  return out;
+  const { composeMemoryContext } = await import("./ai/memory-rollup");
+  return composeMemoryContext(deps, orgId, ownerUserId, 8_000);
 }
 
 // ---------------------------------------------------------------- instruction sets (versioned AI Skills)

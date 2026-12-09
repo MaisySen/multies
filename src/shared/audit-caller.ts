@@ -30,20 +30,24 @@ export interface CallerStamp {
   person?: string;
   /** That connection's id, as Settings, Developers lists it (GET /api/oauth/grants). */
   grant?: string;
+  /** Optional delegating client/agent identifier passed via X-Multies-Agent-Via or MCP client metadata. */
+  agentVia?: string;
 }
 
 const KINDS: ReadonlySet<string> = new Set<CallerStampKind>(["workspace_key", "agent_key", "agent_member_key", "oauth"]);
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 
-type StampParts = { key?: unknown; prefix?: unknown; app?: unknown; user?: unknown; person?: unknown; grant?: unknown };
+type StampParts = { key?: unknown; prefix?: unknown; app?: unknown; user?: unknown; person?: unknown; grant?: unknown; agentVia?: unknown };
 
 /** Builds a stamp, dropping empty parts; names are cut to 80 characters, a prefix to 20, an id to 64. */
 export function makeCallerStamp(kind: CallerStampKind, parts: StampParts = {}): CallerStamp {
   const key = text(parts.key, 80), prefix = text(parts.prefix, 20), app = text(parts.app, 80);
   const user = text(parts.user, 64), person = text(parts.person, 80), grant = text(parts.grant, 64);
+  const agentVia = text(parts.agentVia, 80);
   return {
     kind, ...(key ? { key } : {}), ...(prefix ? { prefix } : {}), ...(app ? { app } : {}),
     ...(user ? { user } : {}), ...(person ? { person } : {}), ...(grant ? { grant } : {}),
+    ...(agentVia ? { agentVia } : {}),
   };
 }
 
@@ -68,9 +72,12 @@ function keyName(s: CallerStamp, word: string) {
 
 /** "via Claude (connected app)", "via Ada's Claude (connected app)", "via API key Billing bot (mm_live_3kf9)". */
 export function viaLabel(s: CallerStamp): string {
-  if (s.kind === "oauth" && s.person) return s.app ? `via ${s.person}'s ${s.app} (connected app)` : `via ${s.person}'s connected app`;
-  if (s.kind === "oauth") return s.app ? `via ${s.app} (connected app)` : "via a connected app";
-  return `via ${keyName(s, KEY_WORDS[s.kind])}`;
+  const base = s.kind === "oauth" && s.person
+    ? (s.app ? `via ${s.person}'s ${s.app} (connected app)` : `via ${s.person}'s connected app`)
+    : s.kind === "oauth"
+      ? (s.app ? `via ${s.app} (connected app)` : "via a connected app")
+      : `via ${keyName(s, KEY_WORDS[s.kind])}`;
+  return s.agentVia ? `${base} via ${s.agentVia}` : base;
 }
 
 /**

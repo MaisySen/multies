@@ -1275,6 +1275,13 @@
                         "when":  1794300205000,
                         "tag":  "0205_work_sync_composio_schedule",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  203,
+                        "version":  "6",
+                        "when":  1794300206000,
+                        "tag":  "0206_composed_memory",
+                        "breakpoints":  true
                     }
                 ]
 }

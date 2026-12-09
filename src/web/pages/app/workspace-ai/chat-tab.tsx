@@ -576,6 +576,7 @@ export function WorkspaceAiChatTab({
     abortRef.current = ctrl;
     setStreaming(true);
     setStreamQuestion(q);
+    if (!overrideQuestion) setQuestion("");
     setStreamText("");
     setStreamTools([]);
     setStreamError(null);
@@ -704,6 +705,7 @@ export function WorkspaceAiChatTab({
       if (finalPayload) await applyResultPayload(finalPayload);
     } catch (err) {
       if (ctrl.signal.aborted) return;
+      if (!overrideQuestion) setQuestion(q);
       setStreamError(errorMessage(err, "The answer failed. Try again in a moment."));
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null;

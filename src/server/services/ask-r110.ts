@@ -311,10 +311,8 @@ async function loadMultiTurnHistory(deps: Deps, v: SearchViewer, threadId: strin
 }
 
 async function loadWorkspaceAndPersonalMemory(deps: Deps, orgId: string, userId: string): Promise<string[]> {
-  const rows = await deps.db.all<{ text: string }>(
-    sql`select text from teamai_memory where org_id = ${orgId} and (status = 'active' or (scope = 'personal' and owner_user_id = ${userId})) and (expires_at is null or expires_at > ${deps.now().getTime()}) order by created_at asc limit 40`,
-  );
-  return rows.map((r) => r.text);
+  const { composeMemoryContext } = await import("./ai/memory-rollup");
+  return composeMemoryContext(deps, orgId, userId, 6_000);
 }
 
 export async function askQuestion(

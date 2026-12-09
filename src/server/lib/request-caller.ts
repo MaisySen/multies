@@ -41,6 +41,8 @@ export interface CallerAuth extends CallerLike {
   clientName?: string | null;
   /** OPS1 impersonation: the operator's user id when the session is an operator's "act as" session. */
   impersonatedBy?: string | null;
+  /** Optional delegating agent/tool identifier from X-Multies-Agent-Via or MCP client metadata. */
+  agentVia?: string | null;
 }
 
 interface NotedCaller { userId: string; email: string; stamp: CallerStamp | null; caused: CallerStamp | null; impersonatedBy?: string | null }
@@ -59,8 +61,8 @@ export function runWithRequestCaller<T>(ip: string | null | undefined, fn: () =>
 /** The stamp a caller's entries carry: null for a person, an agent's own send or the system. */
 export function callerStampFor(auth: CallerAuth): CallerStamp | null {
   const kind = callerKind(auth);
-  if (kind === "oauth") return makeCallerStamp(kind, { app: auth.clientName });
-  if (kind === "workspace_key" || kind === "agent_key" || kind === "agent_member_key") return makeCallerStamp(kind, { key: auth.keyName, prefix: auth.keyPrefix });
+  if (kind === "oauth") return makeCallerStamp(kind, { app: auth.clientName, agentVia: auth.agentVia });
+  if (kind === "workspace_key" || kind === "agent_key" || kind === "agent_member_key") return makeCallerStamp(kind, { key: auth.keyName, prefix: auth.keyPrefix, agentVia: auth.agentVia });
   return null;
 }
 
@@ -73,7 +75,7 @@ export function causedStampFor(auth: CallerAuth): CallerStamp | null {
   const own = callerStampFor(auth);
   if (own?.kind !== "oauth") return own;
   const grant = auth.apiKeyId?.startsWith("oauth:") ? auth.apiKeyId.slice("oauth:".length) : undefined;
-  return makeCallerStamp("oauth", { app: auth.clientName, user: auth.userId, person: auth.name, grant });
+  return makeCallerStamp("oauth", { app: auth.clientName, user: auth.userId, person: auth.name, grant, agentVia: auth.agentVia });
 }
 
 /** Notes who is calling, once auth is resolved (requireAuth, the v1 key check). Outside a request it does nothing. */

@@ -2177,8 +2177,14 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
   {
     "name": "0205_work_sync_composio_schedule",
     "statements": [
-      "-- Wave 4 (Work Sync overhaul): optional Composio OAuth account link and scheduled auto-sync interval.\n\nALTER TABLE `work_sync_connections` ADD `composio_account_id` text;",
+      "-- Wave 4 (Work Sync overhaul): optional Composio OAuth account link and scheduled auto-sync interval.\r\n\r\nALTER TABLE `work_sync_connections` ADD `composio_account_id` text;",
       "ALTER TABLE `work_sync_connections` ADD `sync_interval_minutes` integer DEFAULT 0 NOT NULL;"
+    ]
+  },
+  {
+    "name": "0206_composed_memory",
+    "statements": [
+      "-- 3-tier composed memory rollups (daily, weekly, profile) with workspace vs personal isolation.\nCREATE TABLE IF NOT EXISTS `ai_memory_rollups` (\n  `id` text PRIMARY KEY NOT NULL,\n  `org_id` text NOT NULL,\n  `scope` text NOT NULL DEFAULT 'workspace',\n  `user_id` text NOT NULL DEFAULT '',\n  `tier` text NOT NULL,\n  `period_key` text NOT NULL,\n  `summary` text NOT NULL,\n  `source_count` integer NOT NULL DEFAULT 0,\n  `source_ids_json` text NOT NULL DEFAULT '[]',\n  `created_at` integer NOT NULL,\n  `updated_at` integer NOT NULL\n);\nCREATE UNIQUE INDEX IF NOT EXISTS `ai_memory_rollups_uq` ON `ai_memory_rollups` (`org_id`, `scope`, `user_id`, `tier`, `period_key`);\nCREATE INDEX IF NOT EXISTS `ai_memory_rollups_org_idx` ON `ai_memory_rollups` (`org_id`, `scope`, `user_id`, `updated_at`);"
     ]
   }
 ];

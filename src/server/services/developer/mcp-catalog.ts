@@ -13,7 +13,7 @@ import type { Deps } from "../../context";
 
 export interface CatalogParam { name: string; type: string; required: boolean; description: string; default?: unknown; values?: string[] }
 export interface CatalogTool {
-  name: string; title: string; description: string; area: ScopeArea; areaLabel: string; scope: string; readOnly: boolean; destructive: boolean;
+  name: string; title: string; description: string; area: ScopeArea; areaLabel: string; scope: string; readOnly: boolean; destructive: boolean; idempotent?: boolean; openWorld?: boolean;
   params: CatalogParam[]; example: { arguments: Record<string, unknown>; result: unknown; resultIsShape: boolean; captured?: boolean };
 }
 
@@ -101,7 +101,7 @@ export function mcpCatalog(release = "dev", chat = false, scheduling = true): Ca
   if (cached && cached.release === release && cached.chat === chat && cached.scheduling === scheduling) return cached.tools;
   const deps = { config: { release, schedulingEnabled: scheduling, channels: { enabled: chat } } } as unknown as Deps;
   const server = buildMcpServer(deps, { orgId: "org", userId: "usr", email: "docs", name: "docs", role: "admin", sessionId: "docs", scope: "full", agentId: null } as never, "https://multies.si") as unknown as {
-    _registeredTools: Record<string, { title?: string; description?: string; inputSchema?: z.ZodType; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }>;
+    _registeredTools: Record<string, { title?: string; description?: string; inputSchema?: z.ZodType; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean } }>;
   };
   const tools: CatalogTool[] = [];
   for (const [name, t] of Object.entries(server._registeredTools)) {
@@ -120,7 +120,8 @@ export function mcpCatalog(release = "dev", chat = false, scheduling = true): Ca
     const real = CAPTURED[name];
     tools.push({
       name, title: t.title ?? name, description: t.description ?? "", area, areaLabel: SCOPE_AREAS.find((a) => a.area === area)!.label,
-      scope: toolScope(name, readOnly), readOnly, destructive: !!t.annotations?.destructiveHint, params,
+      scope: toolScope(name, readOnly), readOnly, destructive: !!t.annotations?.destructiveHint,
+      idempotent: t.annotations?.idempotentHint ?? readOnly, openWorld: !!t.annotations?.openWorldHint, params,
       example: real
         ? { arguments: real.arguments, result: real.result, resultIsShape: false, captured: true }
         : { arguments: args, result: RESULTS[name] ?? { content: [{ type: "text", text: "{ ...the result as JSON... }" }] }, resultIsShape: !RESULTS[name] },

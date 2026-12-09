@@ -5124,6 +5124,23 @@ export const teamaiMemory = sqliteTable("teamai_memory", {
   updatedAt: integer("updated_at").notNull(),
 }, (t) => [index("teamai_memory_org_idx").on(t.orgId, t.status, t.createdAt)]);
 
+export const aiMemoryRollups = sqliteTable("ai_memory_rollups", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull(),
+  scope: text("scope", { enum: ["workspace", "personal"] }).notNull().default("workspace"),
+  userId: text("user_id").notNull().default(""),
+  tier: text("tier", { enum: ["daily", "weekly", "profile"] }).notNull(),
+  periodKey: text("period_key").notNull(),
+  summary: text("summary").notNull(),
+  sourceCount: integer("source_count").notNull().default(0),
+  sourceIdsJson: text("source_ids_json").notNull().default("[]"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, (t) => [
+  uniqueIndex("ai_memory_rollups_uq").on(t.orgId, t.scope, t.userId, t.tier, t.periodKey),
+  index("ai_memory_rollups_org_idx").on(t.orgId, t.scope, t.userId, t.updatedAt),
+]);
+
 export const teamaiInstructions = sqliteTable("teamai_instructions", {
   id: text("id").primaryKey(),
   orgId: text("org_id").notNull(),

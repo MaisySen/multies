@@ -27,9 +27,28 @@ function endOfLocalDayIso(dateStr: string): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
+interface MemoryRollup {
+  id: string;
+  scope: "workspace" | "personal";
+  tier: "daily" | "weekly" | "profile";
+  periodKey: string;
+  summary: string;
+  sourceCount: number;
+  updatedAt: string;
+}
+
 export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["team-ai", "memory"], queryFn: () => api.get<{ memory: MemoryEntry[] }>("/team-ai/memory"), ...quickRetry });
+  const rollupsQ = useQuery({ queryKey: ["team-ai", "memory-rollups"], queryFn: () => api.get<{ rollups: MemoryRollup[] }>("/team-ai/memory/rollups"), ...quickRetry });
+  const rebuildRollups = useMutation({
+    mutationFn: () => api.post<{ updated: number }>("/team-ai/memory/rollup", {}),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["team-ai", "memory-rollups"] });
+      toast.success("Memory summary updated");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const [text, setText] = useState("");
   const [scope, setScope] = useState<"workspace" | "personal">(s.isAdmin ? "workspace" : "personal");
   const [filterScope, setFilterScope] = useState<"all" | "workspace" | "personal">("all");
@@ -136,6 +155,35 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
           </Button>
         ))}
       </div>
+
+      <Card className="p-4" data-testid="memory-rollups-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[14px] font-semibold text-fg">Composed Memory Tiers</h3>
+            <p className="text-[12px] text-muted">Daily, weekly, and long-lived profile summaries separated between shared workspace items and private personal notes.</p>
+          </div>
+          <Button size="sm" variant="secondary" loading={rebuildRollups.isPending} onClick={() => rebuildRollups.mutate()} data-testid="memory-rollup-refresh">
+            Refresh tiers
+          </Button>
+        </div>
+        {(rollupsQ.data?.rollups ?? []).filter((r) => filterScope === "all" || r.scope === filterScope).length > 0 ? (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {(rollupsQ.data?.rollups ?? []).filter((r) => filterScope === "all" || r.scope === filterScope).map((r) => (
+              <div key={r.id} className="rounded-lg border border-line bg-fill/40 p-3 text-[12.5px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={r.scope === "personal" ? "brand" : "neutral"}>{r.scope}</Badge>
+                  <Badge tone="neutral">{r.tier}</Badge>
+                  <span className="font-mono text-[11px] text-subtle">{r.periodKey}</span>
+                  <span className="ml-auto text-[11px] text-subtle">{r.sourceCount} items</span>
+                </div>
+                <p className="mt-1.5 whitespace-pre-wrap text-fg">{r.summary}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-[12px] text-subtle">Click Refresh tiers to compose daily, weekly, and profile summaries.</p>
+        )}
+      </Card>
 
       {q.isError && !q.data ? (
         <LoadError onRetry={() => q.refetch()} />

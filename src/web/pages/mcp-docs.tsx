@@ -16,7 +16,7 @@ import { MCP_RECIPES } from "@/shared/mcp-recipes";
 const BASE = SITE_URL;
 
 interface Param { name: string; type: string; required: boolean; description: string; default?: unknown; values?: string[] }
-interface Tool { name: string; title: string; description: string; area: string; areaLabel: string; scope: string; readOnly: boolean; destructive: boolean; params: Param[]; example: { arguments: Record<string, unknown>; result: unknown; resultIsShape: boolean; captured?: boolean } }
+interface Tool { name: string; title: string; description: string; area: string; areaLabel: string; scope: string; readOnly: boolean; destructive: boolean; idempotent?: boolean; openWorld?: boolean; params: Param[]; example: { arguments: Record<string, unknown>; result: unknown; resultIsShape: boolean; captured?: boolean } }
 
 const AREA_ICONS: Record<string, ComponentType<{ className?: string }>> = { mail: IconMail, tasks: IconTasks, chat: IconChat, docs: IconDocs, calendar: IconCalendar, contacts: IconUser, admin: IconShield };
 
@@ -42,6 +42,8 @@ function ToolCard({ t }: { t: Tool }) {
         <h3 className="font-mono text-[15px] font-semibold"><a href={`#${t.name}`} className="hover:underline">{t.name}</a></h3>
         <ScopeChip scope={t.scope} />
         <span className={cn("rounded-full px-2 py-0.5 text-[11px]", t.readOnly ? "bg-ok-soft text-ok" : t.destructive ? "bg-bad-soft text-bad" : "bg-brand-soft text-brand-hover")}>{t.readOnly ? "Reads" : t.destructive ? "Deletes" : "Writes"}</span>
+        {t.idempotent && !t.readOnly && <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">Idempotent</span>}
+        {t.openWorld && <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">External</span>}
         <CopyButton value={`${BASE}/developers/mcp#${t.name}`} label="Copy link" className="ml-auto" />
       </header>
       <p className="mt-2 text-sm leading-relaxed text-muted">{t.description}</p>
@@ -101,7 +103,7 @@ function ScopedToolsSection({ tools, view, setView }: { tools: Tool[] | null; vi
     <section className="mx-auto max-w-5xl px-5 pt-14" aria-labelledby="scoped-tools">
       <h2 id="scoped-tools" className="text-2xl font-semibold tracking-tight">Show only the tools a key can use</h2>
       <p className="mt-2 max-w-2xl text-sm text-muted">A key with limited scopes can hide every tool it can't use, so an agent's list stays short and everything it sees works. Calling a hidden tool by name still answers insufficient_scope.</p>
-      <div className="mt-6 grid gap-4 md:grid-cols-3">
+      <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
           <h3 className="font-semibold">Per key</h3>
           <p className="mt-1 text-sm text-muted">Turn on "Show only the tools this key can use" in Settings, Developers. On by default for new keys with picked areas. Full access keys always see every tool.</p>
@@ -113,6 +115,10 @@ function ScopedToolsSection({ tools, view, setView }: { tools: Tool[] | null; vi
         <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
           <h3 className="font-semibold">Check a key</h3>
           <p className="mt-1 text-sm text-muted"><code className="whitespace-nowrap font-mono text-[12px]">GET /api/mcp-tools?view=key</code> with the key as a Bearer token lists exactly what it sees.</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
+          <h3 className="font-semibold">Compact mode</h3>
+          <p className="mt-1 text-sm text-muted">Use <code className="whitespace-nowrap font-mono text-[12px]">/api/v1/mcp/compact</code> or add <code className="whitespace-nowrap font-mono text-[12px]">?mode=compact</code> to expose four discovery, schema, call, and batch-read tools.</p>
         </div>
       </div>
       <div className="mt-6 rounded-2xl border border-line bg-surface p-5" data-testid="scope-preview">
@@ -196,6 +202,8 @@ export function McpDocsPage() {
           <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
             <code className="rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px]">{BASE}/api/v1/mcp</code>
             <CopyButton value={`${BASE}/api/v1/mcp`} label="Copy server URL" />
+            <code className="rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px]" data-testid="mcp-compact-url">{BASE}/api/v1/mcp/compact</code>
+            <CopyButton value={`${BASE}/api/v1/mcp/compact`} label="Copy compact URL" />
             <a href="/agents#mcp" className="ml-1 inline-flex items-center gap-1 text-brand-hover underline underline-offset-2">Connect a client <IconArrowRight className="h-3.5 w-3.5" aria-hidden /></a>
             <a href="/developers/mcp.md" className="ml-3 text-muted hover:text-fg hover:underline">Markdown</a>
           </div>
