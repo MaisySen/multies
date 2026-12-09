@@ -1,0 +1,13 @@
+{
+  "name": "@multies/bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency local read/list device bridge CLI for Multies Mnet",
+  "type": "module",
+  "bin": {
+    "multies-bridge": "./bin/multies-bridge.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

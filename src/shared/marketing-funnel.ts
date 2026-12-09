@@ -20,15 +20,26 @@ export function isMarketingFunnelEvent(name: unknown): name is MarketingFunnelEv
 }
 
 /** Allowed optional props: short lower-case enums only. */
-export const MARKETING_FUNNEL_PROP_KEYS = ["source", "cta"] as const;
-const SAFE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const MARKETING_FUNNEL_PROP_KEYS = [
+  "source",
+  "cta",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "referrer_host",
+] as const;
+const SAFE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
 export function sanitizeFunnelProps(props: Record<string, unknown> | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!props) return out;
   for (const k of MARKETING_FUNNEL_PROP_KEYS) {
-    const v = props[k];
-    if (typeof v === "string" && SAFE.test(v)) out[k] = v;
+    const raw = props[k];
+    if (typeof raw !== "string") continue;
+    const v = k === "source" || k === "cta" ? raw : raw.trim().toLowerCase().slice(0, 64);
+    if (SAFE.test(v)) out[k] = v;
   }
   return out;
 }

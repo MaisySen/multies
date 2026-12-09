@@ -13,6 +13,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { LiveChatConnection, LIVE_PATH, type SocketLike } from "./live-chat";
+import { TabLeader } from "./tab-leader";
 
 type Listener = (cursor: number) => void;
 
@@ -22,35 +23,65 @@ export const NUDGE_DEBOUNCE_MS = 300;
 
 export class LiveChanges {
   private conn: LiveChatConnection | null = null;
+  private leader: TabLeader | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly stateListeners = new Set<() => void>();
   private unsubState: (() => void) | null = null;
-  constructor(private readonly make: () => LiveChatConnection | null) {}
+  constructor(
+    private readonly make: () => LiveChatConnection | null,
+    private readonly opts: { coordinateTabs?: boolean } = {},
+  ) {}
 
-  /** Adds a list; the first one opens the socket, the last one to leave closes it. */
+  private openSocket() {
+    if (this.conn) return;
+    this.conn = this.make();
+    if (this.conn) {
+      this.unsubState = this.conn.subscribe(() => { for (const s of this.stateListeners) s(); });
+      this.conn.start();
+    }
+  }
+
+  private closeSocket() {
+    if (!this.conn) return;
+    this.unsubState?.();
+    this.unsubState = null;
+    this.conn.stop();
+    this.conn = null;
+    for (const s of this.stateListeners) s();
+  }
+
+  /** Adds a list; the first one starts leader election / socket, the last one to leave stops it. */
   add(fn: Listener) {
     this.listeners.add(fn);
-    if (!this.conn) {
-      this.conn = this.make();
-      if (this.conn) {
-        this.unsubState = this.conn.subscribe(() => { for (const s of this.stateListeners) s(); });
-        this.conn.start();
+    if (this.opts.coordinateTabs && typeof window !== "undefined") {
+      if (!this.leader) {
+        this.leader = new TabLeader({
+          onBecomeLeader: () => this.openSocket(),
+          onLoseLeader: () => this.closeSocket(),
+          onMessage: (msg) => this.pushFromLeader(msg.type === "resync" ? 0 : msg.cursor),
+        });
+        this.leader.start();
       }
+    } else if (!this.conn) {
+      this.openSocket();
     }
     return () => {
       this.listeners.delete(fn);
-      if (!this.listeners.size && this.conn) {
-        this.unsubState?.();
-        this.unsubState = null;
-        this.conn.stop();
-        this.conn = null;
-        for (const s of this.stateListeners) s();
+      if (!this.listeners.size) {
+        this.leader?.stop();
+        this.leader = null;
+        this.closeSocket();
       }
     };
   }
 
-  /** A pushed position (from the socket). */
-  push(cursor: number) { for (const fn of this.listeners) fn(cursor); }
+  /** Pushes locally and, when acting as tab leader, broadcasts to follower tabs. */
+  push(cursor: number) {
+    this.leader?.broadcast(cursor === 0 ? { type: "resync" } : { type: "changes", cursor });
+    this.pushFromLeader(cursor);
+  }
+
+  private pushFromLeader(cursor: number) { for (const fn of this.listeners) fn(cursor); }
   /** Whether pushes are arriving now (the socket is open). */
   get live() { return this.conn?.state === "open"; }
   subscribeState = (fn: () => void) => { this.stateListeners.add(fn); return () => { this.stateListeners.delete(fn); }; };
@@ -73,7 +104,7 @@ export const liveChanges: LiveChanges = new LiveChanges(() => {
     // After a reconnect pushes may have been missed: every list reads the feed once.
     onResync: () => liveChanges.push(0),
   });
-});
+}, { coordinateTabs: true });
 if (typeof window !== "undefined") (window as unknown as { __MULTIES_LIVE_CHANGES__?: LiveChanges }).__MULTIES_LIVE_CHANGES__ = liveChanges;
 
 /** Whether the live socket is open (lists slow their poll to the safety net). */

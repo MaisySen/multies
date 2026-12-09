@@ -19,6 +19,7 @@ import { browserTimeZone } from "@/web/lib/format";
 import { cleanLocale, guessCountry } from "@/shared/locale";
 import { signInDestination } from "@/web/lib/pending-invite";
 import { passkeyMessage, passkeysSupported, signInWithPasskey, wasCancelled } from "@/web/lib/passkeys-des1";
+import { InAppBrowserBanner } from "@/web/components/in-app-browser-banner";
 import { tr } from "@/web/i18n"; // R104
 
 /** Where people land after signing in (round 21): My Work, what is waiting on them today. */
@@ -241,6 +242,7 @@ export function LoginPage() {
   if (needsVerify) return <VerifyEmailNotice />;
   return (
     <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur">
+      <InAppBrowserBanner />
       <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.welcome_back")}</h1>
       <p className="mt-1 text-sm text-muted">{tr("auth.sign_in_to_your_multies_workspace")}</p>
       {params.get("sso") === "required" && <p className="mt-4 rounded-lg border border-line-strong bg-elevated/60 px-3 py-2 text-sm text-muted" role="status">{tr("auth.your_workspace_requires_single_sign_on_continue")}</p>}
@@ -556,6 +558,7 @@ export function SignupPage() {
   if (providers.data?.idp && !providers.data.password) {
     return (
       <div className={card}>
+        <InAppBrowserBanner />
         <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.create_your_account")}</h1>
         <p className="mt-1 text-sm text-muted">{tr("auth.free_for_startups_and_small_teams_no_credit_card")}</p>
         <IdentityButtons mode="signup" showDivider={false} />
@@ -593,6 +596,7 @@ function LocalSignup({ idp }: { idp: boolean }) {
   };
   return (
     <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur">
+      <InAppBrowserBanner />
       <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.create_your_account")}</h1>
       <p className="mt-1 text-sm text-muted">{tr("auth.free_for_your_first_domain_no_credit_card")}</p>
       {idp && <IdentityButtons mode="signup" showDivider />}

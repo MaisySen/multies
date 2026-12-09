@@ -14,6 +14,7 @@ import { readMeCache } from "./me-cache"; // R45
 
 export const OFFLINE_DB = "multies-offline";
 export const OFFLINE_STORE = "lists";
+export const OFFLINE_WITNESS_KEY = "multies_offline_witness_v1";
 export const MAX_ROWS = 200;
 export const MAX_BYTES = 5 * 1024 * 1024;
 const VERSION = "v1";
@@ -55,9 +56,9 @@ export function trimRows<T>(data: T, max = MAX_ROWS): T {
   return data;
 }
 
-/** Copies to drop so the total stays under the byte budget, oldest first. The newest copy is never dropped. */
+/** Copies to drop so the total stays under the byte budget, oldest first. The newest copy and witness are never dropped. */
 export function evictionsFor(copies: Pick<StoredCopy, "key" | "at" | "bytes">[], maxBytes = MAX_BYTES): string[] {
-  const sorted = [...copies].sort((a, b) => b.at - a.at);
+  const sorted = [...copies].filter((c) => c.key !== OFFLINE_WITNESS_KEY).sort((a, b) => b.at - a.at);
   let total = 0;
   const drop: string[] = [];
   sorted.forEach((c, i) => {
@@ -116,10 +117,68 @@ export function setOfflineStoreForTests(s: OfflineStore | null) { store = s; }
 let scope: OfflineScope | null = null;
 let scopeWaiters: ((s: OfflineScope | null) => void)[] = [];
 
+let memWitness: OfflineScope | null = null;
+
+function readWitness(): OfflineScope | null {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(OFFLINE_WITNESS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<OfflineScope>;
+        if (parsed.userId && parsed.orgId) return { userId: parsed.userId, orgId: parsed.orgId };
+      }
+      return null;
+    }
+  } catch { /* ignore storage restrictions */ }
+  return memWitness;
+}
+
+function writeWitness(next: OfflineScope | null) {
+  memWitness = next;
+  try {
+    if (typeof localStorage !== "undefined") {
+      if (next) localStorage.setItem(OFFLINE_WITNESS_KEY, JSON.stringify(next));
+      else localStorage.removeItem(OFFLINE_WITNESS_KEY);
+    }
+  } catch { /* ignore storage restrictions */ }
+}
+
+/**
+ * Verifies the stored session witness against the current user/org scope.
+ * If another user or workspace left cached lists behind, wipes the IndexedDB
+ * store and records the new witness, returning true. Never throws.
+ */
+export async function ensureOfflineWitness(
+  next: OfflineScope,
+  st: OfflineStore | null = getStore(),
+): Promise<boolean> {
+  if (!st) return false;
+  try {
+    const prev = readWitness();
+    const mismatch = !!(prev && (prev.userId !== next.userId || prev.orgId !== next.orgId));
+    if (mismatch) {
+      shown.clear();
+      emit();
+      await st.clear();
+    }
+    if (mismatch || !prev) {
+      writeWitness(next);
+    }
+    return mismatch;
+  } catch {
+    return false;
+  }
+}
+
 /** The app frame calls this when /account/me answers (and with null at sign out). */
 export function setOfflineScope(next: OfflineScope | null) {
   scope = next;
-  if (next) { const w = scopeWaiters; scopeWaiters = []; w.forEach((f) => f(next)); }
+  if (next) {
+    void ensureOfflineWitness(next);
+    const w = scopeWaiters;
+    scopeWaiters = [];
+    w.forEach((f) => f(next));
+  }
 }
 
 function waitForScope(ms: number): Promise<OfflineScope | null> {
@@ -236,6 +295,7 @@ async function dropWhere(test: (list: string) => boolean, s: OfflineScope | null
 /** Sign out: forget every stored list on this device. Never throws. */
 export async function wipeOfflineLists(st: OfflineStore | null = getStore()): Promise<void> {
   scope = null;
+  writeWitness(null);
   shown.clear();
   emit();
   try { await st?.clear(); } catch { /* blocked */ }

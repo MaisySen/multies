@@ -7,6 +7,7 @@ import { IconMinus, IconPlus } from "@/web/components/ui/icon";
 import { PlanCards } from "@/web/components/plan-cards";
 import { ADDON_ORDER, ADDONS, PLANS, YEARLY_MONTHS_CHARGED, chargeFor, effectiveLimits, formatPlanPrice, yearlyOnly, type AddonId, type AddonQuantities, type BillingInterval } from "@/shared/plans";
 import { Button } from "@/web/components/ui/button";
+import { CostSavingsCalculator } from "@/web/components/marketing/cost-calculator";
 import { LOCALE } from "@/shared/locale";
 
 const countryParam = () => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("country"));
@@ -31,6 +32,7 @@ export function PricingPage() {
       </div>
       <PlanCards headingLevel={2} />
       <Calculator />
+      <CostSavingsCalculator />
       <section className="mx-auto mt-24 max-w-3xl" aria-labelledby="faq">
         <h2 id="faq" className="text-2xl font-semibold tracking-tight">Questions</h2>
         <dl className="mt-6 divide-y divide-line border-y border-line">

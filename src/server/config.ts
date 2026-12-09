@@ -1036,7 +1036,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     sitesExclude: env.SITES_EXCLUDE ?? "",
     blogR124: ["on", "true", "1"].includes(String(env.BLOG_R124 ?? "").toLowerCase()) && ["on", "true", "1"].includes(String(env.SITES_R123 ?? "").toLowerCase()), // R124
     navP2R121: ["on", "true", "1"].includes(String(env.NAV_P2_R121 ?? "").toLowerCase()), // R121
-    mnetDeviceBridge: ["on", "true", "1"].includes(String(env.MNET_DEVICE_BRIDGE ?? "").toLowerCase()),
+    mnetDeviceBridge: flagOn(env.MNET_DEVICE_BRIDGE, "MNET_DEVICE_BRIDGE", env.FEATURES),
     mobileWebLink: ["on", "true", "1"].includes(String(env.MOBILE_WEB_LINK ?? "").toLowerCase()), // MH1
     davSync: ["on", "true", "1"].includes(String(env.DAV_SYNC_R99 ?? "").toLowerCase()),
     docsPlus: ["on", "true", "1"].includes(String(env.DOCS_PLUS_R103 ?? "").toLowerCase()),

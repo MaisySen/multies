@@ -4,6 +4,7 @@ import { ButtonLink, buttonClass } from "@/web/components/ui/button";
 import { useSignedIn } from "@/web/lib/queries";
 import { SWITCH_SOURCES, sampleFileName, startImportHref, switchSource, type SwitchSource } from "@/shared/switch-sources";
 import { NotFound } from "./not-found";
+import { CostSavingsCalculator } from "@/web/components/marketing/cost-calculator";
 import { LESS_ADMIN } from "@/shared/residency";
 
 const card = "rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6";
@@ -37,6 +38,8 @@ export function SwitchIndexPage() {
         </ul>
         <p className="mt-4 text-[13px] text-subtle">What connects today and what is planned: <Link to="/trust#connections" className="text-brand-hover underline underline-offset-2">Connections</Link>. Want to look first? <Link to="/trust#try" className="text-brand-hover underline underline-offset-2">Try it without a client mailbox</Link>.</p>
       </section>
+
+      <CostSavingsCalculator />
     </article>
   );
 }
