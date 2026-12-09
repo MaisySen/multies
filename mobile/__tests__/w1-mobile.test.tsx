@@ -8,6 +8,9 @@ function makeMemKv() {
     get: async (k: string) => m.get(k) ?? null,
     set: async (k: string, v: string) => { m.set(k, v); },
     del: async (k: string) => { m.delete(k); },
+    remove: async (k: string) => { m.delete(k); },
+    keys: async () => [...m.keys()],
+    clear: async () => { m.clear(); },
   };
 }
 

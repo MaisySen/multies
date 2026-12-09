@@ -18,7 +18,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 jest.mock("@/lib/session", () => ({
   useSession: () => ({
-    mode: "demo",
+    mode: "sample",
     transport: { request: jest.fn() },
     me: { user: { id: "demo-user", name: "Alex" } },
   }),

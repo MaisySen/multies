@@ -61,7 +61,8 @@ export default function ChannelChatScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       testID="channel-chat-screen"
     >
-      <ScreenHeader title={conversation.contactName} subtitle={subtitle} />
+      <ScreenHeader title={conversation.contactName} />
+      <Text style={st.subtitle}>{subtitle}</Text>
 
       <ScrollView contentContainerStyle={st.messages}>
         {messages.map((m) => {
@@ -115,6 +116,12 @@ export default function ChannelChatScreen() {
 }
 
 const st = StyleSheet.create({
+  subtitle: {
+    ...font.small,
+    color: colors.muted,
+    paddingHorizontal: space.lg,
+    paddingTop: space.xs,
+  },
   messages: { padding: space.lg, gap: space.sm, paddingBottom: space.xl },
   bubble: {
     maxWidth: "84%",

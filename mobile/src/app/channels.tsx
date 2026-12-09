@@ -16,10 +16,10 @@ export default function ChannelsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="channels-screen">
-      <ScreenHeader
-        title="WhatsApp & Channels"
-        subtitle={channels.length ? `${channels.filter((c) => c.status === "active").length} active channel(s)` : "Coexistence & linked device"}
-      />
+      <ScreenHeader title="WhatsApp & Channels" />
+      <Text style={st.subtitle}>
+        {channels.length ? `${channels.filter((c) => c.status === "active").length} active channel(s)` : "Coexistence & linked device"}
+      </Text>
 
       <View style={st.searchWrap}>
         <Icon name="search" size={16} color={colors.subtle} />
@@ -96,6 +96,12 @@ export default function ChannelsScreen() {
 }
 
 const st = StyleSheet.create({
+  subtitle: {
+    ...font.small,
+    color: colors.muted,
+    paddingHorizontal: space.lg,
+    paddingTop: space.xs,
+  },
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",

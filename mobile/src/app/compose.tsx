@@ -38,7 +38,7 @@ export default function Compose() {
   const original = sourceId ? source.data?.thread.find((m) => m.id === sourceId) ?? source.data?.message : undefined;
   const overview = useOverview();
   const mailboxes = useMemo(() => overview.data?.filter((m) => m.kind !== "agent") ?? [], [overview.data]);
-  const { api } = useSession();
+  const { api, transport } = useSession();
   const qc = useQueryClient();
   const [undoSeconds] = useUndoSeconds();
 
@@ -232,9 +232,12 @@ export default function Compose() {
             tick();
             const now = new Date();
             const to = new Date(now.getTime() + 7 * 86_400_000);
-            void api.calendarEvents(now.toISOString(), to.toISOString())
+            void transport.request<{ events?: { start: string; end: string; allDay?: boolean }[] }>(
+              "GET",
+              `/calendar/events?from=${encodeURIComponent(now.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+            )
               .then((res) => {
-                const avail = formatMobileAvailability(res.events.map((e) => ({ start: e.start, end: e.end, allDay: e.allDay })));
+                const avail = formatMobileAvailability((res.events ?? []).map((e) => ({ start: e.start, end: e.end, allDay: e.allDay })));
                 if (avail) { putText(avail); success(); } else showQuickToast("No open slots found");
               })
               .catch(() => {

@@ -193,7 +193,7 @@ export function useChannelsStatus() {
     queryKey: channelKeys.status(mode),
     networkMode: "always",
     queryFn: async () => {
-      if (mode === "demo") {
+      if (mode === "sample") {
         return {
           available: true,
           mock: true,
@@ -213,7 +213,7 @@ export function useChannelConversations(q = "") {
     queryKey: channelKeys.conversations(mode, q),
     networkMode: "always",
     queryFn: async () => {
-      if (mode === "demo") {
+      if (mode === "sample") {
         const needle = q.trim().toLowerCase();
         return needle
           ? SAMPLE_CONVS.filter((c) => c.contactName.toLowerCase().includes(needle) || c.snippet.toLowerCase().includes(needle))
@@ -233,7 +233,7 @@ export function useChannelThread(id: string | undefined) {
     enabled: !!id,
     networkMode: "always",
     queryFn: async () => {
-      if (mode === "demo") {
+      if (mode === "sample") {
         const sample = SAMPLE_DETAILS[id ?? ""];
         if (sample) return sample;
       }
@@ -248,7 +248,7 @@ export function useSendChannelMessage(id: string) {
   return useMutation({
     mutationFn: async (text: string) => {
       const clean = text.trim();
-      if (mode === "demo") {
+      if (mode === "sample") {
         const msg: MobileChannelMessage = {
           id: `demo-out-${Date.now()}`,
           direction: "out",
