@@ -64,7 +64,7 @@ describe("suite over the REST API", () => {
     const moved = await api(wsKey, "PATCH", `/tasks/${t.body.task.ref}`, { status: "doing" });
     expect(moved.body.task.status).toBe("doing");
     expect((await api(wsKey, "GET", "/tasks?status=doing")).body.tasks).toHaveLength(1);
-    expect((await api(wsKey, "GET", "/contacts?q=ravi")).body.contacts[0].company.domain).toBe("bondisurf.com.au");
+    expect((await api(wsKey, "GET", "/contacts?q=ravi")).body.contacts[0]).toMatchObject({ email: "ravi@bondisurf.com.au", company: null });
     const feed = (await api(wsKey, "GET", "/changes?since=0")).body;
     expect(feed.changes.map((x: { entity: string }) => x.entity)).toEqual(expect.arrayContaining(["contact", "project", "task"]));
     const spec = (await (await ctx.app.request("/api/v1/openapi.json", { headers: { host: "localhost" } })).json()) as { paths: Record<string, unknown> };

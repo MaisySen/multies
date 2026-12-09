@@ -319,7 +319,7 @@ async function visibleRow(deps: Deps, actor: ScheduleActor, id: string) {
 }
 
 function present(r: Row, m?: typeof messages.$inferSelect) {
-  const p = r.payload ? (JSON.parse(r.payload) as SendPayload) : null;
+  const p = r.kind === "send" && r.payload ? (JSON.parse(r.payload) as SendPayload) : null;
   return {
     id: r.id, kind: r.kind, status: r.status, mailboxId: r.mailboxId, threadId: r.threadId, messageId: r.messageId,
     dueAt: r.dueAt.toISOString(), createdAt: r.createdAt.toISOString(), error: r.error,

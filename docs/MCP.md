@@ -8,9 +8,9 @@ Bring your own AI: connect any agent through MCP, free. Multies never pays for o
 calls. People who want the assistant inside webmail add their own model provider key in Settings,
 General, AI; it is encrypted at rest.
 
-- URL: `https://multies.si/api/v1/mcp` (your own deployment: `<origin>/api/v1/mcp`)
+- URL: `https://multies.si/api/v1/mcp` (compact mode: `https://multies.si/api/v1/mcp/compact` or `?mode=compact`)
 - Transport: Streamable HTTP, stateless. Built on the official MCP TypeScript SDK.
-- Tools: 209 (202 active on default production workspaces, plus 7 optional channel tools when enabled). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
+- Tools: 213 (202 standard active tools on default workspaces, 7 optional channel tools when enabled, and 4 compact meta-tools on the compact endpoint). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
 
 ## Signing in
 
@@ -640,3 +640,14 @@ Admin and full workspace keys only; an agent member's key gets 403.
 
 - **Unified Workspace Agent**: The built-in Workspace AI (`/app/ai`, `/api/ask/*`) runs a bounded multi-step tool-calling loop over workspace Mail, Tasks, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk using the workspace's connected AI provider key first (or built-in AI fallback), while keeping write operations behind human-clicked Action Preview Cards and persisting Team AI memory and reusable versioned skills.
 - **OAuth and agent safety**: Connected AI apps enforce stricter OAuth consent and per-grant limits across devices, filter Multies' own account/reset messages out of AI context and search previews, preserve human-only approval rules for agent guest invites and sends, and support optional expiry (`expiresInDays`) on API keys.
+
+### Compact MCP mode
+
+Connect to `/api/v1/mcp/compact` (or `/api/v1/mcp?mode=compact`) to expose four lazy discovery meta-tools instead of all workspace tool schemas up front, preserving the same OAuth/API key scopes:
+
+| Meta-tool | What it does |
+|---|---|
+| `multies_discover_tools` | Search authorized workspace tools by keyword, area, or read-only filter without loading full parameter schemas |
+| `multies_describe_tool` | Fetch full JSON schemas, descriptions, and annotations for up to 10 named tools |
+| `multies_call_tool` | Invoke any authorized workspace tool by name with its arguments object |
+| `multies_batch_read` | Run up to 8 read-only tools in parallel (refuses non-read-only tools) |

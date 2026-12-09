@@ -237,7 +237,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
       setD((x) => ({ ...x, text: x.text ? `${x.text.trimEnd()}\n\n${text}` : text }));
       toast.success("Availability inserted");
     } catch {
-      toast.error("Couldn't load calendar availability");
+      toast.error("Calendar availability is unavailable right now.");
     }
   };
 

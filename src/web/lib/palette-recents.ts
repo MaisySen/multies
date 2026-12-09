@@ -101,10 +101,10 @@ export function pushRecent(
     events: nextEvents,
   };
   const rest = list.filter((r) => !(r.kind === entry.kind && r.id === entry.id));
-  const merged = [updated, ...rest];
-  return merged
-    .sort((a, b) => scoreFrecency(b, now) - scoreFrecency(a, now) || b.at - a.at)
-    .slice(0, FRECENCY_MAX_STORED);
+  const merged = [updated, ...rest].sort((a, b) => scoreFrecency(b, now) - scoreFrecency(a, now) || b.at - a.at);
+  const items = merged.filter((r) => r.kind === "item").slice(0, RECENT_LIMIT);
+  const commands = merged.filter((r) => r.kind === "command").slice(0, RECENT_LIMIT);
+  return [...items, ...commands];
 }
 
 export function recordRecent(entry: Omit<Recent, "at">) {

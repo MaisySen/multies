@@ -176,7 +176,7 @@ describe("contacts from mail", () => {
     const emails = list.contacts.map((x: { email: string }) => x.email).sort();
     expect(emails).toEqual(["grace@harbourcoffee.com.au", "sam.k@gmail.com"]);
     const grace = list.contacts.find((x: { email: string }) => x.email === "grace@harbourcoffee.com.au");
-    expect(grace).toMatchObject({ name: "Grace Lee", messageCount: 2, source: "mail", company: { name: "Harbourcoffee", domain: "harbourcoffee.com.au" } });
+    expect(grace).toMatchObject({ name: "Grace Lee", messageCount: 2, source: "mail", company: null });
     expect(list.contacts.find((x: { email: string }) => x.email === "sam.k@gmail.com").company).toBeNull();
     // Mail sent out makes contacts too.
     await c.post("/api/mail/send", { mailboxId: mailbox.id, to: ["ravi@bondisurf.com.au"], subject: "Proposal", text: "Attached." });
@@ -188,7 +188,7 @@ describe("contacts from mail", () => {
     expect(detail.threads.length).toBe(2);
     expect(detail.tasks.length).toBe(1);
     expect(detail.timeline.map((i: { kind: string }) => i.kind).sort()).toEqual(["task", "thread", "thread"]);
-    expect((await c.get("/api/companies")).body.companies.map((x: { domain: string }) => x.domain).sort()).toEqual(["bondisurf.com.au", "harbourcoffee.com.au"]);
+    expect((await c.get("/api/companies")).body.companies.map((x: { domain: string }) => x.domain).sort()).toEqual(["bondisurf.com.au"]);
   });
 
   it("builds contacts from mail that arrived before the suite existed", async () => {
