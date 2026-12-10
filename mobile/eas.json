@@ -24,6 +24,14 @@
       },
       "channel": "preview"
     },
+    "testflight-preview": {
+      "extends": "preview",
+      "autoIncrement": true,
+      "distribution": "store",
+      "ios": {
+        "resourceClass": "default"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "env": {
@@ -54,6 +62,12 @@
         "track": "internal",
         "releaseStatus": "draft",
         "serviceAccountKeyPath": "./secrets/play-service-account.json"
+      }
+    },
+    "testflight-preview": {
+      "ios": {
+        "ascAppId": "6826562106",
+        "appleTeamId": "B85KQRQZW7"
       }
     }
   }
