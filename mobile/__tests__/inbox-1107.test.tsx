@@ -214,6 +214,8 @@ describe("screens", () => {
   it("Snoozed lists mail with when it comes back", async () => {
     const Inbox = require("@/app/(tabs)/inbox").default;
     await wrap(<Inbox />);
+    await waitFor(() => expect(screen.getByTestId("inbox-folder-btn")).toBeTruthy());
+    await act(async () => { fireEvent.press(screen.getByTestId("inbox-folder-btn")); });
     await waitFor(() => expect(screen.getByLabelText(/^Snoozed/)).toBeTruthy());
     await act(async () => { fireEvent.press(screen.getByLabelText(/^Snoozed/)); });
     await waitFor(() => expect(screen.getByText("Cup samples for the new kiosk")).toBeTruthy());

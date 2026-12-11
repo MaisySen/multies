@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Sc
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
+import { IconFrame, MotionEntrance, SpringPressable, TypingWave } from "@/components/motion";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { useOffline } from "@/lib/offline";
 import { useSession } from "@/lib/session";
@@ -167,24 +168,27 @@ export default function AskScreen() {
 
         {!messages.length && !optimisticQuestion && prompts.length ? (
           <View style={{ gap: space.sm }} testID="ask-prompts">
-            <Text style={[font.tiny, { color: colors.muted, fontWeight: "600" }]}>TRY ASKING</Text>
-            {prompts.map((p) => (
-              <Pressable key={p.id} onPress={() => void send(p.text)} accessibilityRole="button" style={st.promptCard} testID={`ask-prompt-${p.id}`}>
-                <Icon name="sparkle" size={16} color={colors.brand} />
-                <View style={{ flex: 1 }}>
-                  <Text style={font.headline}>{p.title}</Text>
-                  <Text style={font.small} numberOfLines={2}>
-                    {p.text}
-                  </Text>
-                </View>
-                <Icon name="chevron-right" size={16} color={colors.subtle} />
-              </Pressable>
+            <Text style={[font.tiny, { color: colors.subtle, fontWeight: "700", letterSpacing: 0.7 }]}>TRY ASKING</Text>
+            {prompts.map((p, idx) => (
+              <MotionEntrance key={p.id} index={idx}>
+                <SpringPressable onPress={() => void send(p.text)} scaleTo={0.98} accessibilityRole="button" style={st.promptCard} testID={`ask-prompt-${p.id}`}>
+                  <IconFrame icon="sparkle" tone="brand" size={32} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={font.headline}>{p.title}</Text>
+                    <Text style={font.small} numberOfLines={2}>
+                      {p.text}
+                    </Text>
+                  </View>
+                  <Icon name="chevron-right" size={16} color={colors.subtle} />
+                </SpringPressable>
+              </MotionEntrance>
             ))}
           </View>
         ) : null}
 
-        {messages.map((m) => (
-          <Card key={m.id} style={{ padding: space.md, gap: space.sm }}>
+        {messages.map((m, idx) => (
+          <MotionEntrance key={m.id} index={idx}>
+          <Card style={{ padding: space.md, gap: space.sm }}>
             <View style={st.questionBubble}>
               <Text style={[font.headline, { color: colors.brandHover }]}>{m.question}</Text>
             </View>
@@ -313,20 +317,23 @@ export default function AskScreen() {
               })()}
             </View>
           </Card>
+          </MotionEntrance>
         ))}
 
         {optimisticQuestion ? (
-          <Card style={{ padding: space.md, gap: space.sm }}>
-            <View testID="ask-optimistic-turn" style={{ gap: space.sm }}>
-              <View style={st.questionBubble}>
-                <Text style={[font.headline, { color: colors.brandHover }]}>{optimisticQuestion}</Text>
+          <MotionEntrance index={0} offset={8}>
+            <Card style={{ padding: space.md, gap: space.sm }}>
+              <View testID="ask-optimistic-turn" style={{ gap: space.sm }}>
+                <View style={st.questionBubble}>
+                  <Text style={[font.headline, { color: colors.brandHover }]}>{optimisticQuestion}</Text>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                  <TypingWave />
+                  <Text style={font.small}>Thinking...</Text>
+                </View>
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                <ActivityIndicator size="small" color={colors.brand} />
-                <Text style={font.small}>Thinking…</Text>
-              </View>
-            </View>
-          </Card>
+            </Card>
+          </MotionEntrance>
         ) : null}
       </ScrollView>
 

@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Card, EmptyState, Icon, Loading } from "@/components/ui";
+import { Avatar, EmptyState, Icon, Loading } from "@/components/ui";
+import { IconFrame, MotionEntrance, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
 import { ScreenHeader } from "@/components/m3-ui";
+import { m4s } from "@/components/m4-ui";
 import { tick } from "@/lib/haptics";
 import { colors, font, radius, space, TOUCH } from "@/theme";
 import { useChannelConversations, useChannelsStatus } from "@/lib/channels-queries";
@@ -11,17 +14,22 @@ import { useChannelConversations, useChannelsStatus } from "@/lib/channels-queri
 export default function ChannelsScreen() {
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState("");
+  const collapse = useAnimatedScrollHeader();
   const statusQ = useChannelsStatus();
   const listQ = useChannelConversations(search);
   const convs = listQ.data ?? [];
   const channels = statusQ.data?.channels ?? [];
+  const activeCount = channels.filter((c) => c.status === "active").length;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="channels-screen">
       <ScreenHeader title="WhatsApp & Channels" />
-      <Text style={st.subtitle}>
-        {channels.length ? `${channels.filter((c) => c.status === "active").length} active channel(s)` : "Coexistence & linked device"}
-      </Text>
+      <View style={st.subRow}>
+        <View style={[st.statusDot, { backgroundColor: activeCount ? colors.ok : colors.subtle }]} />
+        <Text style={st.subtitle}>
+          {channels.length ? `${activeCount} active channel${activeCount === 1 ? "" : "s"}` : "Coexistence & linked device"}
+        </Text>
+      </View>
 
       <View style={st.searchWrap}>
         <Icon name="search" size={16} color={colors.subtle} />
@@ -50,60 +58,63 @@ export default function ChannelsScreen() {
           body="New WhatsApp Coexistence, history sync, and linked-device chats will appear here automatically."
         />
       ) : (
-        <ScrollView
-          contentContainerStyle={[st.list, { paddingBottom: insets.bottom + space.xxl }]}
+        <Animated.ScrollView
+          {...(collapse.scrollProps as Record<string, unknown>)}
+          contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: Math.max(insets.bottom, 16) + space.xxl }}
           refreshControl={<RefreshControl refreshing={listQ.isRefetching} onRefresh={() => { void listQ.refetch(); void statusQ.refetch(); }} tintColor={colors.muted} />}
         >
-          {convs.map((c) => (
-            <Pressable
-              key={c.id}
-              testID={`channel-conv-${c.id}`}
-              accessibilityRole="button"
-              onPress={() => { tick(); router.push(`/channel-chat/${c.id}` as never); }}
-            >
-              <Card>
-                <View style={st.row}>
-                  <View style={st.avatar}>
-                    <Icon name={c.isGroup ? "users" : "message-circle"} size={18} color={colors.brand} />
-                  </View>
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <View style={st.titleRow}>
-                      <Text numberOfLines={1} style={[font.body, { fontWeight: "700", flex: 1 }]}>
-                        {c.contactName}
-                      </Text>
-                      {c.isGroup ? (
-                        <Badge label={`${c.participantCount ?? 2} members`} tone="brand" />
-                      ) : null}
-                      {c.unreadCount > 0 ? (
-                        <View style={st.unreadDot}>
-                          <Text style={st.unreadText}>{c.unreadCount}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text numberOfLines={1} style={[font.small, { color: colors.muted }]}>
-                      {c.snippet || c.contactHandle}
+          <MotionEntrance index={0} style={m4s.card}>
+            {convs.map((c, idx) => (
+              <SpringPressable
+                key={c.id}
+                testID={`channel-conv-${c.id}`}
+                scaleTo={0.985}
+                accessibilityRole="button"
+                onPress={() => { tick(); router.push(`/channel-chat/${c.id}` as never); }}
+                style={({ pressed }) => [st.row, idx < convs.length - 1 && st.sep, pressed && { backgroundColor: colors.hover }]}
+              >
+                {c.isGroup ? (
+                  <IconFrame icon="users" tone="ok" size={40} />
+                ) : (
+                  <Avatar name={c.contactName} size={40} />
+                )}
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={st.titleRow}>
+                    <Text numberOfLines={1} style={[font.body, { fontWeight: c.unreadCount > 0 ? "700" : "600", flex: 1 }]}>
+                      {c.contactName}
                     </Text>
+                    {c.unreadCount > 0 ? (
+                      <View style={st.unreadDot}>
+                        <Text style={st.unreadText}>{c.unreadCount}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text numberOfLines={1} style={[font.small, { color: colors.muted }]}>
+                    {c.snippet || c.contactHandle}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {c.isGroup ? (
+                      <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>{`${c.participantCount ?? 2} members`}</Text>
+                    ) : null}
                     <Text style={[font.tiny, { color: colors.subtle }]}>
-                      {c.provider.toUpperCase()} · {c.status}
+                      {c.isGroup ? "· " : ""}{c.provider.toUpperCase()} · {c.status}
                     </Text>
                   </View>
                 </View>
-              </Card>
-            </Pressable>
-          ))}
-        </ScrollView>
+                <Icon name="chevron-right" size={16} color={colors.subtle} />
+              </SpringPressable>
+            ))}
+          </MotionEntrance>
+        </Animated.ScrollView>
       )}
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  subtitle: {
-    ...font.small,
-    color: colors.muted,
-    paddingHorizontal: space.lg,
-    paddingTop: space.xs,
-  },
+  subRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.lg, paddingTop: space.xs },
+  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
+  subtitle: { ...font.small, color: colors.muted },
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -113,21 +124,13 @@ const st = StyleSheet.create({
     paddingHorizontal: space.md,
     minHeight: 42,
     borderRadius: radius.md,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
   },
   searchInput: { flex: 1, color: colors.fg, fontSize: 14, paddingVertical: 8 },
-  list: { padding: space.lg, gap: space.sm, paddingBottom: space.xxl },
-  row: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: TOUCH },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.brandSoft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  row: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: TOUCH + 20 },
+  sep: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   unreadDot: {
     minWidth: 20,
@@ -138,5 +141,5 @@ const st = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  unreadText: { color: colors.brandFg, fontSize: 11, fontWeight: "700" },
+  unreadText: { color: colors.brandFg, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
 });

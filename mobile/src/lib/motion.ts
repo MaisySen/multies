@@ -15,12 +15,21 @@ export function useReduceMotion(): boolean {
 }
 
 /**
- * R35: one place for motion. SPRING is the spring every sheet, swipe and card uses (the same values
- * as theme.motion.spring); LIST is the list insert and delete fade. animateList() runs before a
- * state change that adds or removes rows, so the rows ease in or out instead of jumping. It does
- * nothing with Reduce Motion on or on the web.
+ * 1.13.0 Unified UI-thread physics curves for Reanimated 4 + Gesture Handler 3.
+ * Named curves enforce a consistent tactile feel from cold launch through every screen.
  */
+export const SPRINGS = {
+  /** Crisp button press, tab bounce, segmented thumb, checkbox pop. */
+  snappy: { damping: 22, stiffness: 380, mass: 0.8 },
+  /** Bottom sheets, scope pickers, command palette, drawer transitions. */
+  smooth: { damping: 24, stiffness: 220, mass: 1 },
+  /** Launch reveal, staggered list entrances, progress bars. */
+  gentle: { damping: 20, stiffness: 150, mass: 1 },
+  /** Swipe-row resistance & overscroll recoil. */
+  rubber: { damping: 18, stiffness: 280, mass: 0.9 },
+} as const;
 
+/** R35 backwards-compatible spring & list timing tokens. */
 export const SPRING = motion.spring;
 export const LIST = { duration: motion.base, type: "easeInEaseOut" as const, property: "opacity" as const };
 
@@ -33,7 +42,13 @@ export function listMotionAllowed(opts: { platform?: string; reduce?: boolean } 
   return (opts.platform ?? Platform.OS) !== "web" && !(opts.reduce ?? reduceNow);
 }
 
+/** Smooth list reflow animation on native UI layout changes. */
 export function animateList() {
   if (!listMotionAllowed()) return;
   LayoutAnimation.configureNext(LayoutAnimation.create(LIST.duration, LIST.type, LIST.property));
+}
+
+/** Capped list stagger delay (ms) so long feeds enter cleanly without delaying off-screen rows. */
+export function staggerDelay(index: number, step = 28, maxItems = 8): number {
+  return Math.max(0, Math.min(index, maxItems)) * step;
 }

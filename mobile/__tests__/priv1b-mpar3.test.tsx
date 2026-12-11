@@ -121,6 +121,7 @@ describe("P57 a mailbox or tab switch ends the selection", () => {
   }
   it("tapping another mailbox chip ends select mode, so Delete cannot act on hidden mail", async () => {
     await selectOne();
+    await act(async () => { fireEvent.press(screen.getByTestId("inbox-folder-btn")); });
     await act(async () => { fireEvent.press(await mailboxChip()); });
     await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
     expect(screen.queryByTestId("select-head")).toBeNull();
@@ -132,7 +133,8 @@ describe("P57 a mailbox or tab switch ends the selection", () => {
   });
   it("All mailboxes ends it too", async () => {
     await selectOne();
-    // A mail is picked and the bar is up when All mailboxes is tapped.
+    // A mail is picked and the drawer opens when All mailboxes is tapped.
+    await act(async () => { fireEvent.press(screen.getByTestId("inbox-folder-btn")); });
     await act(async () => { fireEvent.press(screen.getByLabelText(tr("m.inbox.all_mailboxes"))); });
     await waitFor(() => expect(screen.queryByTestId("bulk-bar")).toBeNull());
     expect(screen.queryByTestId("select-head")).toBeNull();

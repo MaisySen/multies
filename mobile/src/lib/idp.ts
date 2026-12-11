@@ -32,7 +32,7 @@ export async function pkcePair() {
 
 export interface AuthorizeRequest { url: string; state: string; nonce: string; verifier: string }
 
-export async function buildAuthorizeRequest(mode: "signin" | "signup" = "signin"): Promise<AuthorizeRequest> {
+export async function buildAuthorizeRequest(mode: "signin" | "signup" = "signin", connection?: string): Promise<AuthorizeRequest> {
   const { verifier, challenge } = await pkcePair();
   const state = randomString(24);
   const nonce = randomString(24);
@@ -41,6 +41,7 @@ export async function buildAuthorizeRequest(mode: "signin" | "signup" = "signin"
     state, nonce, code_challenge: challenge, code_challenge_method: "S256",
   });
   if (mode === "signup") q.set("screen_hint", "signup");
+  if (connection) q.set("connection", connection);
   return { url: `https://${IDP.domain}/authorize?${q.toString()}`, state, nonce, verifier };
 }
 
@@ -57,8 +58,8 @@ export function readCallback(url: string, expectedState: string): string {
 }
 
 /** Runs the whole browser step and returns the ID token plus the nonce it must carry. */
-export async function signInAtIdp(mode: "signin" | "signup" = "signin"): Promise<{ idToken: string; nonce: string }> {
-  const req = await buildAuthorizeRequest(mode);
+export async function signInAtIdp(mode: "signin" | "signup" = "signin", connection?: string): Promise<{ idToken: string; nonce: string }> {
+  const req = await buildAuthorizeRequest(mode, connection);
   const result = await WebBrowser.openAuthSessionAsync(req.url, IDP.redirectUri, { preferEphemeralSession: false });
   if (result.type !== "success" || !("url" in result) || !result.url) throw new IdpError("cancelled", "Sign in was cancelled.");
   const code = readCallback(result.url, req.state);

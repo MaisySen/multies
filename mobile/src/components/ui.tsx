@@ -1,16 +1,17 @@
-import { forwardRef, useEffect, useState, type ComponentRef, type ReactNode } from "react";
+import { forwardRef, type ComponentRef, type ReactNode } from "react";
 import { compactCount, groupCount } from "@/lib/numbers";
 import {
-  ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View,
   type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from "react-native";
-import { colors, font, hairline, motion, radius, shadow, space, TOUCH } from "@/theme";
+import type { SharedValue } from "react-native-reanimated";
+import { colors, font, hairline, motion, radius, scheme, shadow, space, TOUCH } from "@/theme";
 import { initials } from "@/lib/format";
-import { useReduceMotion } from "@/lib/motion";
 import { Icon as PlatformIcon } from "./Icon";
 import type { IconName } from "./icons";
 import { artFor, EmptyIllustration, type EmptyArt } from "./empty-art";
-import { BarBlur, hasBarBlur, withAlpha } from "./chrome";
+import { withAlpha } from "./chrome";
+import { AnimatedHeader, AnimatedSegmented, IconFrame, ShimmerSkeleton, SpringPressable } from "./motion";
 import { tr } from "@/i18n";
 
 export type { IconName } from "./icons";
@@ -29,10 +30,11 @@ export function Button({ label, onPress, variant = "primary", icon, loading, dis
   const v = variants[variant];
   const off = disabled || loading;
   return (
-    <Pressable
+    <SpringPressable
       testID={testID}
       onPress={onPress}
       disabled={off}
+      scaleTo={0.97}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
@@ -41,12 +43,12 @@ export function Button({ label, onPress, variant = "primary", icon, loading, dis
     >
       {loading ? <ActivityIndicator color={v.fg} /> : icon ? <Icon name={icon} size={18} color={v.fg} /> : null}
       <Text style={[styles.buttonText, { color: v.fg }]}>{label}</Text>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
 const variants: Record<Variant, { bg: string; pressed: string; fg: string; border: string }> = {
-  primary: { bg: colors.brandFill, pressed: colors.brandHover, fg: colors.brandFg, border: colors.brandFill },
+  primary: { bg: colors.brandFill, pressed: colors.brandHover, fg: colors.brandFg, border: scheme === "dark" ? "rgba(255,255,255,0.16)" : colors.brandFill },
   secondary: { bg: colors.elevated, pressed: colors.hover, fg: colors.fg, border: colors.lineStrong },
   ghost: { bg: "transparent", pressed: colors.hover, fg: colors.fg, border: "transparent" },
   danger: { bg: colors.badSoft, pressed: "rgba(251,113,133,0.2)", fg: colors.bad, border: "rgba(251,113,133,0.35)" },
@@ -54,11 +56,11 @@ const variants: Record<Variant, { bg: string; pressed: string; fg: string; borde
 
 export function IconButton({ icon, label, onPress, color = colors.fg, disabled, testID, badge, badgeBorderColor }: { icon: IconName; label: string; onPress?: () => void; color?: string; disabled?: boolean; testID?: string; badge?: boolean; badgeBorderColor?: string }) {
   return (
-    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} hitSlop={6}
+    <SpringPressable testID={testID} onPress={onPress} disabled={disabled} scaleTo={0.90} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} hitSlop={6}
       style={({ pressed }) => [styles.iconButton, pressed && !disabled && { backgroundColor: colors.hover }, disabled && { opacity: 0.5 }]}>
       <Icon name={icon} size={21} color={color} />
       {badge ? <View style={[styles.iconBadge, badgeBorderColor ? { borderColor: badgeBorderColor } : null]} /> : null}
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -105,10 +107,20 @@ export function Badge({ label, tone = "neutral", icon }: { label: string; tone?:
   );
 }
 
+const AVATAR_TONES = ["#4C9AFF", "#32D760", "#A78BFA", "#FFB340", "#2DD4BF", "#F472B6"] as const;
+function avatarTint(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+  return AVATAR_TONES[Math.abs(h) % AVATAR_TONES.length];
+}
+
 export function Avatar({ name, agent, size = 40 }: { name: string; agent?: boolean; size?: number }) {
+  const tone = agent ? colors.brand : avatarTint(name);
+  const bg = withAlpha(tone, scheme === "dark" ? 0.16 : 0.11);
+  const border = withAlpha(tone, scheme === "dark" ? 0.28 : 0.18);
   return (
-    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: agent ? colors.brandSoft : colors.elevated }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {agent ? <Icon name="cpu" size={size * 0.45} color={colors.brand} /> : <Text style={{ color: colors.fg, fontWeight: "600", fontSize: size * 0.36 }}>{initials(name)}</Text>}
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: bg, borderWidth: StyleSheet.hairlineWidth, borderColor: border }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {agent ? <Icon name="cpu" size={size * 0.45} color={colors.brand} /> : <Text style={{ color: scheme === "dark" ? colors.fg : tone, fontWeight: "700", fontSize: size * 0.35 }}>{initials(name)}</Text>}
     </View>
   );
 }
@@ -127,33 +139,20 @@ export function EmptyState({ icon, title, body, action, art }: { icon: IconName;
 }
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <View style={styles.segmented} accessibilityRole="tablist" accessibilityLabel={label}>
-      {options.map((o) => {
-        const on = o.id === value;
-        return (
-          <Pressable key={o.id} onPress={() => onChange(o.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={o.label} hitSlop={4}
-            style={[styles.segment, on && { backgroundColor: colors.hover }]}>
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2}
-              style={{ color: on ? colors.fg : colors.muted, fontWeight: on ? "600" : "500", fontSize: 14 }}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  return <AnimatedSegmented value={value} options={options} onChange={onChange} label={label} />;
 }
 
 export function Chip({ label, selected, onPress, count, countLabel }: { label: string; selected?: boolean; onPress?: () => void; count?: number; countLabel?: string }) {
   // MPAR2: the touch area is 44 high (Apple and Android guidance) while the pill keeps its size.
   const a11yLabel = count ? (countLabel ?? `${label}, ${groupCount(count)}`) : label;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!selected }} accessibilityLabel={a11yLabel}
+    <SpringPressable onPress={onPress} haptic="tick" scaleTo={0.96} accessibilityRole="button" accessibilityState={{ selected: !!selected }} accessibilityLabel={a11yLabel}
       style={{ minHeight: TOUCH, justifyContent: "center" }}>
       <View style={[styles.chip, selected && { backgroundColor: colors.brandSoft, borderColor: colors.brandLine }]}>
-        <Text style={{ color: selected ? colors.brandHover : colors.muted, fontWeight: "600", fontSize: 14 }}>{label}</Text>
-        {count ? <Text style={{ color: selected ? colors.brandHover : colors.subtle, fontSize: 13, fontVariant: ["tabular-nums"] }}>{compactCount(count)}</Text> : null}
+        <Text style={{ color: selected ? colors.brandHover : colors.muted, fontWeight: "600", fontSize: 13 }}>{label}</Text>
+        {count ? <Text style={{ color: selected ? colors.brandHover : colors.subtle, fontSize: 12, fontVariant: ["tabular-nums"] }}>{compactCount(count)}</Text> : null}
       </View>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -162,7 +161,7 @@ export function Banner({ tone = "warn", icon = "wifi-off", text }: { tone?: Tone
   return (
     <View style={[styles.banner, { backgroundColor: t.bg }]} accessibilityRole="alert">
       <Icon name={icon} size={16} color={t.fg} />
-      <Text style={{ color: t.fg, fontSize: 14, flex: 1 }}>{text}</Text>
+      <Text style={{ color: t.fg, fontSize: 13.5, flex: 1 }}>{text}</Text>
     </View>
   );
 }
@@ -182,7 +181,7 @@ export function Row({ icon, label, value, onPress, danger, testID, tile }: { ico
   const content = (
     <>
       {tile ? (
-        <View style={[styles.tile, { backgroundColor: TILE[tile] }]} testID={testID ? `${testID}-tile` : undefined}><Icon name={icon} size={17} color="#FFFFFF" filled /></View>
+        <IconFrame icon={icon} tone={danger ? "bad" : tile} size={30} testID={testID ? `${testID}-tile` : undefined} />
       ) : <Icon name={icon} size={19} color={danger ? colors.bad : colors.muted} />}
       <Text style={{ flex: 1, color: danger ? colors.bad : colors.fg, fontSize: 16 }}>{label}</Text>
       {value ? <Text style={{ color: colors.subtle, fontSize: 14, maxWidth: "50%" }} numberOfLines={1}>{value}</Text> : null}
@@ -191,34 +190,22 @@ export function Row({ icon, label, value, onPress, danger, testID, tile }: { ico
   );
   if (!onPress) return <View style={styles.row} accessible accessibilityLabel={value ? `${label}: ${value}` : label}>{content}</View>;
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label}
+    <SpringPressable testID={testID} onPress={onPress} haptic="tick" scaleTo={0.985} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.hover }]}>
       {content}
-    </Pressable>
+    </SpringPressable>
   );
 }
 
-/** A gently pulsing placeholder block. Still when Reduce Motion is on. */
+/** Smooth metallic shimmer skeleton block. Still when Reduce Motion is on. */
 export function Skeleton({ width, height = 14, radius: r = 6, style }: { width?: number | `${number}%`; height?: number; radius?: number; style?: StyleProp<ViewStyle> }) {
-  const reduce = useReduceMotion();
-  const [pulse] = useState(() => new Animated.Value(0.55));
-  useEffect(() => {
-    if (reduce) return;
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0.55, duration: 700, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [reduce, pulse]);
-  return <Animated.View style={[{ width: width ?? "100%", height, borderRadius: r, backgroundColor: colors.elevated, opacity: pulse }, style]} />;
+  return <ShimmerSkeleton width={width} height={height} radius={r} style={style} />;
 }
 
-/** Loading state: skeleton rows shaped like a list, instead of a spinner. */
 /**
  * Skeleton rows while a list loads. R33: `variant` matches the real row so nothing jumps when the
  * data lands: "mail" (avatar and two lines), "task" (a check circle in a card) and "chat" (bubbles
- * left and right). The shimmer stops with Reduce Motion (see Skeleton).
+ * left and right). The shimmer stops with Reduce Motion (see ShimmerSkeleton).
  */
 export function Loading({ label = tr("m.common.loading"), rows = 6, variant = "mail" }: { label?: string; rows?: number; variant?: "mail" | "task" | "chat" }) {
   return (
@@ -249,56 +236,43 @@ export function Loading({ label = tr("m.common.loading"), rows = 6, variant = "m
   );
 }
 
-/** A large title header (34 pt), as iOS shows at the top of a tab, with optional actions on the right. */
-export function LargeTitle({ title, subtitle, right, top = 0, collapsed = false }: { title: string; subtitle?: string | null; right?: ReactNode; top?: number; collapsed?: boolean }) {
-  // R34: once the list scrolls, the large title folds into a compact, translucent bar with a hairline edge.
-  if (collapsed) {
-    return (
-      <View testID="large-title-collapsed" style={{ paddingTop: top, paddingLeft: space.lg, paddingRight: space.sm, minHeight: top + 48, flexDirection: "row", alignItems: "center", gap: space.sm,
-        backgroundColor: hasBarBlur() ? withAlpha(colors.surface, 0.55) : colors.surface, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth, opacity: 0.98 }}>
-        <BarBlur />
-        <Text style={[font.headline, { flex: 1 }]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
-        {right ? <View style={{ flexDirection: "row", alignItems: "center" }}>{right}</View> : null}
-      </View>
-    );
-  }
-  return (
-    <View style={{ paddingTop: top + space.md, paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: "row", alignItems: "flex-end", gap: space.sm, backgroundColor: colors.bg }}>
-      <View style={{ flex: 1 }}>
-        <Text style={font.largeTitle} accessibilityRole="header" numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={font.tiny} numberOfLines={1}>{subtitle}</Text> : null}
-      </View>
-      {right ? <View style={{ flexDirection: "row", alignItems: "center", paddingBottom: 2 }}>{right}</View> : null}
-    </View>
-  );
+/** Scroll-linked collapsible header (supports UI-thread `scrollY` and legacy boolean `collapsed`). */
+export function LargeTitle({ title, subtitle, right, left, top = 0, collapsed = false, scrollY }: {
+  title: string; subtitle?: string | null; right?: ReactNode; left?: ReactNode; top?: number; collapsed?: boolean; scrollY?: SharedValue<number>;
+}) {
+  return <AnimatedHeader title={title} subtitle={subtitle} right={right} left={left} top={top} collapsed={collapsed} scrollY={scrollY} />;
 }
 
 export { motion };
 
 export function PressableCard(props: PressableProps & { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { style, children, ...rest } = props;
-  return <Pressable {...rest} style={({ pressed }) => [styles.card, pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] }, style]}>{children}</Pressable>;
+  return (
+    <SpringPressable {...rest} scaleTo={0.975} haptic="tick" style={({ pressed }) => [styles.card, pressed && { backgroundColor: colors.hover }, style]}>
+      {children}
+    </SpringPressable>
+  );
 }
 
 export const styles = StyleSheet.create({
   button: { minHeight: TOUCH + 4, borderRadius: radius.md, paddingHorizontal: space.lg, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm, borderWidth: 1 },
-  buttonText: { fontSize: 16, fontWeight: "600" },
+  buttonText: { fontSize: 15.5, fontWeight: "600", letterSpacing: -0.1 },
   iconButton: { width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, alignItems: "center", justifyContent: "center" },
-  iconBadge: { position: "absolute", top: 9, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.bad, borderWidth: 1.5, borderColor: colors.bg },
-  label: { color: colors.muted, fontSize: 14, fontWeight: "500" },
+  iconBadge: { position: "absolute", top: 9, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.bad, borderWidth: 1.5, borderColor: colors.bg },
+  label: { color: colors.muted, fontSize: 13.5, fontWeight: "500" },
   input: { minHeight: TOUCH + 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.surface, color: colors.fg, paddingHorizontal: space.md, fontSize: 16 },
   error: { color: colors.bad, fontSize: 13 },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: hairline ? StyleSheet.hairlineWidth : 0, borderColor: colors.line, padding: space.lg, ...shadow },
-  badge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, alignSelf: "flex-start" },
-  badgeText: { fontSize: 12, fontWeight: "600" },
+  badge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: radius.pill, alignSelf: "flex-start" },
+  badgeText: { fontSize: 11.5, fontWeight: "600" },
   avatar: { alignItems: "center", justifyContent: "center" },
   empty: { alignItems: "center", gap: space.md, paddingVertical: 56, paddingHorizontal: space.xl },
-  tile: { width: 29, height: 29, borderRadius: 7, alignItems: "center", justifyContent: "center" },
+  tile: { width: 30, height: 30, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   emptyIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.brandSoft, alignItems: "center", justifyContent: "center", marginBottom: space.xs },
-  segmented: { flexDirection: "row", gap: 4, padding: 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
-  segment: { flex: 1, minHeight: TOUCH, paddingHorizontal: 6, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  chip: { flexDirection: "row", gap: 6, alignItems: "center", minHeight: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.lineStrong },
+  segmented: { flexDirection: "row", gap: 4, padding: 4, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.elevated },
+  segment: { flex: 1, minHeight: TOUCH - 6, paddingHorizontal: 6, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  chip: { flexDirection: "row", gap: 6, alignItems: "center", minHeight: 34, paddingHorizontal: 13, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.lineStrong },
   banner: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 10 },
-  section: { color: colors.subtle, fontSize: 13, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.6, marginTop: space.xl, marginBottom: space.sm, marginHorizontal: space.lg },
+  section: { color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7, marginTop: space.xl, marginBottom: space.sm, marginHorizontal: space.lg },
   row: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg },
 });

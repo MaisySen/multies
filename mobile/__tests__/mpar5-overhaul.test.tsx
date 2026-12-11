@@ -135,6 +135,8 @@ describe("MPAR5 Overhaul & Parity", () => {
     const { transport } = await wrap(<Tasks />);
     const spy = jest.spyOn(transport, "request");
 
+    expect(await screen.findByTestId("tasks-scope-btn")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tasks-scope-btn"));
     expect(await screen.findByTestId("tasks-space-switcher")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("space-pill-unit_ops"));
     // Must NEVER pass unitId query param to /tasks

@@ -14,18 +14,12 @@ import { colors, radius, space } from "@/theme";
 /** How often a waiting queue tries again while the app is open. */
 const RETRY_MS = 20_000;
 
-/**
- * R33: owns the offline command queue for a live session: sends waiting changes when the
- * connection comes back, when the app returns to the front, and every 20 seconds while any wait.
- */
 export function useCommandQueueRunner() {
   const { api, mode, status, me } = useSession();
   const qc = useQueryClient();
   const offline = useOffline();
   const live = mode === "live" && status === "signedIn";
-  // PRIV1b (P53): one queue per workspace; each command records its workspace and never runs in another.
   const ws = me ? me.organization?.id ?? "" : null;
-  // PRIV1b (MP3): the queue reads the workspace of the latest render, so a flush still running on an old queue sees a switch.
   const wsRef = useRef(ws);
   wsRef.current = ws;
   const queue = useMemo(() => (live ? new CommandQueue(kv(), apiExecutor(api), () => wsRef.current) : null), [live, api, ws]);
@@ -55,8 +49,8 @@ export function useCommandQueueRunner() {
   }, []);
 }
 
-/** R33: "3 changes waiting" above the tab bar while edits wait to sync. */
-export function SyncPill({ bottom = 64 }: { bottom?: number }) {
+/** R33 / 1.13.0: floats cleanly above the floating glass tab dock while edits wait to sync. */
+export function SyncPill({ bottom = 84 }: { bottom?: number }) {
   const count = useWaitingCount();
   const offline = useOffline();
   const insets = useSafeAreaInsets();
@@ -65,12 +59,12 @@ export function SyncPill({ bottom = 64 }: { bottom?: number }) {
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: bottom + insets.bottom, alignItems: "center" }}>
       <View accessible accessibilityLiveRegion="polite" accessibilityLabel={offline ? `${label}. ${OFFLINE_SYNC_TEXT}` : `${label}. Syncing now.`} testID="sync-pill"
-        style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line,
-          paddingHorizontal: space.md, paddingVertical: 6, maxWidth: 340, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 3 }}>
+        style={{ flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.glass, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.glassBorder,
+          paddingHorizontal: space.md, paddingVertical: 6, maxWidth: 340, shadowColor: "#000", shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 }}>
         <Icon name={offline ? "wifi-off" : "refresh-cw"} size={14} color={offline ? colors.warn : colors.brand} />
         <View style={{ flexShrink: 1 }}>
-          <Text style={{ color: colors.fg, fontSize: 13, fontWeight: "600" }}>{label}</Text>
-          {offline ? <Text style={{ color: colors.subtle, fontSize: 12 }}>{OFFLINE_SYNC_TEXT}</Text> : null}
+          <Text style={{ color: colors.fg, fontSize: 12.5, fontWeight: "600" }}>{label}</Text>
+          {offline ? <Text style={{ color: colors.subtle, fontSize: 11.5 }}>{OFFLINE_SYNC_TEXT}</Text> : null}
         </View>
       </View>
     </View>

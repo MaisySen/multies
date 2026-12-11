@@ -1,9 +1,12 @@
-/** M3 (1.10.11): small shared pieces for the new native screens: a progress bar, a problem state and a list header. */
-import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+/** M3 / 1.13.0: shared chrome pieces with spring progress bar & tactile glass headers. */
+import { useEffect, type ReactNode } from "react";
+import { Text, View } from "react-native";
 import { router, Stack } from "expo-router";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, EmptyState, Icon } from "@/components/ui";
+import { SpringPressable } from "@/components/motion";
+import { SPRINGS, useReduceMotion } from "@/lib/motion";
 import { noAccess } from "@/lib/contacts-queries";
 import { colors, font, radius, space } from "@/theme";
 import { tr } from "@/i18n";
@@ -11,10 +14,20 @@ import { tr } from "@/i18n";
 export function ProgressBar({ value, tone = "brand", label }: { value: number; tone?: "brand" | "ok" | "warn" | "bad"; label?: string }) {
   const v = Math.max(0, Math.min(100, Math.round(value)));
   const fill = tone === "ok" ? colors.ok : tone === "warn" ? colors.warn : tone === "bad" ? colors.bad : colors.brand;
+  const reduce = useReduceMotion();
+  const pct = useSharedValue(v);
+
+  useEffect(() => {
+    if (reduce || process.env.NODE_ENV === "test") pct.value = v;
+    else pct.value = withSpring(v, SPRINGS.gentle);
+  }, [v, reduce, pct]);
+
+  const fillStyle = useAnimatedStyle(() => ({ width: `${pct.value}%` }));
+
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: v }}
       style={{ height: 6, borderRadius: radius.pill, backgroundColor: colors.elevated, overflow: "hidden" }}>
-      <View style={{ width: `${v}%`, height: 6, borderRadius: radius.pill, backgroundColor: fill }} />
+      <Animated.View style={[{ height: 6, borderRadius: radius.pill, backgroundColor: fill }, fillStyle]} />
     </View>
   );
 }
@@ -31,7 +44,7 @@ export function Problem({ q, what, testID }: { q: { error: unknown; refetch: () 
 export function ListHeader({ title, right }: { title: string; right?: string }) {
   return (
     <View accessibilityRole="header" style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xs }}>
-      <Text style={[font.tiny, { fontWeight: "600", color: colors.muted }]}>{title.toUpperCase()}</Text>
+      <Text style={[font.tiny, { fontWeight: "700", color: colors.subtle, letterSpacing: 0.6 }]}>{title.toUpperCase()}</Text>
       {right ? <Text style={[font.tiny, { color: colors.muted }]}>{right}</Text> : null}
     </View>
   );
@@ -43,9 +56,7 @@ function canGoBack(): boolean {
 }
 
 /**
- * M3 (1.10.11): one header for app screens pushed over the tabs, the same on iPhone, Android and the web build: a back
- * chevron (or Home when the screen was opened straight from a link or a notification, so there is always a way out),
- * then the large title in the same type as the tab screens (Mail, More). Swipe back still works on iPhone.
+ * M3 / 1.13.0: unified stack header with tactile spring back control and clean editorial large title.
  */
 export function ScreenHeader({ title, right, back = tr("m.common.back"), fallbackRoute = "/today", testID }: { title: string; right?: ReactNode; back?: string; fallbackRoute?: string; testID?: string }) {
   const insets = useSafeAreaInsets();
@@ -55,12 +66,13 @@ export function ScreenHeader({ title, right, back = tr("m.common.back"), fallbac
       <Stack.Screen options={{ headerShown: false, title }} />
       <View style={{ paddingTop: insets.top, backgroundColor: colors.bg }} testID={testID ?? "screen-header"}>
         <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: space.xs }}>
-          <Pressable testID="screen-back" accessibilityRole="button" accessibilityLabel={pushed ? tr("m.common.back_to_back", { back: back === tr("m.common.back") || back === "Back" ? "the previous screen" : back }) : fallbackRoute === "/more" ? back : tr("m.m3x.back_today")}
+          <SpringPressable testID="screen-back" haptic="tick" scaleTo={0.94} accessibilityRole="button"
+            accessibilityLabel={pushed ? tr("m.common.back_to_back", { back: back === tr("m.common.back") || back === "Back" ? "the previous screen" : back }) : fallbackRoute === "/more" ? back : tr("m.m3x.back_today")}
             onPress={() => { if (pushed) router.back(); else router.replace(fallbackRoute as never); }} hitSlop={8}
-            style={({ pressed }) => ({ minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", gap: 2, paddingRight: space.sm, opacity: pressed ? 0.5 : 1 })}>
-            <Icon name={pushed ? "chevron-left" : fallbackRoute === "/more" ? "chevron-left" : "home"} size={pushed || fallbackRoute === "/more" ? 26 : 20} color={colors.brand} />
-            <Text style={{ color: colors.brand, fontSize: 17, marginLeft: pushed || fallbackRoute === "/more" ? 0 : 4 }}>{pushed || fallbackRoute === "/more" ? back : tr("m.common.today")}</Text>
-          </Pressable>
+            style={{ minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: space.xs }}>
+            <Icon name={pushed ? "chevron-left" : fallbackRoute === "/more" ? "chevron-left" : "home"} size={pushed || fallbackRoute === "/more" ? 24 : 20} color={colors.brand} />
+            <Text style={{ color: colors.brand, fontSize: 16.5, fontWeight: "500", marginLeft: pushed || fallbackRoute === "/more" ? 0 : 4 }}>{pushed || fallbackRoute === "/more" ? back : tr("m.common.today")}</Text>
+          </SpringPressable>
           <View style={{ flex: 1 }} />
           {right ? <View style={{ flexDirection: "row", alignItems: "center", paddingRight: space.sm }}>{right}</View> : null}
         </View>

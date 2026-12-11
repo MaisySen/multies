@@ -15,6 +15,7 @@ import { SAMPLE_ONLY } from "@/config";
 import { tr } from "@/i18n";
 import { colors, scheme, mode as themeMode } from "@/theme";
 import { useReduceMotion } from "@/lib/motion";
+import { LaunchCurtain } from "@/components/motion";
 import { HeldSendBar } from "@/components/held-send-bar";
 import { OtaProvider, recordOtaScreen } from "@/lib/ota/provider";
 import { AppErrorBoundary } from "@/components/error-boundary";
@@ -73,7 +74,7 @@ function Navigator({ client }: { client: QueryClient }) {
     }
   }, [status, pathname]);
   useEffect(() => { if (pathname) recordOtaScreen(pathname); }, [pathname]);
-  useEffect(() => { if (status !== "loading") SplashScreen.hideAsync().catch(() => {}); }, [status]);
+  useEffect(() => { SplashScreen.hideAsync().catch(() => {}); }, []);
   // Never show one account's mail to another session.
   useEffect(() => { client.clear(); }, [mode, status === "signedOut", client]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -93,14 +94,15 @@ function Navigator({ client }: { client: QueryClient }) {
     return () => sub.remove();
   }, [status]);
 
-  if (status === "loading") return null;
   const signedIn = status === "signedIn";
   return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    {status === "loading" ? null : (
     <>
     <Stack screenOptions={{
       headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.fg, headerTitleStyle: { color: colors.fg },
       contentStyle: { backgroundColor: colors.bg }, headerShadowVisible: false, headerBackButtonDisplayMode: "minimal",
-      animation: reduceMotion ? "none" : "default",
+      animation: reduceMotion ? "none" : "ios_from_right",
     }}>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
@@ -219,5 +221,8 @@ function Navigator({ client }: { client: QueryClient }) {
     {signedIn && lock.locked ? <LockScreen onUnlock={lock.unlock} settings={lock.settings} /> : null}
     {signedIn && lock.covered ? <PrivacyCover /> : null}
     </>
+    )}
+    <LaunchCurtain ready={status !== "loading"} />
+    </View>
   );
 }

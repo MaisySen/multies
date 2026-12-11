@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { Avatar, Badge, Icon, IconButton, type IconName } from "@/components/ui";
+import { IconFrame, SpringPressable } from "@/components/motion";
 import { API_BASE } from "@/config";
 import { bytes } from "@/lib/format";
 import { CHAT_FILES_PER_MESSAGE, linkStillGood, pickChatFiles, progressLabel, sendErrorText, toOutgoing, type OutgoingFile, type PickedFile } from "@/lib/chat-files";
@@ -81,17 +82,16 @@ export function CallCard({ call, authorName }: { call: { path: string; joinUrl: 
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.brandFill, alignItems: "center", justifyContent: "center" }}>
-          <Icon name="video" size={16} color={colors.brandFg} />
-        </View>
+        <IconFrame icon="video" tone="brand" size={34} />
         <View style={{ flex: 1 }}>
           <Text style={{ color: colors.fg, fontSize: 15, fontWeight: "700" }}>Video call</Text>
           <Text style={font.tiny}>Started by {authorName}</Text>
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <Pressable
+        <SpringPressable
           onPress={() => { tick(); void openMeeting(call.joinUrl); }}
+          scaleTo={0.96}
           accessibilityRole="button"
           accessibilityLabel="Join call"
           testID="chat-call-join"
@@ -100,14 +100,14 @@ export function CallCard({ call, authorName }: { call: { path: string; joinUrl: 
             alignItems: "center",
             gap: 6,
             minHeight: 40,
-            paddingHorizontal: 14,
+            paddingHorizontal: 16,
             borderRadius: radius.pill,
             backgroundColor: pressed ? colors.hover : colors.brandFill,
           })}
         >
           <Icon name="video" size={15} color={colors.brandFg} />
           <Text style={{ color: colors.brandFg, fontSize: 14, fontWeight: "700" }}>Join call</Text>
-        </Pressable>
+        </SpringPressable>
         {call.guestUrl ? (
           <Pressable
             onPress={copyGuest}

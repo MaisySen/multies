@@ -1,28 +1,71 @@
-import { useEffect, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, Text, View } from "react-native";
-import { useReduceMotion } from "@/lib/motion";
-import type { PendingAction } from "@/lib/swipe";
-import { colors, motion, radius, space } from "@/theme";
+import { useEffect } from "react";
+import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { SPRINGS, useReduceMotion } from "@/lib/motion";
+import { UNDO_WINDOW_MS, type PendingAction } from "@/lib/swipe";
+import { SpringPressable } from "./motion";
+import { colors, radius, shadow, space } from "@/theme";
 
-/** R31: "Archived. Undo" at the bottom of a list while a swiped action waits to run. */
-export function UndoToast({ pending, onUndo, bottom = space.lg }: { pending: PendingAction | null; onUndo: (key: string) => void; bottom?: number }) {
+/** R31 / 1.13.0: Spring Undo capsule floating cleanly above the tab dock with live countdown progress. */
+export function UndoToast({ pending, onUndo, bottom = space.lg + 82 }: { pending: PendingAction | null; onUndo: (key: string) => void; bottom?: number }) {
   const reduce = useReduceMotion();
-  const [y] = useState(() => new Animated.Value(0));
+  const skip = reduce || process.env.NODE_ENV === "test";
+  const progress = useSharedValue(1);
+  const ty = useSharedValue(skip ? 0 : 18);
+  const opacity = useSharedValue(skip ? 1 : 0);
+
   useEffect(() => {
-    if (pending) AccessibilityInfo.announceForAccessibility?.(`${pending.label}. Undo is available.`);
-    Animated.timing(y, { toValue: pending ? 1 : 0, duration: reduce ? 0 : motion.fast, useNativeDriver: true }).start();
-  }, [pending, reduce, y]);
+    if (!pending) return;
+    AccessibilityInfo.announceForAccessibility?.(`${pending.label}. Undo is available.`);
+    if (skip) {
+      progress.value = 1;
+      ty.value = 0;
+      opacity.value = 1;
+      return;
+    }
+    ty.value = 18;
+    opacity.value = 0;
+    progress.value = 1;
+    opacity.value = withTiming(1, { duration: 160 });
+    ty.value = withSpring(0, SPRINGS.snappy);
+    progress.value = withTiming(0, { duration: UNDO_WINDOW_MS });
+  }, [pending, skip, progress, ty, opacity]);
+
+  const wrapStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: ty.value }],
+  }));
+  const barStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(100, progress.value * 100))}%`,
+  }));
+
   if (!pending) return null;
+
   return (
-    <Animated.View pointerEvents="box-none" style={{ position: "absolute", left: space.lg, right: space.lg, bottom, opacity: y, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
-      <View accessibilityLiveRegion="polite" testID="undo-toast"
-        style={{ flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: colors.fg, borderRadius: radius.lg, paddingLeft: space.lg, paddingRight: space.sm, minHeight: 48,
-          shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 }}>
-        <Text style={{ color: colors.bg, fontSize: 15, flex: 1 }} numberOfLines={1}>{pending.label}</Text>
-        <Pressable onPress={() => onUndo(pending.key)} accessibilityRole="button" accessibilityLabel="Undo" testID="undo"
-          style={({ pressed }) => ({ paddingHorizontal: space.md, minHeight: 40, justifyContent: "center", borderRadius: radius.md, opacity: pressed ? 0.6 : 1 })}>
-          <Text style={{ color: colors.brand, fontSize: 15, fontWeight: "700" }}>Undo</Text>
-        </Pressable>
+    <Animated.View pointerEvents="box-none" style={[{ position: "absolute", left: space.lg, right: space.lg, bottom }, wrapStyle]}>
+      <View
+        accessibilityLiveRegion="polite"
+        testID="undo-toast"
+        style={{
+          backgroundColor: colors.fg,
+          borderRadius: radius.lg,
+          overflow: "hidden",
+          ...shadow,
+          shadowOpacity: 0.28,
+          shadowRadius: 16,
+          elevation: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingLeft: space.lg, paddingRight: space.sm, minHeight: 50 }}>
+          <Text style={{ color: colors.bg, fontSize: 14.5, fontWeight: "500", flex: 1 }} numberOfLines={1}>{pending.label}</Text>
+          <SpringPressable onPress={() => onUndo(pending.key)} haptic="tick" scaleTo={0.94} accessibilityRole="button" accessibilityLabel="Undo" testID="undo"
+            style={{ paddingHorizontal: space.md, minHeight: 38, justifyContent: "center", borderRadius: radius.md }}>
+            <Text style={{ color: colors.brand, fontSize: 14.5, fontWeight: "700" }}>Undo</Text>
+          </SpringPressable>
+        </View>
+        <View style={{ height: 2, backgroundColor: "rgba(128,128,128,0.22)" }}>
+          <Animated.View style={[{ height: 2, backgroundColor: colors.brand }, barStyle]} />
+        </View>
       </View>
     </Animated.View>
   );

@@ -29,7 +29,7 @@ interface SessionValue {
   me: Me | null;
   signIn(email: string, password: string): Promise<"done" | "twoFactor">;
   /** Signs in (or creates an account) on the Multies sign in page in the system browser. */
-  signInWithIdp(mode?: "signin" | "signup"): Promise<void>;
+  signInWithIdp(mode?: "signin" | "signup", connection?: string): Promise<void>;
   verifyTwoFactor(code: string, opts: { backup: boolean; trustDevice: boolean }): Promise<void>;
   startSample(): Promise<void>;
   signOut(): Promise<void>;
@@ -150,10 +150,10 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
       setMe(who); setStatus("signedIn");
       return "done";
     },
-    async signInWithIdp(mode = "signin") {
+    async signInWithIdp(mode = "signin", connection?: string) {
       setMode("live");
       jarRef.current = {};
-      const { idToken, nonce } = await signInAtIdp(mode);
+      const { idToken, nonce } = await signInAtIdp(mode, connection);
       const e = endpoints(live);
       await e.exchangeIdToken(idToken, nonce); // the session cookie lands in the SecureStore jar
       const who = await e.me();

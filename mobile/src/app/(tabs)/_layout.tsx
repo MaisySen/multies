@@ -1,22 +1,200 @@
-import { useEffect, useRef } from "react";
-import { AppState, Platform } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tabs } from "expo-router";
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useApprovals } from "@/lib/queries";
 import { setAppBadge } from "@/lib/badges";
 import { useBadges } from "@/lib/use-badges";
-import { BarBlur, chrome, hasBarBlur, withAlpha } from "@/components/chrome";
+import { hasBarBlur, withAlpha } from "@/components/chrome";
 import { CommandSheet } from "@/components/command-sheet";
 import { SyncPill, useCommandQueueRunner } from "@/components/sync-pill";
 import { openCommandSheet } from "@/lib/command-sheet-store";
-import { tick } from "@/lib/haptics";
+import { nativeBlur } from "@/lib/native-modules";
+import { SPRINGS, useReduceMotion } from "@/lib/motion";
+import { thud, tick } from "@/lib/haptics";
 import { notifyApprovals } from "@/lib/push";
 import { FEATURES } from "@/config";
-import { colors } from "@/theme";
+import { colors, radius, scheme, shadow } from "@/theme";
 import { tr } from "@/i18n";
 import { capBadge, groupCount } from "@/lib/numbers";
 import { useQuickActions } from "@/lib/native-features";
+
+const DOCK_TABS = new Set(["today", "inbox", "chat", "tasks", "more"]);
+
+type TabRoute = { key: string; name: string };
+type TabDescriptor = {
+  options: {
+    title?: string;
+    tabBarIcon?: (props: { color: string; focused: boolean; size: number }) => React.ReactNode;
+    tabBarBadge?: string | number;
+    tabBarAccessibilityLabel?: string;
+  };
+};
+
+export interface FloatingTabBarProps {
+  state: { routes: TabRoute[]; index: number };
+  descriptors: Record<string, TabDescriptor>;
+  navigation: {
+    navigate: (name: string) => void;
+    emit: (e: { type: string; target: string; canPreventDefault?: boolean }) => { defaultPrevented?: boolean };
+  };
+}
+
+/**
+ * 1.13.0 Floating Frosted Glass Tab Dock with sliding UI-thread spring active indicator,
+ * tactile icon micro-bounce, compact numeric capsules, and long-press Spotlight command palette.
+ */
+export function FloatingTabBar({ state, descriptors, navigation }: FloatingTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const reduce = useReduceMotion();
+  const skipAnim = reduce || process.env.NODE_ENV === "test";
+  const [barW, setBarW] = useState(0);
+
+  const visibleRoutes = state.routes.filter((r) => DOCK_TABS.has(r.name) && (r.name !== "tasks" || FEATURES.tasks));
+  const activeKey = state.routes[state.index]?.key;
+  const activeIdx = Math.max(0, visibleRoutes.findIndex((r) => r.key === activeKey));
+  const tabW = barW > 12 && visibleRoutes.length > 0 ? (barW - 12) / visibleRoutes.length : 0;
+
+  const pillX = useSharedValue(activeIdx * tabW);
+  useEffect(() => {
+    if (!tabW) return;
+    if (skipAnim) pillX.value = activeIdx * tabW;
+    else pillX.value = withSpring(activeIdx * tabW, SPRINGS.snappy);
+  }, [activeIdx, tabW, skipAnim, pillX]);
+
+  const pillStyle = useAnimatedStyle(() => ({
+    width: tabW,
+    transform: [{ translateX: pillX.value }],
+  }));
+
+  const B = hasBarBlur() ? nativeBlur() : null;
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[fb.outer, { bottom: Math.max(insets.bottom, 10) }]}
+    >
+      <View
+        testID="floating-tab-bar"
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (Math.abs(w - barW) > 1) setBarW(w);
+        }}
+        style={[
+          fb.dock,
+          {
+            backgroundColor: B ? withAlpha(colors.surface, scheme === "dark" ? 0.58 : 0.68) : colors.glass,
+            borderColor: colors.glassBorder,
+          },
+        ]}
+      >
+        {B ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <B.BlurView intensity={75} tint={scheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"} style={StyleSheet.absoluteFill} />
+          </View>
+        ) : null}
+
+        {tabW > 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              fb.activePill,
+              {
+                backgroundColor: colors.brandSoft,
+                borderColor: withAlpha(colors.brand, scheme === "dark" ? 0.25 : 0.16),
+              },
+              pillStyle,
+            ]}
+          />
+        ) : null}
+
+        {visibleRoutes.map((route) => {
+          const desc = descriptors[route.key];
+          const opts = desc?.options ?? {};
+          const focused = route.key === activeKey;
+          const badge = opts.tabBarBadge;
+          return (
+            <DockItem
+              key={route.key}
+              name={route.name}
+              label={opts.title ?? route.name}
+              focused={focused}
+              badge={badge}
+              a11yLabel={opts.tabBarAccessibilityLabel ?? opts.title ?? route.name}
+              renderIcon={(color) => opts.tabBarIcon?.({ color, focused, size: 22 })}
+              onPress={() => {
+                tick();
+                const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+              }}
+              onLongPress={() => {
+                thud();
+                openCommandSheet();
+              }}
+            />
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function DockItem({
+  name, label, focused, badge, a11yLabel, renderIcon, onPress, onLongPress,
+}: {
+  name: string;
+  label: string;
+  focused: boolean;
+  badge?: string | number;
+  a11yLabel: string;
+  renderIcon: (color: string) => React.ReactNode;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const reduce = useReduceMotion();
+  const skip = reduce || process.env.NODE_ENV === "test";
+  const bounce = useSharedValue(1);
+
+  useEffect(() => {
+    if (!focused || skip) return;
+    bounce.value = withSequence(
+      withSpring(0.86, SPRINGS.snappy),
+      withSpring(1.08, SPRINGS.snappy),
+      withSpring(1, SPRINGS.snappy),
+    );
+  }, [focused, skip, bounce]);
+
+  const iconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: bounce.value }],
+  }));
+
+  const tint = focused ? colors.brand : colors.subtle;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: focused }}
+      accessibilityLabel={a11yLabel}
+      testID={`tab-${name}`}
+      style={fb.item}
+    >
+      <Animated.View style={[fb.iconWrap, iconStyle]}>
+        {renderIcon(tint)}
+        {badge !== undefined && badge !== null && badge !== "" ? (
+          <View style={[fb.badge, { backgroundColor: colors.badge, borderColor: colors.surface }]}>
+            <Text style={fb.badgeText} numberOfLines={1}>{badge}</Text>
+          </View>
+        ) : null}
+      </Animated.View>
+      <Text style={[fb.label, { color: tint, fontWeight: focused ? "700" : "500" }]} numberOfLines={1}>{label}</Text>
+    </Pressable>
+  );
+}
 
 export default function TabsLayout() {
   const pending = useApprovals("pending");
@@ -25,7 +203,7 @@ export default function TabsLayout() {
   const due = FEATURES.tasks ? b.tasks : 0;
   const iconTotal = b.icon;
   useEffect(() => { setAppBadge(iconTotal); }, [iconTotal]);
-  // R34: a push that arrives while the app is open refreshes the counts at once.
+
   const qc = useQueryClient();
   useEffect(() => {
     if (Platform.OS === "web") return;
@@ -34,12 +212,9 @@ export default function TabsLayout() {
     const sub = N.addNotificationReceivedListener?.(() => { qc.invalidateQueries({ queryKey: keys.counts }); });
     return () => sub?.remove?.();
   }, [qc]);
-  // R33: offline edits wait in a command queue and sync when the connection is back.
   useCommandQueueRunner();
-  // R37: app icon quick actions (New task, Compose, Search, Inbox) on 1.10.0 builds.
   useQuickActions();
 
-  // A local alert when a new approval arrives while the app is in the background but still alive.
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!pending.data) return;
@@ -54,33 +229,24 @@ export default function TabsLayout() {
   return (
     <>
     <Tabs
-      // R31: a long-press on any tab opens the command sheet.
-      screenListeners={{ tabPress: () => { tick(); }, tabLongPress: () => { tick(); openCommandSheet(); } }}
+      tabBar={(props) => <FloatingTabBar {...(props as unknown as FloatingTabBarProps)} />}
       screenOptions={{
-      headerShown: false,
-      headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.fg, headerShadowVisible: false,
-      // R34: translucent bar with a hairline edge. R37: real blur material on iOS 1.10.0 builds.
-      tabBarStyle: hasBarBlur() ? { ...chrome.tabBar, backgroundColor: withAlpha(colors.surface, 0.55) } : chrome.tabBar,
-      tabBarBackground: hasBarBlur() ? () => <BarBlur /> : undefined,
-      tabBarLabelStyle: { fontSize: 10, fontWeight: "500", letterSpacing: 0.1 },
-      tabBarActiveTintColor: colors.brand, tabBarInactiveTintColor: colors.subtle,
-      tabBarBadgeStyle: { backgroundColor: colors.badge, color: "#FFFFFF", fontWeight: "600", fontSize: 11, fontVariant: ["tabular-nums"] },
-      sceneStyle: { backgroundColor: colors.bg },
-    }}>
-      <Tabs.Screen name="today" options={{ title: tr("m.tabs.today"), tabBarIcon: ({ color, focused }) => <Icon name="today" size={25} filled={focused} color={color as string} />,
+        headerShown: false,
+        animation: "fade",
+        sceneStyle: { backgroundColor: colors.bg },
+      }}
+    >
+      <Tabs.Screen name="today" options={{ title: tr("m.tabs.today"), tabBarIcon: ({ color, focused }) => <Icon name="today" size={22} filled={focused} color={color as string} />,
         tabBarBadge: capBadge(waiting) ?? undefined, tabBarAccessibilityLabel: waiting ? tr("m.tabs.today_approvals", { count: waiting }) : tr("m.tabs.today") }} />
-      <Tabs.Screen name="inbox" options={{ title: tr("nav.inbox"), tabBarIcon: ({ color, focused }) => <Icon name="inbox" size={25} filled={focused} color={color as string} />, tabBarBadge: capBadge(unread) ?? undefined, tabBarAccessibilityLabel: unread ? tr("m.tabs.inbox_unread", { count: groupCount(unread) }) : tr("nav.inbox") }} />
-      <Tabs.Screen name="approvals" options={{ title: tr("nav.approvals"), href: null, tabBarIcon: ({ color, focused }) => <Icon name="approvals" size={25} filled={focused} color={color as string} />, tabBarBadge: capBadge(waiting) ?? undefined, tabBarAccessibilityLabel: waiting ? tr("m.tabs.approvals_waiting", { count: waiting }) : tr("nav.approvals") }} />
-      <Tabs.Screen name="chat" options={{ title: tr("nav.chat"), tabBarIcon: ({ color, focused }) => <Icon name="chat" size={25} filled={focused} color={color as string} />, tabBarBadge: capBadge(chatUnread) ?? undefined,
+      <Tabs.Screen name="inbox" options={{ title: tr("nav.inbox"), tabBarIcon: ({ color, focused }) => <Icon name="inbox" size={22} filled={focused} color={color as string} />, tabBarBadge: capBadge(unread) ?? undefined, tabBarAccessibilityLabel: unread ? tr("m.tabs.inbox_unread", { count: groupCount(unread) }) : tr("nav.inbox") }} />
+      <Tabs.Screen name="approvals" options={{ title: tr("nav.approvals"), href: null, tabBarIcon: ({ color, focused }) => <Icon name="approvals" size={22} filled={focused} color={color as string} />, tabBarBadge: capBadge(waiting) ?? undefined, tabBarAccessibilityLabel: waiting ? tr("m.tabs.approvals_waiting", { count: waiting }) : tr("nav.approvals") }} />
+      <Tabs.Screen name="chat" options={{ title: tr("nav.chat"), tabBarIcon: ({ color, focused }) => <Icon name="chat" size={22} filled={focused} color={color as string} />, tabBarBadge: capBadge(chatUnread) ?? undefined,
         tabBarAccessibilityLabel: chatUnread ? [tr("m.tabs.chat_unread", { count: groupCount(chatUnread) }), chatMentions ? tr("m.tabs.mentions", { count: chatMentions }) : ""].filter(Boolean).join(", ") : tr("nav.chat") }} />
-      {/* M3 (1.10.11): five tabs. Activity is the same inbox as the bell on Today, so it left the bar (still a route for old links). */}
-      <Tabs.Screen name="activity" options={{ title: tr("nav.activity"), href: null, tabBarIcon: ({ color, focused }) => <Icon name="bell" size={25} filled={focused} color={color as string} />, tabBarBadge: capBadge(activity) ?? undefined,
+      <Tabs.Screen name="activity" options={{ title: tr("nav.activity"), href: null, tabBarIcon: ({ color, focused }) => <Icon name="bell" size={22} filled={focused} color={color as string} />, tabBarBadge: capBadge(activity) ?? undefined,
         tabBarAccessibilityLabel: activity ? tr("m.tabs.activity_unread", { count: groupCount(activity) }) : tr("nav.activity") }} />
-      <Tabs.Screen name="tasks" options={{ title: tr("nav.tasks"), href: FEATURES.tasks ? undefined : null, tabBarIcon: ({ color, focused }) => <Icon name="tasks" size={25} filled={focused} color={color as string} />,
+      <Tabs.Screen name="tasks" options={{ title: tr("nav.tasks"), href: FEATURES.tasks ? undefined : null, tabBarIcon: ({ color, focused }) => <Icon name="tasks" size={22} filled={focused} color={color as string} />,
         tabBarBadge: capBadge(due) ?? undefined, tabBarAccessibilityLabel: due ? tr("m.tabs.tasks_due", { count: groupCount(due) }) : tr("nav.tasks") }} />
-      {/* M2 (1.10.10): More (the web's menu sections as a grid) takes the last tab, as on the web for phones. Settings is a
-          stack screen of its own (src/app/settings.tsx), opened from More > Settings or any link to /settings. */}
-      <Tabs.Screen name="more" options={{ title: tr("nav.more"), tabBarIcon: ({ color, focused }) => <Icon name="more" size={25} filled={focused} color={color as string} />,
+      <Tabs.Screen name="more" options={{ title: tr("nav.more"), tabBarIcon: ({ color, focused }) => <Icon name="more" size={22} filled={focused} color={color as string} />,
         tabBarAccessibilityLabel: tr("nav.more") }} />
     </Tabs>
     <SyncPill />
@@ -88,3 +254,75 @@ export default function TabsLayout() {
     </>
   );
 }
+
+const fb = StyleSheet.create({
+  outer: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    alignItems: "center",
+    zIndex: 50,
+  },
+  dock: {
+    width: "100%",
+    maxWidth: 520,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    borderRadius: 28,
+    borderWidth: 1,
+    overflow: "hidden",
+    ...shadow,
+    shadowOpacity: scheme === "dark" ? 0.45 : 0.14,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+  },
+  activePill: {
+    position: "absolute",
+    left: 6,
+    top: 5,
+    bottom: 5,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  item: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    paddingVertical: 4,
+    zIndex: 1,
+  },
+  iconWrap: {
+    position: "relative",
+    width: 28,
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -8,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: {
+    color: "#FFFFFF",
+    fontSize: 9.5,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  label: {
+    fontSize: 10,
+    letterSpacing: 0.1,
+  },
+});

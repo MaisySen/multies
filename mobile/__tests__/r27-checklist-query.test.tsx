@@ -197,6 +197,7 @@ describe("tasks list query box", () => {
     await wrap(<Tasks />);
     expect(await screen.findByText("Lodge the September quarter BAS")).toBeTruthy();
     expect(screen.getByText("2/5")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tasks-search-toggle"));
     await fireEvent.changeText(screen.getByTestId("task-query"), "label:wholesale");
     await fireEvent(screen.getByTestId("task-query"), "submitEditing");
     expect(await screen.findByText("Confirm Saturday wholesale order with Bondi Bakehouse")).toBeTruthy();
@@ -208,6 +209,7 @@ describe("tasks list query box", () => {
     const Tasks = require("@/app/(tabs)/tasks").default;
     await wrap(<Tasks />);
     expect(await screen.findByText("Compare fit out quotes for the Surry Hills kiosk")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tasks-search-toggle"));
     await fireEvent.press(screen.getByLabelText("Mine"));
     await waitFor(() => expect(screen.queryByText("Compare fit out quotes for the Surry Hills kiosk")).toBeNull());
     expect(screen.getByTestId("task-query").props.value).toBe("assignee:me");
@@ -220,6 +222,7 @@ describe("tasks list query box", () => {
     const Tasks = require("@/app/(tabs)/tasks").default;
     await wrap(<Tasks />);
     expect(await screen.findByText("Lodge the September quarter BAS")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tasks-search-toggle"));
     await fireEvent.changeText(screen.getByTestId("task-query"), "foo:bar");
     await fireEvent(screen.getByTestId("task-query"), "submitEditing");
     expect(await screen.findByTestId("task-query-error")).toBeTruthy();

@@ -3,6 +3,12 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.13.0 (Store build, Android versionCode 19 and iOS build 33), 12 Dec 2026
+
+- Flagship motion and obsidian porcelain design: smooth UI-thread scroll-linked collapsing headers, physics bottom sheets with pan-to-dismiss, animated task checkmarks, floating frosted glass tab dock, and tonal icon frames across the entire app.
+- Cleaner navigation and direct sign-in: scope and folder switcher sheets replacing scrolling filter bars in Tasks and Mail, one-tap Google and passkey sign-in, and Spotlight command search from Workspace Hub.
+- Full Production parity: live WhatsApp Coexistence, Channels Inbox, and Workspace AI available directly on Production with zero feature gating.
+
 ## 1.12.0 (Store build, Android versionCode 18 and iOS build 31), 11 Dec 2026
 
 - WhatsApp and Channels Inbox: read and reply to 1:1 WhatsApp Coexistence threads and linked-device group chats from More with live phone-echo and participant badges.
