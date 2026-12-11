@@ -1,10 +1,12 @@
 import { Alert, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Banner, Button, Card, EmptyState, Icon, Loading, Row } from "@/components/ui";
 import { RunStatusChip } from "@/components/runs";
 import { useRun } from "@/lib/run-queries";
 import { useCancelRun } from "@/lib/triage-queries";
 import { command, createHandlers } from "@/lib/commands";
+import { openAppPath } from "@/lib/web-open";
 import { success } from "@/lib/haptics";
 import { useOffline } from "@/lib/offline";
 import { blockOffline } from "@/lib/command-queue";
@@ -17,6 +19,7 @@ import { colors, font, radius, space } from "@/theme";
 
 /** R29: one agent run: who ran it, on which task, each step in order, and the result. R31: cancel while it runs. */
 export default function RunDetail() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useRun(id);
   const offline = useOffline();
@@ -25,7 +28,7 @@ export default function RunDetail() {
   const cancel = useCancelRun();
   const cancelTitle = command("run-cancel").title;
   const handlers = createHandlers({
-    navigate: (href) => router.push(href as never), openWeb: () => {},
+    navigate: (href) => router.push(href as never), openWeb: (path) => { void openAppPath(path); },
     cancelRun: (runId) => blockOffline(offline) ? undefined : Alert.alert("Cancel this run?", "The agent stops at its next step. What it already did stays.", [
       { text: "Keep running", style: "cancel" },
       { text: cancelTitle, style: "destructive", onPress: () => cancel.mutate(runId, {
@@ -44,7 +47,7 @@ export default function RunDetail() {
   }
   const r = q.data;
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl * 2 }}
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl * 2 }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="run-detail">
       <Stack.Screen options={{ title: "Run" }} />
       {offline ? <Banner text="You're offline. This is the copy saved on this phone." /> : null}

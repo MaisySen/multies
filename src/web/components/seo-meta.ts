@@ -86,7 +86,7 @@ export function metaFor(path: string): PageMeta {
   if (clean.startsWith("/report/")) return { title: "Make a report | Multies", description: "Report a concern safely and anonymously. You get a case number to follow up.", noindex: true };
   if (clean.startsWith("/data-request/")) return { title: "Data request | Multies", description: "Ask for a copy of your data, or for it to be deleted.", noindex: true };
   if (clean.startsWith("/fb/")) return { title: "Feedback board | Multies", description: "Share ideas, vote on what matters most and follow the roadmap on Multies.", noindex: true };
-  if (clean === "/app" || clean.startsWith("/app/") || clean.startsWith("/invite/") || clean.startsWith("/m/") || clean.startsWith("/g/") || clean === "/guest") {
+  if (clean === "/app" || clean.startsWith("/app/") || clean.startsWith("/web/") || clean.startsWith("/invite/") || clean.startsWith("/m/") || clean.startsWith("/g/") || clean === "/guest") {
     return { title: "Multies", description: DEFAULT.description, noindex: true };
   }
   if (clean.startsWith("/r/")) {

@@ -1,5 +1,6 @@
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { usePortfolio } from "@/lib/queries";
 import { useOffline } from "@/lib/offline";
@@ -9,13 +10,14 @@ import { colors, font, radius, space } from "@/theme";
 
 /** Every project at a glance: health, progress, overdue work, time logged and what is due next. Read only. */
 export default function Portfolio() {
+  const insets = useSafeAreaInsets();
   const q = usePortfolio();
   const offline = useOffline();
   if (q.isPending) return <Loading />;
   if (q.error) return <EmptyState icon="alert-circle" title="Couldn't load the portfolio" body={q.error.message} action={<Button label="Try again" variant="secondary" onPress={() => q.refetch()} />} />;
   const list = sortPortfolio(q.data.projects);
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl * 2 }}
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl * 2 }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="portfolio">
       {offline ? <Banner text="You're offline. This is the portfolio saved on this phone." /> : null}
       {list.length ? (

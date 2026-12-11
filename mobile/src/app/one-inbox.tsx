@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { Pill } from "@/components/mpar3-ui";
@@ -18,6 +19,7 @@ import { MobilePositionHoldStore } from "@/lib/position-holds";
  * has it off (404). Opening an item goes to its own screen in the app, or its web page.
  */
 export default function OneInbox() {
+  const insets = useSafeAreaInsets();
   const [lane, setLane] = useState<InboxLane>("important");
   const [view, setView] = useState<InboxView>("inbox");
   const scopeKey = `${lane}:${view}`;
@@ -63,7 +65,7 @@ export default function OneInbox() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="one-inbox-screen">
       <ScreenHeader title={tr("m.one.title")} back={tr("common.back")} />
       {q.error && isOff(q.error) ? <EmptyState icon="inbox" title={tr("m.one.off_title")} body={tr("m.one.off_body")} /> : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.md }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.md }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
           <Segmented value={lane} label={tr("m.one.lane")} onChange={(v) => { tick(); setLane(v); }} options={[
             { id: "important", label: counts?.importantUnread ? tr("m.one.important_n", { n: counts.importantUnread }) : tr("m.one.important") },
             { id: "noise", label: counts?.noiseUnread ? tr("m.one.noise_n", { n: counts.noiseUnread }) : tr("m.one.noise") },

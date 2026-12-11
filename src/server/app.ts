@@ -490,7 +490,7 @@ export function createApp(deps: Deps) {
     ].join("\n"));
   });
 
-  // Apple Universal Links & WebCredentials (Team B85KQRQZW7, Bundle au.fintex.multies; billing paths excluded per App Store 3.1.1).
+  // Apple Universal Links & WebCredentials (Team B85KQRQZW7, Bundle au.fintex.multies; billing & browser-owned routes excluded before /app/*).
   const appleAppSiteAssociation = {
     applinks: {
       details: [{
@@ -500,6 +500,21 @@ export function createApp(deps: Deps) {
           { "/": "/app/billing*", exclude: true },
           { "/": "/app/settings/billing*", exclude: true },
           { "/": "/checkout*", exclude: true },
+          { "/": "/auth/*", exclude: true },
+          { "/": "/web/*", exclude: true },
+          { "/": "/m/*", exclude: true },
+          { "/": "/r/*", exclude: true },
+          { "/": "/join*", exclude: true },
+          { "/": "/app/meetings*", exclude: true },
+          { "/": "/app/rooms*", exclude: true },
+          { "/": "/app/files", exclude: true },
+          { "/": "/app/tools/convert*", exclude: true },
+          { "/": "/app/tools/edit-pdf*", exclude: true },
+          { "/": "/app/tools/pdf-fix*", exclude: true },
+          { "/": "/app/settings/mail-archive*", exclude: true },
+          { "/": "/app/settings/data-requests*", exclude: true },
+          { "/": "/app/*", "?": { web: "1" }, exclude: true },
+          { "/": "/app/*", "?": { join: "1" }, exclude: true },
           { "/": "/app/*" },
           { "/": "/invite/*" },
         ],

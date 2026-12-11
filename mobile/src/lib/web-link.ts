@@ -16,6 +16,33 @@ export function resetWebLink() { linkMissingAt = 0; }
 
 const MAX_APP_PATH = 2048;
 
+/** Appends or preserves a query parameter before any #hash without creating double "??". */
+export function withQueryParam(url: string, key: string, value: string): string {
+  if (typeof url !== "string" || !url) return url;
+  const hashIdx = url.indexOf("#");
+  const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const hash = hashIdx >= 0 ? url.slice(hashIdx) : "";
+  const qIdx = base.indexOf("?");
+  if (qIdx >= 0) {
+    const query = base.slice(qIdx + 1);
+    const existing = query.split("&").some((part) => part.split("=")[0] === key);
+    if (existing) return url;
+    const sep = query.length > 0 && !query.endsWith("&") ? "&" : "";
+    return `${base}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`;
+  }
+  return `${base}?${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`;
+}
+
+/** Routes browser-owned /app paths through /web/app/... so iOS/Android Universal/App Links cannot bounce back. */
+export function browserBridgePath(path: string): string {
+  if (typeof path !== "string") return path;
+  if (path.startsWith("/web/app")) return path;
+  if (opensInSystemBrowser(path) && (path === "/app" || path.startsWith("/app/") || path.startsWith("/app?") || path.startsWith("/app#"))) {
+    return `/web${path}`;
+  }
+  return path;
+}
+
 /** Spaces, control characters (C0, DEL, C1) or a backslash anywhere. */
 function hasUnsafeChar(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
@@ -61,7 +88,7 @@ export function safeAppPath(p: string): string {
  */
 export async function signedInUrl(transport: Pick<Transport, "request">, path: string, base = API_BASE): Promise<string> {
   const next = safeAppPath(path);
-  const plain = `${base}${next}`;
+  const plain = `${base}${browserBridgePath(next)}`;
   if (linkMissingAt && Date.now() - linkMissingAt < LINK_MISSING_MS) return plain;
   try {
     const r = await transport.request<{ code?: string }>("POST", "/auth/mobile/web-link", { next });

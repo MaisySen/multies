@@ -64,7 +64,7 @@ export function ScreenHeader({ title, right, back = tr("m.common.back"), fallbac
           <View style={{ flex: 1 }} />
           {right ? <View style={{ flexDirection: "row", alignItems: "center", paddingRight: space.sm }}>{right}</View> : null}
         </View>
-        <Text style={[font.largeTitle, { paddingHorizontal: space.lg, paddingBottom: space.sm }]} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{title}</Text>
+        <Text style={[font.largeTitle, { paddingHorizontal: space.lg, paddingBottom: space.sm }]} accessibilityRole="header" numberOfLines={2} ellipsizeMode="tail">{title}</Text>
       </View>
     </>
   );

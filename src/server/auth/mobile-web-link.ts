@@ -57,7 +57,9 @@ export async function webLinkIdentifier(code: string): Promise<string> {
 export function safeNext(raw: unknown): string {
   const fallback = "/app";
   if (typeof raw !== "string" || !raw || raw.length > MAX_NEXT) return fallback;
-  if (raw !== "/app" && !raw.startsWith("/app/") && !raw.startsWith("/app?") && !raw.startsWith("/app#")) return fallback;
+  const isAppPrefix = raw === "/app" || raw.startsWith("/app/") || raw.startsWith("/app?") || raw.startsWith("/app#");
+  const isWebAppPrefix = raw === "/web/app" || raw.startsWith("/web/app/") || raw.startsWith("/web/app?") || raw.startsWith("/web/app#");
+  if (!isAppPrefix && !isWebAppPrefix) return fallback;
   // No control characters or spaces, no backslash, no protocol relative "//" anywhere, no scheme.
   if (hasUnsafeChar(raw)) return fallback;
   if (raw.includes("//")) return fallback;
@@ -77,13 +79,41 @@ export function safeNext(raw: unknown): string {
   try {
     const u = new URL(raw, "https://example.invalid");
     if (u.origin !== "https://example.invalid") return fallback;
-    if (u.pathname !== "/app" && !u.pathname.startsWith("/app/")) return fallback;
+    if (u.pathname !== "/app" && !u.pathname.startsWith("/app/") && u.pathname !== "/web/app" && !u.pathname.startsWith("/web/app/")) return fallback;
     const out = u.pathname + u.search + u.hash;
     if (out.includes("//") || out.includes("\\")) return fallback;
     return out;
   } catch {
     return fallback;
   }
+}
+
+const BROWSER_OWNED_PREFIXES = [
+  "/app/meetings",
+  "/app/rooms",
+  "/app/tools/convert",
+  "/app/tools/edit-pdf",
+  "/app/tools/pdf-fix",
+  "/app/settings/mail-archive",
+  "/app/settings/data-requests",
+];
+const BROWSER_OWNED_EXACT = ["/app/files"];
+
+/** True for /app paths that must stay in the mobile browser (WebRTC calls, downloads, exports). */
+export function isBrowserOwnedAppPath(path: string): boolean {
+  if (typeof path !== "string") return false;
+  const bare = path.split(/[?#]/)[0].replace(/\/+$/, "");
+  return (
+    BROWSER_OWNED_EXACT.includes(bare) ||
+    BROWSER_OWNED_PREFIXES.some((prefix) => bare === prefix || bare.startsWith(`${prefix}/`))
+  );
+}
+
+/** Routes browser-owned /app paths through /web/app/... so iOS/Android universal/app link caches cannot bounce them back. */
+export function browserSafeRedirectTarget(target: string): string {
+  if (target.startsWith("/web/app")) return target;
+  if (isBrowserOwnedAppPath(target)) return `/web${target}`;
+  return target;
 }
 
 interface Bound { u: string; o: string; m: string; c: number }
@@ -137,6 +167,7 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     const deps = c.var.deps;
     const { db } = deps;
     const target = safeNext(c.req.query("next"));
+    const redirectTarget = browserSafeRedirectTarget(target);
     const go = (to: string) => {
       const res = c.redirect(to, 302);
       res.headers.set("Referrer-Policy", "no-referrer");
@@ -176,7 +207,7 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     // the app asked for with ?account=kept, and the page says whose account this browser is using (accountKept).
     if (sessionCookieKey(c.req.raw.headers)) {
       const current = await authFor(deps).api.getSession({ headers: authHeaders(c.req.raw.headers, deps.config.mode === "production") }).catch(() => null);
-      if (current && current.user.id !== bound.u) return refuse("other_user", accountKept(target));
+      if (current && current.user.id !== bound.u) return refuse("other_user", accountKept(redirectTarget));
     }
     let headers: Headers;
     let sessionId: string;
@@ -196,6 +227,6 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     for (const sc of headers.getSetCookie()) c.header("Set-Cookie", sc, { append: true });
     markWorkspace(c, bound.o);
     deps.log?.info("auth.mobile_web_signed_in", { user: bound.u, org: bound.o });
-    return go(target);
+    return go(redirectTarget);
   });
 }

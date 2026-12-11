@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, Chip, EmptyState, Field, Icon, IconButton, Loading, Segmented } from "@/components/ui";
 import { ActionSheet } from "@/components/action-sheet";
 import { ConfirmSheet } from "@/components/social";
@@ -57,6 +58,7 @@ function Line({ icon, text }: { icon: "filter" | "zap" | "alert-circle" | "check
 }
 
 function RuleDetail({ rule, onEdit }: { rule: MailRule; onEdit: () => void }) {
+  const insets = useSafeAreaInsets();
   const runs = useMailRuleRuns(rule.id);
   const tabs = useInboxTabs();
   const mm = useMailMutations();
@@ -76,7 +78,7 @@ function RuleDetail({ rule, onEdit }: { rule: MailRule; onEdit: () => void }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: "Rule", headerRight: () => (!web ? <IconButton icon="edit-3" label="Edit rule" onPress={onEdit} testID="rule-edit-top" /> : null) }} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }} testID="rule-detail">
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }} testID="rule-detail">
         {offline ? <Banner text="You're offline. Showing the rule saved on this phone." /> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingTop: space.lg }}>
           <Text style={[font.title, { flex: 1, fontSize: 24 }]} accessibilityRole="header" selectable>{rule.name}</Text>
@@ -135,6 +137,7 @@ function RuleDetail({ rule, onEdit }: { rule: MailRule; onEdit: () => void }) {
 }
 
 function RuleForm({ rule, onDone }: { rule?: MailRule; onDone: () => void }) {
+  const insets = useSafeAreaInsets();
   const overview = useOverview();
   const tabs = useInboxTabs();
   const mm = useMailMutations();
@@ -190,7 +193,7 @@ function RuleForm({ rule, onDone }: { rule?: MailRule; onDone: () => void }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: rule ? "Edit rule" : "New rule", headerRight: undefined }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 64 }} keyboardShouldPersistTaps="handled" testID="rule-form">
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }} keyboardShouldPersistTaps="handled" testID="rule-form">
         {offline ? <Banner text="You're offline. Save when you're back online." /> : null}
         <Field label="Name" value={d.name} onChangeText={(name) => set({ name })} placeholder="For example, Invoices" maxLength={80} error={shown.name} testID="rule-name" returnKeyType="next" />
         {people.length > 1 ? (

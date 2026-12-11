@@ -31,13 +31,15 @@ function sessionCookie(res: Response): string | null {
 afterEach(() => vi.restoreAllMocks());
 
 describe("MH1 safe next", () => {
-  it("keeps relative paths inside the web app", () => {
+  it("keeps relative paths inside the web app and /web/app bridge", () => {
     expect(safeNext("/app")).toBe("/app");
     expect(safeNext("/app/docs")).toBe("/app/docs");
     expect(safeNext("/app/contacts/people?tab=all#top")).toBe("/app/contacts/people?tab=all#top");
+    expect(safeNext("/web/app/meetings/m1?join=1")).toBe("/web/app/meetings/m1?join=1");
   });
   it.each([
     ["missing", undefined], ["empty", ""], ["other path", "/admin"], ["prefix trick", "/application"], ["protocol relative", "//evil.example/app/"],
+    ["web non-app", "/web/admin"], ["web traversal", "/web/app/../admin"],
     ["double slash inside", "/app//evil.example"], ["scheme", "https://evil.example/app/x"], ["javascript scheme", "javascript:alert(1)"],
     ["backslash", "/app/\\evil.example"], ["leading backslash", "\\\\evil.example/app"], ["encoded slash", "/app/%2f%2fevil.example"],
     ["encoded backslash", "/app/%5cevil.example"], ["double encoded slash", "/app/%252f%252fevil.example"], ["tab", "/app/\tx"],
@@ -264,5 +266,14 @@ describe("MH1 app to web sign in handoff", () => {
       extra: { where: url },
     } as never);
     expect(JSON.stringify(e)).not.toContain(code);
+  });
+
+  it("redirects browser-owned call & file paths to /web/app/... so OS Universal/App Links never bounce back", async () => {
+    const { app, phone } = await setup();
+    const r = await phone.post("/api/auth/mobile/web-link", { next: "/app/meetings/mtg_1?join=1" });
+    const res = await open(app, `/auth/mobile/web?code=${r.body.code}&next=${encodeURIComponent("/app/meetings/mtg_1?join=1")}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/web/app/meetings/mtg_1?join=1");
+    expect(sessionCookie(res)).not.toBeNull();
   });
 });

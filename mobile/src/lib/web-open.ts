@@ -8,7 +8,7 @@ import { Alert, Linking } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import type { Transport } from "@/api/transport";
 import { API_BASE, FEATURES } from "@/config";
-import { appPathOf, inAppOptions, openInSystemBrowser, opensInSystemBrowser, signedInUrl } from "./web-link";
+import { appPathOf, browserBridgePath, inAppOptions, openInSystemBrowser, opensInSystemBrowser, signedInUrl } from "./web-link";
 import { router } from "expo-router";
 import { nativeRoute } from "./nav-menu";
 import { webTransport } from "./web-transport";
@@ -54,7 +54,7 @@ export async function openWebPage(transport: Pick<Transport, "request">, path: s
 }
 
 export { registerWebTransport } from "./web-transport";
-export { appPathOf, inAppOptions, openInSystemBrowser, opensInSystemBrowser, resetWebLink, safeAppPath, signedInUrl } from "./web-link";
+export { appPathOf, browserBridgePath, inAppOptions, openInSystemBrowser, opensInSystemBrowser, resetWebLink, safeAppPath, signedInUrl, withQueryParam } from "./web-link";
 
 /** Any page: the web app's own pages open signed in, anything else https opens inside the app. */
 export async function openWeb(urlOrPath: string): Promise<boolean> {
@@ -62,7 +62,7 @@ export async function openWeb(urlOrPath: string): Promise<boolean> {
   if (path) {
     const current = webTransport();
     if (current) return openWebPage(current, path);
-    const target = `${API_BASE}${path}`;
+    const target = `${API_BASE}${browserBridgePath(path)}`;
     return opensInSystemBrowser(path) ? openSystemOrAlert(target) : openInApp(target);
   }
   return openInApp(urlOrPath);

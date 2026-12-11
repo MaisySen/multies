@@ -5,6 +5,7 @@
  */
 import { Alert, Linking, Platform, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Footnote, LoadError, NoAccess, SmallIconButton } from "@/components/m1-work";
@@ -17,6 +18,7 @@ import { flagOn, useWebConfig } from "@/lib/web-config";
 import { colors, space } from "@/theme";
 
 export default function Visits() {
+  const insets = useSafeAreaInsets();
   const cfg = useWebConfig();
   const maps = flagOn(cfg.data, "maps");
   const q = useVisits(maps);
@@ -48,7 +50,7 @@ export default function Visits() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl, gap: space.md }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.md }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="visits">
       {header}
       {offline ? <View style={{ marginHorizontal: space.lg }}><Banner text="You're offline. Showing your saved plan." /></View> : null}

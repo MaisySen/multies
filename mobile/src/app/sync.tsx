@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Alert, Platform, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { Button, Loading, Segmented } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
@@ -18,6 +19,7 @@ import { flagOn, useWebConfig } from "@/lib/web-config";
 import { colors, font, radius, space, TOUCH } from "@/theme";
 
 export default function Sync() {
+  const insets = useSafeAreaInsets();
   const cfg = useWebConfig();
   const on = cfg.data ? flagOn(cfg.data, "davSync") : true;
   const list = useAppPasswords(on);
@@ -43,7 +45,7 @@ export default function Sync() {
   });
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.lg }}
       keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => { list.refetch(); }} />} testID="sync">
       {header}
       <View style={{ paddingHorizontal: space.lg }}>

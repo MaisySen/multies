@@ -4,6 +4,10 @@ import { linkLabel, linkSegments } from "../src/lib/mail-body";
 import { LinkedText } from "../src/components/linked-text";
 import { colors } from "../src/theme";
 
+jest.mock("expo-router", () => ({
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn() },
+}));
+
 // 1.9.11: the owner's screenshot (30 Oct 2026, a GitHub Actions mail on an iPhone in dark mode): the
 // addresses were plain white text, not tappable, and wrapped in the middle of a word.
 const GITHUB_MAIL = [
@@ -70,5 +74,16 @@ describe("links in the GitHub notification from the screenshot (1.9.11)", () => 
     expect(open).toHaveBeenCalledWith("https://github.com/MaisySen/nsw-transport-app/actions/runs/40926009018");
     // Plain text around the links stays plain (no colour of its own, so it takes the body colour).
     expect(screen.getByText(/Finished: 2026-10-29 18:00:17 UTC/)).not.toHaveStyle({ color: colors.brand });
+    open.mockRestore();
+  });
+
+  it("opens Multies meeting links via /web/app/...?join=1 in the system browser instead of raw /app/meetings/...", async () => {
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    const screen = await render(<Text testID="body"><LinkedText text="Join call: https://multies.si/app/meetings/mtg_1" testID="m" /></Text>);
+    const linksShown = screen.getAllByRole("link");
+    expect(linksShown).toHaveLength(1);
+    await fireEvent.press(linksShown[0]);
+    expect(open).toHaveBeenCalledWith("https://multies.si/web/app/meetings/mtg_1?join=1");
+    open.mockRestore();
   });
 });

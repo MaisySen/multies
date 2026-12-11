@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { useSession } from "@/lib/session";
@@ -17,6 +18,7 @@ const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", member: "
  * signed in on the phone was stuck in whichever one the sign in opened.
  */
 export default function Workspaces() {
+  const insets = useSafeAreaInsets();
   const { api, me, switchWorkspace } = useSession();
   const qc = useQueryClient();
   const waiting = useWaitingCount();
@@ -45,7 +47,7 @@ export default function Workspaces() {
   if (q.error) return <EmptyState icon="alert-circle" title="Couldn't load your workspaces" body={q.error.message} action={<Button label="Try again" variant="secondary" onPress={() => q.refetch()} />} />;
   const list = q.data.workspaces;
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: space.xxl }}
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: insets.bottom + space.xxl }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="workspaces">
       <Text style={[font.tiny, { textTransform: "uppercase", letterSpacing: 0.6, marginLeft: space.sm }]} accessibilityRole="header">
         {list.length === 1 ? "Your workspace" : `Your ${list.length} workspaces`}

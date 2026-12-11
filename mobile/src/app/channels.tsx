@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Card, EmptyState, Icon, Loading } from "@/components/ui";
 import { ScreenHeader } from "@/components/m3-ui";
 import { tick } from "@/lib/haptics";
@@ -8,6 +9,7 @@ import { colors, font, radius, space, TOUCH } from "@/theme";
 import { useChannelConversations, useChannelsStatus } from "@/lib/channels-queries";
 
 export default function ChannelsScreen() {
+  const insets = useSafeAreaInsets();
   const [search, setSearch] = useState("");
   const statusQ = useChannelsStatus();
   const listQ = useChannelConversations(search);
@@ -49,7 +51,7 @@ export default function ChannelsScreen() {
         />
       ) : (
         <ScrollView
-          contentContainerStyle={st.list}
+          contentContainerStyle={[st.list, { paddingBottom: insets.bottom + space.xxl }]}
           refreshControl={<RefreshControl refreshing={listQ.isRefetching} onRefresh={() => { void listQ.refetch(); void statusQ.refetch(); }} tintColor={colors.muted} />}
         >
           {convs.map((c) => (

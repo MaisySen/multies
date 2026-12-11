@@ -4,6 +4,7 @@
  */
 import { Alert, Linking, Platform, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Button, EmptyState, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { LoadError, NoAccess } from "@/components/m1-work";
@@ -17,6 +18,7 @@ async function openUrl(url: string, what: string) {
 }
 
 export default function ContactScreen() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useContact(id);
   const cfg = useWebConfig();
@@ -35,7 +37,7 @@ export default function ContactScreen() {
   const p = place.data;
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl, gap: space.lg }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); place.refetch(); }} />} testID="contact-detail">
       {header}
       <View style={{ alignItems: "center", gap: space.xs, paddingTop: space.xl, paddingHorizontal: space.lg }}>

@@ -8,3 +8,7 @@ import type { Transport } from "@/api/transport";
 let current: Pick<Transport, "request"> | null = null;
 export function registerWebTransport(t: Pick<Transport, "request"> | null) { current = t; }
 export const webTransport = () => current;
+
+let sampleMode = false;
+export function registerSampleMode(v: boolean) { sampleMode = v; }
+export const isSampleMode = () => sampleMode;

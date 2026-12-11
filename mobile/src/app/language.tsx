@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/m3-ui";
 import { InsetGroup } from "@/components/grouped";
 import { Choice } from "@/components/choice";
@@ -17,6 +18,7 @@ import { tick } from "@/lib/haptics";
  * when the app starts, so a change restarts the app at once.
  */
 export default function LanguageScreen() {
+  const insets = useSafeAreaInsets();
   const { mode } = useSession();
   const save = useSavePreferences();
   const [choice, setChoice] = useState<LangChoice>(savedChoice());
@@ -40,7 +42,7 @@ export default function LanguageScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="language-screen">
       <ScreenHeader title={tr("appearance.language")} back={tr("nav.settings")} />
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
         <InsetGroup footer={tr("m.language.hint")}>
           {options.map((o) => <Choice key={o.id} label={o.label} sub={o.sub} selected={choice === o.id} onPress={() => pick(o.id)} testID={`language-${o.id}`} />)}
         </InsetGroup>

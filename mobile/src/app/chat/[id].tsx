@@ -11,7 +11,7 @@ import { useChannelMessages, useChatChannel, useChatPeople, useEarlierMessages, 
 import { useOffline } from "@/lib/offline";
 import { blockOffline } from "@/lib/command-queue";
 import { tick } from "@/lib/haptics";
-import { openMeeting } from "@/lib/meetings";
+import { openMeeting, withJoinParam } from "@/lib/meetings";
 import { useSession } from "@/lib/session";
 import { channelTitle, memberId } from "@/lib/chat";
 import type { ChatMessage } from "@/api/types";
@@ -89,12 +89,16 @@ export default function ChannelScreen() {
   const [startingCall, setStartingCall] = useState(false);
   const startCall = async () => {
     if (!id || startingCall || blockOffline(offline)) return;
+    if (mode === "sample") {
+      Alert.alert("Sign in to start a call", "The sample workspace shows example chat. Sign in to start a live video call.");
+      return;
+    }
     tick();
     setStartingCall(true);
     try {
       const r = await api.startChannelCall(id);
       void feed.refetch();
-      await openMeeting(`${r.meeting.joinUrl}?join=1`);
+      await openMeeting(withJoinParam(r.meeting.joinUrl));
     } catch (e) {
       Alert.alert(tr("m.m3x.meeting_not_started"), (e as Error).message);
     } finally {
@@ -106,7 +110,7 @@ export default function ChannelScreen() {
     title,
     headerRight: (canStartCall || other) ? () => (
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        {canStartCall ? <IconButton icon="video" label={tr("m.meetings.start_meeting")} onPress={() => void startCall()} testID="chat-call" /> : null}
+        {canStartCall ? <IconButton icon="video" label={tr("m.meetings.start_meeting")} onPress={() => void startCall()} disabled={startingCall} testID="chat-call" /> : null}
         {other ? <IconButton icon="more" label={tr("m.chat.more_for_name", { name: other.name })} onPress={() => setPersonMenu(true)} testID="dm-more" /> : null}
       </View>
     ) : undefined,

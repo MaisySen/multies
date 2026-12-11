@@ -1,3 +1,4 @@
+import { API_BASE } from "@/config";
 import { ApiError } from "@/api/errors";
 import { viewOf } from "@/lib/triage";
 import { snoozeUntil, type SnoozePreset } from "@/lib/snooze";
@@ -245,7 +246,7 @@ export function chatRoute(chat: SampleChat, work: SampleWork, mail: Message[], m
       if (ch.archived) throw new ApiError(409, "archived", "This channel is archived. Unarchive it to start a call.");
       const meetingId = `mtg_call_${++chat.seq}`;
       const title = ch.kind === "dm" ? `Call with ${ch.name}` : `#${ch.name} call`;
-      const joinUrl = `https://multies.si/app/meetings/${meetingId}`;
+      const joinUrl = `${API_BASE}/app/meetings/${meetingId}`;
       const m: ChatMessage = {
         id: `cmsg_${++chat.seq}`, channelId: ch.id, parentId: null, author: author(ME), body: `Started a call. Join: ${joinUrl}`,
         mentions: [], links: [], attachments: [], replyCount: 0, lastReplyAt: null, editedAt: null, deleted: false, createdAt: now, updatedAt: now,

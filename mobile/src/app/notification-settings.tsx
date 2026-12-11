@@ -1,4 +1,5 @@
 import { ScrollView, Switch, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Loading, TILE, type IconName, type TileColor } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { tick } from "@/lib/haptics";
@@ -8,6 +9,7 @@ import { colors, space } from "@/theme";
 
 /** Per category: show it in the inbox, and send a push to this phone. */
 export default function NotificationSettings() {
+  const insets = useSafeAreaInsets();
   const q = useNotificationSettings();
   const save = useSaveNotificationSetting();
   if (q.isPending) return <Loading />;
@@ -16,7 +18,7 @@ export default function NotificationSettings() {
   const cats = orderedCategories(s);
   const flip = (category: (typeof cats)[number], key: "inApp" | "push", value: boolean) => { tick(); save.mutate({ category, key, value }); };
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: space.xxl * 2 }} testID="notification-settings">
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2 }} testID="notification-settings">
       {save.error ? <Banner tone="bad" icon="alert-circle" text={`Couldn't save: ${save.error.message}`} /> : null}
       {/* R36: inset grouped like iOS Settings: one row per category, two labelled switches on the right. */}
       <InsetGroup header="Categories" footer="In app shows it in your notifications inbox. Push also sends it to this phone, which needs notifications allowed in the phone's Settings.">

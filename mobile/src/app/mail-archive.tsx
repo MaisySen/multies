@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { Alert, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Footnote, LoadError, NoAccess, SearchBox } from "@/components/m1-work";
@@ -18,6 +19,7 @@ import { flagOn, useWebConfig } from "@/lib/web-config";
 import { colors, font, space } from "@/theme";
 
 export default function MailArchive() {
+  const insets = useSafeAreaInsets();
   const cfg = useWebConfig();
   const on = cfg.data ? flagOn(cfg.data, "mailArchive") : true;
   const policy = useArchivePolicy();
@@ -46,7 +48,7 @@ export default function MailArchive() {
   const live = holds.data ? activeHolds(holds.data.holds) : [];
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.lg }}
       keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={policy.isRefetching} onRefresh={() => { policy.refetch(); if (admin) { holds.refetch(); cases.refetch(); } }} />} testID="mail-archive">
       {header}

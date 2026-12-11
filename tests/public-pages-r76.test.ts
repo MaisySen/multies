@@ -53,6 +53,7 @@ describe("R76 public pages are fully wired", () => {
   it("unknown paths are not known pages, so the server answers 404", () => {
     for (const p of ["/developers/api", "/developers/nope", "/blog", "/help", "/pricing/x"]) expect(isKnownPage(p), p).toBe(false);
     expect(metaFor("/blog")).toBe(NOT_FOUND_META);
+    expect(metaFor("/web/app/meetings/m1").noindex).toBe(true);
   });
 
   it("the developer hub lists exactly the webhook events the server sends", () => {

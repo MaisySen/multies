@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Icon, TILE } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { tick, warning } from "@/lib/haptics";
@@ -8,6 +9,7 @@ import { useSession } from "@/lib/session";
 import { colors, font, space } from "@/theme";
 
 export default function TwoFactor() {
+  const insets = useSafeAreaInsets();
   const { verifyTwoFactor } = useSession();
   const [code, setCode] = useState("");
   const [backup, setBackup] = useState(false);
@@ -39,7 +41,7 @@ export default function TwoFactor() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingVertical: space.xl, maxWidth: 480, width: "100%", alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.xl, paddingBottom: insets.bottom + space.xxl, maxWidth: 480, width: "100%", alignSelf: "center" }} keyboardShouldPersistTaps="handled">
       {/* R36: the same hero and inset group as sign in and Settings. */}
       <View style={{ alignItems: "center", gap: space.sm, paddingHorizontal: space.xl, marginBottom: space.sm }}>
         <View style={{ width: 64, height: 64, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: TILE.green }}>

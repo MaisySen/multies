@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, Chip, Field, Icon, Segmented } from "@/components/ui";
 import { useConnectionActions, useConnectMailbox } from "@/lib/queries";
 import {
@@ -21,6 +22,7 @@ const SECURITY: { id: ConnectSecurity; label: string }[] = [{ id: "tls", label: 
  * screen only asks for a new password for a mailbox already connected.
  */
 export default function ConnectMailbox() {
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ reconnect?: string; verify?: string; email?: string; preset?: string }>();
   const reconnectId = params.reconnect;
   const startPreset = (params.preset && params.preset in CONNECT_PRESETS ? params.preset : presetForEmail(params.email ?? "") ?? "gmail") as ConnectPresetId;
@@ -80,7 +82,7 @@ export default function ConnectMailbox() {
     return (
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
         <Stack.Screen options={{ title: "Verify mailbox" }} />
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled" testID="connect-verify">
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled" testID="connect-verify">
           <Banner tone="warn" icon="mail" text={`Multies sent a 6-digit verification code to ${verifying.email}. Enter it below to finish connecting this mailbox.`} />
           <Field
             label="6-digit verification code"
@@ -151,7 +153,7 @@ export default function ConnectMailbox() {
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: reconnectId ? "Reconnect" : "Connect your email" }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl * 2 }} keyboardShouldPersistTaps="handled" testID="connect-mailbox">
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl * 2 }} keyboardShouldPersistTaps="handled" testID="connect-mailbox">
         {reconnectId ? (
           <Text style={font.small}>The provider stopped accepting the saved password for {params.email}. Paste a new app password to start syncing again.</Text>
         ) : (

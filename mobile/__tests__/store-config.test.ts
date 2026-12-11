@@ -45,6 +45,9 @@ describe("store config", () => {
     expect(prefixes).not.toContain("/pricing");
     expect(prefixes).not.toContain("/checkout");
     expect(prefixes).not.toContain("/app/billing");
+    expect(prefixes).not.toContain("/app/meetings");
+    expect(prefixes).not.toContain("/app/settings");
+    expect(prefixes).not.toContain("/join");
   });
 
   it("talks to multies.si in every build profile, never an old preview or workers.dev host", () => {

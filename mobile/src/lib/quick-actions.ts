@@ -1,6 +1,7 @@
 import { Linking, Platform, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { linkSegments } from "./mail-body";
+import { openMultiesOrExternalUrl } from "./open-multies-url";
 import { success, thud, warning } from "./haptics";
 
 /**
@@ -131,7 +132,7 @@ export async function translateText(text: string): Promise<"intent" | "share" | 
 }
 
 export async function openLink(url: string) {
-  try { await Linking.openURL(url); } catch { warning(); showQuickToast("Couldn't open that link", "bad"); }
+  await openMultiesOrExternalUrl(url, () => { warning(); showQuickToast("Couldn't open that link", "bad"); });
 }
 
 /** Runs one sheet row for a target. */

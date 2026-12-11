@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { InsetGroup } from "@/components/grouped";
 import { NameSheet } from "@/components/drive";
@@ -16,6 +17,7 @@ import { openDriveFile, pickForDrive } from "@/lib/drive-files";
  * are kept, as on the web); a note; tags on the Brand library (admins change them). Sharing is changed on the web.
  */
 export default function FileDetail() {
+  const insets = useSafeAreaInsets();
   const { id, trashed } = useLocalSearchParams<{ id: string; trashed?: string }>();
   const access = useFilesAccess();
   const q = useDriveDetail(access.on ? id : null, trashed === "1");
@@ -75,7 +77,7 @@ export default function FileDetail() {
   const tagsEditable = canEditTags(item, access.admin);
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: space.xxl * 2, gap: space.xl }} testID="file-detail"
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2, gap: space.xl }} testID="file-detail"
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
       <Stack.Screen options={{ title: item.kind === "folder" ? "Folder" : "File" }} />
       <View style={{ alignItems: "center", gap: space.sm, paddingTop: space.lg, paddingHorizontal: space.lg }}>

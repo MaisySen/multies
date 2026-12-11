@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConfirmSheet } from "@/components/social";
 import { Badge, Banner, Button, Icon, type IconName } from "@/components/ui";
 import { useConnectionActions, useConnections, useFreeAddress, useOverview } from "@/lib/queries";
@@ -12,6 +13,7 @@ import { colors, font, radius, space, TOUCH } from "@/theme";
  * Multies shared domain, or your own domain on the web), and the mailboxes already connected.
  */
 export default function EmailSetup() {
+  const insets = useSafeAreaInsets();
   const overview = useOverview();
   const conns = useConnections();
   const free = useFreeAddress();
@@ -25,7 +27,7 @@ export default function EmailSetup() {
 
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentInsetAdjustmentBehavior="automatic" testID="email-setup"
-      contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl * 2 }}
+      contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl * 2 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
       <Text style={font.small}>
         {mailboxes.length

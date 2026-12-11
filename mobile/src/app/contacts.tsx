@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Banner, Button, EmptyState, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { LoadError, NoAccess, SearchBox } from "@/components/m1-work";
@@ -15,6 +16,7 @@ import { flagOn, useWebConfig } from "@/lib/web-config";
 import { colors, space } from "@/theme";
 
 export default function Contacts() {
+  const insets = useSafeAreaInsets();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => { const t = setTimeout(() => setQ(contactSearchTerm(text)), 250); return () => clearTimeout(t); }, [text]);
@@ -28,7 +30,7 @@ export default function Contacts() {
   const rows = list.data?.contacts ?? [];
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl, gap: space.md }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.md }}
       keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => { list.refetch(); }} />} testID="contacts">
       {header}
       {offline ? <View style={{ marginHorizontal: space.lg }}><Banner text="You're offline. Contacts load when you're back online." /></View> : null}

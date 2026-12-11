@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, Chip, EmptyState, Loading } from "@/components/ui";
 import { RunRow } from "@/components/runs";
 import { listNotOnServer, useRuns } from "@/lib/run-queries";
@@ -20,6 +21,7 @@ type Filter = (typeof FILTERS)[number]["id"];
 
 /** R29: the workspace's agent runs, newest first. Read only; open one for its steps. */
 export default function Runs() {
+  const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<Filter>("all");
   const q = useRuns(filter === "all" ? undefined : filter);
   const offline = useOffline();
@@ -51,7 +53,7 @@ export default function Runs() {
   }
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl * 2 }}
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl * 2 }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="runs">
       {offline ? <Banner text="You're offline. These are the runs saved on this phone." /> : null}
       {chips}

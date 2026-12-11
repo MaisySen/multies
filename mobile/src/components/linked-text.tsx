@@ -1,5 +1,6 @@
-import { Linking, Text } from "react-native";
+import { Text } from "react-native";
 import { linkLabel, linkSegments } from "@/lib/mail-body";
+import { openMultiesOrExternalUrl } from "@/lib/open-multies-url";
 import { tick } from "@/lib/haptics";
 import { openLinkActions } from "@/lib/quick-actions";
 import { colors } from "@/theme";
@@ -17,7 +18,7 @@ export function LinkedText({ text, testID }: { text: string; testID?: string }) 
         seg.kind === "link" ? (
           <Text key={i} testID={testID ? `${testID}-link-${i}` : undefined} style={{ color: colors.brand, textDecorationLine: "underline" }}
             accessibilityRole="link" accessibilityHint={`${seg.url.replace(/^mailto:/i, "")}. Press and hold to copy or share.`} suppressHighlighting={false}
-            onPress={() => { tick(); Linking.openURL(seg.url).catch(() => undefined); }} onLongPress={() => openLinkActions(seg.url)}>{linkLabel(seg)}</Text>
+            onPress={() => { tick(); void openMultiesOrExternalUrl(seg.url); }} onLongPress={() => openLinkActions(seg.url)}>{linkLabel(seg)}</Text>
         ) : (
           <Text key={i}>{seg.text}</Text>
         ),

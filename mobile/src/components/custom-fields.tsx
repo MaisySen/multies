@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Linking, Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
+import { openMultiesOrExternalUrl } from "@/lib/open-multies-url";
 import type { Assignee, CustomField, FieldValue, FieldValues } from "@/api/types";
 import { EDITABLE, formatDay, parseAmount, parseDay, showValue, type ShownValue } from "@/lib/fields";
 import { dayFrom } from "@/lib/tasks";
@@ -35,7 +36,7 @@ export function CustomFields({ fields, values, people, onSet, readOnly }: {
         };
         const openUrl = () => {
           const target = /^https?:\/\//i.test(shown.text) ? shown.text : `https://${shown.text}`;
-          Linking.openURL(target).catch(() => {
+          void openMultiesOrExternalUrl(target, () => {
             Alert.alert("Couldn't open link", "Check that the link is valid and an app on this device can open it.");
           });
         };

@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { router, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, EmptyState, Loading, Segmented } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { LoadError, NoAccess } from "@/components/m1-work";
@@ -18,6 +19,7 @@ import { colors, space } from "@/theme";
 type Tab = "newsletters" | "lists" | "journeys";
 
 export default function MailMerge() {
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>("newsletters");
   const cfg = useWebConfig();
   const on = cfg.data ? toolFeatureOn(cfg.data, MERGE_FEATURE) : true;
@@ -67,7 +69,7 @@ export default function MailMerge() {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.lg }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="mail-merge">
       {header}
       <View style={{ paddingHorizontal: space.lg }}>

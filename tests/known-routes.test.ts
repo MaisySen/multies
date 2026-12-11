@@ -4,7 +4,7 @@ import { isKnownPage } from "../src/shared/known-routes";
 
 describe("isKnownPage", () => {
   it("knows the public and app pages", () => {
-    for (const p of ["/", "/pricing", "/pricing/", "/login", "/app", "/app/chat/chn_1", "/app/goals", "/invite/abc", "/f/form1", "/guest"]) expect(isKnownPage(p), p).toBe(true);
+    for (const p of ["/", "/pricing", "/pricing/", "/login", "/app", "/app/chat/chn_1", "/app/goals", "/web/app/meetings/m1", "/invite/abc", "/f/form1", "/guest"]) expect(isKnownPage(p), p).toBe(true);
   });
   it("answers unknown pages as not found", () => {
     for (const p of ["/nope", "/application", "/invite/", "/pricingx", "/wp-admin"]) expect(isKnownPage(p), p).toBe(false);

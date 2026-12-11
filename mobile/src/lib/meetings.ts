@@ -1,11 +1,26 @@
 import { calFmt } from "./mpar3";
-import { Platform } from "react-native";
-import { appPathOf, openInSystemBrowser, signedInUrl } from "./web-link";
-import { webTransport } from "./web-transport";
+import { Alert, Platform } from "react-native";
+import { API_BASE } from "@/config";
+import { appPathOf, browserBridgePath, openInSystemBrowser, signedInUrl, withQueryParam } from "./web-link";
+import { isSampleMode, webTransport } from "./web-transport";
 import * as Clipboard from "expo-clipboard";
 import type { Meeting } from "@/api/types";
 import { LOCALE } from "./format";
 import { tr } from "@/i18n";
+
+/** Adds ?join=1 safely to /app/meetings/:id URLs (preserving any existing query params or #hash). */
+export function withJoinParam(url: string): string {
+  if (typeof url !== "string" || !url) return url;
+  const bare = url.split(/[?#]/)[0];
+  let pathname = bare;
+  if (/^https?:\/\//i.test(bare)) {
+    try { pathname = new URL(url).pathname; } catch { return url; }
+  }
+  if (/^\/(?:web\/)?app\/meetings\/[^/]+$/.test(pathname)) {
+    return withQueryParam(url, "join", "1");
+  }
+  return url;
+}
 
 /**
  * MFIX1 (1.10.16): joining opens the meeting in the phone's own browser (Safari or Chrome), signed in with a one time
@@ -18,13 +33,20 @@ export async function openMeeting(url: string): Promise<void> {
     globalThis.open?.(url, "_blank", "noopener");
     return;
   }
+  if (isSampleMode() && appPathOf(url)) {
+    Alert.alert("Sign in to join live calls", "The sample workspace shows example meetings. Sign in to start or join a real video call.");
+    return;
+  }
   await openInSystemBrowser(await meetingTarget(url));
 }
 
-/** The URL a meeting opens at: this server's meeting page gets the one time sign in link, any other link as given. */
+/** The URL a meeting opens at: this server's meeting page gets the one time sign in link, else /web/app/... bridge or external URL. */
 export async function meetingTarget(url: string, transport = webTransport()): Promise<string> {
-  const path = appPathOf(url);
-  return path && transport ? signedInUrl(transport, path) : url;
+  const normalized = withJoinParam(url);
+  const path = appPathOf(normalized);
+  if (path && transport) return signedInUrl(transport, path);
+  if (path) return `${API_BASE}${browserBridgePath(path)}`;
+  return normalized;
 }
 
 export async function copyGuestLink(m: Pick<Meeting, "guestUrl">): Promise<void> {

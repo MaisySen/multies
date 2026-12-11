@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
 import { router } from "expo-router";
 import { Icon } from "@/components/ui";
 import { phoneTarget } from "@/lib/global-search";
 import { imageSource, type Block, type Span } from "@/lib/docs";
 import { openWebPath } from "@/lib/docs-queries";
+import { openMultiesOrExternalUrl } from "@/lib/open-multies-url";
 import { warning } from "@/lib/haptics";
 import { showQuickToast } from "@/lib/quick-actions";
 import { colors, radius, space } from "@/theme";
@@ -25,7 +26,7 @@ export function followLink(href: string) {
     showQuickToast("Couldn't open that link", "bad");
     return;
   }
-  void Linking.openURL(href).catch(() => { warning(); showQuickToast("Couldn't open that link", "bad"); });
+  void openMultiesOrExternalUrl(href, () => { warning(); showQuickToast("Couldn't open that link", "bad"); });
 }
 
 function Spans({ spans, style }: { spans: Span[]; style?: TextStyle }) {

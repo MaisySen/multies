@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { g } from "@/components/grouped";
 import { MessageRow } from "@/components/message-row";
@@ -26,6 +27,7 @@ import { tr } from "@/i18n";
  * Recent searches stay on this phone. With no connection it searches the mail saved on the phone, as before.
  */
 export default function Search() {
+  const insets = useSafeAreaInsets();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [choice, setChoice] = useState<TypeChoice>("all");
@@ -85,7 +87,7 @@ export default function Search() {
   const body = () => {
     if (!canSearch(q)) {
       return recent.length ? (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: space.sm }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: space.sm, paddingBottom: insets.bottom + space.xxl }}>
           <View style={st.headRow}>
             <Text style={[g.header, { marginHorizontal: 0, marginBottom: 0, flex: 1 }]} accessibilityRole="header">{tr("m.search.recent")}</Text>
             <Pressable onPress={clearRecent} accessibilityRole="button" accessibilityLabel={tr("m.search.clear_recent_searches")} hitSlop={8} testID="recent-clear">
@@ -111,7 +113,7 @@ export default function Search() {
       if (!local && mailOnly.isPending && !taskHits.length) return <Loading label={tr("m.search.searching")} />;
       if (!mail.length && !taskHits.length) return <EmptyState icon="search" title={tr("m.search.no_matches")} body={tr("m.search.nothing_found_for_q_try_a_name_an_address_or_few", { q: q })} />;
       return (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: space.xxl * 2 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2 }}>
           {taskHits.length ? (
             <>
               <Group icon="check-square" title={tr("m.search.tasks")} count={taskHits.length} />
@@ -146,7 +148,7 @@ export default function Search() {
     }
     if (!groups.length) return <EmptyState icon="search" title={tr("m.search.no_matches")} body={tr("m.search.nothing_found_for_q_choice_try_other_words_choic", { q: q, choice: choice !== "all" ? " in this type" : "", choice2: choice !== "all" ? " or All" : "" })} />;
     return (
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: space.xxl * 2 }} testID="search-results">
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2 }} testID="search-results">
         {fixed ? <Text style={st.fixed} testID="search-corrected">{fixed}</Text> : null}
         {res.data?.partial ? <Text style={st.fixed}>{tr("m.search.some_results_took_too_long_and_are_left_out_try")}</Text> : null}
         {groups.map((grp) => (

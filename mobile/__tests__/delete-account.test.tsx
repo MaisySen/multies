@@ -6,6 +6,10 @@ import { SessionProvider, useSession } from "@/lib/session";
 import { kv } from "@/lib/kv";
 
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() }, useLocalSearchParams: () => ({}), Stack: { Screen: () => null } }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: { children: unknown }) => children,
+}));
 
 function res(status: number, body: unknown, setCookie?: string) {
   return { ok: status < 400, status, text: async () => JSON.stringify(body), headers: { get: (k: string) => (k.toLowerCase() === "set-cookie" ? setCookie ?? null : null) } };

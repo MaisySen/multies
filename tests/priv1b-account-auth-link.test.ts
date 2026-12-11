@@ -43,7 +43,8 @@ describe("PRIV1b (P20): mobile web link login CSRF", () => {
     expect(r.headers.get("location")).toBe("/app/settings/apps/mail");
     expect(await whoIs(t.app, sessionCookie(r)!)).toBe(me);
     const r2 = await open(t.app, link(await mint(phone), "/app/meetings"));
-    expect(r2.headers.get("location")).toBe("/app/meetings");
+    // Browser-owned paths redirect through /web/app/... so iOS Universal Links cannot bounce back even with a stale AASA cache.
+    expect(r2.headers.get("location")).toBe("/web/app/meetings");
     expect(await whoIs(t.app, sessionCookie(r2)!)).toBe(me);
   });
 

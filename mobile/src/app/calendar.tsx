@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { showQuickToast } from "@/lib/quick-actions";
@@ -31,6 +32,7 @@ const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(currentLocale()
 const dayTitle = (d: Date) => calFmt(d, { weekday: "long", day: "numeric", month: "long" });
 
 export default function CalendarScreen() {
+  const insets = useSafeAreaInsets();
   const [view, setViewState] = useState<CalendarView>(() => { const v = readPref(PREF_VIEW); return (CALENDAR_VIEWS as string[]).includes(v ?? "") ? (v as CalendarView) : "month"; });
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [picked, setPicked] = useState(() => dayKey(new Date()));
@@ -83,7 +85,7 @@ export default function CalendarScreen() {
           <IconButton icon="plus" label={tr("m.cal.add")} onPress={() => { tick(); setAdding(true); }} testID="calendar-add" />
         </View>
       } />
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); void sources.refetch(); }} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); void sources.refetch(); }} />}>
         <View style={{ paddingHorizontal: space.lg, gap: space.md, paddingTop: space.sm }}>
           <Segmented value={view} label={tr("m.cal.view")} onChange={setView} options={CALENDAR_VIEWS.map((v) => ({ id: v, label: tr(`m.cal.view_${v}`) }))} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }} testID="calendar-layers">

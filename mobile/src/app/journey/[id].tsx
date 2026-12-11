@@ -3,6 +3,7 @@
  */
 import { Alert, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, EmptyState, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Footnote, LoadError, NoAccess } from "@/components/m1-work";
@@ -13,6 +14,7 @@ import { journeyActions, journeyStatusOf, MERGE_WEB } from "@/lib/mail-merge";
 import { colors, font, space } from "@/theme";
 
 export default function JourneyScreen() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useJourney(id);
   const act = useJourneyAction(id ?? "");
@@ -29,7 +31,7 @@ export default function JourneyScreen() {
   const run = (a: "pause" | "start") => act.mutate(a, { onError: (e) => Alert.alert(a === "pause" ? "Couldn't pause" : "Couldn't start", problemText(e)) });
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.lg }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="journey-detail">
       {header}
       <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>

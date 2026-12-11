@@ -58,7 +58,7 @@ export function TriageInbox({ tab = false }: { tab?: boolean }) {
 
   const handlersFor = (n: AppNotification) => createHandlers({
     navigate: (href) => router.push(href as never),
-    openWeb: () => {},
+    openWeb: (path) => { void openAppPath(path); },
     triage: (a) => (a === "open" ? open(n) : a === "done" ? done(n) : undone(n)),
     pickSnooze: () => setSnoozeFor(n),
   });

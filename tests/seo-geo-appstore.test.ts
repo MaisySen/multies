@@ -22,9 +22,36 @@ describe("App Store Universal Links, GEO Discovery, JSON-LD & Marketing Truth", 
         { "/": "/app/billing*", exclude: true },
         { "/": "/app/settings/billing*", exclude: true },
         { "/": "/checkout*", exclude: true },
+        { "/": "/auth/*", exclude: true },
+        { "/": "/web/*", exclude: true },
+        { "/": "/m/*", exclude: true },
+        { "/": "/r/*", exclude: true },
+        { "/": "/join*", exclude: true },
+        { "/": "/app/meetings*", exclude: true },
+        { "/": "/app/rooms*", exclude: true },
+        { "/": "/app/files", exclude: true },
+        { "/": "/app/tools/convert*", exclude: true },
+        { "/": "/app/tools/edit-pdf*", exclude: true },
+        { "/": "/app/tools/pdf-fix*", exclude: true },
+        { "/": "/app/settings/mail-archive*", exclude: true },
+        { "/": "/app/settings/data-requests*", exclude: true },
+        { "/": "/app/*", "?": { web: "1" }, exclude: true },
+        { "/": "/app/*", "?": { join: "1" }, exclude: true },
         { "/": "/app/*" },
         { "/": "/invite/*" },
       ]));
+      const idx = (pred: (c: Record<string, unknown>) => boolean) => detail.components.findIndex(pred);
+      const appIdx = idx((c) => c["/"] === "/app/*" && !c.exclude);
+      expect(appIdx).toBeGreaterThan(-1);
+      for (const excluded of [
+        "/auth/*", "/web/*", "/m/*", "/r/*", "/join*",
+        "/app/meetings*", "/app/rooms*", "/app/files",
+        "/app/tools/edit-pdf*", "/app/settings/data-requests*",
+      ]) {
+        const exIdx = idx((c) => c["/"] === excluded && c.exclude === true);
+        expect(exIdx, excluded).toBeGreaterThanOrEqual(0);
+        expect(exIdx, `${excluded} before /app/*`).toBeLessThan(appIdx);
+      }
       expect(body.webcredentials.apps).toEqual(["B85KQRQZW7.au.fintex.multies"]);
     }
   });

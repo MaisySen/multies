@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { useSession } from "@/lib/session";
 import { useOffline } from "@/lib/offline";
@@ -14,6 +15,7 @@ import { colors, space } from "@/theme";
  * titles, and a native read only reader. Workspace members only: the server answers the tree only to them.
  */
 export default function Docs() {
+  const insets = useSafeAreaInsets();
   const { me } = useSession();
   const member = !!me?.organization;
   const tree = useDocTree(member);
@@ -54,7 +56,7 @@ export default function Docs() {
         data={rows}
         keyExtractor={(r) => r.id}
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />}
-        contentContainerStyle={{ paddingBottom: space.xxl * 2, flexGrow: 1 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2, flexGrow: 1 }}
         ListHeaderComponent={rows.length ? <Text style={st.count}>{query ? `${rows.length} matching` : `${total} ${total === 1 ? "page" : "pages"}`}</Text> : undefined}
         ListEmptyComponent={query
           ? <EmptyState icon="search" title="No matching pages" body={`No page title has "${query.trim()}". Global search also looks inside pages.`} />

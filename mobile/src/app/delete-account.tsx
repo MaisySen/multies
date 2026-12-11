@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Alert, Platform, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { warning } from "@/lib/haptics";
 import { Button, Card, Field } from "@/components/ui";
@@ -12,6 +13,7 @@ import { openInApp } from "@/lib/web-open";
 
 /** In-app account deletion, which the App Store and Google Play both require. */
 export default function DeleteAccount() {
+  const insets = useSafeAreaInsets();
   const { deleteAccount, mode, me, signInWithIdp } = useSession();
   const [typed, setTyped] = useState("");
   const [password, setPassword] = useState("");
@@ -23,7 +25,7 @@ export default function DeleteAccount() {
   if (mode === "sample") {
     const leave = async () => { setBusy(true); try { await deleteAccount(); } finally { setBusy(false); } };
     return (
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.lg }}>
         <Card style={{ gap: space.sm }}>
           <Text style={[font.heading, { fontSize: 18 }]}>There{"'"}s no account to delete</Text>
           <Text style={font.small} testID="sample-delete-note">You{"'"}re exploring sample data. Nothing about you is stored on Multies{"'"}s servers, so there is no account here to delete.</Text>
@@ -68,7 +70,7 @@ export default function DeleteAccount() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: space.xxl * 2, gap: space.lg }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2, gap: space.lg }} keyboardShouldPersistTaps="handled">
       {/* R36: what goes, as an inset group with tiles, then the confirm fields. */}
       <InsetGroup header="What gets deleted" footer={"This can't be undone. Copies in backups expire within 30 days."}>
         <GroupRow icon="user" tile="red" label="Your login" sub={`${me?.user.email ? `${me.user.email}, ` : ""}your sessions and this phone's notifications.`} />

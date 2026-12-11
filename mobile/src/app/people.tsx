@@ -1,5 +1,6 @@
 import { Children } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { g } from "@/components/grouped";
 import { Avatar, Badge, Banner, Button, EmptyState, Loading } from "@/components/ui";
 import { usePeople } from "@/lib/queries";
@@ -11,6 +12,7 @@ const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", member: "
 
 /** Who is in the workspace: people with their role, and AI agents with a badge, title and bio. Read only. */
 export default function People() {
+  const insets = useSafeAreaInsets();
   const q = usePeople();
   const offline = useOffline();
   if (q.isPending) return <Loading />;
@@ -18,7 +20,7 @@ export default function People() {
   const humans = q.data.filter((p) => p.kind === "human");
   const agents = q.data.filter((p) => p.kind === "agent");
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl * 2 }} style={{ backgroundColor: colors.bg }}
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl * 2 }} style={{ backgroundColor: colors.bg }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />} testID="people">
       {offline ? <Banner text="You're offline. This is the list saved on this phone." /> : null}
       <Text style={font.small}>{count(humans.length, "person", "people")} and {count(agents.length, "AI agent", "AI agents")}. Titles and bios are edited on the web.</Text>

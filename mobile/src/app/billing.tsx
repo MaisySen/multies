@@ -1,4 +1,5 @@
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, ProgressBar, Problem } from "@/components/m3-ui";
 import { InsetGroup } from "@/components/grouped";
 import { Badge, Loading } from "@/components/ui";
@@ -13,6 +14,7 @@ import { useBilling } from "@/lib/mpar2-queries";
  * web by a workspace owner or admin, and the screen only says so.
  */
 export default function BillingScreen() {
+  const insets = useSafeAreaInsets();
   const q = useBilling();
   const b = q.data;
   const status = b ? planStatusLine(b, currentLocale()) : null;
@@ -20,7 +22,7 @@ export default function BillingScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="billing-screen">
       <ScreenHeader title={tr("m.billing.title")} back={tr("nav.settings")} />
       {q.isLoading ? <Loading label={tr("m.billing.loading")} rows={4} variant="task" /> : q.error && !b ? <Problem q={q} what={tr("m.billing.what")} testID="billing-problem" /> : b ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
           <View style={st.card} testID="billing-plan">
             <Text style={st.kicker}>{tr("m.billing.current_plan")}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { Button, Field, IconButton, Loading } from "@/components/ui";
@@ -26,6 +27,7 @@ type PendingConfirm =
   | null;
 
 export default function CalendarSettings() {
+  const insets = useSafeAreaInsets();
   const sources = useCalendarSources();
   const feed = useCalendarFeed();
   const act = useCalendarActions();
@@ -83,7 +85,7 @@ export default function CalendarSettings() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="calendar-settings-screen">
       <ScreenHeader title={tr("m.calset.title")} back={tr("common.back")} />
       {loading ? <Loading label={tr("m.cal.loading")} rows={4} variant="task" /> : sources.error && !sources.data ? <Problem q={sources} what={tr("m.calset.title")} testID="calset-problem" /> : (
-        <ScrollView contentContainerStyle={{ paddingVertical: space.lg, paddingBottom: space.xxl }}>
+        <ScrollView contentContainerStyle={{ paddingVertical: space.lg, paddingBottom: insets.bottom + space.xxl }}>
           <InsetGroup header={tr("m.calset.other_header")} footer={tr("m.calset.other_footer")} testID="calset-sources">
             {(sources.data ?? []).map((s) => {
               const removingThis = act.removeSource.isPending && act.removeSource.variables === s.id;

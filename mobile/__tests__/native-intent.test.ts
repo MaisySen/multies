@@ -7,7 +7,6 @@ describe("resolveNativeIntentPath", () => {
       ["https://multies.si/app/tasks", "/tasks"],
       ["https://multies.si/app/chat", "/chat"],
       ["https://multies.si/app/docs", "/docs"],
-      ["https://multies.si/app/meetings", "/meetings"],
       ["https://multies.si/app/calendar", "/calendar"],
       ["https://multies.si/app/crm", "/contacts"],
       ["https://multies.si/app/people", "/people"],
@@ -15,13 +14,16 @@ describe("resolveNativeIntentPath", () => {
       ["https://multies.si/app/spaces", "/spaces"],
       ["https://multies.si/app/approvals", "/review"],
       ["https://multies.si/app/notifications", "/notifications"],
-      ["https://multies.si/app/settings", "/settings"],
+      ["/app/meetings", "/meetings"],
+      ["/app/settings", "/settings"],
       ["/app/mail", "/inbox"],
       ["/app/settings/apps", "/connections"],
       ["/app/settings/domains", "/domains"],
       ["/app/domains", "/domains"],
       ["mymail:///app/mail", "/inbox"],
       ["mymail://app/mail", "/inbox"],
+      ["mymail://mail", "/inbox"],
+      ["multies://mail", "/inbox"],
     ];
 
     for (const [input, expected] of cases) {
@@ -29,15 +31,25 @@ describe("resolveNativeIntentPath", () => {
     }
   });
 
-  test("maps public App Link prefixes with fallback screen and external web target", () => {
+  test("maps public App Link prefixes with fallback screen and breaks call/web bounce loops", () => {
     expect(resolveNativeIntentPath("https://multies.si/join/room-1")).toEqual({
       route: "/meetings",
       externalUrl: "https://multies.si/join/room-1",
-      externalMode: "system",
+      externalMode: "in_app",
     });
     expect(resolveNativeIntentPath("/join")).toEqual({
       route: "/meetings",
       externalUrl: "https://multies.si/join",
+      externalMode: "in_app",
+    });
+    expect(resolveNativeIntentPath("https://multies.si/app/meetings/m_1?join=1")).toEqual({
+      route: "/meetings",
+      externalUrl: "https://multies.si/web/app/meetings/m_1?join=1",
+      externalMode: "system",
+    });
+    expect(resolveNativeIntentPath("https://multies.si/app/rooms/rm_1?web=1")).toEqual({
+      route: "/meetings",
+      externalUrl: "https://multies.si/web/app/rooms/rm_1?web=1",
       externalMode: "system",
     });
     expect(resolveNativeIntentPath("https://multies.si/invite/tok1?ref=email")).toEqual({

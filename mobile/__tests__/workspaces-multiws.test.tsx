@@ -5,6 +5,10 @@ import { SessionProvider, useSession } from "@/lib/session";
 import { kv } from "@/lib/kv";
 
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() }, useLocalSearchParams: () => ({}), Stack: { Screen: () => null } }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: { children: unknown }) => children,
+}));
 
 // Multiws (27 Oct 2026): one person in several workspaces moves the phone between them from Settings, Workspace.
 function res(status: number, body: unknown) {

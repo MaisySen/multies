@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Appearance, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader } from "@/components/m3-ui";
 import { InsetGroup } from "@/components/grouped";
 import { Choice } from "@/components/choice";
@@ -14,6 +15,7 @@ import { tr } from "@/i18n";
  * Forest green). The colours are chosen when the app starts, so a change restarts the app at once.
  */
 export default function AppearanceScreen() {
+  const insets = useSafeAreaInsets();
   const [m, setM] = useState<AppearanceMode>(startMode);
   const [a, setA] = useState<Accent>(startAccent);
   const [note, setNote] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export default function AppearanceScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="appearance-screen">
       <ScreenHeader title={tr("m.appearance.title")} back={tr("nav.settings")} />
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
         <InsetGroup header={tr("m.appearance.mode")} footer={tr("m.appearance.mode_hint")}>
           {modes.map((o) => (
             <Choice key={o.id} label={o.label} selected={m === o.id} onPress={() => apply(o.id, a)} testID={`appearance-${o.id}`} left={<Icon name={o.icon} size={20} color={colors.brand} />} />

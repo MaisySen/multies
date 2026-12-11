@@ -3,11 +3,12 @@
  * (Linking.openURL), signed in with a one time link on this server; the in-app browser is only the fallback.
  * Other pages stay inside the app. Mock only.
  */
-import { Linking, Platform } from "react-native";
+import { Alert, Linking, Platform } from "react-native";
 import { API_BASE } from "@/config";
 import type { Transport } from "@/api/transport";
-import { openMeeting, meetingTarget } from "@/lib/meetings";
+import { openMeeting, meetingTarget, withJoinParam } from "@/lib/meetings";
 import { opensInSystemBrowser, openInSystemBrowser, openWeb, registerWebTransport, resetWebLink } from "@/lib/web-open";
+import { registerSampleMode } from "@/lib/web-transport";
 
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn(), canGoBack: () => true } }));
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   request.mockClear();
   resetWebLink();
   registerWebTransport(null);
+  registerSampleMode(false);
   Platform.OS = "ios";
 });
 
@@ -39,12 +41,24 @@ describe("openMeeting", () => {
   it("opens this server's meeting page in the phone's browser, signed in", async () => {
     registerWebTransport(signedTransport);
     await openMeeting(`${API_BASE}/app/meetings/mtg_1`);
-    expect(openURL).toHaveBeenCalledWith(`${API_BASE}/auth/mobile/web?code=${code}&next=${encodeURIComponent("/app/meetings/mtg_1")}`);
+    expect(openURL).toHaveBeenCalledWith(`${API_BASE}/auth/mobile/web?code=${code}&next=${encodeURIComponent("/app/meetings/mtg_1?join=1")}`);
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
   });
-  it("opens the plain link without a session", async () => {
+  it("appends join=1 safely when meeting URL already has query params", () => {
+    expect(withJoinParam(`${API_BASE}/app/meetings/mtg_1?from=chat`)).toBe(`${API_BASE}/app/meetings/mtg_1?from=chat&join=1`);
+    expect(withJoinParam(`${API_BASE}/app/meetings/mtg_1?join=1`)).toBe(`${API_BASE}/app/meetings/mtg_1?join=1`);
+  });
+  it("opens the /web/app bridge link without a session so Universal Links cannot bounce back", async () => {
     await openMeeting(`${API_BASE}/app/meetings/mtg_1`);
-    expect(openURL).toHaveBeenCalledWith(`${API_BASE}/app/meetings/mtg_1`);
+    expect(openURL).toHaveBeenCalledWith(`${API_BASE}/web/app/meetings/mtg_1?join=1`);
+  });
+  it("keeps sample-mode meetings inside the app with an explanatory alert", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    registerSampleMode(true);
+    await openMeeting(`${API_BASE}/app/meetings/mtg_s1`);
+    expect(alertSpy).toHaveBeenCalledWith("Sign in to join live calls", expect.any(String));
+    expect(openURL).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
   });
   it("opens an outside https meeting link as given", async () => {
     registerWebTransport(signedTransport);
@@ -86,9 +100,9 @@ describe("openWeb", () => {
     expect(openURL).toHaveBeenCalledWith(expect.stringContaining("/auth/mobile/web?code="));
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
   });
-  it("sends a recording page to the phone's browser without a session", async () => {
+  it("sends a recording page through /web/app/... without a session", async () => {
     await openWeb("/app/meetings/mtg_1/recordings");
-    expect(openURL).toHaveBeenCalledWith(`${API_BASE}/app/meetings/mtg_1/recordings`);
+    expect(openURL).toHaveBeenCalledWith(`${API_BASE}/web/app/meetings/mtg_1/recordings`);
   });
 });
 

@@ -21,6 +21,10 @@ jest.mock("expo-router", () => ({
   useFocusEffect: (cb: () => void) => { require("react").useEffect(cb, [cb]); },
   Stack: { Screen: () => null },
 }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: { children: unknown }) => children,
+}));
 jest.mock("@/lib/offline", () => ({ ...jest.requireActual("@/lib/offline"), searchCache: jest.fn(async () => []) }));
 
 configure({ asyncUtilTimeout: 10_000 });

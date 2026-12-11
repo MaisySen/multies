@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Banner, EmptyState, Loading, Button } from "@/components/ui";
 import { SwipeRow } from "@/components/swipe-row";
 import { g } from "@/components/grouped";
@@ -12,6 +13,7 @@ import { colors, radius, space, TOUCH } from "@/theme";
  * Blocking happens in chat (press and hold a message, or the menu in a DM).
  */
 export default function BlockedPeople() {
+  const insets = useSafeAreaInsets();
   const q = useBlocks();
   const unblock = useUnblockPerson();
   const [unblockError, setUnblockError] = useState<string | null>(null);
@@ -33,7 +35,7 @@ export default function BlockedPeople() {
   };
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: 7, paddingBottom: space.xxl }} testID="blocked-people">
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: space.lg, gap: 7, paddingBottom: insets.bottom + space.xxl }} testID="blocked-people">
       {unblockError ? <Banner tone="bad" icon="alert-circle" text={unblockError} /> : null}
       {list.length === 0 ? (
         <EmptyState icon="user-check" title="No one is blocked" body="To block someone, press and hold one of their messages in chat, or open the menu in your direct message with them." />

@@ -5,7 +5,8 @@ import { blockOffline } from "@/lib/command-queue";
 import { Badge, Button, Icon, TILE } from "@/components/ui";
 import { success, tick, warning } from "@/lib/haptics";
 import { useCreateMeeting } from "@/lib/queries";
-import { copyGuestLink, isLive, meetingTime, meetingWhen, openMeeting } from "@/lib/meetings";
+import { copyGuestLink, isLive, meetingTime, meetingWhen, openMeeting, withJoinParam } from "@/lib/meetings";
+import { appPathOf } from "@/lib/web-link";
 import { router } from "expo-router";
 import type { Meeting, MeetingSource } from "@/api/types";
 import { colors, shadow, space } from "@/theme";
@@ -23,7 +24,7 @@ export function StartMeetingButton({ source, title, disabled = false, testID = "
     if (disabled || blockOffline(offline)) return; // R33: a meeting needs the server
     try {
       const m = await create.mutateAsync({ source, title });
-      await openMeeting(`${m.joinUrl}?join=1`);
+      await openMeeting(withJoinParam(m.joinUrl));
     } catch (e) {
       say(tr("m.m3x.meeting_not_started"), (e as Error).message);
     }
@@ -32,11 +33,12 @@ export function StartMeetingButton({ source, title, disabled = false, testID = "
 }
 
 /** R36: an event row with a colour bar, the time in a fixed column, and Join plus Copy guest link. */
-export function MeetingCard({ m, now }: { m: Meeting; now: number }) {
+export function MeetingCard({ m, now, videoEnabled = true }: { m: Meeting; now: number; videoEnabled?: boolean }) {
   const copy = () => { tick(); copyGuestLink(m).then(() => { success(); say(tr("m.m3x.guest_copied"), tr("m.m3x.guest_copied_body")); })
     .catch((e: Error) => { warning(); say(tr("m.m3x.copy_failed"), e.message); }); };
   const live = isLive(m, now);
   const closed = m.status === "ended" || m.status === "cancelled";
+  const videoBlocked = !videoEnabled && !!appPathOf(m.joinUrl);
   const bar = closed ? colors.subtle : live ? colors.brandFill : TILE.teal;
   return (
     <View style={{ flexDirection: "row", backgroundColor: colors.surface, borderRadius: 12, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: live ? colors.brandLine : colors.line, ...shadow }}
@@ -59,10 +61,17 @@ export function MeetingCard({ m, now }: { m: Meeting; now: number }) {
         ) : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: 2 }}>
           {!closed ? (
-            <Pressable onPress={() => { tick(); void openMeeting(m.joinUrl); }} testID={`join-${m.id}`} accessibilityRole="button" accessibilityLabel={tr("m.m3x.join_named", { name: m.title })}
-              style={({ pressed }) => [chip, { backgroundColor: live ? colors.brandFill : colors.brandSoft }, pressed && { opacity: 0.7 }]}>
-              <Icon name="video" size={16} color={live ? colors.brandFg : colors.brand} />
-              <Text style={{ color: live ? colors.brandFg : colors.brand, fontWeight: "600", fontSize: 14 }}>{tr("m.cal.join")}</Text>
+            <Pressable onPress={() => {
+              tick();
+              if (videoBlocked) {
+                say("Video isn't switched on", tr("m.m3x.video_off"));
+                return;
+              }
+              void openMeeting(m.joinUrl);
+            }} testID={`join-${m.id}`} accessibilityRole="button" accessibilityLabel={tr("m.m3x.join_named", { name: m.title })}
+              style={({ pressed }) => [chip, { backgroundColor: videoBlocked ? colors.neutralSoft : live ? colors.brandFill : colors.brandSoft }, videoBlocked && { opacity: 0.65 }, pressed && { opacity: 0.7 }]}>
+              <Icon name="video" size={16} color={videoBlocked ? colors.subtle : live ? colors.brandFg : colors.brand} />
+              <Text style={{ color: videoBlocked ? colors.muted : live ? colors.brandFg : colors.brand, fontWeight: "600", fontSize: 14 }}>{tr("m.cal.join")}</Text>
             </Pressable>
           ) : null}
           <Pressable onPress={copy} testID={`copy-${m.id}`} accessibilityRole="button" accessibilityLabel={tr("m.m3x.copy_guest")}

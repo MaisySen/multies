@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, Field, Loading } from "@/components/ui";
 import { APPROVAL_STATUS } from "@/components/approval-card";
 import { LinkedText } from "@/components/linked-text";
@@ -9,6 +10,7 @@ import { longDate, timeLeft } from "@/lib/format";
 import { colors, font, radius, space } from "@/theme";
 
 export default function ApprovalDetail() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const all = useApprovals("all");
   const agents = useAgents();
@@ -48,7 +50,7 @@ export default function ApprovalDetail() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: insets.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
           <Badge label={agent?.name ?? "Agent"} tone="brand" icon="cpu" />
           <Badge label={st.label} tone={st.tone} />

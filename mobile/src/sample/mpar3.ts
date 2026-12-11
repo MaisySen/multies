@@ -13,7 +13,9 @@ export interface SampleMpar3 {
   sources: CalendarSource[]; feed: CalendarFeed; states: Record<string, ThreadState>; comments: ThreadComment[]; one: OneItem[];
   scheduled: number; secrets: number; seq: number; moved: Record<string, string>;
 }
-const ORIGIN = "https://multies.si";
+import { API_BASE } from "@/config";
+const ORIGIN = API_BASE;
+const HOST = (() => { try { return new URL(ORIGIN).host; } catch { return "multies.si"; } })();
 export const SAMPLE_CONNECTION = "conn_hello";
 
 export function sampleMpar3(now: number): SampleMpar3 {
@@ -139,7 +141,7 @@ export function mpar3Route(s: SampleMpar3, method: string, path: string, body: u
   }
   if (path === "/calendar/feed") {
     if (method === "GET") return { feed: s.feed };
-    if (method === "POST") { s.feed = { enabled: true, hint: "…9Zp4", includeTasks: b.includeTasks !== false, createdAt: s.feed.createdAt ?? new Date().toISOString(), resetAt: new Date().toISOString() }; return { feed: { ...s.feed, url: `${ORIGIN}/cal/sample9Zp4.ics`, webcalUrl: "webcal://multies.si/cal/sample9Zp4.ics" } }; }
+    if (method === "POST") { s.feed = { enabled: true, hint: "…9Zp4", includeTasks: b.includeTasks !== false, createdAt: s.feed.createdAt ?? new Date().toISOString(), resetAt: new Date().toISOString() }; return { feed: { ...s.feed, url: `${ORIGIN}/cal/sample9Zp4.ics`, webcalUrl: `webcal://${HOST}/cal/sample9Zp4.ics` } }; }
     if (method === "PATCH") { s.feed = { ...s.feed, includeTasks: !!b.includeTasks }; return { feed: s.feed }; }
     if (method === "DELETE") { s.feed = { enabled: false, hint: null, includeTasks: true, createdAt: null, resetAt: null }; return { ok: true }; }
   }

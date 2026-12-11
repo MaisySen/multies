@@ -1,5 +1,6 @@
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, ProgressBar, Problem } from "@/components/m3-ui";
 import { Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { colors, font, lh, space, radius, TOUCH } from "@/theme";
@@ -17,6 +18,7 @@ import { tick } from "@/lib/haptics";
  * opening them are ticked on the server (POST /api/tours/checklist), the rest tick themselves once done.
  */
 export default function GetStarted() {
+  const insets = useSafeAreaInsets();
   const q = useToursMe();
   const act = useChecklistAction();
   const c = q.data?.checklist ?? null;
@@ -33,7 +35,7 @@ export default function GetStarted() {
       <ScreenHeader title={tr("common.get_started")} back={tr("common.back")} />
       {q.isLoading ? <Loading label={tr("m.started.loading")} rows={5} variant="task" /> : q.error && !q.data ? <Problem q={q} what={tr("common.get_started")} testID="started-problem" /> :
         !q.data?.enabled || !c ? <EmptyState icon="check-circle" title={tr("m.started.off_title")} body={tr("m.started.off_body")} /> : (
-        <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl, gap: space.md }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.md }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
           <View style={st.head}>
             <Text style={font.small} testID="started-count">{tr("m.started.n_of_total_done", { done: c.doneCount, total: c.total })}</Text>
             <ProgressBar value={c.total ? (c.doneCount / c.total) * 100 : 0} tone={c.complete ? "ok" : "brand"} label={tr("m.started.progress", { done: c.doneCount, total: c.total })} />

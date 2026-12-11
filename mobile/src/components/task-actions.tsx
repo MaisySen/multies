@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
+import { router } from "expo-router";
 import { showAlert } from "@/lib/web-alert";
+import { openAppPath } from "@/lib/web-open";
 import { ActionSheet, type SheetOption } from "./action-sheet";
 import { useAssignees, useTaskMutations } from "@/lib/queries";
 import { TASK_MENU, command, commandTitle, createHandlers, type CommandId } from "@/lib/commands";
@@ -46,7 +48,7 @@ export function TaskActions({
     update.mutate({ id: task.id, patch }, { onError: (e) => showAlert("That didn't save", e.message) });
     close();
   };
-  const handlers = createHandlers({ navigate: () => {}, openWeb: () => {}, pickTaskField: (f) => setField(f) });
+  const handlers = createHandlers({ navigate: (href) => router.push(href as never), openWeb: (path) => { void openAppPath(path); }, pickTaskField: (f) => setField(f) });
 
   if (!field) {
     const options: SheetOption[] = TASK_MENU.map((id) => ({ id, label: commandTitle(id), icon: command(id).icon }));

@@ -86,6 +86,7 @@ function parseInput(
       bare.startsWith("/f/") ||
       bare.startsWith("/sign/");
     if (!isWebPrefixed) {
+      if (bare === "/mail") return { kind: "passthrough", route: `/inbox${search}${hash}` };
       return { kind: "passthrough", route: `${pathname}${search}${hash}` };
     }
     return { kind: "inspect", pathname, search, hash };
@@ -158,7 +159,11 @@ export function resolveNativeIntentPath(rawPath: string, apiBase = "https://mult
   const base = apiBase.replace(/\/+$/, "");
   const fullExternal = `${base}${pathname}${search}${hash}`;
   if (pathname === "/join" || pathname.startsWith("/join/")) {
-    return { route: "/meetings", externalUrl: fullExternal, externalMode: "system" };
+    return { route: "/meetings", externalUrl: fullExternal, externalMode: "in_app" };
+  }
+  if ((pathname.startsWith("/app/meetings/") || pathname.startsWith("/app/rooms/")) &&
+      (queryParam(search, "join") === "1" || queryParam(search, "web") === "1")) {
+    return { route: "/meetings", externalUrl: `${base}/web${pathname}${search}${hash}`, externalMode: "system" };
   }
   if (pathname === "/invite" || pathname.startsWith("/invite/")) {
     return { route: "/today", externalUrl: fullExternal, externalMode: "in_app" };
@@ -175,6 +180,10 @@ export function resolveNativeIntentPath(rawPath: string, apiBase = "https://mult
 
   if (pathname === "/app" || pathname.startsWith("/app/")) {
     return { route: resolveAppPath(pathname, search) };
+  }
+
+  if (pathname === "/mail" || pathname === "/mail/") {
+    return { route: `/inbox${search}${hash}` };
   }
 
   return { route: `${pathname}${search}${hash}` };

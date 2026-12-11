@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, Skeleton } from "@/components/ui";
 import { FileChip, RecentStrip, ToolGroup, ToolSearch, openOnWeb } from "@/components/tool-ui";
 import { MailMergeEntry } from "@/components/m1-more";
@@ -27,6 +28,7 @@ const SMART_NATIVE: Record<string, string> = {
  * switched off on the server never shows here.
  */
 export default function Tools() {
+  const insets = useSafeAreaInsets();
   const q = useTools();
   const webCfg = useWebConfig();
   const offline = useOffline();
@@ -89,7 +91,7 @@ export default function Tools() {
 
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: colors.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingTop: space.sm, paddingBottom: space.xxl * 2, gap: space.xl }} testID="tools"
+      contentContainerStyle={{ paddingTop: space.sm, paddingBottom: insets.bottom + space.xxl * 2, gap: space.xl }} testID="tools"
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} />}>
       <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
         <ToolSearch value={query} onChange={setQuery} />

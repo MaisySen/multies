@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { useInboxTabs, useMailMutations, useMailRules, useTabSettings } from "@/lib/mail-queries";
@@ -15,6 +16,7 @@ import { colors, space } from "@/theme";
  * are made and changed on the web; here they can be turned on or off and deleted.
  */
 export default function MailSettings() {
+  const insets = useSafeAreaInsets();
   const offline = useOffline();
   const settings = useTabSettings();
   const tabs = useInboxTabs();
@@ -34,7 +36,7 @@ export default function MailSettings() {
   });
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 48 }}
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
       refreshControl={<RefreshControl refreshing={rules.isRefetching} onRefresh={() => { rules.refetch(); settings.refetch(); }} tintColor={colors.brand} colors={[colors.brand]} />}>
       <Stack.Screen options={{ title: "Mail" }} />
       {offline ? <Banner text="You're offline. Rules and tabs change when you're back online." /> : null}

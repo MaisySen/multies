@@ -1,4 +1,4 @@
-import { registerWebTransport } from "./web-transport";
+import { registerSampleMode, registerWebTransport } from "./web-transport";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { endpoints, type Api } from "@/api/endpoints";
 import { HttpTransport, type Transport } from "@/api/transport";
@@ -57,7 +57,11 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
   const transport: Transport = transportOverride ?? (mode === "sample" ? sample : live);
   const api = useMemo(() => endpoints(transport), [transport]);
   // M3 (1.10.11): web app pages opened from anywhere use this session, signed in (never in the sample workspace).
-  useEffect(() => { registerWebTransport(mode === "live" && !transportOverride ? transport : null); }, [mode, transport, transportOverride]);
+  useEffect(() => {
+    registerWebTransport(mode === "live" && !transportOverride ? transport : null);
+    registerSampleMode(mode === "sample");
+    return () => { registerWebTransport(null); registerSampleMode(false); };
+  }, [mode, transport, transportOverride]);
 
   const clearLocal = useCallback(async () => {
     jarRef.current = {};

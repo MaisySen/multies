@@ -3,6 +3,7 @@ import { Pressable, Switch, Text, TextInput, View } from "react-native";
 import { showAlert } from "@/lib/web-alert";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
+import { openAppPath } from "@/lib/web-open";
 import { ActionSheet, type SheetOption } from "./action-sheet";
 import { keys, useMessageAction } from "@/lib/queries";
 import { useSession } from "@/lib/session";
@@ -81,7 +82,7 @@ export function useMailRowActions(hideRow?: (id: string, label: string, run: () 
 
   const handlersFor = (m: MessageSummary) => createHandlers({
     navigate: (href) => router.push(href as never),
-    openWeb: () => {},
+    openWeb: (path) => { void openAppPath(path); },
     mail: (action) => run(m, action),
     pickSnooze: () => setSnoozeFor(m),
   });

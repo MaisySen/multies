@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { router, Stack } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, EmptyState, Icon, Loading } from "@/components/ui";
 import { useClaimFreeAddress, useFreeAddress, useFreeAddressCheck } from "@/lib/queries";
 import { useSession } from "@/lib/session";
@@ -13,6 +14,7 @@ import { colors, font, radius, space } from "@/theme";
  * are shown as they come ("is taken", "kept for Multies", the daily limits).
  */
 export default function FreeAddress() {
+  const insets = useSafeAreaInsets();
   const { me } = useSession();
   const info = useFreeAddress();
   const claim = useClaimFreeAddress();
@@ -76,7 +78,7 @@ export default function FreeAddress() {
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: "Free address" }} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }} keyboardShouldPersistTaps="handled" testID="free-address">
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled" testID="free-address">
         <View style={{ gap: 4 }}>
           <Text style={font.heading}>Get a free @{d.domain} address</Text>
           <Text style={font.small}>Your own personal address, free. Send and receive straight away. You can connect your existing email or add your own domain any time.</Text>

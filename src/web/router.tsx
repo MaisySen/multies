@@ -42,6 +42,14 @@ function GoMoved() {
   return <Navigate to={`/app/go/${name ?? ""}${loc.search}${loc.hash}`} replace />;
 }
 
+/** Browser-stay bridge so /web/app/... transitions client-side to /app/... without triggering Universal/App Links. */
+function WebBridge() {
+  const loc = useLocation();
+  const rest = loc.pathname.slice(4);
+  const safe = rest === "/app" || rest.startsWith("/app/") ? rest : "/app";
+  return <Navigate to={`${safe}${loc.search}${loc.hash}`} replace />;
+}
+
 /** R66 (MB-259): the AI document pages show while any AI feature is on. */
 const AI_FEATURES = ["ask", "translate", "extract", "expenses", "contracts"] as const;
 import { AppSkeleton } from "./layouts/app-skeleton";
@@ -589,6 +597,7 @@ export const router = createBrowserRouter([
   { path: "/thank-you", element: publicPage(<ThanksPage />), errorElement: <RouteError /> },
   { path: "/admin", element: <Navigate to="/console" replace /> },
   { path: "/admin/reports", element: <Navigate to="/console/moderation" replace /> },
+  { path: "/web/*", element: <WebBridge />, errorElement: <RouteError /> },
   // OPS1: the operator console, isolated in pages/console/router.
   { path: "/console/*", element: <Suspense fallback={<div className="min-h-dvh bg-bg" aria-busy="true" />}><ConsoleRouter /></Suspense>, errorElement: <RouteError /> },
   { path: "*", element: <NotFound /> },
