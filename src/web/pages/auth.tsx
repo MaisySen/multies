@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { READ_ONLY_MESSAGE } from "@/web/lib/read-only";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCheckCircle, IconChevronDown, IconEye, IconEyeOff, IconKey, IconMailCheck, IconPlay, IconShieldCheck } from "@/web/components/ui/icon";
+import { IconCheckCircle, IconChevronDown, IconClose, IconEye, IconEyeOff, IconKey, IconMailCheck, IconPlay, IconShieldCheck } from "@/web/components/ui/icon";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/web/components/ui/button";
 import { Field, Input } from "@/web/components/ui/input";
@@ -13,7 +13,7 @@ import { useConfig } from "@/web/lib/queries";
 import { authProvidersQuery } from "@/web/lib/auth-providers";
 import { useStartDemo } from "@/web/lib/demo";
 import { DemoPausedNote } from "@/web/components/demo-paused";
-import { SOCIAL_LABELS, SocialSignInButtons, visibleSocialConnections } from "@/web/components/social-sign-in";
+import { SocialSignInButtons, visibleSocialConnections } from "@/web/components/social-sign-in";
 import { GitHubLogo, GoogleSignInButton, ProviderButton } from "@/web/components/google-button";
 import { browserTimeZone } from "@/web/lib/format";
 import { cleanLocale, guessCountry } from "@/shared/locale";
@@ -77,48 +77,27 @@ export async function startIdentitySignIn(which: "signin" | "signup", opts: { ne
   }));
 }
 
+const card = "ds-auth-card rounded-2xl border border-line bg-surface/95 p-7 max-sm:p-5 shadow-pop backdrop-blur";
+
 /**
- * The identity provider's sign in and sign up page (Universal Login). One button each way;
- * the provider offers email and password, passwordless codes, passkeys and social accounts.
+ * Primary hosted sign-in CTA and calm quick-provider divider helper.
+ * Option A keeps one unmistakable primary CTA at the top and groups social/passkey alternatives below.
  */
-function IdentityButtons({ mode, showDivider }: { mode: "signin" | "signup"; showDivider: boolean }) {
+function IdentityPrimaryButton({ mode }: { mode: "signin" | "signup" }) {
   const [params] = useSearchParams();
-  const config = useConfig();
-  const [busy, setBusy] = useState<"signin" | "signup" | null>(null);
-  const go = async (which: "signin" | "signup") => {
-    setBusy(which);
-    try { await startIdentitySignIn(which, { next: params.get("next"), email: params.get("email") }); }
-    catch (e) { toastError(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try { await startIdentitySignIn(mode, { next: params.get("next"), email: params.get("email") }); }
+    catch (e) { toastError(e instanceof Error ? e.message : "Sign in failed"); setBusy(false); }
   };
-  const primary = mode === "signup" ? "signup" : "signin";
-  const secondary = primary === "signin" ? "signup" : "signin";
-  // R40 (MB-213): the sign up heading already says "Create your account"; the button says what it does.
-  const label = { signin: tr("auth.continue_with_multies"), signup: tr("auth.sign_up_with_email") };
-  const activeSocials = visibleSocialConnections(config.data?.socialConnections).map((id) => SOCIAL_LABELS[id]);
-  const authMethodHint = activeSocials.length
-    ? `Use your email, a one-time code, a passkey, or your ${activeSocials.join(" or ")} account.`
-    : "Use your email, a one-time code, or a passkey.";
+  const label = mode === "signup" ? tr("auth.sign_up_with_email") : tr("auth.continue_with_multies");
   return (
-    <div className="mt-6 space-y-2">
-      <Button className="w-full" size="lg" loading={busy === primary} onClick={() => go(primary)} data-testid="idp-primary">{label[primary]}</Button>
-      <Button variant="secondary" className="w-full" loading={busy === secondary} onClick={() => go(secondary)} data-testid="idp-secondary">{secondary === "signup" ? "Create account" : "Sign in instead"}</Button>
-      {/* Round 25: Google and Microsoft straight through the identity provider, when this deployment turns them on.
-          R40 (MB-213): on sign up they fold under "Other ways to sign up", so the page leads with one path. */}
-      {mode === "signup" ? (
-        <details className="group pt-2" data-testid="other-signup">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
-            {tr("auth.other_ways_to_sign_up")}<IconChevronDown className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
-          </summary>
-          <div className="space-y-2 pt-2">
-            <SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} />
-            <p className="pt-1 text-center text-xs text-subtle">{authMethodHint}</p>
-          </div>
-        </details>
-      ) : <>
-        <div className="pt-2"><SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} /></div>
-        <p className="pt-1 text-center text-xs text-subtle">{authMethodHint}</p>
-      </>}
-      {showDivider && <div className="flex items-center gap-3 pt-2 text-xs text-subtle"><span className="h-px flex-1 bg-line" />or use your password<span className="h-px flex-1 bg-line" /></div>}
+    <div className="mt-6">
+      <Button className="w-full" size="lg" loading={busy} onClick={go} data-testid="idp-primary">{label}</Button>
+      {mode === "signin" && (
+        <p className="mt-2 text-center text-xs text-subtle">{tr("auth.email_code_or_passkey")}</p>
+      )}
     </div>
   );
 }
@@ -139,13 +118,13 @@ function SocialButtons() {
     } catch (e) { toastError(e instanceof Error ? e.message : "Sign in failed"); setBusy(null); }
   };
   return (
-    <div className="mt-6 space-y-2">
+    <div className="mt-6 space-y-2.5">
       {list.map((p) => (
         p === "google"
           ? <GoogleSignInButton key={p} loading={busy === p} disabled={!!busy && busy !== p} onClick={() => go(p)} data-testid="social-google" />
           : <ProviderButton key={p} logo={<GitHubLogo />} loading={busy === p} disabled={!!busy && busy !== p} onClick={() => go(p)} data-testid={`social-${p}`}>{tr("auth.continue_with", { name: label[p] })}</ProviderButton>
       ))}
-      <div className="flex items-center gap-3 pt-2 text-xs text-subtle"><span className="h-px flex-1 bg-line" />or use email<span className="h-px flex-1 bg-line" /></div>
+      <div className="flex items-center gap-3 pt-2 text-xs text-subtle"><span className="h-px flex-1 bg-line" />{tr("auth.or_sign_in_with_email")}<span className="h-px flex-1 bg-line" /></div>
     </div>
   );
 }
@@ -172,11 +151,18 @@ function DemoLink() {
   const demo = useStartDemo();
   if (!config.data?.demoEnabled) return null;
   return (
-    <>
-      <div className="my-6 flex items-center gap-3 text-xs text-subtle"><span className="h-px flex-1 bg-line" />{tr("common.or")}<span className="h-px flex-1 bg-line" /></div>
-      <Button variant="secondary" className="w-full" onClick={demo.start} loading={demo.loading}><IconPlay className="h-4 w-4" /> {tr("auth.explore_a_demo_workspace")}</Button>
+    <div className="mt-4 text-center">
+      <Button
+        variant="outline"
+        size="md"
+        className="w-full rounded-xl border-line bg-surface/70 text-muted hover:bg-surface hover:text-fg"
+        onClick={demo.start}
+        loading={demo.loading}
+      >
+        <IconPlay className="h-3.5 w-3.5" aria-hidden /> {tr("auth.explore_a_demo_workspace")}
+      </Button>
       {demo.paused && <DemoPausedNote />}
-    </>
+    </div>
   );
 }
 
@@ -194,17 +180,19 @@ function VerifyEmailNotice() {
   };
   const serverFields = resend.error instanceof ApiError ? resend.error.fields : undefined;
   return (
-    <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur" data-testid="verify-email">
-      <div className="grid h-11 w-11 place-items-center rounded-full bg-brand/10 text-accent" aria-hidden><IconMailCheck className="h-5 w-5" /></div>
-      <h1 className="mt-4 text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.check_your_email_to_verify_your_account")}</h1>
-      <p className="mt-2 text-sm text-muted">{tr("auth.your_account_is_created_we_sent_a_confirmation_l")}</p>
+    <div className={card} data-testid="verify-email">
+      <div className="grid h-10 w-10 place-items-center rounded-xl border border-line-strong bg-elevated text-accent" aria-hidden><IconMailCheck className="h-5 w-5" /></div>
+      <h1 className="mt-4 text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[24px]">{tr("auth.check_your_email_to_verify_your_account")}</h1>
+      <p className="mt-1.5 text-sm text-muted">{tr("auth.your_account_is_created_we_sent_a_confirmation_l")}</p>
       <form className="mt-6 space-y-3" onSubmit={onSubmit} noValidate>
         {resend.isSuccess && <p role="status" className="rounded-lg border border-ok/25 bg-ok-soft px-3 py-2.5 text-sm text-ok">{tr("auth.if_that_address_is_waiting_for_confirmation_a_ne")}</p>}
         {resend.error && !serverFields && <FormError message={resend.error.message} />}
         <Field label={tr("auth.didn_t_get_it_send_the_link_again")} error={fieldError ?? serverFields?.email}>{(p) => <Input {...p} name="email" type="email" autoComplete="email" inputMode="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-        <Button type="submit" variant="secondary" className="w-full" loading={resend.isPending} data-testid="resend-verification">{resend.isPending ? "Sending" : "Resend link"}</Button>
+        <Button type="submit" variant="secondary" className="w-full" size="lg" loading={resend.isPending} data-testid="resend-verification">{resend.isPending ? "Sending" : "Resend link"}</Button>
       </form>
-      <Link to="/login" replace className="mt-4 block text-center text-sm font-medium text-accent hover:underline">{tr("auth.i_ve_confirmed_it_sign_in")}</Link>
+      <div className="mt-6 border-t border-line pt-4 text-center">
+        <Link to="/login" replace className="inline-flex min-h-10 items-center text-sm font-medium text-brand-hover hover:underline">{tr("auth.i_ve_confirmed_it_sign_in")}</Link>
+      </div>
     </div>
   );
 }
@@ -215,13 +203,21 @@ export function LoginPage() {
     return unwrap(authClient.signIn.email({ email: b.email, password: b.password }));
   });
   const [params] = useSearchParams();
+  const config = useConfig();
   const providers = useAuthProviders();
   const idp = !!providers.data?.idp;
   const password = providers.data ? providers.data.password : false;
+  const [signupBusy, setSignupBusy] = useState(false);
+  const [ssoOpen, setSsoOpen] = useState(false);
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     submit({ email: String(f.get("email")), password: String(f.get("password")) });
+  };
+  const goSignup = async () => {
+    setSignupBusy(true);
+    try { await startIdentitySignIn("signup", { next: params.get("next"), email: params.get("email") }); }
+    catch (e) { toastError(e instanceof Error ? e.message : "Sign up failed"); setSignupBusy(false); }
   };
   // The identity provider holds back a new password account until its email is confirmed, and says so in error_description.
   const errorDescription = params.get("error_description") ?? "";
@@ -240,43 +236,112 @@ export function LoginPage() {
   }, [confirmed, autoStarted, params]);
   if (needsSecondFactor) return <SecondFactor />;
   if (needsVerify) return <VerifyEmailNotice />;
+
+  const activeSocials = visibleSocialConnections(config.data?.socialConnections);
+  const showPasskey = !!(config.data?.passkeyDes1 && passkeysSupported());
+  const hasQuickOptions = activeSocials.length > 0 || showPasskey;
+
+  const passwordForm = (
+    <form className={idp ? "mt-3 space-y-3.5" : "mt-6 space-y-4"} onSubmit={onSubmit} noValidate>
+      <FormError message={error} />
+      <Field label={tr("common.email")} error={fields.email}>
+        {(p) => <Input {...p} name="email" type="email" autoComplete="email" placeholder="you@company.com" required autoFocus={!idp && !params.get("email")} defaultValue={params.get("email") ?? ""} />}
+      </Field>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="login-password" className="text-[13px] font-medium text-fg">{tr("common.password")}</label>
+          <Link to="/forgot-password" className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{tr("auth.forgot_password")}</Link>
+        </div>
+        <PasswordInput id="login-password" name="password" autoComplete="current-password" aria-invalid={!!fields.password || undefined} required autoFocus={!idp && !!params.get("email")} />
+        {fields.password && <p className="text-xs text-bad" role="alert">{fields.password}</p>}
+      </div>
+      <Button type="submit" className="w-full" size="lg" variant={idp ? "secondary" : undefined} loading={loading}>{tr("common.sign_in")}</Button>
+    </form>
+  );
+
   return (
-    <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur">
-      <InAppBrowserBanner />
-      <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.welcome_back")}</h1>
-      <p className="mt-1 text-sm text-muted">{tr("auth.sign_in_to_your_multies_workspace")}</p>
-      {params.get("sso") === "required" && <p className="mt-4 rounded-lg border border-line-strong bg-elevated/60 px-3 py-2 text-sm text-muted" role="status">{tr("auth.your_workspace_requires_single_sign_on_continue")}</p>}
-      {confirmed && !oauthFailed && <p role="status" className="mt-4 flex items-center gap-2 rounded-lg border border-ok/25 bg-ok-soft px-3 py-2 text-sm text-fg" data-testid="confirmed-signing-in"><IconCheckCircle className="h-4 w-4 shrink-0 text-ok" aria-hidden />{tr("auth.email_confirmed_signing_you_in")}</p>}
-      {/* R41 (MB-222): every failed sign in lands here with a plain message and one way forward, never raw text. */}
-      {oauthFailed && <SignInFailed idp={idp} />}
-      {params.get("error") === "read_only" && <div className="mt-4"><FormError message={READ_ONLY_MESSAGE} /></div>}
-      {params.getAll("error").includes("account_not_linked") && <div className="mt-4" data-testid="social-not-linked"><FormError message={tr("auth.this_email_already_has_a_multies_account_and_tha")} /></div>}
-      {idp && <IdentityButtons mode="signin" showDivider={password} />}
-      {idp && !password && <p className="mt-4 text-center text-xs text-muted" data-testid="moved-sign-in">{tr("auth.forgot_your_password")} <Link to="/forgot-password" className="font-medium text-brand-hover underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{tr("auth.set_a_new_one")}</Link></p>}
-      {!idp && <SocialButtons />}
-      <PasskeySignIn />
-      <EnterpriseSsoSignIn />
-      {password && (
-        <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
-          <FormError message={error} />
-          <Field label={tr("common.email")} error={fields.email}>{(p) => <Input {...p} name="email" type="email" autoComplete="email" placeholder="you@company.com" required autoFocus={!idp && !params.get("email")} defaultValue={params.get("email") ?? ""} />}</Field>
-          <div className="space-y-1.5">
-            <Field label={tr("common.password")} error={fields.password}>{(p) => <PasswordInput {...p} name="password" autoComplete="current-password" required autoFocus={!idp && !!params.get("email")} />}</Field>
-            <div className="text-right"><Link to="/forgot-password" className="text-xs text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{tr("auth.forgot_password")}</Link></div>
-          </div>
-          <Button type="submit" className="w-full" size="lg" variant={idp ? "secondary" : undefined} loading={loading}>{tr("common.sign_in")}</Button>
-        </form>
-      )}
+    <>
+      <div className={card}>
+        <InAppBrowserBanner />
+        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[24px]">{tr("auth.welcome_back")}</h1>
+        <p className="mt-1 text-sm text-muted">{tr("auth.sign_in_to_your_multies_workspace")}</p>
+        {params.get("sso") === "required" && <p className="mt-4 rounded-lg border border-line-strong bg-elevated/60 px-3 py-2 text-sm text-muted" role="status">{tr("auth.your_workspace_requires_single_sign_on_continue")}</p>}
+        {confirmed && !oauthFailed && <p role="status" className="mt-4 flex items-center gap-2 rounded-lg border border-ok/25 bg-ok-soft px-3 py-2 text-sm text-fg" data-testid="confirmed-signing-in"><IconCheckCircle className="h-4 w-4 shrink-0 text-ok" aria-hidden />{tr("auth.email_confirmed_signing_you_in")}</p>}
+        {/* R41 (MB-222): every failed sign in lands here with a plain message and one way forward, never raw text. */}
+        {oauthFailed && <SignInFailed idp={idp} />}
+        {params.get("error") === "read_only" && <div className="mt-4"><FormError message={READ_ONLY_MESSAGE} /></div>}
+        {params.getAll("error").includes("account_not_linked") && <div className="mt-4" data-testid="social-not-linked"><FormError message={tr("auth.this_email_already_has_a_multies_account_and_tha")} /></div>}
+
+        {idp ? (
+          <>
+            <IdentityPrimaryButton mode="signin" />
+            {hasQuickOptions && (
+              <div className="mt-5 space-y-2.5">
+                <div className="flex items-center gap-3 text-xs text-subtle"><span className="h-px flex-1 bg-line" />{tr("auth.or_continue_with")}<span className="h-px flex-1 bg-line" /></div>
+                <SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} />
+                <PasskeySignIn compact />
+              </div>
+            )}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted">
+              <button type="button" onClick={() => setSsoOpen((v) => !v)} className="font-medium hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="sso-discover-toggle">
+                Use company SSO
+              </button>
+              {!password && (
+                <>
+                  <span aria-hidden className="text-line-strong">·</span>
+                  <Link to="/forgot-password" className="font-medium hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="moved-sign-in">
+                    {tr("auth.forgot_password")}
+                  </Link>
+                </>
+              )}
+            </div>
+            {ssoOpen && <EnterpriseSsoForm onClose={() => setSsoOpen(false)} />}
+            {password && (
+              <details className="group mt-4 rounded-xl border border-line bg-elevated/40 px-3.5 py-2.5" data-testid="local-password-fallback">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                  {tr("auth.sign_in_with_email_password")}
+                  <IconChevronDown className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+                </summary>
+                {passwordForm}
+              </details>
+            )}
+            <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
+              {tr("auth.new_to_multies")}{" "}
+              <button type="button" onClick={() => void goSignup()} disabled={signupBusy} className="font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="idp-secondary">
+                {tr("auth.create_account")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <SocialButtons />
+            {password && passwordForm}
+            {showPasskey && (
+              <div className="mt-3">
+                <PasskeySignIn compact />
+              </div>
+            )}
+            <div className="mt-3 text-center">
+              <button type="button" onClick={() => setSsoOpen((v) => !v)} className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="sso-discover-toggle">
+                Use company SSO
+              </button>
+            </div>
+            {ssoOpen && <EnterpriseSsoForm onClose={() => setSsoOpen(false)} />}
+            <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
+              {tr("auth.new_to_multies")}{" "}
+              <Link to={`/signup${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline">{tr("auth.create_an_account")}</Link>
+            </div>
+          </>
+        )}
+      </div>
       <DemoLink />
-      {!idp && <p className="mt-6 text-center text-sm text-muted">{tr("auth.new_to_multies")} <Link to={`/signup${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-fg hover:underline">{tr("auth.create_an_account")}</Link></p>}
-    </div>
+    </>
   );
 }
 
 /** Enterprise SSO (MPLAT-11): email-domain discovery routing into tenant OIDC / SAML 2.0 providers. */
-function EnterpriseSsoSignIn() {
+function EnterpriseSsoForm({ onClose }: { onClose: () => void }) {
   const [params] = useSearchParams();
-  const [open, setOpen] = useState(false);
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -300,29 +365,25 @@ function EnterpriseSsoSignIn() {
     }
   };
 
-  if (!open) {
-    return (
-      <div className="mt-3 text-center">
-        <button type="button" onClick={() => setOpen(true)} className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="sso-discover-toggle">
-          Use company SSO
+  return (
+    <form className="mt-3 space-y-2 rounded-xl border border-line bg-elevated/50 p-3" onSubmit={(e) => void discover(e)} data-testid="sso-discover-form">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-fg">Company single sign-on</span>
+        <button type="button" onClick={onClose} aria-label="Close company SSO" className="rounded p-0.5 text-subtle hover:text-fg">
+          <IconClose className="h-3.5 w-3.5" aria-hidden />
         </button>
       </div>
-    );
-  }
-  return (
-    <form className="mt-4 space-y-2 rounded-xl border border-line bg-surface/60 p-3" onSubmit={(e) => void discover(e)} data-testid="sso-discover-form">
-      <div className="text-xs font-medium text-fg">Company single sign-on</div>
       <div className="flex gap-2">
-        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required />
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required autoFocus />
         <Button type="submit" size="sm" loading={busy} disabled={!email.trim()}>Continue</Button>
       </div>
-      {error && <p className="text-xs text-bad">{error}</p>}
+      {error && <p className="text-xs text-bad" role="alert">{error}</p>}
     </form>
   );
 }
 
 /** DES1 (PASSKEY_DES1): one tap sign in with Face ID, a fingerprint or the device PIN. A closed prompt stays quiet. */
-function PasskeySignIn() {
+function PasskeySignIn({ compact = false }: { compact?: boolean }) {
   const config = useConfig();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -341,8 +402,10 @@ function PasskeySignIn() {
     } finally { setBusy(false); }
   };
   return (
-    <div className="mt-6 space-y-2" data-testid="passkey-sign-in">
-      <Button type="button" variant="secondary" size="lg" className="w-full" loading={busy} onClick={() => void go()}><IconKey className="h-4 w-4" aria-hidden />{tr("auth.sign_in_with_a_passkey")}</Button>
+    <div className={compact ? "space-y-2" : "mt-6 space-y-2"} data-testid="passkey-sign-in">
+      <Button type="button" variant="outline" size="md" className="h-10 w-full gap-2.5 px-3 text-sm max-sm:min-h-11" loading={busy} onClick={() => void go()}>
+        <IconKey className="h-4 w-4 text-muted" aria-hidden />{tr("auth.sign_in_with_a_passkey")}
+      </Button>
       {error && <FormError message={error} />}
     </div>
   );
@@ -382,9 +445,9 @@ function SecondFactor() {
   });
   const [code, setCode] = useState("");
   return (
-    <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur">
-      <div className="grid h-11 w-11 place-items-center rounded-xl border border-line-strong bg-elevated text-brand-hover">{recovery ? <IconKey className="h-5 w-5" /> : <IconShieldCheck className="h-5 w-5" />}</div>
-      <h1 className="mt-4 text-[24px] font-semibold leading-tight tracking-[-0.02em]">{recovery ? "Use a backup code" : "Two-factor authentication"}</h1>
+    <div className={card}>
+      <div className="grid h-10 w-10 place-items-center rounded-xl border border-line-strong bg-elevated text-brand-hover">{recovery ? <IconKey className="h-5 w-5" /> : <IconShieldCheck className="h-5 w-5" />}</div>
+      <h1 className="mt-4 text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[24px]">{recovery ? "Use a backup code" : "Two-factor authentication"}</h1>
       <p className="mt-1 text-sm text-muted">{recovery ? "Enter one of the backup codes you saved when you turned on two-factor." : "Enter the 6-digit code from your authenticator app."}</p>
       <form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); submit({ code }); }} noValidate>
         <FormError message={error && !fields.code ? error : null} />
@@ -401,8 +464,6 @@ function SecondFactor() {
     </div>
   );
 }
-
-const card = "rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur";
 
 export function ForgotPasswordPage() {
   const providers = useAuthProviders();
@@ -447,10 +508,12 @@ function MovedSignInReset() {
 function ManagedAtSignIn({ title, body }: { title: string; body: string }) {
   return (
     <div className={card}>
-      <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
+      <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[24px]">{title}</h1>
       <p className="mt-1 text-sm text-muted">{body}</p>
-      <IdentityButtons mode="signin" showDivider={false} />
-      <Link to="/login" className="mt-6 flex min-h-11 items-center justify-center text-sm text-muted hover:text-fg">{tr("auth.back_to_sign_in")}</Link>
+      <IdentityPrimaryButton mode="signin" />
+      <div className="mt-6 border-t border-line pt-4 text-center">
+        <Link to="/login" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-fg hover:underline">{tr("auth.back_to_sign_in")}</Link>
+      </div>
     </div>
   );
 }
@@ -551,23 +614,40 @@ export function EmailVerifiedPage() {
 
 export function SignupPage() {
   const providers = useAuthProviders();
+  const config = useConfig();
   const [params] = useSearchParams();
   useEffect(() => {
     void import("@/web/lib/marketing-funnel").then((m) => m.trackFunnel("signup_page_view", { source: "signup" })).catch(() => undefined);
   }, []);
+  const activeSocials = visibleSocialConnections(config.data?.socialConnections);
   if (providers.data?.idp && !providers.data.password) {
     return (
-      <div className={card}>
-        <InAppBrowserBanner />
-        <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.create_your_account")}</h1>
-        <p className="mt-1 text-sm text-muted">{tr("auth.free_for_startups_and_small_teams_no_credit_card")}</p>
-        <IdentityButtons mode="signup" showDivider={false} />
-        <p className="mt-4 text-center text-xs text-subtle">
-          By creating an account you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
-        </p>
+      <>
+        <div className={card}>
+          <InAppBrowserBanner />
+          <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[24px]">{tr("auth.create_your_account")}</h1>
+          <p className="mt-1 text-sm text-muted">{tr("auth.free_for_startups_and_small_teams_no_credit_card")}</p>
+          <IdentityPrimaryButton mode="signup" />
+          {activeSocials.length > 0 && (
+            <details className="group mt-4" data-testid="other-signup">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                {tr("auth.other_ways_to_sign_up")}<IconChevronDown className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+              </summary>
+              <div className="space-y-2.5 pt-2.5">
+                <SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} />
+              </div>
+            </details>
+          )}
+          <p className="mt-4 text-center text-xs text-subtle">
+            By creating an account you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
+          </p>
+          <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
+            {tr("auth.already_have_an_account")}{" "}
+            <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline">{tr("common.sign_in")}</Link>
+          </div>
+        </div>
         <DemoLink />
-        <p className="mt-6 text-center text-sm text-muted">{tr("auth.already_have_an_account")} <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-fg hover:underline">{tr("common.sign_in")}</Link></p>
-      </div>
+      </>
     );
   }
   return <LocalSignup idp={!!providers.data?.idp} />;
@@ -589,30 +669,52 @@ function LocalSignup({ idp }: { idp: boolean }) {
     return null;
   }, { thanks: true });
   const [params] = useSearchParams();
+  const config = useConfig();
+  const activeSocials = visibleSocialConnections(config.data?.socialConnections);
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     submit({ name: String(f.get("name")), email: String(f.get("email")), password: String(f.get("password")), organization: String(f.get("organization") ?? "") });
   };
   return (
-    <div className="rounded-2xl border border-line bg-surface/80 p-7 shadow-pop backdrop-blur">
-      <InAppBrowserBanner />
-      <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{tr("auth.create_your_account")}</h1>
-      <p className="mt-1 text-sm text-muted">{tr("auth.free_for_your_first_domain_no_credit_card")}</p>
-      {idp && <IdentityButtons mode="signup" showDivider />}
-      <form className="mt-6 space-y-4" onSubmit={onSubmit} noValidate>
-        <FormError message={error && !Object.keys(fields).length ? error : null} />
-        <Field label={tr("auth.your_name")} error={fields.name}>{(p) => <Input {...p} name="name" autoComplete="name" placeholder="Ada Lovelace" required autoFocus />}</Field>
-        <Field label={tr("auth.work_email")} error={fields.email}>{(p) => <Input {...p} name="email" type="email" autoComplete="email" placeholder="ada@company.com" required defaultValue={params.get("email") ?? ""} readOnly={!!params.get("invited")} />}</Field>
-        <Field label={tr("common.password")} error={fields.password} hint={tr("auth.at_least_10_characters")}>{(p) => <PasswordInput {...p} name="password" autoComplete="new-password" required minLength={10} />}</Field>
-        {!params.get("invited") && <Field label={tr("auth.company")} hint={tr("auth.optional_names_your_workspace")} error={fields.organization}>{(p) => <Input {...p} name="organization" autoComplete="organization" placeholder="Analytical Engines Ltd." />}</Field>}
-        <Button type="submit" className="w-full" size="lg" loading={loading}>{tr("auth.create_account")}</Button>
-        <p className="text-center text-xs text-subtle">
-          By creating an account you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
-        </p>
-      </form>
+    <>
+      <div className={card}>
+        <InAppBrowserBanner />
+        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[24px]">{tr("auth.create_your_account")}</h1>
+        <p className="mt-1 text-sm text-muted">{tr("auth.free_for_your_first_domain_no_credit_card")}</p>
+        {idp && (
+          <>
+            <IdentityPrimaryButton mode="signup" />
+            {activeSocials.length > 0 && (
+              <details className="group mt-3" data-testid="other-signup">
+                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                  {tr("auth.other_ways_to_sign_up")}<IconChevronDown className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+                </summary>
+                <div className="space-y-2.5 pt-2">
+                  <SocialSignInButtons callbackURL={safeNext(params.get("next"))} loginHint={params.get("email") ?? undefined} />
+                </div>
+              </details>
+            )}
+            <div className="mt-4 flex items-center gap-3 text-xs text-subtle"><span className="h-px flex-1 bg-line" />{tr("auth.or_sign_in_with_email")}<span className="h-px flex-1 bg-line" /></div>
+          </>
+        )}
+        <form className={idp ? "mt-4 space-y-3.5" : "mt-6 space-y-4"} onSubmit={onSubmit} noValidate>
+          <FormError message={error && !Object.keys(fields).length ? error : null} />
+          <Field label={tr("auth.your_name")} error={fields.name}>{(p) => <Input {...p} name="name" autoComplete="name" placeholder="Ada Lovelace" required autoFocus={!idp} />}</Field>
+          <Field label={tr("auth.work_email")} error={fields.email}>{(p) => <Input {...p} name="email" type="email" autoComplete="email" placeholder="ada@company.com" required defaultValue={params.get("email") ?? ""} readOnly={!!params.get("invited")} />}</Field>
+          <Field label={tr("common.password")} error={fields.password} hint={tr("auth.at_least_10_characters")}>{(p) => <PasswordInput {...p} name="password" autoComplete="new-password" required minLength={10} />}</Field>
+          {!params.get("invited") && <Field label={tr("auth.company")} hint={tr("auth.optional_names_your_workspace")} error={fields.organization}>{(p) => <Input {...p} name="organization" autoComplete="organization" placeholder="Analytical Engines Ltd." />}</Field>}
+          <Button type="submit" className="w-full" size="lg" loading={loading}>{tr("auth.create_account")}</Button>
+          <p className="text-center text-xs text-subtle">
+            By creating an account you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
+          </p>
+        </form>
+        <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
+          {tr("auth.already_have_an_account")}{" "}
+          <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline">{tr("common.sign_in")}</Link>
+        </div>
+      </div>
       <DemoLink />
-      <p className="mt-6 text-center text-sm text-muted">{tr("auth.already_have_an_account")} <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-fg hover:underline">{tr("common.sign_in")}</Link></p>
-    </div>
+    </>
   );
 }

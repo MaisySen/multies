@@ -22,13 +22,18 @@ function WhenProvidersKnown({ children }: { children: ReactNode }) {
 
 export function AuthLayout() {
   return (
-    <div className="ds-auth relative grid min-h-dvh place-items-center overflow-hidden px-5 py-12">
+    <div className="ds-auth relative grid min-h-dvh place-items-center overflow-hidden px-4 py-10 sm:px-5 sm:py-12">
       <Suspense fallback={hold}>
         <WhenProvidersKnown>
-          <main className="relative w-full max-w-[400px]">
-            <Link to="/" className="mx-auto mb-8 flex w-fit items-center justify-center max-sm:min-h-11" aria-label={tr("auth.multies_home")}><Logo /></Link>
+          <main className="relative w-full max-w-[420px]">
+            <Link to="/" className="mx-auto mb-6 flex w-fit items-center justify-center max-sm:min-h-11" aria-label={tr("auth.multies_home")}><Logo /></Link>
             <Outlet />
-            <LanguageSwitch className="mt-6 justify-center" />
+            <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-subtle">
+              <LanguageSwitch />
+              <Link to="/terms" className="hover:text-fg hover:underline">{tr("auth.terms")}</Link>
+              <Link to="/privacy" className="hover:text-fg hover:underline">{tr("auth.privacy_policy")}</Link>
+              <Link to="/status" className="hover:text-fg hover:underline">{tr("auth.status")}</Link>
+            </footer>
           </main>
         </WhenProvidersKnown>
       </Suspense>

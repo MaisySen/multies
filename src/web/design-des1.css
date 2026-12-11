@@ -163,8 +163,14 @@
 
 /* Sign in: a raised card on a softly lit page. */
 :root[data-design="des1"] .ds-auth { background-image: var(--ds-canvas-glow); }
-:root[data-design="des1"] .ds-auth-card { background: var(--color-surface); border-radius: 20px; box-shadow: var(--ds-shadow-card); padding: 28px 24px; }
-@media (max-width: 639.98px) { :root[data-design="des1"] .ds-auth-card { padding: 22px 18px; } }
+:root[data-design="des1"] .ds-auth-card {
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  border: 1px solid var(--color-line);
+  border-radius: 20px;
+  box-shadow: var(--ds-shadow-dialog);
+  padding: 28px;
+}
+@media (max-width: 639.98px) { :root[data-design="des1"] .ds-auth-card { border-radius: 16px; padding: 22px 18px; } }
 
 /* Phone widths: toolbars scroll sideways instead of clipping, and every tap target stays 44 px. */
 @media (max-width: 639.98px) {

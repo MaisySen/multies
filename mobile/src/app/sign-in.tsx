@@ -71,14 +71,16 @@ export default function SignIn() {
           </Text>
           <Button label="Continue with Multies" onPress={() => go("signin")} loading={busy === "signin"} disabled={SAMPLE_ONLY || busy !== null} testID="sign-in"
             accessibilityHint="Opens the Multies sign in page" style={{ minHeight: 52, borderRadius: 14 }} />
-          <Button label="Create account" variant="secondary" onPress={() => go("signup")} loading={busy === "signup"} disabled={SAMPLE_ONLY || busy !== null} testID="sign-up"
-            style={{ minHeight: 52, borderRadius: 14 }} />
-          <Button label="Explore with sample data" variant="ghost" icon="compass" onPress={() => startSample()} testID="sample"
-            accessibilityHint="Opens a made up workspace that lives only on this device" />
           <Text style={[font.tiny, { textAlign: "center", lineHeight: 17 }]}>
-            Use your email, a one time code, a passkey, or your Google, Apple or GitHub account.
+            Use your email, a one-time code, a passkey, or your Google, Apple or GitHub account.
           </Text>
-          <Button variant="ghost" label="Help signing in" icon="life-buoy" onPress={() => openInApp(LINKS.support)} />
+          <Button label="Create account" variant="secondary" onPress={() => go("signup")} loading={busy === "signup"} disabled={SAMPLE_ONLY || busy !== null} testID="sign-up"
+            style={{ minHeight: 48, borderRadius: 14 }} />
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: space.sm, paddingTop: space.xs }}>
+            <Button label="Explore with sample data" variant="ghost" icon="compass" onPress={() => startSample()} testID="sample"
+              accessibilityHint="Opens a made up workspace that lives only on this device" />
+            <Button variant="ghost" label="Help signing in" icon="life-buoy" onPress={() => openInApp(LINKS.support)} />
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
