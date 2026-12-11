@@ -668,6 +668,8 @@ export function ScrollMorphFab({
   testID?: string;
 }) {
   const [compact, setCompact] = useState(false);
+  const progress = useSharedValue(1);
+  const reduce = useReduceMotion();
 
   useAnimatedReaction(
     () => (scrollY ? scrollY.value > 56 : false),
@@ -676,6 +678,25 @@ export function ScrollMorphFab({
     },
     [scrollY],
   );
+
+  useEffect(() => {
+    const target = compact ? 0 : 1;
+    if (reduce || IS_TEST) {
+      progress.value = target;
+      return;
+    }
+    progress.value = withSpring(target, SPRINGS.snappy);
+  }, [compact, reduce, progress]);
+
+  const shellAnim = useAnimatedStyle(() => ({
+    paddingHorizontal: 15 + 5 * progress.value,
+  }));
+
+  const labelAnim = useAnimatedStyle(() => ({
+    maxWidth: Math.round(140 * progress.value),
+    marginLeft: Math.round(space.sm * progress.value),
+    opacity: progress.value,
+  }));
 
   if (!visible) return null;
 
@@ -688,10 +709,13 @@ export function ScrollMorphFab({
         testID={testID}
         accessibilityRole="button"
         accessibilityLabel={label}
-        style={[s.fab, compact ? s.fabCompact : s.fabWide]}
       >
-        <PlatformIcon name={icon} size={20} color="#FFFFFF" />
-        {!compact ? <Text style={s.fabLabel} numberOfLines={1}>{label}</Text> : null}
+        <Animated.View style={[s.fab, IS_TEST && (compact ? s.fabCompact : s.fabWide), !IS_TEST && shellAnim]}>
+          <PlatformIcon name={icon} size={20} color="#FFFFFF" />
+          <Animated.View style={[{ overflow: "hidden" }, !IS_TEST && labelAnim]}>
+            {(!IS_TEST || !compact) ? <Text style={s.fabLabel} numberOfLines={1}>{label}</Text> : null}
+          </Animated.View>
+        </Animated.View>
       </SpringPressable>
     </View>
   );
@@ -778,7 +802,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: space.sm,
+    minWidth: 52,
     height: 52,
     borderRadius: 26,
     shadowColor: "#000",
@@ -787,7 +811,7 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
   },
-  fabWide: { paddingHorizontal: 20 },
+  fabWide: { paddingHorizontal: 20, gap: space.sm },
   fabCompact: { width: 52, paddingHorizontal: 0 },
   fabLabel: { color: "#FFFFFF", fontSize: 15, fontWeight: "700", letterSpacing: -0.1 },
 });

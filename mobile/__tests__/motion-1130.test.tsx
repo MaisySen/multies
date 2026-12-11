@@ -101,6 +101,31 @@ describe("Multies 1.13.0 motion primitives", () => {
     expect(onNav).toHaveBeenCalledWith("inbox");
     await r.unmount();
 
+    // Verify React Navigation 8 / expo-router ~58 tabBar contract (emitter + navigateToTab without navigation)
+    const onTabKey = jest.fn();
+    const onEmit = jest.fn(() => ({ defaultPrevented: false }));
+    const rn8 = await render(
+      <FloatingTabBar
+        state={{
+          index: 0,
+          routes: [
+            { key: "today-k", name: "today" },
+            { key: "inbox-k", name: "inbox" },
+          ],
+        }}
+        descriptors={{
+          "today-k": { options: { title: "Today", tabBarIcon: () => null } },
+          "inbox-k": { options: { title: "Inbox", tabBarIcon: () => null, tabBarBadge: 4 } },
+        }}
+        emitter={{ emit: onEmit }}
+        navigateToTab={onTabKey}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId("tab-inbox"));
+    expect(onEmit).toHaveBeenCalledWith({ type: "tabPress", target: "inbox-k", canPreventDefault: true });
+    expect(onTabKey).toHaveBeenCalledWith("inbox-k");
+    await rn8.unmount();
+
     const s = await render(
       <MotionSheet visible title="Picker" onClose={onClose} testID="test-sheet">
         <Text>Sheet body</Text>

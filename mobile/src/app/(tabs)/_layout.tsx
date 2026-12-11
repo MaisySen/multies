@@ -37,7 +37,11 @@ type TabDescriptor = {
 export interface FloatingTabBarProps {
   state: { routes: TabRoute[]; index: number };
   descriptors: Record<string, TabDescriptor>;
-  navigation: {
+  emitter?: {
+    emit: (e: { type: string; target?: string; canPreventDefault?: boolean }) => { defaultPrevented?: boolean };
+  };
+  navigateToTab?: (key: string) => void;
+  navigation?: {
     navigate: (name: string) => void;
     emit: (e: { type: string; target: string; canPreventDefault?: boolean }) => { defaultPrevented?: boolean };
   };
@@ -47,7 +51,7 @@ export interface FloatingTabBarProps {
  * 1.13.0 Floating Frosted Glass Tab Dock with sliding UI-thread spring active indicator,
  * tactile icon micro-bounce, compact numeric capsules, and long-press Spotlight command palette.
  */
-export function FloatingTabBar({ state, descriptors, navigation }: FloatingTabBarProps) {
+export function FloatingTabBar({ state, descriptors, emitter, navigateToTab, navigation }: FloatingTabBarProps) {
   const insets = useSafeAreaInsets();
   const reduce = useReduceMotion();
   const skipAnim = reduce || process.env.NODE_ENV === "test";
@@ -86,8 +90,13 @@ export function FloatingTabBar({ state, descriptors, navigation }: FloatingTabBa
         style={[
           fb.dock,
           {
-            backgroundColor: B ? withAlpha(colors.surface, scheme === "dark" ? 0.58 : 0.68) : colors.glass,
+            backgroundColor: B
+              ? withAlpha(colors.surface, scheme === "dark" ? 0.58 : 0.68)
+              : scheme === "dark"
+                ? "rgba(20, 20, 25, 0.96)"
+                : "rgba(255, 255, 255, 0.96)",
             borderColor: colors.glassBorder,
+            borderTopColor: colors.specular,
           },
         ]}
       >
@@ -127,8 +136,13 @@ export function FloatingTabBar({ state, descriptors, navigation }: FloatingTabBa
               renderIcon={(color) => opts.tabBarIcon?.({ color, focused, size: 22 })}
               onPress={() => {
                 tick();
-                const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+                const event = emitter
+                  ? emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true })
+                  : navigation?.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+                if (!focused && !event?.defaultPrevented) {
+                  if (navigateToTab) navigateToTab(route.key);
+                  else navigation?.navigate(route.name);
+                }
               }}
               onLongPress={() => {
                 thud();
@@ -284,7 +298,7 @@ const fb = StyleSheet.create({
     left: 6,
     top: 5,
     bottom: 5,
-    borderRadius: radius.pill,
+    borderRadius: 23,
     borderWidth: StyleSheet.hairlineWidth,
   },
   item: {

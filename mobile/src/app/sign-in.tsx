@@ -126,14 +126,16 @@ export default function SignIn() {
           </MotionEntrance>
 
           <MotionEntrance index={2} delay={120} offset={10}>
-            <View style={st.capRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {["Mail", "Tasks", "Chat", "WhatsApp", "AI Agents"].map((item, idx) => (
-                <View key={item} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  {idx > 0 ? <View style={st.dot} /> : null}
-                  <Text style={st.capText}>{item}</Text>
-                </View>
-              ))}
-            </View>
+            <Text
+              style={st.capLine}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              Mail  ·  Tasks  ·  Chat  ·  WhatsApp  ·  AI
+            </Text>
           </MotionEntrance>
         </View>
 
@@ -251,19 +253,13 @@ const st = StyleSheet.create({
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 8 },
   },
-  capRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginTop: space.lg,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.neutralSoft,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
+  capLine: {
+    marginTop: space.md,
+    color: colors.subtle,
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+    textAlign: "center",
   },
   capText: { color: colors.muted, fontSize: 12.5, fontWeight: "600", letterSpacing: 0.1 },
   dot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.subtle },
