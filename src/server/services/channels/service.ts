@@ -52,7 +52,7 @@ export const summarizeChannel = (c: ChannelRow): ChannelSummary => ({
 });
 
 export async function channelsStatus(deps: Deps, a: AuthContext): Promise<ChannelsStatus> {
-  const { meta, mock, bridgeMock, dailySoftCap } = deps.config.channels;
+  const { meta, mock, bridge, bridgeMock, dailySoftCap } = deps.config.channels;
   const [enabled, rows, counter] = await Promise.all([
     orgEnabled(deps, a.orgId),
     deps.db.select().from(msgChannels).where(eq(msgChannels.orgId, a.orgId)).orderBy(asc(msgChannels.createdAt)),
@@ -61,7 +61,7 @@ export async function channelsStatus(deps: Deps, a: AuthContext): Promise<Channe
   ]);
   const today = counter?.count ?? 0;
   return {
-    available: !!meta || mock || bridgeMock, mock, bridgeMock, enabled, canManage: isAdmin(a),
+    available: !!meta || mock || bridge || bridgeMock, mock, bridgeMock, enabled, canManage: isAdmin(a),
     channels: rows.map(summarizeChannel),
     embeddedSignup: meta ? { appId: meta.appId, configId: meta.configId, graphVersion: meta.graphVersion } : null,
     agentAutoSend: await agentAutoSend(deps, a.orgId),
@@ -76,7 +76,7 @@ async function agentAutoSend(deps: Deps, orgId: string) {
 
 export async function setEnabled(deps: Deps, a: AuthContext, enabled?: boolean, agentAutoSendOn?: boolean) {
   if (!isAdmin(a)) throw forbidden("Only owners and admins can change channels.");
-  if (enabled && !deps.config.channels.meta && !deps.config.channels.mock && !deps.config.channels.bridgeMock) throw new HttpError(409, "channel_unavailable", "Messaging channels are not set up on this server yet.");
+  if (enabled && !deps.config.channels.meta && !deps.config.channels.mock && !deps.config.channels.bridge && !deps.config.channels.bridgeMock) throw new HttpError(409, "channel_unavailable", "Messaging channels are not set up on this server yet.");
   const set: { channelsEnabled?: boolean; channelsAgentAutosend?: boolean } = {};
   if (enabled !== undefined) set.channelsEnabled = enabled;
   if (agentAutoSendOn !== undefined) set.channelsAgentAutosend = agentAutoSendOn;

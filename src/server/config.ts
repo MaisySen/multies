@@ -359,7 +359,7 @@ export interface AppConfig {
   tasksPlus?: boolean;
   /** R102: Smart document inbox, Files > Documents: reading uploads, rules, detected fields, Unpaid bills and Tax documents (DOC_INBOX_R102=on). Off unless set. */
   docInbox?: boolean;
-  channels: { enabled: boolean; meta?: { appId: string; appSecret: string; verifyToken: string; configId: string; graphVersion: string }; mock: boolean; bridgeMock: boolean; dailySoftCap: number };
+  channels: { enabled: boolean; meta?: { appId: string; appSecret: string; verifyToken: string; configId: string; graphVersion: string }; mock: boolean; bridge: boolean; bridgeMock: boolean; dailySoftCap: number };
   /**
    * Free addresses (round 17): a Multies-owned domain that every workspace can take an address on
    * (name@FREE_MAIL_DOMAIN) with no domain of its own. One shared domain, already verified with the
@@ -513,6 +513,7 @@ const EnvSchema = z.object({
   META_ES_CONFIG_ID: z.string().optional(),
   META_GRAPH_VERSION: z.string().optional(),
   CHANNELS_MOCK: z.string().optional(),
+  WHATSAPP_BRIDGE: z.string().optional(),
   WHATSAPP_BRIDGE_MOCK: z.string().optional(),
   CHAT_CHANNELS: z.string().optional(),
   HELPDESK: z.string().optional(),
@@ -820,10 +821,12 @@ function channelsConfig(env: z.infer<typeof EnvSchema>, mode: AppConfig["mode"])
   if (bridgeMockAsked && mode === "production") throw new ConfigError("WHATSAPP_BRIDGE_MOCK is for local tests only and cannot be on in production.");
   const cap = Number(env.CHANNELS_DAILY_SOFT_CAP);
   const enabled = flagOn(env.CHAT_CHANNELS, "CHAT_CHANNELS", env.FEATURES);
+  const bridge = flagOn(env.WHATSAPP_BRIDGE, "WHATSAPP_BRIDGE", env.FEATURES) || bridgeMockAsked;
   return {
     enabled,
     meta: id && secret && verify && cfg ? { appId: id, appSecret: secret, verifyToken: verify, configId: cfg, graphVersion: version } : undefined,
     mock: mockAsked,
+    bridge,
     bridgeMock: bridgeMockAsked,
     dailySoftCap: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 2000,
   };
