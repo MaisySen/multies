@@ -819,7 +819,7 @@ function channelsConfig(env: z.infer<typeof EnvSchema>, mode: AppConfig["mode"])
   const bridgeMockAsked = env.WHATSAPP_BRIDGE_MOCK === "on" || env.WHATSAPP_BRIDGE_MOCK === "1" || env.WHATSAPP_BRIDGE_MOCK === "true";
   if (bridgeMockAsked && mode === "production") throw new ConfigError("WHATSAPP_BRIDGE_MOCK is for local tests only and cannot be on in production.");
   const cap = Number(env.CHANNELS_DAILY_SOFT_CAP);
-  const enabled = env.CHAT_CHANNELS === "on" || env.CHAT_CHANNELS === "1" || env.CHAT_CHANNELS === "true";
+  const enabled = flagOn(env.CHAT_CHANNELS, "CHAT_CHANNELS", env.FEATURES);
   return {
     enabled,
     meta: id && secret && verify && cfg ? { appId: id, appSecret: secret, verifyToken: verify, configId: cfg, graphVersion: version } : undefined,
