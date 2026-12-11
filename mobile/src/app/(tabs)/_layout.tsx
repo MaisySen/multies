@@ -234,8 +234,8 @@ export function FloatingTabBar({
               backgroundColor: B
                 ? withAlpha(colors.surface, scheme === "dark" ? 0.56 : 0.68)
                 : scheme === "dark"
-                  ? "rgba(16, 16, 21, 0.97)"
-                  : "rgba(255, 255, 255, 0.97)",
+                  ? "#141419"
+                  : "#FFFFFF",
               borderColor: colors.glassBorder,
               borderTopColor: scheme === "dark" ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.98)",
             },

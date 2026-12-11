@@ -4,8 +4,6 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
-  withSequence,
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
@@ -33,23 +31,15 @@ export function AmbientAurora({
   const stops = aurora[preset];
   const reduce = useReduceMotion();
   const skip = reduce || IS_TEST || Platform.OS === "web";
-  const drift = useSharedValue(0);
+  const drift = useSharedValue(skip ? 1 : 0);
 
   useEffect(() => {
     if (skip) return;
-    drift.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 4800, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: 4800, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
-    );
+    drift.set(withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) }));
   }, [skip, drift]);
 
   const animStyle = useAnimatedStyle(() => ({
-    opacity: 0.9 + 0.1 * drift.value,
-    transform: [{ translateY: -4 * drift.value }],
+    opacity: 0.72 + 0.28 * drift.get(),
   }));
 
   const glowOp = scheme === "dark" ? 0.24 : 0.11;
