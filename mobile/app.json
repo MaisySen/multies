@@ -3,7 +3,7 @@
     "name": "Multies",
     "slug": "mymail",
     "scheme": "mymail",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -12,7 +12,7 @@
     "primaryColor": "#0071E3",
     "ios": {
       "bundleIdentifier": "au.fintex.multies",
-      "buildNumber": "22",
+      "buildNumber": "31",
       "supportsTablet": false,
       "associatedDomains": [
         "applinks:multies.si",
@@ -132,7 +132,7 @@
     },
     "android": {
       "package": "au.fintex.multies",
-      "versionCode": 17,
+      "versionCode": 18,
       "intentFilters": [
         {
           "action": "VIEW",

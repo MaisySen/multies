@@ -24,11 +24,11 @@ function privacyFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe("store config", () => {
-  it("is version 1.11.0, iOS build 22 and Android versionCode 17", () => {
-    expect(app.version).toBe("1.11.0");
-    expect(app.ios.buildNumber).toBe("22");
-    expect(app.android.versionCode).toBe(17);
-    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version).toBe("1.11.0");
+  it("is version 1.12.0, iOS build 31 and Android versionCode 18", () => {
+    expect(app.version).toBe("1.12.0");
+    expect(app.ios.buildNumber).toBe("31");
+    expect(app.android.versionCode).toBe(18);
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version).toBe("1.12.0");
   });
 
   it("declares iOS associatedDomains and verified Android App Links excluding web billing paths", () => {

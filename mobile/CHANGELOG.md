@@ -3,6 +3,11 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.12.0 (Store build, Android versionCode 18 and iOS build 31), 11 Dec 2026
+
+- WhatsApp and Channels Inbox: read and reply to 1:1 WhatsApp Coexistence threads and linked-device group chats from More with live phone-echo and participant badges.
+- Faster tasks, AI, and search: instant duplicate-task warnings in quick-add, immediate optimistic Workspace AI message turns, and decayed recent-search ranking.
+
 ## 1.11.0 (Store build, Android versionCode 17 and iOS build 22), 5 Dec 2026
 
 - Direct links to your workspace: open Multies email, task, chat, doc, invite, booking, form, and signing links straight into the right screen in the app.
