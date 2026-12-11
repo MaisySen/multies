@@ -131,4 +131,29 @@ describe("Wave 5 WA-2: Opt-In Linked-Device Bridge, Lease Fencing, Group Chats &
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("enables opt-in self-hosted bridge via FEATURES without mock flags while rejecting mock requests", async () => {
+    const prodLike = await makeTestApp({ FEATURES: "CHAT_CHANNELS,WHATSAPP_BRIDGE" });
+    const pc = new Client(prodLike.app);
+    await pc.signup("ops@acme.io", "Ops", "Acme");
+
+    const st = await pc.get("/api/channels/status");
+    expect(st.status).toBe(200);
+    expect(st.body).toMatchObject({ available: true, mock: false, bridgeMock: false });
+
+    expect((await pc.put("/api/channels/settings", { enabled: true })).status).toBe(200);
+    expect((await pc.post("/api/channels/bridge/connect", { name: "Mock", mock: true })).status).toBe(404);
+
+    const live = await pc.post("/api/channels/bridge/connect", {
+      name: "Self-Hosted WA Bridge",
+      bridgeUrl: "https://bridge.example.test",
+    });
+    expect(live.status).toBe(201);
+    expect(live.body.qrToken).toContain("qr_");
+    expect(String(live.body.bridgeSecret).length).toBeGreaterThan(10);
+
+    const disc = await pc.post(`/api/channels/${live.body.channel.id}/disconnect`, {});
+    expect(disc.status).toBe(200);
+    expect(disc.body.channel.status).toBe("disconnected");
+  });
 });
