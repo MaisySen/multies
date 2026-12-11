@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -10,15 +12,51 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Circle, Defs, Path, RadialGradient, Stop } from "react-native-svg";
-import { Banner, Icon } from "@/components/ui";
-import { MotionEntrance, SpringPressable } from "@/components/motion";
+import { Banner, Icon, type IconName } from "@/components/ui";
+import { AmbientAurora, GlassSurface, LuminousBadge } from "@/components/aurora";
+import { IconFrame, MotionEntrance, SpringPressable } from "@/components/motion";
 import { Logo } from "@/components/logo";
 import { useSession } from "@/lib/session";
 import { IdpError } from "@/lib/idp";
 import { LINKS, SAMPLE_ONLY } from "@/config";
+import { tick } from "@/lib/haptics";
 import { useReduceMotion } from "@/lib/motion";
-import { colors, font, radius, scheme, shadow, space, TOUCH } from "@/theme";
+import { colors, font, liquidSurface, radius, scheme, shadow, space, TOUCH } from "@/theme";
 import { openInApp } from "@/lib/web-open";
+
+const SHOWCASE_SLIDES: {
+  id: string;
+  icon: IconName;
+  tone: "brand" | "emerald";
+  badge: string;
+  title: string;
+  body: string;
+}[] = [
+  {
+    id: "mail",
+    icon: "inbox",
+    tone: "brand",
+    badge: "Split Inbox",
+    title: "Zero clutter triage",
+    body: "Smart inbox splits, custom swipe actions, and AI draft replies.",
+  },
+  {
+    id: "tasks",
+    icon: "tasks",
+    tone: "brand",
+    badge: "Flow",
+    title: "Spaces, lists & Kanban",
+    body: "Live progress tracking, focus sprints, and inline status control.",
+  },
+  {
+    id: "channels",
+    icon: "message-circle",
+    tone: "emerald",
+    badge: "WhatsApp Bridge",
+    title: "Team chat & channels",
+    body: "Answer customers, teammates, and AI agents in one workspace.",
+  },
+];
 
 function GoogleGlyph() {
   return (
@@ -39,11 +77,28 @@ export default function SignIn() {
   const { signInWithIdp, startSample } = useSession();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"google" | "signin" | "signup" | null>(null);
+  const [slideIdx, setSlideIdx] = useState(0);
   const reduce = useReduceMotion();
   const skip = reduce || process.env.NODE_ENV === "test" || Platform.OS === "web";
 
   const auraScale = useSharedValue(1);
   const auraOpacity = useSharedValue(0.8);
+
+  const stepSlide = useCallback((dir: -1 | 1) => {
+    tick();
+    setSlideIdx((cur) => (cur + dir + SHOWCASE_SLIDES.length) % SHOWCASE_SLIDES.length);
+  }, []);
+
+  const showcasePan = Gesture.Pan()
+    .enabled(process.env.NODE_ENV !== "test")
+    .activeOffsetX([-18, 18])
+    .onEnd((e) => {
+      "worklet";
+      if (e.translationX < -24) runOnJS(stepSlide)(1);
+      else if (e.translationX > 24) runOnJS(stepSlide)(-1);
+    });
+
+  const activeSlide = SHOWCASE_SLIDES[slideIdx];
 
   useEffect(() => {
     if (skip) return;
@@ -84,10 +139,11 @@ export default function SignIn() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
+      <AmbientAurora preset="brandBlue" height={240} />
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: space.xl,
-          paddingTop: space.xl,
+          paddingTop: space.lg,
           paddingBottom: space.lg,
           flexGrow: 1,
           maxWidth: 460,
@@ -96,10 +152,10 @@ export default function SignIn() {
           justifyContent: "space-between",
         }}
       >
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingVertical: space.xl }}>
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingVertical: space.md }}>
           <MotionEntrance index={0} offset={14} style={{ alignItems: "center", justifyContent: "center" }}>
             <Animated.View pointerEvents="none" style={[st.auraWrap, auraStyle]}>
-              <Svg width={240} height={240} viewBox="0 0 240 240">
+              <Svg width={220} height={220} viewBox="0 0 240 240">
                 <Defs>
                   <RadialGradient id="signAura" cx="50%" cy="50%" r="50%">
                     <Stop offset="0%" stopColor={colors.brand} stopOpacity={scheme === "dark" ? 0.34 : 0.20} />
@@ -111,13 +167,12 @@ export default function SignIn() {
               </Svg>
             </Animated.View>
             <View style={st.logoBadge}>
-              <Logo size={54} />
+              <Logo size={50} />
             </View>
           </MotionEntrance>
 
-          <MotionEntrance index={1} delay={65} offset={12} style={{ alignItems: "center", marginTop: space.lg }}>
-            <Text style={st.eyebrow}>Sign in to Multies</Text>
-            <Text style={[font.largeTitle, { textAlign: "center", letterSpacing: -0.7 }]} accessibilityRole="header">
+          <MotionEntrance index={1} delay={60} offset={12} style={{ alignItems: "center", marginTop: space.md }}>
+            <Text style={[font.largeTitle, { textAlign: "center", letterSpacing: -0.75 }]} accessibilityRole="header">
               Work in one calm flow
             </Text>
             <Text style={[font.body, { color: colors.muted, textAlign: "center", maxWidth: 310, marginTop: space.xs }]}>
@@ -125,17 +180,43 @@ export default function SignIn() {
             </Text>
           </MotionEntrance>
 
-          <MotionEntrance index={2} delay={120} offset={10}>
-            <Text
-              style={st.capLine}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              Mail  ·  Tasks  ·  Chat  ·  WhatsApp  ·  AI
-            </Text>
+          <MotionEntrance index={2} delay={110} offset={10} style={{ alignSelf: "stretch", marginTop: space.lg }}>
+            <GestureDetector gesture={showcasePan}>
+              <Pressable
+                onPress={() => stepSlide(1)}
+                accessibilityRole="button"
+                accessibilityLabel={`${activeSlide.title}. ${activeSlide.body}. Tap or swipe to preview next capability.`}
+                testID="sign-in-showcase"
+              >
+                <GlassSurface radius={radius.lg} style={{ padding: space.md, gap: space.sm }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flex: 1 }}>
+                      <IconFrame icon={activeSlide.icon} tone={activeSlide.tone === "emerald" ? "ok" : "brand"} size={34} />
+                      <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{activeSlide.title}</Text>
+                    </View>
+                    <LuminousBadge label={activeSlide.badge} tone={activeSlide.tone === "emerald" ? "emerald" : "brand"} />
+                  </View>
+                  <Text style={[font.small, { color: colors.muted }]} numberOfLines={2}>{activeSlide.body}</Text>
+                  <View style={st.dotBar}>
+                    {SHOWCASE_SLIDES.map((s, i) => (
+                      <Pressable
+                        key={s.id}
+                        hitSlop={8}
+                        onPress={(e) => {
+                          e.stopPropagation?.();
+                          tick();
+                          setSlideIdx(i);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={s.title}
+                        testID={`showcase-dot-${i}`}
+                        style={[st.slideDot, i === slideIdx && st.slideDotActive]}
+                      />
+                    ))}
+                  </View>
+                </GlassSurface>
+              </Pressable>
+            </GestureDetector>
           </MotionEntrance>
         </View>
 
@@ -237,32 +318,38 @@ export default function SignIn() {
 }
 
 const st = StyleSheet.create({
-  auraWrap: { position: "absolute", width: 240, height: 240, alignItems: "center", justifyContent: "center" },
-  eyebrow: { color: colors.brand, fontSize: 12.5, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase", marginBottom: 4 },
+  auraWrap: { position: "absolute", width: 220, height: 220, alignItems: "center", justifyContent: "center" },
   logoBadge: {
-    width: 82,
-    height: 82,
-    borderRadius: 24,
+    width: 76,
+    height: 76,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.specular,
+    borderColor: liquidSurface.topLitEdge,
     ...shadow,
     shadowOpacity: scheme === "dark" ? 0.5 : 0.14,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 8 },
   },
-  capLine: {
-    marginTop: space.md,
-    color: colors.subtle,
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 0.4,
-    textAlign: "center",
+  dotBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingTop: 2,
   },
-  capText: { color: colors.muted, fontSize: 12.5, fontWeight: "600", letterSpacing: 0.1 },
-  dot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.subtle },
+  slideDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.lineStrong,
+  },
+  slideDotActive: {
+    width: 18,
+    backgroundColor: colors.brand,
+  },
   errCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -275,24 +362,25 @@ const st = StyleSheet.create({
     borderColor: "rgba(255,105,97,0.28)",
   },
   googleBtn: {
-    minHeight: 52,
+    minHeight: 50,
     borderRadius: 14,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: scheme === "dark" ? "#F5F5F7" : "#FFFFFF",
     borderWidth: 1,
-    borderColor: scheme === "dark" ? "rgba(255,255,255,0.2)" : "rgba(15,23,42,0.14)",
+    borderColor: scheme === "dark" ? "rgba(255,255,255,0.25)" : "rgba(15,23,42,0.14)",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
     ...shadow,
   },
-  googleText: { color: "#121316", fontSize: 16, fontWeight: "600", letterSpacing: -0.2 },
+  googleText: { color: "#0F0F0F", fontSize: 15.5, fontWeight: "600", letterSpacing: -0.2 },
   primaryBtn: {
-    minHeight: 52,
+    minHeight: 50,
     borderRadius: 14,
-    backgroundColor: colors.surface,
+    backgroundColor: liquidSurface.insetWell,
     borderWidth: 1,
     borderColor: colors.lineStrong,
+    borderTopColor: liquidSurface.topLitEdge,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

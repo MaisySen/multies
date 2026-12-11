@@ -43,14 +43,14 @@ jest.mock("react-native-svg", () => {
   const { View } = require("react-native");
   const React = require("react");
   const C = (props) => React.createElement(View, props, props.children);
-  return { __esModule: true, default: C, Svg: C, Path: C, Rect: C, Circle: C, G: C, Polyline: C, Defs: C, LinearGradient: C, Stop: C, Line: C, RadialGradient: C };
+  return { __esModule: true, default: C, Svg: C, Path: C, Rect: C, Circle: C, Ellipse: C, G: C, Polyline: C, Defs: C, LinearGradient: C, Stop: C, Line: C, RadialGradient: C };
 });
 jest.mock("react-native-gesture-handler", () => {
   const { View } = require("react-native");
   const React = require("react");
   const chain = () => {
     const g = {};
-    for (const m of ["onBegin", "onStart", "onUpdate", "onEnd", "onFinalize", "onTouchesDown", "onTouchesMove", "onTouchesUp", "activeOffsetX", "activeOffsetY", "failOffsetX", "failOffsetY", "enabled", "hitSlop", "minDistance", "maxPointers", "shouldCancelWhenOutside", "simultaneousWithExternalGesture"]) {
+    for (const m of ["onBegin", "onStart", "onUpdate", "onEnd", "onFinalize", "onTouchesDown", "onTouchesMove", "onTouchesUp", "activeOffsetX", "activeOffsetY", "failOffsetX", "failOffsetY", "enabled", "hitSlop", "minDistance", "minDuration", "maxPointers", "shouldCancelWhenOutside", "simultaneousWithExternalGesture"]) {
       g[m] = () => g;
     }
     return g;

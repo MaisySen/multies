@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { NotificationBell } from "@/components/notification-bell";
+import { AmbientAurora } from "@/components/aurora";
+import { TabSwipeHost } from "@/components/tab-swipe";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Banner, EmptyState, Icon, IconButton, Loading, Button, LargeTitle } from "@/components/ui";
@@ -62,6 +64,7 @@ function InboxBody() {
   const [mailboxId, setMailboxId] = useState<string | undefined>();
   const [label, setLabel] = useState<string | null>(null);
   const [tab, setTabRaw] = useState<string | null>(rememberedTab);
+  const [mailFilter, setMailFilter] = useState<"all" | "unread" | "starred" | "files">("all");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => { if (rememberedTab === null) void kv().get(TAB_KEY).then((v) => { if (v) { rememberedTab = v; setTabRaw(v); } }).catch(() => {}); }, []);
@@ -102,7 +105,13 @@ function InboxBody() {
   const prefs = usePrefs();
   const swipeable = (folder === "inbox" || folder === "starred") && !selecting && !remote;
   const snoozedRows = useMemo(() => (snoozed.data ?? []).filter((i) => i && !undo.hidden.has(i.id)), [snoozed.data, undo.hidden]);
-  const rows = useMemo(() => (list.data?.pages ?? []).flatMap((p) => (Array.isArray(p?.messages) ? p.messages : [])).filter((m) => m && typeof m.id === "string" && !undo.hidden.has(m.id)), [list.data, undo.hidden]);
+  const rows = useMemo(() => {
+    const base = (list.data?.pages ?? []).flatMap((p) => (Array.isArray(p?.messages) ? p.messages : [])).filter((m) => m && typeof m.id === "string" && !undo.hidden.has(m.id));
+    if (mailFilter === "unread") return base.filter((m) => !m.isRead);
+    if (mailFilter === "starred") return base.filter((m) => m.isStarred);
+    if (mailFilter === "files") return base.filter((m) => m.hasAttachments);
+    return base;
+  }, [list.data, undo.hidden, mailFilter]);
   const people = (overview.data ?? []).filter((m) => m && m.kind !== "agent");
   const connected = people.filter((m) => !!m.connectionId);
   const unread = (id?: string) => (overview.data ?? []).filter((m) => m && (!id || m.id === id)).reduce((n, m) => n + (m.folders?.inbox?.unread ?? 0), 0);
@@ -153,53 +162,91 @@ function InboxBody() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Header
-        onSearch={() => router.push("/search")}
-        collapsed={collapse.collapsed}
-        scrollY={collapse.scrollY}
-        selecting={selecting}
-        canSelect={folder !== "snoozed"}
-        onSelect={() => { tick(); if (selecting) endSelect(); else { setSelecting(true); setPicked([]); } }}
-      />
-      {offline ? <Banner text={tr("m.inbox.you_re_offline_showing_mail_saved_on_this_phone")} /> : null}
-      {mode === "sample" ? <Banner tone="brand" icon="compass" text={tr("m.inbox.sample_workspace_nothing_here_is_real_mail")} /> : null}
+      <AmbientAurora preset="brandBlue" height={180} />
+      <TabSwipeHost tabName="inbox" fitContent>
+        <Header
+          onSearch={() => router.push("/search")}
+          collapsed={collapse.collapsed}
+          scrollY={collapse.scrollY}
+          selecting={selecting}
+          canSelect={folder !== "snoozed"}
+          onSelect={() => { tick(); if (selecting) endSelect(); else { setSelecting(true); setPicked([]); } }}
+        />
+        {offline ? <Banner text={tr("m.inbox.you_re_offline_showing_mail_saved_on_this_phone")} /> : null}
+        {mode === "sample" ? <Banner tone="brand" icon="compass" text={tr("m.inbox.sample_workspace_nothing_here_is_real_mail")} /> : null}
 
-      {/* Single clean scope bar instead of overflowing horizontal pill rows */}
-      <View style={ib.scopeBar}>
-        <SpringPressable
-          onPress={() => { tick(); setDrawerOpen(true); }}
-          scaleTo={0.96}
-          testID="inbox-folder-btn"
-          accessibilityRole="button"
-          accessibilityLabel={`${activeFolderObj.label}${folderUnread ? `, ${folderUnread}` : ""}, ${activeMailboxName}. Tap to switch folder or mailbox.`}
-          style={({ pressed }) => [ib.folderBtn, pressed && { backgroundColor: colors.hover }]}
-        >
-          <Icon name={activeFolderObj.icon} size={15} color={colors.brand} filled />
-          <Text style={ib.folderBtnText} numberOfLines={1}>
-            {remote ? remote.name : activeFolderObj.label}
-          </Text>
-          {folderUnread > 0 ? (
-            <View style={ib.countChip}>
-              <Text style={ib.countChipText}>{folderUnread}</Text>
-            </View>
-          ) : null}
-          {people.length > 1 && !remote ? (
-            <Text style={ib.mailboxSub} numberOfLines={1}>{`· ${activeMailboxName}`}</Text>
-          ) : null}
-          <Icon name="chevron-down" size={14} color={colors.muted} />
-        </SpringPressable>
-      </View>
-
-      {label ? <LabelBar label={label} onClear={() => setLabel(null)} /> : null}
-      {remote ? <LabelBar label={remote.name} prefix={tr("m.folders.folder")} onClear={() => { setRemote(null); endSelect(); }} /> : null}
-      {selecting ? (
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingBottom: space.xs, gap: space.sm }} testID="select-head">
-          <Text style={{ flex: 1, color: colors.fg, fontSize: 15, fontWeight: "600" }} accessibilityLiveRegion="polite">{tr("m.bulk.n_selected", { count: picked.length })}</Text>
-          <Button variant="ghost" label={allPicked ? tr("m.bulk.select_none") : tr("m.bulk.select_all")} testID="select-all"
-            onPress={() => { tick(); setPicked(allPicked ? [] : rows.slice(0, BULK_MAX).map((m) => m.id)); }} style={{ minHeight: TOUCH }} />
+        {/* Single clean scope bar instead of overflowing horizontal pill rows */}
+        <View style={ib.scopeBar}>
+          <SpringPressable
+            onPress={() => { tick(); setDrawerOpen(true); }}
+            scaleTo={0.96}
+            testID="inbox-folder-btn"
+            accessibilityRole="button"
+            accessibilityLabel={`${activeFolderObj.label}${folderUnread ? `, ${folderUnread}` : ""}, ${activeMailboxName}. Tap to switch folder or mailbox.`}
+            style={({ pressed }) => [ib.folderBtn, pressed && { backgroundColor: colors.hover }]}
+          >
+            <Icon name={activeFolderObj.icon} size={15} color={colors.brand} filled />
+            <Text style={ib.folderBtnText} numberOfLines={1}>
+              {remote ? remote.name : activeFolderObj.label}
+            </Text>
+            {folderUnread > 0 ? (
+              <View style={ib.countChip}>
+                <Text style={ib.countChipText}>{folderUnread}</Text>
+              </View>
+            ) : null}
+            {people.length > 1 && !remote ? (
+              <Text style={ib.mailboxSub} numberOfLines={1}>{`· ${activeMailboxName}`}</Text>
+            ) : null}
+            <Icon name="chevron-down" size={14} color={colors.muted} />
+          </SpringPressable>
         </View>
-      ) : null}
-      {tabsOn ? <TabBar tabs={tabs} current={current} onPick={setTab} /> : null}
+
+        {label ? <LabelBar label={label} onClear={() => setLabel(null)} /> : null}
+        {remote ? <LabelBar label={remote.name} prefix={tr("m.folders.folder")} onClear={() => { setRemote(null); endSelect(); }} /> : null}
+        {selecting ? (
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingBottom: space.xs, gap: space.sm }} testID="select-head">
+            <Text style={{ flex: 1, color: colors.fg, fontSize: 15, fontWeight: "600" }} accessibilityLiveRegion="polite">{tr("m.bulk.n_selected", { count: picked.length })}</Text>
+            <Button variant="ghost" label={allPicked ? tr("m.bulk.select_none") : tr("m.bulk.select_all")} testID="select-all"
+              onPress={() => { tick(); setPicked(allPicked ? [] : rows.slice(0, BULK_MAX).map((m) => m.id)); }} style={{ minHeight: TOUCH }} />
+          </View>
+        ) : null}
+        {tabsOn ? <TabBar tabs={tabs} current={current} onPick={setTab} /> : null}
+        {folder !== "snoozed" ? (
+          <View style={ib.filterRow}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ib.filterChips}>
+              {(["all", "unread", "starred", "files"] as const).map((fid) => {
+                const on = mailFilter === fid;
+                const flabel = fid === "all" ? "All" : fid === "unread" ? "Unread" : fid === "starred" ? "Starred" : "Files";
+                return (
+                  <SpringPressable
+                    key={fid}
+                    onPress={() => { tick(); setMailFilter(fid); }}
+                    scaleTo={0.95}
+                    testID={`inbox-filter-${fid}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={flabel}
+                    accessibilityState={{ selected: on }}
+                    style={[ib.filterChip, on && ib.filterChipActive]}
+                  >
+                    <Text style={[ib.filterChipText, on && ib.filterChipTextActive]}>{flabel}</Text>
+                  </SpringPressable>
+                );
+              })}
+            </ScrollView>
+            <SpringPressable
+              onPress={() => { tick(); router.push("/ask"); }}
+              scaleTo={0.95}
+              testID="inbox-ask-ai"
+              accessibilityRole="button"
+              accessibilityLabel="Ask Workspace AI about inbox"
+              style={ib.askBtn}
+            >
+              <Icon name="sparkle" size={13} color={colors.brand} />
+              <Text style={ib.askBtnText}>Ask AI</Text>
+            </SpringPressable>
+          </View>
+        ) : null}
+      </TabSwipeHost>
 
       {folder === "snoozed" ? (
         snoozed.isPending ? <Loading label={tr("m.inbox.loading_snoozed_mail")} /> : snoozed.error && !snoozedRows.length ? (
@@ -489,6 +536,48 @@ const ib = StyleSheet.create({
     justifyContent: "center",
   },
   countChipText: { color: colors.brand, fontSize: 11.5, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  filterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.xs + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  filterChips: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  filterChip: {
+    minHeight: 30,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  filterChipActive: {
+    backgroundColor: colors.brandSoft,
+    borderColor: colors.brandLine,
+  },
+  filterChipText: { color: colors.muted, fontSize: 12.5, fontWeight: "600" },
+  filterChipTextActive: { color: colors.brand },
+  askBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    minHeight: 30,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brandSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.brandLine,
+  },
+  askBtnText: { color: colors.brand, fontSize: 12.5, fontWeight: "700" },
   sheetSecLabel: { ...font.tiny, fontWeight: "700", color: colors.subtle, letterSpacing: 0.7 },
   sheetRow: {
     flexDirection: "row",

@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tabs } from "expo-router";
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/ui";
+import { TabNavContext, type TabDescriptorItem } from "@/components/tab-swipe";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useApprovals } from "@/lib/queries";
 import { setAppBadge } from "@/lib/badges";
@@ -17,7 +25,7 @@ import { SPRINGS, useReduceMotion } from "@/lib/motion";
 import { thud, tick } from "@/lib/haptics";
 import { notifyApprovals } from "@/lib/push";
 import { FEATURES } from "@/config";
-import { colors, radius, scheme, shadow } from "@/theme";
+import { colors, scheme, shadow } from "@/theme";
 import { tr } from "@/i18n";
 import { capBadge, groupCount } from "@/lib/numbers";
 import { useQuickActions } from "@/lib/native-features";
@@ -45,113 +53,246 @@ export interface FloatingTabBarProps {
     navigate: (name: string) => void;
     emit: (e: { type: string; target: string; canPreventDefault?: boolean }) => { defaultPrevented?: boolean };
   };
+  onTabState?: (
+    routes: TabDescriptorItem[],
+    activeIndex: number,
+    goToIndex: (index: number) => void,
+  ) => void;
 }
 
 /**
- * 1.13.0 Floating Frosted Glass Tab Dock with sliding UI-thread spring active indicator,
- * tactile icon micro-bounce, compact numeric capsules, and long-press Spotlight command palette.
+ * 1.13.0 Floating Liquid Glass Tab Dock with interactive thumb-lens scrubbing, liquid adhesion
+ * indicator stretch, UI-thread spring bounce, opaque machined Android glass, and Spotlight trigger.
  */
-export function FloatingTabBar({ state, descriptors, emitter, navigateToTab, navigation }: FloatingTabBarProps) {
+export function FloatingTabBar({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+  navigation,
+  onTabState,
+}: FloatingTabBarProps) {
   const insets = useSafeAreaInsets();
   const reduce = useReduceMotion();
   const skipAnim = reduce || process.env.NODE_ENV === "test";
   const [barW, setBarW] = useState(0);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const visibleRoutes = state.routes.filter((r) => DOCK_TABS.has(r.name) && (r.name !== "tasks" || FEATURES.tasks));
+  const visibleRoutes = useMemo(
+    () => state.routes.filter((r) => DOCK_TABS.has(r.name) && (r.name !== "tasks" || FEATURES.tasks)),
+    [state.routes],
+  );
   const activeKey = state.routes[state.index]?.key;
   const activeIdx = Math.max(0, visibleRoutes.findIndex((r) => r.key === activeKey));
-  const tabW = barW > 12 && visibleRoutes.length > 0 ? (barW - 12) / visibleRoutes.length : 0;
+  const tabCount = visibleRoutes.length;
+  const tabW = barW > 12 && tabCount > 0 ? (barW - 12) / tabCount : 0;
 
   const pillX = useSharedValue(activeIdx * tabW);
+  const pillScaleX = useSharedValue(1);
+  const pillScaleY = useSharedValue(1);
+  const isScrubbing = useSharedValue(0);
+  const lastSlot = useSharedValue(activeIdx);
+
   useEffect(() => {
-    if (!tabW) return;
-    if (skipAnim) pillX.value = activeIdx * tabW;
-    else pillX.value = withSpring(activeIdx * tabW, SPRINGS.snappy);
-  }, [activeIdx, tabW, skipAnim, pillX]);
+    if (!tabW || isScrubbing.get()) return;
+    if (skipAnim) pillX.set(activeIdx * tabW);
+    else pillX.set(withSpring(activeIdx * tabW, SPRINGS.snappy));
+    lastSlot.set(activeIdx);
+  }, [activeIdx, tabW, skipAnim, pillX, isScrubbing, lastSlot]);
+
+  const navigateRoute = useCallback(
+    (route: TabRoute) => {
+      const event = emitter
+        ? emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true })
+        : navigation?.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+      if (route.key !== activeKey && !event?.defaultPrevented) {
+        if (navigateToTab) navigateToTab(route.key);
+        else navigation?.navigate(route.name);
+      }
+    },
+    [emitter, navigation, navigateToTab, activeKey],
+  );
+
+  const goToIndex = useCallback(
+    (idx: number) => {
+      const target = visibleRoutes[idx];
+      if (target) navigateRoute(target);
+    },
+    [visibleRoutes, navigateRoute],
+  );
+
+  const navSummary = useMemo(
+    () =>
+      visibleRoutes.map((r) => ({
+        key: r.key,
+        name: r.name,
+        title: descriptors[r.key]?.options?.title ?? r.name,
+      })),
+    [visibleRoutes, descriptors],
+  );
+
+  useEffect(() => {
+    onTabState?.(navSummary, activeIdx, goToIndex);
+  }, [onTabState, navSummary, activeIdx, goToIndex]);
+
+  const onScrubSlot = useCallback((slot: number) => {
+    tick();
+    setHoverIdx(slot);
+  }, []);
+
+  const onScrubCommit = useCallback(
+    (slot: number) => {
+      setHoverIdx(null);
+      const target = visibleRoutes[slot];
+      if (target && target.key !== activeKey) {
+        navigateRoute(target);
+      }
+    },
+    [visibleRoutes, activeKey, navigateRoute],
+  );
+
+  const onScrubCancel = useCallback(() => {
+    setHoverIdx(null);
+  }, []);
+
+  const scrubPan = Gesture.Pan()
+    .enabled(!skipAnim && tabW > 0 && tabCount > 1)
+    .activeOffsetX([-8, 8])
+    .failOffsetY([-20, 20])
+    .onStart((e) => {
+      "worklet";
+      isScrubbing.set(1);
+      const maxX = Math.max(0, (tabCount - 1) * tabW);
+      const rawX = e.x - 6 - tabW / 2;
+      const clampedX = Math.max(0, Math.min(maxX, rawX));
+      const slot = Math.max(0, Math.min(tabCount - 1, Math.round(clampedX / tabW)));
+      pillX.set(clampedX);
+      lastSlot.set(slot);
+      runOnJS(onScrubSlot)(slot);
+    })
+    .onUpdate((e) => {
+      "worklet";
+      const maxX = Math.max(0, (tabCount - 1) * tabW);
+      const rawX = e.x - 6 - tabW / 2;
+      const clampedX = Math.max(0, Math.min(maxX, rawX));
+      pillX.set(clampedX);
+      const stretch = Math.min(0.14, Math.abs(e.velocityX) / 3600);
+      pillScaleX.set(1 + stretch);
+      pillScaleY.set(1 - stretch * 0.45);
+      const slot = Math.max(0, Math.min(tabCount - 1, Math.round(clampedX / tabW)));
+      if (slot !== lastSlot.get()) {
+        lastSlot.set(slot);
+        runOnJS(onScrubSlot)(slot);
+      }
+    })
+    .onEnd(() => {
+      "worklet";
+      const slot = Math.max(0, Math.min(tabCount - 1, lastSlot.get()));
+      isScrubbing.set(0);
+      pillScaleX.set(withSpring(1, SPRINGS.snappy));
+      pillScaleY.set(withSpring(1, SPRINGS.snappy));
+      pillX.set(withSpring(slot * tabW, SPRINGS.snappy));
+      runOnJS(onScrubCommit)(slot);
+    })
+    .onFinalize(() => {
+      "worklet";
+      if (isScrubbing.get()) {
+        isScrubbing.set(0);
+        pillScaleX.set(withSpring(1, SPRINGS.snappy));
+        pillScaleY.set(withSpring(1, SPRINGS.snappy));
+        pillX.set(withSpring(activeIdx * tabW, SPRINGS.snappy));
+        runOnJS(onScrubCancel)();
+      }
+    });
 
   const pillStyle = useAnimatedStyle(() => ({
     width: tabW,
-    transform: [{ translateX: pillX.value }],
+    transform: [
+      { translateX: pillX.get() },
+      { scaleX: pillScaleX.get() },
+      { scaleY: pillScaleY.get() },
+    ],
   }));
 
-  const B = hasBarBlur() ? nativeBlur() : null;
+  const B = Platform.OS === "ios" && hasBarBlur() ? nativeBlur() : null;
 
   return (
     <View
       pointerEvents="box-none"
       style={[fb.outer, { bottom: Math.max(insets.bottom, 10) }]}
     >
-      <View
-        testID="floating-tab-bar"
-        onLayout={(e) => {
-          const w = e.nativeEvent.layout.width;
-          if (Math.abs(w - barW) > 1) setBarW(w);
-        }}
-        style={[
-          fb.dock,
-          {
-            backgroundColor: B
-              ? withAlpha(colors.surface, scheme === "dark" ? 0.58 : 0.68)
-              : scheme === "dark"
-                ? "rgba(20, 20, 25, 0.96)"
-                : "rgba(255, 255, 255, 0.96)",
-            borderColor: colors.glassBorder,
-            borderTopColor: colors.specular,
-          },
-        ]}
-      >
-        {B ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <B.BlurView intensity={75} tint={scheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"} style={StyleSheet.absoluteFill} />
-          </View>
-        ) : null}
+      <GestureDetector gesture={scrubPan}>
+        <View
+          testID="floating-tab-bar"
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width;
+            if (Math.abs(w - barW) > 1) setBarW(w);
+          }}
+          style={[
+            fb.dock,
+            {
+              backgroundColor: B
+                ? withAlpha(colors.surface, scheme === "dark" ? 0.56 : 0.68)
+                : scheme === "dark"
+                  ? "rgba(16, 16, 21, 0.97)"
+                  : "rgba(255, 255, 255, 0.97)",
+              borderColor: colors.glassBorder,
+              borderTopColor: scheme === "dark" ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.98)",
+            },
+          ]}
+        >
+          {B ? (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <B.BlurView
+                intensity={78}
+                tint={scheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
+          ) : null}
 
-        {tabW > 0 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              fb.activePill,
-              {
-                backgroundColor: colors.brandSoft,
-                borderColor: withAlpha(colors.brand, scheme === "dark" ? 0.25 : 0.16),
-              },
-              pillStyle,
-            ]}
-          />
-        ) : null}
-
-        {visibleRoutes.map((route) => {
-          const desc = descriptors[route.key];
-          const opts = desc?.options ?? {};
-          const focused = route.key === activeKey;
-          const badge = opts.tabBarBadge;
-          return (
-            <DockItem
-              key={route.key}
-              name={route.name}
-              label={opts.title ?? route.name}
-              focused={focused}
-              badge={badge}
-              a11yLabel={opts.tabBarAccessibilityLabel ?? opts.title ?? route.name}
-              renderIcon={(color) => opts.tabBarIcon?.({ color, focused, size: 22 })}
-              onPress={() => {
-                tick();
-                const event = emitter
-                  ? emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true })
-                  : navigation?.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-                if (!focused && !event?.defaultPrevented) {
-                  if (navigateToTab) navigateToTab(route.key);
-                  else navigation?.navigate(route.name);
-                }
-              }}
-              onLongPress={() => {
-                thud();
-                openCommandSheet();
-              }}
+          {tabW > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                fb.activePill,
+                {
+                  backgroundColor: colors.brandSoft,
+                  borderColor: withAlpha(colors.brand, scheme === "dark" ? 0.30 : 0.18),
+                  borderTopColor: scheme === "dark" ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.92)",
+                },
+                pillStyle,
+              ]}
             />
-          );
-        })}
-      </View>
+          ) : null}
+
+          {visibleRoutes.map((route, idx) => {
+            const desc = descriptors[route.key];
+            const opts = desc?.options ?? {};
+            const focused = hoverIdx !== null ? idx === hoverIdx : route.key === activeKey;
+            const badge = opts.tabBarBadge;
+            return (
+              <DockItem
+                key={route.key}
+                name={route.name}
+                label={opts.title ?? route.name}
+                focused={focused}
+                badge={badge}
+                a11yLabel={opts.tabBarAccessibilityLabel ?? opts.title ?? route.name}
+                renderIcon={(color) => opts.tabBarIcon?.({ color, focused, size: 22 })}
+                onPress={() => {
+                  tick();
+                  navigateRoute(route);
+                }}
+                onLongPress={() => {
+                  thud();
+                  openCommandSheet();
+                }}
+              />
+            );
+          })}
+        </View>
+      </GestureDetector>
     </View>
   );
 }
@@ -240,13 +381,40 @@ export default function TabsLayout() {
     seen.current = ids;
   }, [pending.data]);
 
+  const [tabRoutes, setTabRoutes] = useState<TabDescriptorItem[]>([]);
+  const [tabActiveIdx, setTabActiveIdx] = useState(0);
+  const goFnRef = useRef<(idx: number) => void>(() => {});
+  const lastStateSig = useRef("");
+
+  const handleTabState = useCallback(
+    (routes: TabDescriptorItem[], activeIndex: number, goToIndex: (idx: number) => void) => {
+      goFnRef.current = goToIndex;
+      const sig = `${activeIndex}:${routes.map((r) => `${r.key}|${r.title}`).join(",")}`;
+      if (sig !== lastStateSig.current) {
+        lastStateSig.current = sig;
+        setTabRoutes(routes);
+        setTabActiveIdx(activeIndex);
+      }
+    },
+    [],
+  );
+
+  const tabNavValue = useMemo(
+    () => ({
+      routes: tabRoutes,
+      activeIndex: tabActiveIdx,
+      goToIndex: (idx: number) => goFnRef.current(idx),
+    }),
+    [tabRoutes, tabActiveIdx],
+  );
+
   return (
-    <>
+    <TabNavContext.Provider value={tabNavValue}>
     <Tabs
-      tabBar={(props) => <FloatingTabBar {...(props as unknown as FloatingTabBarProps)} />}
+      tabBar={(props) => <FloatingTabBar {...(props as unknown as FloatingTabBarProps)} onTabState={handleTabState} />}
       screenOptions={{
         headerShown: false,
-        animation: "fade",
+        animation: "shift",
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >
@@ -265,7 +433,7 @@ export default function TabsLayout() {
     </Tabs>
     <SyncPill />
     <CommandSheet />
-    </>
+    </TabNavContext.Provider>
   );
 }
 

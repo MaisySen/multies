@@ -143,6 +143,28 @@ export const gradient = {
 } as const;
 export const hairline = 1;
 
+/** Liquid Glass & Micro-Aurora optical design tokens (dark & light calibrated). */
+export const aurora = {
+  brandBlue: scheme === "dark" ? ["#2663EB", "#38BDF8", "#4F46E5"] : ["#3B82F6", "#60A5FA", "#6366F1"],
+  substageIndigo: scheme === "dark" ? ["#4338CA", "#818CF8", "#6D28D9"] : ["#6366F1", "#A5B4FC", "#7C3AED"],
+  activeEmerald: scheme === "dark" ? ["#059669", "#34D399", "#0384C7"] : ["#10B981", "#6EE7B7", "#0EA5E9"],
+  warningAmber: scheme === "dark" ? ["#C2410C", "#FA913D", "#BF175C"] : ["#EA580C", "#FDBA74", "#E11D48"],
+} as const;
+
+export const liquidSurface = {
+  emeraldGlass: scheme === "dark" ? "rgba(46, 219, 122, 0.24)" : "rgba(21, 127, 59, 0.13)",
+  emeraldSolid: "#29B86B",
+  emeraldInk: scheme === "dark" ? "#6EE7B7" : "#0F6632",
+  topLitBorder:
+    scheme === "dark"
+      ? (["rgba(255,255,255,0.24)", "rgba(255,255,255,0.08)", "rgba(255,255,255,0.03)"] as const)
+      : (["rgba(255,255,255,0.95)", "rgba(15,23,42,0.08)", "rgba(15,23,42,0.05)"] as const),
+  topLitEdge: scheme === "dark" ? "rgba(255,255,255,0.20)" : "rgba(255,255,255,0.94)",
+  insetCard: scheme === "dark" ? "rgba(18, 18, 22, 0.92)" : "rgba(255, 255, 255, 0.94)",
+  insetWell: scheme === "dark" ? "rgba(0, 0, 0, 0.28)" : "rgba(15, 23, 42, 0.035)",
+  statusPill: scheme === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.045)",
+} as const;
+
 export const motion = {
   fast: 150,
   base: 210,

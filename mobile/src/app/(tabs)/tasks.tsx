@@ -4,6 +4,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, Segmented } from "@/components/ui";
+import { AmbientAurora, GlassSurface } from "@/components/aurora";
+import { TabSwipeHost } from "@/components/tab-swipe";
 import { AnimatedCheck, MotionSheet, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
 
 type TaskSection = { title: string; data: Task[] };
@@ -183,8 +185,13 @@ export default function TasksScreen() {
   const rawTasks = useMemo(() => tasksQ.data ?? [], [tasksQ.data]);
   const quickAddDupes = useMemo(() => findMobileDuplicateTasks(inlineTitle, rawTasks).slice(0, 2), [inlineTitle, rawTasks]);
 
+  const scopedAll = useMemo(() => filterTasksBySpace(rawTasks, allProjects, spaceId), [rawTasks, allProjects, spaceId]);
+  const totalCount = scopedAll.length;
+  const doneCount = useMemo(() => scopedAll.filter((t) => t.status === "done").length, [scopedAll]);
+  const progressPct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+
   const tasks = useMemo(() => {
-    let list = filterTasksBySpace(rawTasks, allProjects, spaceId);
+    let list = scopedAll;
     const today = todayIsoDay();
     if (quickFilter === "open") list = list.filter((t) => t.status !== "done");
     else if (quickFilter === "urgent") list = list.filter((t) => t.priority === "urgent" && t.status !== "done");
@@ -195,7 +202,7 @@ export default function TasksScreen() {
     if (sortBy === "due") return [...list].sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
     const prioRank: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
     return [...list].sort((a, b) => prioRank[a.priority] - prioRank[b.priority]);
-  }, [rawTasks, allProjects, spaceId, quickFilter, sortBy]);
+  }, [scopedAll, quickFilter, sortBy]);
 
   const knownLabels = useMemo(() => [...new Set(rawTasks.flatMap((t) => t.labels))], [rawTasks]);
   const projectMap = useMemo(() => new Map(allProjects.map((p) => [p.id, p])), [allProjects]);
@@ -451,6 +458,33 @@ export default function TasksScreen() {
     <View style={st.listControls}>
       {scopeControls}
 
+      <GlassSurface radius={radius.md} testID="tasks-progress-ribbon" style={st.ribbon}>
+        <View style={st.ribbonTop}>
+          <Text style={st.ribbonStat}>{`${doneCount}/${totalCount} done`}</Text>
+          <Text style={st.ribbonPct}>{`${progressPct}%`}</Text>
+          <View style={{ flex: 1 }} />
+          {(["open", "urgent", "overdue"] as const).map((qf) => {
+            const active = quickFilter === qf;
+            const qlabel = qf === "open" ? "Open" : qf === "urgent" ? "Urgent only" : "Overdue";
+            return (
+              <Pressable
+                key={qf}
+                onPress={() => { tick(); setQuickFilter((cur) => (cur === qf ? "all" : qf)); }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                testID={`tasks-ribbon-${qf}`}
+                style={[st.ribbonChip, active && st.ribbonChipActive]}
+              >
+                <Text style={[st.ribbonChipText, active && st.ribbonChipTextActive]}>{qlabel}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={st.ribbonTrack}>
+          <View style={[st.ribbonFill, { width: `${progressPct}%` }]} />
+        </View>
+      </GlassSurface>
+
       <View style={st.quickAddRow}>
         <Icon name="plus" size={17} color={colors.brand} />
         <TextInput
@@ -553,7 +587,9 @@ export default function TasksScreen() {
   const dockClearance = Math.max(insets.bottom, 16) + 104 + (selectMode ? 84 : 0);
 
   return (
+    <TabSwipeHost tabName="tasks" enabled={viewMode === "list"}>
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="tasks-screen">
+      <AmbientAurora preset="substageIndigo" height={190} />
       <LargeTitle
         title={tr("nav.tasks")}
         subtitle={activeProject ? activeProject.name : activeSpaceName ?? undefined}
@@ -910,6 +946,7 @@ export default function TasksScreen() {
         onClose={() => { setMenuTask(null); setActionField(null); }}
       />
     </View>
+    </TabSwipeHost>
   );
 }
 
@@ -1127,6 +1164,25 @@ const st = StyleSheet.create({
     backgroundColor: colors.elevated,
   },
   listControls: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.xs, gap: space.sm },
+  ribbon: { paddingHorizontal: space.md, paddingVertical: space.sm, gap: 7 },
+  ribbonTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  ribbonStat: { color: colors.fg, fontSize: 12.5, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  ribbonPct: { color: colors.brand, fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  ribbonChip: {
+    minHeight: 26,
+    paddingHorizontal: 9,
+    borderRadius: radius.pill,
+    backgroundColor: colors.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ribbonChipActive: { backgroundColor: colors.brandSoft, borderColor: colors.brandLine },
+  ribbonChipText: { color: colors.muted, fontSize: 11.5, fontWeight: "600" },
+  ribbonChipTextActive: { color: colors.brand },
+  ribbonTrack: { height: 4, borderRadius: 2, backgroundColor: colors.elevated, overflow: "hidden" },
+  ribbonFill: { height: "100%", borderRadius: 2, backgroundColor: colors.brand },
   pillStrip: { flexDirection: "row", gap: 6, paddingVertical: 2 },
   pill: {
     flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, minHeight: 34,

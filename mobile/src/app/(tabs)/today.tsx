@@ -1,12 +1,14 @@
 import { calFmt } from "@/lib/mpar3";
-import { useState, type ReactNode } from "react";
-import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import type { MessageSummary } from "@/api/types";
 import { Avatar, Badge, Button, Icon, LargeTitle, PressableCard, Skeleton, type IconName } from "@/components/ui";
+import { AmbientAurora, GlassSurface, HairlineDivider, LuminousBadge } from "@/components/aurora";
+import { TabSwipeHost } from "@/components/tab-swipe";
 import { AnimatedCheck, IconFrame, MotionEntrance, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
 import { NotificationBell } from "@/components/notification-bell";
 import { useBadges } from "@/lib/use-badges";
@@ -43,8 +45,28 @@ export default function Today() {
   const inbox = useMessages("inbox");
   const qc = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+  const [focusRunning, setFocusRunning] = useState(false);
+  const [focusSecs, setFocusSecs] = useState(25 * 60);
+  const [briefOpen, setBriefOpen] = useState(false);
   const collapse = useAnimatedScrollHeader();
   const now = new Date();
+
+  useEffect(() => {
+    if (!focusRunning) return;
+    const t = setInterval(() => {
+      setFocusSecs((s) => {
+        if (s <= 1) {
+          setFocusRunning(false);
+          success();
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [focusRunning]);
+
+  const fmtTimer = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
   const next = nextMeeting(meetings.data?.meetings, now);
   const first = (shotFixture()?.name ?? me?.user.name)?.split(" ")[0];
   const unreadMail = topUnread(inbox.data?.pages?.[0]?.messages, b.inbox ? 3 : 0);
@@ -58,7 +80,9 @@ export default function Today() {
   const nextLive = next ? isLive(next, now.getTime()) : false;
 
   return (
+    <TabSwipeHost tabName="today">
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <AmbientAurora preset="brandBlue" height={220} />
       <LargeTitle
         title={tr("m.today.today")}
         subtitle={date}
@@ -101,21 +125,86 @@ export default function Today() {
           </Hero>
         </MotionEntrance>
 
-        {/* Compact 4-column Live Pulse bar replacing oversized 340px stat tiles */}
+        {/* Interactive Priority Triage Capsules (liquid-glass single row instead of rigid stat grid) */}
         <MotionEntrance index={1}>
-          <View style={ts.pulseBar}>
-            <PulseCell testID="today-mail" dot={colors.brand} value={b.inbox} label="Mail" onPress={() => go("/inbox")} />
-            <View style={ts.pulseDiv} />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ts.triageStrip}>
+            <PulseCell testID="today-mail" dot={colors.brand} value={b.inbox} label="Unread Mail" onPress={() => go("/inbox")} />
             {FEATURES.tasks
-              ? <PulseCell testID="today-tasks" dot={colors.warn} value={b.tasks} label="Tasks" onPress={() => go("/tasks")} />
+              ? <PulseCell testID="today-tasks" dot={colors.warn} value={b.tasks} label="Due Tasks" onPress={() => go("/tasks")} />
               : <PulseCell testID="today-tasks" dot={colors.ok} value={b.approvals} label="Reviews" onPress={() => go("/review")} />}
-            <View style={ts.pulseDiv} />
             <PulseCell testID="today-mentions" dot={scheme === "dark" ? "#A78BFA" : "#6D28D9"} value={b.mentions} label="Mentions" onPress={() => go("/chat")} />
-            <View style={ts.pulseDiv} />
             {FEATURES.tasks
               ? <PulseCell testID="today-approvals" dot={colors.ok} value={b.approvals} label="Approvals" onPress={() => go("/review")} />
               : <PulseCell testID="today-chat" dot={colors.brand} value={b.chat} label="Chat" onPress={() => go("/chat")} />}
-          </View>
+          </ScrollView>
+        </MotionEntrance>
+
+        {/* Interactive 25-Min Focus Timer & Expandable AI Daily Briefing */}
+        <MotionEntrance index={1}>
+          <GlassSurface radius={radius.lg} testID="today-focus-card">
+            <View style={ts.focusTop}>
+              <View style={{ flex: 1, gap: 3 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                  <LuminousBadge label={focusRunning ? "Focus Live" : "Deep Focus"} tone={focusRunning ? "emerald" : "brand"} />
+                  <Text style={ts.timerNum}>{fmtTimer(focusSecs)}</Text>
+                </View>
+                <Text style={[font.tiny, { color: colors.muted }]} numberOfLines={1}>
+                  {b.approvals ? `${b.approvals} waiting approvals · ` : ""}
+                  {unreadMail[0] ? `Top mail from ${displayName(unreadMail[0].from)}` : "Inbox queue clear"}
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                {focusSecs !== 25 * 60 ? (
+                  <SpringPressable
+                    onPress={() => { tick(); setFocusRunning(false); setFocusSecs(25 * 60); }}
+                    scaleTo={0.94}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reset focus timer"
+                    testID="today-focus-reset"
+                    style={ts.timerSecondary}
+                  >
+                    <Icon name="refresh-cw" size={14} color={colors.muted} />
+                  </SpringPressable>
+                ) : null}
+                <SpringPressable
+                  onPress={() => { tick(); if (focusSecs === 0) setFocusSecs(25 * 60); setFocusRunning((v) => !v); }}
+                  scaleTo={0.94}
+                  accessibilityRole="button"
+                  accessibilityLabel={focusRunning ? "Pause focus timer" : "Start focus session"}
+                  testID="today-focus-toggle"
+                  style={[ts.timerBtn, focusRunning && { backgroundColor: colors.okSoft, borderColor: colors.ok }]}
+                >
+                  <Icon name={focusRunning ? "pause" : "play"} size={13} color={focusRunning ? colors.ok : colors.brandFg} />
+                  <Text style={[ts.timerBtnText, focusRunning && { color: colors.ok }]}>{focusRunning ? "Pause" : "Start"}</Text>
+                </SpringPressable>
+              </View>
+            </View>
+            <HairlineDivider inset={14} />
+            <Pressable
+              onPress={() => { tick(); setBriefOpen((v) => !v); }}
+              accessibilityRole="button"
+              accessibilityLabel={briefOpen ? "Hide AI daily brief" : "Show AI daily brief"}
+              testID="today-brief-toggle"
+              style={ts.briefToggle}
+            >
+              <Icon name="sparkle" size={14} color={colors.brand} />
+              <Text style={ts.briefTitle}>AI Daily Brief · {b.inbox + b.approvals + b.mentions} active signals</Text>
+              <Icon name={briefOpen ? "chevron-up" : "chevron-down"} size={14} color={colors.subtle} />
+            </Pressable>
+            {briefOpen ? (
+              <View style={ts.briefBody} testID="today-brief-body">
+                <Text style={font.small}>
+                  {b.approvals > 0 ? `• ${b.approvals} pending approvals ready for review.\n` : ""}
+                  {unreadMail[0] ? `• Reply to ${displayName(unreadMail[0].from)} (${unreadMail[0].subject || "No subject"}).\n` : "• Priority mail is clear.\n"}
+                  {next ? `• Next meeting: ${next.title} (${when}).` : "• Calendar has no conflicts today."}
+                </Text>
+                <SpringPressable onPress={() => go("/ask")} scaleTo={0.96} accessibilityRole="button" style={ts.briefAskBtn}>
+                  <Icon name="sparkle" size={13} color={colors.brand} />
+                  <Text style={ts.briefAskText}>Plan my day with Workspace AI</Text>
+                </SpringPressable>
+              </View>
+            ) : null}
+          </GlassSurface>
         </MotionEntrance>
 
         {checklistVisible(tours.data?.checklist) ? (
@@ -232,6 +321,7 @@ export default function Today() {
         ) : null}
       </Animated.ScrollView>
     </View>
+    </TabSwipeHost>
   );
 }
 
@@ -244,21 +334,17 @@ function PulseCell({ dot, value, label, onPress, testID }: { dot: string; value:
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${groupCount(value)} ${label}`}
-      style={({ pressed }) => [ts.pulseCell, pressed && { backgroundColor: colors.hover }]}
+      style={({ pressed }) => [ts.pulseCap, value > 0 && { borderColor: colors.lineStrong }, pressed && { backgroundColor: colors.hover }]}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-        <View style={[ts.pulseDot, { backgroundColor: value ? dot : colors.lineStrong }]} />
-        <Text
-          style={{ fontSize: 21, lineHeight: 26, fontWeight: "700", color: value ? colors.fg : colors.subtle, fontVariant: ["tabular-nums"] }}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.7}
-          testID={`${testID}-value`}
-        >
-          {statCount(value)}
-        </Text>
-      </View>
-      <Text style={[font.tiny, { color: colors.muted, fontWeight: "500" }]} numberOfLines={1}>{label}</Text>
+      <View style={[ts.pulseDot, { backgroundColor: value ? dot : colors.lineStrong }]} />
+      <Text
+        style={{ fontSize: 15, fontWeight: "700", color: value ? colors.fg : colors.subtle, fontVariant: ["tabular-nums"] }}
+        numberOfLines={1}
+        testID={`${testID}-value`}
+      >
+        {statCount(value)}
+      </Text>
+      <Text style={[font.tiny, { color: colors.muted, fontWeight: "600" }]} numberOfLines={1}>{label}</Text>
     </SpringPressable>
   );
 }
@@ -371,26 +457,88 @@ function ErrorLine({ title, onRetry, testID }: { title: string; onRetry: () => v
 }
 
 const ts = StyleSheet.create({
-  pulseBar: {
+  triageStrip: {
     flexDirection: "row",
-    alignItems: "stretch",
+    alignItems: "center",
+    gap: space.sm,
+    paddingVertical: 2,
+  },
+  pulseCap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
-    overflow: "hidden",
     ...shadow,
   },
-  pulseCell: {
-    flex: 1,
+  pulseDot: { width: 7, height: 7, borderRadius: 3.5 },
+  focusTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.md,
+  },
+  timerNum: {
+    color: colors.fg,
+    fontSize: 17,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    letterSpacing: -0.3,
+  },
+  timerSecondary: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    backgroundColor: colors.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 11,
-    paddingHorizontal: 4,
-    gap: 2,
   },
-  pulseDiv: { width: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginVertical: 12 },
-  pulseDot: { width: 6, height: 6, borderRadius: 3 },
+  timerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brandFill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.brandLine,
+  },
+  timerBtnText: { color: colors.brandFg, fontSize: 13, fontWeight: "700" },
+  briefToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    minHeight: 42,
+  },
+  briefTitle: { flex: 1, color: colors.fg, fontSize: 13, fontWeight: "600" },
+  briefBody: {
+    paddingHorizontal: space.md,
+    paddingBottom: space.md,
+    gap: space.sm,
+  },
+  briefAskBtn: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: space.md,
+    minHeight: 34,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brandSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.brandLine,
+  },
+  briefAskText: { color: colors.brand, fontSize: 12.5, fontWeight: "700" },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.ok },
   joinBtn: {
     paddingHorizontal: 14,

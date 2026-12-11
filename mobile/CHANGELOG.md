@@ -5,8 +5,8 @@ Android, CFBundleShortVersionString on iOS).
 
 ## 1.13.0 (Store build, Android versionCode 19 and iOS build 33), 12 Dec 2026
 
-- Flagship motion and obsidian porcelain design: smooth UI-thread scroll-linked collapsing headers, physics bottom sheets with pan-to-dismiss, animated task checkmarks, floating frosted glass tab dock, and tonal icon frames across the entire app.
-- Cleaner navigation and direct sign-in: scope and folder switcher sheets replacing scrolling filter bars in Tasks and Mail, one-tap Google and passkey sign-in, and Spotlight command search from Workspace Hub.
+- Flagship Liquid Glass & micro-aurora design: interactive horizontal swipe-to-switch-tabs across screens, dock thumb scrubbing with liquid spring feedback, top-lit inset cards, and animated micro-interactions throughout.
+- Richer daily productivity controls: built-in 25-minute focus timer and expandable AI Daily Brief on Today, instant Inbox filter chips and Ask AI launch, Tasks live progress ribbon, Chat WhatsApp Bridge & instant filter, interactive Sign-In showcase, and asymmetric Studio Hub on More.
 - Full Production parity: live WhatsApp Coexistence, Channels Inbox, and Workspace AI available directly on Production with zero feature gating.
 
 ## 1.12.0 (Store build, Android versionCode 18 and iOS build 31), 11 Dec 2026

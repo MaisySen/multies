@@ -34,7 +34,7 @@ it("sign in screen opens the Multies sign in page and offers the sample workspac
   await wrap(<SignIn />);
   // R35 (Apple 1.2): the agree line names the Terms and the Acceptable use policy.
   expect(screen.getByTestId("agree-line")).toHaveTextContent(/agree to the Terms and the Acceptable use policy/);
-  expect(await screen.findByText("Sign in to Multies")).toBeTruthy();
+  expect(await screen.findByText("Work in one calm flow")).toBeTruthy();
   expect(screen.queryByTestId("password")).toBeNull();
   await fireEvent.press(screen.getByTestId("sign-in"));
   await waitFor(() => expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalled());

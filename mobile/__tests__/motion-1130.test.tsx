@@ -169,3 +169,107 @@ describe("Scope & Folder Drawers replace overflowing pill bars", () => {
     await i.unmount();
   });
 });
+
+describe("Liquid Glass surfaces, swipe hosts, and flagship feature richness", () => {
+  it("renders AmbientAurora, GlassSurface, LuminousBadge, and TabSwipeHost cleanly", async () => {
+    const { AmbientAurora, GlassSurface, LuminousBadge } = require("@/components/aurora");
+    const { TabNavContext, TabSwipeHost } = require("@/components/tab-swipe");
+    const goToIndex = jest.fn();
+
+    const r = await render(
+      <TabNavContext.Provider
+        value={{
+          routes: [
+            { key: "today", name: "today", title: "Today" },
+            { key: "inbox", name: "inbox", title: "Inbox" },
+          ],
+          activeIndex: 0,
+          goToIndex,
+        }}
+      >
+        <TabSwipeHost tabName="today">
+          <View>
+            <AmbientAurora preset="brandBlue" height={160} testID="test-aurora" />
+            <GlassSurface testID="test-glass">
+              <LuminousBadge label="Live" tone="emerald" testID="test-luminous" />
+            </GlassSurface>
+          </View>
+        </TabSwipeHost>
+      </TabNavContext.Provider>,
+    );
+
+    expect(screen.getByTestId("test-aurora")).toBeTruthy();
+    expect(screen.getByTestId("test-glass")).toBeTruthy();
+    expect(screen.getByTestId("test-luminous")).toBeTruthy();
+    expect(screen.getByTestId("tab-swipe-today")).toBeTruthy();
+    await r.unmount();
+  });
+
+  it("cycles SignIn interactive capability showcase cleanly with zero banned eyebrow", async () => {
+    const SignIn = require("@/app/sign-in").default;
+    const s = await wrap(<SignIn />);
+
+    expect(screen.queryByText(/SIGN IN TO MULTIES/i)).toBeNull();
+    expect(await screen.findByText("Zero clutter triage")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("sign-in-showcase"));
+    expect(await screen.findByText("Spaces, lists & Kanban")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("showcase-dot-2"));
+    expect(await screen.findByText("Team chat & channels")).toBeTruthy();
+    await s.unmount();
+  });
+
+  it("renders Today Focus Timer + AI Brief and toggles focus & brief cleanly", async () => {
+    const Today = require("@/app/(tabs)/today").default;
+    const t = await wrap(<Today />);
+
+    expect(await screen.findByTestId("today-focus-card")).toBeTruthy();
+    expect(screen.getByText("25:00")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("today-focus-toggle"));
+    expect(await screen.findByText("Pause")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("today-focus-toggle"));
+
+    await fireEvent.press(screen.getByTestId("today-brief-toggle"));
+    expect(await screen.findByTestId("today-brief-body")).toBeTruthy();
+    await t.unmount();
+  });
+
+  it("renders Inbox quick filters + Ask AI and toggles filter state", async () => {
+    const Inbox = require("@/app/(tabs)/inbox").default;
+    const i = await wrap(<Inbox />);
+
+    expect(await screen.findByTestId("inbox-filter-all")).toBeTruthy();
+    expect(screen.getByTestId("inbox-ask-ai")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("inbox-filter-unread"));
+    expect(screen.getByTestId("inbox-filter-unread").props.accessibilityState?.selected).toBe(true);
+    await fireEvent.press(screen.getByTestId("inbox-ask-ai"));
+    expect(mockPush).toHaveBeenCalledWith("/ask");
+    await i.unmount();
+  });
+
+  it("renders Tasks Progress Ribbon, Chat WhatsApp Bridge & filter, and More Asymmetric Studio Hub", async () => {
+    const Tasks = require("@/app/(tabs)/tasks").default;
+    const tk = await wrap(<Tasks />);
+    expect(await screen.findByTestId("tasks-progress-ribbon")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tasks-ribbon-open"));
+    expect(screen.getByTestId("tasks-ribbon-open").props.accessibilityState?.selected).toBe(true);
+    await tk.unmount();
+
+    const Chat = require("@/app/(tabs)/chat").default;
+    const ch = await wrap(<Chat />);
+    expect(await screen.findByTestId("chat-whatsapp-bridge")).toBeTruthy();
+    expect(screen.getByTestId("chat-filter-input")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("chat-filter-input"), "general");
+    await fireEvent.press(screen.getByTestId("chat-whatsapp-bridge"));
+    expect(mockPush).toHaveBeenCalledWith("/channels");
+    await ch.unmount();
+
+    const More = require("@/app/(tabs)/more").default;
+    const mr = await wrap(<More />);
+    expect(await screen.findByTestId("more-channels-link")).toBeTruthy();
+    expect(screen.getByTestId("more-ask-link")).toBeTruthy();
+    expect(screen.getByTestId("more-meetings-link")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("more-meetings-link"));
+    expect(mockPush).toHaveBeenCalledWith("/meetings");
+    await mr.unmount();
+  });
+});

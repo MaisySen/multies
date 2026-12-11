@@ -1,27 +1,34 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { Icon, type IconName } from "./ui";
 import { IconFrame, SpringPressable } from "./motion";
-import { colors, gradient, radius, raised, scheme, shadow, space } from "@/theme";
+import { aurora, colors, gradient, radius, raised, scheme, shadow, space } from "@/theme";
 
 /**
- * M4 / 1.13.0 architectural primitives: measured gradient hero card, tactile glass quick actions,
- * and tonal IconFrames replacing candy icon discs.
+ * M4 / 1.13.0 architectural primitives: measured multi-stop aurora hero card, tactile glass quick
+ * actions, and tonal IconFrames replacing candy icon discs.
  */
 export function GradientFill({ stops = gradient.brand, r = radius.xl, width, height, testID }: {
   stops?: readonly string[]; r?: number; width: number; height: number; testID?: string;
 }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "") || "m5";
   if (!width || !height) return null;
+  const bloom = aurora.brandBlue[1];
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill} testID={testID}>
       <Svg width={width} height={height}>
         <Defs>
-          <LinearGradient id="m5g" x1="0" y1="0" x2="1" y2="1">
+          <LinearGradient id={`m5g_${uid}`} x1="0" y1="0" x2="1" y2="1">
             {stops.map((c, i) => <Stop key={c} offset={i / Math.max(1, stops.length - 1)} stopColor={c} />)}
           </LinearGradient>
+          <LinearGradient id={`m5r_${uid}`} x1="1" y1="0" x2="0.2" y2="0.85">
+            <Stop offset="0%" stopColor={bloom} stopOpacity={scheme === "dark" ? 0.24 : 0.18} />
+            <Stop offset="65%" stopColor={stops[0]} stopOpacity={0} />
+          </LinearGradient>
         </Defs>
-        <Rect x="0" y="0" width={width} height={height} rx={r} ry={r} fill="url(#m5g)" />
+        <Rect x="0" y="0" width={width} height={height} rx={r} ry={r} fill={`url(#m5g_${uid})`} />
+        <Rect x="0" y="0" width={width} height={height} rx={r} ry={r} fill={`url(#m5r_${uid})`} />
       </Svg>
     </View>
   );
@@ -117,6 +124,7 @@ const h = StyleSheet.create({
     backgroundColor: gradient.brand[0],
     borderWidth: 1,
     borderColor: scheme === "dark" ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.24)",
+    borderTopColor: "rgba(255,255,255,0.28)",
     ...raised,
   },
   title: { color: "#FFFFFF", fontSize: 24, fontWeight: "700", letterSpacing: -0.4 },
