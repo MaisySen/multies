@@ -100,22 +100,64 @@ export function createBridgeServer(opts = {}) {
     }
   }
 
+  function createSilentLogger() {
+    const noop = () => {};
+    const logger = {
+      level: "silent",
+      trace: noop,
+      debug: noop,
+      info: noop,
+      warn: noop,
+      error: noop,
+      fatal: noop,
+      child: () => logger,
+    };
+    return logger;
+  }
+
+  function resetReadyPromise(session) {
+    session.readyPromise = new Promise((resolve) => {
+      session._resolveReady = () => {
+        if (!session._readyDone) {
+          session._readyDone = true;
+          resolve(true);
+        }
+      };
+    });
+    session._readyDone = false;
+  }
+
+  async function waitForReady(session, maxMs = 4000) {
+    if (skipBaileys || session.latestQr || session.state === "connected") return;
+    if (!session.readyPromise) return;
+    await Promise.race([
+      session.readyPromise,
+      new Promise((resolve) => setTimeout(resolve, maxMs)),
+    ]);
+  }
+
   async function bootSessionSocket(session) {
     if (skipBaileys) {
       session.state = session.state === "connected" ? "connected" : "standby";
       return;
     }
     if (session.sock) return;
+    resetReadyPromise(session);
     const sessionDir = safeChannelDir(authRoot, session.channelId);
     const encStore = createEncryptedAuthStore(sessionDir, masterKey);
     const baileys = await import("@whiskeysockets/baileys");
-    const { makeWASocket, DisconnectReason, useMultiFileAuthState, Browsers } = baileys;
+    const { makeWASocket, DisconnectReason, useMultiFileAuthState, Browsers, fetchLatestBaileysVersion } = baileys;
     const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+    const { version } = typeof fetchLatestBaileysVersion === "function"
+      ? await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
+      : { version: undefined };
 
     const sock = makeWASocket({
       auth: state,
       printQRInTerminal: false,
+      logger: createSilentLogger(),
       browser: Browsers?.macOS?.("Chrome") ?? ["macOS", "Chrome", "128.0.0"],
+      ...(version ? { version } : {}),
     });
     session.sock = sock;
 
@@ -128,11 +170,13 @@ export function createBridgeServer(opts = {}) {
       if (u.qr) {
         session.latestQr = u.qr;
         session.state = "qr_ready";
+        session._resolveReady?.();
       }
       if (u.connection === "open") {
         session.latestQr = null;
         session.pairingCode = null;
         session.state = "connected";
+        session._resolveReady?.();
         const handle = extractPhoneHandle(sock.user?.id);
         if (handle) session.handle = handle;
         persistRegistry();
@@ -142,6 +186,7 @@ export function createBridgeServer(opts = {}) {
         const code = u.lastDisconnect?.error?.output?.statusCode;
         const loggedOut = code === DisconnectReason.loggedOut;
         session.state = loggedOut ? "logged_out" : "reconnecting";
+        session._resolveReady?.();
         if (!loggedOut && !session.closed) {
           setTimeout(() => void bootSessionSocket(session), 5000);
         }
@@ -209,8 +254,8 @@ export function createBridgeServer(opts = {}) {
     }
     if (!session.sock) {
       await bootSessionSocket(session);
-      await new Promise((r) => setTimeout(r, 800));
     }
+    await waitForReady(session, 4000);
     if (!session.sock || typeof session.sock.requestPairingCode !== "function") {
       return { error: "pairing_unavailable", status: 503 };
     }
@@ -319,9 +364,7 @@ export function createBridgeServer(opts = {}) {
         const session = ensureSession({ channelId, bridgeSecret, webhookUrl, leaseEpoch });
         persistRegistry();
         await bootSessionSocket(session);
-        if (!skipBaileys && !session.latestQr && !parsed.phoneNumber) {
-          await new Promise((r) => setTimeout(r, 900));
-        }
+        await waitForReady(session, 4000);
         if (parsed.phoneNumber) {
           const codeRes = await requestCodeForSession(session, parsed.phoneNumber);
           if (codeRes.error) return sendJson(codeRes.status, { error: codeRes.error });
