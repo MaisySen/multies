@@ -204,6 +204,38 @@ async function getBridgeChannel(deps: Deps, a: AuthContext, channelId: string) {
   return row;
 }
 
+async function reprovisionManagedSession(
+  deps: Deps,
+  ch: typeof msgChannels.$inferSelect,
+  secret: string,
+  phoneDigits?: string,
+) {
+  const managedUrl = deps.config.channels.managedBridge?.url;
+  if (!managedUrl || !ch.bridgeUrl || ch.bridgeUrl !== managedUrl) return null;
+  const webhookUrl = `${deps.config.appUrl.replace(/\/+$/, "")}/api/webhooks/whatsapp-bridge`;
+  const sessionBody = JSON.stringify({
+    channelId: ch.id,
+    bridgeSecret: secret,
+    webhookUrl,
+    leaseEpoch: ch.leaseEpoch,
+    ...(ch.healthStatus === "logged_out" ? { reset: true } : {}),
+    ...(phoneDigits ? { phoneNumber: phoneDigits } : {}),
+  });
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "x-multies-bridge-signature": `sha256=${await hmacSha256Hex(secret, sessionBody)}`,
+    ...(await adminHeaders(deps, sessionBody)),
+  };
+  const res = await deps.fetch(`${ch.bridgeUrl}/sessions`, { method: "POST", headers, body: sessionBody });
+  if (!res.ok) return null;
+  return (await res.json().catch(() => ({}))) as {
+    state?: string | null;
+    qr?: string | null;
+    pairingCode?: string | null;
+    handle?: string | null;
+  };
+}
+
 export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string) {
   const ch = await getBridgeChannel(deps, a, channelId);
   const fallbackToken = `multies-bridge://pair?channel=${ch.id}&epoch=${ch.leaseEpoch}&ts=${deps.now().getTime()}`;
@@ -236,16 +268,30 @@ export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string)
         ...(await adminHeaders(deps, `GET:${sessPath}`)),
       };
       let res = await deps.fetch(`${ch.bridgeUrl}${sessPath}`, { method: "GET", headers });
+      let json: {
+        state?: string | null;
+        qr?: string | null;
+        pairingCode?: string | null;
+        handle?: string | null;
+      } | null = null;
+
       if (res.status === 404) {
-        res = await deps.fetch(`${ch.bridgeUrl}/qr`, { method: "GET" });
+        const reprov = await reprovisionManagedSession(deps, ch, secret);
+        if (reprov) {
+          json = reprov;
+        } else {
+          res = await deps.fetch(`${ch.bridgeUrl}/qr`, { method: "GET" });
+        }
       }
-      if (res.ok) {
-        const json = (await res.json().catch(() => ({}))) as {
+      if (!json && res.ok) {
+        json = (await res.json().catch(() => ({}))) as {
           state?: string | null;
           qr?: string | null;
           pairingCode?: string | null;
           handle?: string | null;
         };
+      }
+      if (json) {
         if (json.qr) qrData = json.qr;
         if (json.pairingCode) pairingCode = formatPairingCode(json.pairingCode);
         if (json.handle) handle = json.handle;
@@ -254,6 +300,12 @@ export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string)
           await deps.db
             .update(msgChannels)
             .set({ healthStatus: "connected", ...(handle ? { handle } : {}), lastSyncAt: deps.now() })
+            .where(eq(msgChannels.id, ch.id));
+        } else if (json.state === "logged_out" || json.state === "reconnecting") {
+          healthStatus = json.state;
+          await deps.db
+            .update(msgChannels)
+            .set({ healthStatus })
             .where(eq(msgChannels.id, ch.id));
         }
       }
@@ -306,20 +358,32 @@ export async function requestBridgePairingCode(
     headers,
     body,
   });
+  let pairingCode: string | null = null;
+  let state: string | null = null;
   if (res.status === 404) {
-    res = await deps.fetch(`${ch.bridgeUrl}/pairing-code`, { method: "POST", headers, body });
+    const reprov = await reprovisionManagedSession(deps, ch, secret, digits);
+    if (reprov?.pairingCode) {
+      pairingCode = formatPairingCode(reprov.pairingCode);
+      state = reprov.state ?? null;
+    } else {
+      res = await deps.fetch(`${ch.bridgeUrl}/pairing-code`, { method: "POST", headers, body });
+    }
   }
-  if (!res.ok) {
-    throw new HttpError(502, "bridge_pairing_failed", "The WhatsApp bridge could not generate a pairing code for this number.");
-  }
-  const json = (await res.json().catch(() => ({}))) as { pairingCode?: string; state?: string };
-  if (!json.pairingCode) {
-    throw new HttpError(502, "bridge_pairing_failed", "The WhatsApp bridge returned an empty pairing code.");
+  if (!pairingCode) {
+    if (!res.ok) {
+      throw new HttpError(502, "bridge_pairing_failed", "The WhatsApp bridge could not generate a pairing code for this number.");
+    }
+    const json = (await res.json().catch(() => ({}))) as { pairingCode?: string; state?: string };
+    if (!json.pairingCode) {
+      throw new HttpError(502, "bridge_pairing_failed", "The WhatsApp bridge returned an empty pairing code.");
+    }
+    pairingCode = formatPairingCode(json.pairingCode);
+    state = json.state || ch.healthStatus;
   }
   return {
     channelId: ch.id,
-    pairingCode: formatPairingCode(json.pairingCode),
-    healthStatus: json.state || ch.healthStatus,
+    pairingCode,
+    healthStatus: state || ch.healthStatus,
   };
 }
 
@@ -474,16 +538,29 @@ export async function handleBridgeWebhookPost(
           .slice(0, 100)
       : null;
 
+const ALLOWED_KINDS = new Set<InboundMessage["kind"]>([
+  "text", "image", "video", "audio", "document", "sticker", "location", "contacts", "unsupported",
+]);
+
+    const rawKind = typeof m.kind === "string" && ALLOWED_KINDS.has(m.kind as InboundMessage["kind"])
+      ? (m.kind as InboundMessage["kind"])
+      : "text";
+    const origin: NonNullable<InboundMessage["origin"]> = m.origin === "history"
+      ? "history"
+      : dir === "out"
+        ? "bridge_out"
+        : "bridge_in";
+
     messages.push({
       externalId: extId,
       from,
       contactName: typeof m.contactName === "string" ? m.contactName.slice(0, 200) : null,
       date: validDate,
-      kind: "text",
+      kind: rawKind,
       text: typeof m.text === "string" ? m.text.slice(0, 8000) : "",
       media: null,
       direction: dir,
-      origin: dir === "out" ? "bridge_out" : "bridge_in",
+      origin,
       isGroup: m.isGroup === true,
       groupName: typeof m.groupName === "string" ? m.groupName.slice(0, 200) : null,
       participantCount: typeof m.participantCount === "number" ? m.participantCount : participants?.length ?? null,
@@ -560,6 +637,13 @@ export async function sendViaBridge(
   let res = await deps.fetch(`${ch.bridgeUrl}/sessions/${encodeURIComponent(ch.id)}/send`, { method: "POST", headers, body });
   if (res.status === 404) {
     res = await deps.fetch(`${ch.bridgeUrl}/send`, { method: "POST", headers, body });
+  }
+  if (res.status === 404 || res.status === 503) {
+    await deps.db
+      .update(msgChannels)
+      .set({ healthStatus: "reconnect_required" })
+      .where(eq(msgChannels.id, ch.id));
+    throw new HttpError(503, "bridge_reconnect_required", "WhatsApp link paused. Open Settings > Channels to reconnect in 10 seconds.");
   }
   if (!res.ok) {
     throw new HttpError(502, "bridge_send_failed", "The linked WhatsApp bridge could not deliver this message.");

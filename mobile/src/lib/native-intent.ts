@@ -104,6 +104,11 @@ function resolveAppPath(pathname: string, search: string): string {
     if (m) return `/thread/${safeSeg(m)}`;
   }
 
+  if (clean === "/app/inbox") {
+    const conv = queryParam(search, "conv");
+    if (conv) return `/channel-chat/${safeSeg(conv)}`;
+  }
+
   const staticMapped = nativeRoute(clean, { tasks: true });
   if (staticMapped) return staticMapped;
 

@@ -3,7 +3,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeTestApp, Client } from "./helpers";
 import { eq, sql } from "drizzle-orm";
-import { messages, notifications, tasks } from "@/server/db/schema";
+import { messages, msgChannels, msgConversations, notifications, organizations, tasks } from "@/server/db/schema";
 import { clearRefCacheForTests } from "@/server/services/inbox-td6";
 import { inboxKeyAction, isMentionType, mailRead, ruleKey, ruleLabel, sortItem, sourceOfNote, viewOf } from "@/shared/inbox-td6";
 
@@ -247,5 +247,50 @@ describe("TD6 mentions adapter (TD5 record_refs)", () => {
     const off = await setupRefs({ INBOX_TD6: "on" });
     await off.admin.post(`/api/chat/channels/${off.general.id}/messages`, { body: `look at <#task:${off.task.id}>` });
     expect(refItems((await off.member.get("/api/one-inbox?lane=important")).body)).toHaveLength(0);
+  });
+
+  it("includes WhatsApp & channel conversations when channels are enabled", async () => {
+    const { owner, ctx, orgId } = await setup({ INBOX_TD6: "on" });
+    await ctx.db.update(organizations).set({ channelsEnabled: true }).where(eq(organizations.id, orgId));
+    const now = new Date();
+    await ctx.db.insert(msgChannels).values({
+      id: "chn_td6_1",
+      orgId,
+      provider: "whatsapp",
+      externalId: "bridge_td6_1",
+      name: "WhatsApp Linked",
+      status: "active",
+      bridgeMode: "linked_device",
+      connectedAt: now,
+      createdAt: now,
+    });
+    await ctx.db.insert(msgConversations).values({
+      id: "cv_td6_1",
+      orgId,
+      channelId: "chn_td6_1",
+      contactExternalId: "61412345678@s.whatsapp.net",
+      contactName: "61412345678@s.whatsapp.net",
+      snippet: "Can we confirm delivery?",
+      lastMessageAt: now,
+      unreadCount: 1,
+      status: "open",
+      createdAt: now,
+    });
+
+    const list = await owner.get("/api/one-inbox?lane=important&source=chat");
+    expect(list.status).toBe(200);
+    const chatItem = list.body.items.find((i: { id: string }) => i.id === "cv_td6_1");
+    expect(chatItem).toMatchObject({
+      kind: "chat",
+      source: "chat",
+      who: "+61412345678",
+      title: "Can we confirm delivery?",
+      read: false,
+      link: "/app/inbox?conv=cv_td6_1",
+    });
+
+    expect((await owner.post("/api/one-inbox/act", { action: "read", items: [{ kind: "chat", id: "cv_td6_1" }] })).status).toBe(200);
+    const afterRead = await owner.get("/api/one-inbox?lane=important&source=chat");
+    expect(afterRead.body.items.find((i: { id: string }) => i.id === "cv_td6_1").read).toBe(true);
   });
 });

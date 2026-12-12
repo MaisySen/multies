@@ -8,7 +8,7 @@
  */
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { Deps, AuthContext } from "../context";
-import { agentRuns, inboxItemStateTd6, inboxLaneRulesTd6, messages, notifications, recordRefs, tasks, users } from "../db/schema";
+import { agentRuns, inboxItemStateTd6, inboxLaneRulesTd6, messages, msgChannels, msgConversations, notifications, organizations, recordRefs, tasks, users } from "../db/schema";
 import { HttpError } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
 import { mailboxScope } from "./team";
@@ -32,9 +32,11 @@ export const RUN_DAYS = 30;
 export const RUN_MAX = 30;
 export const REF_DAYS = 14;
 export const REF_MAX = 30;
+export const CHAT_DAYS = 30;
+export const CHAT_MAX = 50;
 /** Tasks whose References panel is read per list (each read is TD5's own permission check). */
 export const REF_TASKS = 5;
-type StateKind = "mail" | "run" | "ref";
+type StateKind = "mail" | "run" | "ref" | "chat";
 const REF_CACHE_MS = 120_000;
 const refPanelCache = new Map<string, { at: number; seen: { k: string; title: string; url: string }[] }>();
 /** Tests only: forget cached References reads. */
@@ -170,20 +172,48 @@ async function statesFor(deps: Deps, a: A, kind: StateKind, ids: string[]) {
   return m;
 }
 
+function formatChatWho(rawName: string | null | undefined, externalId: string, isGroup: boolean): string {
+  const name = rawName?.trim() || "";
+  if (name && !name.includes("@")) return name;
+  if (isGroup || externalId.endsWith("@g.us")) return "WhatsApp Group";
+  const at = externalId.indexOf("@");
+  const local = (at > 0 ? externalId.slice(0, at) : externalId).split(":")[0]?.replace(/\D/g, "");
+  return local ? `+${local}` : externalId;
+}
+
+async function loadChannelChats(deps: Deps, a: A, now: Date) {
+  const since = new Date(now.getTime() - CHAT_DAYS * 86_400_000);
+  return deps.db.select({
+    id: msgConversations.id, channelId: msgConversations.channelId, contactName: msgConversations.contactName,
+    contactExternalId: msgConversations.contactExternalId, snippet: msgConversations.snippet,
+    lastMessageAt: msgConversations.lastMessageAt, unreadCount: msgConversations.unreadCount,
+    status: msgConversations.status, isGroup: msgConversations.isGroup,
+  }).from(msgConversations)
+    .innerJoin(msgChannels, eq(msgChannels.id, msgConversations.channelId))
+    .innerJoin(organizations, eq(organizations.id, msgConversations.orgId))
+    .where(and(eq(msgConversations.orgId, a.orgId), eq(organizations.channelsEnabled, true), gt(msgConversations.lastMessageAt, since)))
+    .orderBy(desc(msgConversations.lastMessageAt)).limit(CHAT_MAX);
+}
+
 /** Every item the person can see right now (bounded), sorted and with its view. */
 export async function collect(deps: Deps, a: A, view: InboxView): Promise<InboxItem[]> {
   const now = deps.now();
-  const [rules, inboxNotes, otherNotes, mail, runs, refs] = await Promise.all([
+  const [rules, inboxNotes, otherNotes, mail, runs, refs, chats] = await Promise.all([
     rulesMap(deps, a),
     loadNotes(deps, a, "inbox", now),
     view === "inbox" ? Promise.resolve([]) : loadNotes(deps, a, view, now),
     loadMail(deps, a, now),
     loadRuns(deps, a, now),
     loadRefs(deps, a, now),
+    loadChannelChats(deps, a, now),
   ]);
-  const [mailState, runState, refState, lost] = await Promise.all([statesFor(deps, a, "mail", mail.map((m) => m.id)), statesFor(deps, a, "run", runs.map((r) => r.id)),
+  const [mailState, runState, refState, chatState, lost] = await Promise.all([
+    statesFor(deps, a, "mail", mail.map((m) => m.id)),
+    statesFor(deps, a, "run", runs.map((r) => r.id)),
     statesFor(deps, a, "ref", refs.map((r) => r.id)),
-    lostMailNotifications(deps, a.orgId, a.userId, [...inboxNotes, ...otherNotes].map((x) => x.r))]); // PRIV1b (P61, review S1): one check for every note shown
+    statesFor(deps, a, "chat", chats.map((c) => c.id)),
+    lostMailNotifications(deps, a.orgId, a.userId, [...inboxNotes, ...otherNotes].map((x) => x.r)),
+  ]); // PRIV1b (P61, review S1): one check for every note shown
   const out: InboxItem[] = [];
   for (const { r, channelId } of [...inboxNotes, ...otherNotes]) {
     const key = ruleKey({ kind: "note", type: r.type, entityType: r.entityType, entityId: r.entityId, channelId });
@@ -221,6 +251,20 @@ export async function collect(deps: Deps, a: A, view: InboxView): Promise<InboxI
     out.push({ kind: "ref", id: r.id, source: "mention", ...s, title: `${r.title} in ${r.where.title}`, who: r.actorName ?? null, at: new Date(at).toISOString(),
       read: st?.read === true, view: v, snoozedUntil: v === "later" && st?.snoozedUntil ? st.snoozedUntil.toISOString() : null, link: r.where.url });
   }
+  for (const ch of chats) {
+    const st = chatState.get(ch.id);
+    const key = ruleKey({ kind: "chat", channelId: ch.channelId });
+    const s = sortItem({ kind: "chat" }, key ? rules.get(key) : null);
+    const v = st?.doneAt || st?.snoozedUntil ? viewOf({ doneAt: st.doneAt, snoozedUntil: st.snoozedUntil }, now) : (ch.status === "done" ? "done" : "inbox");
+    const at = v === "inbox" && st?.snoozedUntil ? st.snoozedUntil : ch.lastMessageAt;
+    out.push({
+      kind: "chat", id: ch.id, source: "chat", ...s, title: ch.snippet || "New WhatsApp message",
+      who: formatChatWho(ch.contactName, ch.contactExternalId, !!ch.isGroup), at: new Date(at).toISOString(),
+      read: st?.read === true || st?.read === false ? st.read : ch.unreadCount === 0,
+      view: v, snoozedUntil: v === "later" && st?.snoozedUntil ? st.snoozedUntil.toISOString() : null,
+      link: `/app/inbox?conv=${encodeURIComponent(ch.id)}`,
+    });
+  }
   return out;
 }
 
@@ -253,6 +297,12 @@ export async function inboxCount(deps: Deps, a: A) {
 
 /** Checks the person can reach a mail, assistant or mention item; anything else is 404 (another workspace, another mailbox, missing). */
 async function reach(deps: Deps, a: A, kind: StateKind, id: string) {
+  if (kind === "chat") {
+    const ch = await deps.db.select({ id: msgConversations.id, channelId: msgConversations.channelId }).from(msgConversations)
+      .where(and(eq(msgConversations.orgId, a.orgId), eq(msgConversations.id, id))).get();
+    if (!ch) throw notFound();
+    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: ch.channelId as string | undefined };
+  }
   if (kind === "ref") {
     const p = parseRefItemId(id);
     if (!p) throw notFound();
@@ -260,20 +310,20 @@ async function reach(deps: Deps, a: A, kind: StateKind, id: string) {
       .innerJoin(tasks, and(eq(tasks.id, recordRefs.targetId), eq(tasks.orgId, a.orgId), isNull(tasks.deletedAt), eq(tasks.assigneeType, "member"), eq(tasks.assigneeId, a.userId)))
       .where(and(eq(recordRefs.orgId, a.orgId), eq(recordRefs.sourceType, p.sourceType), eq(recordRefs.sourceId, p.sourceId), eq(recordRefs.targetType, "task"), eq(recordRefs.targetId, p.taskId))).get();
     if (!r) throw notFound();
-    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: r.taskId as string | undefined };
+    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: r.taskId as string | undefined, channelId: undefined as string | undefined };
   }
   if (kind === "mail") {
     const scope = await mailboxScope(deps.db, a);
     const m = await deps.db.select({ id: messages.id, fromAddress: messages.fromAddress }).from(messages)
       .where(and(eq(messages.orgId, a.orgId), eq(messages.id, id), scopeCond(scope))).get();
     if (!m) throw notFound();
-    return { sender: m.fromAddress, agentId: undefined as string | undefined, taskId: undefined as string | undefined };
+    return { sender: m.fromAddress, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: undefined as string | undefined };
   }
   const r = await deps.db.select({ id: agentRuns.id, agentUserId: agentRuns.agentUserId }).from(agentRuns)
     .innerJoin(tasks, and(eq(tasks.id, agentRuns.taskId), eq(tasks.orgId, a.orgId), isNull(tasks.deletedAt)))
     .where(and(eq(agentRuns.orgId, a.orgId), eq(agentRuns.id, id), eq(agentRuns.createdByUserId, a.userId))).get();
   if (!r) throw notFound();
-  return { sender: undefined as string | undefined, agentId: r.agentUserId, taskId: undefined as string | undefined };
+  return { sender: undefined as string | undefined, agentId: r.agentUserId, taskId: undefined as string | undefined, channelId: undefined as string | undefined };
 }
 
 async function upsertState(deps: Deps, a: A, kind: StateKind, id: string, set: Partial<Pick<StateRow, "read" | "doneAt" | "snoozedUntil">>) {
@@ -308,7 +358,7 @@ export function parseRefs(raw: unknown): Ref[] {
   return raw.map((x) => {
     const o = (x ?? {}) as Record<string, unknown>;
     const max = o.kind === "ref" ? 200 : 64;
-    if ((o.kind !== "note" && o.kind !== "mail" && o.kind !== "run" && o.kind !== "ref") || typeof o.id !== "string" || !o.id || o.id.length > max) throw bad("Each item needs a kind and an id.");
+    if ((o.kind !== "note" && o.kind !== "mail" && o.kind !== "run" && o.kind !== "ref" && o.kind !== "chat") || typeof o.id !== "string" || !o.id || o.id.length > max) throw bad("Each item needs a kind and an id.");
     return { kind: o.kind, id: o.id };
   });
 }
@@ -363,7 +413,11 @@ export async function moveItem(deps: Deps, a: A, body: Record<string, unknown>) 
     key = ruleKey({ kind: "note", type: n.type, entityType: n.entityType, entityId: n.entityId, channelId });
   } else {
     const r = await reach(deps, a, ref.kind, ref.id);
-    key = ref.kind === "ref" ? ruleKey({ kind: "ref", entityType: "task", entityId: r.taskId }) : ruleKey({ kind: ref.kind, sender: r.sender, agentId: r.agentId });
+    key = ref.kind === "ref"
+      ? ruleKey({ kind: "ref", entityType: "task", entityId: r.taskId })
+      : ref.kind === "chat"
+        ? ruleKey({ kind: "chat", channelId: r.channelId })
+        : ruleKey({ kind: ref.kind, sender: r.sender, agentId: r.agentId });
   }
   if (!key) throw bad("This item cannot be moved.");
   const now = deps.now();

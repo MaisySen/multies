@@ -257,7 +257,7 @@ export type InboxLane = "important" | "noise";
 export type InboxView = "inbox" | "later" | "done";
 export type InboxSource = "mail" | "chat" | "mention" | "task" | "assistant" | "other";
 export interface OneItem {
-  kind: "note" | "mail" | "run" | "ref"; id: string; source: InboxSource; lane: InboxLane; reason: string; remembered: boolean;
+  kind: "note" | "mail" | "run" | "ref" | "chat"; id: string; source: InboxSource; lane: InboxLane; reason: string; remembered: boolean;
   title: string; who: string | null; at: string; read: boolean; view: InboxView; snoozedUntil: string | null; link: string;
 }
 export interface OnePage { items: OneItem[]; counts: { important: number; noise: number; importantUnread: number; noiseUnread: number }; lane: InboxLane; view: InboxView }

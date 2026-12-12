@@ -501,29 +501,41 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
         <div className="grid gap-3 sm:grid-cols-2">
           {config.data?.chatChannels && (() => {
             const activeWa = (channelsInfo.data?.channels ?? []).filter((c) => c.status === "active");
+            const pairedWa = activeWa.filter((c) => c.bridgeMode !== "linked_device" || c.healthStatus === "connected" || c.healthStatus === "ok");
             return (
-              <Card className="flex items-center justify-between gap-3 p-4 sm:col-span-2" data-testid="apps-whatsapp-card">
+              <Card className="flex flex-wrap items-center justify-between gap-3 p-4 sm:col-span-2" data-testid="apps-whatsapp-card">
                 <div className="flex min-w-0 items-center gap-3">
                   <ProviderTile provider="whatsapp" />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[15px] font-medium">WhatsApp &amp; Channels</p>
-                      {activeWa.length > 0 ? (
-                        <Badge tone="ok" dot>{activeWa.length} connected</Badge>
+                      {pairedWa.length > 0 ? (
+                        <Badge tone="ok" dot>{pairedWa.length} connected</Badge>
+                      ) : activeWa.length > 0 ? (
+                        <Badge tone="warn" dot>Waiting for scan</Badge>
                       ) : (
                         <Badge tone="brand">10-sec setup</Badge>
                       )}
                     </div>
                     <p className="text-[13px] text-muted">
-                      {activeWa.length > 0
-                        ? activeWa.map((c) => c.handle || c.name).join(", ")
-                        : "Connect personal or Business WhatsApp via QR scan or 8-digit phone code, right in your shared inbox."}
+                      {pairedWa.length > 0
+                        ? pairedWa.map((c) => c.handle || c.name).join(", ")
+                        : activeWa.length > 0
+                          ? "Finish scanning the QR code or enter your 8-digit pairing code to start syncing chats."
+                          : "Connect personal or Business WhatsApp via QR scan or 8-digit phone code, right in your shared inbox."}
                     </p>
                   </div>
                 </div>
-                <Link to="/app/settings/channels" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
-                  {activeWa.length > 0 ? "Manage" : "Connect WhatsApp"}
-                </Link>
+                <div className="flex shrink-0 items-center gap-2">
+                  {pairedWa.length > 0 && (
+                    <Link to="/app/inbox?channel=whatsapp" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                      Open inbox
+                    </Link>
+                  )}
+                  <Link to="/app/settings/channels" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                    {pairedWa.length > 0 ? "Manage" : activeWa.length > 0 ? "Finish setup" : "Connect WhatsApp"}
+                  </Link>
+                </div>
               </Card>
             );
           })()}

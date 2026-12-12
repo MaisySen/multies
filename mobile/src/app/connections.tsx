@@ -50,6 +50,7 @@ export default function ConnectionsScreen() {
   const canManage = appStatus.data?.canManage ?? true;
   const canManageDirect = directStatus.data?.canManage ?? canManage;
   const activeWa = (channelsStatus.data?.channels ?? []).filter((c) => c.status === "active");
+  const pairedWa = activeWa.filter((c) => c.bridgeMode !== "linked_device" || c.healthStatus === "connected" || c.healthStatus === "ok");
 
   const requestRemove = (kind: "app" | "mail", id: string, title: string) => {
     warning();
@@ -142,18 +143,23 @@ export default function ConnectionsScreen() {
               <Card style={{ gap: space.sm }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <Text style={[font.headline, { flex: 1 }]}>WhatsApp & Channels</Text>
-                  <Badge label={activeWa.length ? `${activeWa.length} Connected` : "10-sec setup"} tone={activeWa.length ? "ok" : "brand"} />
+                  <Badge
+                    label={pairedWa.length ? `${pairedWa.length} Connected` : activeWa.length ? "Finish setup" : "10-sec setup"}
+                    tone={pairedWa.length ? "ok" : activeWa.length ? "warn" : "brand"}
+                  />
                 </View>
                 <Text style={font.small}>
-                  {activeWa.length
-                    ? activeWa.map((c) => c.handle || c.name).join(" · ")
-                    : "Link personal or Business WhatsApp in seconds using an 8-digit code or QR scan."}
+                  {pairedWa.length
+                    ? pairedWa.map((c) => c.handle || c.name).join(" · ")
+                    : activeWa.length
+                      ? "Scan your QR code or enter your 8-digit pairing code to start syncing chats."
+                      : "Link personal or Business WhatsApp in seconds using an 8-digit code or QR scan."}
                 </Text>
                 <Button
-                  label={activeWa.length ? "Manage WhatsApp" : "Connect WhatsApp"}
+                  label={pairedWa.length ? "Manage WhatsApp" : activeWa.length ? "Finish pairing" : "Connect WhatsApp"}
                   icon="message-circle"
-                  variant={activeWa.length ? "secondary" : "primary"}
-                  onPress={() => { tick(); router.push((activeWa.length ? "/channels" : "/channels?connect=1") as never); }}
+                  variant={pairedWa.length ? "secondary" : "primary"}
+                  onPress={() => { tick(); router.push((pairedWa.length ? "/channels" : "/channels?connect=1") as never); }}
                   testID="conn-connect-whatsapp"
                 />
               </Card>

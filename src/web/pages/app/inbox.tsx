@@ -68,7 +68,15 @@ export function TeamInboxPage() {
   const chatOn = !!channels.data?.enabled;
   const chats = useChatConversations(chatOn, iv.view, iv.assignee);
   const cf = useChannelFilter();
-  const filter = chatOn ? cf.filter : "all";
+  const urlChannel = params.get("channel");
+  const validUrlChannel = urlChannel === "all" || urlChannel === "email" || urlChannel === "whatsapp" || urlChannel === "messenger" || urlChannel === "instagram" || urlChannel === "mock" ? urlChannel : null;
+  const filter = chatOn ? (validUrlChannel ?? cf.filter) : "all";
+  const setChannelFilter = (next: Parameters<typeof cf.set>[0]) => {
+    cf.set(next);
+    if (params.has("channel")) {
+      setParams((p) => { const n = new URLSearchParams(p); n.delete("channel"); return n; }, { replace: true });
+    }
+  };
   const channelName = (id: string) => channels.data?.channels.find((c) => c.id === id)?.name;
   const providers = [...new Set((channels.data?.channels ?? []).map((c) => c.provider))];
   const boxName = (id: string) => mailboxes.data?.find((m) => m.id === id)?.address ?? agents.data?.find((a) => a.inboxId === id)?.address ?? "";
@@ -100,7 +108,7 @@ export function TeamInboxPage() {
       )}
       {ticketsMode ? <HelpdeskViewBar {...tv} counts={tlist.data?.counts} /> : <InboxViewBar {...iv} />}
       </div>
-      {chatOn && !ticketsMode && <div className="-mt-1 mb-4"><ChannelFilterControl filter={filter} set={cf.set} providers={providers} /></div>}
+      {chatOn && !ticketsMode && <div className="-mt-1 mb-4"><ChannelFilterControl filter={filter} set={setChannelFilter} providers={providers} /></div>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">{/* R67 (MB-252): one column never grows past the phone width */}
         <Card className={cn("overflow-hidden lg:max-h-[calc(100dvh-11rem)] lg:overflow-y-auto", anySelected && "hidden lg:block")}>
           {ticketsMode ? <TicketListBody list={tlist} view={tv.view} selectedId={tlist.data?.tickets.find((t) => (t.kind === "mail" && t.refId === selected) || (t.kind === "chat" && t.refId === selectedConv) || t.id === selectedTicket)?.id ?? null} onOpen={openTicket} />
