@@ -4,7 +4,7 @@ Multi-tenant sidecar enabling **8-digit phone-number pairing codes** (same-phone
 
 ## 2-Minute Managed Deploy (1-Tap Connect for All Workspaces)
 
-1. Deploy `deploy/whatsapp-bridge` using the included [`render.yaml`](./render.yaml) (or Docker on Railway/Fly/VPS) so the container stays online with a persistent `/app/data` volume.
+1. Deploy `deploy/whatsapp-bridge` using the included [`render.yaml`](./render.yaml) on Render's Free Tier (`$0/mo`, `/tmp/wa-auth`). Multies' Production and Staging Worker crons automatically ping `/health` to keep the container warm.
 2. Copy the generated service URL and `BRIDGE_ADMIN_SECRET`.
 3. Set the single Worker secret on Multies (fits under Cloudflare's 128 text-binding cap):
 

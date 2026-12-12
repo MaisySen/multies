@@ -928,20 +928,20 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     clientPortal: ["on", "true", "1"].includes(String(env.CLIENT_PORTAL ?? "").toLowerCase()),
     searchR98: ["1", "true", "on"].includes(String(env.SEARCH_R98 ?? "").toLowerCase()), // R98
     mailArchive: ["on", "true", "1"].includes(String(env.MAIL_ARCHIVE_R111 ?? "").toLowerCase()),
-    mapsR115: ["1", "true", "on"].includes(String(env.MAPS_R115 ?? "").toLowerCase()),
+    mapsR115: flagOn(env.MAPS_R115, "MAPS_R115", env.FEATURES),
     mapsGeoMock: env.MAPS_GEO_MOCK === "1",
     askExclude: env.ASK_EXCLUDE ?? "", // R110
     askR110: ["1", "true", "on"].includes(String(env.ASK_R110 ?? "").toLowerCase()), // R110
     askTd1: ["1", "true", "on"].includes(String(env.ASK_TD1 ?? "").toLowerCase()), // TD1
     crmTd10: ["1", "true", "on"].includes(String(env.CRM_TD10 ?? "").toLowerCase()), // TD10
     portalTd9: ["1", "true", "on"].includes(String(env.PORTAL_TD9 ?? "").toLowerCase()), // TD9
-    videoRecVid1: ["1", "true", "on"].includes(String(env.VIDEO_REC_VID1 ?? "").toLowerCase()), // VID1
+    videoRecVid1: flagOn(env.VIDEO_REC_VID1, "VIDEO_REC_VID1", env.FEATURES), // VID1
     videoRecVid2: flagOn(env.VIDEO_REC_VID2, "VIDEO_REC_VID2", env.FEATURES), // VID2 (its own var or FEATURES)
     videoPhoneVid3: flagOn(env.VIDEO_PHONE_VID3, "VIDEO_PHONE_VID3", env.FEATURES), // VID3 (FEATURES)
     translateR116: flagOn(env.TRANSLATE_R116, "TRANSLATE_R116", env.FEATURES), // R116 (its own var or FEATURES)
     langR104: flagOn(env.LANG_R104, "LANG_R104", env.FEATURES), // R104 (FEATURES)
     tablesR125: ["1", "true", "on"].includes(String(env.TABLES_R125 ?? "").toLowerCase()), // R125
-    polishPol1: ["1", "true", "on"].includes(String(env.POLISH_POL1 ?? "").toLowerCase()), // POL1
+    polishPol1: flagOn(env.POLISH_POL1, "POLISH_POL1", env.FEATURES), // POL1
     tablesExclude: env.TABLES_EXCLUDE ?? "", // R125
     vaultR128: ["1", "true", "on"].includes(String(env.VAULT_R128 ?? "").toLowerCase()), // R128
     peopleR126: ["1", "true", "on"].includes(String(env.PEOPLE_R126 ?? "").toLowerCase()), // R126

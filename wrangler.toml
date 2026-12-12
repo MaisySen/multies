@@ -197,9 +197,8 @@ PORTAL_TD9 = "on" # TD9: portal access per area, live project view, private comm
 DESIGN_DES1 = "on" # DES1: web app design pass (production after verifier v38 PASS on staging 756f9f01b3fe)
 PASSKEY_DES1 = "on" # DES1: passkey sign in, rpId is the APP_URL host (production after verifier v38 PASS on staging 756f9f01b3fe)
 SOCIAL_MULTI_SOC1 = "on" # SOC1: several Facebook Pages and LinkedIn accounts per workspace (production after verifier v39 PASS on staging 22e49127a4ef)
-VIDEO_REC_VID1 = "on" # VID1: owners and admins save a video of the whole call on their own device, nothing uploaded (production after verifier v41 PASS WITH BUGS on staging f797c6471ca3)
-# VID2 and R116 switches live in FEATURES: the Worker allows at most 128 text bindings (vars plus secrets) and production was at the limit.
-FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE" # VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 phone recording, MPLAT-61 dedicated sites host, Mnet bridge, WhatsApp and Channels Inbox
+# VID2, VID1, POL1, R115, R116 switches live in FEATURES: the Worker allows at most 128 text bindings (vars plus secrets).
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE,VIDEO_REC_VID1,POLISH_POL1,MAPS_R115" # VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 phone recording, MPLAT-61 dedicated sites host, Mnet bridge, WhatsApp and Channels Inbox, VID1, POL1, R115
 INVOICES_ENABLED = "true" # R105: on in production after verifier v15 PASS WITH BUGS 11:47 UTC
 EXPENSES_R106 = "on" # R106: expenses and receipts (verifier v18 PASS 16:28 UTC Nov 1)
 TABLES_R125 = "on" # R125: tables in Docs, verifier v19 PASS WITH BUGS 17:03 UTC Nov 1
@@ -215,7 +214,6 @@ AI_CONNECT_AI2 = "on" # AI2: connect AI properly (production after verifier v33 
 MEET_TD3 = "on" # TD3: meetings to tasks (production after verifier v34 PASS on staging e5ab558c7c08)
 BILL_TD4 = "on" # TD4: time to invoice (production after verifier v34 PASS on staging f35a064afd7f)
 AI_GLOBAL_DAILY_UNITS = "7000" # AI2: production's stop on the shared free Workers AI units (staging 1,000; both under 8,000 of the free 10,000)
-POLISH_POL1 = "on" # POL1: tables and courses to the trash with restore (on after v26 PASS 03:32 UTC Nov 2)
 WEBINAR_R114 = "on" # R114: webinar mode for meetings, verifier v22 PASS 21:23 UTC Nov 1
 # The app's public address. The workers.dev address keeps working (same Worker, same data);
 # www.multies.si redirects to the apex and app.multies.si serves the app too.
@@ -264,10 +262,6 @@ MONITOR_URLS = "https://mymail-staging.mymail-app.workers.dev"
 PEER_HOST = "mymail-staging.mymail-app.workers.dev"
 # R32: web push. The public half of the VAPID pair; VAPID_PRIVATE_KEY is a secret (scripts/vapid-keygen.mjs).
 VAPID_PUBLIC_KEY = "BD5idyEC8Z2t0LROHN_FwSS6mKaQ_Ki8d8YPKqM-pnhC4hi9mDccU9dmNtZKFP974TfuLLYfKz3xYPTFbqog3MM"
-
-# R43: an import's upload waits here until the run ends (7 days at most), so the scheduled pass can finish it after the
-# page closes. Workers KV free plan: 1 GB stored, 1,000 writes and 100,000 reads a day (account wide, staging included).
-MAPS_R115 = "on" # R115: maps, address cards, visits, booking meeting place (verifier v11 PASS 1 Nov)
 
 [[kv_namespaces]]
 binding = "IMPORT_FILES"
@@ -400,7 +394,6 @@ AI_CONNECT_AI2 = "on" # AI2: connect AI properly (staging; prod after verifier P
 # AI_KEY_FALLBACK stays unset (off): QUAL1, built-in AI in place of a refused own key. Turn on only after legal.ts and trust.ts say so.
 AI_GLOBAL_DAILY_UNITS = "1000" # AI2: staging's stop on the shared free Workers AI units (production 7,000)
 MEET_TD3 = "on" # TD3: meetings to tasks (staging; prod after verifier PASS)
-POLISH_POL1 = "on" # POL1: tables and courses to the trash with restore (staging; prod after verifier PASS)
 WEBINAR_R114 = "on" # R114: webinar mode for meetings (staging; prod after verifier PASS)
 BLOG_R124 = "on" # R124: blog with newsletter in Sites (staging; prod after verifier PASS)
 SOCIAL_P3_R132 = "on" # R132: Social P3 (staging; prod after verifier PASS). Held: SOCIAL_YOUTUBE_UPLOAD_R132, SOCIAL_GBP_R132 stay unset
@@ -417,8 +410,6 @@ TOOLS_ENABLED = "true"
 # R94: CRM timeline on staging.
 CRM_TIMELINE = "on"
 SEARCH_R98 = "on" # R98: search with typo tolerance, filters and instant results (prod after the verifier passes)
-# R115: maps (address cards, Visits, booking meeting place) on staging; production after the verifier PASS.
-MAPS_R115 = "on"
 ASK_R110 = "on" # R110: Ask across the workspace (free AI, capped; staging all)
 ASK_TD1 = "on" # TD1: Ask v2 and AI trust controls (staging only until verifier PASS)
 FORMS_TD2 = "on" # TD2: Forms pro A (staging only until verifier PASS)
@@ -435,9 +426,8 @@ PASSKEY_DES1 = "on" # DES1: passkey sign in (staging only until verifier PASS; r
 TOOLS_FEATURES = "all"
 CLIENT_PORTAL = "on" # R120: client portals (prod after the verifier passes)
 PORTAL_TD9 = "on" # TD9: portal access per area, live project view, private comments (staging only until verifier PASS)
-VIDEO_REC_VID1 = "on" # VID1: owners and admins save a video of the whole call on their own device, nothing uploaded (staging only until verifier PASS)
-# R104: staging switches in one FEATURES list too (keeps total text bindings within the 128 cap): VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 recording on phone browsers, and MNET_DEVICE_BRIDGE.
-FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE"
+# R104: staging switches in one FEATURES list too (keeps total text bindings within the 128 cap): VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 recording on phone browsers, MNET_DEVICE_BRIDGE, CHAT_CHANNELS, WHATSAPP_BRIDGE, VID1, POL1, and R115.
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE,VIDEO_REC_VID1,POLISH_POL1,MAPS_R115"
 MAIL_ARCHIVE_R111 = "on" # R111: mail archive and retention (prod after the verifier passes; even on, nothing deletes until a workspace admin turns a policy on)
 DOC_ENGINE_URL = "https://doctool.multies.si"
 DOC_ENGINE_KEY_ID = "stg-1"

@@ -747,6 +747,11 @@ export function scheduledSteps(deps: Deps): CronStep[] {
   }
   // R97: due notification digests (50 a run, only rows whose digest time has come).
   if (featurePassOn(deps, "notificationCentre")) steps.push(lazy("notify.digest_pass", "notify.digest_pass", () => import("../server/services/suite/notify-centre-r97").then((m) => m.runNotificationDigests(deps))));
+  // Keep free-tier hosted WhatsApp linked-device bridge warm across periodic Worker cron ticks.
+  if (deps.config.channels.managedBridge?.url) {
+    const bridgeHealth = `${deps.config.channels.managedBridge.url}/health`;
+    steps.push({ name: "whatsapp.bridge_keepalive", run: () => deps.fetch(bridgeHealth).then(() => undefined, () => undefined) });
+  }
   return steps;
 }
 
