@@ -1,7 +1,8 @@
 /**
  * Wave 6: Mobile Connections & Social parity tests.
  */
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { router } from "expo-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { SessionProvider } from "@/lib/session";
@@ -62,6 +63,9 @@ describe("Wave 6 mobile connections & social parity", () => {
     const Connections = require("@/app/connections").default;
     await wrap(<Connections />);
     expect(await screen.findByTestId("connections-screen")).toBeTruthy();
+    expect(await screen.findByTestId("conn-whatsapp-section")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("conn-connect-whatsapp"));
+    expect(router.push).toHaveBeenCalledWith("/channels");
   });
 
   it("renders ConnectMailbox 6-digit verification step when verify param is present", async () => {

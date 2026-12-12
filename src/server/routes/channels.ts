@@ -30,7 +30,8 @@ const TemplateBody = z.object({ name: z.string().min(1).max(512), language: z.st
 const NoteBody = z.object({ body: z.string().min(1).max(4000) });
 const MockInbound = z.object({ channelId: z.string().max(64), from: z.string().regex(/^\d{6,20}$/), name: z.string().max(100).optional(), text: z.string().max(4096).optional(), image: z.boolean().optional() });
 const MockAge = z.object({ conversationId: z.string().max(64), hours: z.number().min(0).max(24 * 30) });
-const BridgeConnectBody = z.object({ name: z.string().max(80).optional(), bridgeUrl: z.string().max(500).optional(), mock: z.boolean().optional() });
+const BridgeConnectBody = z.object({ name: z.string().max(80).optional(), bridgeUrl: z.string().max(500).optional(), phoneNumber: z.string().max(32).optional(), mock: z.boolean().optional() });
+const BridgePairingCodeBody = z.object({ phoneNumber: z.string().min(6).max(32) });
 const BridgePairBody = z.object({ channelId: z.string().max(64), handle: z.string().max(80).optional() });
 const BridgeMockInboundBody = z.object({
   channelId: z.string().max(64),
@@ -125,6 +126,11 @@ export function channelRoutes() {
     .get("/bridge/:channelId/qr", async (c) => {
       const { getBridgeQr } = await import("../services/channels/bridge");
       return c.json(await getBridgeQr(c.var.deps, c.var.auth, c.req.param("channelId")));
+    })
+    .post("/bridge/:channelId/pairing-code", async (c) => {
+      const { requestBridgePairingCode } = await import("../services/channels/bridge");
+      const b = await parseBody(c, BridgePairingCodeBody);
+      return c.json(await requestBridgePairingCode(c.var.deps, c.var.auth, c.req.param("channelId"), b.phoneNumber));
     })
     .get("/bridge/:channelId/status", async (c) => {
       const { getBridgeStatus } = await import("../services/channels/bridge");

@@ -52,7 +52,7 @@ export const summarizeChannel = (c: ChannelRow): ChannelSummary => ({
 });
 
 export async function channelsStatus(deps: Deps, a: AuthContext): Promise<ChannelsStatus> {
-  const { meta, mock, bridge, bridgeMock, dailySoftCap } = deps.config.channels;
+  const { meta, mock, bridge, bridgeMock, managedBridge, dailySoftCap } = deps.config.channels;
   const [enabled, rows, counter] = await Promise.all([
     orgEnabled(deps, a.orgId),
     deps.db.select().from(msgChannels).where(eq(msgChannels.orgId, a.orgId)).orderBy(asc(msgChannels.createdAt)),
@@ -61,7 +61,10 @@ export async function channelsStatus(deps: Deps, a: AuthContext): Promise<Channe
   ]);
   const today = counter?.count ?? 0;
   return {
-    available: !!meta || mock || bridge || bridgeMock, mock, bridgeMock, enabled, canManage: isAdmin(a),
+    available: !!meta || mock || bridge || bridgeMock, mock, bridgeMock,
+    bridgeAvailable: bridge || bridgeMock || !!managedBridge,
+    bridgeManaged: !!managedBridge,
+    enabled, canManage: isAdmin(a),
     channels: rows.map(summarizeChannel),
     embeddedSignup: meta ? { appId: meta.appId, configId: meta.configId, graphVersion: meta.graphVersion } : null,
     agentAutoSend: await agentAutoSend(deps, a.orgId),
@@ -129,10 +132,14 @@ export async function disconnectChannel(deps: Deps, a: AuthContext, id: string) 
   if (!isAdmin(a)) throw forbidden("Only owners and admins can disconnect channels.");
   const ch = await deps.db.select().from(msgChannels).where(and(eq(msgChannels.id, id), eq(msgChannels.orgId, a.orgId))).get();
   if (!ch) throw notFound("Channel");
+  if (ch.bridgeMode === "linked_device") {
+    const { teardownBridgeSession } = await import("./bridge");
+    await teardownBridgeSession(deps, ch);
+  }
   // The token is wiped; conversations and messages stay readable.
-  await deps.db.update(msgChannels).set({ status: "disconnected", tokenEnc: null, disconnectedAt: deps.now() }).where(eq(msgChannels.id, id));
+  await deps.db.update(msgChannels).set({ status: "disconnected", tokenEnc: null, bridgeSecretEnc: null, disconnectedAt: deps.now() }).where(eq(msgChannels.id, id));
   await audit(deps.db, { orgId: a.orgId, actorUserId: a.userId, actorEmail: a.email, action: "channels.disconnected", targetType: "channel", targetId: id }).catch(() => undefined);
-  return summarizeChannel({ ...ch, status: "disconnected", tokenEnc: null, disconnectedAt: deps.now() });
+  return summarizeChannel({ ...ch, status: "disconnected", tokenEnc: null, bridgeSecretEnc: null, disconnectedAt: deps.now() });
 }
 
 // ---- inbox ---------------------------------------------------------------------------------------------

@@ -3,11 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { hmacSha256Hex } from "@/server/lib/crypto";
+import { NATIVE_APP_ROUTES } from "@/shared/integrations";
 import { MOCK_BRIDGE_SECRET, resetBridgeRateLimiterForTests } from "@/server/services/channels/bridge";
 import { sendMessage } from "@/server/services/channels/service";
 import { Client, makeTestApp } from "./helpers";
 // @ts-expect-error ESM sidecar helper tested directly
 import { createEncryptedAuthStore, decryptAuthState, deriveBridgeKey, encryptAuthState } from "../deploy/whatsapp-bridge/src/crypto-store.mjs";
+// @ts-expect-error ESM sidecar server tested directly
+import { createBridgeServer } from "../deploy/whatsapp-bridge/src/server.mjs";
 
 describe("Wave 5 WA-2: Opt-In Linked-Device Bridge, Lease Fencing, Group Chats & Anti-Ban", () => {
   let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -155,5 +158,60 @@ describe("Wave 5 WA-2: Opt-In Linked-Device Bridge, Lease Fencing, Group Chats &
     const disc = await pc.post(`/api/channels/${live.body.channel.id}/disconnect`, {});
     expect(disc.status).toBe(200);
     expect(disc.body.channel.status).toBe("disconnected");
+  });
+
+  it("provisions multi-tenant bridge sessions, generates 8-digit pairing codes, and auto-enables workspace channels", async () => {
+    expect(NATIVE_APP_ROUTES.whatsapp.to).toBe("/app/settings/channels");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-mt-"));
+    const srv = createBridgeServer({
+      skipBaileys: true,
+      env: { BRIDGE_ADMIN_SECRET: "admin-super-secret-32-chars-minimum!", BRIDGE_AUTH_DIR: dir, SKIP_BAILEYS: "1" },
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const addr = srv.address() as { port: number };
+      const bridgeUrl = `http://127.0.0.1:${addr.port}`;
+
+      const managed = await makeTestApp({
+        APP_URL: "https://multies.test",
+        FEATURES: "CHAT_CHANNELS",
+        WHATSAPP_BRIDGE_CONFIG: JSON.stringify({ url: bridgeUrl, secret: "admin-super-secret-32-chars-minimum!" }),
+      }, { fetch: globalThis.fetch });
+      const mc = new Client(managed.app);
+      await mc.signup("founder@acme.io", "Founder", "Acme");
+
+      // Not manually enabled yet, but bridgeAvailable + bridgeManaged are true
+      const st0 = await mc.get("/api/channels/status");
+      expect(st0.status).toBe(200);
+      expect(st0.body).toMatchObject({ available: true, bridgeAvailable: true, bridgeManaged: true, enabled: false });
+
+      // Single connect call auto-enables workspace chat channels and returns an 8-digit code
+      const conn = await mc.post("/api/channels/bridge/connect", { name: "Founder Phone", phoneNumber: "+61 412 345 678" });
+      expect(conn.status).toBe(201);
+      expect(conn.body.managed).toBe(true);
+      expect(conn.body.provisioned).toBe(true);
+      expect(conn.body.pairingCode).toBe("PAIR-8842");
+      expect(conn.body.bridgeSecret).toBeUndefined();
+
+      const st1 = await mc.get("/api/channels/status");
+      expect(st1.body.enabled).toBe(true);
+
+      const channelId = conn.body.channel.id as string;
+      const qr = await mc.get(`/api/channels/bridge/${channelId}/qr`);
+      expect(qr.status).toBe(200);
+      expect(qr.body.pairingCode).toBe("PAIR-8842");
+
+      const regen = await mc.post(`/api/channels/bridge/${channelId}/pairing-code`, { phoneNumber: "+61 412 999 888" });
+      expect(regen.status).toBe(200);
+      expect(regen.body.pairingCode).toBe("PAIR-8842");
+
+      const disc = await mc.post(`/api/channels/${channelId}/disconnect`, {});
+      expect(disc.status).toBe(200);
+      expect(disc.body.channel.status).toBe("disconnected");
+    } finally {
+      await srv.closeAllSessions?.();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

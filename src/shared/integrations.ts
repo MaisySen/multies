@@ -80,6 +80,7 @@ export const NATIVE_APP_ROUTES: Record<string, { label: string; to: string; capa
   threads: { label: "Social accounts", to: "/app/social/accounts", capability: "social_publish" },
   gmail: { label: "Mail accounts", to: "/app/settings/apps/mail", capability: "mail_sync" },
   outlook: { label: "Mail accounts", to: "/app/settings/apps/mail", capability: "mail_sync" },
+  whatsapp: { label: "WhatsApp & Channels", to: "/app/settings/channels", capability: "social_inbox" },
 };
 
 const INBOX_SOCIAL_SLUGS = new Set(["facebook", "instagram", "reddit", "youtube", "threads"]);

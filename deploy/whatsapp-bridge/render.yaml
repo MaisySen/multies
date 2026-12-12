@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: multies-whatsapp-bridge
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    disk:
+      name: whatsapp-bridge-auth
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "8795"
+      - key: BRIDGE_AUTH_DIR
+        value: /app/data/auth
+      - key: BRIDGE_ADMIN_SECRET
+        generateValue: true
+      - key: BRIDGE_MASTER_KEY
+        generateValue: true

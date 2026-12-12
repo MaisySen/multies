@@ -12,6 +12,7 @@ import { connectionStatusLabel, connectionTone, isFullConnection, lastSyncLabel 
 import { DIRECT_NAMES, appName } from "@/lib/social";
 import { useConnectionActions } from "@/lib/queries";
 import { useConnectionsHub } from "@/lib/mpar5-queries";
+import { useChannelsStatus } from "@/lib/channels-queries";
 import { success, tick, warning } from "@/lib/haptics";
 import { colors, font, space } from "@/theme";
 
@@ -27,6 +28,7 @@ const APP_STATUS: Record<string, { label: string; tone: "ok" | "warn" | "neutral
 export default function ConnectionsScreen() {
   const insets = useSafeAreaInsets();
   const { mailConns, appStatus, appAccounts, directStatus, testApp, reconnectApp, disconnectApp } = useConnectionsHub();
+  const channelsStatus = useChannelsStatus();
   const mailActions = useConnectionActions();
   const [confirmRemove, setConfirmRemove] = useState<{ kind: "app" | "mail"; id: string; title: string } | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
@@ -47,6 +49,7 @@ export default function ConnectionsScreen() {
   const socialAvailable = appStatus.data?.available ?? false;
   const canManage = appStatus.data?.canManage ?? true;
   const canManageDirect = directStatus.data?.canManage ?? canManage;
+  const activeWa = (channelsStatus.data?.channels ?? []).filter((c) => c.status === "active");
 
   const requestRemove = (kind: "app" | "mail", id: string, title: string) => {
     warning();
@@ -84,8 +87,8 @@ export default function ConnectionsScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl, gap: space.md }}
         refreshControl={
           <RefreshControl
-            refreshing={mailConns.isRefetching || appAccounts.isRefetching || directStatus.isRefetching}
-            onRefresh={() => { tick(); void mailConns.refetch(); void appAccounts.refetch(); void directStatus.refetch(); void appStatus.refetch(); }}
+            refreshing={mailConns.isRefetching || appAccounts.isRefetching || directStatus.isRefetching || channelsStatus.isRefetching}
+            onRefresh={() => { tick(); void mailConns.refetch(); void appAccounts.refetch(); void directStatus.refetch(); void appStatus.refetch(); void channelsStatus.refetch(); }}
             tintColor={colors.brand}
           />
         }
@@ -134,6 +137,28 @@ export default function ConnectionsScreen() {
           <Loading label="Loading connections" rows={4} variant="task" />
         ) : (
           <>
+            <View style={{ paddingHorizontal: space.lg, gap: space.sm }} testID="conn-whatsapp-section">
+              <Text style={[font.tiny, { fontWeight: "700", color: colors.muted, letterSpacing: 0.6 }]}>WHATSAPP & MESSAGING</Text>
+              <Card style={{ gap: space.sm }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <Text style={[font.headline, { flex: 1 }]}>WhatsApp & Channels</Text>
+                  <Badge label={activeWa.length ? `${activeWa.length} Connected` : "10-sec setup"} tone={activeWa.length ? "ok" : "brand"} />
+                </View>
+                <Text style={font.small}>
+                  {activeWa.length
+                    ? activeWa.map((c) => c.handle || c.name).join(" · ")
+                    : "Link personal or Business WhatsApp in seconds using an 8-digit code or QR scan."}
+                </Text>
+                <Button
+                  label={activeWa.length ? "Manage WhatsApp" : "Connect WhatsApp"}
+                  icon="message-circle"
+                  variant={activeWa.length ? "secondary" : "primary"}
+                  onPress={() => { tick(); router.push((activeWa.length ? "/channels" : "/channels?connect=1") as never); }}
+                  testID="conn-connect-whatsapp"
+                />
+              </Card>
+            </View>
+
             <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
               <Text style={[font.tiny, { fontWeight: "700", color: colors.muted, letterSpacing: 0.6 }]}>CONNECTED MAILBOXES</Text>
               {mailboxes.length ? (
@@ -305,6 +330,16 @@ export default function ConnectionsScreen() {
             </View>
 
             <InsetGroup header="More Setup">
+              <GroupRow
+                icon="message-circle"
+                tile="green"
+                label="WhatsApp & Channels"
+                sub={activeWa.length ? `${activeWa.length} active channel${activeWa.length === 1 ? "" : "s"}` : "10-second phone code or QR link"}
+                value={activeWa.length ? "Manage" : "Connect"}
+                chevron
+                onPress={() => router.push("/channels" as never)}
+                testID="conn-whatsapp-row"
+              />
               <GroupRow
                 icon="send"
                 tile="pink"

@@ -1,11 +1,11 @@
 /**
- * WA-2: Opt-in self-hosted WhatsApp Linked-Device Bridge + local test emulator.
+ * WA-2: Opt-in Linked-Device WhatsApp Bridge (managed multi-tenant, self-hosted, and local mock).
  * Implements lease_epoch fencing (409 on stale bridges), HMAC-SHA256 webhook verification,
- * group chats with sender attribution, and human-only anti-ban send guards.
+ * group chats with sender attribution, 8-digit mobile pairing codes, and human-only anti-ban guards.
  */
 import { and, eq } from "drizzle-orm";
 import type { AuthContext, Deps } from "../../context";
-import { msgChannels } from "../../db/schema";
+import { msgChannels, organizations } from "../../db/schema";
 import { decryptSecret, encryptSecret, hmacSha256Hex, newId, randomToken } from "../../lib/crypto";
 import { forbidden, HttpError, notFound } from "../../lib/errors";
 import { audit } from "../audit";
@@ -26,6 +26,20 @@ export function resetBridgeRateLimiterForTests() {
 
 const isAdmin = (a: AuthContext) => a.role === "owner" || a.role === "admin";
 
+export function sanitizePhoneDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) {
+    throw new HttpError(422, "validation_failed", "Enter a full phone number including country code (e.g. +61 412 345 678).");
+  }
+  return digits;
+}
+
+export function formatPairingCode(raw: string): string {
+  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (clean.length === 8) return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+  return clean || raw.trim();
+}
+
 function validateBridgeUrl(rawUrl: string | undefined, deps: Deps): string | null {
   if (!rawUrl?.trim()) return null;
   let parsed: URL;
@@ -45,29 +59,96 @@ function validateBridgeUrl(rawUrl: string | undefined, deps: Deps): string | nul
   return parsed.toString().replace(/\/+$/, "");
 }
 
+async function adminHeaders(deps: Deps, rawOrMethodPath: string): Promise<Record<string, string>> {
+  const secret = deps.config.channels.managedBridge?.adminSecret;
+  if (!secret) return {};
+  return { "x-multies-bridge-admin": `sha256=${await hmacSha256Hex(secret, rawOrMethodPath)}` };
+}
+
 export async function connectLinkedBridge(
   deps: Deps,
   a: AuthContext,
-  input: { name?: string; bridgeUrl?: string; mock?: boolean },
+  input: { name?: string; bridgeUrl?: string; phoneNumber?: string; mock?: boolean },
 ) {
   if (!isAdmin(a)) throw forbidden("Only owners and admins can connect a WhatsApp linked device.");
   const useMock = input.mock === true;
   if (useMock && !deps.config.channels.bridgeMock) {
     throw new HttpError(404, "not_found", "Mock linked-device bridge is disabled.");
   }
-  const bridgeUrl = useMock ? "mock://whatsapp-bridge" : validateBridgeUrl(input.bridgeUrl, deps);
-  if (!useMock && !bridgeUrl) {
-    throw new HttpError(422, "validation_failed", "Provide your self-hosted bridge URL or enable mock mode.");
+
+  const managed = deps.config.channels.managedBridge;
+  let bridgeUrl: string | null = null;
+  let usingManaged = false;
+  if (useMock) {
+    bridgeUrl = "mock://whatsapp-bridge";
+  } else if (input.bridgeUrl?.trim()) {
+    bridgeUrl = validateBridgeUrl(input.bridgeUrl, deps);
+  } else if (managed?.url) {
+    bridgeUrl = managed.url;
+    usingManaged = true;
+  }
+  if (!bridgeUrl) {
+    throw new HttpError(422, "validation_failed", "Provide a bridge URL, or configure WHATSAPP_BRIDGE_CONFIG for managed pairing.");
   }
 
+  const phoneDigits = input.phoneNumber?.trim() ? sanitizePhoneDigits(input.phoneNumber) : undefined;
   const secret = useMock ? MOCK_BRIDGE_SECRET : randomToken(24);
-  const bridgeSecretEnc = await encryptSecret(deps.config.appSecret, secret);
-  const tokenEnc = await encryptSecret(deps.config.appSecret, JSON.stringify({ token: `bridge_${secret}` }));
-  const now = deps.now();
   const id = newId("chn");
   const externalId = `bridge_${randomToken(8)}`;
   const qrToken = `qr_${id}_e1_${randomToken(6)}`;
   const name = (input.name ?? (useMock ? "WhatsApp Linked Device (Mock)" : "WhatsApp Linked Device")).trim().slice(0, 80);
+
+  let qrData: string | null = null;
+  let pairingCode: string | null = useMock && phoneDigits ? "MULT-2026" : null;
+  let provisioned = false;
+  let initialHandle: string | null = useMock ? "+61 412 000 001" : null;
+  let initialHealth = "qr_ready";
+
+  if (!useMock) {
+    const webhookUrl = `${deps.config.appUrl.replace(/\/+$/, "")}/api/webhooks/whatsapp-bridge`;
+    const sessionBody = JSON.stringify({
+      channelId: id,
+      bridgeSecret: secret,
+      webhookUrl,
+      leaseEpoch: 1,
+      ...(phoneDigits ? { phoneNumber: phoneDigits } : {}),
+    });
+    try {
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        "x-multies-bridge-signature": `sha256=${await hmacSha256Hex(secret, sessionBody)}`,
+        ...(usingManaged ? await adminHeaders(deps, sessionBody) : {}),
+      };
+      const res = await deps.fetch(`${bridgeUrl}/sessions`, { method: "POST", headers, body: sessionBody });
+      if (res.ok) {
+        const json = (await res.json().catch(() => ({}))) as {
+          qr?: string | null;
+          pairingCode?: string | null;
+          handle?: string | null;
+          state?: string | null;
+        };
+        qrData = json.qr ?? null;
+        if (json.pairingCode) pairingCode = formatPairingCode(json.pairingCode);
+        if (json.handle) initialHandle = json.handle;
+        if (json.state === "connected") initialHealth = "connected";
+        provisioned = true;
+      } else if (usingManaged) {
+        throw new HttpError(502, "bridge_unreachable", "Could not start the WhatsApp pairing session. Try again in a moment.");
+      }
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if (usingManaged) {
+        throw new HttpError(502, "bridge_unreachable", "Could not reach the WhatsApp bridge service. Try again in a moment.");
+      }
+    }
+  }
+
+  const bridgeSecretEnc = await encryptSecret(deps.config.appSecret, secret);
+  const tokenEnc = await encryptSecret(deps.config.appSecret, JSON.stringify({ token: `bridge_${secret}` }));
+  const now = deps.now();
+
+  // Connecting WhatsApp automatically enables workspace chat channels so there is no hidden prerequisite toggle.
+  await deps.db.update(organizations).set({ channelsEnabled: true }).where(eq(organizations.id, a.orgId));
 
   await deps.db.insert(msgChannels).values({
     id,
@@ -76,7 +157,7 @@ export async function connectLinkedBridge(
     externalId,
     externalAccountId: null,
     name: name || "WhatsApp Linked Device",
-    handle: useMock ? "+61 412 000 001" : null,
+    handle: initialHandle,
     tokenEnc,
     status: "active",
     bridgeMode: "linked_device",
@@ -84,7 +165,7 @@ export async function connectLinkedBridge(
     bridgeSecretEnc,
     leaseEpoch: 1,
     lastSyncAt: null,
-    healthStatus: "qr_ready",
+    healthStatus: initialHealth,
     connectedBy: a.userId,
     connectedAt: now,
     createdAt: now,
@@ -97,7 +178,7 @@ export async function connectLinkedBridge(
     action: "channels.bridge_connected",
     targetType: "channel",
     targetId: id,
-    metadata: { bridgeMode: "linked_device", mock: useMock },
+    metadata: { bridgeMode: "linked_device", mock: useMock, managed: usingManaged },
   }).catch(() => undefined);
 
   const row = await deps.db.select().from(msgChannels).where(eq(msgChannels.id, id)).get();
@@ -105,7 +186,11 @@ export async function connectLinkedBridge(
     channel: summarizeChannel(row!),
     leaseEpoch: 1,
     qrToken,
-    bridgeSecret: secret,
+    qrData: qrData ?? (useMock ? qrToken : null),
+    pairingCode,
+    provisioned,
+    managed: usingManaged,
+    ...(usingManaged ? {} : { bridgeSecret: secret }),
   };
 }
 
@@ -121,13 +206,120 @@ async function getBridgeChannel(deps: Deps, a: AuthContext, channelId: string) {
 
 export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string) {
   const ch = await getBridgeChannel(deps, a, channelId);
-  const token = `multies-bridge://pair?channel=${ch.id}&epoch=${ch.leaseEpoch}&ts=${deps.now().getTime()}`;
+  const fallbackToken = `multies-bridge://pair?channel=${ch.id}&epoch=${ch.leaseEpoch}&ts=${deps.now().getTime()}`;
+
+  if (ch.bridgeUrl === "mock://whatsapp-bridge") {
+    return {
+      channelId: ch.id,
+      leaseEpoch: ch.leaseEpoch,
+      healthStatus: ch.healthStatus,
+      qrToken: ch.healthStatus === "connected" ? null : fallbackToken,
+      qrData: ch.healthStatus === "connected" ? null : fallbackToken,
+      pairingCode: null,
+      handle: ch.handle,
+      lastSyncAt: ch.lastSyncAt ? ch.lastSyncAt.toISOString() : null,
+    };
+  }
+
+  let healthStatus = ch.healthStatus;
+  let qrData: string | null = null;
+  let pairingCode: string | null = null;
+  let handle = ch.handle;
+
+  if (ch.bridgeUrl?.startsWith("http") && ch.bridgeSecretEnc && ch.healthStatus !== "connected") {
+    try {
+      const secret = await decryptSecret(deps.config.appSecret, ch.bridgeSecretEnc);
+      const sessPath = `/sessions/${encodeURIComponent(ch.id)}/qr`;
+      const sig = `sha256=${await hmacSha256Hex(secret, `GET:${sessPath}`)}`;
+      const headers: Record<string, string> = {
+        "x-multies-bridge-signature": sig,
+        ...(await adminHeaders(deps, `GET:${sessPath}`)),
+      };
+      let res = await deps.fetch(`${ch.bridgeUrl}${sessPath}`, { method: "GET", headers });
+      if (res.status === 404) {
+        res = await deps.fetch(`${ch.bridgeUrl}/qr`, { method: "GET" });
+      }
+      if (res.ok) {
+        const json = (await res.json().catch(() => ({}))) as {
+          state?: string | null;
+          qr?: string | null;
+          pairingCode?: string | null;
+          handle?: string | null;
+        };
+        if (json.qr) qrData = json.qr;
+        if (json.pairingCode) pairingCode = formatPairingCode(json.pairingCode);
+        if (json.handle) handle = json.handle;
+        if (json.state === "connected") {
+          healthStatus = "connected";
+          await deps.db
+            .update(msgChannels)
+            .set({ healthStatus: "connected", ...(handle ? { handle } : {}), lastSyncAt: deps.now() })
+            .where(eq(msgChannels.id, ch.id));
+        }
+      }
+    } catch {
+      /* keep current DB snapshot if sidecar is momentarily unreachable */
+    }
+  }
+
   return {
     channelId: ch.id,
     leaseEpoch: ch.leaseEpoch,
-    healthStatus: ch.healthStatus,
-    qrToken: ch.healthStatus === "connected" ? null : token,
+    healthStatus,
+    qrToken: healthStatus === "connected" ? null : (qrData ?? fallbackToken),
+    qrData: healthStatus === "connected" ? null : qrData,
+    pairingCode,
+    handle,
     lastSyncAt: ch.lastSyncAt ? ch.lastSyncAt.toISOString() : null,
+  };
+}
+
+export async function requestBridgePairingCode(
+  deps: Deps,
+  a: AuthContext,
+  channelId: string,
+  phoneNumber: string,
+) {
+  if (!isAdmin(a)) throw forbidden("Only owners and admins can generate a WhatsApp pairing code.");
+  const digits = sanitizePhoneDigits(phoneNumber);
+  const ch = await getBridgeChannel(deps, a, channelId);
+
+  if (ch.bridgeUrl === "mock://whatsapp-bridge") {
+    return {
+      channelId: ch.id,
+      pairingCode: "MULT-2026",
+      healthStatus: ch.healthStatus,
+      mock: true,
+    };
+  }
+  if (!ch.bridgeUrl || !ch.bridgeSecretEnc) {
+    throw new HttpError(409, "bridge_not_configured", "Linked-device bridge is missing its endpoint or secret.");
+  }
+
+  const secret = await decryptSecret(deps.config.appSecret, ch.bridgeSecretEnc);
+  const body = JSON.stringify({ channelId: ch.id, leaseEpoch: ch.leaseEpoch, phoneNumber: digits });
+  const sig = `sha256=${await hmacSha256Hex(secret, body)}`;
+  const headers = { "content-type": "application/json", "x-multies-bridge-signature": sig };
+
+  let res = await deps.fetch(`${ch.bridgeUrl}/sessions/${encodeURIComponent(ch.id)}/pairing-code`, {
+    method: "POST",
+    headers,
+    body,
+  });
+  if (res.status === 404) {
+    res = await deps.fetch(`${ch.bridgeUrl}/pairing-code`, { method: "POST", headers, body });
+  }
+  if (!res.ok) {
+    throw new HttpError(502, "bridge_pairing_failed", "The WhatsApp bridge could not generate a pairing code for this number.");
+  }
+  const json = (await res.json().catch(() => ({}))) as { pairingCode?: string; state?: string };
+  if (!json.pairingCode) {
+    throw new HttpError(502, "bridge_pairing_failed", "The WhatsApp bridge returned an empty pairing code.");
+  }
+  return {
+    channelId: ch.id,
+    pairingCode: formatPairingCode(json.pairingCode),
+    healthStatus: json.state || ch.healthStatus,
   };
 }
 
@@ -145,6 +337,21 @@ export async function rotateBridgeLease(deps: Deps, a: AuthContext, channelId: s
     .set({ leaseEpoch: nextEpoch, healthStatus: "qr_ready" })
     .where(and(eq(msgChannels.id, ch.id), eq(msgChannels.orgId, a.orgId)));
   return { channelId: ch.id, leaseEpoch: nextEpoch, healthStatus: "qr_ready" };
+}
+
+export async function teardownBridgeSession(deps: Deps, ch: typeof msgChannels.$inferSelect) {
+  if (!ch.bridgeUrl?.startsWith("http")) return;
+  try {
+    const sessPath = `/sessions/${encodeURIComponent(ch.id)}`;
+    const headers: Record<string, string> = { ...(await adminHeaders(deps, `DELETE:${sessPath}`)) };
+    if (ch.bridgeSecretEnc) {
+      const secret = await decryptSecret(deps.config.appSecret, ch.bridgeSecretEnc).catch(() => "");
+      if (secret) headers["x-multies-bridge-signature"] = `sha256=${await hmacSha256Hex(secret, `DELETE:${sessPath}`)}`;
+    }
+    await deps.fetch(`${ch.bridgeUrl}${sessPath}`, { method: "DELETE", headers });
+  } catch {
+    /* disconnect must succeed even if sidecar is already stopped */
+  }
 }
 
 export async function mockPairBridge(deps: Deps, a: AuthContext, channelId: string, handle?: string) {
@@ -296,9 +503,10 @@ export async function handleBridgeWebhookPost(
   try {
     const res = await ingestBatches(deps, messages.length ? [batch] : []);
     const health = typeof payload.healthStatus === "string" ? payload.healthStatus.slice(0, 32) : "connected";
+    const nextHandle = typeof payload.handle === "string" && payload.handle.trim() ? payload.handle.trim().slice(0, 64) : undefined;
     await deps.db
       .update(msgChannels)
-      .set({ lastSyncAt: deps.now(), healthStatus: health })
+      .set({ lastSyncAt: deps.now(), healthStatus: health, ...(nextHandle ? { handle: nextHandle } : {}) })
       .where(eq(msgChannels.id, ch.id));
     const work = res.mediaJobs.length ? Promise.all(res.mediaJobs.map((j) => j())) : null;
     return { status: 200, work };
@@ -348,11 +556,11 @@ export async function sendViaBridge(
   const secret = await decryptSecret(deps.config.appSecret, ch.bridgeSecretEnc);
   const body = JSON.stringify({ channelId: ch.id, leaseEpoch: ch.leaseEpoch, to, text });
   const sig = `sha256=${await hmacSha256Hex(secret, body)}`;
-  const res = await deps.fetch(`${ch.bridgeUrl}/send`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-multies-bridge-signature": sig },
-    body,
-  });
+  const headers = { "content-type": "application/json", "x-multies-bridge-signature": sig };
+  let res = await deps.fetch(`${ch.bridgeUrl}/sessions/${encodeURIComponent(ch.id)}/send`, { method: "POST", headers, body });
+  if (res.status === 404) {
+    res = await deps.fetch(`${ch.bridgeUrl}/send`, { method: "POST", headers, body });
+  }
   if (!res.ok) {
     throw new HttpError(502, "bridge_send_failed", "The linked WhatsApp bridge could not deliver this message.");
   }

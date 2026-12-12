@@ -1,6 +1,7 @@
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import ChannelsScreen from "../src/app/channels";
 import ChannelChatScreen from "../src/app/channel-chat/[id]";
@@ -53,5 +54,27 @@ describe("Wave 5 Mobile Native Channels & WhatsApp Inbox", () => {
     await fireEvent.press(screen.getByTestId("channel-reply-send"));
 
     expect(await screen.findByText("Copy that, bay 2 cleared.")).toBeTruthy();
+  });
+
+  it("opens the in-app Connect WhatsApp sheet, generates an 8-digit pairing code, copies it, renders SVG QR, and pairs", async () => {
+    await render(wrap(<ChannelsScreen />));
+    await screen.findByText("Nadia Chen");
+
+    await fireEvent.press(screen.getByTestId("channels-connect-btn"));
+    expect(await screen.findByTestId("wa-connect-sheet")).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId("wa-phone-input"), "+61 412 345 678");
+    await fireEvent.press(screen.getByTestId("wa-get-code-btn"));
+
+    const code = await screen.findByTestId("wa-pairing-code");
+    expect(code).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("wa-copy-code-btn"));
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith("MULT-2026");
+
+    await fireEvent.press(screen.getByText("QR Code"));
+    expect(await screen.findByTestId("wa-qr-svg")).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("wa-simulate-pair-btn"));
   });
 });

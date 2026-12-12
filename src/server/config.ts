@@ -359,7 +359,7 @@ export interface AppConfig {
   tasksPlus?: boolean;
   /** R102: Smart document inbox, Files > Documents: reading uploads, rules, detected fields, Unpaid bills and Tax documents (DOC_INBOX_R102=on). Off unless set. */
   docInbox?: boolean;
-  channels: { enabled: boolean; meta?: { appId: string; appSecret: string; verifyToken: string; configId: string; graphVersion: string }; mock: boolean; bridge: boolean; bridgeMock: boolean; dailySoftCap: number };
+  channels: { enabled: boolean; meta?: { appId: string; appSecret: string; verifyToken: string; configId: string; graphVersion: string }; mock: boolean; bridge: boolean; bridgeMock: boolean; managedBridge?: { url: string; adminSecret?: string }; dailySoftCap: number };
   /**
    * Free addresses (round 17): a Multies-owned domain that every workspace can take an address on
    * (name@FREE_MAIL_DOMAIN) with no domain of its own. One shared domain, already verified with the
@@ -515,6 +515,7 @@ const EnvSchema = z.object({
   CHANNELS_MOCK: z.string().optional(),
   WHATSAPP_BRIDGE: z.string().optional(),
   WHATSAPP_BRIDGE_MOCK: z.string().optional(),
+  WHATSAPP_BRIDGE_CONFIG: z.string().optional(),
   CHAT_CHANNELS: z.string().optional(),
   HELPDESK: z.string().optional(),
   ESIGN_V2: z.string().optional(),
@@ -812,6 +813,35 @@ function directConfig(env: z.infer<typeof EnvSchema>): AppConfig["direct"] {
   return out;
 }
 
+function parseManagedBridge(raw: string | undefined, mode: AppConfig["mode"]): { url: string; adminSecret?: string } | undefined {
+  const s = raw?.trim();
+  if (!s) return undefined;
+  let url = "";
+  let adminSecret: string | undefined;
+  if (s.startsWith("{")) {
+    try {
+      const obj = JSON.parse(s) as { url?: unknown; secret?: unknown; adminSecret?: unknown };
+      if (typeof obj.url === "string") url = obj.url.trim();
+      if (typeof obj.adminSecret === "string" && obj.adminSecret.trim()) adminSecret = obj.adminSecret.trim();
+      else if (typeof obj.secret === "string" && obj.secret.trim()) adminSecret = obj.secret.trim();
+    } catch {
+      return undefined;
+    }
+  } else {
+    url = s;
+  }
+  if (!url) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  const okProto = parsed.protocol === "https:" || (mode !== "production" && parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"));
+  if (!okProto) return undefined;
+  return { url: parsed.toString().replace(/\/+$/, ""), ...(adminSecret ? { adminSecret } : {}) };
+}
+
 function channelsConfig(env: z.infer<typeof EnvSchema>, mode: AppConfig["mode"]): AppConfig["channels"] {
   const id = env.META_APP_ID?.trim(), secret = env.META_APP_SECRET?.trim(), verify = env.META_VERIFY_TOKEN?.trim(), cfg = env.META_ES_CONFIG_ID?.trim();
   const version = /^v\d{1,3}\.\d$/.test(env.META_GRAPH_VERSION?.trim() ?? "") ? env.META_GRAPH_VERSION!.trim() : "v26.0";
@@ -820,14 +850,16 @@ function channelsConfig(env: z.infer<typeof EnvSchema>, mode: AppConfig["mode"])
   const bridgeMockAsked = env.WHATSAPP_BRIDGE_MOCK === "on" || env.WHATSAPP_BRIDGE_MOCK === "1" || env.WHATSAPP_BRIDGE_MOCK === "true";
   if (bridgeMockAsked && mode === "production") throw new ConfigError("WHATSAPP_BRIDGE_MOCK is for local tests only and cannot be on in production.");
   const cap = Number(env.CHANNELS_DAILY_SOFT_CAP);
+  const managedBridge = parseManagedBridge(env.WHATSAPP_BRIDGE_CONFIG, mode);
   const enabled = flagOn(env.CHAT_CHANNELS, "CHAT_CHANNELS", env.FEATURES);
-  const bridge = flagOn(env.WHATSAPP_BRIDGE, "WHATSAPP_BRIDGE", env.FEATURES) || bridgeMockAsked;
+  const bridge = flagOn(env.WHATSAPP_BRIDGE, "WHATSAPP_BRIDGE", env.FEATURES) || bridgeMockAsked || !!managedBridge;
   return {
     enabled,
     meta: id && secret && verify && cfg ? { appId: id, appSecret: secret, verifyToken: verify, configId: cfg, graphVersion: version } : undefined,
     mock: mockAsked,
     bridge,
     bridgeMock: bridgeMockAsked,
+    ...(managedBridge ? { managedBridge } : {}),
     dailySoftCap: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 2000,
   };
 }

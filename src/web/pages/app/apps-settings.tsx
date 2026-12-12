@@ -27,6 +27,8 @@ import { APP_GROUPS, NATIVE_APP_ROUTES, SOCIAL_FIRST, capabilitiesForApp, type A
 import { DIRECT_NAMES, type DirectAccountView, type DirectStatusResponse } from "@/shared/direct-social";
 import { GET_THE_APP } from "@/shared/get-the-app";
 import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
+import { useConfig } from "@/web/lib/queries";
+import { ProviderTile, useChannelsStatus } from "./channels-ui";
 
 // R82F (MB-279, MB-280): the two older panes load only when their tab opens, so the Apps tab stays light.
 const MailAccounts = lazyPage(() => import("./connections"), "ConnectionsSettings", { quiet: true });
@@ -340,6 +342,8 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
 
   // R83: TikTok and Threads connect through our own sign in (apps-direct), not the shared platform.
   const direct = useQuery({ queryKey: ["direct", "status"] as const, queryFn: () => api.get<DirectStatusResponse>("/direct/status"), staleTime: 15_000 });
+  const config = useConfig();
+  const channelsInfo = useChannelsStatus();
   const xeroInfo = useQuery({ queryKey: ["integrations"], queryFn: async () => (await api.get<{ xero: { configured: boolean; connected: boolean; tenantName?: string | null } }>("/integrations")).xero, staleTime: 60_000, retry: false });
   const workSyncInfo = useQuery({ queryKey: ["work-sync"], queryFn: () => api.get<{ connections: { id: string; provider: string; name: string; status: string }[] }>("/work-sync"), staleTime: 60_000, retry: false });
   const own = useMemo(() => new Map<string, DirectAccountView>((direct.data?.accounts ?? []).map((a) => [a.provider, a])), [direct.data]);
@@ -495,6 +499,34 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
       <section aria-labelledby="apps-workspace-sync" className="space-y-2" id="work-sync">
         <h2 id="apps-workspace-sync" className="px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Built-in workspace connections</h2>
         <div className="grid gap-3 sm:grid-cols-2">
+          {config.data?.chatChannels && (() => {
+            const activeWa = (channelsInfo.data?.channels ?? []).filter((c) => c.status === "active");
+            return (
+              <Card className="flex items-center justify-between gap-3 p-4 sm:col-span-2" data-testid="apps-whatsapp-card">
+                <div className="flex min-w-0 items-center gap-3">
+                  <ProviderTile provider="whatsapp" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[15px] font-medium">WhatsApp &amp; Channels</p>
+                      {activeWa.length > 0 ? (
+                        <Badge tone="ok" dot>{activeWa.length} connected</Badge>
+                      ) : (
+                        <Badge tone="brand">10-sec setup</Badge>
+                      )}
+                    </div>
+                    <p className="text-[13px] text-muted">
+                      {activeWa.length > 0
+                        ? activeWa.map((c) => c.handle || c.name).join(", ")
+                        : "Connect personal or Business WhatsApp via QR scan or 8-digit phone code, right in your shared inbox."}
+                    </p>
+                  </div>
+                </div>
+                <Link to="/app/settings/channels" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                  {activeWa.length > 0 ? "Manage" : "Connect WhatsApp"}
+                </Link>
+              </Card>
+            );
+          })()}
           <Card className="flex items-center justify-between gap-3 p-4">
             <div className="min-w-0">
               <p className="text-[15px] font-medium">Work Sync (ClickUp &amp; Notion)</p>

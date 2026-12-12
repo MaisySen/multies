@@ -42,6 +42,10 @@ export interface ChannelsStatus {
   mock: boolean;
   /** Built-in linked-device bridge emulator is on (never in production). */
   bridgeMock?: boolean;
+  /** Linked-device WhatsApp bridge option is enabled. */
+  bridgeAvailable?: boolean;
+  /** True when a managed hosted WhatsApp bridge is configured on the server (1-tap connect, zero URL needed). */
+  bridgeManaged?: boolean;
   /** The workspace switch (admins turn it on in Settings, Channels). Off by default. */
   enabled: boolean;
   /** The caller is an owner or admin. */

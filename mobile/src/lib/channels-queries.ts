@@ -19,8 +19,31 @@ export interface MobileChannelsStatus {
   available: boolean;
   mock: boolean;
   bridgeMock?: boolean;
+  bridgeAvailable?: boolean;
+  bridgeManaged?: boolean;
+  canManage?: boolean;
   enabled: boolean;
   channels: MobileChannelSummary[];
+}
+
+export interface BridgeConnectResult {
+  channel: MobileChannelSummary;
+  leaseEpoch: number;
+  qrToken: string;
+  qrData?: string | null;
+  pairingCode?: string | null;
+  provisioned?: boolean;
+  managed?: boolean;
+}
+
+export interface BridgeQrResult {
+  channelId: string;
+  leaseEpoch: number;
+  healthStatus: string;
+  qrToken: string | null;
+  qrData: string | null;
+  pairingCode: string | null;
+  handle: string | null;
 }
 
 export interface MobileConversationSummary {
@@ -181,10 +204,13 @@ const SAMPLE_DETAILS: Record<string, MobileConversationDetail> = {
   },
 };
 
+const sampleDynamicChannels: MobileChannelSummary[] = [];
+
 export const channelKeys = {
   status: (mode: string) => ["channels", "status", mode] as const,
   conversations: (mode: string, q: string) => ["channels", "conversations", mode, q] as const,
   thread: (mode: string, id: string) => ["channels", "thread", mode, id] as const,
+  bridgeQr: (mode: string, channelId: string) => ["channels", "bridgeQr", mode, channelId] as const,
 };
 
 export function useChannelsStatus() {
@@ -198,8 +224,11 @@ export function useChannelsStatus() {
           available: true,
           mock: true,
           bridgeMock: true,
+          bridgeAvailable: true,
+          bridgeManaged: true,
+          canManage: true,
           enabled: true,
-          channels: [SAMPLE_CHANNEL_CLOUD, SAMPLE_CHANNEL_LINKED],
+          channels: [SAMPLE_CHANNEL_CLOUD, SAMPLE_CHANNEL_LINKED, ...sampleDynamicChannels],
         } satisfies MobileChannelsStatus;
       }
       return transport.request<MobileChannelsStatus>("GET", "/channels/status");
@@ -273,6 +302,137 @@ export function useSendChannelMessage(id: string) {
         { text: clean },
       );
       return res.message;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+    },
+  });
+}
+
+export function useConnectWhatsAppBridge() {
+  const { transport, mode } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name?: string; bridgeUrl?: string; phoneNumber?: string; mock?: boolean }): Promise<BridgeConnectResult> => {
+      if (mode === "sample") {
+        const digits = input.phoneNumber ? input.phoneNumber.replace(/\D/g, "") : "";
+        if (input.phoneNumber && (digits.length < 8 || digits.length > 15)) {
+          throw new Error("Enter a full phone number including country code (e.g. +61 412 345 678).");
+        }
+        const id = `demo-wa-${Date.now()}`;
+        const ch: MobileChannelSummary = {
+          id,
+          provider: "whatsapp",
+          name: input.name?.trim() || "WhatsApp Linked Device",
+          handle: digits ? `+${digits}` : null,
+          status: "active",
+          bridgeMode: "linked_device",
+          leaseEpoch: 1,
+          healthStatus: "qr_ready",
+          lastSyncAt: null,
+        };
+        sampleDynamicChannels.push(ch);
+        return {
+          channel: ch,
+          leaseEpoch: 1,
+          qrToken: `qr_${id}`,
+          qrData: `2@multies-sample-whatsapp-${id}`,
+          pairingCode: digits ? "MULT-2026" : null,
+          provisioned: true,
+          managed: true,
+        };
+      }
+      return transport.request<BridgeConnectResult>("POST", "/channels/bridge/connect", {
+        ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+        ...(input.bridgeUrl?.trim() ? { bridgeUrl: input.bridgeUrl.trim() } : {}),
+        ...(input.phoneNumber?.trim() ? { phoneNumber: input.phoneNumber.trim() } : {}),
+        ...(input.mock ? { mock: true } : {}),
+      });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+    },
+  });
+}
+
+export function useBridgeQr(channelId: string | undefined, enabled: boolean) {
+  const { transport, mode } = useSession();
+  return useQuery({
+    queryKey: channelKeys.bridgeQr(mode, channelId ?? ""),
+    enabled: !!channelId && enabled,
+    networkMode: "always",
+    refetchInterval: enabled ? 3000 : false,
+    queryFn: async (): Promise<BridgeQrResult> => {
+      if (mode === "sample") {
+        const found = sampleDynamicChannels.find((c) => c.id === channelId) ?? SAMPLE_CHANNEL_LINKED;
+        return {
+          channelId: found.id,
+          leaseEpoch: found.leaseEpoch ?? 1,
+          healthStatus: found.healthStatus ?? "qr_ready",
+          qrToken: `qr_${found.id}`,
+          qrData: found.healthStatus === "connected" ? null : `2@multies-sample-whatsapp-${found.id}`,
+          pairingCode: found.healthStatus === "connected" ? null : "MULT-2026",
+          handle: found.handle,
+        };
+      }
+      return transport.request<BridgeQrResult>("GET", `/channels/bridge/${encodeURIComponent(channelId!)}/qr`);
+    },
+  });
+}
+
+export function useRequestBridgePairingCode() {
+  const { transport, mode } = useSession();
+  return useMutation({
+    mutationFn: async (input: { channelId: string; phoneNumber: string }) => {
+      if (mode === "sample") {
+        const digits = input.phoneNumber.replace(/\D/g, "");
+        if (digits.length < 8 || digits.length > 15) {
+          throw new Error("Enter a full phone number including country code (e.g. +61 412 345 678).");
+        }
+        return { channelId: input.channelId, pairingCode: "MULT-2026", healthStatus: "qr_ready" };
+      }
+      return transport.request<{ channelId: string; pairingCode: string; healthStatus: string }>(
+        "POST",
+        `/channels/bridge/${encodeURIComponent(input.channelId)}/pairing-code`,
+        { phoneNumber: input.phoneNumber.trim() },
+      );
+    },
+  });
+}
+
+export function useMockPairBridge() {
+  const { transport, mode } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { channelId: string; handle?: string }) => {
+      if (mode === "sample") {
+        const target = sampleDynamicChannels.find((c) => c.id === input.channelId);
+        if (target) {
+          target.healthStatus = "connected";
+          target.handle = input.handle?.trim() || target.handle || "+61 412 345 678";
+          target.lastSyncAt = new Date().toISOString();
+        }
+        return { paired: true };
+      }
+      return transport.request<{ channel: MobileChannelSummary; paired: boolean }>("POST", "/channels/bridge/mock/pair", input);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+    },
+  });
+}
+
+export function useDisconnectChannel() {
+  const { transport, mode } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (channelId: string) => {
+      if (mode === "sample") {
+        const idx = sampleDynamicChannels.findIndex((c) => c.id === channelId);
+        if (idx >= 0) sampleDynamicChannels.splice(idx, 1);
+        return { ok: true };
+      }
+      return transport.request<{ channel: MobileChannelSummary }>("POST", `/channels/${encodeURIComponent(channelId)}/disconnect`, {});
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["channels"] });
