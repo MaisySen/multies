@@ -287,7 +287,10 @@ export function createBridgeServer(opts = {}) {
       recordContactName(session, senderJid, m.pushName);
     }
     const groupMeta = isGroup ? await resolveGroupMeta(session, sock, jid) : null;
-    const contactName = isGroup ? null : session.contactCache.get(jid) || m.pushName || extractPhoneHandle(jid) || jid;
+    const isLid = jid.endsWith("@lid");
+    const contactName = isGroup
+      ? null
+      : session.contactCache.get(jid) || m.pushName || (isLid ? null : extractPhoneHandle(jid)) || null;
     const senderName = m.pushName || session.contactCache.get(senderJid) || null;
     const dir = m.key?.fromMe ? "out" : "in";
     return {

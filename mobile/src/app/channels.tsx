@@ -61,11 +61,12 @@ export default function ChannelsScreen() {
   const pendingLinked = linkedChannels.find((c) => c.healthStatus !== "connected");
   const targetChannelId = activeBridgeId ?? pendingLinked?.id;
   const targetChannel = activeChannels.find((c) => c.id === targetChannelId);
-  const needsPolling = connectOpen && !!targetChannelId && targetChannel?.healthStatus !== "connected";
-  const qrPoll = useBridgeQr(targetChannelId, needsPolling);
+  const pollChannelId = targetChannelId ?? (mode !== "sample" ? linkedChannels[0]?.id : undefined);
+  const needsPolling = connectOpen && !!pollChannelId && (mode !== "sample" || targetChannel?.healthStatus !== "connected");
+  const qrPoll = useBridgeQr(pollChannelId, needsPolling);
 
   useEffect(() => {
-    if (targetChannelId && qrPoll.data?.healthStatus === "connected" && connectedNotifiedRef.current !== targetChannelId) {
+    if (pollChannelId && qrPoll.data?.healthStatus === "connected" && targetChannelId && targetChannel?.healthStatus !== "connected" && connectedNotifiedRef.current !== targetChannelId) {
       connectedNotifiedRef.current = targetChannelId;
       success();
       setManualPairingCode(null);
@@ -74,8 +75,11 @@ export default function ChannelsScreen() {
       void qc.invalidateQueries({ queryKey: ["channels"] });
       void listQ.refetch();
       void statusQ.refetch();
+    } else if (pollChannelId && !targetChannelId && qrPoll.data && qrPoll.data.healthStatus !== "connected" && qrPoll.data.healthStatus !== "ok") {
+      connectedNotifiedRef.current = null;
+      void qc.invalidateQueries({ queryKey: ["channels"] });
     }
-  }, [targetChannelId, qrPoll.data?.healthStatus, qc, listQ, statusQ]);
+  }, [pollChannelId, targetChannelId, targetChannel?.healthStatus, qrPoll.data, qc, listQ, statusQ]);
 
   const pairedChannels = activeChannels.filter((c) => c.bridgeMode !== "linked_device" || c.healthStatus === "connected" || c.healthStatus === "ok");
   const pairedCount = pairedChannels.length;

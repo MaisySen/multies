@@ -175,6 +175,7 @@ function cleanContactName(rawName: string | null | undefined, externalId: string
   if (isGroup || externalId.endsWith("@g.us")) {
     return name && !name.endsWith("@g.us") ? name : "WhatsApp Group";
   }
+  if (externalId.endsWith("@lid")) return "WhatsApp Contact";
   const at = externalId.indexOf("@");
   const local = (at > 0 ? externalId.slice(0, at) : externalId).split(":")[0]?.replace(/\D/g, "");
   return local ? `+${local}` : externalId;

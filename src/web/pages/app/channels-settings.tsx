@@ -283,12 +283,13 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
   const [copied, setCopied] = useState(false);
   const connectedNotifiedRef = useRef<string | null>(null);
   const linked = channels.find((c) => c.bridgeMode === "linked_device");
+  const isPaired = linked?.healthStatus === "connected" || linked?.healthStatus === "ok";
 
   const qrPoll = useQuery({
     queryKey: ["channels", "bridge", linked?.id ?? "", "qr"],
     queryFn: () => api.get<BridgeQrResponse>(`/channels/bridge/${encodeURIComponent(linked!.id)}/qr`),
-    enabled: !!linked && linked.healthStatus !== "connected" && !status.bridgeMock,
-    refetchInterval: 3000,
+    enabled: !!linked && !status.bridgeMock,
+    refetchInterval: isPaired ? 30_000 : 3000,
     retry: false,
   });
 
@@ -299,8 +300,11 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
       setPairingCode(null);
       toast.success("WhatsApp linked and synced.");
       onChange();
+    } else if (linked && isPaired && qrPoll.data && qrPoll.data.healthStatus !== "connected" && qrPoll.data.healthStatus !== "ok") {
+      connectedNotifiedRef.current = null;
+      onChange();
     }
-  }, [linked, qrPoll.data?.healthStatus, onChange]);
+  }, [linked, isPaired, qrPoll.data, onChange]);
 
   const connect = useMutation({
     mutationFn: (opts: { mock?: boolean; phoneNumber?: string }) =>
@@ -354,7 +358,6 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
     onError: (e) => toast.error(errorMessage(e, "Couldn't rotate bridge lease.")),
   });
 
-  const isPaired = linked?.healthStatus === "connected" || linked?.healthStatus === "ok";
   const liveQr = qrPoll.data?.qrData || (qrToken && !qrToken.startsWith("qr_") && !qrToken.startsWith("multies-bridge://") ? qrToken : null);
   const activeQr = liveQr || (status.bridgeMock ? (qrPoll.data?.qrToken || qrToken) : null);
   const activeCode = pairingCode || qrPoll.data?.pairingCode || null;

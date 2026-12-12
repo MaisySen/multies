@@ -176,6 +176,7 @@ function formatChatWho(rawName: string | null | undefined, externalId: string, i
   const name = rawName?.trim() || "";
   if (name && !name.includes("@")) return name;
   if (isGroup || externalId.endsWith("@g.us")) return "WhatsApp Group";
+  if (externalId.endsWith("@lid")) return "WhatsApp Contact";
   const at = externalId.indexOf("@");
   const local = (at > 0 ? externalId.slice(0, at) : externalId).split(":")[0]?.replace(/\D/g, "");
   return local ? `+${local}` : externalId;

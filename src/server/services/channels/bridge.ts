@@ -258,7 +258,7 @@ export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string)
   let pairingCode: string | null = null;
   let handle = ch.handle;
 
-  if (ch.bridgeUrl?.startsWith("http") && ch.bridgeSecretEnc && ch.healthStatus !== "connected") {
+  if (ch.bridgeUrl?.startsWith("http") && ch.bridgeSecretEnc) {
     try {
       const secret = await decryptSecret(deps.config.appSecret, ch.bridgeSecretEnc);
       const sessPath = `/sessions/${encodeURIComponent(ch.id)}/qr`;
@@ -274,11 +274,13 @@ export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string)
         pairingCode?: string | null;
         handle?: string | null;
       } | null = null;
+      let reprovisioned = false;
 
       if (res.status === 404) {
         const reprov = await reprovisionManagedSession(deps, ch, secret);
         if (reprov) {
           json = reprov;
+          reprovisioned = true;
         } else {
           res = await deps.fetch(`${ch.bridgeUrl}/qr`, { method: "GET" });
         }
@@ -297,16 +299,26 @@ export async function getBridgeQr(deps: Deps, a: AuthContext, channelId: string)
         if (json.handle) handle = json.handle;
         if (json.state === "connected") {
           healthStatus = "connected";
-          await deps.db
-            .update(msgChannels)
-            .set({ healthStatus: "connected", ...(handle ? { handle } : {}), lastSyncAt: deps.now() })
-            .where(eq(msgChannels.id, ch.id));
-        } else if (json.state === "logged_out" || json.state === "reconnecting") {
-          healthStatus = json.state;
-          await deps.db
-            .update(msgChannels)
-            .set({ healthStatus })
-            .where(eq(msgChannels.id, ch.id));
+          if (ch.healthStatus !== "connected" || (handle && handle !== ch.handle)) {
+            await deps.db
+              .update(msgChannels)
+              .set({ healthStatus: "connected", ...(handle ? { handle } : {}), lastSyncAt: deps.now() })
+              .where(eq(msgChannels.id, ch.id));
+          }
+        } else if (
+          reprovisioned ||
+          json.state === "qr_ready" ||
+          json.state === "logged_out" ||
+          json.state === "reconnecting"
+        ) {
+          const nextState = json.state === "logged_out" || json.state === "reconnecting" ? json.state : "qr_ready";
+          healthStatus = nextState;
+          if (ch.healthStatus !== nextState) {
+            await deps.db
+              .update(msgChannels)
+              .set({ healthStatus: nextState })
+              .where(eq(msgChannels.id, ch.id));
+          }
         }
       }
     } catch {
