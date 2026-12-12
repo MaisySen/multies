@@ -8,7 +8,7 @@
  */
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import type { Deps, AuthContext } from "../context";
-import { agentRuns, inboxItemStateTd6, inboxLaneRulesTd6, messages, msgChannels, msgConversations, notifications, organizations, recordRefs, tasks, users } from "../db/schema";
+import { agentRuns, inboxItemStateTd6, inboxLaneRulesTd6, messages, msgChannels, msgConversations, notifications, organizations, recordRefs, socialInboxItems, tasks, users } from "../db/schema";
 import { HttpError } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
 import { mailboxScope } from "./team";
@@ -34,9 +34,11 @@ export const REF_DAYS = 14;
 export const REF_MAX = 30;
 export const CHAT_DAYS = 30;
 export const CHAT_MAX = 50;
+export const SOCIAL_DAYS = 30;
+export const SOCIAL_MAX = 50;
 /** Tasks whose References panel is read per list (each read is TD5's own permission check). */
 export const REF_TASKS = 5;
-type StateKind = "mail" | "run" | "ref" | "chat";
+type StateKind = "mail" | "run" | "ref" | "chat" | "social";
 const REF_CACHE_MS = 120_000;
 const refPanelCache = new Map<string, { at: number; seen: { k: string; title: string; url: string }[] }>();
 /** Tests only: forget cached References reads. */
@@ -60,6 +62,7 @@ export async function assertInboxOpen(deps: Deps, a: Partial<A>): Promise<void> 
 export interface InboxItem {
   kind: InboxKind; id: string; source: InboxSource; lane: InboxLane; reason: string; remembered: boolean;
   title: string; who: string | null; at: string; read: boolean; view: InboxView; snoozedUntil: string | null; link: string;
+  provider?: string | null;
 }
 
 type StateRow = typeof inboxItemStateTd6.$inferSelect;
@@ -185,7 +188,7 @@ function formatChatWho(rawName: string | null | undefined, externalId: string, i
 async function loadChannelChats(deps: Deps, a: A, now: Date) {
   const since = new Date(now.getTime() - CHAT_DAYS * 86_400_000);
   return deps.db.select({
-    id: msgConversations.id, channelId: msgConversations.channelId, contactName: msgConversations.contactName,
+    id: msgConversations.id, channelId: msgConversations.channelId, provider: msgChannels.provider, contactName: msgConversations.contactName,
     contactExternalId: msgConversations.contactExternalId, snippet: msgConversations.snippet,
     lastMessageAt: msgConversations.lastMessageAt, unreadCount: msgConversations.unreadCount,
     status: msgConversations.status, isGroup: msgConversations.isGroup,
@@ -196,10 +199,21 @@ async function loadChannelChats(deps: Deps, a: A, now: Date) {
     .orderBy(desc(msgConversations.lastMessageAt)).limit(CHAT_MAX);
 }
 
+async function loadSocialInbox(deps: Deps, a: A, now: Date) {
+  const since = new Date(now.getTime() - SOCIAL_DAYS * 86_400_000);
+  return deps.db.select({
+    id: socialInboxItems.id, accountId: socialInboxItems.accountId, app: socialInboxItems.app, kind: socialInboxItems.kind,
+    authorName: socialInboxItems.authorName, authorHandle: socialInboxItems.authorHandle, text: socialInboxItems.text,
+    receivedAt: socialInboxItems.receivedAt, repliedAt: socialInboxItems.repliedAt, status: socialInboxItems.status,
+  }).from(socialInboxItems)
+    .where(and(eq(socialInboxItems.orgId, a.orgId), gt(socialInboxItems.receivedAt, since)))
+    .orderBy(desc(socialInboxItems.receivedAt)).limit(SOCIAL_MAX);
+}
+
 /** Every item the person can see right now (bounded), sorted and with its view. */
 export async function collect(deps: Deps, a: A, view: InboxView): Promise<InboxItem[]> {
   const now = deps.now();
-  const [rules, inboxNotes, otherNotes, mail, runs, refs, chats] = await Promise.all([
+  const [rules, inboxNotes, otherNotes, mail, runs, refs, chats, social] = await Promise.all([
     rulesMap(deps, a),
     loadNotes(deps, a, "inbox", now),
     view === "inbox" ? Promise.resolve([]) : loadNotes(deps, a, view, now),
@@ -207,12 +221,14 @@ export async function collect(deps: Deps, a: A, view: InboxView): Promise<InboxI
     loadRuns(deps, a, now),
     loadRefs(deps, a, now),
     loadChannelChats(deps, a, now),
+    loadSocialInbox(deps, a, now),
   ]);
-  const [mailState, runState, refState, chatState, lost] = await Promise.all([
+  const [mailState, runState, refState, chatState, socialState, lost] = await Promise.all([
     statesFor(deps, a, "mail", mail.map((m) => m.id)),
     statesFor(deps, a, "run", runs.map((r) => r.id)),
     statesFor(deps, a, "ref", refs.map((r) => r.id)),
     statesFor(deps, a, "chat", chats.map((c) => c.id)),
+    statesFor(deps, a, "social", social.map((s) => s.id)),
     lostMailNotifications(deps, a.orgId, a.userId, [...inboxNotes, ...otherNotes].map((x) => x.r)),
   ]); // PRIV1b (P61, review S1): one check for every note shown
   const out: InboxItem[] = [];
@@ -229,7 +245,7 @@ export async function collect(deps: Deps, a: A, view: InboxView): Promise<InboxI
     const key = ruleKey({ kind: "mail", sender: m.fromAddress });
     const s = sortItem({ kind: "mail", mailImportant: Number(m.important) === 1, mailBulk: Number(m.bulk) === 1 }, key ? rules.get(key) : null);
     const v = viewOf({ doneAt: st?.doneAt, snoozedUntil: st?.snoozedUntil }, now);
-    out.push({ kind: "mail", id: m.id, source: "mail", ...s, title: m.subject || "(no subject)", who: m.fromName || m.fromAddress,
+    out.push({ kind: "mail", id: m.id, source: "mail", provider: "mail", ...s, title: m.subject || "(no subject)", who: m.fromName || m.fromAddress,
       at: (v === "inbox" && st?.snoozedUntil ? st.snoozedUntil : m.date).toISOString(), read: mailRead(st?.read, !!m.isRead), view: v,
       snoozedUntil: v === "later" && st?.snoozedUntil ? st.snoozedUntil.toISOString() : null, link: `/app/mail?m=${encodeURIComponent(m.id)}` });
   }
@@ -259,11 +275,28 @@ export async function collect(deps: Deps, a: A, view: InboxView): Promise<InboxI
     const v = st?.doneAt || st?.snoozedUntil ? viewOf({ doneAt: st.doneAt, snoozedUntil: st.snoozedUntil }, now) : (ch.status === "done" ? "done" : "inbox");
     const at = v === "inbox" && st?.snoozedUntil ? st.snoozedUntil : ch.lastMessageAt;
     out.push({
-      kind: "chat", id: ch.id, source: "chat", ...s, title: ch.snippet || "New WhatsApp message",
+      kind: "chat", id: ch.id, source: "chat", provider: ch.provider, ...s, title: ch.snippet || "New message",
       who: formatChatWho(ch.contactName, ch.contactExternalId, !!ch.isGroup), at: new Date(at).toISOString(),
       read: st?.read === true || st?.read === false ? st.read : ch.unreadCount === 0,
       view: v, snoozedUntil: v === "later" && st?.snoozedUntil ? st.snoozedUntil.toISOString() : null,
-      link: `/app/inbox?conv=${encodeURIComponent(ch.id)}`,
+      link: `/app/chat?tab=customers&conv=${encodeURIComponent(ch.id)}`,
+    });
+  }
+  for (const row of social) {
+    const st = socialState.get(row.id);
+    const isDm = row.kind === "message";
+    const key = ruleKey({ kind: "social", channelId: row.accountId, type: row.kind });
+    const s = sortItem({ kind: "social", type: row.kind }, key ? rules.get(key) : null);
+    const v = st?.doneAt || st?.snoozedUntil ? viewOf({ doneAt: st.doneAt, snoozedUntil: st.snoozedUntil }, now) : (row.status === "done" ? "done" : "inbox");
+    const at = v === "inbox" && st?.snoozedUntil ? st.snoozedUntil : row.receivedAt;
+    out.push({
+      kind: "social", id: row.id, source: isDm ? "chat" : "social", provider: row.app, ...s,
+      title: row.text || (isDm ? "New message" : "New comment"),
+      who: row.authorName || row.authorHandle || "Social contact",
+      at: new Date(at).toISOString(),
+      read: st?.read === true || st?.read === false ? st.read : (!!row.repliedAt || row.status === "done"),
+      view: v, snoozedUntil: v === "later" && st?.snoozedUntil ? st.snoozedUntil.toISOString() : null,
+      link: isDm ? `/app/chat?tab=customers&social=${encodeURIComponent(row.id)}` : `/app/social/inbox?item=${encodeURIComponent(row.id)}`,
     });
   }
   return out;
@@ -298,11 +331,17 @@ export async function inboxCount(deps: Deps, a: A) {
 
 /** Checks the person can reach a mail, assistant or mention item; anything else is 404 (another workspace, another mailbox, missing). */
 async function reach(deps: Deps, a: A, kind: StateKind, id: string) {
+  if (kind === "social") {
+    const row = await deps.db.select({ id: socialInboxItems.id, accountId: socialInboxItems.accountId, kind: socialInboxItems.kind }).from(socialInboxItems)
+      .where(and(eq(socialInboxItems.orgId, a.orgId), eq(socialInboxItems.id, id))).get();
+    if (!row) throw notFound();
+    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: row.accountId as string | undefined, socialKind: row.kind as string | undefined };
+  }
   if (kind === "chat") {
     const ch = await deps.db.select({ id: msgConversations.id, channelId: msgConversations.channelId }).from(msgConversations)
       .where(and(eq(msgConversations.orgId, a.orgId), eq(msgConversations.id, id))).get();
     if (!ch) throw notFound();
-    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: ch.channelId as string | undefined };
+    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: ch.channelId as string | undefined, socialKind: undefined as string | undefined };
   }
   if (kind === "ref") {
     const p = parseRefItemId(id);
@@ -311,20 +350,20 @@ async function reach(deps: Deps, a: A, kind: StateKind, id: string) {
       .innerJoin(tasks, and(eq(tasks.id, recordRefs.targetId), eq(tasks.orgId, a.orgId), isNull(tasks.deletedAt), eq(tasks.assigneeType, "member"), eq(tasks.assigneeId, a.userId)))
       .where(and(eq(recordRefs.orgId, a.orgId), eq(recordRefs.sourceType, p.sourceType), eq(recordRefs.sourceId, p.sourceId), eq(recordRefs.targetType, "task"), eq(recordRefs.targetId, p.taskId))).get();
     if (!r) throw notFound();
-    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: r.taskId as string | undefined, channelId: undefined as string | undefined };
+    return { sender: undefined as string | undefined, agentId: undefined as string | undefined, taskId: r.taskId as string | undefined, channelId: undefined as string | undefined, socialKind: undefined as string | undefined };
   }
   if (kind === "mail") {
     const scope = await mailboxScope(deps.db, a);
     const m = await deps.db.select({ id: messages.id, fromAddress: messages.fromAddress }).from(messages)
       .where(and(eq(messages.orgId, a.orgId), eq(messages.id, id), scopeCond(scope))).get();
     if (!m) throw notFound();
-    return { sender: m.fromAddress, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: undefined as string | undefined };
+    return { sender: m.fromAddress, agentId: undefined as string | undefined, taskId: undefined as string | undefined, channelId: undefined as string | undefined, socialKind: undefined as string | undefined };
   }
   const r = await deps.db.select({ id: agentRuns.id, agentUserId: agentRuns.agentUserId }).from(agentRuns)
     .innerJoin(tasks, and(eq(tasks.id, agentRuns.taskId), eq(tasks.orgId, a.orgId), isNull(tasks.deletedAt)))
     .where(and(eq(agentRuns.orgId, a.orgId), eq(agentRuns.id, id), eq(agentRuns.createdByUserId, a.userId))).get();
   if (!r) throw notFound();
-  return { sender: undefined as string | undefined, agentId: r.agentUserId, taskId: undefined as string | undefined, channelId: undefined as string | undefined };
+  return { sender: undefined as string | undefined, agentId: r.agentUserId, taskId: undefined as string | undefined, channelId: undefined as string | undefined, socialKind: undefined as string | undefined };
 }
 
 async function upsertState(deps: Deps, a: A, kind: StateKind, id: string, set: Partial<Pick<StateRow, "read" | "doneAt" | "snoozedUntil">>) {
@@ -359,7 +398,7 @@ export function parseRefs(raw: unknown): Ref[] {
   return raw.map((x) => {
     const o = (x ?? {}) as Record<string, unknown>;
     const max = o.kind === "ref" ? 200 : 64;
-    if ((o.kind !== "note" && o.kind !== "mail" && o.kind !== "run" && o.kind !== "ref" && o.kind !== "chat") || typeof o.id !== "string" || !o.id || o.id.length > max) throw bad("Each item needs a kind and an id.");
+    if ((o.kind !== "note" && o.kind !== "mail" && o.kind !== "run" && o.kind !== "ref" && o.kind !== "chat" && o.kind !== "social") || typeof o.id !== "string" || !o.id || o.id.length > max) throw bad("Each item needs a kind and an id.");
     return { kind: o.kind, id: o.id };
   });
 }
@@ -418,7 +457,9 @@ export async function moveItem(deps: Deps, a: A, body: Record<string, unknown>) 
       ? ruleKey({ kind: "ref", entityType: "task", entityId: r.taskId })
       : ref.kind === "chat"
         ? ruleKey({ kind: "chat", channelId: r.channelId })
-        : ruleKey({ kind: ref.kind, sender: r.sender, agentId: r.agentId });
+        : ref.kind === "social"
+          ? ruleKey({ kind: "social", channelId: r.channelId, type: r.socialKind })
+          : ruleKey({ kind: ref.kind, sender: r.sender, agentId: r.agentId });
   }
   if (!key) throw bad("This item cannot be moved.");
   const now = deps.now();

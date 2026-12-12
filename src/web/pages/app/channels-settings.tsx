@@ -172,8 +172,8 @@ function ChannelsSettingsPane() {
       <Card>
         <div className="flex items-start gap-4 p-5 md:p-6">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-semibold" id="channels-switch-label">Chat in the shared inbox</h2>
-            <p className="mt-1 text-sm leading-relaxed text-muted">Customer chats show next to mail. Your team can assign them, leave notes and make tasks, the same way as email.</p>
+            <h2 className="text-[15px] font-semibold" id="channels-switch-label">Customer chats in Chat</h2>
+            <p className="mt-1 text-sm leading-relaxed text-muted">WhatsApp and connected customer threads show under Chat &gt; Customers.</p>
             {!s.canManage && <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] text-subtle"><IconLock className="h-3.5 w-3.5" aria-hidden />Only owners and admins can change this.</p>}
           </div>
           <div className="pt-0.5" data-testid="channels-switch">
@@ -222,8 +222,8 @@ function ChannelsSettingsPane() {
                 </p>
               </div>
               {hasWhatsapp && (
-                <Link to="/app/inbox?channel=whatsapp" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
-                  Open WhatsApp Inbox
+                <Link to="/app/chat?tab=customers" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                  Open customer chats
                 </Link>
               )}
               {s.canManage && s.embeddedSignup && (

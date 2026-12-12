@@ -2,7 +2,8 @@ import { useState } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Badge, Button, EmptyState, Skeleton } from "@/components/ui";
+import { Badge, Button, EmptyState, Icon, Skeleton } from "@/components/ui";
+import { BrandTile } from "@/components/brand-icons";
 import { useNow } from "@/lib/use-now";
 import { NetworkMark, plainError } from "@/components/social";
 import { ago } from "@/lib/social";
@@ -65,24 +66,47 @@ export function InboxTab({ filter, onAccounts }: { filter: InboxFilter; onAccoun
   }
   const d = q.data!;
   const broken = d.sources.filter((s) => s.state === "error");
+  const commentItems = d.items.filter((x) => x.kind !== "message");
+  const dmCount = d.items.length - commentItems.length;
   const empty = emptyInbox(filter, d.sources);
   return (
     <FlatList
-      data={d.items}
+      data={commentItems}
       keyExtractor={(x) => x.id}
       renderItem={({ item }) => <InboxRow item={item} me={d.me} now={now} />}
       contentInsetAdjustmentBehavior="never"
       contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm, paddingBottom: insets.bottom + space.xxl, flexGrow: 1 }}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.brand} />}
-      ListHeaderComponent={broken.length ? (
-        <View style={[styles.broken]} testID="inbox-broken">
-          <Text style={[font.small, { color: colors.fg, flex: 1 }]}>
-            {broken.length === 1 ? `${broken[0]!.label} needs signing in again. New messages from it wait until then.` : `${broken.length} accounts need signing in again. New messages from them wait until then.`}
-          </Text>
-          <Button label="Accounts" variant="secondary" onPress={onAccounts} testID="inbox-open-accounts" style={{ minHeight: 44, paddingHorizontal: 12 }} />
-        </View>
-      ) : undefined}
-      ListEmptyComponent={<EmptyState icon="inbox" title={empty.title} body={empty.body} />}
+      ListHeaderComponent={
+        broken.length || dmCount > 0 ? (
+          <View style={{ gap: space.xs }}>
+            {broken.length ? (
+              <View style={[styles.broken]} testID="inbox-broken">
+                <Text style={[font.small, { color: colors.fg, flex: 1 }]}>
+                  {broken.length === 1 ? `${broken[0]!.label} needs signing in again. New messages from it wait until then.` : `${broken.length} accounts need signing in again. New messages from them wait until then.`}
+                </Text>
+                <Button label="Accounts" variant="secondary" onPress={onAccounts} testID="inbox-open-accounts" style={{ minHeight: 44, paddingHorizontal: 12 }} />
+              </View>
+            ) : null}
+            {dmCount > 0 ? (
+              <Pressable
+                onPress={() => { tick(); router.push("/chat?tab=customers" as never); }}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${dmCount} direct messages in Chat`}
+                testID="social-dms-in-chat"
+                style={({ pressed }) => [styles.dmBanner, pressed && { opacity: 0.85 }]}
+              >
+                <BrandTile brand="instagram" size={22} rounded="full" />
+                <Text style={[font.small, { color: colors.fg, flex: 1, fontWeight: "600" }]}>
+                  {dmCount} DM{dmCount === 1 ? "" : "s"} in Chat &gt; Customers
+                </Text>
+                <Icon name="chevron-right" size={14} color={colors.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : undefined
+      }
+      ListEmptyComponent={<EmptyState icon="inbox" title={empty.title} body={dmCount > 0 ? "Direct messages moved to Chat > Customers." : empty.body} />}
       testID="inbox-list"
     />
   );
@@ -104,7 +128,6 @@ export function InboxRow({ item, me, now }: { item: InboxItemView; me: string; n
           <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{who}</Text>
           <Text style={[font.tiny, { color: colors.subtle }]}>{when}</Text>
         </View>
-        <Text style={[font.small, { color: colors.muted }]} numberOfLines={1}>{kind} on {item.accountLabel}</Text>
         <Text style={[font.body, { color: colors.fg }]} numberOfLines={2}>{item.text}</Text>
         {assignee || w.state !== "none" || item.repliedAt ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
@@ -123,4 +146,5 @@ const styles = StyleSheet.create({
   filter: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
   row: { flexDirection: "row", gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: colors.surface, minHeight: 64 },
   broken: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, marginBottom: space.sm, borderRadius: radius.lg, backgroundColor: colors.warnSoft },
+  dmBanner: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingVertical: 10, marginBottom: space.xs, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
 });

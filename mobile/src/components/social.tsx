@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, t
 import { AccessibilityInfo, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, Text, View, type KeyboardEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Icon } from "@/components/ui";
+import { BrandTile } from "@/components/brand-icons";
 import { appName, isRemoved, type SocialPostView, LINKEDIN_DELETE_NOTE, needsDeleteNote, networkName, socialErrorText, SOCIAL_NETWORKS, targetChip, type PostTargetView } from "@/lib/social";
 import { clearSocialToast, currentSocialToast, subscribeSocialToast } from "@/lib/social-queries";
 import { openLinkActions } from "@/lib/quick-actions";
@@ -13,21 +14,9 @@ import { colors, radius, space, TOUCH } from "@/theme";
  * composer's footer. Plain React Native, nothing native.
  */
 
-const MARK: Record<string, { bg: string; text: string }> = {
-  facebook: { bg: "#1877F2", text: "f" }, linkedin: { bg: "#0A66C2", text: "in" }, instagram: { bg: "#D62976", text: "IG" },
-  pinterest: { bg: "#E60023", text: "P" }, reddit: { bg: "#FF4500", text: "r" }, twitter: { bg: "#000000", text: "X" },
-  threads: { bg: "#000000", text: "@" }, tiktok: { bg: "#000000", text: "T" }, youtube: { bg: "#FF0000", text: "YT" },
-};
-
-/** A small round mark in the network's colour. Decorative: the row says the network's name in words. */
+/** A small round official brand mark. Decorative: the row says the network's name in words. */
 export function NetworkMark({ app, size = 28, muted }: { app: string; size?: number; muted?: boolean }) {
-  const m = MARK[app] ?? { bg: colors.subtle, text: app.charAt(0).toUpperCase() };
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: muted ? colors.elevated : m.bg, alignItems: "center", justifyContent: "center", borderWidth: m.bg === "#000000" ? 1 : 0, borderColor: colors.lineStrong }}>
-      <Text style={{ color: muted ? colors.subtle : "#FFFFFF", fontWeight: "800", fontSize: size * (m.text.length > 1 ? 0.38 : 0.5) }}>{m.text}</Text>
-    </View>
-  );
+  return <BrandTile brand={app} size={size} muted={muted} rounded="full" />;
 }
 
 /** "Fintex", the Page or profile name, else the network's own name. */

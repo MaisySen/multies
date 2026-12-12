@@ -273,7 +273,7 @@ describe("DF-15: the sidebar is grouped (fixed in 74b25b4)", () => {
   });
 
   it("Mail and the shared inbox are both under Mail, and no item is called Team inbox", () => {
-    expect(items.filter((i) => i.group === "mail").map((i) => i.label)).toEqual(expect.arrayContaining(["Mail", "Shared inbox"]));
+    expect(items.filter((i) => i.group === "mail").map((i) => i.label)).toEqual(expect.arrayContaining(["Mail", "Shared"]));
     expect(items.map((i) => i.label)).not.toContain("Team inbox");
     expect(new Set(items.map((i) => i.label)).size).toBe(items.length);
     // Settings is last.

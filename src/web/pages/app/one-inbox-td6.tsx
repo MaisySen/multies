@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { BrandTile } from "@/web/components/ui/brand-icons";
 import { IconArrowRightLeft, IconCheck, IconCheckCircle, IconClock, IconInbox, IconKeyboard, IconMail, IconRead, IconTrash, IconWifiOff } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -28,6 +29,7 @@ import { INBOX_KEYS, INBOX_SOURCE_LABELS, INBOX_SOURCES, inboxKeyAction, type In
 export interface OneItem {
   kind: InboxKind; id: string; source: InboxSource; lane: InboxLane; reason: string; remembered: boolean;
   title: string; who: string | null; at: string; read: boolean; view: InboxView; snoozedUntil: string | null; link: string;
+  provider?: string | null;
 }
 interface OnePage {
   items: OneItem[]; counts: { important: number; noise: number; importantUnread: number; noiseUnread: number };
@@ -37,7 +39,7 @@ type Rule = { key: string; label: string; lane: InboxLane };
 type SnoozeBody = { preset: SnoozePreset } | { until: string };
 
 const VIEWS: { v: InboxView; label: string }[] = [{ v: "inbox", label: "Inbox" }, { v: "later", label: "Later" }, { v: "done", label: "Done" }];
-const TILE_KIND: Record<InboxSource, string> = { mail: "email", chat: "chat", mention: "mention", task: "assignment", assistant: "approval", other: "status" };
+const TILE_KIND: Record<InboxSource, string> = { mail: "email", chat: "chat", social: "mention", mention: "mention", task: "assignment", assistant: "approval", other: "status" };
 const keyOf = (i: { kind: string; id: string }) => `${i.kind}:${i.id}`;
 
 function useOnline() {
@@ -190,7 +192,7 @@ function OneInbox() {
   const grouped = groups(items, view);
   return (
     <div>
-      <PageHeader title="One inbox" description="Mail, chat, mentions, tasks and assistant replies in one place. Important first; the rest waits in Noise."
+      <PageHeader title="Inbox" description="Priority feed across Mail, Chat, Social, and Tasks."
         actions={<div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => setShowRules((v) => !v)} aria-expanded={showRules}>Saved choices</Button>
           <Button size="sm" variant="secondary" onClick={() => setShowKeys((v) => !v)} aria-expanded={showKeys}><IconKeyboard className="h-4 w-4" />Keys</Button>
@@ -256,12 +258,12 @@ function OneInbox() {
                           className={cn("group relative flex flex-wrap items-start gap-3 border-b border-line py-3 pl-2.5 pr-4 last:border-0 sm:flex-nowrap transition-colors duration-150 motion-reduce:transition-none", focus === k && "bg-fill")}>
                           <input type="checkbox" aria-label={`Select ${it.title}`} checked={picked.has(k)} onChange={() => toggle(k)} className="mt-3 h-4 w-4 shrink-0 accent-brand max-sm:h-5 max-sm:w-5" />
                           <span className={cn("mt-4 h-2 w-2 shrink-0 rounded-full", it.read ? "bg-transparent" : "bg-brand")} aria-hidden />
-                          <KindTile kind={TILE_KIND[it.source]} actor={it.who} />
+                          {it.provider ? <BrandTile brand={it.provider} size="sm" rounded="full" className="mt-0.5" /> : <KindTile kind={TILE_KIND[it.source]} actor={it.who} />}
                           <button onClick={() => open(it)} className="min-w-0 flex-1 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
                             <span className={cn("block truncate text-[14px] leading-snug", !it.read && "font-semibold")}>{it.title}</span>
                             <span className="text-[12px] text-subtle">
-                              {it.who ? `${it.who} · ` : ""}{INBOX_SOURCE_LABELS[it.source]} · {it.reason} · {timeAgo(it.at)}
-                              {it.snoozedUntil ? ` · back ${timeAgo(it.snoozedUntil).replace(/ ago$/, "")}` : ""}{it.read ? "" : " · unread"}
+                              {it.who ? `${it.who} · ` : ""}{INBOX_SOURCE_LABELS[it.source]} · {timeAgo(it.at)}
+                              {it.snoozedUntil ? ` · back ${timeAgo(it.snoozedUntil).replace(/ ago$/, "")}` : ""}
                             </span>
                           </button>
                           <div className={cn("flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none max-sm:-mt-2 max-sm:basis-full max-sm:justify-end max-sm:opacity-100 [@media(hover:none)]:opacity-100", focus === k && "opacity-100")}>

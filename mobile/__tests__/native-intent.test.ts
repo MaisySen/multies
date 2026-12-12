@@ -98,6 +98,12 @@ describe("resolveNativeIntentPath", () => {
     expect(resolveNativeIntentPath("/app/contracts/con_1")).toEqual({ route: "/contract/con_1" });
     expect(resolveNativeIntentPath("/app/files/file_1")).toEqual({ route: "/files-item/file_1" });
     expect(resolveNativeIntentPath("/app/automations/runs/run_1")).toEqual({ route: "/run/run_1" });
+    expect(resolveNativeIntentPath("/app/inbox")).toEqual({ route: "/inbox?scope=shared" });
+    expect(resolveNativeIntentPath("/app/inbox?conv=cv_1")).toEqual({ route: "/channel-chat/cv_1" });
+    expect(resolveNativeIntentPath("/app/chat?tab=customers")).toEqual({ route: "/chat?tab=customers" });
+    expect(resolveNativeIntentPath("/app/chat?tab=customers&conv=cv_2")).toEqual({ route: "/channel-chat/cv_2" });
+    expect(resolveNativeIntentPath("/app/chat?tab=customers&social=soc_1")).toEqual({ route: "/social-inbox/soc_1" });
+    expect(resolveNativeIntentPath("/app/social/inbox?item=soc_2")).toEqual({ route: "/social-inbox/soc_2" });
     expect(resolveNativeIntentPath("/app/inbox/helpdesk/tk_1")).toEqual({ route: "/ticket/tk_1" });
     expect(resolveNativeIntentPath("/app/settings/unknown")).toEqual({ route: "/settings" });
     expect(resolveNativeIntentPath("/app/something-new")).toEqual({ route: "/today" });

@@ -8,7 +8,7 @@ import { router } from "expo-router";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, LargeTitle, Skeleton } from "@/components/ui";
-import { AmbientAurora, GlassSurface, HairlineDivider, LuminousBadge } from "@/components/aurora";
+import { AmbientAurora, GlassSurface, HairlineDivider } from "@/components/aurora";
 import { TabSwipeHost } from "@/components/tab-swipe";
 import { IconFrame, MotionEntrance, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
 import { NotificationBell } from "@/components/notification-bell";
@@ -175,23 +175,20 @@ export default function More() {
             {/* Asymmetric Studio Bento Showcase (breaks generic uniform grid monotony) */}
             <MotionEntrance index={1} style={mr.bentoWrap}>
               <SpringPressable
-                testID="more-channels-link"
+                testID="more-inbox-link"
                 scaleTo={0.98}
                 haptic="tick"
                 accessibilityRole="button"
-                accessibilityLabel="WhatsApp & Channels Inbox"
-                onPress={() => { router.push("/channels" as never); }}
+                accessibilityLabel="Inbox across Mail, Chat and Social"
+                onPress={() => { router.push("/one-inbox" as never); }}
               >
                 <GlassSurface tone="emerald" radius={radius.lg} style={mr.heroBento}>
-                  <IconFrame icon="message-circle" tone="ok" size={38} />
+                  <IconFrame icon="inbox" tone="brand" size={38} />
                   <View style={{ flex: 1, gap: 2 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                      <Text style={mr.featuredTitle} numberOfLines={1}>WhatsApp & Channels</Text>
-                      <LuminousBadge label="Live" tone="emerald" />
-                    </View>
-                    <Text style={mr.featuredSub} numberOfLines={1}>Unified customer messaging & live dispatch</Text>
+                    <Text style={mr.featuredTitle} numberOfLines={1}>Inbox</Text>
+                    <Text style={mr.featuredSub} numberOfLines={1}>Mail, Chat &amp; Social</Text>
                   </View>
-                  <Icon name="chevron-right" size={16} color={colors.ok} />
+                  <Icon name="chevron-right" size={16} color={colors.brand} />
                 </GlassSurface>
               </SpringPressable>
 

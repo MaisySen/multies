@@ -29,6 +29,7 @@ import { GET_THE_APP } from "@/shared/get-the-app";
 import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
 import { useConfig } from "@/web/lib/queries";
 import { ProviderTile, useChannelsStatus } from "./channels-ui";
+import { BrandTile } from "@/web/components/ui/brand-icons";
 
 // R82F (MB-279, MB-280): the two older panes load only when their tab opens, so the Apps tab stays light.
 const MailAccounts = lazyPage(() => import("./connections"), "ConnectionsSettings", { quiet: true });
@@ -97,11 +98,15 @@ export function useCatalog(wantAll: boolean) {
   };
 }
 
-/** App logo through our own origin, with the first letter as a stand in while it loads or when there is none. */
+const SVG_BRANDS = new Set([
+  "whatsapp", "instagram", "facebook", "messenger", "linkedin", "twitter", "x",
+  "youtube", "tiktok", "threads", "reddit", "pinterest", "gmail", "outlook",
+]);
+
+/** App logo: official crisp vector SVG for social/messaging/mail brands, otherwise first-party proxy image. */
 export function AppLogo({ slug, name, size = "md" }: { slug: string; name: string; size?: "sm" | "md" | "lg" }) {
   const [failed, setFailed] = useState(false);
-  // R82F (MB-280): a logo is fetched only when its card is about to show (the browser's own lazy loading starts
-  // thousands of pixels early on a slow connection, which fetched every logo on the page at once).
+  const norm = slug.trim().toLowerCase();
   const box = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -112,6 +117,10 @@ export function AppLogo({ slug, name, size = "md" }: { slug: string; name: strin
     io.observe(el);
     return () => io.disconnect();
   }, [near]);
+  if (SVG_BRANDS.has(norm)) {
+    const sz = size === "sm" ? "sm" : size === "lg" ? "lg" : "md";
+    return <BrandTile brand={norm} size={sz} />;
+  }
   const dims = size === "sm" ? "h-7 w-7 rounded-md text-[12px]" : size === "lg" ? "h-12 w-12 rounded-xl text-lg" : "h-10 w-10 rounded-lg text-[15px]";
   const px = size === "sm" ? 28 : size === "lg" ? 48 : 40;
   return (
@@ -521,15 +530,15 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
                       {pairedWa.length > 0
                         ? pairedWa.map((c) => c.handle || c.name).join(", ")
                         : activeWa.length > 0
-                          ? "Finish scanning the QR code or enter your 8-digit pairing code to start syncing chats."
-                          : "Connect personal or Business WhatsApp via QR scan or 8-digit phone code, right in your shared inbox."}
+                          ? "Finish QR scan or enter pairing code."
+                          : "QR scan or 8-digit phone code, right inside Chat."}
                     </p>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {pairedWa.length > 0 && (
-                    <Link to="/app/inbox?channel=whatsapp" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
-                      Open inbox
+                    <Link to="/app/chat?tab=customers" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                      Open chats
                     </Link>
                   )}
                   <Link to="/app/settings/channels" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">

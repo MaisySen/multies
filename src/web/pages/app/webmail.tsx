@@ -580,6 +580,10 @@ export function WebmailPage() {
       <h1 className="sr-only">{tr("common.mail")}</h1>
       <aside aria-label={tr("mail.mailboxes_and_folders")} className="hidden w-56 shrink-0 flex-col border-r border-line bg-surface/50 md:flex xl:w-60">
         <div className="p-3">
+          <div role="tablist" aria-label="Mail view" className="mb-2.5 grid grid-cols-2 rounded-lg bg-fill p-0.5" data-testid="webmail-scope-tabs">
+            <span role="tab" aria-selected className="rounded-md bg-surface py-1 text-center text-[12px] font-medium text-fg shadow-card">Personal</span>
+            <Link to="/app/inbox" role="tab" aria-selected={false} className="rounded-md py-1 text-center text-[12px] font-medium text-muted hover:text-fg">Shared</Link>
+          </div>
           <Button className="w-full" onClick={() => startCompose()}><IconCompose className="h-4 w-4" />{tr("mail.compose")}</Button>
           <button onClick={() => setInvoiceOpen(true)} className="mt-2 w-full rounded-lg px-2 py-1.5 text-left text-[13px] text-muted hover:bg-hover hover:text-fg">{tr("mail.chase_an_unpaid_invoice")}</button>
         </div>

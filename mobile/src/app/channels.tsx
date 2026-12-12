@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Badge, Button, EmptyState, Field, Icon, Loading } from "@/components/ui";
 import { GlassSurface, LuminousBadge } from "@/components/aurora";
 import { AnimatedSegmented, IconFrame, MotionEntrance, MotionSheet, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
+import { BrandTile } from "@/components/brand-icons";
 import { ScreenHeader } from "@/components/m3-ui";
 import { m4s } from "@/components/m4-ui";
 import { MobileQrCode } from "@/components/qr-code";
@@ -259,9 +260,15 @@ export default function ChannelsScreen() {
                 style={({ pressed }) => [st.row, idx < convs.length - 1 && st.sep, pressed && { backgroundColor: colors.hover }]}
               >
                 {c.isGroup ? (
-                  <IconFrame icon="users" tone="ok" size={40} />
+                  <View style={{ position: "relative" }}>
+                    <IconFrame icon="users" tone="ok" size={40} />
+                    <BrandTile brand={c.provider} size={16} rounded="full" style={{ position: "absolute", right: -2, bottom: -2, borderWidth: 1.5, borderColor: colors.surface }} />
+                  </View>
                 ) : (
-                  <Avatar name={c.contactName} size={40} />
+                  <View style={{ position: "relative" }}>
+                    <Avatar name={c.contactName} size={40} />
+                    <BrandTile brand={c.provider} size={16} rounded="full" style={{ position: "absolute", right: -2, bottom: -2, borderWidth: 1.5, borderColor: colors.surface }} />
+                  </View>
                 )}
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={st.titleRow}>

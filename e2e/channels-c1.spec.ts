@@ -39,8 +39,8 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     const inbound = await page.request.post("/api/channels/mock/inbound", { data: { channelId, from: "61400111222", name: "Priya Shah", text: "Is the blue jacket in stock in medium?" }, headers });
     expect(inbound.status()).toBe(200);
 
-    // The chat is in the shared inbox with its chip; open it.
-    await page.goto("/app/inbox");
+    // The chat is in Chat > Customers with its chip; open it.
+    await page.goto("/app/chat?tab=customers");
     const row = page.getByTestId("chat-row").filter({ hasText: "Priya Shah" });
     await expect(row).toBeVisible();
     await expect(row.getByTestId("channel-chip")).toHaveAttribute("data-provider", "mock");

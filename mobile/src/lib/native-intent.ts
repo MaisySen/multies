@@ -107,6 +107,20 @@ function resolveAppPath(pathname: string, search: string): string {
   if (clean === "/app/inbox") {
     const conv = queryParam(search, "conv");
     if (conv) return `/channel-chat/${safeSeg(conv)}`;
+    return "/inbox?scope=shared";
+  }
+
+  if (clean === "/app/chat") {
+    const conv = queryParam(search, "conv");
+    if (conv) return `/channel-chat/${safeSeg(conv)}`;
+    const social = queryParam(search, "social");
+    if (social) return `/social-inbox/${safeSeg(social)}`;
+    if (queryParam(search, "tab") === "customers") return "/chat?tab=customers";
+  }
+
+  if (clean === "/app/social/inbox") {
+    const item = queryParam(search, "item");
+    if (item) return `/social-inbox/${safeSeg(item)}`;
   }
 
   const staticMapped = nativeRoute(clean, { tasks: true });
