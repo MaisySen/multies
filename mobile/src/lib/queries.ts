@@ -697,6 +697,7 @@ export function useReport() {
 
 export interface SharedThreadItem {
   id: string;
+  latestMessageId?: string;
   mailboxId: string;
   subject: string;
   snippet: string;
@@ -709,12 +710,12 @@ export interface SharedThreadItem {
   pendingApprovals?: number;
 }
 
-/** Shared team mailbox threads for Mail > Shared. Quietly returns [] in sample mode. */
+/** Shared team mailbox threads for Mail > Shared (backed by SampleTransport in sample mode). */
 export function useSharedThreads(enabled = true) {
   const { transport, mode } = useSession();
   return useQuery({
     queryKey: ["team-inbox", "mobile-list", mode],
-    enabled: enabled && mode !== "sample",
+    enabled,
     staleTime: 20_000,
     retry: false,
     queryFn: async () => {

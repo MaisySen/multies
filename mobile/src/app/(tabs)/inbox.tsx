@@ -17,7 +17,7 @@ import { useMailRowActions } from "@/components/mail-actions";
 import { useUndoQueue } from "@/lib/undo-queue";
 import { usePrefs } from "@/lib/prefs";
 import { openCommandSheet } from "@/lib/command-sheet-store";
-import { useAgents, useOverview, useSharedThreads } from "@/lib/queries";
+import { useAgents, useOverview, useSharedThreads, type SharedThreadItem } from "@/lib/queries";
 import { useInboxTabs, useMailMutations, useMessageList, useSnoozed } from "@/lib/mail-queries";
 import { activeTab, backLabel, countLabel, tabA11yLabel, tabName, type InboxTab } from "@/lib/mail-rules";
 import { kv } from "@/lib/kv";
@@ -124,6 +124,30 @@ function InboxBody() {
   const connected = people.filter((m) => !!m.connectionId);
   const unread = (id?: string) => (overview.data ?? []).filter((m) => m && (!id || m.id === id)).reduce((n, m) => n + (m.folders?.inbox?.unread ?? 0), 0);
   const open = (m: MessageSummary) => router.push({ pathname: "/thread/[id]", params: { id: m.id } });
+  const openingSharedRef = useRef(false);
+  const openShared = async (t: SharedThreadItem) => {
+    if (openingSharedRef.current) return;
+    tick();
+    if (t.latestMessageId) {
+      router.push({ pathname: "/thread/[id]", params: { id: t.latestMessageId } });
+      return;
+    }
+    openingSharedRef.current = true;
+    try {
+      const res = await transport.request<{ messages?: { id: string }[] }>(
+        "GET",
+        `/agents/threads/${encodeURIComponent(t.id)}`,
+      );
+      const mid = res?.messages?.[res.messages.length - 1]?.id;
+      if (!mid) throw new Error("This thread has no messages yet.");
+      router.push({ pathname: "/thread/[id]", params: { id: mid } });
+    } catch (e) {
+      warning();
+      Alert.alert("Couldn't open thread", e instanceof Error ? e.message : "Try again.");
+    } finally {
+      openingSharedRef.current = false;
+    }
+  };
   const backNow = (scheduleId: string) => undo.push(scheduleId, tr("m.inbox.back_in_inbox"), () => mm.unsnooze.mutate(scheduleId, { onError: () => { warning(); } }));
   const currentTabTitle = tabs.find((t) => t.id === current)?.name ?? "";
   const allPicked = allPickedOf(picked.length, rows.length);
@@ -177,7 +201,7 @@ function InboxBody() {
           collapsed={collapse.collapsed}
           scrollY={collapse.scrollY}
           selecting={selecting}
-          canSelect={folder !== "snoozed"}
+          canSelect={scope === "personal" && folder !== "snoozed"}
           onSelect={() => { tick(); if (selecting) endSelect(); else { setSelecting(true); setPicked([]); } }}
         />
         {offline ? <Banner text={tr("m.inbox.you_re_offline_showing_mail_saved_on_this_phone")} /> : null}
@@ -277,6 +301,8 @@ function InboxBody() {
       {scope === "shared" ? (
         sharedQ.isPending ? (
           <Loading label="Loading shared mail" />
+        ) : sharedQ.error && !(sharedQ.data?.length) ? (
+          <EmptyState icon="alert-circle" title="Couldn't load shared mail" body={sharedQ.error.message} action={<Button label={tr("m.inbox.try_again")} variant="secondary" onPress={() => { void sharedQ.refetch(); }} />} />
         ) : (
           <Animated.FlatList
             data={sharedQ.data ?? []}
@@ -284,10 +310,10 @@ function InboxBody() {
             keyExtractor={(t) => t.id}
             renderItem={({ item: t }) => (
               <SpringPressable
-                onPress={() => { tick(); router.push({ pathname: "/thread/[id]", params: { id: t.id } }); }}
+                onPress={() => { void openShared(t); }}
                 scaleTo={0.985}
                 accessibilityRole="button"
-                accessibilityLabel={t.subject || t.from.name || t.from.address}
+                accessibilityLabel={t.subject || t.from?.name || t.from?.address || "Shared thread"}
                 testID={`shared-thread-${t.id}`}
                 style={({ pressed }) => [ib.sharedRow, pressed && { backgroundColor: colors.hover }]}
               >
@@ -295,9 +321,9 @@ function InboxBody() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }}>
                     <Text style={{ flex: 1, color: colors.fg, fontSize: 15, fontWeight: t.unreadCount ? "700" : "500" }} numberOfLines={1}>
-                      {t.from.name || t.from.address}
+                      {t.from?.name || t.from?.address || "Unknown"}
                     </Text>
-                    <Text style={[font.tiny, { fontVariant: ["tabular-nums"] }]}>{ago(t.lastMessageAt)}</Text>
+                    <Text style={[font.tiny, { fontVariant: ["tabular-nums"] }]}>{ago(t.lastMessageAt) ?? ""}</Text>
                   </View>
                   <Text style={{ color: t.unreadCount ? colors.fg : colors.muted, fontSize: 13.5 }} numberOfLines={1}>
                     {t.subject || "(no subject)"}
