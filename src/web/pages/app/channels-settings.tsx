@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { NotFound } from "@/web/pages/not-found"; // QUAL1
 import { useConfig } from "@/web/lib/queries";
 import { toast } from "sonner";
@@ -167,11 +168,12 @@ function ChannelsSettingsPane() {
   const hasWhatsapp = active.some((c) => c.provider === "whatsapp");
   return (
     <div className="space-y-5" data-testid="channels-settings">
+      {(s.bridgeAvailable ?? s.available) && <LinkedDeviceBridgeCard status={s} channels={active} onChange={refresh} />}
       <Card>
         <div className="flex items-start gap-4 p-5 md:p-6">
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-semibold" id="channels-switch-label">Chat in the shared inbox</h2>
-            <p className="mt-1 text-sm leading-relaxed text-muted">Customer chats show next to mail. Your team can assign them, leave notes and make tasks, the same way as email.</p>
+            <h2 className="text-[15px] font-semibold" id="channels-switch-label">Customer chats in Chat</h2>
+            <p className="mt-1 text-sm leading-relaxed text-muted">WhatsApp and connected customer threads show under Chat &gt; Customers.</p>
             {!s.canManage && <p className="mt-2 inline-flex items-center gap-1.5 text-[13px] text-subtle"><IconLock className="h-3.5 w-3.5" aria-hidden />Only owners and admins can change this.</p>}
           </div>
           <div className="pt-0.5" data-testid="channels-switch">
@@ -203,14 +205,27 @@ function ChannelsSettingsPane() {
 
       {s.enabled && (
         <section aria-labelledby="channels-add">
-          <h2 id="channels-add" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Add a channel</h2>
+          <h2 id="channels-add" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">Channels</h2>
           <Card className="divide-y divide-line">
             <div className="flex flex-wrap items-center gap-3 p-4 md:px-5" data-testid="tile-whatsapp">
               <ProviderTile provider="whatsapp" />
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-medium">WhatsApp</p>
-                <p className="text-[13px] text-muted">{s.embeddedSignup || !s.canManage ? "A WhatsApp Business number. You sign in with Facebook and pick the number." : "A WhatsApp Business number. Connecting opens once setup with Meta is finished."}</p>
+                <p className="text-[13px] text-muted">
+                  {s.embeddedSignup
+                    ? "A WhatsApp Business number. You sign in with Facebook and pick the number."
+                    : s.bridgeManaged
+                      ? "Managed linked-device WhatsApp sync is ready above via QR scan or 8-digit code."
+                      : !s.canManage
+                        ? "A WhatsApp Business number connected by your workspace admin."
+                        : "A WhatsApp Business number. Use your bridge above or configure Meta Cloud credentials."}
+                </p>
               </div>
+              {hasWhatsapp && (
+                <Link to="/app/chat?tab=customers" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                  Open customer chats
+                </Link>
+              )}
               {s.canManage && s.embeddedSignup && (
                 <Button onClick={() => void signup.start()} loading={signup.busy} variant={hasWhatsapp ? "outline" : "primary"} size="sm" className="max-sm:w-full">
                   <IconPlug className="h-4 w-4" aria-hidden />{hasWhatsapp ? "Connect another number" : "Connect WhatsApp"}
@@ -242,8 +257,7 @@ function ChannelsSettingsPane() {
         </section>
       )}
 
-      {active.length > 0 && <ChannelList title="Connected" channels={active} canManage={s.canManage} onChange={refresh} />}
-      {(s.bridgeAvailable ?? s.available) && <LinkedDeviceBridgeCard status={s} channels={active} onChange={refresh} />}
+      {active.length > 0 && <ChannelList title="Connected & pairing" channels={active} canManage={s.canManage} onChange={refresh} />}
       {past.length > 0 && <ChannelList title="Disconnected" channels={past} canManage={false} onChange={refresh} />}
     </div>
   );
@@ -269,12 +283,13 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
   const [copied, setCopied] = useState(false);
   const connectedNotifiedRef = useRef<string | null>(null);
   const linked = channels.find((c) => c.bridgeMode === "linked_device");
+  const isPaired = linked?.healthStatus === "connected" || linked?.healthStatus === "ok";
 
   const qrPoll = useQuery({
     queryKey: ["channels", "bridge", linked?.id ?? "", "qr"],
     queryFn: () => api.get<BridgeQrResponse>(`/channels/bridge/${encodeURIComponent(linked!.id)}/qr`),
-    enabled: !!linked && linked.healthStatus !== "connected" && !status.bridgeMock,
-    refetchInterval: 3000,
+    enabled: !!linked && !status.bridgeMock,
+    refetchInterval: isPaired ? 30_000 : 3000,
     retry: false,
   });
 
@@ -285,8 +300,11 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
       setPairingCode(null);
       toast.success("WhatsApp linked and synced.");
       onChange();
+    } else if (linked && isPaired && qrPoll.data && qrPoll.data.healthStatus !== "connected" && qrPoll.data.healthStatus !== "ok") {
+      connectedNotifiedRef.current = null;
+      onChange();
     }
-  }, [linked, qrPoll.data?.healthStatus, onChange]);
+  }, [linked, isPaired, qrPoll.data, onChange]);
 
   const connect = useMutation({
     mutationFn: (opts: { mock?: boolean; phoneNumber?: string }) =>
@@ -340,9 +358,10 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
     onError: (e) => toast.error(errorMessage(e, "Couldn't rotate bridge lease.")),
   });
 
-  const activeQr = qrPoll.data?.qrData || qrToken || qrPoll.data?.qrToken || null;
+  const liveQr = qrPoll.data?.qrData || (qrToken && !qrToken.startsWith("qr_") && !qrToken.startsWith("multies-bridge://") ? qrToken : null);
+  const activeQr = liveQr || (status.bridgeMock ? (qrPoll.data?.qrToken || qrToken) : null);
   const activeCode = pairingCode || qrPoll.data?.pairingCode || null;
-  const showSetup = status.canManage && (!linked || linked.healthStatus !== "connected");
+  const showSetup = status.canManage && (!linked || !isPaired);
 
   const copyCode = async () => {
     if (!activeCode || !navigator.clipboard) return;
@@ -354,26 +373,35 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
   return (
     <section aria-labelledby="wa-bridge-heading" data-testid="wa-bridge-panel">
       <h2 id="wa-bridge-heading" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">
-        10-Second WhatsApp Setup (Personal or Business)
+        WhatsApp Setup (Personal or Business)
       </h2>
       <Card className="space-y-4 p-4 md:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[15px] font-medium">WhatsApp Linked Device</p>
-              {status.bridgeManaged ? <Badge tone="brand">1-Click Managed</Badge> : null}
+              {status.bridgeManaged ? <Badge tone="brand">Managed Sync</Badge> : null}
             </div>
             <p className="text-[13px] text-muted">
-              Link any WhatsApp or WhatsApp Business number in seconds by scanning a QR code or entering an 8-digit phone code. Supports 1:1 chats and groups with human-only pacing.
+              {isPaired && linked
+                ? `Paired${linked.handle ? ` as ${linked.handle}` : ""}. Recent chats and live 1:1 or group messages sync straight into your Shared Inbox.`
+                : "Link any WhatsApp or WhatsApp Business number in seconds by scanning a QR code or entering an 8-digit phone code."}
             </p>
           </div>
-          {linked && (
-            <span data-testid="wa-bridge-health">
-              <Badge tone={linked.healthStatus === "connected" ? "ok" : "warn"}>
-                {linked.healthStatus === "connected" ? "Paired" : linked.healthStatus ?? "qr_ready"} · epoch {linked.leaseEpoch ?? 1}
-              </Badge>
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {linked && (
+              <span data-testid="wa-bridge-health">
+                <Badge tone={isPaired ? "ok" : "warn"}>
+                  {isPaired ? "Paired" : linked.healthStatus === "logged_out" ? "Session logged out" : linked.healthStatus === "reconnecting" ? "Reconnecting..." : linked.healthStatus === "reconnect_required" ? "Reconnect needed" : "Waiting for scan"}
+                </Badge>
+              </span>
+            )}
+            {isPaired && (
+              <Link to="/app/inbox?channel=whatsapp" className="inline-flex h-8 items-center rounded-lg bg-brand px-3 text-[13px] font-medium text-brand-fg hover:opacity-90">
+                Open WhatsApp Inbox
+              </Link>
+            )}
+          </div>
         </div>
 
         {showSetup && (
@@ -458,22 +486,33 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
           </div>
         )}
 
-        {activeQr && pairMode === "qr" && (!linked || linked.healthStatus !== "connected") && (
+        {linked && !isPaired && pairMode === "qr" && (
           <div className="flex flex-wrap items-center gap-4 rounded-xl border border-line bg-canvas p-4" data-testid="wa-bridge-qr">
-            <div className="rounded-xl border border-line bg-white p-2.5 shadow-card">
-              <QrCode value={activeQr} size={176} label="WhatsApp linked-device QR code" />
-            </div>
+            {activeQr ? (
+              <div className="rounded-xl border border-line bg-white p-2.5 shadow-card">
+                <QrCode value={activeQr} size={176} label="WhatsApp linked-device QR code" />
+              </div>
+            ) : (
+              <div className="grid h-[196px] w-[196px] place-items-center rounded-xl border border-line bg-fill text-center text-xs text-muted p-4">
+                {qrPoll.isFetching ? "Preparing live WhatsApp QR code..." : "Tap Refresh QR to load a fresh code."}
+              </div>
+            )}
             <div className="min-w-[200px] flex-1 space-y-1.5 text-xs text-muted">
               <p className="text-sm font-semibold text-fg">Scan with WhatsApp</p>
               <p>1. Open WhatsApp on your phone.</p>
               <p>2. Go to Settings &gt; Linked Devices &gt; Link a Device.</p>
-              <p>3. Point your camera at this QR code. Status updates automatically.</p>
-              {secretHint && <p className="pt-1 text-subtle">Webhook secret sealed on server.</p>}
+              <p>3. Point your camera at this QR code. Status and recent chats sync automatically.</p>
+              <div className="pt-1 flex items-center gap-2">
+                <Button size="sm" variant="outline" loading={qrPoll.isFetching} onClick={() => void qrPoll.refetch()}>
+                  Refresh QR
+                </Button>
+                {secretHint && <span className="text-subtle">Session ready.</span>}
+              </div>
             </div>
           </div>
         )}
 
-        {activeCode && pairMode === "phone" && (!linked || linked.healthStatus !== "connected") && (
+        {activeCode && pairMode === "phone" && (!linked || !isPaired) && (
           <div className="rounded-xl border border-line bg-canvas p-4" data-testid="wa-bridge-pairing-code">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -491,15 +530,21 @@ function LinkedDeviceBridgeCard({ status, channels, onChange }: { status: Channe
         )}
 
         {status.canManage && linked && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {status.bridgeMock && linked.healthStatus !== "connected" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            {status.bridgeMock && !isPaired ? (
               <Button size="sm" variant="primary" loading={pairMock.isPending} onClick={() => pairMock.mutate(linked.id)} data-testid="wa-bridge-pair-mock">
                 Complete mock QR pair
               </Button>
-            )}
-            <Button size="sm" variant="outline" loading={rotateLease.isPending} onClick={() => rotateLease.mutate(linked.id)} data-testid="wa-bridge-rotate-lease">
-              Rotate lease epoch
-            </Button>
+            ) : <span />}
+            <details className="text-xs text-muted">
+              <summary className="cursor-pointer select-none hover:text-fg">Advanced controls</summary>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span>Epoch {linked.leaseEpoch ?? 1}</span>
+                <Button size="sm" variant="outline" loading={rotateLease.isPending} onClick={() => rotateLease.mutate(linked.id)} data-testid="wa-bridge-rotate-lease">
+                  Rotate lease epoch
+                </Button>
+              </div>
+            </details>
           </div>
         )}
       </Card>
@@ -518,7 +563,9 @@ function ChannelList({ title, channels, canManage, onChange }: { title: string; 
     <section aria-label={`${title} channels`}>
       <h2 className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">{title}</h2>
       <Card className="divide-y divide-line">
-        {channels.map((c) => (
+        {channels.map((c) => {
+          const linkedPending = c.bridgeMode === "linked_device" && c.healthStatus !== "connected" && c.healthStatus !== "ok";
+          return (
           <div key={c.id} className="flex flex-wrap items-center gap-3 p-4 md:px-5" data-testid="channel-row">
             <ProviderTile provider={c.provider} />
             <div className="min-w-0 flex-1">
@@ -528,7 +575,7 @@ function ChannelList({ title, channels, canManage, onChange }: { title: string; 
                 {c.bridgeMode === "linked_device" ? " · Linked device" : " · Coexistence"}
                 {c.handle && c.handle !== c.name ? ` · ${c.handle}` : ""}
                 {" · "}
-                {c.status === "disconnected" && c.disconnectedAt ? `disconnected ${timeAgo(c.disconnectedAt)}` : `connected ${timeAgo(c.connectedAt)}`}
+                {c.status === "disconnected" && c.disconnectedAt ? `disconnected ${timeAgo(c.disconnectedAt)}` : `added ${timeAgo(c.connectedAt)}`}
                 {c.lastSyncAt ? ` · synced ${timeAgo(c.lastSyncAt)}` : ""}
               </p>
               {c.status === "error" && c.lastError && <p className="mt-1 text-[13px] text-bad" data-testid="channel-error">{c.lastError}</p>}
@@ -536,12 +583,14 @@ function ChannelList({ title, channels, canManage, onChange }: { title: string; 
                 <p className="mt-1 text-[13px] text-muted" data-testid="channel-payment-hint">Add a payment method in WhatsApp Manager so customers keep getting your replies. Meta bills your business directly.</p>
               )}
             </div>
-            {c.status === "active" && <Badge tone="ok"><IconCheckCircle className="h-3 w-3" aria-hidden />Connected</Badge>}
+            {c.status === "active" && !linkedPending && <Badge tone="ok"><IconCheckCircle className="h-3 w-3" aria-hidden />Connected</Badge>}
+            {c.status === "active" && linkedPending && <Badge tone="warn"><IconClock className="h-3 w-3" aria-hidden />{c.healthStatus === "logged_out" || c.healthStatus === "reconnect_required" ? "Reconnect needed" : "Waiting for scan"}</Badge>}
             {c.status === "error" && <Badge tone="bad"><IconWarning className="h-3 w-3" aria-hidden />Needs attention</Badge>}
             {c.status === "disconnected" && <Badge>Disconnected</Badge>}
             {canManage && c.status !== "disconnected" && <Button variant="ghost" size="sm" onClick={() => setConfirm(c)} aria-label={`Disconnect ${c.name}`}>Disconnect</Button>}
           </div>
-        ))}
+          );
+        })}
       </Card>
       <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} onConfirm={() => confirm && off.mutate(confirm.id)} busy={off.isPending}
         title={`Disconnect ${confirm?.name ?? "this channel"}?`} confirmLabel="Disconnect"

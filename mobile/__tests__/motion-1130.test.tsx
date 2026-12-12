@@ -233,10 +233,11 @@ describe("Liquid Glass surfaces, swipe hosts, and flagship feature richness", ()
     await t.unmount();
   });
 
-  it("renders Inbox quick filters + Ask AI and toggles filter state", async () => {
+  it("renders Inbox quick filters + Ask AI + Personal/Shared scope and toggles filter state", async () => {
     const Inbox = require("@/app/(tabs)/inbox").default;
     const i = await wrap(<Inbox />);
 
+    expect(await screen.findByTestId("mail-scope-tabs")).toBeTruthy();
     expect(await screen.findByTestId("inbox-filter-all")).toBeTruthy();
     expect(screen.getByTestId("inbox-ask-ai")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("inbox-filter-unread"));
@@ -246,7 +247,7 @@ describe("Liquid Glass surfaces, swipe hosts, and flagship feature richness", ()
     await i.unmount();
   });
 
-  it("renders Tasks Progress Ribbon, Chat WhatsApp Bridge & filter, and More Asymmetric Studio Hub", async () => {
+  it("renders Tasks Progress Ribbon, Chat Team/Customers segmented switcher, and More Studio Hub", async () => {
     const Tasks = require("@/app/(tabs)/tasks").default;
     const tk = await wrap(<Tasks />);
     expect(await screen.findByTestId("tasks-progress-ribbon")).toBeTruthy();
@@ -256,16 +257,20 @@ describe("Liquid Glass surfaces, swipe hosts, and flagship feature richness", ()
 
     const Chat = require("@/app/(tabs)/chat").default;
     const ch = await wrap(<Chat />);
-    expect(await screen.findByTestId("chat-whatsapp-bridge")).toBeTruthy();
+    expect(await screen.findByTestId("chat-segment-tabs")).toBeTruthy();
     expect(screen.getByTestId("chat-filter-input")).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId("chat-filter-input"), "general");
-    await fireEvent.press(screen.getByTestId("chat-whatsapp-bridge"));
+    await fireEvent.press(screen.getByText(/^Customers/));
+    expect(await screen.findByTestId("chat-provider-whatsapp")).toBeTruthy();
+    expect(screen.getByTestId("chat-provider-instagram")).toBeTruthy();
+    expect(screen.getByTestId("chat-provider-facebook")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("chat-customers-connect"));
     expect(mockPush).toHaveBeenCalledWith("/channels");
     await ch.unmount();
 
     const More = require("@/app/(tabs)/more").default;
     const mr = await wrap(<More />);
-    expect(await screen.findByTestId("more-channels-link")).toBeTruthy();
+    expect(await screen.findByTestId("more-inbox-link")).toBeTruthy();
     expect(screen.getByTestId("more-ask-link")).toBeTruthy();
     expect(screen.getByTestId("more-meetings-link")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("more-meetings-link"));

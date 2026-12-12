@@ -7,6 +7,10 @@ import { createEncryptedAuthStore } from "./crypto-store.mjs";
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_PER_MIN = 10;
+const HISTORY_MAX_CHATS = 30;
+const HISTORY_PER_CHAT = 5;
+const HISTORY_MAX_TOTAL = 120;
+const WEBHOOK_CHUNK_SIZE = 40;
 
 export function signHmac(secret, raw) {
   return `sha256=${crypto.createHmac("sha256", secret).update(raw, "utf8").digest("hex")}`;
@@ -37,6 +41,96 @@ export function formatPairingCode(raw) {
   const clean = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (clean.length === 8) return `${clean.slice(0, 4)}-${clean.slice(4)}`;
   return clean || String(raw || "").trim();
+}
+
+export function normalizeJid(jid) {
+  if (!jid || typeof jid !== "string") return "";
+  const at = jid.indexOf("@");
+  if (at <= 0) return jid.trim();
+  const local = jid.slice(0, at);
+  const domain = jid.slice(at + 1).trim();
+  if (domain === "s.whatsapp.net" || domain === "lid") {
+    return `${local.split(":")[0]}@${domain}`;
+  }
+  return `${local}@${domain}`;
+}
+
+export function pickChatJid(key) {
+  if (!key || typeof key !== "object") return "";
+  const primary = normalizeJid(key.remoteJid);
+  if (!primary) return "";
+  if (primary === "status@broadcast" || primary.endsWith("@broadcast") || primary.endsWith("@newsletter")) {
+    return "";
+  }
+  if (primary.endsWith("@lid") && typeof key.remoteJidAlt === "string") {
+    const alt = normalizeJid(key.remoteJidAlt);
+    if (alt.endsWith("@s.whatsapp.net")) return alt;
+  }
+  return primary;
+}
+
+function unwrapMessageNode(msg, depth = 0) {
+  if (!msg || typeof msg !== "object" || depth > 6) return null;
+  if (msg.ephemeralMessage?.message) return unwrapMessageNode(msg.ephemeralMessage.message, depth + 1);
+  if (msg.viewOnceMessage?.message) return unwrapMessageNode(msg.viewOnceMessage.message, depth + 1);
+  if (msg.viewOnceMessageV2?.message) return unwrapMessageNode(msg.viewOnceMessageV2.message, depth + 1);
+  if (msg.viewOnceMessageV2Extension?.message) return unwrapMessageNode(msg.viewOnceMessageV2Extension.message, depth + 1);
+  if (msg.documentWithCaptionMessage?.message) return unwrapMessageNode(msg.documentWithCaptionMessage.message, depth + 1);
+  if (msg.associatedChildMessage?.message) return unwrapMessageNode(msg.associatedChildMessage.message, depth + 1);
+  if (msg.editedMessage?.message) return unwrapMessageNode(msg.editedMessage.message, depth + 1);
+  if (msg.protocolMessage?.editedMessage) return unwrapMessageNode(msg.protocolMessage.editedMessage, depth + 1);
+  return msg;
+}
+
+/** Extracts clean kind and text from raw or wrapped Baileys message envelopes, skipping empty protocol frames. */
+export function extractMessagePayload(rawMsg) {
+  const m = unwrapMessageNode(rawMsg?.message ?? rawMsg);
+  if (!m) return null;
+  if (typeof m.conversation === "string" && m.conversation.trim()) {
+    return { kind: "text", text: m.conversation };
+  }
+  if (typeof m.extendedTextMessage?.text === "string" && m.extendedTextMessage.text.trim()) {
+    return { kind: "text", text: m.extendedTextMessage.text };
+  }
+  if (m.imageMessage) {
+    return { kind: "image", text: m.imageMessage.caption?.trim() || "[Photo]" };
+  }
+  if (m.videoMessage) {
+    return { kind: "video", text: m.videoMessage.caption?.trim() || "[Video]" };
+  }
+  if (m.documentMessage) {
+    const label = m.documentMessage.caption?.trim() || (m.documentMessage.fileName ? `[File: ${m.documentMessage.fileName}]` : "[File]");
+    return { kind: "document", text: label };
+  }
+  if (m.audioMessage) {
+    return { kind: "audio", text: "[Voice message]" };
+  }
+  if (m.stickerMessage) {
+    return { kind: "sticker", text: "[Sticker]" };
+  }
+  if (m.locationMessage || m.liveLocationMessage) {
+    const loc = m.locationMessage || m.liveLocationMessage;
+    return { kind: "location", text: loc.name?.trim() || loc.address?.trim() || "[Location]" };
+  }
+  if (m.contactMessage || m.contactsArrayMessage) {
+    const name = m.contactMessage?.displayName?.trim();
+    return { kind: "contacts", text: name ? `[Contact: ${name}]` : "[Contact]" };
+  }
+  const interactive =
+    m.templateButtonReplyMessage?.selectedDisplayText ||
+    m.buttonsResponseMessage?.selectedDisplayText ||
+    m.listResponseMessage?.title;
+  if (typeof interactive === "string" && interactive.trim()) {
+    return { kind: "text", text: interactive.trim() };
+  }
+  return null;
+}
+
+export function extractTimestampMs(rawTs) {
+  if (rawTs == null) return Date.now();
+  const n = typeof rawTs === "object" && typeof rawTs.toNumber === "function" ? rawTs.toNumber() : Number(rawTs);
+  if (!Number.isFinite(n) || n <= 0) return Date.now();
+  return n > 1e12 ? n : n * 1000;
 }
 
 function safeChannelDir(authRoot, channelId) {
@@ -84,19 +178,28 @@ export function createBridgeServer(opts = {}) {
   }
 
   async function forwardEvent(session, payload) {
-    if (!session.webhookUrl || !session.channelId || !session.bridgeSecret) return;
+    if (!session.webhookUrl || !session.channelId || !session.bridgeSecret) return { ok: false, status: 0 };
     const body = JSON.stringify({ channelId: session.channelId, leaseEpoch: session.leaseEpoch, ...payload });
-    const res = await fetch(session.webhookUrl, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-multies-bridge-signature": signHmac(session.bridgeSecret, body),
-      },
-      body,
-    });
-    if (res.status === 409) {
-      session.state = "stale_lease_paused";
-      console.error(`Bridge lease_epoch rejected by Multies server (409) for ${session.channelId}.`);
+    try {
+      const res = await fetch(session.webhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-multies-bridge-signature": signHmac(session.bridgeSecret, body),
+        },
+        body,
+      });
+      if (res.status === 409) {
+        session.state = "stale_lease_paused";
+        console.error(`[bridge] lease_epoch rejected by server (409) for ${session.channelId}`);
+      } else if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        console.error(`[bridge] webhook failed for ${session.channelId}: HTTP ${res.status} ${errText.slice(0, 200)}`);
+      }
+      return { ok: res.ok, status: res.status };
+    } catch (err) {
+      console.error(`[bridge] webhook request error for ${session.channelId}:`, err?.message || err);
+      return { ok: false, status: 0 };
     }
   }
 
@@ -127,7 +230,7 @@ export function createBridgeServer(opts = {}) {
     session._readyDone = false;
   }
 
-  async function waitForReady(session, maxMs = 4000) {
+  async function waitForReady(session, maxMs = 4500) {
     if (skipBaileys || session.latestQr || session.state === "connected") return;
     if (!session.readyPromise) return;
     await Promise.race([
@@ -136,87 +239,252 @@ export function createBridgeServer(opts = {}) {
     ]);
   }
 
+  function recordContactName(session, jid, name) {
+    const cleanJid = normalizeJid(jid);
+    const cleanName = typeof name === "string" ? name.trim() : "";
+    if (!cleanJid || !cleanName || cleanName === cleanJid) return;
+    if (session.contactCache.size > 2000) session.contactCache.clear();
+    session.contactCache.set(cleanJid, cleanName);
+  }
+
+  async function resolveGroupMeta(session, sock, groupJid) {
+    const cached = session.groupCache.get(groupJid);
+    if (cached) return cached;
+    if (!sock || typeof sock.groupMetadata !== "function") return null;
+    try {
+      const meta = await Promise.race([
+        sock.groupMetadata(groupJid),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
+      if (!meta) return null;
+      const participants = Array.isArray(meta.participants)
+        ? meta.participants.slice(0, 100).map((p) => {
+            const pid = normalizeJid(p.id);
+            return { id: pid, name: session.contactCache.get(pid) ?? null };
+          })
+        : null;
+      const info = { subject: meta.subject || null, participants };
+      if (session.groupCache.size > 500) session.groupCache.clear();
+      session.groupCache.set(groupJid, info);
+      return info;
+    } catch {
+      return null;
+    }
+  }
+
+  async function mapBaileysMessage(session, sock, m, originOverride) {
+    const jid = pickChatJid(m.key);
+    if (!jid) return null;
+    const extracted = extractMessagePayload(m);
+    if (!extracted) return null;
+    const isGroup = jid.endsWith("@g.us");
+    if (!isGroup && m.pushName && !m.key?.fromMe) {
+      recordContactName(session, jid, m.pushName);
+    }
+    const senderRaw = m.key?.participantAlt || m.key?.participant || (m.key?.fromMe ? session.handle || "self" : jid);
+    const senderJid = normalizeJid(senderRaw);
+    if (m.pushName && senderJid && !m.key?.fromMe) {
+      recordContactName(session, senderJid, m.pushName);
+    }
+    const groupMeta = isGroup ? await resolveGroupMeta(session, sock, jid) : null;
+    const isLid = jid.endsWith("@lid");
+    const contactName = isGroup
+      ? null
+      : session.contactCache.get(jid) || m.pushName || (isLid ? null : extractPhoneHandle(jid)) || null;
+    const senderName = m.pushName || session.contactCache.get(senderJid) || null;
+    const dir = m.key?.fromMe ? "out" : "in";
+    return {
+      externalId: m.key?.id || crypto.randomUUID(),
+      from: jid,
+      contactName,
+      groupName: isGroup ? groupMeta?.subject || session.contactCache.get(jid) || null : null,
+      participants: isGroup ? groupMeta?.participants || null : null,
+      participantCount: isGroup && groupMeta?.participants ? groupMeta.participants.length : null,
+      isGroup,
+      direction: dir,
+      origin: originOverride || (dir === "out" ? "bridge_out" : "bridge_in"),
+      kind: extracted.kind,
+      senderExternalId: senderJid,
+      senderName,
+      text: extracted.text,
+      timestamp: new Date(extractTimestampMs(m.messageTimestamp)).toISOString(),
+    };
+  }
+
   async function bootSessionSocket(session) {
     if (skipBaileys) {
       session.state = session.state === "connected" ? "connected" : "standby";
       return;
     }
-    if (session.sock) return;
-    resetReadyPromise(session);
-    const sessionDir = safeChannelDir(authRoot, session.channelId);
-    const encStore = createEncryptedAuthStore(sessionDir, masterKey);
-    const baileys = await import("@whiskeysockets/baileys");
-    const { makeWASocket, DisconnectReason, useMultiFileAuthState, Browsers, fetchLatestBaileysVersion } = baileys;
-    const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
-    const { version } = typeof fetchLatestBaileysVersion === "function"
-      ? await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
-      : { version: undefined };
-
-    const sock = makeWASocket({
-      auth: state,
-      printQRInTerminal: false,
-      logger: createSilentLogger(),
-      browser: Browsers?.macOS?.("Chrome") ?? ["macOS", "Chrome", "128.0.0"],
-      ...(version ? { version } : {}),
-    });
-    session.sock = sock;
-
-    sock.ev.on("creds.update", async () => {
-      await saveCreds();
-      encStore.set("epoch", { leaseEpoch: session.leaseEpoch, updatedAt: Date.now() });
-    });
-
-    sock.ev.on("connection.update", (u) => {
-      if (u.qr) {
-        session.latestQr = u.qr;
-        session.state = "qr_ready";
-        session._resolveReady?.();
+    if (session.sock || session.booting || session.closed) return;
+    session.booting = true;
+    try {
+      resetReadyPromise(session);
+      const sessionDir = safeChannelDir(authRoot, session.channelId);
+      const encStore = createEncryptedAuthStore(sessionDir, masterKey);
+      const baileys = await import("@whiskeysockets/baileys");
+      const makeSocket = baileys.makeWASocket ?? baileys.default;
+      const {
+        DisconnectReason,
+        useMultiFileAuthState: loadMultiFileAuthState,
+        Browsers,
+        fetchLatestWaWebVersion,
+        fetchLatestBaileysVersion,
+      } = baileys;
+      const { state, saveCreds } = await loadMultiFileAuthState(sessionDir);
+      let version;
+      if (typeof fetchLatestWaWebVersion === "function") {
+        const latest = await fetchLatestWaWebVersion({}).catch(() => ({ version: undefined }));
+        version = latest?.version;
+      } else if (typeof fetchLatestBaileysVersion === "function") {
+        const latest = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+        version = latest?.version;
       }
-      if (u.connection === "open") {
-        session.latestQr = null;
-        session.pairingCode = null;
-        session.state = "connected";
-        session._resolveReady?.();
-        const handle = extractPhoneHandle(sock.user?.id);
-        if (handle) session.handle = handle;
-        persistRegistry();
-        void forwardEvent(session, { healthStatus: "connected", ...(session.handle ? { handle: session.handle } : {}), messages: [] });
-      } else if (u.connection === "close") {
-        session.sock = null;
-        const code = u.lastDisconnect?.error?.output?.statusCode;
-        const loggedOut = code === DisconnectReason.loggedOut;
-        session.state = loggedOut ? "logged_out" : "reconnecting";
-        session._resolveReady?.();
-        if (!loggedOut && !session.closed) {
-          setTimeout(() => void bootSessionSocket(session), 5000);
-        }
-      }
-    });
 
-    sock.ev.on("messages.upsert", (ev) => {
-      const messages = (ev.messages ?? []).map((m) => {
-        const jid = m.key?.remoteJid || "";
-        const isGroup = jid.endsWith("@g.us");
-        const text =
-          m.message?.conversation ||
-          m.message?.extendedTextMessage?.text ||
-          m.message?.imageMessage?.caption ||
-          "";
-        return {
-          externalId: m.key?.id || crypto.randomUUID(),
-          from: jid,
-          contactName: isGroup ? null : m.pushName || null,
-          groupName: isGroup ? jid : null,
-          isGroup,
-          direction: m.key?.fromMe ? "out" : "in",
-          senderExternalId: m.key?.participant || (m.key?.fromMe ? "self" : jid),
-          senderName: m.pushName || null,
-          text,
-          timestamp: new Date(Number(m.messageTimestamp || Date.now() / 1000) * 1000).toISOString(),
-        };
+      const sock = makeSocket({
+        auth: state,
+        logger: createSilentLogger(),
+        browser: Browsers?.macOS?.("Chrome") ?? ["Multies", "Chrome", "130.0.0"],
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+        ...(version ? { version } : {}),
       });
-      if (messages.length) void forwardEvent(session, { healthStatus: "connected", messages });
-    });
+      session.sock = sock;
+
+      sock.ev.on("creds.update", () => {
+        session.credsSaving = Promise.resolve()
+          .then(() => saveCreds())
+          .then(() => {
+            encStore.set("epoch", { leaseEpoch: session.leaseEpoch, updatedAt: Date.now() });
+          })
+          .catch((err) => {
+            console.error(`[bridge] creds save error for ${session.channelId}:`, err?.message || err);
+          });
+      });
+
+      sock.ev.on("contacts.upsert", (contacts) => {
+        for (const c of contacts || []) {
+          recordContactName(session, c.id, c.name || c.notify || c.verifiedName);
+        }
+      });
+
+      sock.ev.on("contacts.update", (updates) => {
+        for (const c of updates || []) {
+          recordContactName(session, c.id, c.name || c.notify || c.verifiedName);
+        }
+      });
+
+      sock.ev.on("connection.update", async (u) => {
+        if (session.sock !== sock) return;
+        if (u.qr) {
+          session.latestQr = u.qr;
+          session.state = "qr_ready";
+          console.log(`[bridge] ${session.channelId} qr_ready`);
+          session._resolveReady?.();
+        }
+        if (u.connection === "open") {
+          session.latestQr = null;
+          session.pairingCode = null;
+          session.state = "connected";
+          const handle = extractPhoneHandle(sock.user?.id);
+          if (handle) session.handle = handle;
+          persistRegistry();
+          session._resolveReady?.();
+          console.log(`[bridge] ${session.channelId} connected (${session.handle || "unknown"})`);
+          void forwardEvent(session, {
+            healthStatus: "connected",
+            ...(session.handle ? { handle: session.handle } : {}),
+            messages: [],
+          });
+        } else if (u.connection === "close") {
+          session.sock = null;
+          const code = u.lastDisconnect?.error?.output?.statusCode;
+          const loggedOut = code === DisconnectReason?.loggedOut;
+          const restartRequired = code === DisconnectReason?.restartRequired;
+          session.state = loggedOut ? "logged_out" : "reconnecting";
+          session._resolveReady?.();
+          console.log(`[bridge] ${session.channelId} closed code=${code ?? "unknown"} restart=${restartRequired} loggedOut=${loggedOut}`);
+          if (loggedOut) {
+            const dir = safeChannelDir(authRoot, session.channelId);
+            if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+            void forwardEvent(session, { healthStatus: "logged_out", messages: [] });
+          } else if (!session.closed) {
+            try {
+              await session.credsSaving;
+            } catch {
+              /* ignore */
+            }
+            const delayMs = restartRequired ? 100 : 2500;
+            setTimeout(() => void bootSessionSocket(session), delayMs);
+          }
+        }
+      });
+
+      sock.ev.on("messaging-history.set", async (ev) => {
+        for (const c of ev.contacts || []) {
+          recordContactName(session, c.id, c.name || c.notify || c.verifiedName);
+        }
+        for (const ch of ev.chats || []) {
+          recordContactName(session, ch.id, ch.name || ch.subject);
+        }
+        const byChat = new Map();
+        for (const m of ev.messages || []) {
+          const jid = pickChatJid(m.key);
+          if (!jid) continue;
+          if (!extractMessagePayload(m)) continue;
+          const ts = extractTimestampMs(m.messageTimestamp);
+          const list = byChat.get(jid) || [];
+          list.push({ m, ts });
+          byChat.set(jid, list);
+        }
+        const chatsSorted = [...byChat.entries()]
+          .map(([jid, entries]) => {
+            entries.sort((a, b) => a.ts - b.ts);
+            const tail = entries.slice(-HISTORY_PER_CHAT);
+            return { jid, latestTs: tail[tail.length - 1]?.ts ?? 0, entries: tail };
+          })
+          .sort((a, b) => b.latestTs - a.latestTs)
+          .slice(0, HISTORY_MAX_CHATS);
+
+        const mapped = [];
+        for (const chat of chatsSorted) {
+          for (const entry of chat.entries) {
+            if (mapped.length >= HISTORY_MAX_TOTAL) break;
+            const out = await mapBaileysMessage(session, sock, entry.m, "history");
+            if (out) mapped.push(out);
+          }
+          if (mapped.length >= HISTORY_MAX_TOTAL) break;
+        }
+        if (!mapped.length) return;
+        console.log(`[bridge] ${session.channelId} history sync batch=${mapped.length}`);
+        for (let i = 0; i < mapped.length; i += WEBHOOK_CHUNK_SIZE) {
+          await forwardEvent(session, {
+            healthStatus: "connected",
+            ...(session.handle ? { handle: session.handle } : {}),
+            messages: mapped.slice(i, i + WEBHOOK_CHUNK_SIZE),
+          });
+        }
+      });
+
+      sock.ev.on("messages.upsert", async (ev) => {
+        const origin = ev.type === "append" ? "history" : undefined;
+        const mapped = [];
+        for (const m of ev.messages ?? []) {
+          const out = await mapBaileysMessage(session, sock, m, origin);
+          if (out) mapped.push(out);
+        }
+        if (mapped.length) {
+          console.log(`[bridge] ${session.channelId} upsert type=${ev.type} count=${mapped.length}`);
+          void forwardEvent(session, {
+            healthStatus: "connected",
+            ...(session.handle ? { handle: session.handle } : {}),
+            messages: mapped,
+          });
+        }
+      });
+    } finally {
+      session.booting = false;
+    }
   }
 
   function ensureSession(rec) {
@@ -232,7 +500,11 @@ export function createBridgeServer(opts = {}) {
         pairingCode: null,
         state: skipBaileys ? "standby" : "starting",
         sock: null,
+        booting: false,
+        credsSaving: Promise.resolve(),
         sendTimestamps: [],
+        contactCache: new Map(),
+        groupCache: new Map(),
         closed: false,
       };
       sessions.set(rec.channelId, s);
@@ -240,6 +512,7 @@ export function createBridgeServer(opts = {}) {
       if (rec.bridgeSecret) s.bridgeSecret = rec.bridgeSecret;
       if (rec.webhookUrl) s.webhookUrl = rec.webhookUrl;
       if (typeof rec.leaseEpoch === "number" && rec.leaseEpoch > s.leaseEpoch) s.leaseEpoch = rec.leaseEpoch;
+      s.closed = false;
     }
     return s;
   }
@@ -255,7 +528,7 @@ export function createBridgeServer(opts = {}) {
     if (!session.sock) {
       await bootSessionSocket(session);
     }
-    await waitForReady(session, 4000);
+    await waitForReady(session, 4500);
     if (!session.sock || typeof session.sock.requestPairingCode !== "function") {
       return { error: "pairing_unavailable", status: 503 };
     }
@@ -361,10 +634,14 @@ export function createBridgeServer(opts = {}) {
         if (!channelId || !bridgeSecret) {
           return sendJson(422, { error: "channelId_and_secret_required" });
         }
+        const existing = sessions.get(channelId);
+        if (existing && (parsed.reset === true || existing.state === "logged_out" || existing.state === "stale_lease_paused")) {
+          await closeAndDeleteSession(channelId);
+        }
         const session = ensureSession({ channelId, bridgeSecret, webhookUrl, leaseEpoch });
         persistRegistry();
         await bootSessionSocket(session);
-        await waitForReady(session, 4000);
+        await waitForReady(session, 4500);
         if (parsed.phoneNumber) {
           const codeRes = await requestCodeForSession(session, parsed.phoneNumber);
           if (codeRes.error) return sendJson(codeRes.status, { error: codeRes.error });
@@ -391,6 +668,10 @@ export function createBridgeServer(opts = {}) {
         if (req.method === "GET" && action === "qr") {
           if (!verifySessionReadAuth(req, session, `GET:${url.pathname}`)) {
             return sendJson(401, { error: "invalid_signature" });
+          }
+          if (session.state !== "connected" && !session.sock && !session.booting && session.state !== "logged_out") {
+            void bootSessionSocket(session);
+            await waitForReady(session, 3500);
           }
           return sendJson(200, {
             channelId: session.channelId,

@@ -106,7 +106,7 @@ const NATIVE: Record<string, string> = {
   "/app/automations/runs": "/runs", "/app/activity": "/notifications", "/app/settings": "/settings",
   // M3 (1.10.11): new app screens, and web pages an existing app screen already covers.
   "/app/people": "/people", "/app/goals": "/goals", "/app/forms": "/forms", "/app/time": "/time", "/app/automations": "/automations",
-  "/app/triage": "/notifications", "/app/inbox": "/inbox", "/app/tools/convert": "/tools",
+  "/app/triage": "/notifications", "/app/inbox": "/inbox?scope=shared", "/app/tools/convert": "/tools",
   "/app/social/inbox": "/social?tab=inbox", "/app/social/posts": "/social?tab=posts", "/app/social/new": "/social?tab=new", "/app/social/accounts": "/social?tab=accounts",
   "/app/mailboxes": "/email-setup",
   "/app/settings/mail": "/mail-settings", "/app/settings/mailboxes": "/email-setup",
@@ -238,7 +238,7 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
     out.push({ to: "/app/templates", label: "Templates", icon: "templates" });
   }
   if (sectionId === "mail") {
-    if (on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "One inbox", icon: "inbox" });
+    if (on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "Inbox", icon: "inbox" });
     if (on("helpdesk")) out.push({ to: "/app/inbox/helpdesk", label: "Helpdesk", icon: "help" });
   }
   if (sectionId === "dashboards") {

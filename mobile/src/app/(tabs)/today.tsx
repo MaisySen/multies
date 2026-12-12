@@ -128,9 +128,10 @@ export default function Today() {
         {/* Interactive Priority Triage Capsules (liquid-glass single row instead of rigid stat grid) */}
         <MotionEntrance index={1}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ts.triageStrip}>
-            <PulseCell testID="today-mail" dot={colors.brand} value={b.inbox} label="Unread Mail" onPress={() => go("/inbox")} />
+            <PulseCell testID="today-one-inbox" dot={colors.brand} value={b.inbox + b.chat} label="Inbox" onPress={() => go("/one-inbox")} />
+            <PulseCell testID="today-mail" dot={colors.brand} value={b.inbox} label="Mail" onPress={() => go("/inbox")} />
             {FEATURES.tasks
-              ? <PulseCell testID="today-tasks" dot={colors.warn} value={b.tasks} label="Due Tasks" onPress={() => go("/tasks")} />
+              ? <PulseCell testID="today-tasks" dot={colors.warn} value={b.tasks} label="Tasks" onPress={() => go("/tasks")} />
               : <PulseCell testID="today-tasks" dot={colors.ok} value={b.approvals} label="Reviews" onPress={() => go("/review")} />}
             <PulseCell testID="today-mentions" dot={scheme === "dark" ? "#A78BFA" : "#6D28D9"} value={b.mentions} label="Mentions" onPress={() => go("/chat")} />
             {FEATURES.tasks

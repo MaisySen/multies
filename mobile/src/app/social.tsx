@@ -32,7 +32,7 @@ import { shortDate } from "@/lib/format";
 
 const TABS: { id: SocialTab; label: string }[] = [
   { id: "posts", label: "Posts" },
-  { id: "inbox", label: "Inbox" },
+  { id: "inbox", label: "Comments" },
   { id: "new", label: "New post" },
   { id: "accounts", label: "Accounts" },
   { id: "library", label: "Library" },

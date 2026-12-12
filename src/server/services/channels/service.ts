@@ -169,10 +169,22 @@ const parseParticipants = (raw: string | null | undefined): Array<{ id: string; 
   } catch { return []; }
 };
 
+function cleanContactName(rawName: string | null | undefined, externalId: string, isGroup: boolean): string {
+  const name = rawName?.trim() || "";
+  if (name && !name.includes("@")) return name;
+  if (isGroup || externalId.endsWith("@g.us")) {
+    return name && !name.endsWith("@g.us") ? name : "WhatsApp Group";
+  }
+  if (externalId.endsWith("@lid")) return "WhatsApp Contact";
+  const at = externalId.indexOf("@");
+  const local = (at > 0 ? externalId.slice(0, at) : externalId).split(":")[0]?.replace(/\D/g, "");
+  return local ? `+${local}` : externalId;
+}
+
 function summarize(c: ConvRow, provider: ChannelRow["provider"], names: Map<string, string>): ConversationSummary {
   const participants = parseParticipants(c.participantsJson);
   return {
-    id: c.id, channelId: c.channelId, provider, contactName: c.contactName || c.contactExternalId, contactHandle: c.contactExternalId,
+    id: c.id, channelId: c.channelId, provider, contactName: cleanContactName(c.contactName, c.contactExternalId, !!c.isGroup), contactHandle: c.contactExternalId,
     snippet: c.snippet, lastMessageAt: c.lastMessageAt.toISOString(), lastInboundAt: c.lastInboundAt ? c.lastInboundAt.toISOString() : null,
     unreadCount: c.unreadCount, status: c.status,
     assignee: c.assigneeUserId ? { userId: c.assigneeUserId, name: names.get(c.assigneeUserId) ?? "Teammate" } : null,
@@ -250,7 +262,8 @@ export async function conversationDetail(deps: Deps, a: AuthContext, id: string)
   const names = await namesOf(deps, [c.assigneeUserId, ...msgs.map((m) => m.sentByUserId)], msgs.map((m) => m.sentByAgentId));
   return {
     conversation: summarize(c, ch.provider, names), channel: summarizeChannel(ch),
-    messages: msgs.map((m) => toMessage(m, names)), window: replyWindow(c.lastInboundAt, deps.now()),
+    messages: msgs.map((m) => toMessage(m, names)),
+    window: ch.bridgeMode === "linked_device" ? { open: true, closesAt: null } : replyWindow(c.lastInboundAt, deps.now()),
   };
 }
 

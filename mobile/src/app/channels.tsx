@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Badge, Button, EmptyState, Field, Icon, Loading } from "@/components/ui";
 import { GlassSurface, LuminousBadge } from "@/components/aurora";
 import { AnimatedSegmented, IconFrame, MotionEntrance, MotionSheet, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
+import { BrandTile } from "@/components/brand-icons";
 import { ScreenHeader } from "@/components/m3-ui";
 import { m4s } from "@/components/m4-ui";
 import { MobileQrCode } from "@/components/qr-code";
@@ -61,26 +62,36 @@ export default function ChannelsScreen() {
   const pendingLinked = linkedChannels.find((c) => c.healthStatus !== "connected");
   const targetChannelId = activeBridgeId ?? pendingLinked?.id;
   const targetChannel = activeChannels.find((c) => c.id === targetChannelId);
-  const needsPolling = connectOpen && !!targetChannelId && targetChannel?.healthStatus !== "connected";
-  const qrPoll = useBridgeQr(targetChannelId, needsPolling);
+  const pollChannelId = targetChannelId ?? (mode !== "sample" ? linkedChannels[0]?.id : undefined);
+  const needsPolling = connectOpen && !!pollChannelId && (mode !== "sample" || targetChannel?.healthStatus !== "connected");
+  const qrPoll = useBridgeQr(pollChannelId, needsPolling);
 
   useEffect(() => {
-    if (targetChannelId && qrPoll.data?.healthStatus === "connected" && connectedNotifiedRef.current !== targetChannelId) {
+    if (pollChannelId && qrPoll.data?.healthStatus === "connected" && targetChannelId && targetChannel?.healthStatus !== "connected" && connectedNotifiedRef.current !== targetChannelId) {
       connectedNotifiedRef.current = targetChannelId;
       success();
       setManualPairingCode(null);
       setManualQr(null);
+      setConnectOpen(false);
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+      void listQ.refetch();
+      void statusQ.refetch();
+    } else if (pollChannelId && !targetChannelId && qrPoll.data && qrPoll.data.healthStatus !== "connected" && qrPoll.data.healthStatus !== "ok") {
+      connectedNotifiedRef.current = null;
       void qc.invalidateQueries({ queryKey: ["channels"] });
     }
-  }, [targetChannelId, qrPoll.data?.healthStatus, qc]);
+  }, [pollChannelId, targetChannelId, targetChannel?.healthStatus, qrPoll.data, qc, listQ, statusQ]);
 
+  const pairedChannels = activeChannels.filter((c) => c.bridgeMode !== "linked_device" || c.healthStatus === "connected" || c.healthStatus === "ok");
+  const pairedCount = pairedChannels.length;
   const activeCount = activeChannels.length;
   const canManage = statusQ.data?.canManage ?? true;
   const isManaged = statusQ.data?.bridgeManaged ?? mode === "sample";
   const isMockBridge = !!statusQ.data?.bridgeMock || mode === "sample";
   const needsCustomUrl = !isManaged && !isMockBridge;
   const pairingCode = manualPairingCode || qrPoll.data?.pairingCode || null;
-  const liveQr = qrPoll.data?.qrData || manualQr || qrPoll.data?.qrToken || null;
+  const rawQr = qrPoll.data?.qrData || manualQr || (isMockBridge ? qrPoll.data?.qrToken : null) || null;
+  const liveQr = rawQr && !rawQr.startsWith("multies-bridge://") ? rawQr : null;
 
   const openConnect = () => {
     tick();
@@ -190,9 +201,13 @@ export default function ChannelsScreen() {
       />
 
       <View style={st.subRow}>
-        <View style={[st.statusDot, { backgroundColor: activeCount ? colors.ok : colors.subtle }]} />
+        <View style={[st.statusDot, { backgroundColor: pairedCount ? colors.ok : activeCount ? colors.warn : colors.subtle }]} />
         <Text style={st.subtitle}>
-          {activeCount ? `${activeCount} active channel${activeCount === 1 ? "" : "s"}` : "Link personal or Business WhatsApp"}
+          {pairedCount
+            ? `${pairedCount} paired WhatsApp line${pairedCount === 1 ? "" : "s"}${pairedChannels[0]?.handle ? ` · ${pairedChannels[0].handle}` : ""}`
+            : activeCount
+              ? "Waiting for QR scan or 8-digit pairing code"
+              : "Link personal or Business WhatsApp"}
         </Text>
       </View>
 
@@ -223,9 +238,9 @@ export default function ChannelsScreen() {
         <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}>
           <EmptyState
             icon="message-circle"
-            title="No conversations yet"
-            body="Link your WhatsApp number right here, and incoming 1:1 and group chats will stream into this inbox."
-            action={canManage ? <Button label="Connect WhatsApp" icon="message-circle" onPress={openConnect} testID="channels-empty-connect-btn" /> : undefined}
+            title={pairedCount ? "WhatsApp is paired" : "No conversations yet"}
+            body={pairedCount ? "Your recent chats and incoming WhatsApp messages sync here automatically. Pull down to refresh." : "Link your WhatsApp number right here, and incoming 1:1 and group chats will stream into this inbox."}
+            action={canManage ? <Button label={pairedCount ? "Manage WhatsApp" : "Connect WhatsApp"} icon="message-circle" onPress={openConnect} testID="channels-empty-connect-btn" /> : undefined}
           />
         </View>
       ) : (
@@ -245,9 +260,15 @@ export default function ChannelsScreen() {
                 style={({ pressed }) => [st.row, idx < convs.length - 1 && st.sep, pressed && { backgroundColor: colors.hover }]}
               >
                 {c.isGroup ? (
-                  <IconFrame icon="users" tone="ok" size={40} />
+                  <View style={{ position: "relative" }}>
+                    <IconFrame icon="users" tone="ok" size={40} />
+                    <BrandTile brand={c.provider} size={16} rounded="full" style={{ position: "absolute", right: -2, bottom: -2, borderWidth: 1.5, borderColor: colors.surface }} />
+                  </View>
                 ) : (
-                  <Avatar name={c.contactName} size={40} />
+                  <View style={{ position: "relative" }}>
+                    <Avatar name={c.contactName} size={40} />
+                    <BrandTile brand={c.provider} size={16} rounded="full" style={{ position: "absolute", right: -2, bottom: -2, borderWidth: 1.5, borderColor: colors.surface }} />
+                  </View>
                 )}
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={st.titleRow}>
@@ -375,12 +396,19 @@ export default function ChannelsScreen() {
                   <Text style={[font.small, { color: colors.muted, textAlign: "center" }]}>
                     Open WhatsApp on your phone &gt; Linked Devices &gt; Link a Device &gt; Scan this QR code.
                   </Text>
+                  <Button
+                    label="Refresh QR"
+                    icon="refresh-cw"
+                    variant="secondary"
+                    loading={qrPoll.isFetching}
+                    onPress={() => void qrPoll.refetch()}
+                  />
                 </>
               ) : (
                 <Button
-                  label="Generate QR code"
+                  label={targetChannelId ? "Load QR code" : "Generate QR code"}
                   icon="zap"
-                  loading={connectBusy}
+                  loading={connectBusy || qrPoll.isFetching}
                   onPress={() => void handleGenerateQr()}
                   testID="wa-generate-qr-btn"
                 />

@@ -29,6 +29,7 @@ import { GET_THE_APP } from "@/shared/get-the-app";
 import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
 import { useConfig } from "@/web/lib/queries";
 import { ProviderTile, useChannelsStatus } from "./channels-ui";
+import { BrandTile } from "@/web/components/ui/brand-icons";
 
 // R82F (MB-279, MB-280): the two older panes load only when their tab opens, so the Apps tab stays light.
 const MailAccounts = lazyPage(() => import("./connections"), "ConnectionsSettings", { quiet: true });
@@ -97,11 +98,15 @@ export function useCatalog(wantAll: boolean) {
   };
 }
 
-/** App logo through our own origin, with the first letter as a stand in while it loads or when there is none. */
+const SVG_BRANDS = new Set([
+  "whatsapp", "instagram", "facebook", "messenger", "linkedin", "twitter", "x",
+  "youtube", "tiktok", "threads", "reddit", "pinterest", "gmail", "outlook",
+]);
+
+/** App logo: official crisp vector SVG for social/messaging/mail brands, otherwise first-party proxy image. */
 export function AppLogo({ slug, name, size = "md" }: { slug: string; name: string; size?: "sm" | "md" | "lg" }) {
   const [failed, setFailed] = useState(false);
-  // R82F (MB-280): a logo is fetched only when its card is about to show (the browser's own lazy loading starts
-  // thousands of pixels early on a slow connection, which fetched every logo on the page at once).
+  const norm = slug.trim().toLowerCase();
   const box = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -112,6 +117,10 @@ export function AppLogo({ slug, name, size = "md" }: { slug: string; name: strin
     io.observe(el);
     return () => io.disconnect();
   }, [near]);
+  if (SVG_BRANDS.has(norm)) {
+    const sz = size === "sm" ? "sm" : size === "lg" ? "lg" : "md";
+    return <BrandTile brand={norm} size={sz} />;
+  }
   const dims = size === "sm" ? "h-7 w-7 rounded-md text-[12px]" : size === "lg" ? "h-12 w-12 rounded-xl text-lg" : "h-10 w-10 rounded-lg text-[15px]";
   const px = size === "sm" ? 28 : size === "lg" ? 48 : 40;
   return (
@@ -501,29 +510,41 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
         <div className="grid gap-3 sm:grid-cols-2">
           {config.data?.chatChannels && (() => {
             const activeWa = (channelsInfo.data?.channels ?? []).filter((c) => c.status === "active");
+            const pairedWa = activeWa.filter((c) => c.bridgeMode !== "linked_device" || c.healthStatus === "connected" || c.healthStatus === "ok");
             return (
-              <Card className="flex items-center justify-between gap-3 p-4 sm:col-span-2" data-testid="apps-whatsapp-card">
+              <Card className="flex flex-wrap items-center justify-between gap-3 p-4 sm:col-span-2" data-testid="apps-whatsapp-card">
                 <div className="flex min-w-0 items-center gap-3">
                   <ProviderTile provider="whatsapp" />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[15px] font-medium">WhatsApp &amp; Channels</p>
-                      {activeWa.length > 0 ? (
-                        <Badge tone="ok" dot>{activeWa.length} connected</Badge>
+                      {pairedWa.length > 0 ? (
+                        <Badge tone="ok" dot>{pairedWa.length} connected</Badge>
+                      ) : activeWa.length > 0 ? (
+                        <Badge tone="warn" dot>Waiting for scan</Badge>
                       ) : (
                         <Badge tone="brand">10-sec setup</Badge>
                       )}
                     </div>
                     <p className="text-[13px] text-muted">
-                      {activeWa.length > 0
-                        ? activeWa.map((c) => c.handle || c.name).join(", ")
-                        : "Connect personal or Business WhatsApp via QR scan or 8-digit phone code, right in your shared inbox."}
+                      {pairedWa.length > 0
+                        ? pairedWa.map((c) => c.handle || c.name).join(", ")
+                        : activeWa.length > 0
+                          ? "Finish QR scan or enter pairing code."
+                          : "QR scan or 8-digit phone code, right inside Chat."}
                     </p>
                   </div>
                 </div>
-                <Link to="/app/settings/channels" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
-                  {activeWa.length > 0 ? "Manage" : "Connect WhatsApp"}
-                </Link>
+                <div className="flex shrink-0 items-center gap-2">
+                  {pairedWa.length > 0 && (
+                    <Link to="/app/chat?tab=customers" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                      Open chats
+                    </Link>
+                  )}
+                  <Link to="/app/settings/channels" className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover">
+                    {pairedWa.length > 0 ? "Manage" : activeWa.length > 0 ? "Finish setup" : "Connect WhatsApp"}
+                  </Link>
+                </div>
               </Card>
             );
           })()}

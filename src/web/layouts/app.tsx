@@ -108,7 +108,7 @@ const nav: NavItem[] = [
   { to: "/app/templates", label: "Project templates", icon: IconTemplate, group: "work" },
   { to: "/app/automations", label: "Automations", icon: IconZap, group: "work" },
   { to: "/app/mail", label: "Mail", icon: IconInbox, group: "mail" },
-  { to: "/app/inbox", label: "Shared inbox", icon: IconChats, group: "mail" },
+  { to: "/app/inbox", label: "Shared", icon: IconChats, group: "mail" },
   { to: "/app/mailboxes", label: "Mailboxes", icon: IconTeam, group: "mail" },
   { to: "/app/domains", label: "Domains", icon: IconGlobe, group: "mail" },
   { to: "/app/deliverability", label: "Deliverability", icon: IconShieldCheck, group: "mail" },
@@ -135,7 +135,7 @@ const withTools = (items: NavItem[], files = false): NavItem[] => items.flatMap(
 
 /** The booking page sits under Meetings when the server has scheduling switched on. */
 /** TD6: One inbox sits above Notifications in the phone drawer while INBOX_TD6 is on. */
-const withOneInbox = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/notifications" ? [{ to: ONE_INBOX_PATH, label: "One inbox", icon: IconLayers, group: "work" as const }, n] : [n])) : items);
+const withOneInbox = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/notifications" ? [{ to: ONE_INBOX_PATH, label: "Inbox", icon: IconLayers, group: "work" as const }, n] : [n])) : items);
 const withWorkspaceAi = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/agents" ? [{ to: "/app/ai", label: "Workspace AI", icon: IconAgent, group: "work" as const }, n] : [n])) : items);
 const withScheduling: NavItem[] = nav.flatMap((n) => (n.to === "/app/meetings" ? [n, { to: "/app/scheduling", label: "Booking page", icon: IconCalendarClock, group: "work" as const }] : [n]));
 

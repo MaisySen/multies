@@ -10,10 +10,15 @@ import { useChannelThread, useSendChannelMessage } from "@/lib/channels-queries"
 
 const ORIGIN_TAG: Record<string, string> = {
   smb_echo: "Phone app echo",
-  history: "History sync",
-  bridge_in: "Linked device",
-  bridge_out: "Linked device",
+  history: "Synced history",
 };
+
+function formatChatHandle(handle: string): string {
+  if (!handle || handle.endsWith("@lid")) return "";
+  const at = handle.indexOf("@");
+  const clean = (at > 0 ? handle.slice(0, at) : handle).split(":")[0]?.replace(/^\+/, "") || "";
+  return clean ? `+${clean}` : "";
+}
 
 export default function ChannelChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,9 +56,10 @@ export default function ChannelChatScreen() {
   }
 
   const { conversation, channel, messages } = threadQ.data;
+  const cleanHandle = formatChatHandle(conversation.contactHandle);
   const subtitle = conversation.isGroup
     ? `${conversation.participantCount ?? 2} members · Group`
-    : `${channel.name} · ${conversation.contactHandle}`;
+    : [channel.name, cleanHandle && cleanHandle !== conversation.contactName ? cleanHandle : ""].filter(Boolean).join(" · ");
 
   return (
     <KeyboardAvoidingView

@@ -4907,7 +4907,7 @@ export const inboxLaneRulesTd6 = sqliteTable("inbox_lane_rules_td6", {
 export const inboxItemStateTd6 = sqliteTable("inbox_item_state_td6", {
   orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  kind: text("kind", { enum: ["mail", "run", "ref"] }).notNull(),
+  kind: text("kind", { enum: ["mail", "run", "ref", "chat", "social"] }).notNull(),
   refId: text("ref_id").notNull(),
   /** null follows the source (mail: the message's own read flag), 1 read, 0 unread. */
   read: integer("read", { mode: "boolean" }),

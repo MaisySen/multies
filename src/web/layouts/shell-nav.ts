@@ -104,7 +104,7 @@ export function breadcrumbs(pathname: string, search: string, ctx: { projectName
 /** Pages with no sidebar entry still get a real tab title. */
 const OTHER_TITLES: Record<string, string> = {
   deals: "Deals", templates: "Project templates", admin: "Operator", agents: "Agents", meetings: "Meetings", docs: "Docs", contacts: "Contacts",
-  integrations: "Webhooks", time: "Timesheet", social: "Social", dashboards: "Dashboards", chat: "Chat", inbox: "Shared inbox",
+  integrations: "Webhooks", time: "Timesheet", social: "Social", dashboards: "Dashboards", chat: "Chat", inbox: "Shared mail",
 };
 
 /**

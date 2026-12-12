@@ -225,6 +225,48 @@ export function mpar3Route(s: SampleMpar3, method: string, path: string, body: u
       if (method === "DELETE" && parts[3]) { s.comments = s.comments.filter((c) => c.id !== parts[3]); return { ok: true }; }
     }
   }
+  if (parts[0] === "agents" && parts[1] === "threads" && method === "GET") {
+    if (parts.length === 2) {
+      const grouped = new Map<string, Message[]>();
+      for (const m of ctx.messages) {
+        if (m.folder === "trash" || m.folder === "drafts") continue;
+        const list = grouped.get(m.threadId);
+        if (list) list.push(m);
+        else grouped.set(m.threadId, [m]);
+      }
+      const data = [...grouped.entries()]
+        .map(([threadId, msgs]) => {
+          const sorted = [...msgs].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+          const newest = sorted[0];
+          const first = sorted[sorted.length - 1];
+          const other = sorted.find((x) => x.folder !== "sent") ?? newest;
+          const st = s.states[threadId];
+          return {
+            id: threadId,
+            latestMessageId: newest.id,
+            mailboxId: newest.mailboxId,
+            subject: first.subject,
+            snippet: newest.snippet,
+            lastMessageAt: newest.date,
+            messageCount: sorted.length,
+            unreadCount: sorted.filter((x) => !x.isRead).length,
+            from: other.from,
+            assignee: st?.assignee ?? null,
+            status: st?.status ?? "open",
+            pendingApprovals: 0,
+          };
+        })
+        .sort((a, b) => Date.parse(b.lastMessageAt) - Date.parse(a.lastMessageAt));
+      return { data, nextCursor: null };
+    }
+    if (parts.length === 3) {
+      const rows = ctx.messages
+        .filter((m) => m.threadId === parts[2] && m.folder !== "drafts")
+        .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+      if (!rows.length) throw new ApiError(404, "not_found", "Thread not found");
+      return { id: parts[2], mailboxId: rows[0].mailboxId, subject: rows[0].subject, messageCount: rows.length, messages: rows, pendingApprovals: [] };
+    }
+  }
   if (method === "GET" && path === "/one-inbox") {
     const lane = params.lane === "noise" ? "noise" : "important";
     const view = (["inbox", "later", "done"].includes(params.view ?? "") ? params.view : "inbox") as OneItem["view"];

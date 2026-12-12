@@ -3,12 +3,12 @@
  * Rules first, always: a remembered choice for the sender or source wins, then the kind of item. No AI is involved.
  */
 export type InboxLane = "important" | "noise";
-/** note: a notification; mail: an Inbox message; run: an assistant reply; ref: a record mention of a task assigned to the person (TD5 record_refs). */
-export type InboxKind = "note" | "mail" | "run" | "ref";
-export type InboxSource = "mail" | "chat" | "mention" | "task" | "assistant" | "other";
-export const INBOX_SOURCES: InboxSource[] = ["mail", "chat", "mention", "task", "assistant", "other"];
+/** note: a notification; mail: an Inbox message; run: an assistant reply; ref: a record mention of a task assigned to the person (TD5 record_refs); chat: an external WhatsApp or chat channel thread; social: a connected social comment, mention or DM. */
+export type InboxKind = "note" | "mail" | "run" | "ref" | "chat" | "social";
+export type InboxSource = "mail" | "chat" | "social" | "mention" | "task" | "assistant" | "other";
+export const INBOX_SOURCES: InboxSource[] = ["mail", "chat", "social", "mention", "task", "assistant", "other"];
 export const INBOX_SOURCE_LABELS: Record<InboxSource | "all", string> = {
-  all: "All", mail: "Mail", chat: "Chat", mention: "Mentions", task: "Tasks", assistant: "Assistant", other: "Other",
+  all: "All", mail: "Mail", chat: "Chat", social: "Social", mention: "Mentions", task: "Tasks", assistant: "Assistant", other: "Other",
 };
 export const INBOX_VIEWS = ["inbox", "later", "done"] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
@@ -57,6 +57,8 @@ export function sortItem(i: RuleInput, remembered?: InboxLane | null): Sorted {
     if (i.mailImportant) return { lane: "important", reason: "From someone you know", remembered: false };
     return { lane: "noise", reason: "New sender", remembered: false };
   }
+  if (i.kind === "chat") return { lane: "important", reason: "Customer chat", remembered: false };
+  if (i.kind === "social") return { lane: "important", reason: i.type === "message" ? "Direct message" : "Social comment", remembered: false };
   if (i.kind === "ref") return { lane: "important", reason: "Your task was mentioned", remembered: false };
   if (i.kind === "run") {
     if (i.type === "failed") return { lane: "important", reason: "Assistant needs a look", remembered: false };
@@ -80,6 +82,8 @@ export function ruleKey(i: { kind: InboxKind; type?: string; entityType?: string
     return s && s.length <= 320 && s.includes("@") ? `sender:${s}` : null;
   }
   if (i.kind === "run") return i.agentId ? `agent:${i.agentId}` : null;
+  if (i.kind === "chat") return i.channelId ? `src:channel:${i.channelId}` : null;
+  if (i.kind === "social") return i.channelId ? `src:social:${i.channelId}` : i.type ? `type:social:${i.type}` : null;
   if (i.channelId) return `src:channel:${i.channelId}`;
   if (i.entityType && i.entityId) return `src:${i.entityType}:${i.entityId}`;
   return i.type ? `type:${i.type}` : null;
@@ -90,6 +94,7 @@ export function ruleLabel(key: string): string {
   if (key.startsWith("sender:")) return key.slice(7);
   if (key.startsWith("agent:")) return "An assistant";
   if (key.startsWith("src:channel:")) return "A chat conversation";
+  if (key.startsWith("src:social:")) return "A social account";
   if (key.startsWith("src:task:")) return "A task";
   if (key.startsWith("src:doc:")) return "A doc";
   if (key.startsWith("src:")) return "A source";

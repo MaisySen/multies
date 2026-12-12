@@ -3,7 +3,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { makeTestApp, Client } from "./helpers";
 import { eq, sql } from "drizzle-orm";
-import { messages, notifications, tasks } from "@/server/db/schema";
+import { messages, msgChannels, msgConversations, notifications, organizations, socialInboxItems, tasks } from "@/server/db/schema";
 import { clearRefCacheForTests } from "@/server/services/inbox-td6";
 import { inboxKeyAction, isMentionType, mailRead, ruleKey, ruleLabel, sortItem, sourceOfNote, viewOf } from "@/shared/inbox-td6";
 
@@ -247,5 +247,114 @@ describe("TD6 mentions adapter (TD5 record_refs)", () => {
     const off = await setupRefs({ INBOX_TD6: "on" });
     await off.admin.post(`/api/chat/channels/${off.general.id}/messages`, { body: `look at <#task:${off.task.id}>` });
     expect(refItems((await off.member.get("/api/one-inbox?lane=important")).body)).toHaveLength(0);
+  });
+
+  it("includes WhatsApp & channel conversations when channels are enabled", async () => {
+    const { owner, ctx, orgId } = await setup({ INBOX_TD6: "on" });
+    await ctx.db.update(organizations).set({ channelsEnabled: true }).where(eq(organizations.id, orgId));
+    const now = new Date();
+    await ctx.db.insert(msgChannels).values({
+      id: "chn_td6_1",
+      orgId,
+      provider: "whatsapp",
+      externalId: "bridge_td6_1",
+      name: "WhatsApp Linked",
+      status: "active",
+      bridgeMode: "linked_device",
+      connectedAt: now,
+      createdAt: now,
+    });
+    await ctx.db.insert(msgConversations).values({
+      id: "cv_td6_1",
+      orgId,
+      channelId: "chn_td6_1",
+      contactExternalId: "61412345678@s.whatsapp.net",
+      contactName: "61412345678@s.whatsapp.net",
+      snippet: "Can we confirm delivery?",
+      lastMessageAt: now,
+      unreadCount: 1,
+      status: "open",
+      createdAt: now,
+    });
+
+    const list = await owner.get("/api/one-inbox?lane=important&source=chat");
+    expect(list.status).toBe(200);
+    const chatItem = list.body.items.find((i: { id: string }) => i.id === "cv_td6_1");
+    expect(chatItem).toMatchObject({
+      kind: "chat",
+      source: "chat",
+      provider: "whatsapp",
+      who: "+61412345678",
+      title: "Can we confirm delivery?",
+      read: false,
+      link: "/app/chat?tab=customers&conv=cv_td6_1",
+    });
+
+    expect((await owner.post("/api/one-inbox/act", { action: "read", items: [{ kind: "chat", id: "cv_td6_1" }] })).status).toBe(200);
+    const afterRead = await owner.get("/api/one-inbox?lane=important&source=chat");
+    expect(afterRead.body.items.find((i: { id: string }) => i.id === "cv_td6_1").read).toBe(true);
+  });
+
+  it("includes social DMs in chat source and social comments in social source", async () => {
+    const { owner, ctx, orgId } = await setup({ INBOX_TD6: "on" });
+    const now = new Date();
+    await ctx.db.insert(socialInboxItems).values([
+      {
+        id: "soc_dm_1",
+        orgId,
+        accountId: "acc_ig_1",
+        app: "instagram",
+        kind: "message",
+        remoteId: "rem_ig_dm_1",
+        authorName: "Sara Client",
+        authorHandle: "@sara",
+        text: "Interested in pricing",
+        receivedAt: now,
+        status: "open",
+        createdAt: now,
+      },
+      {
+        id: "soc_cmt_1",
+        orgId,
+        accountId: "acc_fb_1",
+        app: "facebook",
+        kind: "comment",
+        remoteId: "rem_fb_cmt_1",
+        authorName: "Dan Lead",
+        authorHandle: "dan.lead",
+        text: "Does this support teams?",
+        receivedAt: now,
+        status: "open",
+        createdAt: now,
+      },
+    ]);
+
+    const chatRes = await owner.get("/api/one-inbox?lane=important&source=chat");
+    expect(chatRes.status).toBe(200);
+    expect(chatRes.body.items.find((i: { id: string }) => i.id === "soc_dm_1")).toMatchObject({
+      kind: "social",
+      source: "chat",
+      provider: "instagram",
+      who: "Sara Client",
+      title: "Interested in pricing",
+      read: false,
+      link: "/app/chat?tab=customers&social=soc_dm_1",
+    });
+
+    const socialRes = await owner.get("/api/one-inbox?lane=important&source=social");
+    expect(socialRes.status).toBe(200);
+    expect(socialRes.body.items.find((i: { id: string }) => i.id === "soc_cmt_1")).toMatchObject({
+      kind: "social",
+      source: "social",
+      provider: "facebook",
+      who: "Dan Lead",
+      title: "Does this support teams?",
+      read: false,
+      link: "/app/social/inbox?item=soc_cmt_1",
+    });
+
+    expect((await owner.post("/api/one-inbox/act", { action: "done", items: [{ kind: "social", id: "soc_dm_1" }] })).status).toBe(200);
+    const doneRes = await owner.get("/api/one-inbox?lane=important&view=done&source=chat");
+    expect(doneRes.body.items.some((i: { id: string }) => i.id === "soc_dm_1")).toBe(true);
   });
 });

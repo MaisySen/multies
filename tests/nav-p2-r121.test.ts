@@ -80,7 +80,7 @@ describe("R121 placement (layout plan section 3)", () => {
     expect(SECTIONS_P2.find((s) => s.id === "chat")!.pages.map((p) => p.to)).not.toContain("/app/contacts");
   });
   it("Mail keeps only the daily pages; setup lives in Settings, Mail setup", () => {
-    expect(SECTIONS_P2.find((s) => s.id === "mail")!.pages.map((p) => p.label)).toEqual(["Mail", "Shared inbox"]);
+    expect(SECTIONS_P2.find((s) => s.id === "mail")!.pages.map((p) => p.label)).toEqual(["Mail", "Shared"]);
     const ms = SETTINGS_GROUPS_P2.find((g) => g.label === "Mail setup")!;
     expect(ms.items.slice(0, 4).map((p) => p.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);
     expect(MAIL_SETUP.map((m) => m.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);

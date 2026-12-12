@@ -3,8 +3,9 @@ import { AttachmentTools } from "./mail/attachment-tools"; // Tools P1
 import { BatchTools } from "@/web/components/tools/batch-tools"; // Tools P2
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { IconAgent, IconArrowLeft, IconAttachment, IconInbox, IconReply, IconUser } from "@/web/components/ui/icon";
-import { Button } from "@/web/components/ui/button";
+import { BrandTile } from "@/web/components/ui/brand-icons";
+import { IconAgent, IconArrowLeft, IconAttachment, IconInbox, IconReply, IconSettings, IconUser } from "@/web/components/ui/icon";
+import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Compose, type ComposeDraft } from "./mail/compose";
 import { useReopenedDrafts } from "@/web/lib/undo-send";
 import { replyDraftFor } from "./inbox-reply";
@@ -25,10 +26,9 @@ import { AssigneeChip, InboxViewBar, ThreadAssignControls, useInboxView, type Th
 import { ThreadCollab } from "./inbox-presence";
 import { InboxZeroArt } from "@/web/components/illustrations"; // R36
 import { useChannelsStatus } from "./channels-ui"; // C1
-import { ChannelFilterControl, ChatRow, ChatView, mergeByDate, useChannelFilter, useChatConversations } from "./inbox-chat"; // C1
+import { ChatView, useChatConversations } from "./inbox-chat"; // C1: keep ?conv= deep-link support
 import { HelpdeskViewBar, TicketListBody, TicketPanel, WebChatView, useHelpdeskSettings, useTicketView, useTickets, type Ticket } from "./helpdesk"; // R119
 import { Link } from "react-router";
-import { IconSettings } from "@/web/components/ui/icon";
 
 interface ThreadSummary {
   id: string; mailboxId: string; subject: string; snippet: string; lastMessageAt: string; messageCount: number; unreadCount: number;
@@ -63,57 +63,67 @@ export function TeamInboxPage() {
   const noteCounts = useNoteCounts(threads.data?.data.map((t) => t.id) ?? []);
   const mailboxes = useMailboxes();
   const agents = useAgents();
-  // C1: chats from WhatsApp, Messenger and Instagram merge into the same list when the workspace has them on.
+  // C1: customer chats moved to Chat > Customers; keep direct ?conv= deep link and unread count badge working.
   const channels = useChannelsStatus();
   const chatOn = !!channels.data?.enabled;
-  const chats = useChatConversations(chatOn, iv.view, iv.assignee);
-  const cf = useChannelFilter();
-  const filter = chatOn ? cf.filter : "all";
-  const channelName = (id: string) => channels.data?.channels.find((c) => c.id === id)?.name;
-  const providers = [...new Set((channels.data?.channels ?? []).map((c) => c.provider))];
+  const chats = useChatConversations(chatOn, "open", null);
+  const unreadChatCount = (chats.data ?? []).reduce((n, c) => n + (c.unreadCount || 0), 0);
   const boxName = (id: string) => mailboxes.data?.find((m) => m.id === id)?.address ?? agents.data?.find((a) => a.inboxId === id)?.address ?? "";
   const open = (id: string | null) => setParams(id ? { thread: id } : {}, { replace: false });
-  // R56 (MB-242): reply to the customer right here, in the same composer as Mail (undo send, saved replies, draft autosave).
   const [compose, setCompose] = useState<ComposeDraft | null>(null);
   useReopenedDrafts<ComposeDraft>((d) => setCompose(d));
-  // PRIV1b (P23, P66): From and Reply follow the mailboxes this person can open and their level there (the mail
-  // overview, shared with Mail), not every mailbox in the workspace.
   const overview = useQuery({ queryKey: qk.overview, queryFn: async () => (await api.get<{ mailboxes: MailboxOverview[] }>("/mail/overview")).mailboxes });
   const sendable = overview.data ?? [];
-  const openConv = (id: string) => setParams({ conv: id }, { replace: false });
-  const mail = filter === "all" || filter === "email" ? threads.data?.data ?? [] : [];
-  const chatRows = chatOn && filter !== "email" ? (chats.data ?? []).filter((c) => filter === "all" || c.provider === filter) : [];
-  const rows = mergeByDate(mail, chatRows);
+  const mail = threads.data?.data ?? [];
   const anySelected = !!(selected || selectedConv || selectedTicket);
-  const pending = threads.isPending || (chatOn && chats.isPending && filter !== "email");
+  const pending = threads.isPending;
   return (
     <>
-      <PageHeader title="Shared inbox" actions={(hdOn || hds.data?.canManage) ? <Link to="/app/inbox/helpdesk" className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:bg-hover hover:text-fg max-sm:min-h-11" data-testid="helpdesk-settings-link"><IconSettings className="h-4 w-4" aria-hidden />Helpdesk</Link> : undefined} description={ticketsMode ? "Every customer conversation as a ticket, with an owner, a priority and reply times." : chatOn ? "Mail and customer chats in one place, with your team and your agents. Agent replies are labelled." : "Your team and your agents on the same threads. Agent replies are labelled, and anything waiting for approval shows in place."} />
+      <PageHeader
+        title="Shared mail"
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="tablist" aria-label="Mail view" className="inline-flex rounded-lg bg-fill p-0.5" data-testid="mail-scope-tabs">
+              <Link to="/app/mail" role="tab" aria-selected={false} className="rounded-md px-3 py-1 text-[12.5px] font-medium text-muted hover:text-fg">Personal</Link>
+              <span role="tab" aria-selected className="rounded-md bg-surface px-3 py-1 text-[12.5px] font-medium text-fg shadow-card">Shared</span>
+            </div>
+            {chatOn && (
+              <ButtonLink to="/app/chat?tab=customers" variant="outline" size="sm" data-testid="shared-customer-chats-link">
+                <BrandTile brand="whatsapp" size="xs" rounded="full" />
+                <span>Customer chats</span>
+                {unreadChatCount > 0 && <Badge tone="brand">{unreadChatCount}</Badge>}
+              </ButtonLink>
+            )}
+            {(hdOn || hds.data?.canManage) && (
+              <Link to="/app/inbox/helpdesk" className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:bg-hover hover:text-fg max-sm:min-h-11" data-testid="helpdesk-settings-link">
+                <IconSettings className="h-4 w-4" aria-hidden />Helpdesk
+              </Link>
+            )}
+          </div>
+        )}
+        description={ticketsMode ? "Tickets with owner, priority and SLA timers." : "Shared team mailboxes and email triage."}
+      />
       <div className={cn(anySelected && "max-lg:hidden")}>
       {hdOn && (
         <div role="group" aria-label="Show" className="mb-3 inline-flex gap-0.5 rounded-lg bg-fill p-0.5" data-testid="inbox-mode">
           {(["tickets", "all"] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-              className={cn("h-7 rounded-md px-3 text-[13px] font-medium transition-colors duration-150 max-sm:h-11", mode === m ? "bg-elevated text-fg shadow-sm" : "text-muted hover:text-fg")}>{m === "tickets" ? "Tickets" : "All conversations"}</button>
+              className={cn("h-7 rounded-md px-3 text-[13px] font-medium transition-colors duration-150 max-sm:h-11", mode === m ? "bg-elevated text-fg shadow-sm" : "text-muted hover:text-fg")}>{m === "tickets" ? "Tickets" : "All mail"}</button>
           ))}
         </div>
       )}
       {ticketsMode ? <HelpdeskViewBar {...tv} counts={tlist.data?.counts} /> : <InboxViewBar {...iv} />}
       </div>
-      {chatOn && !ticketsMode && <div className="-mt-1 mb-4"><ChannelFilterControl filter={filter} set={cf.set} providers={providers} /></div>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">{/* R67 (MB-252): one column never grows past the phone width */}
         <Card className={cn("overflow-hidden lg:max-h-[calc(100dvh-11rem)] lg:overflow-y-auto", anySelected && "hidden lg:block")}>
           {ticketsMode ? <TicketListBody list={tlist} view={tv.view} selectedId={tlist.data?.tickets.find((t) => (t.kind === "mail" && t.refId === selected) || (t.kind === "chat" && t.refId === selectedConv) || t.id === selectedTicket)?.id ?? null} onOpen={openTicket} />
             : pending ? <div className="space-y-3 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12" />)}</div>
             : threads.error ? <LoadError onRetry={() => void threads.refetch()} />
-            : !rows.length ? (filter === "all" || filter === "email"
-              ? <EmptyState icon={<IconInbox />} art={<InboxZeroArt />} title={filter === "email" ? "No email here" : "No threads yet"} body={chatOn ? "Mail and customer chats show up here." : "Mail to your mailboxes and agent inboxes shows up here."} />
-              : <EmptyState icon={<IconInbox />} title="No chats here" body="New customer messages on this channel show up here." />)
-            : (
+            : !mail.length ? (
+              <EmptyState icon={<IconInbox />} art={<InboxZeroArt />} title="No shared email" body="Email sent to your shared team mailboxes lands here." />
+            ) : (
               <ul className="divide-y divide-line">
-                {rows.map((r) => r.kind === "chat" ? (
-                  <li key={`c-${r.item.id}`}><ChatRow c={r.item} channelName={channelName(r.item.channelId)} selected={selectedConv === r.item.id} onOpen={() => openConv(r.item.id)} /></li>
-                ) : (() => { const t = r.item; return (
+                {mail.map((t) => (
                   <li key={t.id}>
                     <button onClick={() => open(t.id)} aria-current={selected === t.id} className={cn("block w-full px-4 py-3 text-left transition-colors hover:bg-hover", selected === t.id && "bg-fill/60")}>
                       <div className="flex items-baseline justify-between gap-3">
@@ -130,7 +140,7 @@ export function TeamInboxPage() {
                       </div>
                     </button>
                   </li>
-                ); })())}
+                ))}
               </ul>
             )}
         </Card>
@@ -138,7 +148,7 @@ export function TeamInboxPage() {
           {selectedTicket && hdOn ? <WebChatView ticketId={selectedTicket} onBack={() => open(null)} />
             : selectedConv && chatOn ? <div className="space-y-3">{hdOn && <TicketPanel kind="chat" refId={selectedConv} />}<ChatView id={selectedConv} onBack={() => open(null)} /></div>
             : selected ? <ThreadView helpdesk={hdOn} id={selected} onBack={() => open(null)} canReply={(mailboxId) => canReplyIn(sendable.find((m) => m.id === mailboxId))} own={sendable.map((m) => m.address)} onReply={setCompose} />
-            : <Card><EmptyState icon={<IconInbox />} title={ticketsMode ? "Pick a ticket" : chatOn ? "Pick a thread or a chat" : "Pick a thread"} body={ticketsMode ? "See the conversation, its owner and reply times, and answer from here." : chatOn ? "See every message, who wrote it, and reply from here." : "See every message, who wrote it, and what an agent wants to send next."} /></Card>}
+            : <Card><EmptyState icon={<IconInbox />} title={ticketsMode ? "Pick a ticket" : "Pick a thread"} body={ticketsMode ? "View conversation, owner, and reply timers." : "Read the thread, leave team notes, and reply."} /></Card>}
         </div>
       </div>
       {compose && <Compose key={`${compose.inReplyToId ?? "new"}:${compose.draftId ?? ""}`} initial={compose} mailboxes={sendable} onClose={() => setCompose(null)} />}

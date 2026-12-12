@@ -470,6 +470,7 @@ export const en: Bundle = {
   "m.tabs.approvals_waiting": "Approvals, {count} waiting",
   "m.tabs.chat_unread": "Chat, {count} unread",
   "m.tabs.inbox_unread": "Inbox, {count} unread",
+  "m.tabs.mail_unread": "Mail, {count} unread",
   "m.tabs.mentions": {"one": "{count} mention", "other": "{count} mentions"},
   "m.tabs.tasks_due": "Tasks, {count} due today or overdue",
   "m.tabs.today": "Today",
