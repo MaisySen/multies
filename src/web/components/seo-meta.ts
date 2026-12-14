@@ -82,6 +82,7 @@ export function metaFor(path: string): PageMeta {
   if (PUBLIC_META[clean]) return PUBLIC_META[clean];
   // R93: public forms and feedback boards are real pages with their own titles, so shared links preview well.
   if (clean.startsWith("/f/")) return { title: "Form | Multies", description: "Answer a short form shared with you on Multies. It takes a minute.", noindex: true };
+  if (clean.startsWith("/t/")) return { title: "Shared document | Multies", description: "View a shared file or page on Multies.", noindex: true };
   // R112: the anonymous report and data request pages: a plain title that names no person and no case.
   if (clean.startsWith("/report/")) return { title: "Make a report | Multies", description: "Report a concern safely and anonymously. You get a case number to follow up.", noindex: true };
   if (clean.startsWith("/data-request/")) return { title: "Data request | Multies", description: "Ask for a copy of your data, or for it to be deleted.", noindex: true };

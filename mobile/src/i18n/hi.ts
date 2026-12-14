@@ -469,6 +469,7 @@ export const hi: Bundle = {
   "m.tabs.approvals_waiting": "मंज़ूरियाँ, {count} बाकी",
   "m.tabs.chat_unread": "चैट, {count} बिना पढ़े",
   "m.tabs.inbox_unread": "इनबॉक्स, {count} बिना पढ़े",
+  "m.tabs.mail_unread": "मेल, {count} बिना पढ़े",
   "m.tabs.mentions": {"one": "{count} ज़िक्र", "other": "{count} ज़िक्र"},
   "m.tabs.tasks_due": "काम, {count} आज या देर से",
   "m.tabs.today": "आज",

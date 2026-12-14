@@ -182,7 +182,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                 {isAdmin
                   ? <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(f)}>{summary}</button>
                   : <div className="min-w-0 flex-1 text-left">{summary}</div>}
-                <div className="ds-actions flex items-center gap-2">
+                <div className="ds-actions flex flex-wrap items-center gap-2">
                   {v2On && !calls && canManagePlus(f) && (
                     <Link
                       to={`/app/forms/${f.id}/edit`}
@@ -392,6 +392,7 @@ export function PublicFormPage() {
         locale={v2Q.data.locale}
         translations={v2Q.data.translations}
         embed={embed}
+        shieldEnabled={q.data ? !!q.data.plus : true}
         workspaceName={q.data?.workspace}
       />
     );

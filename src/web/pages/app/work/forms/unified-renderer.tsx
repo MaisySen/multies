@@ -4,8 +4,9 @@
  * offline persistence and retry queue, RTL & multilingual switching, embed postMessage
  * ResizeObserver bridge, dwell/error telemetry beacons, WebMCP metadata, and ThemeV2 surfaces.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
+import { useShield } from "@/web/lib/use-shield";
 import { Logo } from "@/web/components/logo";
 import { Select } from "@/web/components/ui/input";
 import {
@@ -68,6 +69,7 @@ export interface UnifiedFormRendererProps {
   locale?: string;
   embed?: boolean;
   previewMode?: boolean;
+  shieldEnabled?: boolean;
   workspaceName?: string;
   onSubmitted?: (result: UnifiedSubmitResult) => void;
 }
@@ -150,6 +152,18 @@ function safeRedirectUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : null;
+}
+
+function isLightHexColor(raw?: string | null): boolean {
+  if (!raw) return true;
+  const hex = raw.trim().replace(/^#/, "");
+  const full = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return true;
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.45;
 }
 
 function emitParentMessage(payload: Record<string, unknown>): void {
@@ -274,9 +288,11 @@ export function UnifiedFormRenderer({
   locale: initialLocale,
   embed = false,
   previewMode = false,
+  shieldEnabled = true,
   workspaceName,
   onSubmitted,
 }: UnifiedFormRendererProps) {
+  const shield = useShield("fplus", "/pub/forms/shield", !previewMode && shieldEnabled);
   const settings = useMemo(
     () => ({ ...DEFAULT_SETTINGS_V2, ...(definition.settings ?? {}) }),
     [definition.settings],
@@ -499,15 +515,18 @@ export function UnifiedFormRenderer({
       setSubmitting(true);
       setSubmitError(null);
       try {
-        const res = await api.post<UnifiedSubmitResult>(
-          `/public/forms/${encodeURIComponent(slug)}`,
-          {
-            ...td7Body(slug),
-            answers: payload.answers,
-            hidden: payload.hidden,
-            website: trap,
-            elapsedMs: payload.elapsedMs,
-          },
+        const res = await shield.send((sh) =>
+          api.post<UnifiedSubmitResult>(
+            `/public/forms/${encodeURIComponent(slug)}`,
+            {
+              ...td7Body(slug),
+              answers: payload.answers,
+              hidden: payload.hidden,
+              website: trap,
+              elapsedMs: payload.elapsedMs,
+              shield: sh ? { ...sh, hp: trap } : undefined,
+            },
+          ),
         );
         removeLocalKey(draftStorageKey(slug));
         removeLocalKey(queueStorageKey(slug));
@@ -543,7 +562,7 @@ export function UnifiedFormRenderer({
         setSubmitting(false);
       }
     },
-    [embed, evaluated.outcome?.id, evaluated.redirectUrl, evaluated.score, evaluated.variables, onSubmitted, previewMode, sendTelemetry, slug, trap],
+    [embed, evaluated.outcome?.id, evaluated.redirectUrl, evaluated.score, evaluated.variables, onSubmitted, previewMode, sendTelemetry, shield, slug, trap],
   );
 
   // Online / offline listeners + automatic queue retry
@@ -1249,6 +1268,36 @@ export function UnifiedFormRenderer({
   const surface = theme.surface ?? "minimal_doc";
   const backdropUrl = safeRedirectUrl(theme.backdropImageUrl);
   const isSplit = surface === "split_left" || surface === "split_right";
+  const isLightSurface = isLightHexColor(theme.cardColor || theme.backgroundColor);
+  const surfaceThemeVars = (
+    isLightSurface
+      ? {
+          colorScheme: "light",
+          "--color-bg": theme.backgroundColor || "#f8fafc",
+          "--color-surface": theme.cardColor || "#ffffff",
+          "--color-elevated": "#ffffff",
+          "--color-hover": "#ebebef",
+          "--color-fill": "#e8e8ed",
+          "--color-line": "rgb(0 0 0 / 0.12)",
+          "--color-line-strong": "rgb(0 0 0 / 0.22)",
+          "--color-fg": theme.textColor || "#1d1d1f",
+          "--color-muted": "#52525b",
+          "--color-subtle": "#606065",
+        }
+      : {
+          colorScheme: "dark",
+          "--color-bg": theme.backgroundColor || "#0f172a",
+          "--color-surface": theme.cardColor || "#1e293b",
+          "--color-elevated": "#273549",
+          "--color-hover": "#334155",
+          "--color-fill": "#334155",
+          "--color-line": "rgb(255 255 255 / 0.14)",
+          "--color-line-strong": "rgb(255 255 255 / 0.24)",
+          "--color-fg": theme.textColor || "#f8fafc",
+          "--color-muted": "#cbd5e1",
+          "--color-subtle": "#94a3b8",
+        }
+  ) as unknown as CSSProperties;
 
   const mainCard = (
     <div
@@ -1360,11 +1409,13 @@ export function UnifiedFormRenderer({
     <div
       ref={rootRef}
       dir={isRtl ? "rtl" : "ltr"}
+      data-theme={isLightSurface ? "light" : "dark"}
       data-testid="unified-form-renderer"
       data-surface={surface}
       data-layout={settings.layout}
       className={embed ? "w-full p-2 sm:p-4" : "min-h-dvh w-full"}
       style={{
+        ...surfaceThemeVars,
         backgroundColor: theme.backgroundColor,
         color: theme.textColor,
         fontFamily,

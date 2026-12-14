@@ -388,28 +388,7 @@ export default function Contacts() {
   const currentDialLead = dialerQueue[dialerIndex] ?? null;
   const dialerComplete = dialerOpen && !currentDialLead && dialerQueue.length > 0;
 
-  const header = (
-    <Stack.Screen
-      options={{
-        title: "Contacts",
-        headerRight: () => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text style={{ color: onDuty ? colors.ok : colors.subtle, fontSize: 12.5, fontWeight: "600" }}>
-              {onDuty ? "On Duty" : "Off Duty"}
-            </Text>
-            <Switch
-              value={onDuty}
-              disabled={dutyMutation.isPending}
-              onValueChange={(next) => dutyMutation.mutate(next)}
-              accessibilityLabel="Toggle lead assignment duty status"
-              testID="contacts-duty-header-switch"
-              trackColor={{ true: TILE.green, false: colors.elevated }}
-            />
-          </View>
-        ),
-      }}
-    />
-  );
+  const header = <Stack.Screen options={{ title: "Contacts" }} />;
 
   if (noAccess(list.error)) return <>{header}<NoAccess what="Contacts" /></>;
 

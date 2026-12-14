@@ -4,7 +4,7 @@
  * provides a full rule editor (all/any conditions, all 8 LogicAction types), and runs
  * evaluateFormGraph live with zero submission quota burn.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import {
   Background,
   Controls,
@@ -403,10 +403,37 @@ export function LogicDagSimulator({
               </span>
             </div>
           </div>
-          <div className="h-[420px] w-full bg-elevated/40">
-            <ReactFlow nodes={nodes} edges={edges} fitView nodesDraggable={false} nodesConnectable={false}>
-              <Background gap={16} size={1} />
-              <MiniMap pannable zoomable />
+          <div
+            className="h-[420px] w-full bg-elevated/40"
+            style={
+              {
+                "--xy-controls-button-background-color": "var(--color-surface)",
+                "--xy-controls-button-background-color-hover": "var(--color-hover)",
+                "--xy-controls-button-color": "var(--color-fg)",
+                "--xy-controls-button-color-hover": "var(--color-fg)",
+                "--xy-controls-button-border-color": "var(--color-line-strong)",
+                "--xy-minimap-background-color": "var(--color-surface)",
+                "--xy-attribution-background-color": "var(--color-surface)",
+              } as unknown as CSSProperties
+            }
+          >
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              fitView
+              nodesDraggable={false}
+              nodesConnectable={false}
+              className="[&_.react-flow__controls]:!border [&_.react-flow__controls]:!border-line-strong [&_.react-flow__controls]:!bg-surface [&_.react-flow__controls]:!shadow-card [&_.react-flow__controls-button]:!border-line [&_.react-flow__controls-button]:!bg-surface [&_.react-flow__controls-button]:!text-fg [&_.react-flow__controls-button_svg]:!fill-current [&_.react-flow__controls-button:hover]:!bg-hover [&_.react-flow__minimap]:!rounded-lg [&_.react-flow__minimap]:!border [&_.react-flow__minimap]:!border-line [&_.react-flow__minimap]:!bg-surface/95 [&_.react-flow__attribution]:!bg-surface/80 [&_.react-flow__attribution]:!text-muted"
+            >
+              <Background gap={16} size={1} color="var(--color-line-strong)" />
+              <MiniMap
+                pannable
+                zoomable
+                style={{ width: 120, height: 76 }}
+                bgColor="var(--color-surface)"
+                maskColor="rgb(128 128 128 / 0.16)"
+                nodeColor="var(--color-brand)"
+              />
               <Controls showInteractive={false} />
             </ReactFlow>
           </div>

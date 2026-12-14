@@ -124,6 +124,12 @@ export function TrackedContentPublicPage() {
     [postBeacon],
   );
 
+  // Update document title for public tracked content view
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title = payload?.title ? `${payload.title} | Multies` : "Tracked Document | Multies";
+  }, [payload?.title]);
+
   // 1. Fetch public tracked payload
   useEffect(() => {
     if (!token) {

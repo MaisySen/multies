@@ -171,8 +171,24 @@ export function useFormCollab(
       }
     };
 
+    let everConnected = false;
+    let initialFailures = 0;
+    let gaveUpRealtime = false;
+
+    const dropToLocalOffline = () => {
+      if (gaveUpRealtime) return;
+      gaveUpRealtime = true;
+      if (ytext.length === 0) {
+        writeYText(ydoc, ytext, lastJsonRef.current || initialJson, SEED_ORIGIN);
+      }
+      setStatus("offline");
+      setPeerCount(1);
+      provider?.disconnect();
+    };
+
     const onSync = (synced: boolean) => {
       if (!synced) return;
+      everConnected = true;
       setStatus("connected");
       seedIfRoomEmpty();
       updatePeers();
@@ -180,13 +196,31 @@ export function useFormCollab(
 
     const onStatus = (ev: { status: string }) => {
       if (ev.status === "connected") {
+        everConnected = true;
         setStatus("connected");
         updatePeers();
       } else if (ev.status === "connecting") {
+        if (gaveUpRealtime) return;
         setStatus("connecting");
       } else {
         setStatus("offline");
         setPeerCount(1);
+      }
+    };
+
+    const onConnectionError = () => {
+      if (everConnected) return;
+      initialFailures += 1;
+      if (initialFailures >= 2) {
+        dropToLocalOffline();
+      }
+    };
+
+    const onConnectionClose = () => {
+      if (everConnected) return;
+      initialFailures += 1;
+      if (initialFailures >= 2) {
+        dropToLocalOffline();
       }
     };
 
@@ -200,23 +234,26 @@ export function useFormCollab(
     };
 
     const onOnline = () => {
+      if (gaveUpRealtime) return;
       setStatus("connecting");
       provider?.connect();
     };
 
     provider.on("sync", onSync);
     provider.on("status", onStatus);
+    provider.on("connection-error", onConnectionError);
+    provider.on("connection-close", onConnectionClose);
     provider.awareness.on("change", updatePeers);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
 
-    // If initial WebSocket handshake is slow or unavailable, seed locally so editing never blocks.
+    // If initial WebSocket handshake is slow or unavailable, seed locally and stop retrying so editing stays quiet.
     const fallbackTimer = window.setTimeout(() => {
       if (ytext.length === 0) {
         writeYText(ydoc, ytext, lastJsonRef.current || initialJson, SEED_ORIGIN);
       }
-      if (!provider?.wsconnected) {
-        setStatus("offline");
+      if (!everConnected && !provider?.wsconnected) {
+        dropToLocalOffline();
       }
     }, INITIAL_CONNECT_FALLBACK_MS);
 
@@ -227,6 +264,8 @@ export function useFormCollab(
       provider?.awareness.off("change", updatePeers);
       provider?.off("sync", onSync);
       provider?.off("status", onStatus);
+      provider?.off("connection-error", onConnectionError);
+      provider?.off("connection-close", onConnectionClose);
       ytext.unobserve(handleTextChange);
       provider?.destroy();
       ydoc.destroy();

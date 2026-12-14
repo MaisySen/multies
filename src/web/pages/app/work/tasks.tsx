@@ -374,7 +374,7 @@ export function TasksPage() {
         {project && <ProjectRollups projectId={project.id} fields={allFields} />}
         {project && <TriageWaiting projectId={project.id} triageOn={!!project.triage} view={view} />}
       </div>
-      <div className="-mx-4 mb-2 flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
+      <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
         <TaskQueryBox value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
         <PhoneFilters groups={[
           { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },

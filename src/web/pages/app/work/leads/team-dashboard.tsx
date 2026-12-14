@@ -345,42 +345,6 @@ export function TeamDashboardPage() {
         description="Speed-to-lead SLAs, source-to-revenue funnel, rep leaderboard, and field territory routes."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Select
-              aria-label="Date range"
-              value={days}
-              onChange={(e) => setDays(e.target.value as DateRangeOption)}
-              className="h-9 w-auto text-[13px]"
-              data-testid="filter-range"
-            >
-              <option value="7">Last 7 days</option>
-              <option value="30">Last 30 days</option>
-              <option value="90">Last 90 days</option>
-              <option value="all">All time</option>
-            </Select>
-            <Select
-              aria-label="Team visibility"
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as VisibilityMode)}
-              className="h-9 w-auto text-[13px]"
-              data-testid="filter-visibility"
-            >
-              <option value="workspace">All workspace</option>
-              <option value="own_and_subteam">My leads and subteam</option>
-            </Select>
-            <Select
-              aria-label="Lead source"
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-              className="h-9 w-auto text-[13px]"
-              data-testid="filter-source"
-            >
-              <option value="all">All sources</option>
-              {sourceOptions.map((src) => (
-                <option key={src} value={src}>
-                  {formatSourceLabel(src)}
-                </option>
-              ))}
-            </Select>
             <a
               href={exportHref}
               download
@@ -402,6 +366,45 @@ export function TeamDashboardPage() {
           </div>
         }
       />
+
+      <div className="flex flex-wrap items-center gap-2" data-testid="dashboard-filters">
+        <Select
+          aria-label="Date range"
+          value={days}
+          onChange={(e) => setDays(e.target.value as DateRangeOption)}
+          className="h-9 !w-auto min-w-[140px] text-[13px]"
+          data-testid="filter-range"
+        >
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="all">All time</option>
+        </Select>
+        <Select
+          aria-label="Team visibility"
+          value={visibility}
+          onChange={(e) => setVisibility(e.target.value as VisibilityMode)}
+          className="h-9 !w-auto min-w-[160px] text-[13px]"
+          data-testid="filter-visibility"
+        >
+          <option value="workspace">All workspace</option>
+          <option value="own_and_subteam">My leads and subteam</option>
+        </Select>
+        <Select
+          aria-label="Lead source"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          className="h-9 !w-auto min-w-[140px] text-[13px]"
+          data-testid="filter-source"
+        >
+          <option value="all">All sources</option>
+          {sourceOptions.map((src) => (
+            <option key={src} value={src}>
+              {formatSourceLabel(src)}
+            </option>
+          ))}
+        </Select>
+      </div>
 
       {overviewQuery.isError && !overview ? (
         <Card className="p-6">

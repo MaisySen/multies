@@ -10,6 +10,7 @@ import {
   Alert,
   Linking,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   Text,
@@ -693,10 +694,10 @@ export default function ContactScreen() {
               }
             />
             {!consentsQuery.isError && activeConsent?.status !== "GRANTED" ? (
-              <Button
-                label="Grant consent"
-                variant="ghost"
-                loading={grantConsentMutation.isPending}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Grant consent"
+                disabled={grantConsentMutation.isPending}
                 onPress={() =>
                   grantConsentMutation.mutate({
                     targetChannel: consentChannelFor(channel),
@@ -704,7 +705,20 @@ export default function ContactScreen() {
                   })
                 }
                 testID="contact-grant-consent"
-              />
+                style={({ pressed }) => ({
+                  minHeight: 32,
+                  paddingHorizontal: 10,
+                  borderRadius: radius.md,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  backgroundColor: pressed ? colors.hover : colors.brandSoft,
+                  opacity: grantConsentMutation.isPending ? 0.6 : 1,
+                })}
+              >
+                <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "600" }}>
+                  {grantConsentMutation.isPending ? "Saving..." : "Grant consent"}
+                </Text>
+              </Pressable>
             ) : null}
           </View>
 

@@ -11,6 +11,7 @@ import type { Method, RequestOptions, Transport } from "@/api/transport";
 import { sampleJob, sampleToolsInfo } from "./tools";
 import { ApiError } from "@/api/errors";
 import { m1WorkRoute, sampleM1Work } from "./m1-work";
+import { crmLeadsRoute, sampleCrmLeads } from "./crm-leads";
 import type { Approval, Message, SendInput } from "@/api/types";
 import { sampleData } from "./fixtures";
 import { taskRoute } from "./tasks";
@@ -56,6 +57,7 @@ export class SampleTransport implements Transport {
   private reports = 0;
   /** M1 (1.10.9): Contacts, Maps, Mail merge, Mail archive and Sync. */
   private m1work = sampleM1Work(Date.now());
+  private crmLeads = sampleCrmLeads(Date.now(), this.m1work);
   private toolRuns = 3;
 
   constructor(private latencyMs = 0) {}
@@ -69,6 +71,7 @@ export class SampleTransport implements Transport {
     this.social = sampleSocial(Date.now());
     this.docs = sampleDocs(Date.now()); // M1
     this.m1work = sampleM1Work(Date.now());
+    this.crmLeads = sampleCrmLeads(Date.now(), this.m1work);
     this.mail = sampleMailExtras(Date.now(), this.data.messages);
     this.drive = sampleDrive(Date.now());
     this.dealStore = { deals: sampleDeals() };
@@ -113,6 +116,9 @@ export class SampleTransport implements Transport {
     // M2: deals.
     const deal = dealsRoute(this.dealStore, method, path, body);
     if (deal !== undefined) return json(deal);
+    // CRM Leads v2 + Engage + Analytics (sample parity for mobile QA).
+    const crm = crmLeadsRoute(this.crmLeads, this.m1work, method, path, params, body, Date.now());
+    if (crm !== undefined) return json(crm);
     const exp = expensesRoute(this.expenseStore, method, path, params, body);
     if (exp !== undefined) return json(exp);
     // M1: the drive (Files).

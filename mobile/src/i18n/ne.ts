@@ -469,6 +469,7 @@ export const ne: Bundle = {
   "m.tabs.approvals_waiting": "स्वीकृतिहरू, {count} पर्खँदै",
   "m.tabs.chat_unread": "च्याट, {count} नपढिएका",
   "m.tabs.inbox_unread": "इनबक्स, {count} नपढिएका",
+  "m.tabs.mail_unread": "मेल, {count} नपढिएका",
   "m.tabs.mentions": {"one": "{count} उल्लेख", "other": "{count} उल्लेख"},
   "m.tabs.tasks_due": "कामहरू, {count} आज वा म्याद नाघेका",
   "m.tabs.today": "आज",
