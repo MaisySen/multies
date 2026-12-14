@@ -108,9 +108,9 @@ const TOOL_AREAS: Partial<Record<ScopeArea, string>> = {
   mail: "list_inboxes list_threads read_thread search search_everything send_email reply wait_for_email snooze_thread schedule_send list_scheduled cancel_scheduled assign_thread unassign_thread set_thread_status list_threads_by_view get_reply_stats list_thread_comments add_thread_comment delete_thread_comment get_thread_presence list_thread_drafts take_over_draft list_snippets render_snippet create_snippet mail_split_list mail_split_create mail_split_update mail_split_delete mail_read_status mail_bulk_action mail_bulk_job list_chat_conversations get_chat_conversation reply_chat list_chat_templates send_chat_template update_chat_conversation add_chat_note",
   tasks: "my_work list_tasks get_task next_task create_task update_task comment_on_task list_projects start_timer stop_timer log_time get_timesheet set_task_blocked_by check_task_schedule reschedule_task set_project_schedule get_report list_people list_custom_fields create_custom_field set_task_fields find_tasks_by_field get_portfolio set_project_health update_project list_templates use_template create_template set_task_repeat list_goals create_goal update_key_result list_notifications list_epics get_epic add_to_epic list_sprints get_sprint create_sprint start_sprint complete_sprint add_to_sprint remove_from_sprint list_triage triage_accept triage_decline triage_merge create_triage_item list_checklist add_checklist_items update_checklist_item reorder_checklist delete_checklist_item checklist_item_to_subtask list_task_watchers watch_task unwatch_task duplicate_task search_tasks start_task_run add_run_step finish_task_run list_task_runs agent_run_cancel notification_list notification_done notification_undone notification_snooze catchup_get get_counts task_triage_list task_triage_action bulk_update_tasks get_workload set_weekly_capacity list_dashboards list_dashboard_widget_types get_dashboard_data create_dashboard add_dashboard_widget get_computed_fields create_formula_field create_rollup_field list_saved_views create_saved_view delete_saved_view get_board_settings set_board_settings list_task_comments edit_task_comment delete_task_comment",
   chat: "list_channels read_channel read_chat_thread post_message message_to_task pin_message react_to_chat_message chat_typing create_report list_blocks add_block remove_block edit_chat_message delete_chat_message",
-  docs: "search_docs read_doc create_doc append_to_doc list_forms create_form docs_append form_logic_set form_results docs_add_block get_doc_tree move_doc get_backlinks create_share_link list_share_links revoke_share_link list_doc_versions read_doc_version save_doc_version restore_doc_version",
+  docs: "search_docs read_doc create_doc append_to_doc list_forms create_form docs_append form_logic_set form_results docs_add_block get_doc_tree move_doc get_backlinks create_share_link list_share_links revoke_share_link list_doc_versions read_doc_version save_doc_version restore_doc_version forms_v2_get_definition forms_v2_update_blocks forms_v2_publish forms_v2_list_versions forms_v2_restore_version forms_v2_update_settings forms_v2_update_webhook forms_v2_list_webhook_events forms_v2_import_competitor forms_v2_delete_form forms_v2_delete_submission forms_v2_delete_webhook",
   calendar: "list_meetings schedule_meeting delete_meeting get_meeting_notes create_action_items get_meeting_transcript get_call_status get_call_minutes meeting_summary_so_far meeting_lobby_list meeting_lobby_decide list_calendar_events list_bookings",
-  contacts: "search_contacts contact_timeline upsert_contact",
+  contacts: "search_contacts contact_timeline upsert_contact crm_ingest_lead crm_list_dedupe_review crm_resolve_dedupe_review crm_set_member_duty crm_create_assignment_rule crm_record_consent crm_list_consents crm_list_timeline crm_create_sequence crm_enroll_sequence crm_pause_sequence crm_resume_sequence crm_create_tracked_link crm_send_outreach crm_generate_ai_draft crm_remove_lead",
   admin: "create_agent_inbox set_mailbox_reply_to list_guests invite_guest list_integrations list_connected_app_tools run_connected_app_tool sync_work_connection create_incoming_hook list_agent_triggers create_agent_trigger delete_agent_trigger agent_trigger_history list_automation_recipes enable_automation_recipe update_auth_email_hook list_agent_members create_agent_member update_agent_member get_auth_email_settings update_auth_email_settings regenerate_auth_email_secret preview_auth_email send_auth_email_test export_workspace list_data_moves import_file undo_import",
 };
 const TOOL_AREA = new Map<string, ScopeArea>();
@@ -196,7 +196,16 @@ export function routeScope(method: string, path: string, pattern?: string): Scop
   if (m === "GET" && /^\/meetings\/[^/]+\/recordings$/.test(path)) return "meetings:transcripts";
   if (m === "DELETE" && /^\/meetings\/[^/]+$/.test(path)) return "calendar:host";
   if (m === "POST" && /^\/meetings\/[^/]+\/lobby\/decide$/.test(path)) return "calendar:host";
-  const area = (pattern && ROUTE_OVERRIDES[`${m} ${pattern}`]) || ROUTE_AREAS[seg];
+  const seg2 = path.split("/")[2] ?? "";
+  const v2Area: ScopeArea | undefined =
+    seg === "v2"
+      ? seg2 === "forms"
+        ? "docs"
+        : seg2 === "leads" || seg2 === "sequences" || seg2 === "outreach"
+          ? "contacts"
+          : undefined
+      : undefined;
+  const area = (pattern && ROUTE_OVERRIDES[`${m} ${pattern}`]) || v2Area || ROUTE_AREAS[seg];
   if (!area) return "full";
   const a = SCOPE_AREAS.find((x) => x.area === area)!;
   const read = m === "GET" || m === "HEAD" || m === "OPTIONS" || ROUTE_READ_POSTS.some((r) => r.test(path));

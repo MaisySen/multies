@@ -183,6 +183,12 @@ const TimesheetPage = lazyPage(() => import("./pages/app/work/time"), "Timesheet
 const formPages = () => import("./pages/app/work/forms");
 const FormsPage = lazyPage(() => formPages(), "FormsPage");
 const PublicFormPage = lazyPage(() => formPages(), "PublicFormPage");
+const FormStudioV2Page = lazyPage(() => import("./pages/app/work/forms/builder-v2"), "FormStudioV2Page"); // Forms v2 Studio
+const LeadInboxPage = lazyPage(() => import("./pages/app/work/leads/lead-inbox"), "LeadInboxPage"); // CRM Leads v2 S1
+const SequencesActionsPage = lazyPage(() => import("./pages/app/work/leads/sequences-actions"), "SequencesActionsPage"); // CRM Leads v2 S5
+const ContentLibraryPage = lazyPage(() => import("./pages/app/work/leads/content-library"), "ContentLibraryPage"); // CRM Content Library
+const TrackedContentPublicPage = lazyPage(() => import("./pages/app/work/leads/tracked-viewer"), "TrackedContentPublicPage"); // Public /t/:token viewer
+const TeamDashboardPage = lazyPage(() => import("./pages/app/work/leads/team-dashboard"), "TeamDashboardPage"); // Revenue Command Center & Territory Map
 const PublicBoardPage = lazyPage(() => import("./pages/app/work/forms-plus/public-board"), "PublicBoardPage"); // R93
 const ReportsPage = lazyPage(() => import("./pages/app/work/reports"), "ReportsPage");
 const DashboardsPage = lazyPage(() => import("./pages/app/work/dashboards"), "DashboardsPage"); // R24.3
@@ -477,6 +483,11 @@ export const router = createBrowserRouter([
       { path: "integrations", element: <Moved to="/app/settings/apps/webhooks" /> }, // R82F (MB-279): now a tab of Connections
       { path: "time", element: page(<TimesheetPage />) },
       { path: "forms", element: page(<FormsPage />) },
+      { path: "forms/:id/edit", element: page(<FormStudioV2Page />) },
+      { path: "leads", element: page(<LeadInboxPage />) },
+      { path: "leads/sequences", element: page(<SequencesActionsPage />) },
+      { path: "leads/team", element: page(<TeamDashboardPage />) },
+      { path: "contacts/content", element: page(<ContentLibraryPage />) },
       { path: "reports", element: page(<ReportsPage />) },
       { path: "dashboards", element: page(<DashboardsPage />) }, // R24.3
       { path: "dashboards/:id", element: page(<DashboardsPage />) },
@@ -571,6 +582,7 @@ export const router = createBrowserRouter([
   // Public pages with no site header: a form anyone can fill in, and a meeting guest link.
   { path: "/f/:slug", element: publicPage(<PublicFormPage />), errorElement: <RouteError /> },
   { path: "/f/:slug/embed", element: publicPage(<PublicFormPage />), errorElement: <RouteError /> }, // R93: inside the website bubble
+  { path: "/t/:token", element: publicPage(<TrackedContentPublicPage />), errorElement: <RouteError /> }, // CRM Tracked Content & PDF viewer
   { path: "/fb/:slug", element: publicPage(<PublicBoardPage />), errorElement: <RouteError /> }, // R93: public feedback board
   // R112: anonymous reports and data requests (the verify and download pages come before the page with a workspace id).
   { path: "/report/:slug", element: publicPage(<PublicReportPage />), errorElement: <RouteError /> },

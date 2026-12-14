@@ -173,11 +173,12 @@ R38, dependencies round 2 (migration 0079; schedule-settings-r38.ts, web schedul
 ## Forms
 
 A form has a random public address (`/f/<slug>`) and makes a task (answers in the notes, label
-`form`, linked to the sender's contact) or a contact. Spam checks: Cloudflare Turnstile when
-`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set; always a hidden trap field, a minimum fill
-time (1.5 s) and five submissions per sender per form in ten minutes (by a salted hash of the IP).
-A bot that trips the trap gets the normal thank-you and creates nothing. Only the form page loads
-the Turnstile script; the rest of the app keeps `script-src 'self'`. Webhook: `form.submitted`.
+`form`, linked to the sender's contact), a contact, or a review entry (when Forms plus is on).
+Spam checks run with no third-party scripts: a hidden trap field, a minimum fill time (1.5 s),
+five submissions per sender per form in ten minutes (by a salted hash of the IP), and Multies'
+built-in proof-of-work spam shield when Forms plus is on. A bot that trips the trap or submits too
+fast gets the normal thank-you and creates nothing. The whole app keeps `script-src 'self'`.
+Webhook: `form.submitted`.
 
 ## Reports
 

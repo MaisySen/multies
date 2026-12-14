@@ -45,7 +45,7 @@ export interface ActivityEntry { id: string; actor: { type: string; id: string |
 export interface ThreadMessage { id: string; mailboxId: string; direction: "inbound" | "outbound"; from: { address: string; name: string }; subject: string; date: string; latestText: string; byAgent: boolean }
 export interface Contact {
   id: string; name: string; email: string; phone: string | null; title: string | null; notes: string; source: string;
-  company: { id: string; name: string; domain: string | null } | null; messageCount: number; firstContactAt: string | null; lastContactAt: string | null; version: number;
+  company: { id: string; name: string; domain: string | null } | null; ownerUserId?: string | null; messageCount: number; firstContactAt: string | null; lastContactAt: string | null; version: number;
 }
 export interface TaskDetail {
   task: Task; subtasks: Task[]; comments: Comment[]; thread: ThreadMessage[]; activity: ActivityEntry[]; docs: { id: string; title: string; updatedAt: string }[]; contacts: Contact[];
@@ -98,7 +98,7 @@ export const useTaskDetail = (id: string | null) =>
 
 export function useTaskMutations() {
   const qc = useQueryClient();
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: sk.projects }); refreshSprints(); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: sk.projects }); void qc.invalidateQueries({ queryKey: ["spaces-nav"] }); refreshSprints(); };
   // Round 21: the Sprints view and its counts follow task edits.
   const refreshSprints = () => { for (const k of ["sprint", "sprints", "sprint-backlog"]) void qc.invalidateQueries({ queryKey: [k] }); };
   const update = useMutation({

@@ -1,0 +1,552 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
+import { randomUuid } from "@/shared/random";
+import { Button } from "@/web/components/ui/button";
+import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
+import {
+  IconArrowLeft,
+  IconArrowRight,
+  IconDownload,
+  IconExternalLink,
+  IconFilePdf,
+  IconWarning,
+} from "@/web/components/ui/icon";
+
+interface TrackedViewerPayload {
+  linkId: string;
+  assetId: string;
+  contactId: string;
+  sessionId: string;
+  isBot: boolean;
+  kind: "pdf" | "page" | "link";
+  title: string;
+  description: string;
+  fileKey: string | null;
+  fileName: string | null;
+  mimeType: string | null;
+  pageCount: number | null;
+  pageBlocks: Array<Record<string, unknown>>;
+  externalUrl: string | null;
+  contactName: string;
+  viewCount: number;
+}
+
+interface PdfPageHandle {
+  getViewport: (opts: { scale: number }) => { width: number; height: number };
+  render: (opts: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: { width: number; height: number };
+    canvas?: HTMLCanvasElement;
+  }) => { promise: Promise<void>; cancel?: () => void };
+}
+
+interface PdfDocumentHandle {
+  numPages: number;
+  getPage: (pageNumber: number) => Promise<PdfPageHandle>;
+  destroy?: () => Promise<void>;
+}
+
+const BEACON_INTERVAL_MS = 5_000;
+const MIN_DWELL_MS = 250;
+
+function safeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function TrackedContentPublicPage() {
+  const { token } = useParams<{ token: string }>();
+  const [payload, setPayload] = useState<TrackedViewerPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // PDF viewer state
+  const [pdfDoc, setPdfDoc] = useState<PdfDocumentHandle | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [scale, setScale] = useState(1.2);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Dwell beacon tracking refs
+  const sessionIdRef = useRef<string>(`tvs-${randomUuid()}`);
+  const activePageRef = useRef<number>(1);
+  const pageStartedAtRef = useRef<number>(Date.now());
+  const tokenRef = useRef<string | undefined>(token);
+  tokenRef.current = token;
+
+  const postBeacon = useCallback((page: number, deltaMs: number, useSendBeacon = false) => {
+    const activeToken = tokenRef.current;
+    if (!activeToken || deltaMs < MIN_DWELL_MS) return;
+    const url = `/api/public/t/${encodeURIComponent(activeToken)}/beacon`;
+    const body = JSON.stringify({
+      sessionId: sessionIdRef.current,
+      page: Math.max(1, Math.floor(page)),
+      deltaMs: Math.round(deltaMs),
+    });
+
+    if (useSendBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const blob = new Blob([body], { type: "application/json" });
+      navigator.sendBeacon(url, blob);
+      return;
+    }
+
+    void fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      keepalive: true,
+    }).catch(() => {
+      // Dwell beacons are best-effort and should never interrupt reading.
+    });
+  }, []);
+
+  const flushCurrentPageDwell = useCallback(
+    (useSendBeacon = false) => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden" && !useSendBeacon) {
+        return;
+      }
+      const now = Date.now();
+      const deltaMs = now - pageStartedAtRef.current;
+      pageStartedAtRef.current = now;
+      if (deltaMs >= MIN_DWELL_MS) {
+        postBeacon(activePageRef.current, deltaMs, useSendBeacon);
+      }
+    },
+    [postBeacon],
+  );
+
+  // 1. Fetch public tracked payload
+  useEffect(() => {
+    if (!token) {
+      setError("Missing tracked content token.");
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    const url = `/api/public/t/${encodeURIComponent(token)}?sessionId=${encodeURIComponent(sessionIdRef.current)}`;
+    fetch(url)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(res.status === 404 ? "This tracked link was not found or has expired." : "This tracked link is unavailable right now.");
+        }
+        return (await res.json()) as TrackedViewerPayload;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        if (data.sessionId) sessionIdRef.current = data.sessionId;
+        setPayload(data);
+        setTotalPages(Math.max(1, data.pageCount ?? 1));
+        setCurrentPage(1);
+        activePageRef.current = 1;
+        pageStartedAtRef.current = Date.now();
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "This tracked link is unavailable right now.");
+        setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // 2. Periodic dwell beacon + visibility/pagehide flush for PDF and micro-page views
+  useEffect(() => {
+    if (!payload || payload.kind === "link") return;
+
+    pageStartedAtRef.current = Date.now();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        flushCurrentPageDwell(false);
+      }
+    }, BEACON_INTERVAL_MS);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushCurrentPageDwell(true);
+      } else {
+        pageStartedAtRef.current = Date.now();
+      }
+    };
+
+    const onPageHide = () => {
+      flushCurrentPageDwell(true);
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+      flushCurrentPageDwell(true);
+    };
+  }, [payload, flushCurrentPageDwell]);
+
+  // 3. External link redirect handling
+  const safeRedirectUrl = useMemo(() => safeHttpUrl(payload?.externalUrl), [payload?.externalUrl]);
+
+  useEffect(() => {
+    if (!payload || payload.kind !== "link" || !safeRedirectUrl) return;
+    postBeacon(1, 500, true);
+    const timer = window.setTimeout(() => {
+      window.location.replace(safeRedirectUrl);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [payload, safeRedirectUrl, postBeacon]);
+
+  // 4. Dynamically import pdfjs-dist only when viewing a PDF so initial bundle stays tiny
+  const pdfSourceUrl = useMemo(() => {
+    if (!payload || payload.kind !== "pdf") return null;
+    return safeHttpUrl(payload.externalUrl);
+  }, [payload]);
+
+  useEffect(() => {
+    if (!payload || payload.kind !== "pdf" || !pdfSourceUrl) return;
+
+    let cancelled = false;
+    let loadedDoc: PdfDocumentHandle | null = null;
+    setPdfError(null);
+
+    void import("pdfjs-dist")
+      .then(async (pdfjs) => {
+        if (cancelled) return;
+        try {
+          if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+            pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+              "pdfjs-dist/build/pdf.worker.min.mjs",
+              import.meta.url,
+            ).toString();
+          }
+        } catch {
+          // Proceed even if bundler worker URL resolution falls back.
+        }
+        const task = pdfjs.getDocument({ url: pdfSourceUrl });
+        const doc = (await task.promise) as unknown as PdfDocumentHandle;
+        if (cancelled) {
+          void doc.destroy?.();
+          return;
+        }
+        loadedDoc = doc;
+        setPdfDoc(doc);
+        setTotalPages(Math.max(1, doc.numPages || payload.pageCount || 1));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPdfError("Interactive PDF rendering is unavailable for this source. You can still page through or open the PDF directly.");
+      });
+
+    return () => {
+      cancelled = true;
+      void loadedDoc?.destroy?.();
+      setPdfDoc(null);
+    };
+  }, [payload, pdfSourceUrl]);
+
+  // 5. Render current PDF page onto canvas
+  useEffect(() => {
+    if (!pdfDoc || !canvasRef.current) return;
+    let cancelled = false;
+    let renderTask: { promise: Promise<void>; cancel?: () => void } | null = null;
+
+    void pdfDoc
+      .getPage(currentPage)
+      .then((page) => {
+        if (cancelled || !canvasRef.current) return;
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+        const viewport = page.getViewport({ scale: scale * dpr });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+        canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+        renderTask = page.render({ canvasContext: ctx, viewport, canvas });
+        return renderTask.promise;
+      })
+      .catch(() => {
+        // Ignore cancelled renders when paging rapidly.
+      });
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel?.();
+    };
+  }, [pdfDoc, currentPage, scale]);
+
+  const goToPage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, nextPage));
+      if (clamped === activePageRef.current) return;
+      flushCurrentPageDwell(false);
+      activePageRef.current = clamped;
+      pageStartedAtRef.current = Date.now();
+      setCurrentPage(clamped);
+    },
+    [totalPages, flushCurrentPageDwell],
+  );
+
+  // Keyboard navigation for PDF viewer
+  useEffect(() => {
+    if (!payload || payload.kind !== "pdf") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight" || e.key === "PageDown") {
+        goToPage(activePageRef.current + 1);
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        goToPage(activePageRef.current - 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [payload, goToPage]);
+
+  if (loading) {
+    return (
+      <main className="mx-auto max-w-4xl px-4 py-10" data-testid="tracked-viewer-loading">
+        <Skeleton className="mb-4 h-12" />
+        <Skeleton className="h-[60vh]" />
+      </main>
+    );
+  }
+
+  if (error || !payload) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-16" data-testid="tracked-viewer-error">
+        <Card>
+          <EmptyState
+            icon={<IconWarning />}
+            headingLevel="h1"
+            title="Content unavailable"
+            body={error || "This link could not be opened."}
+          />
+        </Card>
+      </main>
+    );
+  }
+
+  // External link redirect screen
+  if (payload.kind === "link") {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-16" data-testid="tracked-viewer-redirect">
+        <Card className="p-8 text-center">
+          <h1 className="text-lg font-semibold text-fg">{payload.title}</h1>
+          {payload.description && (
+            <p className="mt-2 text-sm text-muted">{payload.description}</p>
+          )}
+          {safeRedirectUrl ? (
+            <div className="mt-5 space-y-3">
+              <p className="text-xs text-subtle">Redirecting you now...</p>
+              <a
+                href={safeRedirectUrl}
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-medium text-brand-fg hover:bg-brand-press"
+              >
+                <IconExternalLink className="h-4 w-4" />
+                Continue to destination
+              </a>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-bad">Destination link is invalid.</p>
+          )}
+        </Card>
+      </main>
+    );
+  }
+
+  // Personalized Dynamic Micro-Page view
+  if (payload.kind === "page") {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-10" data-testid="tracked-viewer-micropage">
+        <Card className="p-6 sm:p-10">
+          <header className="border-b border-line pb-5">
+            {payload.contactName && (
+              <Badge tone="brand" className="mb-3">
+                Prepared for {payload.contactName}
+              </Badge>
+            )}
+            <h1 className="text-2xl font-semibold tracking-tight text-fg">{payload.title}</h1>
+            {payload.description && (
+              <p className="mt-2 text-sm leading-relaxed text-muted">{payload.description}</p>
+            )}
+          </header>
+
+          <div className="mt-6 space-y-5">
+            {payload.pageBlocks.map((block, idx) => {
+              const type = typeof block.type === "string" ? block.type : "paragraph";
+              const text = typeof block.text === "string" ? block.text : "";
+              const url = safeHttpUrl(typeof block.url === "string" ? block.url : null);
+
+              if (type === "heading") {
+                return (
+                  <h2 key={idx} className="text-lg font-semibold text-fg">
+                    {text}
+                  </h2>
+                );
+              }
+              if (type === "cta" || type === "button") {
+                return url ? (
+                  <div key={idx} className="pt-1">
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-medium text-brand-fg hover:bg-brand-press"
+                    >
+                      {text || "Continue"}
+                      <IconExternalLink className="h-4 w-4" />
+                    </a>
+                  </div>
+                ) : null;
+              }
+              if (type === "image" && url) {
+                return (
+                  <figure key={idx} className="overflow-hidden rounded-xl border border-line">
+                    <img src={url} alt={text || payload.title} className="max-h-[480px] w-full object-cover" />
+                    {text && <figcaption className="px-3 py-2 text-xs text-muted">{text}</figcaption>}
+                  </figure>
+                );
+              }
+              if (type === "divider") {
+                return <hr key={idx} className="border-line" />;
+              }
+              return (
+                <p key={idx} className="whitespace-pre-wrap text-[15px] leading-relaxed text-fg/90">
+                  {text}
+                </p>
+              );
+            })}
+          </div>
+        </Card>
+      </main>
+    );
+  }
+
+  // Interactive PDF Page Viewer
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-6" data-testid="tracked-viewer-pdf">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <IconFilePdf className="h-5 w-5 shrink-0 text-brand-hover" />
+            <h1 className="truncate text-lg font-semibold text-fg">{payload.title}</h1>
+          </div>
+          {payload.description && (
+            <p className="mt-0.5 text-xs text-muted">{payload.description}</p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={currentPage <= 1}
+            onClick={() => goToPage(currentPage - 1)}
+            data-testid="pdf-prev-page"
+          >
+            <IconArrowLeft className="h-4 w-4" />
+            Prev
+          </Button>
+          <span
+            className="min-w-[96px] text-center text-xs font-medium tabular-nums text-fg"
+            data-testid="pdf-page-indicator"
+          >
+            Page {currentPage} of {totalPages}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={currentPage >= totalPages}
+            onClick={() => goToPage(currentPage + 1)}
+            data-testid="pdf-next-page"
+          >
+            Next
+            <IconArrowRight className="h-4 w-4" />
+          </Button>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setScale((s) => Math.max(0.7, Math.round((s - 0.15) * 100) / 100))}
+            aria-label="Zoom out"
+          >
+            -
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setScale((s) => Math.min(2.2, Math.round((s + 0.15) * 100) / 100))}
+            aria-label="Zoom in"
+          >
+            +
+          </Button>
+
+          {pdfSourceUrl && (
+            <a
+              href={pdfSourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-xs font-medium text-fg hover:bg-hover"
+            >
+              <IconDownload className="h-3.5 w-3.5" />
+              Download PDF
+            </a>
+          )}
+        </div>
+      </div>
+
+      <Card className="flex min-h-[65vh] flex-col items-center justify-center overflow-auto bg-fill/40 p-4">
+        {pdfError ? (
+          <div className="max-w-md space-y-3 text-center">
+            <IconFilePdf className="mx-auto h-10 w-10 text-muted" />
+            <p className="text-sm font-medium text-fg">{payload.fileName || payload.title}</p>
+            <p className="text-xs text-muted">{pdfError}</p>
+            {pdfSourceUrl && (
+              <a
+                href={pdfSourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press"
+              >
+                <IconExternalLink className="h-4 w-4" />
+                Open PDF
+              </a>
+            )}
+          </div>
+        ) : !pdfSourceUrl ? (
+          <div className="space-y-2 text-center">
+            <IconFilePdf className="mx-auto h-10 w-10 text-brand-hover" />
+            <p className="text-sm font-semibold text-fg">
+              {payload.fileName || payload.title} (Page {currentPage} of {totalPages})
+            </p>
+            <p className="text-xs text-muted">
+              Use Previous and Next controls to navigate pages.
+            </p>
+          </div>
+        ) : (
+          <canvas
+            ref={canvasRef}
+            aria-label={`${payload.title} page ${currentPage} of ${totalPages}`}
+            className="max-w-full rounded-md bg-white shadow-sm"
+          />
+        )}
+      </Card>
+    </main>
+  );
+}

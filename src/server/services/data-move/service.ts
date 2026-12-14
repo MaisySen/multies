@@ -344,7 +344,7 @@ export async function previewMove(deps: Deps, actor: SuiteActor, input: ImportIn
     const known = new Set<string>();
     for (let i = 0; i < f.contacts.length; i += 90) {
       const part = f.contacts.slice(i, i + 90).map((c) => c.email);
-      for (const r of await deps.db.select({ email: contacts.email }).from(contacts).where(and(eq(contacts.orgId, actor.orgId), inIds(contacts.email, part)))) known.add(r.email);
+      for (const r of await deps.db.select({ email: contacts.email }).from(contacts).where(and(eq(contacts.orgId, actor.orgId), inIds(contacts.email, part)))) if (r.email) known.add(r.email);
     }
     return { kind: "contacts" as const, total: f.contacts.length, skipped: f.skipped, alreadyThere: known.size, rows: f.contacts.slice(0, 20) };
   }

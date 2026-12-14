@@ -1,0 +1,530 @@
+import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { api } from "@/web/lib/api";
+import { showError } from "@/web/lib/show-error";
+import { Button, buttonClass } from "@/web/components/ui/button";
+import { Dialog } from "@/web/components/ui/dialog";
+import { Field, Input } from "@/web/components/ui/input";
+import { CopyButton, Skeleton, Switch } from "@/web/components/ui/misc";
+import { LoadFailure } from "@/web/components/load-error-t1g";
+import {
+  IconCode,
+  IconDownload,
+  IconExternalLink,
+  IconGlobe,
+  IconGrid,
+  IconLink,
+  IconMail,
+  IconPlus,
+  IconTrash,
+} from "@/web/components/ui/icon";
+import { cn } from "@/web/lib/cn";
+
+export interface ShareFormV2ModalProps {
+  formId: string;
+  slug: string;
+  name: string;
+  open: boolean;
+  onClose: () => void;
+}
+
+type ShareTab = "link" | "embed" | "email" | "qr" | "domain";
+type EmbedMode = "standard" | "fullpage" | "popup" | "slider" | "popover" | "sidetab";
+
+interface HiddenParamRow {
+  id: number;
+  key: string;
+  value: string;
+}
+
+interface EmailEmbedResponse {
+  html: string;
+  url: string;
+}
+
+interface FormV2SettingsResponse {
+  settings: {
+    customDomain: string | null;
+  };
+}
+
+const SHARE_TABS: ReadonlyArray<{ id: ShareTab; label: string; icon: typeof IconLink }> = [
+  { id: "link", label: "Direct Link", icon: IconLink },
+  { id: "embed", label: "Embed", icon: IconCode },
+  { id: "email", label: "Email Question 1", icon: IconMail },
+  { id: "qr", label: "QR Code", icon: IconGrid },
+  { id: "domain", label: "Custom Domain", icon: IconGlobe },
+];
+
+const EMBED_MODES: ReadonlyArray<{ id: EmbedMode; label: string; summary: string }> = [
+  { id: "standard", label: "Standard", summary: "Inline iframe with automatic height sizing." },
+  { id: "fullpage", label: "Full page", summary: "Fills the full viewport from edge to edge." },
+  { id: "popup", label: "Popup", summary: "Centered modal overlay with Escape and backdrop close." },
+  { id: "slider", label: "Slider", summary: "Slide-in drawer anchored to the left or right edge." },
+  { id: "popover", label: "Popover", summary: "Floating corner trigger button and compact card." },
+  { id: "sidetab", label: "Side tab", summary: "Rotated tab pinned to the side edge of the page." },
+];
+
+function escapeHtmlAttr(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function getAppOrigin(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin;
+  }
+  return "https://multies.si";
+}
+
+export function ShareFormV2Modal({ formId, slug, name, open, onClose }: ShareFormV2ModalProps) {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<ShareTab>("link");
+
+  // Direct link hidden-param builder state.
+  const nextRowId = useRef(2);
+  const [hiddenParams, setHiddenParams] = useState<HiddenParamRow[]>([{ id: 1, key: "", value: "" }]);
+
+  // Embed tab state.
+  const [embedMode, setEmbedMode] = useState<EmbedMode>("standard");
+  const [hideHeaders, setHideHeaders] = useState(false);
+  const [transparentBackground, setTransparentBackground] = useState(false);
+  const [fullScreenMobile, setFullScreenMobile] = useState(true);
+  const [triggerLabel, setTriggerLabel] = useState("Open form");
+  const [position, setPosition] = useState<"right" | "left">("right");
+
+  // Custom domain state.
+  const [domainDraft, setDomainDraft] = useState<string | null>(null);
+  const [savingDomain, setSavingDomain] = useState(false);
+
+  const origin = getAppOrigin();
+  const baseUrl = `${origin}/f/${slug}`;
+
+  const directUrl = useMemo(() => {
+    const q = new URLSearchParams();
+    for (const row of hiddenParams) {
+      const cleanKey = row.key.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+      if (cleanKey) q.set(cleanKey, row.value.trim());
+    }
+    const qs = q.toString();
+    return qs ? `${baseUrl}?${qs}` : baseUrl;
+  }, [baseUrl, hiddenParams]);
+
+  const embedSnippet = useMemo(() => {
+    const attrs: string[] = [
+      `data-multies-form="${escapeHtmlAttr(slug)}"`,
+      `data-multies-mode="${embedMode}"`,
+    ];
+    const hasTrigger = embedMode === "popup" || embedMode === "slider" || embedMode === "popover" || embedMode === "sidetab";
+    const hasPosition = embedMode === "slider" || embedMode === "popover" || embedMode === "sidetab";
+    if (hasTrigger && triggerLabel.trim()) {
+      attrs.push(`data-label="${escapeHtmlAttr(triggerLabel.trim().slice(0, 40))}"`);
+    }
+    if (hasPosition && position === "left") {
+      attrs.push(`data-position="left"`);
+    }
+    if (hideHeaders) attrs.push(`data-hide-headers="true"`);
+    if (transparentBackground) attrs.push(`data-transparent-background="true"`);
+    if (!fullScreenMobile) attrs.push(`data-full-screen-mobile="false"`);
+
+    return `<div ${attrs.join(" ")}></div>\n<script src="${origin}/forms-embed.js" async></script>`;
+  }, [embedMode, fullScreenMobile, hideHeaders, origin, position, slug, transparentBackground, triggerLabel]);
+
+  const emailQuery = useQuery({
+    queryKey: ["form-v2-email-embed", formId],
+    queryFn: () => api.get<EmailEmbedResponse>(`/forms/${formId}/v2/email-embed`),
+    enabled: open && tab === "email",
+  });
+
+  const v2Query = useQuery({
+    queryKey: ["form-v2-share-settings", formId],
+    queryFn: () => api.get<FormV2SettingsResponse>(`/forms/${formId}/v2`),
+    enabled: open && tab === "domain",
+  });
+
+  const savedDomain = v2Query.data?.settings?.customDomain ?? "";
+  const currentDomain = domainDraft ?? savedDomain;
+
+  const updateParamRow = (id: number, field: "key" | "value", value: string) => {
+    setHiddenParams((rows) => rows.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+  };
+
+  const addParamRow = () => {
+    const id = nextRowId.current++;
+    setHiddenParams((rows) => [...rows, { id, key: "", value: "" }]);
+  };
+
+  const removeParamRow = (id: number) => {
+    setHiddenParams((rows) => (rows.length > 1 ? rows.filter((r) => r.id !== id) : [{ id: rows[0].id, key: "", value: "" }]));
+  };
+
+  const saveCustomDomain = async (nextValue: string | null) => {
+    setSavingDomain(true);
+    try {
+      const res = await api.put<{ customDomain: string | null }>(`/forms/${formId}/v2/settings`, {
+        customDomain: nextValue,
+      });
+      setDomainDraft(res.customDomain ?? "");
+      void qc.invalidateQueries({ queryKey: ["form-v2-share-settings", formId] });
+      void qc.invalidateQueries({ queryKey: ["forms"] });
+      toast.success(res.customDomain ? "Custom domain saved" : "Custom domain cleared");
+    } catch (err) {
+      showError(err as Error);
+    } finally {
+      setSavingDomain(false);
+    }
+  };
+
+  const qrPngUrl = `/api/forms/${encodeURIComponent(formId)}/v2/qr?format=png`;
+  const qrSvgUrl = `/api/forms/${encodeURIComponent(formId)}/v2/qr?format=svg`;
+  const hasTriggerOption = embedMode === "popup" || embedMode === "slider" || embedMode === "popover" || embedMode === "sidetab";
+  const hasSideOption = embedMode === "slider" || embedMode === "popover" || embedMode === "sidetab";
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Share ${name}`}
+      description="Distribute this form via link, embed, email, QR code, or a custom domain."
+      className="max-w-2xl"
+      footer={<Button variant="ghost" onClick={onClose}>Done</Button>}
+    >
+      <div className="space-y-5">
+        <div role="tablist" aria-label="Share options" className="flex flex-wrap gap-1 border-b border-line pb-2">
+          {SHARE_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`share-v2-tab-${t.id}`}
+                aria-selected={active}
+                aria-controls={`share-v2-panel-${t.id}`}
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors",
+                  active ? "bg-brand/10 text-brand" : "text-muted hover:bg-hover hover:text-fg",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {tab === "link" && (
+          <div role="tabpanel" id="share-v2-panel-link" aria-labelledby="share-v2-tab-link" className="space-y-4">
+            <div className="space-y-2">
+              <div className="text-[13px] font-medium text-fg">Public form URL</div>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-fill p-2.5">
+                <code className="min-w-0 flex-1 break-all text-[12.5px] text-fg" data-testid="share-direct-url">
+                  {directUrl}
+                </code>
+                <CopyButton value={directUrl} label="Copy link" toastText="Form link copied" />
+                <a
+                  href={directUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonClass("outline", "sm")}
+                >
+                  <IconExternalLink className="h-3.5 w-3.5" aria-hidden />
+                  <span>Preview</span>
+                </a>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-line p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[13px] font-medium text-fg">Hidden parameter link builder</h3>
+                  <p className="text-xs text-muted">Append query parameters to pre-populate hidden fields and UTM tags.</p>
+                </div>
+                <Button size="sm" variant="outline" onClick={addParamRow}>
+                  <IconPlus className="h-3.5 w-3.5" aria-hidden />
+                  <span>Add parameter</span>
+                </Button>
+              </div>
+              <div className="space-y-2">
+                {hiddenParams.map((row) => (
+                  <div key={row.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                    <Input
+                      value={row.key}
+                      onChange={(e) => updateParamRow(row.id, "key", e.target.value)}
+                      placeholder="Parameter (e.g. utm_source)"
+                      aria-label="Hidden parameter name"
+                    />
+                    <Input
+                      value={row.value}
+                      onChange={(e) => updateParamRow(row.id, "value", e.target.value)}
+                      placeholder="Value (e.g. newsletter)"
+                      aria-label="Hidden parameter value"
+                    />
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => removeParamRow(row.id)}
+                      aria-label="Remove parameter"
+                    >
+                      <IconTrash className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === "embed" && (
+          <div role="tabpanel" id="share-v2-panel-embed" aria-labelledby="share-v2-tab-embed" className="space-y-4">
+            <fieldset className="space-y-2">
+              <legend className="text-[13px] font-medium text-fg">Embed mode</legend>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {EMBED_MODES.map((m) => {
+                  const selected = embedMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setEmbedMode(m.id)}
+                      aria-pressed={selected}
+                      data-testid={`embed-mode-${m.id}`}
+                      className={cn(
+                        "rounded-lg border p-3 text-left transition-colors",
+                        selected ? "border-brand bg-brand/5" : "border-line hover:bg-hover",
+                      )}
+                    >
+                      <div className="text-[13.5px] font-medium text-fg">{m.label}</div>
+                      <div className="mt-0.5 text-xs text-muted">{m.summary}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {(hasTriggerOption || hasSideOption) && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {hasTriggerOption && (
+                  <Field label="Trigger button text">
+                    {(fp) => (
+                      <Input
+                        {...fp}
+                        value={triggerLabel}
+                        maxLength={40}
+                        onChange={(e) => setTriggerLabel(e.target.value)}
+                        placeholder="Open form"
+                      />
+                    )}
+                  </Field>
+                )}
+                {hasSideOption && (
+                  <div className="space-y-1.5">
+                    <div className="text-[13px] font-medium text-fg/90">Edge position</div>
+                    <div className="flex gap-2">
+                      {(["right", "left"] as const).map((side) => (
+                        <Button
+                          key={side}
+                          size="sm"
+                          variant={position === side ? "primary" : "outline"}
+                          onClick={() => setPosition(side)}
+                        >
+                          {side === "right" ? "Right" : "Left"}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-4 rounded-xl border border-line p-3.5">
+              <Switch
+                checked={hideHeaders}
+                onChange={setHideHeaders}
+                label="Hide headers"
+                showLabel
+                testId="embed-toggle-hide-headers"
+              />
+              <Switch
+                checked={transparentBackground}
+                onChange={setTransparentBackground}
+                label="Transparent background"
+                showLabel
+                testId="embed-toggle-transparent"
+              />
+              <Switch
+                checked={fullScreenMobile}
+                onChange={setFullScreenMobile}
+                label="Full screen on mobile"
+                showLabel
+                testId="embed-toggle-fullscreen-mobile"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-medium text-fg">Embed snippet</span>
+                <CopyButton value={embedSnippet} label="Copy snippet" toastText="Embed snippet copied" />
+              </div>
+              <pre
+                className="overflow-x-auto rounded-lg border border-line bg-fill p-3 text-xs leading-relaxed text-fg"
+                data-testid="share-embed-snippet"
+              >
+                <code>{embedSnippet}</code>
+              </pre>
+              <p className="text-xs text-muted">
+                Host page URL query parameters are automatically forwarded into hidden fields on the embedded form.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {tab === "email" && (
+          <div role="tabpanel" id="share-v2-panel-email" aria-labelledby="share-v2-tab-email" className="space-y-4">
+            {emailQuery.isPending ? (
+              <Skeleton className="h-64" />
+            ) : emailQuery.isError ? (
+              <LoadFailure error={emailQuery.error} onRetry={() => void emailQuery.refetch()} />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[13px] font-medium text-fg">Interactive Question 1 email block</h3>
+                    <p className="text-xs text-muted">
+                      Paste this table-safe HTML into your newsletter or outreach campaign. Clicking an answer opens the form with that choice pre-filled.
+                    </p>
+                  </div>
+                  <CopyButton
+                    value={emailQuery.data.html}
+                    label="Copy Email HTML"
+                    toastText="Email HTML copied"
+                  />
+                </div>
+                <div className="overflow-hidden rounded-xl border border-line bg-white">
+                  <iframe
+                    title="Email question preview"
+                    srcDoc={emailQuery.data.html}
+                    sandbox=""
+                    className="h-72 w-full border-0"
+                  />
+                </div>
+                <details className="rounded-lg border border-line bg-fill p-2.5">
+                  <summary className="cursor-pointer text-xs font-medium text-muted">View HTML source</summary>
+                  <pre className="mt-2 max-h-40 overflow-auto text-[11px] text-fg">
+                    <code>{emailQuery.data.html}</code>
+                  </pre>
+                </details>
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === "qr" && (
+          <div role="tabpanel" id="share-v2-panel-qr" aria-labelledby="share-v2-tab-qr" className="space-y-4">
+            <div className="flex flex-col items-center gap-4 rounded-xl border border-line p-5 sm:flex-row sm:items-start">
+              <div className="shrink-0 rounded-xl border border-line bg-white p-3 shadow-xs">
+                <img
+                  src={qrSvgUrl}
+                  alt={`QR code for ${name}`}
+                  className="h-44 w-44"
+                  data-testid="share-qr-preview"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
+                <div>
+                  <h3 className="text-[14px] font-medium text-fg">Scannable QR code</h3>
+                  <p className="mt-1 text-xs text-muted">
+                    Points directly to <span className="font-mono text-fg">{baseUrl}</span>. Print on flyers, signage, or slides.
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+                  <a href={qrPngUrl} download={`${slug}-qr.png`} className={buttonClass("primary", "sm")}>
+                    <IconDownload className="h-3.5 w-3.5" aria-hidden />
+                    <span>Download PNG</span>
+                  </a>
+                  <a href={qrSvgUrl} download={`${slug}-qr.svg`} className={buttonClass("outline", "sm")}>
+                    <IconDownload className="h-3.5 w-3.5" aria-hidden />
+                    <span>Download SVG</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === "domain" && (
+          <div role="tabpanel" id="share-v2-panel-domain" aria-labelledby="share-v2-tab-domain" className="space-y-4">
+            {v2Query.isPending ? (
+              <Skeleton className="h-40" />
+            ) : (
+              <>
+                <form
+                  className="space-y-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void saveCustomDomain(currentDomain.trim() || null);
+                  }}
+                >
+                  <Field
+                    label="Custom domain hostname"
+                    hint="Use a subdomain such as forms.yourdomain.com. Requests to that host will load this form."
+                  >
+                    {(fp) => (
+                      <Input
+                        {...fp}
+                        value={currentDomain}
+                        onChange={(e) => setDomainDraft(e.target.value)}
+                        placeholder="forms.example.com"
+                        data-testid="share-custom-domain-input"
+                      />
+                    )}
+                  </Field>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" loading={savingDomain} data-testid="share-custom-domain-save">
+                      Save domain
+                    </Button>
+                    {savedDomain && (
+                      <Button
+                        variant="outline"
+                        disabled={savingDomain}
+                        onClick={() => void saveCustomDomain(null)}
+                      >
+                        Remove domain
+                      </Button>
+                    )}
+                  </div>
+                </form>
+
+                <div className="space-y-2 rounded-xl border border-line bg-fill p-3.5 text-xs">
+                  <h3 className="text-[13px] font-medium text-fg">DNS CNAME setup</h3>
+                  <p className="text-muted">
+                    Add the following CNAME record at your DNS provider. DNS changes typically propagate within a few minutes.
+                  </p>
+                  <div className="grid gap-2 rounded-lg border border-line bg-surface p-3 sm:grid-cols-3">
+                    <div>
+                      <div className="text-[11px] font-medium text-muted">Type</div>
+                      <div className="mt-0.5 font-mono font-semibold text-fg">CNAME</div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-muted">Name / Host</div>
+                      <div className="mt-0.5 break-all font-mono text-fg">{currentDomain.trim() || "forms.example.com"}</div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-muted">Target</div>
+                      <div className="mt-0.5 flex items-center gap-1.5">
+                        <span className="truncate font-mono text-fg">forms.multies.si</span>
+                        <CopyButton value="forms.multies.si" label="Copy" toastText="CNAME target copied" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}

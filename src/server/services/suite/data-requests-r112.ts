@@ -14,6 +14,7 @@ import { HttpError, notFound } from "../../lib/errors";
 import { newId, randomToken, sha256Hex } from "../../lib/crypto";
 import { excludedOrg } from "./doc-inbox";
 import { ensureChannel, isAdmin, reportingOn } from "./reporting-r112";
+import { deleteSubmissionUploads } from "../forms-td2/uploads";
 import { toCsv } from "../privacy";
 import {
   DATA_KINDS, DATA_LIMITS as L, DATA_KIND_LABELS, dataDueAt, isEmail, maskEmail,
@@ -302,6 +303,7 @@ export async function deleteData(deps: Deps, a: Actor, id: string, body: { confi
     counts.contacts = m.contacts.length;
   }
   if (kinds.includes("forms")) {
+    await deleteSubmissionUploads(deps, a.orgId, m.forms.map((f) => f.id));
     for (const f of m.forms) await deps.db.run(sql`delete from form_submissions where org_id = ${a.orgId} and id = ${f.id}`);
     counts.forms = m.forms.length;
   }

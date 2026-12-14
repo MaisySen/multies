@@ -37,6 +37,11 @@ export const createdBy = (a: SuiteActor) => {
   return { createdByType: x.type, createdById: x.id };
 };
 
+/** Canonical admin check for workspace suite services (owner, admin, or system actor). */
+export function isWorkspaceAdmin(a: Pick<SuiteActor, "role" | "system">): boolean {
+  return !!a.system || a.role === "owner" || a.role === "admin";
+}
+
 /** Mailboxes this actor may read: null means all. Agents get their own; the system sees everything. */
 export async function scopeOf(deps: Deps, a: SuiteActor): Promise<string[] | null> {
   if (a.system) return null;

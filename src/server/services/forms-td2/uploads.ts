@@ -9,9 +9,9 @@ import { inIds } from "@/server/lib/sql-chunks";
  */
 import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { driveItems, formUploads, forms } from "../../db/schema";
-import { hmacSha256Hex } from "../../lib/crypto";
+import { driveItems, formUploads } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
+import { hashFormSenderIp, loadPublicFormBySlug } from "../forms/common";
 import { isUpload, MULTI_SEPARATOR, UPLOAD_ID, type LogicField } from "@/shared/form-logic";
 import { allowedKinds, cleanFileName, FILE_KINDS, fieldMaxBytes, fieldMaxFiles, formatBytes, sniffType, UPLOAD_LIMITS } from "@/shared/forms-td2";
 import { blobsFor, currentBytes } from "../suite/drive-r101";
@@ -25,13 +25,13 @@ export function newUploadId(): string {
   return `fu_${Array.from(b, (x) => ALNUM[x % 62]).join("")}`;
 }
 const blobKey = (orgId: string, id: string) => `fu/${orgId}/${id}`;
-export const senderHash = async (deps: Deps, ip: string) => (await hmacSha256Hex(deps.config.appSecret, `form:${ip}`)).slice(0, 32);
+export const senderHash = hashFormSenderIp;
 
 async function liveForm(deps: Deps, slug: string) {
   // OPS1 feature flags: on for the form's workspace (no read at all while it is off everywhere, as before).
   if (!featureOn(deps, "formsTd2") && !featureVariesByWorkspace(deps, "formsTd2")) throw notFound("Form");
-  const f = await deps.db.select().from(forms).where(and(eq(forms.slug, slug.toLowerCase()), isNull(forms.deletedAt))).get();
-  if (!f || !f.enabled || !featureOn(deps, "formsTd2", f.orgId)) throw notFound("Form");
+  const f = await loadPublicFormBySlug(deps, slug);
+  if (!featureOn(deps, "formsTd2", f.orgId)) throw notFound("Form");
   return f;
 }
 
@@ -66,7 +66,7 @@ export async function receiveUpload(deps: Deps, u: UploadIn) {
     throw new HttpError(422, "file_type", field.type === "signature" ? "The signature couldn't be read. Please sign again." : `This file type isn't accepted here. You can send: ${allowed}.`);
   }
   const now = deps.now();
-  const ipHash = await senderHash(deps, u.ip);
+  const ipHash = await hashFormSenderIp(deps, u.ip);
   const [mine, all, kept] = await Promise.all([
     deps.db.select({ n: sql<number>`count(*)` }).from(formUploads).where(and(eq(formUploads.formId, f.id), eq(formUploads.ipHash, ipHash), gte(formUploads.createdAt, new Date(now.getTime() - UPLOAD_LIMITS.senderWindowMs)))).get(),
     deps.db.select({ n: sql<number>`count(*)` }).from(formUploads).where(and(eq(formUploads.formId, f.id), gte(formUploads.createdAt, new Date(now.getTime() - UPLOAD_LIMITS.formWindowMs)))).get(),
@@ -150,6 +150,20 @@ export async function deleteResponse(deps: Deps, orgId: string, formId: string, 
   await removeUploads(deps, files);
   await deps.db.delete(formSubmissions).where(eq(formSubmissions.id, submissionId));
   return { ok: true, files: files.length };
+}
+
+/** Deletes all uploaded blobs and form_uploads rows for the given submission ids in this workspace. */
+export async function deleteSubmissionUploads(deps: Deps, orgId: string, submissionIds: string[]) {
+  if (!submissionIds.length) return 0;
+  let deleted = 0;
+  for (let i = 0; i < submissionIds.length; i += 200) {
+    const chunk = submissionIds.slice(i, i + 200);
+    const files = await deps.db.select().from(formUploads)
+      .where(and(eq(formUploads.orgId, orgId), inIds(formUploads.submissionId, chunk))).all();
+    await removeUploads(deps, files);
+    deleted += files.length;
+  }
+  return deleted;
 }
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];

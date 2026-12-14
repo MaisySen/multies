@@ -90,7 +90,10 @@ export function hookInRoutes() {
   return new Hono<AppEnv>()
     .use("/:token", publicLimit(60, (c) => `hook:${c.req.param("token")?.slice(0, 12) ?? ""}`))
     .use("/:token", publicLimit(240, (c) => `ip:${c.var.ip}`))
-    .post("/:token", async (c) => c.json(await receiveIncoming(c.var.deps, c.req.param("token"), await readHookPayload(c.req.raw)), 201))
+    .post("/:token", async (c) => {
+      const { status, ...body } = await receiveIncoming(c.var.deps, c.req.param("token"), await readHookPayload(c.req.raw));
+      return c.json(body, status);
+    })
     .all("/:token", (c) => c.json({ error: { code: "method_not_allowed", message: "Send a POST with a JSON or form body." } }, 405));
 }
 

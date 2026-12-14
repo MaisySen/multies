@@ -69,6 +69,15 @@ import { BLOG_JS, BLOG_JS_HEADERS, blogPublicRoutes, blogRoutes } from "./routes
 import { bookingPlusRoutes, bookingPublicRoutes } from "./routes/booking-plus"; // R92
 import { formsPlusRoutes, formsPublicRoutes } from "./routes/forms-plus"; // R93
 import { formsTd7PublicRoutes, formsTd7Routes } from "./routes/forms-td7"; // TD7
+import { formsV2PublicRoutes, formsV2Routes } from "./routes/forms-v2"; // Forms v2
+import { registerFormWebhookJob } from "./services/forms/webhooks";
+import { registerFormNotificationJob } from "./services/forms/notifications";
+import { crmLeadsPublicRoutes, crmLeadsRoutes } from "./routes/crm-leads"; // CRM Leads v2
+import { registerLeadEscalationJob } from "./services/crm/assignment";
+import { registerAsyncWhatsAppLeadJob } from "./services/crm/adapters";
+import { crmEngageRoutes, crmTrackedPublicRoutes } from "./routes/crm-engage"; // CRM Engagement v2
+import { crmAnalyticsRoutes } from "./routes/crm-analytics"; // CRM Revenue Analytics & Territory Map
+import { registerSequenceStepJob } from "./services/crm/sequences";
 import { dataRequestPublicRoutes, dataRequestRoutes, reportPublicRoutes, reportingRoutes } from "./routes/reporting-r112"; // R112
 import { FORMS_EMBED_HEADERS, FORMS_EMBED_JS } from "./routes/forms-embed-script"; // R93
 import { esignPublicRoutes, toolsEsignRoutes } from "./routes/tools-esign"; // Tools P2: e-sign
@@ -685,6 +694,7 @@ export function createApp(deps: Deps) {
       askR110: cf.askR110,
       askTd1: cf.askTd1, // TD1: Ask v2 and AI trust controls
       crmTd10: cf.crmTd10, // TD10: CRM suggestions, saved analyses, shortcut switch
+      crmLeadsV2: cf.crmLeadsV2, // CRM Leads v2: phone-first leads, dedupe, assignment, sequences, tracked content
       clientPortal: cf.clientPortal, // R120: Client portals
       portalTd9: cf.portalTd9, // TD9: portal access per area, project view, private comments
       videoRecVid1: cf.videoRecVid1, // VID1: admins save a video of the call on their own device
@@ -710,6 +720,7 @@ export function createApp(deps: Deps) {
       formsPlus: cf.formsPlus, // R93: chat forms, webhook, embed, feedback boards, calls for submissions
       formsTd2: cf.formsTd2, // TD2: Forms pro
       formsTd7: cf.formsTd7, // TD7: Forms pro B
+      formsV2: cf.formsV2, // Forms v2: 36 blocks, logic DAG, actions, webhooks, PDF, multiplayer studio
       homeWidgetsR131: cf.homeWidgetsR131, // R131: Home widgets
       toursR130: cf.toursR130, // R130: guided onboarding (vv8k gets enabled false from /api/tours/me)
       aiConnectAi2: cf.aiConnectAi2, // AI2: connect AI properly
@@ -845,12 +856,24 @@ export function createApp(deps: Deps) {
   app.route("/api/forms-plus", formsPlusRoutes()); // R93: form settings, webhook, feedback boards, calls for submissions
   app.route("/api/forms", formsTd7Routes()); // TD7: brand kit, close and cap, password, analytics, saved parts, AI draft (FORMS_TD7)
   app.route("/api/public", formsTd7PublicRoutes()); // TD7: unlock, save and resume, counts, logo (FORMS_TD7)
+  registerFormWebhookJob();
+  registerFormNotificationJob();
+  app.route("/api/forms", formsV2Routes()); // Forms v2: versions, webhooks, PDF/XLSX, Stripe Connect, AI blocks, importer (FORMS_V2)
+  app.route("/api/public", formsV2PublicRoutes()); // Forms v2 public: v2 definition, telemetry, OTP, payment-intent, AI clarify/FAQ, PDF, Stripe Connect webhook
+  registerLeadEscalationJob();
+  registerAsyncWhatsAppLeadJob();
+  app.route("/api/crm/leads", crmLeadsRoutes()); // CRM Leads v2: phone-first leads, dedupe, assignment, consent ledger, groups, custom fields, stages (CRM_LEADS_V2)
+  app.route("/api/webhooks/leads", crmLeadsPublicRoutes()); // CRM Leads v2 public webhooks: Meta/IG Lead Ads, Google/TikTok, Smart Hooks
+  registerSequenceStepJob();
+  app.route("/api/crm/engage", crmEngageRoutes()); // CRM Engagement v2: sequences, content library, tracked links, outreach, power dialer, AI co-pilot (CRM_LEADS_V2)
+  app.route("/api/public/t", crmTrackedPublicRoutes()); // CRM Engagement v2 public tracked content & PDF page-dwell beacons
+  app.route("/api/crm/analytics", crmAnalyticsRoutes()); // CRM Analytics v2: speed-to-lead, funnel, leaderboard, territory map, XLSX, digest
   app.route("/api/pub/forms", formsPublicRoutes()); // R93: public boards, votes and ideas with the spam shield
   app.route("/api/pub/report", reportPublicRoutes()); // R112: anonymous reports (no IP, user agent, cookie or access log)
   app.route("/api/pub/data-request", dataRequestPublicRoutes()); // R112: data requests with a one time email link
   app.route("/api/reporting", reportingRoutes()); // R112: cases for admins and their handlers
   app.route("/api/data-requests", dataRequestRoutes()); // R112: export or delete a person's data (admins)
-  app.get("/forms-embed.js", async (c) => ((await formsPlusAnywhere(c)) ? c.body(FORMS_EMBED_JS, 200, FORMS_EMBED_HEADERS) : c.notFound())); // R93; OPS1: on for the platform or some workspace (the form itself checks its own)
+  app.get("/forms-embed.js", async (c) => ((await formsPlusAnywhere(c)) || featureOn(deps, "formsV2") ? c.body(FORMS_EMBED_JS, 200, FORMS_EMBED_HEADERS) : c.notFound())); // R93 + Forms v2; OPS1: on for the platform or some workspace (the form itself checks its own)
   app.route("/api/tools/esign", toolsEsignRoutes()); // Tools P2: e-sign
   app.route("/api/tools", toolsRoutes()); // Tools P1: document tools (off unless TOOLS_ENABLED)
   app.route("/api/tools/campaigns", campaignRoutes()); // R109 (flag merge_plus_r109)

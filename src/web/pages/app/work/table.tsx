@@ -138,6 +138,7 @@ function useTableWrites() {
     void qc.invalidateQueries({ queryKey: ["tasks"] });
     void qc.invalidateQueries({ queryKey: ["task"] });
     void qc.invalidateQueries({ queryKey: sk.projects });
+    void qc.invalidateQueries({ queryKey: ["spaces-nav"] });
   }, [qc]);
   const edit = useCallback(async (t: Task, patch: Record<string, unknown>, display: Display) => {
     const snaps = await apply(new Set([t.id]), display);

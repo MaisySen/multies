@@ -2,7 +2,7 @@
  * R93 Forms plus (flag FORMS_PLUS_R93): the form settings it adds (chat style, hidden fields, the bubble, templates,
  * review setup), the form's own signed webhook, and the NPS or CSAT score. The vv8k workspace is always left out.
  */
-import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { inIds } from "../../lib/sql-chunks";
 import type { Deps } from "../../context";
 import { formSubmissions, formWebhookLog, forms, organizations } from "../../db/schema";
@@ -10,6 +10,7 @@ import { decryptSecret, encryptSecret, hmacSha256Hex, randomToken } from "../../
 import { HttpError, forbidden, notFound } from "../../lib/errors";
 import { UnsafeUrlError, assertPublicHost, checkUrlShape } from "../../lib/safe-fetch";
 import { sortableId, type SuiteActor } from "../suite/common";
+import { canManageForm } from "../forms/common";
 import { csatOf, npsOf, normalisePlus, parsePlus, scoreField, WEBHOOK_PAUSE_AFTER, WEBHOOK_TIMEOUT_MS, type FormMode, type FormPlus } from "@/shared/forms-plus";
 import { ratingRange, type LogicField } from "@/shared/form-logic";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
@@ -42,16 +43,14 @@ export async function requireFormsPlus(deps: Deps, orgId: string) {
   if (!(await formsPlusOn(deps, orgId))) throw notFound("Page");
 }
 
-/** Owners and admins, or the person who made it. */
-export function canManage(actor: SuiteActor, createdById: string | null | undefined) {
-  return actor.role === "owner" || actor.role === "admin" || (!!createdById && createdById === actor.userId);
-}
+/** Owners and admins, system actors, or the person who made it. */
+export const canManage = canManageForm;
 
 export async function managedForm(deps: Deps, actor: SuiteActor, id: string): Promise<FormRow> {
   await requireFormsPlus(deps, actor.orgId);
   const f = await deps.db.select().from(forms).where(and(eq(forms.id, id), eq(forms.orgId, actor.orgId), isNull(forms.deletedAt))).get();
   if (!f) throw notFound("Form");
-  if (!canManage(actor, f.createdById)) throw forbidden("Only workspace admins and the person who made this form can change it.");
+  if (!canManageForm(actor, f.createdById)) throw forbidden("Only workspace admins and the person who made this form can change it.");
   return f;
 }
 
@@ -199,9 +198,4 @@ export async function formScore(deps: Deps, orgId: string, id: string) {
   const scores = rows.map((r) => Number(r.s));
   const { min, max } = ratingRange(sf);
   return { score: min === 0 && max === 10 ? npsOf(scores) : min === 1 && max === 5 ? csatOf(scores) : null, question: sf.label };
-}
-
-/** Old webhook log rows go after 30 days (maintenance can call this). */
-export async function pruneWebhookLog(deps: Deps) {
-  await deps.db.delete(formWebhookLog).where(lt(formWebhookLog.createdAt, new Date(deps.now().getTime() - 30 * 86_400_000)));
 }

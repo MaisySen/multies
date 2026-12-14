@@ -148,10 +148,12 @@ export const DocAppend = z.object({
 export const ContactCreate = z.object({
   email: z.string().trim().email().max(254), name: z.string().trim().max(120).optional(), phone: z.string().trim().max(40).optional(),
   title: z.string().trim().max(120).optional(), notes: z.string().max(20_000).optional(), companyId: z.string().nullable().optional(),
+  ownerUserId: z.string().max(64).nullable().optional(),
 }).openapi("ContactCreate");
 export const ContactPatch = z.object({
   name: z.string().trim().max(120).optional(), phone: z.string().trim().max(40).nullable().optional(), title: z.string().trim().max(120).nullable().optional(),
   notes: z.string().max(20_000).optional(), companyId: z.string().nullable().optional(),
+  ownerUserId: z.string().max(64).nullable().optional(),
 }).openapi("ContactPatch");
 export const DealStage = z.enum(["lead", "qualified", "proposal", "won", "lost"]);
 export const DealCreate = z.object({

@@ -578,8 +578,9 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   privatePageHeaders ??= { csp: appCsp({ ...cspBase, anonymous: true }), hsts: isHttps(url.origin) };
   const privatePage = PRIVATE_PAGE_PATH.test(url.pathname);
   let headers = url.pathname.startsWith("/f/") ? formPageHeaders : privatePage ? privatePageHeaders : pageHeaders;
-  // R93: the form inside the website bubble may be framed by other sites (x-frame-options dropped below).
-  const embedForm = EMBED_FORM_PATH.test(url.pathname) && ["true", "1"].includes(envVar(env, "FORMS_PLUS_R93") ?? "");
+  // R93 + Forms v2: the form inside an embed frame may be framed by other sites (x-frame-options dropped below).
+  const formsV2EnvOn = ["true", "1", "on"].includes((envVar(env, "FORMS_V2") ?? "").toLowerCase()) || (envVar(env, "FEATURES") ?? "").split(",").map((s) => s.trim()).includes("FORMS_V2");
+  const embedForm = EMBED_FORM_PATH.test(url.pathname) && (["true", "1"].includes(envVar(env, "FORMS_PLUS_R93") ?? "") || formsV2EnvOn);
   if (embedForm) headers = { ...formPageHeaders, csp: frameableCsp(formPageHeaders.csp) };
   const asset = await env.ASSETS.fetch(request);
   if (asset.status !== 404) {
@@ -617,7 +618,17 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   }
   res.headers.set("cache-control", htmlCacheControl("no-cache"));
   const prerendered = typeof __MYMAIL_PUBLIC_HTML__ === "object" && !!publicHtmlFor(url.pathname, __MYMAIL_PUBLIC_HTML__);
-  return request.method === "HEAD" ? res : withPageMeta(res, url.pathname, prerendered);
+  let formMetaOverride: { title: string; description: string; image?: string } | undefined;
+  const formSlugMatch = formsV2EnvOn && request.method === "GET" ? /^\/f\/([A-Za-z0-9_-]{3,80})(?:\/embed)?\/?$/.exec(url.pathname) : null;
+  if (formSlugMatch) {
+    try {
+      const { deps } = await getReady(env);
+      const { loadPublicFormOg } = await import("../server/services/forms/og-meta");
+      const og = await loadPublicFormOg(deps, formSlugMatch[1]);
+      if (og) formMetaOverride = { title: og.title, description: og.description, ...(og.imageUrl ? { image: og.imageUrl } : {}) };
+    } catch { /* fall back to static shell metadata */ }
+  }
+  return request.method === "HEAD" ? res : withPageMeta(res, url.pathname, prerendered, formMetaOverride);
 }
 
 /**
@@ -628,9 +639,10 @@ interface RewriterElement { setAttribute(name: string, value: string): void; set
 interface Rewriter { on(selector: string, handler: { element(el: RewriterElement): void }): Rewriter; transform(res: Response): Response }
 declare const HTMLRewriter: { new (): Rewriter } | undefined;
 
-function withPageMeta(res: Response, path: string, prerendered = false): Response {
+function withPageMeta(res: Response, path: string, prerendered = false, override?: { title: string; description: string; image?: string }): Response {
   if (typeof HTMLRewriter === "undefined") return res;
-  const meta = metaFor(path);
+  const baseMeta = metaFor(path);
+  const meta = override ? { ...baseMeta, title: override.title, description: override.description || baseMeta.description, ...(override.image ? { image: override.image } : {}) } : baseMeta;
   const url = `${SITE_URL}${path === "/" ? "/" : path.replace(/\/+$/, "")}`;
   const ld = !meta.noindex ? jsonLdForPath(path) : null;
   const content = (value: string) => ({ element: (el: RewriterElement) => { el.setAttribute("content", value); } });

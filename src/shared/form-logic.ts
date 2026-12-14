@@ -61,6 +61,13 @@ export interface LogicField {
   text?: string; imageId?: string; imageAlt?: string;
 }
 
+/** Backward-compatible legacy form field shape used by Forms Engine v2 bridges. */
+export type FormField = LogicField & {
+  min?: number;
+  max?: number;
+  showWhen?: { field: string; op: string; value?: string | number | boolean | string[] };
+};
+
 /** TD2: every condition of a logic object, single and grouped. */
 export function allConditions(l: FieldLogic | null | undefined): LogicCondition[] {
   if (!l) return [];
@@ -260,6 +267,7 @@ function compare(a: string, b: string): number | null {
   const x = num(a), y = num(b);
   if (x !== undefined && y !== undefined) return x - y;
   if (/^\d{4}-\d{2}-\d{2}/.test(a) && /^\d{4}-\d{2}-\d{2}/.test(b)) return a < b ? -1 : a > b ? 1 : 0;
+  if (/^\d{2}:\d{2}(:\d{2})?$/.test(a) && /^\d{2}:\d{2}(:\d{2})?$/.test(b)) return a < b ? -1 : a > b ? 1 : 0;
   return null;
 }
 

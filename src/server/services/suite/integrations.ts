@@ -245,7 +245,7 @@ async function memberByEmail(deps: Deps, orgId: string, email: string) {
   return r?.id ?? null;
 }
 
-async function runAction(deps: Deps, h: HookRow, payload: Record<string, unknown>): Promise<{ type: string; id: string }> {
+async function runAction(deps: Deps, h: HookRow, payload: Record<string, unknown>): Promise<{ type: string; id: string; updated?: boolean }> {
   const config = JSON.parse(h.config) as HookConfig;
   const f = mapFields(h.action, payload, config.mapping);
   const actor: SuiteActor = { orgId: h.orgId, userId: h.createdById ?? "", email: "", name: h.name, system: true };
@@ -273,7 +273,16 @@ async function runAction(deps: Deps, h: HookRow, payload: Record<string, unknown
     return { type: "chat_message", id: m.id };
   }
   if (!f.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) throw new HttpError(422, "validation_failed", "No valid email found. Send email, or map a field to the email.");
-  const { createContact } = await import("./contacts");
+  const { contactIdFor, createContact, updateContact } = await import("./contacts");
+  const existingId = await contactIdFor(deps, h.orgId, f.email);
+  if (existingId) {
+    const patch: { name?: string; phone?: string; notes?: string } = {};
+    if (f.name) patch.name = f.name;
+    if (f.phone) patch.phone = f.phone;
+    if (f.notes) patch.notes = f.notes;
+    if (Object.keys(patch).length) await updateContact(deps, actor, existingId, patch);
+    return { type: "contact", id: existingId, updated: true };
+  }
   const c = await createContact(deps, actor, { email: f.email, name: f.name, phone: f.phone, notes: f.notes });
   return { type: "contact", id: (c as { id: string }).id };
 }
@@ -289,9 +298,11 @@ export async function receiveIncoming(deps: Deps, token: string, payload: Record
   const at = deps.now();
   let call: HookCall;
   let failure: HttpError | null = null;
+  let status: 200 | 201 = 201;
   try {
-    const result = await runAction(deps, h, payload);
-    call = { at: at.toISOString(), ok: true, status: 201, result };
+    const { updated, ...result } = await runAction(deps, h, payload);
+    status = updated ? 200 : 201;
+    call = { at: at.toISOString(), ok: true, status, result };
   } catch (err) {
     failure = err instanceof HttpError ? err : new HttpError(500, "hook_failed", "The action could not be completed.");
     if (!(err instanceof HttpError)) deps.reportError?.(err, { where: "incoming_hook", hook: h.id });
@@ -301,7 +312,7 @@ export async function receiveIncoming(deps: Deps, token: string, payload: Record
   await deps.db.update(incomingHooks).set({ callCount: h.callCount + 1, lastCalledAt: at, recent: JSON.stringify(recent) }).where(eq(incomingHooks.id, h.id));
   if (failure) throw failure;
   await emitEvent(deps, h.orgId, "incoming_hook.received", { hook: { id: h.id, name: h.name, action: h.action }, result: call.result });
-  return { ok: true, result: call.result };
+  return { ok: true, result: call.result, status };
 }
 
 /** Reads a JSON, form or plain text body into an object, capped at 64 KB. */

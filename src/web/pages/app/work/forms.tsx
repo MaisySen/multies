@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { useShield } from "@/web/lib/use-shield";
 import { FORM_TEMPLATES, pickHidden } from "@/shared/forms-plus";
@@ -9,7 +9,7 @@ import { FormPlusDialog } from "./forms-plus/settings-dialog";
 import { ReportsTab, useReportAccess } from "./reports-r112/reports-tab"; // R112
 import { ChatForm, RatingInput, type PublicFormData } from "./forms-plus/chat-form";
 import { replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowDown, IconArrowUp, IconClipboardList, IconExternalLink, IconPlus, IconTrash } from "@/web/components/ui/icon";
+import { IconArrowDown, IconArrowUp, IconClipboardList, IconExternalLink, IconPlus, IconSparkle, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
@@ -31,6 +31,8 @@ import { ScrollRow } from "@/web/components/ui/scroll-row"; // F13b
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { Td7Shell, Td7SaveResume, td7Access, td7Body } from "./forms-td7/public-td7"; // TD7
 import { Td7FormDialog, Td7Starter } from "./forms-td7/owner-td7"; // TD7
+import { UnifiedFormRenderer, type FormTranslationsMap } from "./forms/unified-renderer";
+import type { FormDefinitionV2 } from "@/shared/form-engine-v2";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-work";
 
@@ -128,7 +130,9 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const [viewing, setViewing] = useState<string | null>(null);
   const [plusFor, setPlusFor] = useState<Form | null>(null);
   const [proFor, setProFor] = useState<Form | null>(null); // TD7
-  const td7 = !!useConfig().data?.formsTd7; // TD7
+  const cfg = useConfig().data;
+  const td7 = !!cfg?.formsTd7; // TD7
+  const v2On = !!cfg?.formsV2;
   const [entriesFor, setEntriesFor] = useState<Form | null>(null);
   const calls = kind === "calls";
   const list = (q.data?.forms ?? []).filter((f) => (calls ? f.target === "review" : f.target !== "review"));
@@ -179,6 +183,16 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                   ? <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(f)}>{summary}</button>
                   : <div className="min-w-0 flex-1 text-left">{summary}</div>}
                 <div className="ds-actions flex items-center gap-2">
+                  {v2On && !calls && canManagePlus(f) && (
+                    <Link
+                      to={`/app/forms/${f.id}/edit`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      data-testid="open-studio"
+                    >
+                      <IconSparkle className="h-3.5 w-3.5 text-brand" />
+                      Studio
+                    </Link>
+                  )}
                   <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated"><IconExternalLink className="h-3.5 w-3.5" />{tr("forms.open")}</a>
                   <CopyButton value={f.url} label={tr("forms.copy_link")} />
                   {calls ? (canManagePlus(f) && <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">{tr("forms.entries")}</Button>) : <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>{tr("forms.responses")}</Button>}
@@ -207,13 +221,15 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
   const isAdmin = role === "owner" || role === "admin";
   const { confirm, dialogs } = useDialogs();
   const types = fieldTypes();
-  const td2 = !!useConfig().data?.formsTd2; // TD2
+  const cfg = useConfig().data;
+  const td2 = !!cfg?.formsTd2; // TD2
+  const v2On = !!cfg?.formsV2;
   const projects = useProjects();
   const people = useAssignees();
   const [f, setF] = useState<Partial<Form>>({ ...initial, fields: withIds(initial.fields ?? [{ label: "Your name", type: "text", required: true }, { label: "Email", type: "email", required: true }, { label: "What do you need?", type: "text", required: true }, { label: "Details", type: "textarea" }]) });
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const td7 = !!useConfig().data?.formsTd7; // TD7: import and AI draft for new forms
+  const td7 = !!cfg?.formsTd7; // TD7: import and AI draft for new forms
   const fields = f.fields ?? [];
   const setField = (i: number, patch: Partial<FormField>) => setF({ ...f, fields: fields.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   const move = (i: number, d: number) => { const next = [...fields]; const [x] = next.splice(i, 1); next.splice(i + d, 0, x); setF({ ...f, fields: next }); };
@@ -237,6 +253,20 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
     <Dialog open onClose={onClose} title={f.id ? (isAdmin ? tr("forms.edit_form") : (f.name?.trim() || tr("forms.edit_form"))) : tr("forms.new_form")} className="max-w-2xl"
       footer={<>{isAdmin && f.id && <Button variant="ghost" className="mr-auto text-bad" loading={deleting} disabled={busy || deleting} onClick={() => void remove()}>{tr("forms.delete")}</Button>}<Button variant="ghost" onClick={onClose} disabled={busy || deleting}>{isAdmin ? tr("forms.cancel") : "Close"}</Button>{isAdmin && <Button onClick={() => void save()} loading={busy} disabled={!f.name?.trim() || !!problem || deleting}>{tr("forms.save")}</Button>}</>}>
       {dialogs}
+      {v2On && isAdmin && f.id && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-[13px]">
+          <span className="text-muted">Design blocks, logic flows, and themes in the visual editor.</span>
+          <Link
+            to={`/app/forms/${f.id}/edit`}
+            onClick={onClose}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[12.5px] font-medium text-brand-fg hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            data-testid="editor-open-studio"
+          >
+            <IconSparkle className="h-3.5 w-3.5" />
+            Open Studio
+          </Link>
+        </div>
+      )}
       <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-3 border-0 p-0">
         <Field label={tr("forms.name_label")}>{(fp) => (<Input {...fp} value={f.name ?? ""} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr("forms.name_placeholder")} />)}</Field>
         <Field label={tr("forms.intro_label")} hint={tr("forms.intro_hint")}>{(fp) => (<Textarea {...fp} value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} className="min-h-16" />)}</Field>
@@ -319,13 +349,55 @@ const td7ClosedOf = (d: unknown) => !!(d as { td7?: { closed?: boolean } } | und
 const keepOpenForm = (prev: unknown, next: unknown) => (prev && !td7ClosedOf(prev) && td7ClosedOf(next) ? prev : replaceEqualDeep(prev, next));
 const usePublicForm = (slug: string | undefined) => useQuery({ queryKey: ["public-form", slug], retry: false, structuralSharing: keepOpenForm, queryFn: async () => { const access = td7Access(slug); return (await api.get<{ form: PublicFormRow }>(`/public/forms/${slug}`, access ? { headers: { "x-form-access": access } } : undefined)).form; } }); // TD7: an opened password form stays open on refresh
 
+interface PublicFormV2Payload {
+  id: string;
+  slug: string;
+  name: string;
+  locale?: string;
+  publishedVersion?: number;
+  estimatedSeconds?: number;
+  definition?: FormDefinitionV2;
+  translations?: FormTranslationsMap;
+}
+
 /** The public form at /f/<slug> (and /f/<slug>/embed inside the website bubble). R93: chat style when the form asks for it. */
 export function PublicFormPage() {
   const { slug } = useParams();
   const embed = useLocation().pathname.replace(/\/+$/, "").endsWith("/embed");
   const q = usePublicForm(slug);
-  const td2On = !!useConfig().data?.formsTd2;
-  useEffect(() => { if (q.data) document.title = `${q.data.name} | Multies`; }, [q.data]);
+  const cfg = useConfig().data;
+  const td2On = !!cfg?.formsTd2;
+  const v2On = !!cfg?.formsV2;
+  const v2Q = useQuery({
+    queryKey: ["public-form-v2", slug],
+    enabled: Boolean(slug && v2On),
+    retry: false,
+    queryFn: async () => {
+      try {
+        const res = await api.get<PublicFormV2Payload & { hasV2?: boolean }>(`/public/forms/${slug}/v2`, { background: true });
+        return res?.hasV2 && res?.definition?.schemaVersion === 2 ? res : null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  const titleName = v2Q.data?.definition?.title || v2Q.data?.name || q.data?.name;
+  useEffect(() => { if (titleName) document.title = `${titleName} | Multies`; }, [titleName]);
+
+  if (v2On && v2Q.data?.definition && slug) {
+    const v2Inner = (
+      <UnifiedFormRenderer
+        slug={slug}
+        definition={v2Q.data.definition}
+        locale={v2Q.data.locale}
+        translations={v2Q.data.translations}
+        embed={embed}
+        workspaceName={q.data?.workspace}
+      />
+    );
+    return q.data ? <Td7Shell slug={slug} form={q.data}>{v2Inner}</Td7Shell> : v2Inner;
+  }
+
   // TD2: a form with the new pieces always uses the Forms pro page (chat style becomes one question at a time).
   const td2 = q.data?.td2;
   const pro = !!td2 && !!q.data?.fields.some((x) => TD2_ANSWER_TYPES.includes(x.type) || isLayout(x.type) || !!x.requireWhen || !!x.disableWhen || !!x.logic?.groups?.length || x.logic?.action === "hide" || x.display === "stars");

@@ -11,7 +11,7 @@ import { encryptSecret, fromB64, newId } from "../../lib/crypto";
 import { HttpError, forbidden, notFound } from "../../lib/errors";
 import { audit } from "../audit";
 import { createTask } from "../suite/tasks";
-import { sortableId } from "../suite/common";
+import { isWorkspaceAdmin, sortableId } from "../suite/common";
 import {
   PROVIDER_LABEL, fillTemplateBody, replyWindow, type ChannelSummary, type ChannelsStatus, type ChatMessage, type ChatTemplate, type ConversationDetail, type ConversationSummary,
 } from "@/shared/channels";
@@ -27,7 +27,6 @@ type MsgRow = typeof msgMessages.$inferSelect;
 export const NOTE_MAX = 4000;
 export const TEXT_MAX = 4096; // WhatsApp's text body limit
 export const FILE_MAX = 5 * 1024 * 1024;
-const isAdmin = (a: AuthContext) => a.role === "owner" || a.role === "admin";
 
 // ---- settings ----------------------------------------------------------------------------------------
 
@@ -64,7 +63,7 @@ export async function channelsStatus(deps: Deps, a: AuthContext): Promise<Channe
     available: !!meta || mock || bridge || bridgeMock, mock, bridgeMock,
     bridgeAvailable: bridge || bridgeMock || !!managedBridge,
     bridgeManaged: !!managedBridge,
-    enabled, canManage: isAdmin(a),
+    enabled, canManage: isWorkspaceAdmin(a),
     channels: rows.map(summarizeChannel),
     embeddedSignup: meta ? { appId: meta.appId, configId: meta.configId, graphVersion: meta.graphVersion } : null,
     agentAutoSend: await agentAutoSend(deps, a.orgId),
@@ -78,7 +77,7 @@ async function agentAutoSend(deps: Deps, orgId: string) {
 }
 
 export async function setEnabled(deps: Deps, a: AuthContext, enabled?: boolean, agentAutoSendOn?: boolean) {
-  if (!isAdmin(a)) throw forbidden("Only owners and admins can change channels.");
+  if (!isWorkspaceAdmin(a)) throw forbidden("Only owners and admins can change channels.");
   if (enabled && !deps.config.channels.meta && !deps.config.channels.mock && !deps.config.channels.bridge && !deps.config.channels.bridgeMock) throw new HttpError(409, "channel_unavailable", "Messaging channels are not set up on this server yet.");
   const set: { channelsEnabled?: boolean; channelsAgentAutosend?: boolean } = {};
   if (enabled !== undefined) set.channelsEnabled = enabled;
@@ -108,7 +107,7 @@ async function saveChannel(deps: Deps, a: AuthContext, c: { provider: ChannelRow
 }
 
 export async function connectWhatsApp(deps: Deps, a: AuthContext, b: { code: string; wabaId: string; phoneNumberId: string; coexistence?: boolean }) {
-  if (!isAdmin(a)) throw forbidden("Only owners and admins can connect channels.");
+  if (!isWorkspaceAdmin(a)) throw forbidden("Only owners and admins can connect channels.");
   if (!deps.config.channels.meta) throw new HttpError(409, "channel_unavailable", "Messaging channels are not set up on this server yet.");
   let r;
   try {
@@ -121,7 +120,7 @@ export async function connectWhatsApp(deps: Deps, a: AuthContext, b: { code: str
 }
 
 export async function connectMock(deps: Deps, a: AuthContext, name?: string) {
-  if (!isAdmin(a)) throw forbidden("Only owners and admins can connect channels.");
+  if (!isWorkspaceAdmin(a)) throw forbidden("Only owners and admins can connect channels.");
   if (!deps.config.channels.mock) throw notFound("Test channel");
   const r = await adapterFor(deps, "mock").connect({ code: "", accountId: "", externalId: "" });
   const externalId = `mock_${a.orgId}`;
@@ -129,7 +128,7 @@ export async function connectMock(deps: Deps, a: AuthContext, name?: string) {
 }
 
 export async function disconnectChannel(deps: Deps, a: AuthContext, id: string) {
-  if (!isAdmin(a)) throw forbidden("Only owners and admins can disconnect channels.");
+  if (!isWorkspaceAdmin(a)) throw forbidden("Only owners and admins can disconnect channels.");
   const ch = await deps.db.select().from(msgChannels).where(and(eq(msgChannels.id, id), eq(msgChannels.orgId, a.orgId))).get();
   if (!ch) throw notFound("Channel");
   if (ch.bridgeMode === "linked_device") {

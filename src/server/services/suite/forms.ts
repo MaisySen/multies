@@ -1,14 +1,15 @@
 /**
  * Public forms: a link anyone can fill in (/f/<slug>). Each submission makes a task (with the
- * answers in its notes) or a contact. Spam protection: Cloudflare Turnstile when it is set up,
- * plus a hidden honeypot field, a minimum fill time and a per-sender rate limit, always.
+ * answers in its notes), a contact, or a review entry. Spam protection: a hidden honeypot field,
+ * a minimum fill time, a per-sender rate limit, and the built-in spam shield when Forms plus is on.
  */
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { formSubmissions, forms, organizations } from "../../db/schema";
-import { hmacSha256Hex, randomToken } from "../../lib/crypto";
+import { randomToken } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, recordWrite, sortableId, type SuiteActor } from "./common";
+import { hashFormSenderIp, loadPublicFormBySlug } from "../forms/common";
 import { createTask, getProject, parseAssignee, validateAssignee } from "./tasks";
 import { requireShield } from "../spam-shield";
 import { releaseCap, reserveCap, td7Completed, td7Guard, td7Public } from "../forms-td7/pro"; // TD7
@@ -108,6 +109,7 @@ function present(f: FormRow, origin?: string, td2?: boolean) {
   return {
     id: f.id, name: f.name, description: f.description, slug: f.slug, url: `${origin ?? ""}/f/${f.slug}`,
     target: f.target, projectId: f.projectId, assigneeId: f.assigneeType && f.assigneeId ? `${f.assigneeType}:${f.assigneeId}` : null,
+    createdById: f.createdById ?? null,
     fields: JSON.parse(f.fields) as FormField[], successMessage: f.successMessage, enabled: f.enabled,
     submitCount: f.submitCount, lastSubmitAt: iso(f.lastSubmitAt), triage: !!f.triage, routing: JSON.parse(f.routing || "[]") as FormRoute[], createdAt: f.createdAt.toISOString(), updatedAt: f.updatedAt.toISOString(), version: f.version,
     // R93: chat style and the Forms plus settings (secret never included).
@@ -246,18 +248,12 @@ export async function deleteForm(deps: Deps, actor: SuiteActor, id: string) {
 /** TD7: a public upload to a closed form is refused, and a password form needs its access token first. */
 export async function td7UploadGate(deps: Deps, slug: string, access: unknown) {
   if (!featureOn(deps, "formsTd7") && !featureVariesByWorkspace(deps, "formsTd7")) return; // OPS1: td7Guard checks the form's workspace
-  await td7Guard(deps, await publicRow(deps, slug), access);
-}
-
-async function publicRow(deps: Deps, slug: string) {
-  const f = await deps.db.select().from(forms).where(and(eq(forms.slug, slug.toLowerCase()), isNull(forms.deletedAt))).get();
-  if (!f || !f.enabled) throw notFound("Form");
-  return f;
+  await td7Guard(deps, await loadPublicFormBySlug(deps, slug), access);
 }
 
 /** What the public form page needs: no ids, no workspace details beyond its name. */
 export async function publicForm(deps: Deps, slug: string, opts: { access?: unknown } = {}) {
-  const f = await publicRow(deps, slug);
+  const f = await loadPublicFormBySlug(deps, slug);
   const org = await deps.db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, f.orgId)).get();
   // TD7: a closed or locked form shows its name only; no questions until it is open and unlocked.
   const td7 = await td7Public(deps, f, opts.access);
@@ -266,27 +262,12 @@ export async function publicForm(deps: Deps, slug: string, opts: { access?: unkn
   const plusOn = await formsPlusOn(deps, f.orgId);
   const plus = plusOn ? parsePlus(f.plus) : null;
   return {
-    name: f.name, description: f.description, fields: JSON.parse(f.fields) as FormField[], workspace: org?.name ?? "", turnstileSiteKey: deps.config.turnstile?.siteKey ?? null,
+    name: f.name, description: f.description, fields: JSON.parse(f.fields) as FormField[], workspace: org?.name ?? "", turnstileSiteKey: null,
     ...(plus ? { plus: { mode: f.mode === "chat" ? "chat" : "classic", hiddenFields: plus.hiddenFields, bubbleLabel: plus.bubbleLabel, review: f.target === "review", deadline: plus.review?.deadline ?? null } } : {}),
     // TD2: layout and pages; an image block's file id stays private (the page loads it through the form's own image path).
     ...(featureOn(deps, "formsTd2", f.orgId) ? { td2: parseTd2(f.td2), fields: (JSON.parse(f.fields) as FormField[]).map((x) => (x.type === "image" ? { ...x, imageId: undefined, hasImage: true } : x)) } : {}),
     ...(td7 ? { td7 } : {}),
   };
-}
-
-export async function verifyTurnstile(deps: Deps, token: string | undefined, ip: string) {
-  const ts = deps.config.turnstile;
-  if (!ts) return true;
-  if (!token) return false;
-  try {
-    const body = new URLSearchParams({ secret: ts.secretKey, response: token, remoteip: ip });
-    const res = await deps.fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } });
-    const j = (await res.json()) as { success?: boolean };
-    return !!j.success;
-  } catch (err) {
-    deps.reportError?.(err, { where: "turnstile" });
-    return false;
-  }
 }
 
 /**
@@ -314,16 +295,19 @@ export interface SubmitMeta {
  * a filled honeypot or an instant post gets the normal thank-you and creates nothing.
  */
 export async function submitForm(deps: Deps, slug: string, raw: Record<string, unknown>, meta: SubmitMeta) {
-  const f = await publicRow(deps, slug);
+  const f = await loadPublicFormBySlug(deps, slug);
   const td7 = await td7Guard(deps, f, meta.td7?.access); // TD7: close date, response cap and password, on the server
+  const reviewDeadline = f.target === "review" ? parsePlus(f.plus).review?.deadline : null;
+  if (reviewDeadline && reviewDeadline < deps.now().toISOString().slice(0, 10)) {
+    throw new HttpError(410, "form_closed", "This call for submissions has closed.");
+  }
   const fields = JSON.parse(f.fields) as FormField[];
   const thanks = { ok: true, message: f.successMessage };
   if (meta.honeypot || (meta.elapsedMs !== undefined && meta.elapsedMs < MIN_FILL_MS)) return thanks;
-  if (!(await verifyTurnstile(deps, meta.turnstileToken, meta.ip))) throw new HttpError(422, "captcha_failed", "Please complete the check and try again.");
   // R93: with Forms plus on, public answers carry the spam shield (signed challenge, proof of work, one use).
   const plusOn = await formsPlusOn(deps, f.orgId);
   if (plusOn) await requireShield(deps, "fplus", meta.shield);
-  const ipHash = (await hmacSha256Hex(deps.config.appSecret, `form:${meta.ip}`)).slice(0, 32);
+  const ipHash = await hashFormSenderIp(deps, meta.ip);
   const since = new Date(deps.now().getTime() - 10 * 60_000);
   const recent = await deps.db.select({ n: sql<number>`count(*)` }).from(formSubmissions)
     .where(and(eq(formSubmissions.formId, f.id), eq(formSubmissions.ipHash, ipHash), gte(formSubmissions.createdAt, since))).get();
@@ -395,8 +379,39 @@ async function saveSubmission(deps: Deps, f: FormRow, fields: FormField[], answe
   const plus = plusOn ? parsePlus(f.plus) : null;
   const hidden = plus ? pickHidden(plus.hiddenFields, meta.hidden) : {};
   const extras = plus ? submissionExtras(fields, answers, hidden) : {};
+  const v2On = featureOn(deps, "formsV2", f.orgId);
+  let v2Eval: import("@/shared/form-engine-v2").EvaluatedFormGraph | null = null;
+  let v2Def: import("@/shared/form-engine-v2").FormDefinitionV2 | null = null;
+  let pdfToken: string | null = null;
+  if (v2On && f.definitionV2) {
+    try {
+      const { evaluateFormGraph } = await import("@/shared/form-engine-v2");
+      v2Def = JSON.parse(f.definitionV2) as import("@/shared/form-engine-v2").FormDefinitionV2;
+      v2Eval = evaluateFormGraph(v2Def, answers, hidden);
+      const { signSubmissionPdfToken } = await import("../forms/pdf");
+      pdfToken = await signSubmissionPdfToken(deps, f.orgId, f.id, sid);
+    } catch {
+      v2Def = null;
+      v2Eval = null;
+    }
+  }
+  const utm: Record<string, string> = {};
+  for (const [k, v] of Object.entries(hidden)) {
+    if (k.toLowerCase().startsWith("utm_") && v) utm[k] = v;
+  }
   await Promise.all([
-    deps.db.insert(formSubmissions).values({ id: sid, orgId: f.orgId, formId: f.id, data: JSON.stringify(answers), entityType: entity?.type ?? null, entityId: entity?.id ?? null, ipHash, createdAt: now, ...extras }),
+    deps.db.insert(formSubmissions).values({
+      id: sid, orgId: f.orgId, formId: f.id, data: JSON.stringify(answers),
+      entityType: entity?.type ?? null, entityId: entity?.id ?? null, ipHash, createdAt: now, ...extras,
+      ...(v2Eval ? {
+        version: f.publishedVersion || f.draftVersion || 1,
+        variablesJson: JSON.stringify(v2Eval.variables),
+        outcomeId: v2Eval.outcome?.id ?? null,
+        durationMs: meta.elapsedMs !== undefined ? Math.max(0, Math.round(meta.elapsedMs)) : null,
+        utmJson: Object.keys(utm).length ? JSON.stringify(utm) : null,
+        pdfToken,
+      } : {}),
+    }),
     ...(ctx.reserved ? [] : [deps.db.update(forms).set({ submitCount: sql`${forms.submitCount} + 1`, lastSubmitAt: now }).where(eq(forms.id, f.id))]),
   ]);
   if (ctx.td7) await td7Completed(deps, f, meta.td7?.resume); // TD7: completion count; the saved part is removed
@@ -405,12 +420,52 @@ async function saveSubmission(deps: Deps, f: FormRow, fields: FormField[], answe
   // R90: flows on "a form is sent".
   await (await import("./flows")).fireFlows(deps, f.orgId, "form_submitted", { formId: f.id, form: f.name, summary: lines.join("\n").slice(0, 4000), email: emailField ? answers[emailField.id] : "", name: nameField ? answers[nameField.id] ?? "" : "", link: `${deps.config.appUrl}/app/forms/${f.id}` }, sid);
   if (featureOn(deps, "teamaiTd8", f.orgId)) await (await import("../teamai-td8")).onFormResponse(deps, f.orgId, f.id, sid); // TD8: routines on a form response
-  // R93: the form's own signed webhook, once, after the answer is saved (never holds up the visitor).
-  if (plus && f.webhookUrl && f.webhookSecret && !plus.webhookPaused) {
+  let v2Actions: import("../forms/actions").ActionExecutionResult[] | undefined;
+  const pdfUrl = pdfToken ? `${deps.config.appUrl}/api/public/forms/pdf/${encodeURIComponent(pdfToken)}` : undefined;
+  if (v2Def && v2Eval) {
+    if (v2Def.actions?.length) {
+      const { executePostSubmitActions } = await import("../forms/actions");
+      v2Actions = await executePostSubmitActions(deps, {
+        orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers, hidden, evaluated: v2Eval,
+      });
+    }
+    const { queueFormNotificationsV2 } = await import("../forms/notifications");
+    await queueFormNotificationsV2(deps, {
+      orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers, hidden, variables: v2Eval.variables, pdfUrl,
+    }).catch((err) => deps.reportError?.(err, { where: "form_v2_notify" }));
+    if (f.webhookUrl) {
+      const { enqueueFormWebhookV2 } = await import("../forms/webhooks");
+      await enqueueFormWebhookV2(deps, {
+        orgId: f.orgId, formId: f.id, submissionId: sid,
+        payload: {
+          event: "form.submitted",
+          formId: f.id,
+          submissionId: sid,
+          answers,
+          hidden,
+          variables: v2Eval.variables,
+          outcomeId: v2Eval.outcome?.id ?? null,
+          createdAt: now.toISOString(),
+        },
+      }).catch((err) => deps.reportError?.(err, { where: "form_v2_webhook" }));
+    }
+  } else if (plus && f.webhookUrl && f.webhookSecret && !plus.webhookPaused) {
+    // R93: the form's own signed webhook, once, after the answer is saved (never holds up the visitor).
     const p = deliverWebhook(deps, f, webhookPayload(f, { id: sid, answers, hidden, score: (extras as { score?: number | null }).score ?? null, createdAt: now }), sid)
       .catch((err) => deps.reportError?.(err, { where: "form_webhook" }));
     if (meta.defer) meta.defer(p); else await p;
   }
   const message = plus ? fillVariables(f.successMessage, answers, hidden).trim() || f.successMessage : f.successMessage;
-  return { ...thanks, message, created: entity };
+  return {
+    ...thanks,
+    message,
+    created: entity,
+    ...(v2Eval ? {
+      variables: v2Eval.variables,
+      outcome: v2Eval.outcome,
+      redirectUrl: v2Eval.redirectUrl,
+      ...(pdfUrl ? { pdfUrl } : {}),
+      ...(v2Actions ? { actions: v2Actions } : {}),
+    } : {}),
+  };
 }

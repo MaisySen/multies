@@ -18,15 +18,13 @@ import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { initials, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { CSV_FIELDS, CSV_FIELD_LABELS, CSV_MAX_BYTES, checkRows, guessMapping, parseCsv, type CsvMapping } from "@/shared/crm-csv";
-import { CrmTimeline } from "./crm-timeline";
+import { aud, CrmTimeline } from "./crm-timeline";
 import type { Contact } from "./data";
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { AddressCard, useMapsOn } from "./maps-r115"; // R115
 import { AskAboutButton } from "@/web/components/ask-about-td1"; // TD1
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-contacts"; // R104B
-
-const aud = (n: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(n);
 
 /* Segments */
 

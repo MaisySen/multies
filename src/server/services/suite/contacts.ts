@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { aliases, appSettings, companies, contacts, crmEntries, deals, domains, mailboxes, messages, tasks } from "../../db/schema";
+import { aliases, appSettings, companies, contacts, crmEntries, deals, domains, mailboxes, members, messages, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
 import { addressNeedle, containsLower, inChunks, inIds } from "../../lib/sql-chunks";
@@ -66,16 +66,31 @@ export async function isOwnAddress(deps: Deps, orgId: string, address: string, o
   return !!mb || !!al;
 }
 
-export async function ensureCompany(deps: Deps, a: SuiteActor, domain: string) {
-  const d = domain.toLowerCase();
+export async function ensureCompany(deps: Deps, a: SuiteActor, domain: string, opts: { name?: string; upgradeGuessedName?: boolean } = {}) {
+  const d = domain.trim().toLowerCase();
   if (!d || isFreeMail(d) || isGenericVendorDomain(d)) return null;
-  const existing = await deps.db.select({ id: companies.id }).from(companies).where(and(eq(companies.orgId, a.orgId), eq(companies.domain, d))).get();
-  if (existing) return existing.id;
+  const preferredName = opts.name?.trim();
+  const existing = await deps.db.select({ id: companies.id, name: companies.name, deletedAt: companies.deletedAt })
+    .from(companies).where(and(eq(companies.orgId, a.orgId), eq(companies.domain, d))).get();
+  if (existing) {
+    const now = deps.now();
+    if (existing.deletedAt) {
+      await deps.db.update(companies).set({
+        deletedAt: null,
+        ...(preferredName ? { name: preferredName } : {}),
+        updatedAt: now,
+      }).where(eq(companies.id, existing.id));
+    } else if (opts.upgradeGuessedName && preferredName && existing.name === companyNameFromDomain(d)) {
+      await deps.db.update(companies).set({ name: preferredName, updatedAt: now }).where(eq(companies.id, existing.id));
+    }
+    return existing.id;
+  }
   const now = deps.now();
   const id = sortableId("cmp", now.getTime());
-  const inserted = await deps.db.insert(companies).values({ id, orgId: a.orgId, name: companyNameFromDomain(d), domain: d, ...createdBy(a), createdAt: now, updatedAt: now }).onConflictDoNothing().returning({ id: companies.id });
+  const name = preferredName || companyNameFromDomain(d);
+  const inserted = await deps.db.insert(companies).values({ id, orgId: a.orgId, name, domain: d, ...createdBy(a), createdAt: now, updatedAt: now }).onConflictDoNothing().returning({ id: companies.id });
   if (!inserted.length) return (await deps.db.select({ id: companies.id }).from(companies).where(and(eq(companies.orgId, a.orgId), eq(companies.domain, d))).get())?.id ?? null;
-  await recordWrite(deps, a, { entityType: "company", entityId: id, op: "create", verb: "created_from_email", data: { domain: d } });
+  await recordWrite(deps, a, { entityType: "company", entityId: id, op: "create", verb: preferredName ? "created" : "created_from_email", data: { domain: d, name } });
   return id;
 }
 
@@ -195,6 +210,7 @@ export function presentContact(c: ContactRow, company?: Pick<CompanyRow, "id" | 
   return {
     id: c.id, name: c.name, email: c.email, phone: c.phone, title: c.title, notes: c.notes, source: c.source,
     company: company ? { id: company.id, name: company.name, domain: company.domain } : null, companyId: c.companyId,
+    ownerUserId: c.ownerUserId ?? null,
     messageCount: c.messageCount, firstContactAt: iso(c.firstContactAt), lastContactAt: iso(c.lastContactAt),
     createdAt: c.createdAt.toISOString(), updatedAt: c.updatedAt.toISOString(), version: c.version,
   };
@@ -276,7 +292,7 @@ export async function contactDetail(deps: Deps, actor: SuiteActor, idOrEmail: st
   const { linked, listTasks } = await import("./tasks");
   const [company, threads, linkedTaskIds, contactDeals, history] = await Promise.all([
     c.companyId ? deps.db.select().from(companies).where(eq(companies.id, c.companyId)).get() : Promise.resolve(undefined),
-    threadsWith(deps, actor.orgId, c.email, scope),
+    c.email ? threadsWith(deps, actor.orgId, c.email, scope) : Promise.resolve([]),
     linked(deps, actor.orgId, "contact", c.id, "task"),
     deps.db.select().from(deals).where(and(eq(deals.orgId, actor.orgId), eq(deals.contactId, c.id), isNull(deals.deletedAt))),
     timeline(deps, actor.orgId, "contact", c.id, 50),
@@ -294,32 +310,40 @@ export async function contactDetail(deps: Deps, actor: SuiteActor, idOrEmail: st
   return { contact: presentContact(c, company ?? null), threads, tasks: all, deals: contactDeals.map(presentDeal), timeline: items, activity: history };
 }
 
-export async function createContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; phone?: string; title?: string; notes?: string; companyId?: string | null }) {
+async function assertOrgMember(deps: Deps, orgId: string, userId: string) {
+  const m = await deps.db.select({ id: members.id }).from(members)
+    .where(and(eq(members.organizationId, orgId), eq(members.userId, userId))).get();
+  if (!m) throw new HttpError(422, "validation_failed", "That person is not in this workspace.");
+}
+
+export async function createContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; phone?: string; title?: string; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
   assertWritable(actor);
   const email = input.email.trim().toLowerCase();
   const exists = await deps.db.select({ id: contacts.id, deletedAt: contacts.deletedAt }).from(contacts).where(and(eq(contacts.orgId, actor.orgId), eq(contacts.email, email))).get();
   if (exists && !exists.deletedAt) throw new HttpError(409, "contact_exists", "There's already a contact with that email.");
+  if (input.ownerUserId) await assertOrgMember(deps, actor.orgId, input.ownerUserId);
   const companyId = input.companyId !== undefined ? input.companyId : await ensureCompany(deps, actor, email.split("@")[1] ?? "");
   const now = deps.now();
   const id = exists?.id ?? sortableId("con", now.getTime());
-  const values = { orgId: actor.orgId, companyId, name: input.name?.trim() ?? "", email, phone: input.phone ?? null, title: input.title ?? null, notes: input.notes ?? "", source: actor.agentId ? "agent" as const : "manual" as const, ...createdBy(actor), updatedAt: now, deletedAt: null };
+  const values = { orgId: actor.orgId, companyId, ownerUserId: input.ownerUserId ?? null, name: input.name?.trim() ?? "", email, phone: input.phone ?? null, title: input.title ?? null, notes: input.notes ?? "", source: actor.agentId ? "agent" as const : "manual" as const, ...createdBy(actor), updatedAt: now, deletedAt: null };
   if (exists) await deps.db.update(contacts).set(values).where(eq(contacts.id, id));
   else await deps.db.insert(contacts).values({ id, ...values, createdAt: now });
   await recordWrite(deps, actor, { entityType: "contact", entityId: id, op: "create", verb: "created", data: { email }, event: "contact.created", eventData: { id, email, name: values.name, companyId } });
   return (await contactsByIds(deps, actor.orgId, [id]))[0];
 }
 
-export async function updateContact(deps: Deps, actor: SuiteActor, idOrEmail: string, patch: { name?: string; phone?: string | null; title?: string | null; notes?: string; companyId?: string | null }) {
+export async function updateContact(deps: Deps, actor: SuiteActor, idOrEmail: string, patch: { name?: string; phone?: string | null; title?: string | null; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
   assertWritable(actor);
   const c = await contactRow(deps, actor.orgId, idOrEmail);
   if (patch.companyId) { const co = await deps.db.select({ id: companies.id }).from(companies).where(and(eq(companies.id, patch.companyId), eq(companies.orgId, actor.orgId))).get(); if (!co) throw notFound("Company"); }
+  if (patch.ownerUserId) await assertOrgMember(deps, actor.orgId, patch.ownerUserId);
   await deps.db.update(contacts).set({ ...patch, updatedAt: deps.now(), version: c.version + 1 }).where(eq(contacts.id, c.id));
   await recordWrite(deps, actor, { entityType: "contact", entityId: c.id, op: "update", version: c.version + 1, verb: "updated", data: { fields: Object.keys(patch) }, event: "contact.updated", eventData: { id: c.id, fields: Object.keys(patch) } });
   return (await contactsByIds(deps, actor.orgId, [c.id]))[0];
 }
 
 /** For agents: create the contact, or update it when the email is already known. */
-export async function upsertContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; phone?: string; title?: string; notes?: string }) {
+export async function upsertContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; phone?: string; title?: string; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
   const id = await contactIdFor(deps, actor.orgId, input.email);
   if (!id) return createContact(deps, actor, input);
   const { email: _e, ...patch } = input;
@@ -538,7 +562,7 @@ async function findAutomatedMailContacts(deps: Deps, orgId: string) {
       .where(and(eq(deals.orgId, orgId), isNull(deals.deletedAt))),
   ]);
   const linked = new Set(dealRows.map((d) => d.contactId).filter((x): x is string => !!x));
-  return rows.filter((r) => isAutomatedAddress(r.email) && !r.notes.trim() && !linked.has(r.id));
+  return rows.filter((r) => !!r.email && isAutomatedAddress(r.email) && !r.notes.trim() && !linked.has(r.id));
 }
 
 export async function previewAutomatedContacts(deps: Deps, actor: SuiteActor) {

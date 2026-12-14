@@ -209,7 +209,7 @@ async function searchContacts(deps: Deps, orgId: string, term: string, limit: nu
     .where(and(eq(contacts.orgId, orgId), isNull(contacts.deletedAt), likeAny([sql`${contacts.name}`, sql`${contacts.email}`], pattern)))
     .orderBy(sql`coalesce(${contacts.lastContactAt}, ${contacts.updatedAt}) desc`).limit(limit);
   return rows.map((c) => ({
-    type: "contacts" as const, id: c.id, title: c.name || c.email, subtitle: [c.name ? c.email : "", c.title ?? ""].filter(Boolean).join(" · "), snippet: "",
+    type: "contacts" as const, id: c.id, title: c.name || c.email || c.id, subtitle: [c.name ? (c.email ?? "") : "", c.title ?? ""].filter(Boolean).join(" · "), snippet: "",
     url: `/app/contacts/${encodeURIComponent(c.id)}`, at: iso(c.lastContactAt ?? c.updatedAt),
   }));
 }

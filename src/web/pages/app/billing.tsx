@@ -354,7 +354,15 @@ function clean(a: AddonQuantities) {
 }
 
 /** R39: one icon per add-on, drawn in a tinted tile (solid accent once added). */
-const ADDON_ICON: Record<AddonId, React.ReactNode> = { domain: <IconGlobe />, mailboxes: <IconMails />, storage: <IconDatabase />, send_boost: <IconSend />, agent_inbox: <IconInbox /> };
+const ADDON_ICON: Record<AddonId, React.ReactNode> = {
+  domain: <IconGlobe />,
+  mailboxes: <IconMails />,
+  storage: <IconDatabase />,
+  send_boost: <IconSend />,
+  agent_inbox: <IconInbox />,
+  brand_pack: <IconCrown />,
+  leads_pack: <IconPlugZap />,
+};
 
 /** R39: the plan comparison as a native sheet: what Free includes beside what this workspace has now. */
 function ComparePlans({ open, onClose, limits, planId }: { open: boolean; onClose: () => void; limits: BillingInfo["limits"]; planId: PlanId }) {

@@ -15,7 +15,7 @@ import { jobs } from "../db/schema";
 import { newId } from "../lib/crypto";
 import { inIds } from "../lib/sql-chunks";
 
-export type JobType = "mail.deliver" | "system-mail.send" | "push.send" | "demo.seed_suite" | "data-move.notify" | "billing.referral_grant" | "tools.merge_send" | "campaign.batch" | "campaign.send" | "journey.step" | "notify.mail" | `test.${string}`;
+export type JobType = "mail.deliver" | "system-mail.send" | "push.send" | "demo.seed_suite" | "data-move.notify" | "billing.referral_grant" | "tools.merge_send" | "campaign.batch" | "campaign.send" | "journey.step" | "notify.mail" | "form.webhook_deliver" | "form.notify_email" | "form.retention_sweep" | "crm.lead_ingest_async" | "crm.sequence_step" | "crm.escalation_check" | `test.${string}`;
 
 export class RetryableJobError extends Error {}
 export class PermanentJobError extends Error {}

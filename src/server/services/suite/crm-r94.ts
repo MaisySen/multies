@@ -9,12 +9,13 @@ import type { Deps } from "../../context";
 import { bookings, changes, companies, contacts, crmEntries, crmSegments, deals, formSubmissions, forms, meetings, messages } from "../../db/schema";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
 import { addressNeedle, chunkIds, containsLower, endsWithLower, inIds } from "../../lib/sql-chunks";
-import { actorOf, assertWritable, createdBy, iso, parseDate, recordWrite, scopeOf, sortableId, withCaller, type SuiteActor } from "./common";
+import { actorOf, assertWritable, createdBy, isWorkspaceAdmin, iso, parseDate, recordWrite, scopeOf, sortableId, withCaller, type SuiteActor } from "./common";
 import { dealProbability, ensureCompany, isFreeMail, listContacts, presentContact, type ContactSegmentFilters, type DealStage } from "./contacts";
+import { cleanSnippet } from "../mail/mime";
+import { withheldRow, withoutSecrets } from "../agents/platform-mail";
 import type { CsvContact } from "../../../shared/crm-csv";
 
 type Actor = SuiteActor;
-const isAdmin = (a: Actor) => !!a.system || a.role === "owner" || a.role === "admin";
 
 export const TIMELINE_KINDS = ["mail", "note", "call", "meeting", "task", "deal", "form", "booking"] as const;
 export type TimelineKind = (typeof TIMELINE_KINDS)[number];
@@ -68,14 +69,14 @@ async function loadSubject(deps: Deps, orgId: string, type: "contact" | "company
   if (type === "contact") {
     const c = await deps.db.select().from(contacts).where(and(eq(contacts.orgId, orgId), eq(contacts.id, id), isNull(contacts.deletedAt))).get();
     if (!c) throw notFound("Contact");
-    return { type, id, name: c.name || c.email, emails: [c.email], contactIds: [c.id], domain: null, people: new Map([[c.id, c.name || c.email]]) };
+    return { type, id, name: c.name || c.email || c.phone || c.id, emails: c.email ? [c.email] : [], contactIds: [c.id], domain: null, people: new Map([[c.id, c.name || c.email || c.phone || c.id]]) };
   }
   const co = await deps.db.select().from(companies).where(and(eq(companies.orgId, orgId), eq(companies.id, id), isNull(companies.deletedAt))).get();
   if (!co) throw notFound("Company");
   const people = await deps.db.select({ id: contacts.id, email: contacts.email, name: contacts.name }).from(contacts)
     .where(and(eq(contacts.orgId, orgId), eq(contacts.companyId, id), isNull(contacts.deletedAt))).limit(200);
   const domain = co.domain && !isFreeMail(co.domain) ? co.domain.toLowerCase().replace(/[^a-z0-9.-]/g, "") : null;
-  return { type, id, name: co.name, emails: people.map((p) => p.email), contactIds: people.map((p) => p.id), domain, people: new Map(people.map((p) => [p.id, p.name || p.email])) };
+  return { type, id, name: co.name, emails: people.map((p) => p.email).filter((e): e is string => !!e), contactIds: people.map((p) => p.id), domain, people: new Map(people.map((p) => [p.id, p.name || p.email || p.id])) };
 }
 
 const MAIL_SCAN = 2000;
@@ -94,7 +95,7 @@ async function mailSource(deps: Deps, orgId: string, s: Subject, scope: string[]
   if (!conds.length) return [];
   if (scope && !scope.length) return [];
   // The newest matching messages (bounded), grouped by thread; a thread shows once, at its newest message.
-  const rows = await deps.db.select({ threadId: messages.threadId, subject: messages.subject, date: messages.date, folder: messages.folder, snippet: messages.snippet, id: messages.id })
+  const rows = await deps.db.select({ threadId: messages.threadId, subject: messages.subject, date: messages.date, folder: messages.folder, snippet: messages.snippet, id: messages.id, authResults: messages.authResults, fromAddress: messages.fromAddress })
     .from(messages).where(and(eq(messages.orgId, orgId), sql`${messages.folder} not in ('drafts','trash','spam')`, or(...conds), scope ? inIds(messages.mailboxId, scope) : undefined))
     .orderBy(desc(messages.date)).limit(MAIL_SCAN);
   const byThread = new Map<string, { last: typeof rows[number]; count: number }>();
@@ -106,7 +107,9 @@ async function mailSource(deps: Deps, orgId: string, s: Subject, scope: string[]
   for (const [threadId, t] of byThread) {
     const item = { id: `mail:${threadId}`, at: t.last.date.toISOString() };
     if (!before(item, cur)) continue;
-    out.push({ kind: "mail", id: `mail:${threadId}`, at: t.last.date.toISOString(), mail: { threadId, subject: t.last.subject, count: t.count, lastDirection: t.last.folder === "sent" ? "outbound" : "inbound", snippet: t.last.snippet, messageId: t.last.id } });
+    const cleaned = cleanSnippet(t.last.snippet);
+    const snippet = withheldRow(t.last, deps.config.systemFrom.address) ? withoutSecrets(cleaned).trim() : cleaned;
+    out.push({ kind: "mail", id: `mail:${threadId}`, at: t.last.date.toISOString(), mail: { threadId, subject: t.last.subject, count: t.count, lastDirection: t.last.folder === "sent" ? "outbound" : "inbound", snippet, messageId: t.last.id } });
     if (out.length > n) break;
   }
   return out;
@@ -133,7 +136,7 @@ async function entrySource(deps: Deps, a: Actor, s: Subject, cur: Cursor | null,
 type EntryRow = typeof crmEntries.$inferSelect;
 function presentEntry(r: EntryRow, a: Actor) {
   const mine = !!r.createdById && r.createdById === actorOf(a).id;
-  return { id: r.id, kind: r.kind, body: r.body, outcome: r.outcome, durationMin: r.durationMin, private: r.private, authorName: r.authorName, mine, canEdit: mine || isAdmin(a), entityType: r.entityType, entityId: r.entityId, occurredAt: r.occurredAt.toISOString() };
+  return { id: r.id, kind: r.kind, body: r.body, outcome: r.outcome, durationMin: r.durationMin, private: r.private, authorName: r.authorName, mine, canEdit: mine || isWorkspaceAdmin(a), entityType: r.entityType, entityId: r.entityId, occurredAt: r.occurredAt.toISOString() };
 }
 
 async function meetingSource(deps: Deps, orgId: string, s: Subject, cur: Cursor | null, n: number): Promise<TimelineItem[]> {
@@ -265,7 +268,7 @@ async function ownEntry(deps: Deps, a: Actor, id: string) {
   const r = await deps.db.select().from(crmEntries).where(and(eq(crmEntries.orgId, a.orgId), eq(crmEntries.id, id), isNull(crmEntries.deletedAt))).get();
   const me = actorOf(a).id;
   if (!r || (r.private && r.createdById !== me)) throw notFound("Note");
-  if (r.createdById !== me && !isAdmin(a)) throw forbidden("Only the person who wrote it or an admin can change it.");
+  if (r.createdById !== me && !isWorkspaceAdmin(a)) throw forbidden("Only the person who wrote it or an admin can change it.");
   return r;
 }
 
@@ -301,7 +304,7 @@ export async function restoreEntry(deps: Deps, a: Actor, id: string) {
   const r = await deps.db.select().from(crmEntries).where(and(eq(crmEntries.orgId, a.orgId), eq(crmEntries.id, id))).get();
   const me = actorOf(a).id;
   if (!r || (r.private && r.createdById !== me)) throw notFound("Note");
-  if (r.createdById !== me && !isAdmin(a)) throw forbidden("Only the person who wrote it or an admin can change it.");
+  if (r.createdById !== me && !isWorkspaceAdmin(a)) throw forbidden("Only the person who wrote it or an admin can change it.");
   await deps.db.update(crmEntries).set({ deletedAt: null, updatedAt: deps.now(), version: r.version + 1 }).where(eq(crmEntries.id, id));
   return presentEntry((await deps.db.select().from(crmEntries).where(eq(crmEntries.id, id)).get())!, a);
 }
@@ -374,7 +377,7 @@ type SegmentRow = typeof crmSegments.$inferSelect;
 function presentSegment(r: SegmentRow, a: Actor) {
   let filters: Record<string, unknown> = {};
   try { filters = JSON.parse(r.filters) as Record<string, unknown>; } catch { /* empty */ }
-  return { id: r.id, name: r.name, filters: SegmentFilters(filters), shared: !r.userId, canEdit: r.userId ? r.userId === a.userId : isAdmin(a) || r.createdById === a.userId };
+  return { id: r.id, name: r.name, filters: SegmentFilters(filters), shared: !r.userId, canEdit: r.userId ? r.userId === a.userId : isWorkspaceAdmin(a) || r.createdById === a.userId };
 }
 
 export async function createSegment(deps: Deps, a: Actor, i: { name: string; filters: Record<string, unknown>; shared?: boolean }) {
@@ -458,8 +461,8 @@ export async function importBatch(deps: Deps, a: Actor, rows: CsvContact[], mode
         const key = r.company.toLowerCase();
         if (!byName.has(key)) {
           const domain = r.email.split("@")[1] ?? "";
-          const viaDomain = !isFreeMail(domain) ? await ensureCompany(deps, a, domain) : null;
-          if (viaDomain) { await deps.db.update(companies).set({ name: r.company, updatedAt: now }).where(and(eq(companies.id, viaDomain), sql`${companies.name} = ${companyNameGuess(domain)}`)); byName.set(key, viaDomain); }
+          const viaDomain = await ensureCompany(deps, a, domain, { name: r.company, upgradeGuessedName: true });
+          if (viaDomain) byName.set(key, viaDomain);
           else { const c = await createCompany(deps, a, { name: r.company }); byName.set(key, c.id); }
         }
         companyId = byName.get(key) ?? null;
@@ -495,7 +498,6 @@ export async function importBatch(deps: Deps, a: Actor, rows: CsvContact[], mode
   for (let i = 0; i < feed.length; i += 10) await deps.db.insert(changes).values(feed.slice(i, i + 10));
   return { created, updated, skipped, failed };
 }
-const companyNameGuess = (domain: string) => { const l = domain.toLowerCase().split(".")[0] ?? domain; return l.split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || domain; };
 
 /* Forecast */
 

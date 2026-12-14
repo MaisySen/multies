@@ -16,7 +16,8 @@ import { initials, mailDate, shortDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import type { Contact, Task } from "./data";
 import { NoContactsArt, NoSearchResultsArt } from "@/web/components/illustrations"; // R36
-import { CrmTimeline, useCrmTimelineOn } from "./crm-timeline"; // R94
+import { aud, CrmTimeline, useCrmTimelineOn } from "./crm-timeline"; // R94
+export { aud };
 import { AddressCard, VisitsPlanner, useMapsOn } from "./maps-r115"; // R115
 import { CompanyPicker, ImportContactsDialog, NewCompanyDialog, SegmentBar, filtersQuery, hasFilters, type SegFilters, type Segment } from "./crm-contacts-r94"; // R94
 import { ContactPortalButton, PortalsTab, usePortalsOn } from "./portals"; // R120
@@ -37,8 +38,6 @@ interface Deal { id: string; title: string; stage: string; value: number; contac
 type TimelineItem = { kind: "thread"; at: string; thread: ThreadRow } | { kind: "task"; at: string; task: Task } | { kind: "deal"; at: string; deal: Deal };
 interface ContactDetail { contact: Contact; threads: ThreadRow[]; tasks: Task[]; deals: Deal[]; timeline: TimelineItem[] }
 
-export const aud = (n: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(n);
-
 const TAB_LABEL = { people: "People", companies: "Companies", portals: "Client portals", visits: "Visits", suggestions: "From mail" } as const; // R120, R115, TD10
 
 export function ContactsPage() {
@@ -50,7 +49,9 @@ export function ContactsPage() {
   const tab = params.get("tab") === "suggestions" && crmTd10 ? "suggestions" : params.get("tab") === "companies" ? "companies" : params.get("tab") === "portals" && portalsOn ? "portals" : params.get("tab") === "visits" && maps ? "visits" : "people"; // R120: portals; R115: visits
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
-  const peopleOn = !!useConfig().data?.peopleR126; // R126: Staff tab
+  const cfg = useConfig().data;
+  const peopleOn = !!cfg?.peopleR126; // R126: Staff tab
+  const crmLeadsOn = !!cfg?.crmLeadsV2; // CRM Leads v2 tabs
   const invoicesOn = useInvoicesOn(); // R105
   // R94: segments, filters, import and companies by hand (CRM_TIMELINE).
   const crm = useCrmTimelineOn();
@@ -98,6 +99,14 @@ export function ContactsPage() {
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === "people" ? {} : { tab: t })} className={cn("rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11", tab === t ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")} data-testid={`contacts-tab-${t}`}>{TAB_LABEL[t]}{t === "suggestions" && !!suggestions.data?.length && <span className="ml-1.5 rounded-full bg-brand/15 px-1.5 text-[11px] font-semibold text-fg" aria-label={tr("contacts.length_waiting", { length: suggestions.data.length })}>{suggestions.data.length}</span>}</button>
           ))}
           {peopleOn && <Link to="/app/contacts/staff" role="tab" aria-selected={false} className="rounded-md px-3 py-1.5 text-[13px] text-muted hover:text-fg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="contacts-tab-staff">{tr("nav.staff")}</Link>}{/* R126 */}
+          {crmLeadsOn && (
+            <>
+              <Link to="/app/leads" role="tab" aria-selected={false} className="rounded-md px-3 py-1.5 text-[13px] text-muted hover:text-fg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="contacts-tab-leads">Leads</Link>
+              <Link to="/app/leads/sequences" role="tab" aria-selected={false} className="rounded-md px-3 py-1.5 text-[13px] text-muted hover:text-fg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="contacts-tab-sequences">Sequences</Link>
+              <Link to="/app/contacts/content" role="tab" aria-selected={false} className="rounded-md px-3 py-1.5 text-[13px] text-muted hover:text-fg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="contacts-tab-content">Content</Link>
+              <Link to="/app/leads/team" role="tab" aria-selected={false} className="rounded-md px-3 py-1.5 text-[13px] text-muted hover:text-fg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="contacts-tab-team">Team KPI</Link>
+            </>
+          )}
         </ScrollRow>
         {tab !== "visits" && tab !== "suggestions" && <Input aria-label={tr("contacts.search_contacts")} placeholder={tab === "people" ? tr("contacts.search_by_name_or_email") : tab === "portals" ? tr("contacts.search_portals") : tr("contacts.search_companies")} value={q} onChange={(e) => setQ(e.target.value)} className="h-9 max-w-xs" />}
         {tab === "people" && people.data && <span className="text-[12.5px] text-subtle">{people.data.total} {people.data.total === 1 ? "person" : "people"}</span>}
@@ -229,6 +238,7 @@ export function ContactPage() {
   const q = useQuery({ queryKey: ["contact", id], queryFn: () => api.get<ContactDetail>(`/contacts/${id}`) });
   const [notes, setNotes] = useState<string | null>(null);
   const crm = useCrmTimelineOn(); // R94
+  const showCanonicalTimeline = useConfig().data?.crmTimeline !== false;
   const maps = useMapsOn(); // R115
   if (q.isPending) return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64" /></div>;
   if (q.error && !isServerLoadError(q.error)) return <EmptyState icon={<IconTeam />} title={tr("contacts.contact_not_found")} body="It may have been removed." action={<Button onClick={() => navigate("/app/contacts")}>{tr("contacts.all_contacts")}</Button>} />;
@@ -261,7 +271,7 @@ export function ContactPage() {
         </div>
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        {crm.on ? <div className="min-w-0"><CrmTimeline type="contact" id={c.id} /></div> : (
+        {showCanonicalTimeline ? <div className="min-w-0"><CrmTimeline type="contact" id={c.id} /></div> : (
         <section aria-label={tr("taskview.timeline")}>
           <h2 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("taskview.timeline")}</h2>
           {!timeline.length ? <p className="text-sm text-muted">{tr("contacts.nothing_yet")}</p> : (

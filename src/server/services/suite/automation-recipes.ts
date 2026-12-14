@@ -6,11 +6,13 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { automations } from "../../db/schema";
+import { automations, flows } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { AUTOMATION_RECIPES, fillRecipe, recipeByKey, RECIPE_CATEGORIES } from "@/shared/automation-recipes";
+import { FLOW_TEMPLATES, type CrmFlowTrigger, type FlowGraph } from "@/shared/flows";
 import { createAutomation, updateAutomation, type Automation } from "./automations";
 import { assertWritable, type SuiteActor } from "./common";
+import { createFlow, updateFlow } from "./flows";
 import { isWorkspaceAdminRole } from "@/shared/roles";
 
 export function canManageAutomations(a: SuiteActor) {
@@ -57,4 +59,85 @@ export async function enableRecipe(deps: Deps, actor: SuiteActor, key: string, b
     out.push(await createAutomation(deps, actor, { name: recipe.name.slice(0, 120), trigger: r.trigger, conditions: r.conditions, action: r.action, actionConfig: r.actionConfig, enabled: true }));
   }
   return { recipe: key, automations: out, created: true };
+}
+
+export interface CrmStarterRecipe {
+  key: "lead_content_viewed_alert" | "lead_escalated_followup";
+  category: "CRM";
+  name: string;
+  description: string;
+  trigger: CrmFlowTrigger;
+  icon: string;
+  graph: FlowGraph;
+}
+
+const CRM_RECIPE_META: Record<CrmStarterRecipe["key"], { icon: string }> = {
+  lead_content_viewed_alert: { icon: "Eye" },
+  lead_escalated_followup: { icon: "Siren" },
+};
+
+/** Starter CRM automation recipes backed by Flows triggers. */
+export const CRM_STARTER_RECIPES: CrmStarterRecipe[] = (
+  ["lead_content_viewed_alert", "lead_escalated_followup"] as const
+).map((key) => {
+  const tpl = FLOW_TEMPLATES.find((t) => t.key === key)!;
+  return {
+    key,
+    category: "CRM",
+    name: tpl.name,
+    description: tpl.description,
+    trigger: tpl.trigger as CrmFlowTrigger,
+    icon: CRM_RECIPE_META[key].icon,
+    graph: tpl.graph,
+  };
+});
+
+/** Lists starter CRM flow recipes with their current workspace enabled state. */
+export async function listCrmStarterRecipes(deps: Deps, actor: SuiteActor) {
+  const rows = await deps.db
+    .select({ id: flows.id, name: flows.name, triggerKind: flows.triggerKind, enabled: flows.enabled })
+    .from(flows)
+    .where(and(eq(flows.orgId, actor.orgId), isNull(flows.deletedAt)))
+    .all();
+
+  return {
+    canManage: canManageAutomations(actor) && actor.scope !== "read",
+    recipes: CRM_STARTER_RECIPES.map((r) => {
+      const matched = rows.filter((f) => f.name === r.name && f.triggerKind === r.trigger);
+      return {
+        ...r,
+        added: matched.length > 0,
+        on: matched.some((m) => m.enabled),
+        flowIds: matched.map((m) => m.id),
+      };
+    }),
+  };
+}
+
+/** Creates and enables a starter CRM flow recipe (or turns it back on if already added). */
+export async function enableCrmStarterRecipe(
+  deps: Deps,
+  actor: SuiteActor,
+  key: string,
+) {
+  assertWritable(actor);
+  if (!canManageAutomations(actor)) {
+    throw new HttpError(403, "forbidden", "Only workspace admins can turn on recipes.");
+  }
+  const recipe = CRM_STARTER_RECIPES.find((r) => r.key === key);
+  if (!recipe) throw notFound("Recipe");
+
+  const existing = (await listCrmStarterRecipes(deps, actor)).recipes.find((r) => r.key === key);
+  if (existing && existing.flowIds.length > 0) {
+    const updated = await updateFlow(deps, actor, existing.flowIds[0], { enabled: true });
+    return { recipe: key, flow: updated.flow, created: false };
+  }
+
+  const created = await createFlow(deps, actor, {
+    name: recipe.name,
+    description: recipe.description,
+    graph: recipe.graph,
+  });
+  const enabled = await updateFlow(deps, actor, created.flow.id, { enabled: true });
+  return { recipe: key, flow: enabled.flow, created: true };
 }
