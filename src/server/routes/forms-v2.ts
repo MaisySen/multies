@@ -73,6 +73,7 @@ import {
 } from "../services/forms/comments";
 import { canManageForm, hashFormSenderIp, loadPublicFormBySlug } from "../services/forms/common";
 import { detectAndImportForm } from "../services/forms/importer";
+import { importFormFromUrl } from "../services/forms/url-importer";
 import {
   createFormIntegration,
   deleteFormIntegration,
@@ -155,7 +156,8 @@ const FunnelBody = z.object({
 
 const ImportBody = z.object({
   format: z.string().max(40).optional(),
-  payload: z.unknown(),
+  url: z.string().max(2048).optional(),
+  payload: z.unknown().optional(),
   title: z.string().max(120).optional(),
   create: z.boolean().optional(),
   target: z.enum(["task", "contact", "review"]).optional(),
@@ -802,12 +804,33 @@ export function formsV2Routes() {
       const body = await parseBody(c, ImportBody);
       let imported;
       try {
-        imported = detectAndImportForm({
-          format: body.format,
-          payload: body.payload,
-          title: body.title,
-        });
+        const fmt = (body.format ?? "auto").trim().toLowerCase();
+        const directUrl =
+          typeof body.url === "string" && body.url.trim()
+            ? body.url.trim()
+            : (fmt === "url" || fmt === "auto") &&
+                typeof body.payload === "string" &&
+                /^https?:\/\/\S+$/i.test(body.payload.trim())
+              ? body.payload.trim()
+              : null;
+
+        if (fmt === "url" || directUrl) {
+          if (!directUrl) {
+            throw new HttpError(400, "invalid_url", "Enter a valid public https:// form URL.");
+          }
+          imported = await importFormFromUrl({
+            url: directUrl,
+            title: body.title,
+          });
+        } else {
+          imported = detectAndImportForm({
+            format: body.format,
+            payload: body.payload,
+            title: body.title,
+          });
+        }
       } catch (err) {
+        if (err instanceof HttpError) throw err;
         throw new HttpError(400, "invalid_import", err instanceof Error ? err.message : "Could not parse imported form.");
       }
 

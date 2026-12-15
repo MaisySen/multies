@@ -1087,7 +1087,7 @@ export function FormTemplateGalleryModal({
                 Import Existing Form
               </span>
               <span className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">
-                Import Typeform JSON, Tally JSON, Markdown, CSV, or OCR text.
+                Paste a Tally, Typeform, or Google Forms URL, or import JSON, Markdown, CSV, or OCR.
               </span>
             </button>
           </div>

@@ -12,10 +12,10 @@ import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Badge } from "@/web/components/ui/misc";
-import { IconCheckCircle, IconFileUp, IconUpload, IconWarning } from "@/web/components/ui/icon";
+import { IconCheckCircle, IconFileUp, IconGlobe, IconUpload, IconWarning } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
 
-type ImportTabId = "typeform_json" | "tally_json" | "markdown_csv" | "pdf_image_draft";
+type ImportTabId = "url" | "typeform_json" | "tally_json" | "markdown_csv" | "pdf_image_draft";
 
 interface ImportApiResponse {
   definition: FormDefinitionV2;
@@ -24,6 +24,18 @@ interface ImportApiResponse {
   reviewNotice?: string;
 }
 
+const SOURCE_FORMAT_LABELS: Record<string, string> = {
+  tally_url: "Cloned from Tally URL",
+  typeform_url: "Cloned from Typeform URL",
+  google_forms_url: "Cloned from Google Forms",
+  web_url: "Imported from Webpage",
+  tally_json: "Tally JSON",
+  typeform_json: "Typeform JSON",
+  markdown: "Markdown",
+  csv: "CSV",
+  pdf_image_draft: "OCR Draft",
+};
+
 const IMPORT_TABS: Array<{
   id: ImportTabId;
   label: string;
@@ -31,6 +43,13 @@ const IMPORT_TABS: Array<{
   placeholder: string;
   hint: string;
 }> = [
+  {
+    id: "url",
+    label: "From URL",
+    accept: "",
+    placeholder: "https://tally.so/r/KYZGdg or https://example.typeform.com/to/abc123",
+    hint: "Paste any public Tally, Typeform, or Google Forms link to clone it straight into Studio.",
+  },
   {
     id: "typeform_json",
     label: "Typeform JSON",
@@ -70,15 +89,17 @@ export function ImportFormV2Modal({
   onClose: () => void;
   onImported: (def: FormDefinitionV2, meta: { warnings: string[]; reviewNotice?: string }) => void;
 }) {
-  const [tab, setTab] = useState<ImportTabId>("typeform_json");
+  const [tab, setTab] = useState<ImportTabId>("url");
   const [markdownSubFormat, setMarkdownSubFormat] = useState<"markdown" | "csv">("markdown");
   const [titleOverride, setTitleOverride] = useState("");
+  const [urlText, setUrlText] = useState("");
   const [payloadText, setPayloadText] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<ImportApiResponse | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const activeTab = IMPORT_TABS.find((t) => t.id === tab) ?? IMPORT_TABS[0];
+  const hasInput = tab === "url" ? Boolean(urlText.trim()) : Boolean(payloadText.trim());
 
   const resolveApiFormat = (): string => {
     if (tab === "markdown_csv") return markdownSubFormat;
@@ -100,15 +121,24 @@ export function ImportFormV2Modal({
   };
 
   const runPreview = async () => {
-    if (!payloadText.trim()) return;
+    if (!hasInput) return;
     setBusy(true);
     try {
-      const res = await api.post<ImportApiResponse>("/forms/import", {
-        format: resolveApiFormat(),
-        payload: payloadText,
-        title: titleOverride.trim() || undefined,
-        create: false,
-      });
+      const body =
+        tab === "url"
+          ? {
+              format: "url",
+              url: urlText.trim(),
+              title: titleOverride.trim() || undefined,
+              create: false,
+            }
+          : {
+              format: resolveApiFormat(),
+              payload: payloadText,
+              title: titleOverride.trim() || undefined,
+              create: false,
+            };
+      const res = await api.post<ImportApiResponse>("/forms/import", body);
       setPreview(res);
     } catch (err) {
       showError(err as Error);
@@ -124,6 +154,7 @@ export function ImportFormV2Modal({
       reviewNotice: preview.reviewNotice,
     });
     setPreview(null);
+    setUrlText("");
     setPayloadText("");
     setTitleOverride("");
     onClose();
@@ -134,7 +165,7 @@ export function ImportFormV2Modal({
       open={open}
       onClose={onClose}
       title="Import form into Studio"
-      description="Convert Typeform, Tally, Markdown, CSV, or OCR text into a Forms v2 draft."
+      description="Paste a Tally, Typeform, or Google Forms URL, or import JSON, Markdown, CSV, or OCR text."
       className="max-w-2xl"
       footer={
         <>
@@ -142,9 +173,9 @@ export function ImportFormV2Modal({
             Cancel
           </Button>
           {!preview ? (
-            <Button onClick={() => void runPreview()} loading={busy} disabled={!payloadText.trim()} data-testid="import-parse-btn">
-              <IconUpload className="h-4 w-4" />
-              Parse & preview
+            <Button onClick={() => void runPreview()} loading={busy} disabled={!hasInput} data-testid="import-parse-btn">
+              {tab === "url" ? <IconGlobe className="h-4 w-4" /> : <IconUpload className="h-4 w-4" />}
+              {tab === "url" ? "Fetch & preview" : "Parse & preview"}
             </Button>
           ) : (
             <>
@@ -222,37 +253,70 @@ export function ImportFormV2Modal({
               )}
             </Field>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted">{activeTab.hint}</span>
-              <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
-                <IconFileUp className="h-3.5 w-3.5" />
-                Upload file
-              </Button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept={activeTab.accept}
-                className="sr-only"
-                onChange={(e) => {
-                  void handleFileUpload(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </div>
+            {tab === "url" ? (
+              <div className="space-y-3">
+                <Field label="Public form URL">
+                  {(fp) => (
+                    <Input
+                      {...fp}
+                      type="url"
+                      value={urlText}
+                      onChange={(e) => setUrlText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && urlText.trim() && !busy) {
+                          e.preventDefault();
+                          void runPreview();
+                        }
+                      }}
+                      placeholder={activeTab.placeholder}
+                      data-testid="import-url-input"
+                    />
+                  )}
+                </Field>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                  <span>Supported:</span>
+                  <Badge tone="neutral">Tally</Badge>
+                  <Badge tone="neutral">Typeform</Badge>
+                  <Badge tone="neutral">Google Forms</Badge>
+                  <Badge tone="neutral">Webpage forms</Badge>
+                </div>
+                <p className="text-xs text-muted">{activeTab.hint}</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted">{activeTab.hint}</span>
+                  <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
+                    <IconFileUp className="h-3.5 w-3.5" />
+                    Upload file
+                  </Button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept={activeTab.accept}
+                    className="sr-only"
+                    onChange={(e) => {
+                      void handleFileUpload(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
 
-            <Field label="Source content">
-              {(fp) => (
-                <Textarea
-                  {...fp}
-                  rows={8}
-                  value={payloadText}
-                  onChange={(e) => setPayloadText(e.target.value)}
-                  placeholder={activeTab.placeholder}
-                  className="font-mono text-xs"
-                  data-testid="import-payload-input"
-                />
-              )}
-            </Field>
+                <Field label="Source content">
+                  {(fp) => (
+                    <Textarea
+                      {...fp}
+                      rows={8}
+                      value={payloadText}
+                      onChange={(e) => setPayloadText(e.target.value)}
+                      placeholder={activeTab.placeholder}
+                      className="font-mono text-xs"
+                      data-testid="import-payload-input"
+                    />
+                  )}
+                </Field>
+              </>
+            )}
           </div>
         ) : (
           <div className="space-y-3" data-testid="import-preview">
@@ -276,7 +340,9 @@ export function ImportFormV2Modal({
                 <div className="flex items-center gap-1.5">
                   <Badge tone="brand">{preview.definition.blocks.length} blocks</Badge>
                   <Badge tone="neutral">{preview.definition.logic.length} rules</Badge>
-                  <Badge tone="neutral">{preview.sourceFormat}</Badge>
+                  <Badge tone="neutral">
+                    {SOURCE_FORMAT_LABELS[preview.sourceFormat] ?? preview.sourceFormat}
+                  </Badge>
                 </div>
               </div>
               <ul className="mt-3 max-h-44 space-y-1 overflow-y-auto text-xs text-muted">

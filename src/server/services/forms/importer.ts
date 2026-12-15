@@ -21,6 +21,10 @@ import {
 export type ImportSourceFormat =
   | "typeform_json"
   | "tally_json"
+  | "tally_url"
+  | "typeform_url"
+  | "google_forms_url"
+  | "web_url"
   | "markdown"
   | "csv"
   | "pdf_image_draft";
