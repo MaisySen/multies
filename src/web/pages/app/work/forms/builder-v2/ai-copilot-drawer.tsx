@@ -10,13 +10,12 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
-import { Input, Textarea } from "@/web/components/ui/input";
+import { Input } from "@/web/components/ui/input";
 import { SlideOverDrawer } from "@/web/components/ui/studio-primitives";
+import { AuroraAiAvatar, RadiantPromptInput } from "@/web/components/ui/kinetic-primitives";
 import {
   IconCheck,
   IconGlobe,
-  IconSend,
-  IconSparkle,
   IconUndo,
 } from "@/web/components/ui/icon";
 
@@ -154,11 +153,14 @@ export function AiCopilotDrawer({
         <div className="space-y-4">
           {turns.length === 0 ? (
             <div className="space-y-4 pt-2">
-              <div className="flex items-start gap-2.5 text-xs text-muted">
-                <IconSparkle className="mt-0.5 h-4 w-4 shrink-0 text-brand-hover" />
-                <p className="leading-relaxed">
-                  Tell the copilot what to add, change, or style. Every update saves your previous draft to Undo so you can test ideas safely.
-                </p>
+              <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-bg/60 px-4 py-5 text-center">
+                <AuroraAiAvatar size="lg" floating />
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-fg">Multies Form Copilot</div>
+                  <p className="max-w-xs text-xs leading-relaxed text-muted">
+                    Tell the copilot what to add, change, or style, or paste a website URL. Every update saves your previous draft to Undo.
+                  </p>
+                </div>
               </div>
               <div className="space-y-1.5">
                 <div className="text-[11px] font-medium text-subtle">Try asking</div>
@@ -189,6 +191,12 @@ export function AiCopilotDrawer({
                       : "mr-4 border border-line bg-surface text-fg",
                   )}
                 >
+                  {turn.role === "assistant" && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+                      <AuroraAiAvatar size="sm" />
+                      <span>Copilot</span>
+                    </div>
+                  )}
                   {turn.sourceUrl && (
                     <div className="inline-flex items-center gap-1 rounded-md bg-surface/80 px-2 py-0.5 font-mono text-[10.5px] text-muted">
                       <IconGlobe className="h-3 w-3" />
@@ -253,34 +261,31 @@ export function AiCopilotDrawer({
             />
           )}
 
-          <div className="flex items-end gap-2">
-            <Textarea
-              rows={2}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void sendMessage();
-                }
-              }}
-              placeholder="Ask AI to add questions, logic, or restyle..."
-              aria-label="AI Copilot message"
-              className="flex-1 text-xs"
-              data-testid="ai-copilot-input"
-            />
-            <Button
-              type="submit"
-              size="sm"
-              variant="primary"
-              loading={busy}
-              disabled={!prompt.trim() && !sourceUrl.trim()}
-              data-testid="ai-copilot-send-btn"
-            >
-              <IconSend className="h-3.5 w-3.5" />
-              Send
-            </Button>
-          </div>
+          <RadiantPromptInput
+            value={prompt}
+            onChange={setPrompt}
+            onSubmit={() => void sendMessage()}
+            disabled={busy}
+            canSubmit={Boolean(prompt.trim() || sourceUrl.trim())}
+            placeholder="Ask AI to add questions, logic, or restyle..."
+            ariaLabel="AI Copilot message"
+            inputTestId="ai-copilot-input"
+            submitTestId="ai-copilot-send-btn"
+            leftSlot={
+              <button
+                type="button"
+                onClick={() => setShowUrlInput((v) => !v)}
+                title="Build from Website URL"
+                aria-label="Toggle website URL input"
+                className={cn(
+                  "flex h-8 w-8 items-center justify-center rounded-full transition-colors",
+                  showUrlInput ? "bg-brand-soft text-brand-hover" : "text-muted hover:bg-hover hover:text-fg",
+                )}
+              >
+                <IconGlobe className="h-4 w-4" aria-hidden />
+              </button>
+            }
+          />
         </form>
       </div>
     </SlideOverDrawer>

@@ -804,3 +804,161 @@ a.ref-chip:focus-visible { outline: 2px solid var(--ring-color); outline-offset:
 @supports not selector(::-webkit-scrollbar) {
   .tasks-scroll { scrollbar-width: auto; scrollbar-color: color-mix(in srgb, var(--color-fg) 38%, transparent) color-mix(in srgb, var(--color-fg) 6%, transparent); }
 }
+
+/* Kinetic Design Primitives (strict-CSP safe: zero inline <style> tags, prefers-reduced-motion safe) */
+@property --kinetic-rot {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes kinetic-rotate {
+  to { --kinetic-rot: 360deg; }
+}
+
+@keyframes kinetic-aurora-float {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-3px) scale(1.02); }
+}
+
+@keyframes kinetic-step-in-next {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes kinetic-step-in-prev {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.kinetic-step-next { animation: kinetic-step-in-next 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.kinetic-step-prev { animation: kinetic-step-in-prev 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.kinetic-aurora-float { animation: kinetic-aurora-float 4.8s ease-in-out infinite; }
+
+/* Radiant Prompt Input: rotating conic-gradient rim + soft outer halo */
+.radiant-input-wrapper {
+  --radiant-border: 2px;
+  --radiant-gradient: conic-gradient(
+    from var(--kinetic-rot) at 50% 50% in oklab,
+    oklch(0.63 0.2 251.22) 25%,
+    oklch(0.67 0.21 25.81) 34%,
+    oklch(0.86 0.16 93.93) 42%,
+    oklch(0.75 0.21 155.49) 52%,
+    oklch(0.63 0.2 251.22) 68%,
+    oklch(0.69 0.19 292.0) 88%,
+    oklch(0.63 0.2 251.22)
+  );
+  animation: kinetic-rotate 6s infinite linear;
+}
+.radiant-input-wrapper::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: var(--radiant-gradient);
+  z-index: 0;
+  filter: blur(8px);
+  opacity: 0.28;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+.radiant-input-wrapper:focus-within::before,
+.radiant-input-wrapper:hover::before {
+  opacity: 0.48;
+}
+.radiant-input-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--radiant-border);
+  background: var(--radiant-gradient);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Glowing Edge Card: pointer-reactive mesh border & edge-closeness glow */
+.glowing-edge-card {
+  --pointer-x: 50%;
+  --pointer-y: 50%;
+  --pointer-deg: 45deg;
+  --pointer-d: 0;
+  --glow-sens: 24;
+  --color-sens: 42;
+}
+.glowing-edge-border {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(at 80% 55%, hsla(268, 95%, 72%, 0.95) 0px, transparent 55%),
+    radial-gradient(at 20% 25%, hsla(212, 95%, 64%, 0.95) 0px, transparent 55%),
+    radial-gradient(at 72% 18%, hsla(188, 92%, 60%, 0.9) 0px, transparent 55%),
+    radial-gradient(at 15% 85%, hsla(340, 92%, 70%, 0.85) 0px, transparent 55%),
+    linear-gradient(var(--color-brand), color-mix(in srgb, var(--color-brand) 60%, #8b5cf6));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: clamp(0, calc((var(--pointer-d) - var(--color-sens)) / (100 - var(--color-sens))), 1);
+  transition: opacity 260ms ease-out;
+}
+.glowing-edge-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    280px circle at var(--pointer-x) var(--pointer-y),
+    color-mix(in srgb, var(--color-brand) 16%, transparent),
+    transparent 65%
+  );
+  opacity: clamp(0, calc((var(--pointer-d) - var(--glow-sens)) / (100 - var(--glow-sens))), 1);
+  transition: opacity 260ms ease-out;
+}
+.glowing-edge-card:not(:hover):not(.glowing-edge-animating) .glowing-edge-border,
+.glowing-edge-card:not(:hover):not(.glowing-edge-animating) .glowing-edge-glow {
+  opacity: 0;
+  transition: opacity 550ms ease-in-out;
+}
+
+/* Cursor-Glow CTA Button */
+.cursor-glow-btn {
+  --glow-x: 50%;
+  --glow-y: 50%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.cursor-glow-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    140px circle at var(--glow-x) var(--glow-y),
+    rgb(255 255 255 / 0.28),
+    transparent 68%
+  );
+}
+.cursor-glow-btn:hover::before,
+.cursor-glow-btn:focus-visible::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radiant-input-wrapper,
+  .kinetic-aurora-float,
+  .kinetic-step-next,
+  .kinetic-step-prev {
+    animation: none !important;
+  }
+}

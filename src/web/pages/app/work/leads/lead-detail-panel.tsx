@@ -12,6 +12,7 @@ import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Avatar, Badge, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { Popover } from "@/web/components/ui/popover";
 import { DetailShell } from "@/web/components/ui/studio-primitives";
+import { AuroraAiAvatar } from "@/web/components/ui/kinetic-primitives";
 import {
   IconActivity,
   IconCalendarClock,
@@ -1105,7 +1106,7 @@ export function LeadDetailPanel({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-fg">
-                  <IconSparkle className="h-3.5 w-3.5 text-brand-hover" />
+                  <AuroraAiAvatar size="sm" />
                   <span>AI Co-Pilot Draft</span>
                   <span className="font-normal text-muted">
                     · {draft.channel === "whatsapp" ? "WhatsApp" : draft.channel === "sms" ? "SMS" : draft.channel === "email" ? "Email" : draft.channel}
@@ -1359,7 +1360,7 @@ export function LeadDetailPanel({
                     className="flex min-w-0 flex-wrap items-center gap-2 text-left"
                     data-testid="toggle-ai-qualifier-btn"
                   >
-                    <IconSparkle className="h-3.5 w-3.5 shrink-0 text-brand-hover" />
+                    <AuroraAiAvatar size="sm" />
                     <span className="text-xs font-semibold text-fg">AI Qualifier</span>
                     <Badge
                       tone={

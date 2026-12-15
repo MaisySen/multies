@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { IconArrowRight, IconCheck, IconPlay } from "@/web/components/ui/icon";
 import { Button, ButtonLink } from "@/web/components/ui/button";
+import { AnimatedStepper, CursorGlowButton, Step } from "@/web/components/ui/kinetic-primitives";
 import { ProductShot } from "@/web/components/product-shot";
 import { PlanCards } from "@/web/components/plan-cards";
 import { AreaGrid } from "@/web/components/area-grid";
@@ -131,9 +132,9 @@ function HeroSignup() {
           className="h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-fg placeholder:text-subtle transition-[border-color,box-shadow] duration-150 ease-out focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 aria-[invalid=true]:border-bad aria-[invalid=true]:focus:ring-bad/15 max-sm:h-11 max-sm:text-base sm:flex-1"
           data-testid="hero-email"
         />
-        <Button type="submit" size="lg" className="w-full shrink-0 sm:w-auto">
-          {tr("landing.start_free")} <IconArrowRight className="h-4 w-4" aria-hidden />
-        </Button>
+        <CursorGlowButton type="submit" className="h-10 w-full shrink-0 px-5 sm:w-auto">
+          {tr("landing.start_free")}
+        </CursorGlowButton>
       </div>
       {error && <p role="alert" className="mt-2 text-left text-sm text-bad" data-testid="hero-email-error">{error}</p>}
     </form>
@@ -246,15 +247,32 @@ export function Landing() {
         <div className="mx-auto max-w-6xl px-5 py-20 sm:py-24">
           <h2 id="how-title" className="text-3xl font-semibold tracking-tight sm:text-4xl">Switching mail without the scare.</h2>
           <p className="mt-3 max-w-2xl text-muted">Keep your domain where it is registered and move at your own pace, even one person first. Most teams finish in about five minutes.</p>
-          <ol className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {steps.map((step, i) => (
-              <li key={step.t} className="rounded-xl border border-line bg-surface p-5">
-                <span className="text-sm font-semibold tabular-nums text-brand-hover">{i + 1}</span>
-                <h3 className="mt-2 text-[15px] font-semibold">{step.t}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">{step.b}</p>
-              </li>
-            ))}
-          </ol>
+          <div className="mt-10 grid items-start gap-8 lg:grid-cols-[1.15fr_1fr]">
+            <AnimatedStepper
+              nextButtonText="Next step"
+              backButtonText="Previous"
+              data-testid="landing-setup-stepper"
+            >
+              {steps.map((step, i) => (
+                <Step key={step.t} kicker={`Step ${i + 1} of ${steps.length}`} title={step.t}>
+                  <p>{step.b}</p>
+                </Step>
+              ))}
+            </AnimatedStepper>
+            <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+              {steps.map((step, i) => (
+                <li key={step.t} className="flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
+                  <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold tabular-nums text-brand-hover">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-semibold text-fg">{step.t}</h3>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">{step.b}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
           <p className="mt-6 text-sm text-muted">
             <Link to="/check" className="font-medium text-brand-hover hover:underline">Check your domain's email</Link>
             <span aria-hidden> · </span>
