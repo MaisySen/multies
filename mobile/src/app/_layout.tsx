@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { shouldRetry } from "@/lib/retry";
-import { Appearance, Platform, View } from "react-native";
+import { Appearance, Linking, Platform, View } from "react-native";
 import { Stack, router, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -25,6 +25,7 @@ import { LockOffer } from "@/components/lock-offer";
 import { useAppLock } from "@/lib/app-lock";
 import { QuickActionsHost, QuickToastHost } from "@/components/quick-actions";
 import { shouldClearQueryCache, type SessionCacheSnapshot } from "@/lib/session-cache";
+import { routeForSharedLeadUrl } from "@/lib/share-intent-capture";
 
 export { shouldClearQueryCache, type SessionCacheSnapshot };
 export const unstable_settings = { initialRouteName: "(tabs)" };
@@ -104,6 +105,18 @@ function Navigator({ client }: { client: QueryClient }) {
     };
     Notifications.getLastNotificationResponseAsync().then((r) => { open(r); Notifications.clearLastNotificationResponseAsync?.().catch(() => {}); }).catch(() => {});
     const sub = Notifications.addNotificationResponseReceivedListener(open);
+    return () => sub.remove();
+  }, [status]);
+
+  // Route incoming OS Share Sheet & tel:/vCard deep links directly into Quick Add & Send.
+  useEffect(() => {
+    if (Platform.OS === "web" || status !== "signedIn") return;
+    const handleShareUrl = (url: string | null | undefined) => {
+      const target = routeForSharedLeadUrl(url);
+      if (target) router.push(target as never);
+    };
+    Linking.getInitialURL().then(handleShareUrl).catch(() => {});
+    const sub = Linking.addEventListener("url", (event) => handleShareUrl(event.url));
     return () => sub.remove();
   }, [status]);
 

@@ -30,6 +30,7 @@
         "UIBackgroundModes": [
           "remote-notification"
         ],
+        "NSContactsUsageDescription": "Allow Multies to import leads from your phonebook.",
         "ITSAppUsesNonExemptEncryption": false
       },
       "privacyManifests": {
@@ -160,6 +161,17 @@
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/f/" },
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/sign/" }
           ]
+        },
+        {
+          "action": "SEND",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            { "mimeType": "text/plain" },
+            { "mimeType": "text/vcard" },
+            { "mimeType": "text/x-vcard" }
+          ]
         }
       ],
       "adaptiveIcon": {
@@ -170,7 +182,8 @@
       },
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.USE_BIOMETRIC"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.READ_CONTACTS"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
@@ -244,6 +257,12 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Multies uses Face ID to unlock the app."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Multies to import leads from your phonebook."
         }
       ],
       "expo-quick-actions"

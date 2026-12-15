@@ -7,6 +7,7 @@ Updated 4 December 2026 to match `mobile/app.json` (`versionCode: 16`, `targetSd
 | android.permission.INTERNET | Talks to the Multies server over HTTPS |
 | android.permission.ACCESS_NETWORK_STATE | Knows when the phone is offline, to show saved mail |
 | android.permission.POST_NOTIFICATIONS | Shows alerts for new mail, mentions and approvals, only after the person allows it |
+| android.permission.READ_CONTACTS | Optional read-only device phonebook picker and lead sync when the person taps Import from Phonebook |
 | android.permission.USE_BIOMETRIC | Optional on-device App Lock (fingerprint or device credential via `expo-local-authentication`); biometric data never leaves the phone |
 | android.permission.VIBRATE | Notification and haptic feedback |
 | android.permission.RECEIVE_BOOT_COMPLETED | expo-notifications keeps notification channels and scheduled reminders after a restart |

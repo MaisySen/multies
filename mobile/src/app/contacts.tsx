@@ -23,6 +23,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar, Badge, Banner, Button, Card, Chip, EmptyState, Field, Icon, Loading, TILE } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { LoadError, NoAccess, SearchBox } from "@/components/m1-work";
+import { PhonebookPickerModal } from "@/components/phonebook-modal";
 import { useOffline } from "@/lib/offline";
 import { contactKeys, noAccess, useContacts } from "@/lib/contacts-queries";
 import { contactName, contactSearchTerm, contactSub, telUrl, type ContactView } from "@/lib/contacts";
@@ -137,6 +138,8 @@ export default function Contacts() {
 
   // Quick Add Lead modal state (phone-only supported without email)
   const [addOpen, setAddOpen] = useState(false);
+  const [phonebookOpen, setPhonebookOpen] = useState(false);
+  const [phonebookImported, setPhonebookImported] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newCountryCode, setNewCountryCode] = useState("61");
@@ -752,6 +755,17 @@ export default function Contacts() {
             <Text style={font.small}>
               Add a phone-only lead or include an email. Matching phones merge cleanly into existing records.
             </Text>
+            <Button
+              label="Import from Phonebook"
+              icon="smartphone"
+              variant="secondary"
+              onPress={() => {
+                setPhonebookImported(false);
+                setAddOpen(false);
+                setPhonebookOpen(true);
+              }}
+              testID="contacts-import-phonebook"
+            />
             <Field
               label="Name"
               value={newName}
@@ -971,6 +985,31 @@ export default function Contacts() {
           </ScrollView>
         </View>
       </Modal>
+
+      <PhonebookPickerModal
+        visible={phonebookOpen}
+        onClose={() => {
+          setPhonebookOpen(false);
+          if (!phonebookImported) setAddOpen(true);
+          setPhonebookImported(false);
+        }}
+        transport={transport}
+        defaultCountryCode={newCountryCode}
+        onPickSingle={(picked) => {
+          setPhonebookImported(false);
+          setNewName(picked.name);
+          if (picked.phoneE164 || picked.phone) {
+            setNewPhone(picked.phoneE164 || picked.phone || "");
+          }
+          if (picked.email) setNewEmail(picked.email);
+          if (picked.company) setNewNotes(`Company: ${picked.company}`);
+        }}
+        onImported={() => {
+          setPhonebookImported(true);
+          qc.invalidateQueries({ queryKey: ["contacts"] });
+          qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+        }}
+      />
     </View>
   );
 }

@@ -40,6 +40,8 @@ import {
   parseSharedLeadPayload,
   type ParsedLeadIntent,
 } from "@/lib/native-intent";
+import { parseSharedLeadPayload as parseShareSheetPayload } from "@/lib/share-intent-capture";
+import { PhonebookPickerModal } from "@/components/phonebook-modal";
 import { useSession } from "@/lib/session";
 import { timeAgo } from "@/lib/format";
 import { isApiError } from "@/api/transport";
@@ -119,6 +121,8 @@ export default function LeadsScreen() {
     phone?: string;
     email?: string;
     notes?: string;
+    sharedText?: string;
+    prefillPhone?: string;
   }>();
   const { transport, me, status, mode } = useSession();
   const offline = useOffline();
@@ -130,8 +134,17 @@ export default function LeadsScreen() {
 
   // Quick Add & Send modal state
   const [addOpen, setAddOpen] = useState(
-    Boolean(params.quickAdd === "1" || params.name || params.phone || params.email),
+    Boolean(
+      params.quickAdd === "1" ||
+        params.name ||
+        params.phone ||
+        params.email ||
+        params.sharedText ||
+        params.prefillPhone,
+    ),
   );
+  const [phonebookOpen, setPhonebookOpen] = useState(false);
+  const [phonebookImported, setPhonebookImported] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [newName, setNewName] = useState(params.name ?? "");
   const [newDisplayName, setNewDisplayName] = useState(
@@ -161,7 +174,15 @@ export default function LeadsScreen() {
     if (openSheet) setAddOpen(true);
   }, []);
 
-  // Listen for incoming mymail://create-lead?... deep links
+  // Hydrate Quick Add & Send from native Share Sheet route params (sharedText / prefillPhone)
+  useEffect(() => {
+    const raw = params.sharedText || params.prefillPhone;
+    if (!raw) return;
+    const parsed = parseShareSheetPayload(raw, newCountryCode);
+    applyParsedIntent(parsed, true);
+  }, [params.sharedText, params.prefillPhone, newCountryCode, applyParsedIntent]);
+
+  // Listen for incoming mymail://create-lead?... and multies://share?... deep links
   useEffect(() => {
     let active = true;
     const handleUrl = (url: string | null | undefined) => {
@@ -169,6 +190,13 @@ export default function LeadsScreen() {
       const parsed = parseLeadIntentUrl(url);
       if (parsed) {
         applyParsedIntent(parsed, true);
+        return;
+      }
+      if (/^(?:multies|mymail):\/\/share(?:\/|\?|$)|^tel:/i.test(url.trim())) {
+        const shared = parseShareSheetPayload(url, newCountryCode);
+        if (shared.name || shared.phone || shared.email || shared.notes) {
+          applyParsedIntent(shared, true);
+        }
       }
     };
 
@@ -183,7 +211,7 @@ export default function LeadsScreen() {
       active = false;
       sub.remove();
     };
-  }, [applyParsedIntent]);
+  }, [applyParsedIntent, newCountryCode]);
 
   // Power Dialer modal state
   const [dialerOpen, setDialerOpen] = useState(false);
@@ -916,6 +944,17 @@ export default function LeadsScreen() {
                   testID="qa-paste-extract"
                 />
               </View>
+              <Button
+                label="Import from Phonebook"
+                icon="smartphone"
+                variant="secondary"
+                onPress={() => {
+                  setPhonebookImported(false);
+                  setAddOpen(false);
+                  setPhonebookOpen(true);
+                }}
+                testID="qa-import-phonebook"
+              />
             </View>
             <Field
               label="Full name"
@@ -1152,6 +1191,33 @@ export default function LeadsScreen() {
           </ScrollView>
         </View>
       </Modal>
+
+      <PhonebookPickerModal
+        visible={phonebookOpen}
+        onClose={() => {
+          setPhonebookOpen(false);
+          if (!phonebookImported) setAddOpen(true);
+          setPhonebookImported(false);
+        }}
+        transport={transport}
+        defaultCountryCode={newCountryCode}
+        onPickSingle={(picked) => {
+          setPhonebookImported(false);
+          setNewName(picked.name);
+          setNewDisplayName(picked.displayName);
+          if (picked.phoneE164 || picked.phone) {
+            setNewPhone(picked.phoneE164 || picked.phone || "");
+          }
+          if (picked.email) setNewEmail(picked.email);
+          if (picked.company) setNewNotes(`Company: ${picked.company}`);
+          setNewSource("manual");
+        }}
+        onImported={() => {
+          setPhonebookImported(true);
+          qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+          qc.invalidateQueries({ queryKey: ["contacts"] });
+        }}
+      />
     </View>
   );
 }
