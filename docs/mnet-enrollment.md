@@ -1,0 +1,138 @@
+# Mnet enrollment: adding a device to a workspace's network
+
+This describes the Multies side of joining a device to a workspace's Mnet network.
+It builds on the device-list bridge in `docs/mnet-device-list-bridge.md` and needs
+the same switch, `MNET_DEVICE_BRIDGE`. Mnet control (the Mnet server) finishes
+every join. A browser never receives an enrollment credential, and a phone never
+holds a Multies credential.
+
+## Settings
+
+- `MNET_SERVICE_SECRET` is a random secret of at least 32 characters, shared with
+  Mnet control (its `MNET_MULTIES_SECRET`). Keep it a secret, never a var. Without
+  it, or when it is shorter than 32 characters, every `/api/mnet/service/*` route
+  answers 404, `POST /api/mnet/add-codes` answers 404 and a sign in link that asks
+  to enroll is refused. The desktop device list keeps working.
+- `MNET_CONTROL_URL` is Mnet control's https base URL. Multies reads device online
+  state from it and sends removal notices to it. Without it the Devices page shows
+  no online state and notices are skipped. Control's own check about once a minute
+  still removes devices.
+- Both names count toward the Worker's limit of 128 text bindings.
+
+## Two ways in
+
+**From the phone.** The app opens `/mnet/authorize` with `platform=android`,
+`capability=enroll`, an optional `deviceName` and the return address
+`mnet://multies/callback`. Android accepts only that exact address and only the
+enroll capability. Desktop keeps its loopback rule and may also ask to enroll.
+The person allows on the Multies page (the device name can be edited there).
+Multies returns `mnet://multies/callback?state=..&workspaceId=..&code=..`. The app
+gives the code to Mnet control, which proves the device holds its key and calls
+`POST /api/mnet/service/exchange` with the code, the PKCE verifier and the exact
+binding. `/api/mnet/token` refuses an approval made to enroll, so such a code can
+never become a device-list credential.
+
+**From Multies on a computer.** A signed in member calls
+`POST /api/mnet/add-codes` with a workspace id and gets a code that works once for
+five minutes, plus the page address `/mnet/add?c=<code>` for a QR code. Only the
+code's hash is stored. A person may hold at most 10 unused codes at once. Mnet
+control redeems the code with `POST /api/mnet/service/redeem`.
+
+## Enrollments
+
+An enrollment is a row in `mnet_enrollments`. It is not tied to a browser session.
+It records the person, the workspace, the exact membership row it was made with,
+the device key thumbprint, the device name and the platform. A person may have at
+most 50 active devices in one workspace. Enrolling the same key again in the same
+workspace marks the old row removed (`removed_by` is `replaced`) and adds a new
+one. Control is not told about a replaced row, because it is registering that key
+again in the same call.
+
+A device is allowed while its enrollment is active, the account is not banned and
+has a verified email, the workspace is not a demo and not suspended, and the same
+membership row still exists for a human member who is not disabled. A browser
+session is not needed. The session and its sign in method are checked when the
+person approves or makes an add code.
+
+Guests are workspace members, so a guest can enroll a device and see the
+workspace's devices under these rules, the same as the earlier device list. If
+guests should be kept out, that is a product decision still to make.
+
+## Service routes (Mnet control only)
+
+All use `Authorization: Bearer <MNET_SERVICE_SECRET>`, compared in constant time
+on SHA-256 digests of both sides. They refuse a Cookie or Origin header, read at
+most 8192 bytes (65536 for check and left), refuse unknown fields and duplicate
+JSON keys, and never set a cookie.
+
+- `POST /api/mnet/service/exchange` finishes a join from an enroll approval.
+- `POST /api/mnet/service/redeem` finishes a join from an add code.
+- Both answer `{enrollmentId, userId, userName, workspaceId, workspaceName,
+  deviceKey, deviceName, platform, role}` or 403 with a plain sentence.
+- `POST /api/mnet/service/check` takes up to 200 enrollment ids and answers one
+  result per distinct id. Unknown ids are not allowed.
+- `POST /api/mnet/service/left` takes up to 200 ids of devices that left on the
+  Mnet side, marks them removed (`removed_by` is `device`) and answers
+  `{removed: n}`. It never calls control back.
+
+A call with the right secret has its own budget of 600 a minute and is not
+counted against the per address limit, because control makes every call from one
+address. A call without the right secret is counted per address (20 a minute) and
+answered 401.
+
+## Devices page API (browser session)
+
+- `GET /api/mnet/workspace-devices?workspaceId=..` lists the workspace's devices
+  to any eligible member: `{devices: [{id, deviceName, platform, userId,
+  userName, mine, online, lastSeen}], canRemoveAll, truncated}`. At most 100 are
+  listed. `lastSeen` is an ISO time or null. Online state comes from control's
+  `GET /api/multies/presence`, asked with a 2.5 second limit.
+  - If control answers well, a device it does not hold that joined more than five
+    minutes ago has left. Multies marks it removed and leaves it out. A newer
+    device stays and shows as offline.
+  - If control cannot be reached, is slow, or answers anything but a well formed
+    200, every device is listed with `online` null and nothing is removed.
+- `DELETE /api/mnet/enrollments/:id` removes a device. Anyone may remove their
+  own, even after leaving the workspace. A current owner or admin of that same
+  workspace may remove anyone's. Control is told at once.
+
+## When access ends
+
+Multies marks the person's active enrollments removed, writes one audit row per
+workspace, and tells control `POST /api/multies/revoked` when:
+
+- someone is removed from a workspace, leaves it, or is offboarded,
+- SCIM deactivates or deletes a member,
+- an operator or the automatic spam rule suspends a workspace,
+- an operator bans someone, through the console, the admin ban endpoint or a
+  content report,
+- a workspace is deleted, or a person deletes their account.
+
+These hooks never throw, so they cannot fail the action they follow. The notice
+has a 3 second limit and failures are only logged. On Workers the device removal
+route sends it after the response; the other hooks wait for it. Anything these
+hooks miss, such as a change made directly in the database, is caught by
+control's check about once a minute, which uses the same live rules.
+
+## Audit
+
+`mnet.enrollment_created`, `mnet.enrollment_removed`, `mnet.enrollment_left`,
+`mnet.enrollments_ended` and `mnet.add_code_created`. They carry ids, the platform
+and how the device joined. They never carry codes, verifiers, secrets or return
+addresses.
+
+## Calls to control
+
+Every call to control has a time limit, does not follow redirects (so the secret
+never goes to another address), reads at most 1 MB and parses the answer strictly.
+No detail from control reaches a person.
+
+## Tests
+
+`tests/mnet-enrollment.test.ts` covers the Android return address, enroll
+approvals, exchange and replay, wrong bindings, `/token` refusing an enroll
+approval, the service secret, Cookie and Origin refusal, the service budget,
+redeem with reuse and expiry, check after each kind of lost access, 200 ids in one
+check, devices that left, the Devices page permissions, an unreachable control,
+replacement of the same key and the revocation hooks. `tests/mnet-device-bridge.test.ts`
+still covers the desktop list flow unchanged.
