@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { completedTask } from "@/web/maisy/signals";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
@@ -97,7 +98,14 @@ export function MyDay({ focusTaskId, userEmail }: { focusTaskId?: string | null;
   };
 
   const finish = async (it: PlanItem) => {
-    try { await api.patch(`/tasks/${it.taskId}`, { status: it.task.status === "done" ? "todo" : "done" }); refresh(); void qc.invalidateQueries({ queryKey: ["tasks"] }); }
+    const patch = { status: it.task.status === "done" ? "todo" : "done" };
+    const feedback = completedTask(patch, it.task.status);
+    try {
+      const result = await api.patch<{ task: { status: string } }>(`/tasks/${it.taskId}`, patch);
+      feedback?.(result);
+      refresh();
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
+    }
     catch (e) { showError(e as Error); }
   };
 

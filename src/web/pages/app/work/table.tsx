@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SwipeTr } from "@/web/components/ui/swipe-row";
 import { useRevealRow, useWindowedList } from "@/web/lib/use-windowed-list"; // R43 (MB-210)
 import { IconAgent, IconArrowDown, IconArrowUp, IconCalendarDays, IconCheck, IconCircleDot, IconClose, IconMail, IconMove, IconShapes, IconSprint, IconTag, IconTrash, IconUserRound, IconCheckCircle, IconMore, IconFlag, IconPlus, IconTable } from "@/web/components/ui/icon";
+import { completedTask, afterSuccess } from "@/web/maisy/signals";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
@@ -140,8 +141,13 @@ function useTableWrites() {
     void qc.invalidateQueries({ queryKey: sk.projects });
   }, [qc]);
   const edit = useCallback(async (t: Task, patch: Record<string, unknown>, display: Display) => {
+    const feedback = completedTask(patch, t.status);
     const snaps = await apply(new Set([t.id]), display);
-    try { await api.patch(`/tasks/${t.id}`, patch); settle(snaps); } catch (e) { settle(snaps, e); }
+    try {
+      const result = await api.patch<{ task: Task }>(`/tasks/${t.id}`, patch);
+      feedback?.(result);
+      settle(snaps);
+    } catch (e) { settle(snaps, e); }
   }, [apply, settle]);
   const bulk = useCallback(async (ids: string[], patch: Record<string, unknown>, display: Display) => {
     const snaps = await apply(new Set(ids), display);
@@ -546,7 +552,9 @@ function BulkBar({ tasks, projects, people, fields, writes, onClear }: { tasks: 
   }, [pop]);
   const run = async (patch: Record<string, unknown>, display: Display) => {
     setPop(null); setBusy(true);
-    await writes.bulk(ids, patch, display);
+    const done = afterSuccess("task");
+    const completing = ("status" in patch || "statusId" in patch) && tasks.some((t) => t.status !== "done" && display(t).status === "done");
+    if (await writes.bulk(ids, patch, display) && completing) done();
     setBusy(false);
   };
   const item = (key: string, children: ReactNode, onSelect: () => void) => (

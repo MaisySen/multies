@@ -1,5 +1,6 @@
 /** Types and data hooks for the suite pages (tasks, projects, docs, contacts, deals, automations). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { completedTask } from "@/web/maisy/signals";
 import { api } from "@/web/lib/api";
 import { withOfflineCopy } from "@/web/lib/offline-lists"; // R33
 import { usePagedTasks } from "./paged-tasks-r46"; // R46 (MB-234)
@@ -106,6 +107,7 @@ export function useTaskMutations() {
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => inOrder(`task:${id}`, () => api.patch<{ task: Task }>(`/tasks/${id}`, patch)),
     // Optimistic: lists show the change at once; the server's answer replaces it.
     onMutate: async ({ id, patch }) => {
+      const feedback = completedTask(patch);
       await qc.cancelQueries({ queryKey: ["tasks"] });
       const snapshots = qc.getQueriesData<Task[]>({ queryKey: ["tasks"] });
       // R54: the server takes assignee as an id string; the lists keep an object, so a string is left to the caller's view.
@@ -113,10 +115,14 @@ export function useTaskMutations() {
       const shown: Record<string, unknown> = assignee === null ? { ...rest, assignee: null, assigneeId: null } : assignee && typeof assignee === "object" ? patch : rest;
       const merge = (t: Task) => ({ ...t, ...(shown as Partial<Task>), ...(patch.fields ? { fields: { ...t.fields, ...(patch.fields as Record<string, FieldValue>) } } : {}) });
       for (const [key, list] of snapshots) if (list) qc.setQueryData<Task[]>(key, list.map((t) => (t.id === id ? merge(t) : t)));
-      return { snapshots };
+      const alreadyDone = feedback && snapshots.some(([, tasks]) => tasks?.some((task) => task.id === id && task.status === "done"));
+      return { snapshots, feedback: alreadyDone ? undefined : feedback };
     },
     onError: (e, _v, ctx) => { for (const [key, list] of ctx?.snapshots ?? []) qc.setQueryData(key, list); showError(e as Error); },
-    onSuccess: (r, v) => announceTaskChange(v.id, r?.task?.version), // R40 (MB-204): other tabs refresh this task
+    onSuccess: (r, v, ctx) => {
+      announceTaskChange(v.id, r?.task?.version); // R40 (MB-204): other tabs refresh this task
+      ctx?.feedback?.(r);
+    },
     onSettled: refresh,
   });
   const create = useMutation({ mutationFn: (body: Record<string, unknown>) => api.create<{ task: Task }>("/tasks", body), onSuccess: refresh, onError: (e) => showError(e as Error) });
