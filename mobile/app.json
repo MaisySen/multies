@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#F2F2F7",
+    "backgroundColor": "#F7F6F2",
     "description": "Email on your own domain, with your team and your AI agents in one inbox.",
     "primaryColor": "#0071E3",
     "ios": {
@@ -219,7 +219,7 @@
       "bundler": "metro",
       "name": "Multies",
       "themeColor": "#0071E3",
-      "backgroundColor": "#F2F2F7",
+      "backgroundColor": "#F7F6F2",
       "lang": "en-AU"
     },
     "plugins": [
@@ -253,6 +253,7 @@
       ],
       "expo-asset",
       "./plugins/with-release-signing",
+      "./plugins/with-android-share-text",
       [
         "expo-local-authentication",
         {

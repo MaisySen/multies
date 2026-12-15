@@ -23,11 +23,21 @@ import {
 import { parseSharedLeadPayload, routeForSharedLeadUrl } from "@/lib/share-intent-capture";
 import { PhonebookPickerModal } from "@/components/phonebook-modal";
 import LeadsScreen from "@/app/leads";
+import ShareRedirectScreen from "@/app/share";
+
+const { applyAndroidShareText } = require("../plugins/with-android-share-text") as {
+  applyAndroidShareText: (src: string) => string;
+};
 
 let mockParams: Record<string, string> = {};
+let lastRedirectHref: string | null = null;
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn(), replace: jest.fn(), navigate: jest.fn() },
+  Redirect: ({ href }: { href: string }) => {
+    lastRedirectHref = href;
+    return null;
+  },
   useLocalSearchParams: () => mockParams,
   useFocusEffect: (cb: () => void) => {
     require("react").useEffect(cb, [cb]);
@@ -75,6 +85,7 @@ async function wrap(ui: ReactNode, transport: Transport) {
 
 beforeEach(() => {
   mockParams = {};
+  lastRedirectHref = null;
   mockPush.mockClear();
   alertSpy.mockClear();
   settingsSpy.mockClear();
@@ -322,5 +333,43 @@ describe("LeadsScreen Share Sheet hydration", () => {
     expect(screen.getByTestId("qa-email").props.value).toBe("elena@vance.io");
     expect(screen.getByTestId("qa-notes").props.value).toBe("Interested in annual plan");
     expect(screen.getByTestId("qa-import-phonebook")).toBeTruthy();
+  });
+});
+
+describe("ShareRedirectScreen and Android ACTION_SEND config plugin", () => {
+  it("redirects mymail://share?text=... directly to /leads?quickAdd=1&sharedText=...", async () => {
+    mockParams = { text: "Priya Nair\n0412 345 678" };
+    await render(<ShareRedirectScreen />);
+    expect(lastRedirectHref).toBe(
+      `/leads?quickAdd=1&sharedText=${encodeURIComponent("Priya Nair\n0412 345 678")}`,
+    );
+
+    mockParams = {};
+    await render(<ShareRedirectScreen />);
+    expect(lastRedirectHref).toBe("/leads?quickAdd=1");
+  });
+
+  it("injects idempotent ACTION_SEND EXTRA_TEXT rewriting into Kotlin MainActivity", () => {
+    const sampleMainActivity = [
+      "package au.fintex.multies",
+      "",
+      "import android.os.Bundle",
+      "import com.facebook.react.ReactActivity",
+      "",
+      "class MainActivity : ReactActivity() {",
+      "  override fun onCreate(savedInstanceState: Bundle?) {",
+      "    super.onCreate(null)",
+      "  }",
+      "}",
+    ].join("\n");
+
+    const patched = applyAndroidShareText(sampleMainActivity);
+    expect(patched).toContain("import android.content.Intent");
+    expect(patched).toContain("import android.net.Uri");
+    expect(patched).toContain("rewriteShareIntent(intent)");
+    expect(patched).toContain("override fun onNewIntent(intent: Intent)");
+    expect(patched).toContain('Uri.parse("mymail://share?text=" + Uri.encode(combined))');
+    // Idempotent on second application
+    expect(applyAndroidShareText(patched)).toBe(patched);
   });
 });

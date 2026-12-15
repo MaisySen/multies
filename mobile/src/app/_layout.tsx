@@ -184,6 +184,7 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="contacts" options={{ headerLargeTitle: false, title: "Contacts" }} />
         <Stack.Screen name="contact/[id]" options={{ headerLargeTitle: false, title: "Contact" }} />
         <Stack.Screen name="leads" options={{ headerLargeTitle: false, title: "Leads" }} />
+        <Stack.Screen name="share" options={{ headerShown: false }} />
         <Stack.Screen name="leads-actions" options={{ headerLargeTitle: false, title: "Actions" }} />
         <Stack.Screen name="leads-content" options={{ headerLargeTitle: false, title: "Content Library" }} />
         <Stack.Screen name="leads-team" options={{ headerLargeTitle: false, title: "Team Speed-to-Lead" }} />
