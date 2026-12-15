@@ -5,6 +5,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { completedTask } from "@/web/maisy/signals";
 import { api } from "@/web/lib/api";
 import type { Task } from "@/web/pages/app/work/data";
 
@@ -26,11 +27,13 @@ export function cleanTitle(next: string, prev: string): string | null {
 export const dueInputValue = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "");
 
 export async function editTask(qc: QueryClient, t: Task, patch: Record<string, unknown>, display: TaskDisplay, done?: string): Promise<boolean> {
+  const feedback = completedTask(patch, t.status);
   await qc.cancelQueries({ queryKey: ["tasks"] });
   const before = qc.getQueriesData<Task[]>({ queryKey: ["tasks"] });
   for (const [key, list] of applyToLists(before, t.id, display)) qc.setQueryData(key, list);
   try {
-    await api.patch(`/tasks/${t.id}`, patch);
+    const result = await api.patch<{ task: Task }>(`/tasks/${t.id}`, patch);
+    feedback?.(result);
     if (done) toast.success(done, { duration: 1600 });
     void qc.invalidateQueries({ queryKey: ["task"] });
     return true;

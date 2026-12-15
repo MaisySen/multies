@@ -13,6 +13,7 @@ import { AppearanceControl } from "@/web/components/theme";
 import { Avatar, Kbd } from "@/web/components/ui/misc";
 import { UpdatePill } from "@/web/components/update-pill"; // R32
 import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu itself loads on demand
+import { useMaisyPreferences } from "@/web/maisy/preferences";
 import { AiSidecarHost } from "@/web/components/ai-sidecar-host"; // Wave K1: lazy Cmd+J AI sidecar
 import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
 const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
@@ -27,6 +28,7 @@ import { watchKeyboardInset } from "@/web/lib/keyboard-inset"; // R49 mobile web
 const CallDockHost = lazyPage(() => import("@/web/pages/app/work/call-r23"), "CallDockHost", { quiet: true });
 const Onboarding = lazyPage(() => import("@/web/pages/app/onboarding"), "Onboarding");
 const TimerChip = lazyPage(() => import("@/web/components/timer-chip"), "TimerChip", { quiet: true });
+const MaisySettings = lazyPage(() => import("@/web/maisy/settings"), "MaisySettings", { quiet: true });
 const CustomiseMenuHost = lazyPage(() => import("@/web/components/nav-p2-r121"), "CustomiseMenuHost", { quiet: true });
 const MoreSheet = lazyPage(() => import("@/web/components/nav-p2-r121"), "MoreSheet", { quiet: true });
 const DesktopShellPanels = lazyPage(() => import("./desktop-shell-r79"), "DesktopShellPanels", { quiet: true });
@@ -47,7 +49,7 @@ import { scopeOf, setOfflineScope } from "@/web/lib/offline-lists"; // R33
 import { OfflineBanner } from "@/web/components/offline-banner-r32"; // R32
 const ImpersonationBanner = lazyPage(() => import("@/web/components/impersonation-banner"), "ImpersonationBanner", { quiet: true }); // OPS1 impersonation
 const AnnouncementBanner = lazyPage(() => import("@/web/components/announcement-banner"), "AnnouncementBanner", { quiet: true }); // OPS1 announcements
-import { useAnnounceWorkspace, WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-banner-r58"; // R58 (MB-245)
+import { useAnnounceWorkspace, useBehindWorkspace, WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-banner-r58"; // R58 (MB-245)
 import { workspaceTabs } from "@/web/lib/workspace-tabs-r58"; // R58 (MB-245)
 const PendingInviteBanner = lazyPage(() => import("@/web/components/pending-invite-banner-r39"), "PendingInviteBanner", { quiet: true }); // R39 (MB-202)
 const PrivateInboxNotice = lazyPage(() => import("@/web/components/mailbox-privacy-priv1a"), "PrivateInboxNotice", { quiet: true }); // PRIV1a (MB-366)
@@ -303,6 +305,11 @@ export function AppLayout() {
   // PRIV1b (P52): only once this person's account answers, and only their own copies (another person's are dropped).
   const heldOwner = me.data ? scopeOf(me.data) : null;
   const heldOwnerKey = heldOwner ? `${heldOwner.userId}|${heldOwner.orgId}` : "";
+  const behind = useBehindWorkspace();
+  const maisyAllowed = import.meta.env.VITE_MAISY !== "0" && !!config.data?.askR110 && !!me.data?.organization
+    && !behind && !me.data.session?.impersonation && !me.data.mfa?.blocked && !signingOut;
+  const { prefs: maisy, update: updateMaisy } = useMaisyPreferences(maisyAllowed ? heldOwnerKey : "");
+  const [maisySettingsFor, setMaisySettingsFor] = useState("");
   useEffect(() => {
     if (!heldOwnerKey) return;
     const [userId, orgId] = heldOwnerKey.split("|");
@@ -470,6 +477,7 @@ export function AppLayout() {
           <div className="px-1.5 pb-1.5 pt-0.5"><AppearanceControl className="w-full [&>button]:flex-1 [&>button]:justify-center" /></div>
           <MenuItem icon={<IconUserCog />} onSelect={() => navigate("/app/settings/account")}>{tr("shell.account_and_security")}</MenuItem>
           <MenuItem icon={<IconSettings />} onSelect={() => navigate("/app/settings")}>{tr("shell.workspace_settings")}</MenuItem>
+          {maisyAllowed && <MenuItem icon={<IconSparkle />} data-testid="menu-maisy" onSelect={() => setMaisySettingsFor(heldOwnerKey)}>Maisy companion</MenuItem>}
           <MenuItem icon={<IconKeyboard />} onSelect={openShortcutsSheet}>{tr("common.keyboard_shortcuts")}</MenuItem>
           {tours.on && <MenuItem icon={<IconFlag />} onSelect={resumeChecklist}>{tr("common.get_started")}</MenuItem>}{/* R130 */}
           {tours.on && <MenuItem icon={<IconMapPin />} onSelect={openToursList}>{tr("shell.tours")}</MenuItem>}
@@ -677,7 +685,11 @@ export function AppLayout() {
         </main>
         {!isFormStudio && <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />}
         <PaletteHost onSignOut={() => void signOut()} />
-        <AiSidecarHost enabled={!!config.data?.askR110} />
+        <AiSidecarHost key={heldOwnerKey} enabled={!!config.data?.askR110}
+          companion={maisyAllowed && maisy.enabled ? { prefs: maisy, unread: unreadNotes.data, approvals: approvals.data?.length } : undefined} />
+        {maisyAllowed && heldOwnerKey && maisySettingsFor === heldOwnerKey && (
+          <Suspense fallback={null}><MaisySettings prefs={maisy} update={updateMaisy} onClose={() => setMaisySettingsFor("")} /></Suspense>
+        )}
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
