@@ -20,6 +20,8 @@ import { isKnownPage } from "@/shared/known-routes";
 import { signInDestination } from "@/web/lib/pending-invite";
 import { metaFor } from "@/web/components/seo-meta";
 import { SECTIONS_P1, SECTIONS_P2, visibleIn } from "@/shared/nav-menu";
+import { panesFor, SETTINGS_GROUPS } from "@/web/pages/app/settings-nav";
+import { PALETTE_PAGES } from "@/web/lib/palette-registry";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const html = (el: ReactElement, url = "/", client: QueryClient | null = new QueryClient()) => {
@@ -188,6 +190,14 @@ describe("Devices in the menu", () => {
     expect(pages(true)).toContain("/app/devices");
     expect(visibleIn(SECTIONS_P2, { mnet: true }).find((s) => s.id === "workspace")!.pages.map((p) => p.label)).toContain("Devices");
     expect(isKnownPage("/app/devices")).toBe(true);
+  });
+  it("lists Devices in the Settings sidebar only while Mnet is on", () => {
+    const panes = SETTINGS_GROUPS.flatMap((g) => g.items);
+    const devices = panes.find((p) => p.to === "/app/devices")!;
+    expect(devices.label).toBe("Devices");
+    expect(panes.filter(panesFor({}))).not.toContain(devices);
+    expect(panes.filter(panesFor({ mnetDeviceBridge: true }))).toContain(devices);
+    expect(PALETTE_PAGES.find((p) => p.to === "/app/devices")?.flag).toBe("mnetDeviceBridge");
   });
 });
 

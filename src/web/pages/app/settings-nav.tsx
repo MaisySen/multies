@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from "react-router";
 import {
   IconActivity, IconArchive, IconBell, IconCalendar, IconChats, IconCode, IconCreditCard, IconDownload, IconFlag,
   IconGlobe, IconKey, IconMail, IconMailCheck, IconMoon, IconPlugZap, IconSearch, IconShield, IconShieldCheck, IconSliders,
-  IconSmartphone, IconSparkle, IconTeam,
+  IconSmartphone, IconSparkle, IconTeam, IconDevices,
 } from "@/web/components/ui/icon";
 import { isNavP2 } from "@/web/layouts/shell-nav";
 import { useConfig, useMe } from "@/web/lib/queries";
@@ -22,6 +22,8 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
     { to: "/app/settings/team-ai", label: "Team AI", icon: IconSparkle, tint: "#AF52DE", keywords: "ai assistant memory remember instructions prompts routines schedule automation chat answers key", hint: "Shared memory, instructions and Team AI routines" },
     { to: "/app/settings/channels", label: "Chat channels", icon: IconChats, tint: "#25D366", keywords: "whatsapp messenger instagram facebook meta chat channels connect number customers", hint: "Connect WhatsApp, Messenger and Instagram channels" },
     { to: "/app/settings/apps", label: "Connections", icon: IconPlugZap, tint: "#5E5CE6", keywords: "apps integrations social media post schedule facebook instagram linkedin pinterest reddit youtube slack notion hubspot connect connected accounts mailbox imap smtp gmail outlook webhooks zapier", hint: "External mail accounts (Gmail, Outlook, IMAP), social and webhooks" },
+    // Mnet for Multies: listed while MNET_DEVICE_BRIDGE is on (panesFor).
+    { to: "/app/devices", label: "Devices", icon: IconDevices, tint: "#0A84FF", keywords: "mnet devices add a device phone computer laptop android windows mac remote access view screen online qr code", hint: "Phones and computers your team reaches with Mnet" },
     { to: "/app/settings/billing", label: "Billing", icon: IconCreditCard, tint: "#34C759", keywords: "plan invoices card upgrade receipts tax", hint: "Plan, add-ons, payment method and invoices" },
     { to: "/app/settings/tours", label: "Tours", icon: IconFlag, tint: "#FF9500", keywords: "tours onboarding get started checklist guide walk through new people help", hint: "Onboarding checklists and walkthrough guides" },
   ] },
@@ -75,9 +77,10 @@ export function paneFor(path: string): Pane {
 }
 
 /** R59: panes tied to a server switch (chat channels, CHAT_CHANNELS) are listed only while it is on. */
-export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
+export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean; mnetDeviceBridge?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
   return (p) =>
     (p.to !== "/app/settings/mail-apps" || !!config?.mailApps) &&
+    (p.to !== "/app/devices" || !!config?.mnetDeviceBridge) &&
     (p.to !== "/app/settings/admin" || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/sso" || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/delegations" || isWorkspaceAdminRole(role) || hasWorkspacePermission(role, "security.archive.manage")) &&
