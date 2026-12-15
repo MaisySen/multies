@@ -5,7 +5,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { OPEN_AI_SIDECAR_EVENT, type AiSidecarOpenDetail } from "@/web/lib/shortcut-events";
 import { lazyPage } from "@/web/components/lazy-page";
-
 import type { CompanionProps } from "@/web/maisy/companion";
 
 const MaisyLauncher = lazyPage(() => import("@/web/maisy/companion"), "MaisyLauncher", { quiet: true });
@@ -47,7 +46,7 @@ export function AiSidecarHost({ enabled, companion }: { enabled: boolean; compan
     <>
       {companion && <Suspense fallback={null}><MaisyLauncher {...companion} panelOpen={open} /></Suspense>}
       {wanted && <Suspense fallback={null}>
-        <AiSidecar open={open} onOpenChange={setOpen} launch={launch} maisy={!!companion} />
+        <AiSidecar open={open} onOpenChange={setOpen} launch={launch} maisy={companion?.prefs} />
       </Suspense>}
     </>
   );

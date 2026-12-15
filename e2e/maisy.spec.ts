@@ -54,11 +54,13 @@ test("Maisy is opt-in, persists on this device, and opens the existing sidecar w
     await expect(button).toBeVisible({ timeout: 15_000 });
     await page.reload();
     await expect(button).toBeVisible({ timeout: 20_000 });
-    await button.click();
+    await button.focus();
+    await page.keyboard.press("Enter");
     const sidecar = page.getByTestId("ai-sidecar");
     await expect(sidecar.getByTestId("maisy-avatar")).toBeVisible({ timeout: 15_000 });
-    await sidecar.getByTestId("ai-sidecar-close").click();
+    await page.keyboard.press("Escape");
     await expect(sidecar).toBeHidden();
+    await expect(button).toBeFocused();
     expect(submissions).toEqual([]);
 
     await setEnabled(false);

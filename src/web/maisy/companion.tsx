@@ -9,22 +9,7 @@ import { listenForSuccess, newNotice, type Counts } from "./signals";
 
 export type CompanionProps = Counts & { prefs: MaisyPrefs };
 
-// Decorative only. The drawer already owns focus, actions and live announcements.
-export function MaisyAvatar({ state }: { state: AssistantState }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const avatar = useRef<MaisyControl | null>(null);
-  useEffect(() => {
-    const instance = mountMaisy(ref.current!, { decorative: true });
-    avatar.current = instance;
-    return () => { instance.destroy(); avatar.current = null; };
-  }, []);
-  useEffect(() => avatar.current?.setState(state), [state]);
-  return <div aria-hidden="true" ref={ref} data-testid="maisy-avatar" data-state={state} className="relative h-10 w-10 shrink-0" />;
-}
-
-export function MaisyLauncher({ prefs, approvals, unread, panelOpen }: CompanionProps & { panelOpen: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const controller = useRef<MaisyControl | null>(null);
+function useQuietMode(manual: boolean) {
   const call = useCallSession();
   const settings = useNotificationSettings();
   const delivery = settings.data?.delivery;
@@ -39,7 +24,32 @@ export function MaisyLauncher({ prefs, approvals, unread, panelOpen }: Companion
   }, [delivery]);
 
   const inCall = !!call && call.state !== "failed";
-  const quiet = prefs.quiet || inCall || panelOpen || !!(delivery && (isPaused(now, delivery) || inQuietHours(now, delivery)));
+  const quiet = manual || inCall || !!(delivery && (isPaused(now, delivery) || inQuietHours(now, delivery)));
+  return { settings, inCall, quiet };
+}
+
+// Decorative only. The drawer already owns focus, actions and live announcements.
+export function MaisyAvatar({ state, manual }: { state: AssistantState; manual: boolean }) {
+  const { quiet } = useQuietMode(manual);
+  const ref = useRef<HTMLDivElement>(null);
+  const avatar = useRef<MaisyControl | null>(null);
+  useEffect(() => {
+    const instance = mountMaisy(ref.current!, { decorative: true });
+    avatar.current = instance;
+    return () => { instance.destroy(); avatar.current = null; };
+  }, []);
+  useEffect(() => {
+    avatar.current?.setQuiet(quiet);
+    avatar.current?.setState(quiet ? "idle" : state);
+  }, [quiet, state]);
+  return <div aria-hidden="true" ref={ref} data-testid="maisy-avatar" data-state={quiet ? "quiet" : state} className="relative h-10 w-10 shrink-0" />;
+}
+
+export function MaisyLauncher({ prefs, approvals, unread, panelOpen }: CompanionProps & { panelOpen: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const controller = useRef<MaisyControl | null>(null);
+  const returnFocus = useRef(false);
+  const { settings, inCall, quiet } = useQuietMode(prefs.quiet || panelOpen);
   const allowed = !quiet && settings.isSuccess;
   const categories = settings.data?.settings;
   const approvalsOn = categories?.approval?.inApp !== false;
@@ -47,10 +57,22 @@ export function MaisyLauncher({ prefs, approvals, unread, panelOpen }: Companion
   const previous = useRef<Counts>({});
 
   useLayoutEffect(() => {
-    const instance = mountMaisy(ref.current!, { onOpen: () => openAiSidecar(), label: "Open Workspace AI with Maisy" });
+    const instance = mountMaisy(ref.current!, {
+      onOpen: () => { returnFocus.current = true; openAiSidecar(); },
+      label: "Open Workspace AI with Maisy",
+    });
     controller.current = instance;
     return () => { instance.destroy(); controller.current = null; };
   }, []);
+  // Hiding the launcher when the drawer opens can move focus to the document
+  // before the lazy drawer has mounted and recorded its opener.
+  useLayoutEffect(() => {
+    if (panelOpen || !returnFocus.current) return;
+    returnFocus.current = false;
+    if (!inCall && document.activeElement === document.body) {
+      ref.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+  }, [panelOpen, inCall]);
   useLayoutEffect(() => {
     controller.current?.setQuiet(quiet);
     controller.current?.setSound(allowed && prefs.sound);

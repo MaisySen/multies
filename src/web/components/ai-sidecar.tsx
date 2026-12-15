@@ -22,7 +22,7 @@ import {
 import type {
   LiveToolStep, WorkspaceActionProposal, WorkspaceAskMessage, WorkspaceAskState, WorkspaceSource, WorkspaceThreadDetail,
 } from "@/web/pages/app/workspace-ai/types";
-
+import type { MaisyPrefs } from "@/web/maisy/preferences";
 import { lazyPage } from "@/web/components/lazy-page";
 import { responseState } from "@/web/maisy/signals";
 
@@ -279,14 +279,14 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function AiSidecar({
-  maisy = false,
+  maisy,
   open,
   onOpenChange,
   launch,
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
-  maisy?: boolean;
+  maisy?: MaisyPrefs;
   launch: { seq: number; detail?: AiSidecarOpenDetail } | null;
 }) {
   const loc = useLocation();
@@ -572,7 +572,7 @@ export function AiSidecar({
           <div className="flex min-w-0 items-center gap-2">
             {maisy ? (
               <Suspense fallback={<IconSparkle className="h-4 w-4" aria-hidden />}>
-                <MaisyAvatar state={responseState(streaming, !!streamText, !!streamError)} />
+                <MaisyAvatar manual={maisy.quiet} state={responseState(streaming, !!streamText, !!streamError)} />
               </Suspense>
             ) : (
               <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-hover">
