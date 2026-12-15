@@ -100,7 +100,7 @@ export function DealsPage() {
       {q.isPending ? <Skeleton className="h-64" /> : q.isError && !q.data ? (
         <Card><LoadError onRetry={() => q.refetch()} /></Card>
       ) : !q.data?.deals.length ? (
-        <EmptyState icon={<IconHandshake />} title={tr("contacts.no_deals_yet_2")} body="Add a deal from a contact, or here. Drag deals across stages as they move." action={<Button onClick={() => setAdding(true)}>{tr("contacts.new_deal")}</Button>} />
+        <EmptyState icon={<IconHandshake />} title={tr("contacts.no_deals_yet_2")} body="Add a deal from a contact, or here. Drag deals across stages as they move." action={<Button variant="secondary" onClick={() => setAdding(true)}>{tr("contacts.new_deal")}</Button>} />
       ) : (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
           <div className="flex gap-3 overflow-x-auto pb-4" data-testid="deals-board">
