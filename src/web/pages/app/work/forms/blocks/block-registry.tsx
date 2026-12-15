@@ -41,6 +41,28 @@ const LazyPaymentBlock = lazyPage(loadHeavyBlocks, "PaymentBlock");
 const LazyAddressBlock = lazyPage(loadHeavyBlocks, "AddressBlock");
 const LazyAiClarifyBlock = lazyPage(loadHeavyBlocks, "AiClarifyBlock");
 const LazyAiFaqBlock = lazyPage(loadHeavyBlocks, "AiFaqBlock");
+const LazyMediaResponseBlock = lazyPage(loadHeavyBlocks, "MediaResponseBlock");
+
+const FREE_EMAIL_DOMAIN_SET: ReadonlySet<string> = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "yahoo.com.au",
+  "yahoo.co.uk",
+  "hotmail.com",
+  "outlook.com",
+  "live.com",
+  "msn.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "aol.com",
+  "proton.me",
+  "protonmail.com",
+  "gmx.com",
+  "mail.com",
+  "yandex.com",
+]);
 
 const COUNTRIES = [
   "Australia",
@@ -113,11 +135,18 @@ export interface FormBlockFieldProps {
   questionNumber?: number;
   autoFocus?: boolean;
   buttonStyle?: "solid" | "pill" | "outline";
+  buttonVariant?: "solid" | "outline" | "ghost" | "soft";
+  buttonHeight?: "sm" | "md" | "lg";
+  buttonWidthMode?: "auto" | "full" | "custom";
+  buttonFontSize?: number;
+  suppressStageMedia?: boolean;
+  otherValue?: string;
   shuffleSeed?: string;
   verifiedEmail?: string | null;
   disabled?: boolean;
   previewMode?: boolean;
   onChange: (value: unknown) => void;
+  onOtherChange?: (text: string) => void;
   onAutoAdvance?: () => void;
   onActionContinue?: () => void;
   onFocusField?: (fieldId: string) => void;
@@ -180,27 +209,152 @@ function formatNumericDisplay(n: number): string {
   }
 }
 
+export function resolveBlockMediaUrl(block: FormBlockV2): string | null {
+  const legacyUrl = (block as FormBlockV2 & { imageUrl?: string }).imageUrl;
+  return safeHttpUrl(block.mediaUrl ?? legacyUrl);
+}
+
+export function resolveFocalPointPosition(
+  fp?: string | { x: number; y: number } | null,
+): string {
+  if (!fp) return "50% 50%";
+  if (typeof fp === "object" && typeof fp.x === "number" && typeof fp.y === "number") {
+    const x = Math.max(0, Math.min(100, Math.round(fp.x)));
+    const y = Math.max(0, Math.min(100, Math.round(fp.y)));
+    return `${x}% ${y}%`;
+  }
+  if (typeof fp === "string") {
+    const trimmed = fp.trim();
+    if (trimmed) return trimmed;
+  }
+  return "50% 50%";
+}
+
+export function computeBackdropScrim(brightness?: number): {
+  isDarkBackdrop: boolean;
+  overlayCss: string;
+  imageFilter: string;
+  surfaceStyle: React.CSSProperties;
+} {
+  const b = Math.max(0, Math.min(100, typeof brightness === "number" && Number.isFinite(brightness) ? brightness : 42));
+  const filterVal = (0.45 + (b / 100) * 0.65).toFixed(2);
+  if (b <= 60) {
+    // Dark atmospheric scrim guaranteeing >= 7:1 contrast with white foreground
+    const alpha = Number((0.82 - (b / 60) * 0.3).toFixed(2));
+    return {
+      isDarkBackdrop: true,
+      overlayCss: `linear-gradient(180deg, rgba(10, 12, 18, ${Math.min(0.9, alpha + 0.06).toFixed(2)}) 0%, rgba(10, 12, 18, ${alpha}) 55%, rgba(10, 12, 18, ${Math.min(0.92, alpha + 0.1).toFixed(2)}) 100%)`,
+      imageFilter: `brightness(${filterVal})`,
+      surfaceStyle: {
+        colorScheme: "dark",
+        color: "#ffffff",
+        "--color-fg": "#ffffff",
+        "--color-muted": "#e2e8f0",
+        "--color-subtle": "#cbd5e1",
+        "--color-line": "rgb(255 255 255 / 0.24)",
+        "--color-line-strong": "rgb(255 255 255 / 0.36)",
+        "--color-surface": "rgb(15 23 42 / 0.52)",
+        "--color-bg": "rgb(15 23 42 / 0.42)",
+        "--color-hover": "rgb(255 255 255 / 0.12)",
+      } as unknown as React.CSSProperties,
+    };
+  }
+  // Luminous airy frost scrim guaranteeing >= 7:1 contrast with near-black foreground
+  const ratio = (b - 60) / 40;
+  const alpha = Number((0.78 + ratio * 0.12).toFixed(2));
+  return {
+    isDarkBackdrop: false,
+    overlayCss: `linear-gradient(180deg, rgba(255, 255, 255, ${alpha}) 0%, rgba(255, 255, 255, ${Math.min(0.94, alpha + 0.04).toFixed(2)}) 100%)`,
+    imageFilter: `brightness(${filterVal})`,
+    surfaceStyle: {
+      colorScheme: "light",
+      color: "#0f172a",
+      "--color-fg": "#0f172a",
+      "--color-muted": "#334155",
+      "--color-subtle": "#475569",
+      "--color-line": "rgb(15 23 42 / 0.16)",
+      "--color-line-strong": "rgb(15 23 42 / 0.28)",
+      "--color-surface": "rgb(255 255 255 / 0.84)",
+      "--color-bg": "rgb(255 255 255 / 0.72)",
+      "--color-hover": "rgb(15 23 42 / 0.06)",
+    } as unknown as React.CSSProperties,
+  };
+}
+
+export function resolveCtaGeometry(opts: {
+  buttonStyle?: "solid" | "pill" | "outline";
+  buttonVariant?: "solid" | "outline" | "ghost" | "soft";
+  buttonHeight?: "sm" | "md" | "lg";
+  buttonWidthMode?: "auto" | "full" | "custom";
+  buttonFontSize?: number;
+  accentColor: string;
+  accentTextColor: string;
+}): { className: string; style: React.CSSProperties } {
+  const shapeClass = opts.buttonStyle === "pill" ? "rounded-full" : "rounded-[8px]";
+  const heightClass =
+    opts.buttonHeight === "sm"
+      ? "min-h-9 px-4"
+      : opts.buttonHeight === "lg"
+        ? "min-h-[52px] px-7"
+        : "min-h-11 px-5";
+  const widthClass = opts.buttonWidthMode === "full" ? "w-full justify-center" : "";
+  const effectiveVariant = opts.buttonVariant ?? (opts.buttonStyle === "outline" ? "outline" : "solid");
+
+  let variantClass = "";
+  const style: React.CSSProperties = {};
+  if (effectiveVariant === "outline") {
+    variantClass = "border-2 bg-transparent hover:bg-hover/40";
+    style.borderColor = opts.accentColor;
+    style.color = opts.accentColor;
+  } else if (effectiveVariant === "soft") {
+    variantClass = "border";
+    style.backgroundColor = `color-mix(in srgb, ${opts.accentColor} 14%, transparent)`;
+    style.borderColor = `color-mix(in srgb, ${opts.accentColor} 28%, transparent)`;
+    style.color = opts.accentColor;
+  } else if (effectiveVariant === "ghost") {
+    variantClass = "border border-transparent bg-transparent hover:bg-hover/50";
+    style.color = opts.accentColor;
+  } else {
+    style.backgroundColor = opts.accentColor;
+    style.color = opts.accentTextColor;
+  }
+
+  if (
+    typeof opts.buttonFontSize === "number" &&
+    Number.isFinite(opts.buttonFontSize) &&
+    opts.buttonFontSize >= 11 &&
+    opts.buttonFontSize <= 24
+  ) {
+    style.fontSize = `${Math.round(opts.buttonFontSize)}px`;
+  }
+
+  return {
+    className: [shapeClass, heightClass, widthClass, variantClass].filter(Boolean).join(" "),
+    style,
+  };
+}
+
 function ctaButtonAppearance(
   buttonStyle: "solid" | "pill" | "outline" | undefined,
   accentColor: string,
   accentTextColor: string,
+  extra?: {
+    buttonVariant?: "solid" | "outline" | "ghost" | "soft";
+    buttonHeight?: "sm" | "md" | "lg";
+    buttonWidthMode?: "auto" | "full" | "custom";
+    buttonFontSize?: number;
+  },
 ): { radiusClass: string; style: React.CSSProperties } {
-  if (buttonStyle === "outline") {
-    return {
-      radiusClass: "rounded-[8px] border-2 bg-transparent",
-      style: { borderColor: accentColor, color: accentColor },
-    };
-  }
-  if (buttonStyle === "pill") {
-    return {
-      radiusClass: "rounded-full",
-      style: { backgroundColor: accentColor, color: accentTextColor },
-    };
-  }
-  return {
-    radiusClass: "rounded-[8px]",
-    style: { backgroundColor: accentColor, color: accentTextColor },
-  };
+  const geom = resolveCtaGeometry({
+    buttonStyle,
+    buttonVariant: extra?.buttonVariant,
+    buttonHeight: extra?.buttonHeight,
+    buttonWidthMode: extra?.buttonWidthMode,
+    buttonFontSize: extra?.buttonFontSize,
+    accentColor,
+    accentTextColor,
+  });
+  return { radiusClass: geom.className, style: geom.style };
 }
 
 function letterBadge(index: number): string {
@@ -746,6 +900,286 @@ function FileBlockInput({
   );
 }
 
+/* ---------- Captcha sub-component ---------- */
+
+interface TurnstileApiLike {
+  render: (
+    container: HTMLElement,
+    params: {
+      sitekey: string;
+      callback: (token: string) => void;
+      "expired-callback"?: () => void;
+      "error-callback"?: () => void;
+    },
+  ) => string;
+  remove?: (widgetId: string) => void;
+}
+
+function deterministicMathPair(seed: string, nonce: number): { a: number; b: number } {
+  let h = 2166136261 >>> 0;
+  const full = `${seed}:${nonce}`;
+  for (let i = 0; i < full.length; i++) {
+    h ^= full.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const a = 2 + (h % 8);
+  const b = 1 + ((h >>> 4) % 8);
+  return { a, b };
+}
+
+function CaptchaBlock({
+  slug,
+  block,
+  value,
+  onChange,
+  onFocus,
+  onBlur,
+  disabled,
+  required,
+  error,
+  labelId,
+  describedBy,
+  accentColor,
+  accentTextColor,
+  previewMode,
+}: {
+  slug: string;
+  block: FormBlockV2;
+  value: unknown;
+  onChange: (next: unknown) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  disabled?: boolean;
+  required?: boolean;
+  error?: string;
+  labelId: string;
+  describedBy?: string;
+  accentColor: string;
+  accentTextColor: string;
+  previewMode?: boolean;
+}) {
+  const siteKey = useMemo(() => {
+    const envKey = (import.meta.env?.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim();
+    if (envKey) return envKey;
+    if (typeof window !== "undefined") {
+      const winKey = (window as Window & { __TURNSTILE_SITE_KEY__?: string }).__TURNSTILE_SITE_KEY__?.trim();
+      if (winKey) return winKey;
+    }
+    return "";
+  }, []);
+
+  const [useTurnstileFallback, setUseTurnstileFallback] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  const [guess, setGuess] = useState("");
+  const [checkErr, setCheckErr] = useState<string | null>(null);
+  const turnstileBoxRef = useRef<HTMLDivElement>(null);
+
+  const pair = useMemo(() => deterministicMathPair(`${slug}:${block.id}`, nonce), [block.id, nonce, slug]);
+  const expected = pair.a + pair.b;
+  const strValue = typeof value === "string" ? value.trim() : "";
+  const verified = Boolean(strValue);
+
+  const shouldUseTurnstile = Boolean(siteKey) && !previewMode && !useTurnstileFallback;
+
+  useEffect(() => {
+    if (!shouldUseTurnstile || typeof window === "undefined" || typeof document === "undefined") return;
+    let cancelled = false;
+    let widgetId: string | null = null;
+    const win = window as Window & { turnstile?: TurnstileApiLike };
+
+    const mountWidget = () => {
+      if (cancelled || !turnstileBoxRef.current || !win.turnstile) return;
+      try {
+        widgetId = win.turnstile.render(turnstileBoxRef.current, {
+          sitekey: siteKey,
+          callback: (token) => {
+            if (!cancelled) onChange(token);
+          },
+          "expired-callback": () => {
+            if (!cancelled) onChange("");
+          },
+          "error-callback": () => {
+            if (!cancelled) setUseTurnstileFallback(true);
+          },
+        });
+      } catch {
+        if (!cancelled) setUseTurnstileFallback(true);
+      }
+    };
+
+    if (win.turnstile) {
+      mountWidget();
+    } else {
+      const existingScript = document.querySelector<HTMLScriptElement>(
+        'script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]',
+      );
+      if (existingScript) {
+        existingScript.addEventListener("load", mountWidget);
+        existingScript.addEventListener("error", () => setUseTurnstileFallback(true));
+      } else {
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        script.defer = true;
+        script.onload = mountWidget;
+        script.onerror = () => {
+          if (!cancelled) setUseTurnstileFallback(true);
+        };
+        document.head.appendChild(script);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      if (widgetId && win.turnstile?.remove) {
+        try {
+          win.turnstile.remove(widgetId);
+        } catch {
+          // Ignore cleanup errors.
+        }
+      }
+    };
+  }, [onChange, shouldUseTurnstile, siteKey]);
+
+  const verifyGuess = (raw: string) => {
+    const cleaned = raw.trim();
+    if (!cleaned) {
+      setCheckErr("Enter the sum to verify.");
+      return;
+    }
+    if (Number(cleaned) === expected) {
+      setCheckErr(null);
+      onChange(`human:${pair.a}+${pair.b}=${expected}`);
+      onBlur?.();
+    } else {
+      setCheckErr("That answer did not match. Try again.");
+    }
+  };
+
+  if (shouldUseTurnstile) {
+    return (
+      <div
+        id={`field-${block.id}`}
+        aria-labelledby={labelId}
+        aria-describedby={describedBy}
+        className="rounded-xl border border-line bg-surface p-4"
+        data-testid={`v2-captcha-${block.id}`}
+      >
+        <div ref={turnstileBoxRef} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      id={`field-${block.id}`}
+      aria-labelledby={labelId}
+      aria-describedby={describedBy}
+      aria-required={required || undefined}
+      aria-invalid={error ? true : undefined}
+      className="rounded-xl border border-line bg-surface p-4"
+      data-testid={`v2-captcha-${block.id}`}
+    >
+      {verified ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 text-[13.5px] text-ok"
+          role="status"
+          data-testid={`v2-captcha-verified-${block.id}`}
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <IconCheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Human verification complete
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              setGuess("");
+              setCheckErr(null);
+              setNonce((n) => n + 1);
+              onChange("");
+            }}
+            className="text-[12px] text-muted underline hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            Reset
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-[13.5px] font-medium">
+              <IconShieldCheck className="h-4 w-4 shrink-0" style={{ color: accentColor }} aria-hidden="true" />
+              <span data-testid={`v2-captcha-challenge-${block.id}`}>
+                Quick check: what is <strong className="tabular-nums">{pair.a} + {pair.b}</strong>?
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setGuess("");
+                setCheckErr(null);
+                setNonce((n) => n + 1);
+              }}
+              aria-label="New verification question"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <IconRefresh className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="text"
+              inputMode="numeric"
+              value={guess}
+              disabled={disabled}
+              maxLength={4}
+              placeholder="Answer"
+              aria-label={`What is ${pair.a} plus ${pair.b}?`}
+              className="h-10 w-28 tabular-nums"
+              data-testid={`v2-captcha-input-${block.id}`}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onChange={(e) => {
+                const next = e.target.value;
+                setGuess(next);
+                setCheckErr(null);
+                if (next.trim() !== "" && Number(next.trim()) === expected) {
+                  onChange(`human:${pair.a}+${pair.b}=${expected}`);
+                  onBlur?.();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  verifyGuess(guess);
+                }
+              }}
+            />
+            <button
+              type="button"
+              disabled={disabled || !guess.trim()}
+              onClick={() => verifyGuess(guess)}
+              className="inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-[13.5px] font-medium transition-opacity hover:opacity-95 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              style={{ backgroundColor: accentColor, color: accentTextColor }}
+              data-testid={`v2-captcha-verify-${block.id}`}
+            >
+              Verify
+            </button>
+          </div>
+          {checkErr && (
+            <p role="alert" className="text-[12.5px] text-bad">
+              {checkErr}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------- Heavy fallback ---------- */
 
 function HeavyFallback() {
@@ -779,11 +1213,18 @@ export function FormBlockField({
   questionNumber,
   autoFocus = false,
   buttonStyle,
+  buttonVariant,
+  buttonHeight,
+  buttonWidthMode,
+  buttonFontSize,
+  suppressStageMedia = false,
+  otherValue,
   shuffleSeed,
   verifiedEmail,
   disabled,
   previewMode,
   onChange,
+  onOtherChange,
   onAutoAdvance,
   onActionContinue,
   onFocusField,
@@ -822,9 +1263,25 @@ export function FormBlockField({
     return filtered;
   }, [block.id, block.options, block.randomizeOptions, block.type, effectiveSeed, hiddenOptSet]);
 
-  const [otherText, setOtherText] = useState("");
+  const [otherText, setOtherText] = useState(otherValue ?? "");
   const [inputFocused, setInputFocused] = useState(false);
+  const [hoveredScore, setHoveredScore] = useState<number | null>(null);
   const focusableRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (otherValue !== undefined && otherValue !== otherText) {
+      setOtherText(otherValue);
+    }
+  }, [otherText, otherValue]);
+
+  const ctaExtra = { buttonVariant, buttonHeight, buttonWidthMode, buttonFontSize };
+  const blockMediaUrl = resolveBlockMediaUrl(block);
+  const blockMediaLayout = block.mediaLayout ?? "inline";
+  const blockFocalPosition = resolveFocalPointPosition(block.mediaFocalPoint);
+  const blockBrightnessFilter =
+    typeof block.mediaBrightness === "number" && Number.isFinite(block.mediaBrightness)
+      ? `brightness(${(0.55 + (Math.max(0, Math.min(100, block.mediaBrightness)) / 100) * 0.55).toFixed(2)})`
+      : undefined;
 
   useEffect(() => {
     if (!autoFocus || !isTypeform || disabled) return;
@@ -929,10 +1386,10 @@ export function FormBlockField({
   }
 
   if (block.type === "welcome_screen") {
-    const imgSrc = safeHttpUrl(block.mediaUrl);
+    const imgSrc = suppressStageMedia ? null : blockMediaUrl;
     const timeLabel = formatEstimateLabel(estimatedSeconds);
     const hasSocialProofCount = Boolean(block.showSocialProof && typeof submitCount === "number" && submitCount > 0);
-    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor);
+    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor, ctaExtra);
     return (
       <div className="space-y-5 py-6 text-center" data-testid={`v2-welcome-${block.id}`}>
         {imgSrc && (
@@ -940,6 +1397,7 @@ export function FormBlockField({
             src={imgSrc}
             alt={block.mediaAlt || label || "Welcome visual"}
             className="mx-auto max-h-60 w-auto rounded-xl object-cover"
+            style={{ objectPosition: blockFocalPosition, filter: blockBrightnessFilter }}
           />
         )}
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{label || "Welcome"}</h1>
@@ -970,7 +1428,7 @@ export function FormBlockField({
             <button
               type="button"
               onClick={onActionContinue}
-              className={`inline-flex min-h-12 items-center justify-center px-7 text-[15.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
+              className={`inline-flex items-center justify-center text-[15.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
               style={cta.style}
               data-testid="v2-welcome-start"
             >
@@ -983,8 +1441,8 @@ export function FormBlockField({
   }
 
   if (block.type === "statement") {
-    const imgSrc = safeHttpUrl(block.mediaUrl);
-    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor);
+    const imgSrc = suppressStageMedia ? null : blockMediaUrl;
+    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor, ctaExtra);
     return (
       <div className="space-y-4 py-2" data-testid={`v2-statement-${block.id}`}>
         {imgSrc && (
@@ -992,6 +1450,7 @@ export function FormBlockField({
             src={imgSrc}
             alt={block.mediaAlt || label || "Illustration"}
             className="max-h-60 w-auto rounded-xl object-cover"
+            style={{ objectPosition: blockFocalPosition, filter: blockBrightnessFilter }}
           />
         )}
         <h2
@@ -1018,7 +1477,7 @@ export function FormBlockField({
           <button
             type="button"
             onClick={onActionContinue}
-            className={`inline-flex min-h-10 items-center px-5 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
+            className={`inline-flex items-center text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
             style={cta.style}
           >
             {block.buttonLabel || "Continue"}
@@ -1030,6 +1489,7 @@ export function FormBlockField({
 
   if (block.type === "end_screen") {
     const safeRedirect = safeHttpUrl(block.redirectUrl);
+    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor, ctaExtra);
     return (
       <div className="space-y-4 py-6 text-center" data-testid={`v2-end-${block.id}`}>
         <div
@@ -1048,8 +1508,8 @@ export function FormBlockField({
               href={safeRedirect}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-5 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              style={{ backgroundColor: accentColor, color: accentTextColor }}
+              className={`inline-flex items-center gap-1.5 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
+              style={cta.style}
             >
               {block.buttonLabel || "Continue"}
               <IconExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -1215,12 +1675,12 @@ export function FormBlockField({
     checked
       ? {
           borderColor: accentColor,
-          backgroundColor: `color-mix(in srgb, ${accentColor} 16%, transparent)`,
-          boxShadow: `inset 0 0 0 1px ${accentColor}`,
+          backgroundColor: `color-mix(in srgb, ${accentColor} 14%, transparent)`,
+          boxShadow: `inset 0 0 0 2px ${accentColor}`,
         }
       : {
           borderColor: `color-mix(in srgb, ${accentColor} 28%, transparent)`,
-          backgroundColor: `color-mix(in srgb, ${accentColor} 6%, transparent)`,
+          backgroundColor: `color-mix(in srgb, ${accentColor} 5%, transparent)`,
         };
   const keycapStyle = (checked: boolean): React.CSSProperties =>
     checked
@@ -1323,9 +1783,14 @@ export function FormBlockField({
           />
         );
 
-      case "email":
+      case "email": {
+        const trimmedEmail = strVal.trim().toLowerCase();
+        const emailDomain = trimmedEmail.includes("@") ? (trimmedEmail.split("@")[1] ?? "") : "";
+        const isFreeDomainEntered = Boolean(
+          block.blockFreeEmails && emailDomain && FREE_EMAIL_DOMAIN_SET.has(emailDomain),
+        );
         return (
-          <div>
+          <div className="space-y-1.5">
             {isTypeform ? (
               <input
                 ref={(el) => {
@@ -1336,12 +1801,12 @@ export function FormBlockField({
                 type="email"
                 value={strVal}
                 disabled={disabled}
-                placeholder={placeholder || "name@example.com"}
+                placeholder={placeholder || (block.blockFreeEmails ? "name@company.com" : "name@example.com")}
                 autoComplete="email"
                 aria-labelledby={labelId}
                 aria-describedby={describedBy}
                 aria-required={required || undefined}
-                aria-invalid={error ? true : undefined}
+                aria-invalid={error || isFreeDomainEntered ? true : undefined}
                 className={typeformInputClass}
                 style={typeformUnderlineStyle}
                 onFocus={onFocus}
@@ -1355,16 +1820,26 @@ export function FormBlockField({
                 type="email"
                 value={strVal}
                 disabled={disabled}
-                placeholder={placeholder || "name@example.com"}
+                placeholder={placeholder || (block.blockFreeEmails ? "name@company.com" : "name@example.com")}
                 autoComplete="email"
                 aria-labelledby={labelId}
                 aria-describedby={describedBy}
                 aria-required={required || undefined}
-                aria-invalid={error ? true : undefined}
+                aria-invalid={error || isFreeDomainEntered ? true : undefined}
                 onFocus={onFocus}
                 onBlur={onBlur}
                 onChange={(e) => onChange(e.target.value)}
               />
+            )}
+            {block.blockFreeEmails && !error && (
+              <p
+                className={`text-[12px] ${isFreeDomainEntered ? "font-medium text-[#b42318]" : "opacity-65"}`}
+                role={isFreeDomainEntered ? "alert" : undefined}
+              >
+                {isFreeDomainEntered
+                  ? "Please enter a work email address. Free consumer domains are not accepted."
+                  : "Work email address required"}
+              </p>
             )}
             {block.verifyOtp && (
               <EmailOtpControls
@@ -1380,6 +1855,7 @@ export function FormBlockField({
             )}
           </div>
         );
+      }
 
       case "phone":
         if (isTypeform) {
@@ -1470,7 +1946,86 @@ export function FormBlockField({
         );
 
       case "number":
+      case "currency": {
+        const isCurrency = block.type === "currency";
+        const prefix =
+          block.numberPrefix?.trim() ||
+          (isCurrency ? (block.currency || defaultCurrency || "AUD").toUpperCase() : "");
+        const suffix = block.numberSuffix?.trim() || "";
+        const decimals =
+          typeof block.numberDecimals === "number" && Number.isFinite(block.numberDecimals)
+            ? Math.max(0, Math.min(6, Math.round(block.numberDecimals)))
+            : undefined;
+        const computedStep: number | "any" =
+          block.step ??
+          (decimals !== undefined
+            ? decimals === 0
+              ? 1
+              : Number((1 / Math.pow(10, decimals)).toFixed(decimals))
+            : isCurrency
+              ? 0.01
+              : "any");
+        const handleNumericBlur = () => {
+          if (decimals !== undefined && strVal.trim() !== "") {
+            const parsed = Number(strVal.trim());
+            if (Number.isFinite(parsed)) {
+              const formatted = parsed.toFixed(decimals);
+              if (formatted !== strVal) onChange(formatted);
+            }
+          }
+          onBlur();
+        };
+        const defaultPlaceholder = placeholder || (isCurrency ? "0.00" : "0");
+
         if (isTypeform) {
+          if (prefix || suffix) {
+            return (
+              <div
+                className="flex items-baseline gap-2.5 border-b-2 transition-colors"
+                style={typeformUnderlineStyle}
+              >
+                {prefix && (
+                  <span
+                    className="shrink-0 select-none pb-2.5 pt-1 text-[20px] font-medium opacity-60 sm:text-[22px]"
+                    data-testid={`v2-num-prefix-${block.id}`}
+                  >
+                    {prefix}
+                  </span>
+                )}
+                <input
+                  ref={(el) => {
+                    focusableRef.current = el;
+                  }}
+                  id={`field-${block.id}`}
+                  name={block.id}
+                  type="number"
+                  inputMode="decimal"
+                  min={block.min ?? (isCurrency ? 0 : undefined)}
+                  max={block.max}
+                  step={computedStep}
+                  value={strVal}
+                  disabled={disabled}
+                  placeholder={defaultPlaceholder}
+                  aria-labelledby={labelId}
+                  aria-describedby={describedBy}
+                  aria-required={required || undefined}
+                  aria-invalid={error ? true : undefined}
+                  className="w-full min-w-0 border-0 bg-transparent px-0 pb-2.5 pt-1 text-[22px] font-normal leading-snug tabular-nums placeholder:opacity-35 focus:outline-none disabled:opacity-50 sm:text-[26px]"
+                  onFocus={onFocus}
+                  onBlur={handleNumericBlur}
+                  onChange={(e) => onChange(e.target.value)}
+                />
+                {suffix && (
+                  <span
+                    className="shrink-0 select-none pb-2.5 pt-1 text-[18px] font-medium opacity-60 sm:text-[20px]"
+                    data-testid={`v2-num-suffix-${block.id}`}
+                  >
+                    {suffix}
+                  </span>
+                )}
+              </div>
+            );
+          }
           return (
             <input
               ref={(el) => {
@@ -1482,22 +2037,66 @@ export function FormBlockField({
               inputMode="decimal"
               min={block.min}
               max={block.max}
-              step={block.step ?? "any"}
+              step={computedStep}
               value={strVal}
               disabled={disabled}
-              placeholder={placeholder || "0"}
+              placeholder={defaultPlaceholder}
               aria-labelledby={labelId}
               aria-describedby={describedBy}
               aria-required={required || undefined}
               aria-invalid={error ? true : undefined}
-              className={typeformInputClass}
+              className={`${typeformInputClass} tabular-nums`}
               style={typeformUnderlineStyle}
               onFocus={onFocus}
-              onBlur={onBlur}
+              onBlur={handleNumericBlur}
               onChange={(e) => onChange(e.target.value)}
             />
           );
         }
+
+        if (prefix || suffix) {
+          return (
+            <div className="flex items-stretch">
+              {prefix && (
+                <span
+                  className="inline-flex shrink-0 select-none items-center rounded-s-lg border border-e-0 border-line bg-bg px-3 text-[13px] font-medium text-muted"
+                  data-testid={`v2-num-prefix-${block.id}`}
+                >
+                  {prefix}
+                </span>
+              )}
+              <Input
+                id={`field-${block.id}`}
+                name={block.id}
+                type="number"
+                inputMode="decimal"
+                min={block.min ?? (isCurrency ? 0 : undefined)}
+                max={block.max}
+                step={computedStep}
+                value={strVal}
+                disabled={disabled}
+                placeholder={defaultPlaceholder}
+                aria-labelledby={labelId}
+                aria-describedby={describedBy}
+                aria-required={required || undefined}
+                aria-invalid={error ? true : undefined}
+                className={`tabular-nums ${prefix ? "rounded-s-none" : ""} ${suffix ? "rounded-e-none" : ""}`}
+                onFocus={onFocus}
+                onBlur={handleNumericBlur}
+                onChange={(e) => onChange(e.target.value)}
+              />
+              {suffix && (
+                <span
+                  className="inline-flex shrink-0 select-none items-center rounded-e-lg border border-s-0 border-line bg-bg px-3 text-[13px] font-medium text-muted"
+                  data-testid={`v2-num-suffix-${block.id}`}
+                >
+                  {suffix}
+                </span>
+              )}
+            </div>
+          );
+        }
+
         return (
           <Input
             id={`field-${block.id}`}
@@ -1506,101 +2105,121 @@ export function FormBlockField({
             inputMode="decimal"
             min={block.min}
             max={block.max}
-            step={block.step ?? "any"}
+            step={computedStep}
             value={strVal}
             disabled={disabled}
-            placeholder={placeholder || "0"}
+            placeholder={defaultPlaceholder}
             aria-labelledby={labelId}
             aria-describedby={describedBy}
             aria-required={required || undefined}
             aria-invalid={error ? true : undefined}
+            className="tabular-nums"
             onFocus={onFocus}
-            onBlur={onBlur}
+            onBlur={handleNumericBlur}
             onChange={(e) => onChange(e.target.value)}
           />
         );
+      }
 
-      case "currency": {
-        const cur = (block.currency || defaultCurrency || "AUD").toUpperCase();
-        if (isTypeform) {
-          return (
-            <div
-              className="flex items-baseline gap-2.5 border-b-2 transition-colors"
-              style={typeformUnderlineStyle}
-            >
-              <span className="pb-2.5 pt-1 text-[20px] font-medium opacity-55 sm:text-[22px]">{cur}</span>
-              <input
-                ref={(el) => {
-                  focusableRef.current = el;
-                }}
-                id={`field-${block.id}`}
-                name={block.id}
-                type="number"
-                inputMode="decimal"
-                min={block.min ?? 0}
-                max={block.max}
-                step={block.step ?? 0.01}
-                value={strVal}
-                disabled={disabled}
-                placeholder={placeholder || "0.00"}
-                aria-labelledby={labelId}
-                aria-describedby={describedBy}
-                aria-required={required || undefined}
-                aria-invalid={error ? true : undefined}
-                className="w-full border-0 bg-transparent px-0 pb-2.5 pt-1 text-[22px] font-normal leading-snug placeholder:opacity-35 focus:outline-none disabled:opacity-50 sm:text-[26px]"
-                onFocus={onFocus}
-                onBlur={onBlur}
-                onChange={(e) => onChange(e.target.value)}
-              />
-            </div>
-          );
+      case "date": {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const effectiveMin =
+          block.dateRule === "future_only"
+            ? block.minDate && block.minDate > todayIso
+              ? block.minDate
+              : todayIso
+            : block.minDate;
+        const effectiveMax =
+          block.dateRule === "past_only"
+            ? block.maxDate && block.maxDate < todayIso
+              ? block.maxDate
+              : todayIso
+            : block.maxDate;
+        const enabledDates =
+          block.dateRule === "specific_dates" && Array.isArray(block.enabledDates)
+            ? block.enabledDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+            : [];
+        const dateHint =
+          block.dateRule === "future_only"
+            ? "Choose today or a future date."
+            : block.dateRule === "past_only"
+              ? "Choose a past date."
+              : block.dateRule === "weekdays_only"
+                ? "Weekdays only (Monday to Friday)."
+                : block.dateRule === "specific_dates" && enabledDates.length > 0
+                  ? "Select one of the available dates."
+                  : null;
+        const dateSlice = strVal.trim().slice(0, 10);
+        let liveDateWarning: string | null = null;
+        if (dateSlice && /^\d{4}-\d{2}-\d{2}$/.test(dateSlice) && !error) {
+          if (block.dateRule === "future_only" && dateSlice < todayIso) {
+            liveDateWarning = "Choose today or a future date.";
+          } else if (block.dateRule === "past_only" && dateSlice > todayIso) {
+            liveDateWarning = "Choose a past date.";
+          } else if (block.dateRule === "weekdays_only") {
+            const dow = new Date(`${dateSlice}T00:00:00Z`).getUTCDay();
+            if (dow === 0 || dow === 6) liveDateWarning = "Weekends are unavailable. Choose a weekday.";
+          } else if (block.dateRule === "specific_dates" && enabledDates.length > 0 && !enabledDates.includes(dateSlice)) {
+            liveDateWarning = "Choose one of the available dates.";
+          }
         }
         return (
-          <div className="flex items-stretch">
-            <span className="inline-flex items-center rounded-s-lg border border-e-0 border-line bg-bg px-3 text-[13px] font-medium text-muted">
-              {cur}
-            </span>
+          <div className="space-y-2">
+            {enabledDates.length > 0 && (
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Available dates">
+                {enabledDates.map((iso) => {
+                  const active = dateSlice === iso;
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={disabled}
+                      onFocus={onFocus}
+                      onClick={() => {
+                        onChange(iso);
+                        onBlur();
+                      }}
+                      className="min-h-9 rounded-lg border px-3 text-[13px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      style={
+                        active
+                          ? { backgroundColor: accentColor, borderColor: accentColor, color: accentTextColor }
+                          : { borderColor: `color-mix(in srgb, ${accentColor} 32%, transparent)` }
+                      }
+                    >
+                      {iso}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <Input
               id={`field-${block.id}`}
               name={block.id}
-              type="number"
-              inputMode="decimal"
-              min={block.min ?? 0}
-              max={block.max}
-              step={block.step ?? 0.01}
+              type="date"
+              min={effectiveMin}
+              max={effectiveMax}
               value={strVal}
               disabled={disabled}
-              placeholder={placeholder || "0.00"}
               aria-labelledby={labelId}
               aria-describedby={describedBy}
               aria-required={required || undefined}
-              aria-invalid={error ? true : undefined}
-              className="rounded-s-none"
+              aria-invalid={error || liveDateWarning ? true : undefined}
               onFocus={onFocus}
               onBlur={onBlur}
               onChange={(e) => onChange(e.target.value)}
             />
+            {liveDateWarning ? (
+              <p role="alert" className="text-[12px] font-medium text-[#b42318]">
+                {liveDateWarning}
+              </p>
+            ) : dateHint && !error ? (
+              <p className="text-[12px] opacity-65">{dateHint}</p>
+            ) : null}
           </div>
         );
       }
-
-      case "date":
-        return (
-          <Input
-            id={`field-${block.id}`}
-            name={block.id}
-            type="date"
-            value={strVal}
-            disabled={disabled}
-            aria-labelledby={labelId}
-            aria-describedby={describedBy}
-            aria-required={required || undefined}
-            aria-invalid={error ? true : undefined}
-            onFocus={onFocus}
-            onBlur={onBlur}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        );
 
       case "time":
         return (
@@ -1664,7 +2283,9 @@ export function FormBlockField({
 
       case "select": {
         const optionVals = new Set(visibleOptions.map(optionValue));
-        const isOtherSelected = Boolean(strVal) && !optionVals.has(strVal);
+        const isOtherSelected = strVal === "__other__" || (Boolean(strVal) && !optionVals.has(strVal));
+        const displayedOtherText =
+          strVal === "__other__" || strVal === "Other" ? otherText : isOtherSelected ? strVal : otherText;
         return (
           <div
             role="radiogroup"
@@ -1691,17 +2312,23 @@ export function FormBlockField({
                     onBlur();
                     onAutoAdvance?.();
                   }}
-                  className="flex min-h-[48px] w-full items-center gap-3 rounded-[6px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="group flex min-h-[48px] w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={choiceTileStyle(checked)}
                 >
                   <span
-                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
                     style={keycapStyle(checked)}
                   >
                     {letterBadge(idx)}
                   </span>
                   <span className="min-w-0 flex-1">{pipe(opt.label)}</span>
-                  {checked && <IconCheck className="h-4 w-4 shrink-0" style={{ color: accentColor }} aria-hidden="true" />}
+                  {checked && (
+                    <IconCheck
+                      className="multies-check-pulse h-4 w-4 shrink-0"
+                      style={{ color: accentColor }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -1712,28 +2339,56 @@ export function FormBlockField({
                   role="radio"
                   aria-checked={isOtherSelected}
                   disabled={disabled}
-                  onClick={() => onChange(otherText.trim() || "Other")}
-                  className="flex min-h-[48px] w-full items-center gap-3 rounded-[6px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  onFocus={onFocus}
+                  onClick={() => {
+                    if (block.requireOtherText) {
+                      onChange("__other__");
+                    } else {
+                      onChange(otherText.trim() || "Other");
+                    }
+                  }}
+                  className="group flex min-h-[48px] w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={choiceTileStyle(isOtherSelected)}
                 >
                   <span
-                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
                     style={keycapStyle(isOtherSelected)}
                   >
                     {letterBadge(visibleOptions.length)}
                   </span>
-                  <span>Other</span>
+                  <span className="min-w-0 flex-1">Other</span>
+                  {isOtherSelected && (
+                    <IconCheck
+                      className="multies-check-pulse h-4 w-4 shrink-0"
+                      style={{ color: accentColor }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
                 {isOtherSelected && (
-                  <Input
-                    value={strVal === "Other" ? otherText : strVal}
-                    placeholder="Please specify..."
-                    aria-label="Other option details"
-                    onChange={(e) => {
-                      setOtherText(e.target.value);
-                      onChange(e.target.value || "Other");
-                    }}
-                  />
+                  <div className="space-y-1 ps-1">
+                    <Input
+                      value={displayedOtherText}
+                      disabled={disabled}
+                      placeholder={block.requireOtherText ? "Please specify (required)..." : "Please specify..."}
+                      aria-label="Other option details"
+                      aria-required={block.requireOtherText || undefined}
+                      autoFocus
+                      data-testid={`v2-other-input-${block.id}`}
+                      onFocus={onFocus}
+                      onBlur={onBlur}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setOtherText(next);
+                        onOtherChange?.(next);
+                        if (block.requireOtherText) {
+                          onChange("__other__");
+                        } else {
+                          onChange(next || "Other");
+                        }
+                      }}
+                    />
+                  </div>
                 )}
               </div>
             )}
@@ -1744,11 +2399,27 @@ export function FormBlockField({
       case "multiselect": {
         const picked = Array.isArray(value) ? value.map(String) : [];
         const knownVals = new Set(visibleOptions.map(optionValue));
-        const customOther = picked.find((v) => !knownVals.has(v)) ?? "";
+        const hasOtherToken = picked.includes("__other__");
+        const customOther = picked.find((v) => v !== "__other__" && !knownVals.has(v)) ?? "";
+        const isOtherChecked = hasOtherToken || Boolean(customOther);
         const toggle = (val: string) => {
           onFocus();
           const next = picked.includes(val) ? picked.filter((x) => x !== val) : [...picked, val];
           onChange(next);
+          onBlur();
+        };
+        const toggleOther = () => {
+          onFocus();
+          if (isOtherChecked) {
+            const cleaned = picked.filter((v) => knownVals.has(v));
+            onChange(cleaned);
+            onOtherChange?.("");
+          } else if (block.requireOtherText) {
+            onChange([...picked, "__other__"]);
+          } else {
+            const token = otherText.trim() || "__other__";
+            onChange([...picked.filter((v) => knownVals.has(v)), token]);
+          }
           onBlur();
         };
         return (
@@ -1771,34 +2442,78 @@ export function FormBlockField({
                   aria-checked={checked}
                   disabled={disabled}
                   onClick={() => toggle(val)}
-                  className="flex min-h-[48px] w-full items-center gap-3 rounded-[6px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="group flex min-h-[48px] w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={choiceTileStyle(checked)}
                 >
                   <span
-                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
                     style={keycapStyle(checked)}
                   >
                     {letterBadge(idx)}
                   </span>
                   <span className="min-w-0 flex-1">{pipe(opt.label)}</span>
-                  {checked && <IconCheck className="h-4 w-4 shrink-0" style={{ color: accentColor }} aria-hidden="true" />}
+                  {checked && (
+                    <IconCheck
+                      className="multies-check-pulse h-4 w-4 shrink-0"
+                      style={{ color: accentColor }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
             {block.allowOther && (
-              <div className="flex items-center gap-2 pt-1">
-                <Input
-                  value={customOther || otherText}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isOtherChecked}
                   disabled={disabled}
-                  placeholder="Add another option..."
-                  aria-label="Other option"
-                  onChange={(e) => {
-                    const txt = e.target.value;
-                    setOtherText(txt);
-                    const base = picked.filter((v) => knownVals.has(v));
-                    onChange(txt.trim() ? [...base, txt.trim()] : base);
-                  }}
-                />
+                  onClick={toggleOther}
+                  className="group flex min-h-[48px] w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  style={choiceTileStyle(isOtherChecked)}
+                >
+                  <span
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
+                    style={keycapStyle(isOtherChecked)}
+                  >
+                    {letterBadge(visibleOptions.length)}
+                  </span>
+                  <span className="min-w-0 flex-1">Other</span>
+                  {isOtherChecked && (
+                    <IconCheck
+                      className="multies-check-pulse h-4 w-4 shrink-0"
+                      style={{ color: accentColor }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+                {isOtherChecked && (
+                  <div className="ps-1">
+                    <Input
+                      value={customOther || otherText}
+                      disabled={disabled}
+                      placeholder={block.requireOtherText ? "Please specify (required)..." : "Add another option..."}
+                      aria-label="Other option"
+                      aria-required={block.requireOtherText || undefined}
+                      autoFocus
+                      data-testid={`v2-other-input-${block.id}`}
+                      onFocus={onFocus}
+                      onBlur={onBlur}
+                      onChange={(e) => {
+                        const txt = e.target.value;
+                        setOtherText(txt);
+                        onOtherChange?.(txt);
+                        const base = picked.filter((v) => knownVals.has(v));
+                        if (block.requireOtherText) {
+                          onChange([...base, "__other__"]);
+                        } else {
+                          onChange(txt.trim() ? [...base, txt.trim()] : [...base, "__other__"]);
+                        }
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1836,19 +2551,25 @@ export function FormBlockField({
                     onBlur();
                     onAutoAdvance?.();
                   }}
-                  className="flex min-h-[48px] items-center justify-between gap-2 rounded-[6px] border px-3.5 py-2.5 text-[15.5px] font-medium transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="flex min-h-[48px] items-center justify-between gap-2 rounded-[8px] border px-3.5 py-2.5 text-[15.5px] font-medium transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={choiceTileStyle(checked)}
                 >
                   <span className="flex items-center gap-2.5">
                     <span
-                      className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                      className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
                       style={keycapStyle(checked)}
                     >
                       {it.keyHint}
                     </span>
                     {it.label}
                   </span>
-                  {checked && <IconCheck className="h-4 w-4 shrink-0" style={{ color: accentColor }} aria-hidden="true" />}
+                  {checked && (
+                    <IconCheck
+                      className="multies-check-pulse h-4 w-4 shrink-0"
+                      style={{ color: accentColor }}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -1928,28 +2649,37 @@ export function FormBlockField({
                     onBlur();
                     onAutoAdvance?.();
                   }}
-                  className="group flex flex-col overflow-hidden rounded-xl border text-start transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="group relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-start transition-all duration-200 hover:shadow-sm active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={
                     checked
                       ? { borderColor: accentColor, boxShadow: `0 0 0 2px ${accentColor}` }
                       : undefined
                   }
                 >
-                  <div className="flex aspect-4/3 w-full items-center justify-center bg-bg">
+                  <div className="relative flex aspect-4/3 w-full items-center justify-center overflow-hidden bg-bg">
                     {imgSrc ? (
-                      <img src={imgSrc} alt={opt.label} className="h-full w-full object-cover" />
+                      <img
+                        src={imgSrc}
+                        alt={opt.label}
+                        className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04] motion-reduce:transform-none"
+                      />
                     ) : (
                       <IconImage className="h-8 w-8 text-subtle" aria-hidden="true" />
+                    )}
+                    {checked && (
+                      <span
+                        className="multies-check-pulse absolute end-2.5 top-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full shadow-sm"
+                        style={{ backgroundColor: accentColor, color: accentTextColor }}
+                        aria-hidden="true"
+                      >
+                        <IconCheck className="h-3.5 w-3.5" />
+                      </span>
                     )}
                   </div>
                   <div className="flex items-center gap-2 px-3 py-2.5 text-[13.5px] font-medium">
                     <span
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-semibold"
-                      style={
-                        checked
-                          ? { backgroundColor: accentColor, borderColor: accentColor, color: accentTextColor }
-                          : undefined
-                      }
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] font-bold transition-colors"
+                      style={keycapStyle(checked)}
                     >
                       {letterBadge(idx)}
                     </span>
@@ -2063,7 +2793,7 @@ export function FormBlockField({
                 </thead>
                 <tbody className="divide-y divide-line">
                   {rows.map((row) => (
-                    <tr key={row.id}>
+                    <tr key={row.id} className="transition-colors hover:bg-hover/40">
                       <td className="px-3 py-2.5 font-medium">{pipe(row.label)}</td>
                       {cols.map((col) => {
                         const cVal = optionValue(col);
@@ -2089,11 +2819,11 @@ export function FormBlockField({
               </table>
             </div>
 
-            {/* Mobile stacked cards */}
+            {/* Mobile stacked question cards (zero horizontal overflow) */}
             <div className="space-y-3 sm:hidden">
               {rows.map((row) => (
-                <fieldset key={row.id} className="rounded-xl border border-line bg-surface p-3">
-                  <legend className="mb-2 text-[13.5px] font-medium">{pipe(row.label)}</legend>
+                <fieldset key={row.id} className="min-w-0 rounded-xl border border-line bg-surface p-3.5">
+                  <legend className="mb-2.5 text-[13.5px] font-semibold leading-snug">{pipe(row.label)}</legend>
                   <div className="flex flex-wrap gap-2">
                     {cols.map((col) => {
                       const cVal = optionValue(col);
@@ -2106,11 +2836,11 @@ export function FormBlockField({
                           aria-checked={checked}
                           disabled={disabled}
                           onClick={() => setCell(row.id, cVal)}
-                          className="min-h-9 rounded-lg border px-3 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          className="min-h-9 max-w-full rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-all duration-150 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           style={
                             checked
                               ? { backgroundColor: accentColor, borderColor: accentColor, color: accentTextColor }
-                              : undefined
+                              : { borderColor: `color-mix(in srgb, ${accentColor} 30%, transparent)` }
                           }
                         >
                           {pipe(col.label)}
@@ -2131,6 +2861,7 @@ export function FormBlockField({
         const cur = Number(value) || 0;
         const iconKind = block.ratingIcon ?? "star";
         const count = max - min + 1;
+        const activeThreshold = hoveredScore !== null ? hoveredScore : cur;
 
         return (
           <div
@@ -2139,12 +2870,14 @@ export function FormBlockField({
             aria-describedby={describedBy}
             aria-required={required || undefined}
             aria-invalid={error ? true : undefined}
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-2"
             data-testid={`v2-rating-${block.id}`}
+            onMouseLeave={() => setHoveredScore(null)}
           >
             {Array.from({ length: count }, (_, idx) => {
               const score = min + idx;
-              const filled = cur >= score;
+              const filled = activeThreshold >= score;
+              const isSelected = cur >= score;
               return (
                 <button
                   key={score}
@@ -2154,21 +2887,33 @@ export function FormBlockField({
                   aria-label={`${score} out of ${max}`}
                   disabled={disabled}
                   onFocus={onFocus}
+                  onMouseEnter={() => {
+                    if (!disabled) setHoveredScore(score);
+                  }}
                   onClick={() => {
                     onChange(score);
                     onBlur();
                     onAutoAdvance?.();
                   }}
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-line transition-transform hover:scale-105 motion-reduce:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  style={filled ? { color: accentColor, borderColor: accentColor } : undefined}
+                  className="inline-flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-xl border border-line transition-all duration-150 hover:scale-105 active:scale-95 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  style={
+                    filled
+                      ? {
+                          color: accentColor,
+                          borderColor: accentColor,
+                          backgroundColor: `color-mix(in srgb, ${accentColor} ${isSelected ? "14%" : "7%"}, transparent)`,
+                        }
+                      : undefined
+                  }
                 >
                   {iconKind === "heart" ? (
-                    <IconHeart filled={filled} className="h-6 w-6" />
+                    <IconHeart filled={filled} className="h-5 w-5" />
                   ) : iconKind === "thumb" ? (
-                    <ThumbGlyph filled={filled} className="h-6 w-6" />
+                    <ThumbGlyph filled={filled} className="h-5 w-5" />
                   ) : (
-                    <IconStar filled={filled} className="h-6 w-6" />
+                    <IconStar filled={filled} className="h-5 w-5" />
                   )}
+                  <span className="text-[10px] font-semibold tabular-nums opacity-65">{score}</span>
                 </button>
               );
             })}
@@ -2179,14 +2924,14 @@ export function FormBlockField({
       case "nps": {
         const cur = value === "" || value === undefined || value === null ? null : Number(value);
         return (
-          <div className="space-y-2" data-testid={`v2-nps-${block.id}`}>
+          <div className="space-y-2.5" data-testid={`v2-nps-${block.id}`}>
             <div
               role="radiogroup"
               aria-labelledby={labelId}
               aria-describedby={describedBy}
               aria-required={required || undefined}
               aria-invalid={error ? true : undefined}
-              className="grid grid-cols-6 gap-1.5 sm:grid-cols-11"
+              className="grid grid-cols-6 gap-1.5 sm:grid-cols-11 sm:gap-0 sm:overflow-hidden sm:rounded-xl sm:border sm:border-line"
             >
               {Array.from({ length: 11 }, (_, score) => {
                 const active = cur === score;
@@ -2204,7 +2949,7 @@ export function FormBlockField({
                       onBlur();
                       onAutoAdvance?.();
                     }}
-                    className="min-h-11 rounded-lg border text-[13.5px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="min-h-11 rounded-lg border border-line text-[13.5px] font-semibold tabular-nums transition-all duration-150 hover:bg-hover/60 active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:rounded-none sm:border-0 sm:border-e sm:last:border-e-0"
                     style={
                       active
                         ? { backgroundColor: accentColor, borderColor: accentColor, color: accentTextColor }
@@ -2333,6 +3078,33 @@ export function FormBlockField({
           </Suspense>
         );
 
+      case "media_response":
+        return (
+          <Suspense fallback={<HeavyFallback />}>
+            <LazyMediaResponseBlock {...heavyProps} />
+          </Suspense>
+        );
+
+      case "captcha":
+        return (
+          <CaptchaBlock
+            slug={slug}
+            block={{ ...block, label, description, placeholder }}
+            value={value}
+            onChange={onChange}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            disabled={disabled}
+            required={required}
+            error={error}
+            labelId={labelId}
+            describedBy={describedBy}
+            accentColor={accentColor}
+            accentTextColor={accentTextColor}
+            previewMode={previewMode}
+          />
+        );
+
       default:
         return (
           <Input
@@ -2353,12 +3125,23 @@ export function FormBlockField({
     }
   };
 
-  return (
-    <div
-      className={isTypeform ? "relative space-y-2" : "space-y-2.5"}
-      data-testid={`v2-field-${block.id}`}
-      data-block-type={block.type}
-    >
+  const hasCardMedia = Boolean(blockMediaUrl && !suppressStageMedia);
+  const questionCore = (
+    <div className={isTypeform ? "relative space-y-2" : "space-y-2.5"}>
+      {hasCardMedia && blockMediaLayout === "stack" && (
+        <div
+          className="mb-4 aspect-[21/9] max-h-[280px] w-full overflow-hidden rounded-2xl border border-line bg-bg sm:aspect-[16/7]"
+          data-media-layout="stack"
+        >
+          <img
+            src={blockMediaUrl!}
+            alt={block.mediaAlt || label || "Question visual"}
+            className="h-full w-full object-cover"
+            style={{ objectPosition: blockFocalPosition, filter: blockBrightnessFilter }}
+          />
+        </div>
+      )}
+
       {block.type !== "checkbox" && (
         <div className="relative">
           {isTypeform && questionNumber !== undefined && (
@@ -2401,6 +3184,20 @@ export function FormBlockField({
         </div>
       )}
 
+      {hasCardMedia && blockMediaLayout === "inline" && (
+        <div
+          className="mt-3 overflow-hidden rounded-xl border border-line bg-bg"
+          data-media-layout="inline"
+        >
+          <img
+            src={blockMediaUrl!}
+            alt={block.mediaAlt || label || "Question visual"}
+            className="max-h-72 w-full object-cover"
+            style={{ objectPosition: blockFocalPosition, filter: blockBrightnessFilter }}
+          />
+        </div>
+      )}
+
       <div className={isTypeform ? "pt-4" : ""}>{renderControl()}</div>
 
       {error && (
@@ -2416,6 +3213,94 @@ export function FormBlockField({
           </p>
         </div>
       )}
+    </div>
+  );
+
+  if (hasCardMedia && (blockMediaLayout === "split_left" || blockMediaLayout === "split_right")) {
+    const mediaRight = blockMediaLayout === "split_right";
+    return (
+      <div
+        className="grid grid-cols-1 items-center gap-6 md:grid-cols-2"
+        data-testid={`v2-field-${block.id}`}
+        data-block-type={block.type}
+        data-media-layout={blockMediaLayout}
+      >
+        <div
+          className={`min-h-[220px] overflow-hidden rounded-2xl border border-line bg-bg md:min-h-[320px] ${
+            mediaRight ? "md:order-2" : "md:order-1"
+          }`}
+        >
+          <img
+            src={blockMediaUrl!}
+            alt={block.mediaAlt || label || "Question visual"}
+            className="h-full w-full object-cover"
+            style={{ objectPosition: blockFocalPosition, filter: blockBrightnessFilter }}
+          />
+        </div>
+        <div className={mediaRight ? "md:order-1" : "md:order-2"}>{questionCore}</div>
+      </div>
+    );
+  }
+
+  if (hasCardMedia && blockMediaLayout === "backdrop") {
+    const scrim = computeBackdropScrim(block.mediaBrightness);
+    return (
+      <div
+        className="relative overflow-hidden rounded-2xl border border-line p-6 sm:p-8"
+        data-testid={`v2-field-${block.id}`}
+        data-block-type={block.type}
+        data-media-layout="backdrop"
+        style={scrim.surfaceStyle}
+      >
+        <img
+          src={blockMediaUrl!}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          style={{ objectPosition: blockFocalPosition, filter: scrim.imageFilter }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundImage: scrim.overlayCss }}
+        />
+        <div className="relative z-10">{questionCore}</div>
+      </div>
+    );
+  }
+
+  if (hasCardMedia && blockMediaLayout === "wallpaper") {
+    return (
+      <div
+        className="relative overflow-hidden rounded-2xl border border-line p-4 sm:p-8"
+        data-testid={`v2-field-${block.id}`}
+        data-block-type={block.type}
+        data-media-layout="wallpaper"
+      >
+        <img
+          src={blockMediaUrl!}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+          style={{ objectPosition: blockFocalPosition, filter: blockBrightnessFilter }}
+        />
+        <div
+          className="relative z-10 rounded-2xl border border-line p-5 shadow-e2 backdrop-blur-md sm:p-7"
+          style={{ backgroundColor: "color-mix(in srgb, var(--color-surface) 90%, transparent)" }}
+        >
+          {questionCore}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid={`v2-field-${block.id}`}
+      data-block-type={block.type}
+      data-media-layout={hasCardMedia ? blockMediaLayout : undefined}
+    >
+      {questionCore}
     </div>
   );
 }

@@ -702,6 +702,7 @@ export async function logContactActivity(
     actorId?: string | null;
   },
 ): Promise<{
+  eventId: string;
   contactId: string;
   kind: QuickActivityKind;
   leadState: string;
@@ -757,7 +758,7 @@ export async function logContactActivity(
     })
     .where(and(eq(contacts.orgId, orgId), eq(contacts.id, contactId)));
 
-  await appendContactTimelineEvent(deps, {
+  const event = await appendContactTimelineEvent(deps, {
     orgId,
     contactId,
     kind: `activity_${input.kind}`,
@@ -774,6 +775,7 @@ export async function logContactActivity(
   });
 
   return {
+    eventId: event.id,
     contactId,
     kind: input.kind,
     leadState: nextLeadState,

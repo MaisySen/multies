@@ -619,9 +619,41 @@ export async function listSequenceEnrollments(
   };
 }
 
+function resolveEnrollmentBaseStartMs(
+  nowMs: number,
+  startAt?: number | string | Date | null,
+  delayHours?: number | null,
+): number {
+  if (startAt !== undefined && startAt !== null && startAt !== "") {
+    let parsedMs: number;
+    if (startAt instanceof Date) {
+      parsedMs = startAt.getTime();
+    } else if (typeof startAt === "number") {
+      parsedMs = startAt;
+    } else {
+      const trimmed = startAt.trim();
+      parsedMs = /^\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+    }
+    if (!Number.isFinite(parsedMs)) {
+      throw badRequest("startAt must be a valid epoch millisecond timestamp or ISO date string.");
+    }
+    return Math.max(nowMs, Math.round(parsedMs));
+  }
+
+  if (delayHours !== undefined && delayHours !== null) {
+    if (typeof delayHours !== "number" || !Number.isFinite(delayHours) || delayHours < 0) {
+      throw badRequest("delayHours must be a non-negative number.");
+    }
+    return nowMs + Math.round(delayHours * HOUR_MS);
+  }
+
+  return nowMs;
+}
+
 /**
  * Enrolls a contact in a follow-up sequence, snapping the first step's due time into
  * configured business hours when present and appending a timeline event.
+ * Supports optional delayed enrollment via `startAt` or `delayHours`.
  */
 export async function enrollContactInSequence(
   deps: Deps,
@@ -630,6 +662,8 @@ export async function enrollContactInSequence(
     sequenceId: string;
     contactId: string;
     enrolledBy?: string;
+    startAt?: number | string | Date | null;
+    delayHours?: number | null;
   },
 ): Promise<{ id: string; nextDueAt: Date | null }> {
   const [sequence] = await deps.db
@@ -698,7 +732,12 @@ export async function enrollContactInSequence(
   }
 
   const firstStep = steps[0]!;
-  const rawDueMs = now.getTime() + Math.max(0, firstStep.delayMs);
+  const baseStartMs = resolveEnrollmentBaseStartMs(
+    now.getTime(),
+    input.startAt,
+    input.delayHours,
+  );
+  const rawDueMs = baseStartMs + Math.max(0, firstStep.delayMs);
   const snappedDueMs = snapIntoBusinessHours(rawDueMs, sequence.timezone, businessHours);
 
   if (sequence.status === "paused") {
@@ -1251,6 +1290,7 @@ export async function listDueActions(
       sequenceName: row.sequence.name,
       contactId: row.contact.id,
       contactName: row.contact.name,
+      contactDisplayName: row.contact.displayName ?? null,
       contactEmail: row.contact.email,
       contactPhone: row.contact.phone,
       contactPhoneE164: row.contact.phoneE164,

@@ -10,15 +10,18 @@ import { ReportsTab, useReportAccess } from "./reports-r112/reports-tab"; // R11
 import { ChatForm, RatingInput, type PublicFormData } from "./forms-plus/chat-form";
 import { replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { IconArrowDown, IconArrowUp, IconClipboardList, IconCopy, IconExternalLink, IconPlus, IconRefresh, IconSearch, IconSparkle, IconTrash } from "@/web/components/ui/icon";
+import { IconArrowDown, IconArrowUp, IconClipboardList, IconCopy, IconEdit, IconExternalLink, IconGrid, IconList, IconMore, IconPin, IconPinOff, IconPlus, IconRefresh, IconSearch, IconSettings, IconSliders, IconSparkle, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
+import { cn } from "@/web/lib/cn";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { Dialog } from "@/web/components/ui/dialog";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { ListShell, VisualFormThumbnail } from "@/web/components/ui/studio-primitives";
 import { Logo } from "@/web/components/logo";
 import { timeAgo } from "@/web/lib/format";
 import { useAssignees, useProjects, isAgentLike } from "./data";
@@ -40,7 +43,38 @@ import "@/web/i18n/w3/en-work";
 
 type FieldType = FormFieldType;
 type FormField = BuilderField;
-interface Form { id: string; name: string; description: string; slug: string; url: string; target: "task" | "contact" | "review"; projectId: string | null; assigneeId: string | null; fields: FormField[]; successMessage: string; enabled: boolean; triage?: boolean; routing?: FormRoute[]; submitCount: number; lastSubmitAt: string | null; createdById?: string | null; /** TD2 */ td2?: Td2Settings }
+interface Form {
+  id: string;
+  name: string;
+  description: string;
+  slug: string;
+  url: string;
+  target: "task" | "contact" | "review";
+  projectId: string | null;
+  assigneeId: string | null;
+  fields: FormField[];
+  successMessage: string;
+  enabled: boolean;
+  triage?: boolean;
+  routing?: FormRoute[];
+  submitCount: number;
+  lastSubmitAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  createdById?: string | null;
+  mode?: "classic" | "chat";
+  /** TD2 */
+  td2?: Td2Settings;
+  /** Optional V2 theme preview metadata if returned by API */
+  v2Theme?: {
+    accentColor?: string;
+    backgroundColor?: string;
+    cardColor?: string;
+    textColor?: string;
+    coverImageUrl?: string | null;
+  };
+  v2Layout?: "page" | "one_at_a_time" | "chat";
+}
 
 const BASE_TYPES = { text: "Short text", email: "Email", textarea: "Long text", phone: "Phone", select: "Choice", multiselect: "Several choices", number: "Number", date: "Date", rating: "Rating" } as const;
 /** TD2: with FORMS_TD2 on the type list also offers the new answer types (layout blocks come from Add block). */
@@ -142,6 +176,8 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [viewMode, setViewMode] = useState<"active" | "trash">("active");
+  const [displayOverride, setDisplayOverride] = useState<"grid" | "list" | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [pinnedIds, setPinnedIds] = useState<string[]>(loadPinnedFormIds);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [trashingId, setTrashingId] = useState<string | null>(null);
@@ -158,6 +194,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const v2On = !!cfg?.formsV2;
   const [entriesFor, setEntriesFor] = useState<Form | null>(null);
   const calls = kind === "calls";
+  const displayMode: "grid" | "list" = calls ? "list" : (displayOverride ?? (v2On ? "grid" : "list"));
   const trashQ = useQuery({
     queryKey: ["forms-trash"],
     enabled: v2On && !calls && viewMode === "trash",
@@ -234,65 +271,232 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
     if (v2On && !calls) setGalleryOpen(true);
     else setEditing({ name: "", target: "task" });
   };
-  return (
-    <div>
-      {!plus ? (
-        <PageHeader title={tr("forms.title")} description={tr("forms.description")}
-          actions={isAdmin ? <Button onClick={openNewForm} data-testid="new-form-btn"><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button> : undefined} />
-      ) : isAdmin ? (
-        <div className="mb-3 flex flex-wrap justify-end gap-2">
-          {calls ? <Button onClick={newCall} data-testid="new-call"><IconPlus className="h-4 w-4" />{tr("forms.new_call")}</Button> : (
-            <>
-              {!v2On && (
-                <Select aria-label={tr("forms.template_placeholder")} value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
-                  <option value="">{tr("forms.template_placeholder")}</option>
-                  {FORM_TEMPLATES.map((t) => <option key={t.kind} value={t.kind}>{t.name}</option>)}
-                </Select>
-              )}
-              <Button onClick={openNewForm} data-testid="new-form-btn"><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button>
-            </>
-          )}
-        </div>
-      ) : null}
-      {!calls && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="relative min-w-[220px] flex-1 max-w-sm">
-            <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-            <Input
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search forms..."
-              aria-label="Search forms"
-              className="h-8 pl-8 text-xs"
-              data-testid="forms-search-input"
-            />
-          </div>
-          {v2On && (
-            <div className="inline-flex rounded-lg bg-fill/75 p-0.5 text-xs" role="tablist" aria-label="Forms directory view">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "active"}
-                onClick={() => setViewMode("active")}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${viewMode === "active" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg"}`}
-                data-testid="forms-view-active"
-              >
-                Active
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "trash"}
-                onClick={() => setViewMode("trash")}
-                className={`rounded-md px-3 py-1 font-medium transition-colors ${viewMode === "trash" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg"}`}
-                data-testid="forms-view-trash"
-              >
-                Trash
-              </button>
-            </div>
-          )}
-        </div>
+
+  const formatTimestampMeta = (f: Form) => {
+    if (f.lastSubmitAt) return `Last ${timeAgo(f.lastSubmitAt)}`;
+    if (f.updatedAt) return `Updated ${timeAgo(f.updatedAt)}`;
+    return `${f.fields.length} ${f.fields.length === 1 ? "field" : "fields"}`;
+  };
+
+  const formatCardMeta = (f: Form) => {
+    const answers = `${f.submitCount} ${f.submitCount === 1 ? "answer" : "answers"}`;
+    return `${answers} · ${formatTimestampMeta(f)}`;
+  };
+
+  const thumbnailProps = (f: Form) => ({
+    title: f.name,
+    accentColor: f.v2Theme?.accentColor ?? "var(--color-brand)",
+    backgroundColor: f.v2Theme?.backgroundColor ?? "var(--color-bg)",
+    cardColor: f.v2Theme?.cardColor ?? "var(--color-surface)",
+    textColor: f.v2Theme?.textColor ?? "var(--color-fg)",
+    coverImageUrl: f.v2Theme?.coverImageUrl ?? null,
+    layout:
+      f.v2Layout ??
+      (f.mode === "chat"
+        ? ("chat" as const)
+        : f.td2?.oneAtATime
+          ? ("one_at_a_time" as const)
+          : ("page" as const)),
+    ctaLabel: f.mode === "chat" ? "Start" : "Submit",
+  });
+
+  const renderFormMenu = (f: Form, isPinned: boolean) => (
+    <Menu
+      sheet
+      align="end"
+      label={`Actions for ${f.name}`}
+      onOpenChange={(isOpen) => setOpenMenuId((prev) => (isOpen ? f.id : prev === f.id ? null : prev))}
+      trigger={
+        <button
+          type="button"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          aria-label={`Actions for ${f.name}`}
+          data-testid={`form-menu-${f.id}`}
+        >
+          <IconMore className="h-4 w-4" />
+        </button>
+      }
+    >
+      {v2On && !calls && canManagePlus(f) && (
+        <MenuItem icon={<IconSparkle />} onSelect={() => navigate(`/app/forms/${f.id}/edit`)}>
+          Edit in Studio
+        </MenuItem>
       )}
+      <MenuItem
+        icon={<IconExternalLink />}
+        onSelect={() => {
+          window.open(f.url, "_blank", "noopener,noreferrer");
+        }}
+      >
+        Open live form
+      </MenuItem>
+      {calls ? (
+        canManagePlus(f) && (
+          <MenuItem icon={<IconClipboardList />} onSelect={() => setEntriesFor(f)}>
+            {tr("forms.entries")}
+          </MenuItem>
+        )
+      ) : (
+        <MenuItem icon={<IconClipboardList />} onSelect={() => setViewing(f.id)}>
+          {tr("forms.responses")}
+        </MenuItem>
+      )}
+      {v2On && !calls && canManagePlus(f) && (
+        <>
+          <MenuItem
+            icon={<IconCopy />}
+            disabled={duplicatingId === f.id}
+            onSelect={() => void duplicateForm(f)}
+            data-testid={`duplicate-form-${f.id}`}
+          >
+            {duplicatingId === f.id ? "Duplicating..." : "Duplicate"}
+          </MenuItem>
+          <MenuItem
+            icon={isPinned ? <IconPinOff /> : <IconPin />}
+            onSelect={() => togglePin(f.id)}
+            data-testid={`pin-form-${f.id}`}
+          >
+            {isPinned ? "Unpin" : "Pin to top"}
+          </MenuItem>
+        </>
+      )}
+      {plus && !calls && canManagePlus(f) && (
+        <MenuItem icon={<IconSliders />} onSelect={() => setPlusFor(f)}>
+          Embed and score
+        </MenuItem>
+      )}
+      {td7 && !calls && isAdmin && (
+        <MenuItem icon={<IconSettings />} onSelect={() => setProFor(f)}>
+          {tr("forms.settings")}
+        </MenuItem>
+      )}
+      {isAdmin && (
+        <MenuItem icon={<IconEdit />} onSelect={() => setEditing(f)}>
+          {v2On && !calls ? "Legacy settings" : "Edit form"}
+        </MenuItem>
+      )}
+      {v2On && !calls && canManagePlus(f) && (
+        <>
+          <div className="my-1 border-t border-line" role="separator" />
+          <MenuItem
+            danger
+            icon={<IconTrash />}
+            disabled={trashingId === f.id}
+            onSelect={() => void trashForm(f)}
+            data-testid={`trash-form-${f.id}`}
+          >
+            {trashingId === f.id ? "Moving..." : "Move to Trash"}
+          </MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+
+  const toolbar = calls ? (
+    plus && isAdmin ? (
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button onClick={newCall} data-testid="new-call">
+          <IconPlus className="h-4 w-4" />
+          {tr("forms.new_call")}
+        </Button>
+      </div>
+    ) : null
+  ) : (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2.5 max-sm:w-full">
+        <div className="relative w-64 max-sm:w-full">
+          <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+          <Input
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search forms..."
+            aria-label="Search forms"
+            className="h-9 pl-8 text-[13px]"
+            data-testid="forms-search-input"
+          />
+        </div>
+        {v2On && (
+          <div className="inline-flex rounded-lg bg-fill/75 p-0.5 text-[12.5px]" role="tablist" aria-label="Forms directory view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "active"}
+              onClick={() => setViewMode("active")}
+              className={cn(
+                "rounded-md px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                viewMode === "active" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-view-active"
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "trash"}
+              onClick={() => setViewMode("trash")}
+              className={cn(
+                "rounded-md px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                viewMode === "trash" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-view-trash"
+            >
+              Trash
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {viewMode === "active" && (
+          <div className="inline-flex rounded-lg bg-fill/75 p-0.5" role="group" aria-label="Layout view">
+            <button
+              type="button"
+              aria-pressed={displayMode === "grid"}
+              aria-label="Grid view"
+              onClick={() => setDisplayOverride("grid")}
+              className={cn(
+                "grid h-7 w-7 place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                displayMode === "grid" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-layout-grid"
+            >
+              <IconGrid className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={displayMode === "list"}
+              aria-label="List view"
+              onClick={() => setDisplayOverride("list")}
+              className={cn(
+                "grid h-7 w-7 place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                displayMode === "list" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-layout-list"
+            >
+              <IconList className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        {plus && isAdmin && (
+          <>
+            {!v2On && (
+              <Select aria-label={tr("forms.template_placeholder")} value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
+                <option value="">{tr("forms.template_placeholder")}</option>
+                {FORM_TEMPLATES.map((t) => <option key={t.kind} value={t.kind}>{t.name}</option>)}
+              </Select>
+            )}
+            <Button onClick={openNewForm} data-testid="new-form-btn">
+              <IconPlus className="h-4 w-4" />
+              {tr("forms.new_form")}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  const body = (
+    <>
       {v2On && !calls && viewMode === "trash" ? (
         trashQ.isPending ? <Skeleton className="h-32" /> : trashQ.isError ? (
           <Card><LoadError onRetry={() => trashQ.refetch()} compact /></Card>
@@ -303,7 +507,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
             {trashedItems.map((item) => (
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
-                  <div className="text-[14.5px] font-semibold text-fg">{item.name}</div>
+                  <div className="truncate text-[14.5px] font-semibold text-fg">{item.name}</div>
                   <div className="mt-0.5 text-[12.5px] text-muted">Deleted {timeAgo(item.deletedAt)}</div>
                 </div>
                 <Button
@@ -328,82 +532,201 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         ) : calls
           ? <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_calls_title")} body={tr("forms.empty_calls_body")} action={isAdmin ? <Button onClick={newCall}>{tr("forms.start_call")}</Button> : undefined} /></Card>
           : <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_forms_title")} body={tr("forms.empty_forms_body")} action={isAdmin ? <Button onClick={openNewForm}>{tr("forms.make_enquiry")}</Button> : undefined} /></Card>
-      ) : (
-        <Card className="divide-y divide-line overflow-hidden">
+      ) : displayMode === "grid" ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="forms-grid">
           {list.map((f) => {
             const isPinned = pinnedSet.has(f.id);
-            const summary = (
+            const canOpenStudio = v2On && !calls && canManagePlus(f);
+            const cardBody = (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[14.5px] font-semibold text-fg">{f.name}</span>
-                  {isPinned && <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-medium text-brand-hover">Pinned</span>}
-                  {!f.enabled && <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] font-medium text-muted">Paused</span>}
+                <div className="overflow-hidden rounded-t-[13px] border-b border-line/70">
+                  <VisualFormThumbnail {...thumbnailProps(f)} />
                 </div>
-                <div className="mt-0.5 text-[12.5px] text-muted">Makes a {f.target} · {f.fields.length} fields · {f.submitCount} {f.submitCount === 1 ? "answer" : "answers"}{f.lastSubmitAt && `, last ${timeAgo(f.lastSubmitAt)}`}</div>
+                <div className="p-4">
+                  <div className="truncate text-[15px] font-semibold tracking-tight text-fg transition-colors group-hover:text-brand-hover">
+                    {f.name}
+                  </div>
+                  <div className="mt-1 truncate text-[12.5px] tabular-nums text-muted">
+                    {formatCardMeta(f)}
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2 text-[12px]">
+                    <span className={cn("inline-flex items-center gap-1.5 font-medium", f.enabled ? "text-fg/80" : "text-muted")}>
+                      <span className={cn("h-1.5 w-1.5 rounded-full", f.enabled ? "bg-ok" : "bg-subtle")} aria-hidden />
+                      {f.enabled ? "Live" : "Paused"}
+                    </span>
+                    {isPinned && (
+                      <span className="inline-flex items-center gap-1 text-muted">
+                        <span aria-hidden>·</span>
+                        <IconPin className="h-3 w-3" />
+                        Pinned
+                      </span>
+                    )}
+                  </div>
+                </div>
               </>
             );
-            const openRow = () => {
-              if (v2On && !calls && canManagePlus(f)) {
-                navigate(`/app/forms/${f.id}/edit`);
-              } else if (isAdmin) {
-                setEditing(f);
-              }
-            };
             return (
-              <div key={f.id} className="flex flex-wrap items-center gap-3 p-4 transition-colors hover:bg-hover/35" data-testid="form-row">
+              <article
+                key={f.id}
+                className={cn(
+                  "flex flex-col rounded-[14px] border border-line bg-surface transition-colors hover:border-line-strong",
+                  openMenuId === f.id && "relative z-30",
+                )}
+                data-testid="form-row"
+              >
+                {canOpenStudio ? (
+                  <Link
+                    to={`/app/forms/${f.id}/edit`}
+                    className="group block flex-1 rounded-t-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                    data-testid="open-studio"
+                  >
+                    {cardBody}
+                  </Link>
+                ) : isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditing(f)}
+                    className="group block w-full flex-1 rounded-t-[13px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                  >
+                    {cardBody}
+                  </button>
+                ) : (
+                  <div className="block flex-1">{cardBody}</div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Switch checked={f.enabled} disabled={!isAdmin} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
+                    <CopyButton
+                      value={f.url}
+                      label={tr("forms.copy_link")}
+                      className="h-7 bg-transparent px-2 text-[12px] text-muted hover:bg-hover hover:text-fg"
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {plus && !calls && canManagePlus(f) && (
+                      <button
+                        type="button"
+                        onClick={() => setPlusFor(f)}
+                        data-testid="form-more"
+                        aria-label={tr("forms.more")}
+                        title="Embed and score"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      >
+                        <IconSliders className="h-4 w-4" />
+                      </button>
+                    )}
+                    {renderFormMenu(f, isPinned)}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <Card className="divide-y divide-line" data-testid="forms-list">
+          {list.map((f) => {
+            const isPinned = pinnedSet.has(f.id);
+            const canOpenStudio = v2On && !calls && canManagePlus(f);
+            const titleBlock = (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[14.5px] font-semibold tracking-tight text-fg transition-colors group-hover:text-brand-hover">
+                    {f.name}
+                  </span>
+                  {isPinned && (
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted">
+                      <IconPin className="h-3 w-3" />
+                      Pinned
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={cn("h-1.5 w-1.5 rounded-full", f.enabled ? "bg-ok" : "bg-subtle")} aria-hidden />
+                    {f.enabled ? "Live" : "Paused"}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span className="tabular-nums">
+                    {v2On && !calls ? formatTimestampMeta(f) : formatCardMeta(f)}
+                  </span>
+                </div>
+              </>
+            );
+            return (
+              <div
+                key={f.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-3 px-4 py-3.5 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-hover/35",
+                  openMenuId === f.id && "relative z-30",
+                )}
+                data-testid="form-row"
+              >
                 <Switch checked={f.enabled} disabled={!isAdmin} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
-                {isAdmin || (v2On && !calls && canManagePlus(f))
-                  ? <button type="button" className="min-w-0 flex-1 text-left" onClick={openRow}>{summary}</button>
-                  : <div className="min-w-0 flex-1 text-left">{summary}</div>}
-                <div className="ds-actions flex flex-wrap items-center gap-2">
-                  {v2On && !calls && canManagePlus(f) && (
+                {canOpenStudio ? (
+                  <Link
+                    to={`/app/forms/${f.id}/edit`}
+                    className="group min-w-0 flex-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    data-testid="open-studio"
+                  >
+                    {titleBlock}
+                  </Link>
+                ) : isAdmin ? (
+                  <button
+                    type="button"
+                    className="group min-w-0 flex-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    onClick={() => setEditing(f)}
+                  >
+                    {titleBlock}
+                  </button>
+                ) : (
+                  <div className="min-w-0 flex-1">{titleBlock}</div>
+                )}
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {calls ? (
+                    canManagePlus(f) && (
+                      <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">
+                        {tr("forms.entries")}
+                      </Button>
+                    )
+                  ) : v2On ? (
+                    <button
+                      type="button"
+                      onClick={() => setViewing(f.id)}
+                      className="rounded-lg px-2 py-1 text-[12.5px] font-medium tabular-nums text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      {f.submitCount} {f.submitCount === 1 ? "answer" : "answers"}
+                    </button>
+                  ) : (
                     <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => togglePin(f.id)}
-                        title={isPinned ? "Unpin form" : "Pin form to top"}
-                        data-testid={`pin-form-${f.id}`}
-                      >
-                        {isPinned ? "Unpin" : "Pin"}
+                      <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>
+                        {tr("forms.responses")}
                       </Button>
-                      <Link
-                        to={`/app/forms/${f.id}/edit`}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-medium text-brand-fg hover:bg-brand-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        data-testid="open-studio"
-                      >
-                        <IconSparkle className="h-3.5 w-3.5" />
-                        Edit in Studio
-                      </Link>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        loading={duplicatingId === f.id}
-                        onClick={() => void duplicateForm(f)}
-                        title="Duplicate form"
-                        data-testid={`duplicate-form-${f.id}`}
-                      >
-                        <IconCopy className="h-3.5 w-3.5" />
-                        Duplicate
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        loading={trashingId === f.id}
-                        onClick={() => void trashForm(f)}
-                        title="Move form to Trash"
-                        className="text-muted hover:text-bad"
-                        data-testid={`trash-form-${f.id}`}
-                      >
-                        <IconTrash className="h-3.5 w-3.5" />
-                      </Button>
+                      {td7 && isAdmin && (
+                        <Button size="sm" variant="ghost" onClick={() => setProFor(f)} data-testid="td7-more">
+                          {tr("forms.settings")}
+                        </Button>
+                      )}
                     </>
                   )}
-                  <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated"><IconExternalLink className="h-3.5 w-3.5" />{tr("forms.open")}</a>
-                  <CopyButton value={f.url} label={tr("forms.copy_link")} />
-                  {calls ? (canManagePlus(f) && <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">{tr("forms.entries")}</Button>) : <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>{tr("forms.responses")}</Button>}
-                  {plus && !calls && canManagePlus(f) && <Button size="sm" variant="ghost" onClick={() => setPlusFor(f)} data-testid="form-more">{tr("forms.more")}</Button>}
-                  {td7 && !calls && isAdmin && <Button size="sm" variant="ghost" onClick={() => setProFor(f)} data-testid="td7-more">{tr("forms.settings")}</Button>}
+                  <CopyButton
+                    value={f.url}
+                    label={tr("forms.copy_link")}
+                    className="h-7 bg-transparent px-2 text-[12px] text-muted hover:bg-hover hover:text-fg"
+                  />
+                  {plus && !calls && canManagePlus(f) && (
+                    <button
+                      type="button"
+                      onClick={() => setPlusFor(f)}
+                      data-testid="form-more"
+                      aria-label={tr("forms.more")}
+                      title="Embed and score"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      <IconSliders className="h-4 w-4" />
+                    </button>
+                  )}
+                  {renderFormMenu(f, isPinned)}
                 </div>
               </div>
             );
@@ -417,6 +740,33 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}
       {editing && <FormEditor plus={plus} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
       {viewing && <FormResults id={viewing} name={q.data?.forms.find((x) => x.id === viewing)?.name ?? "form"} onClose={() => setViewing(null)} />}
+    </>
+  );
+
+  if (!plus) {
+    return (
+      <ListShell
+        title={tr("forms.title")}
+        description={tr("forms.description")}
+        primaryAction={
+          isAdmin ? (
+            <Button onClick={openNewForm} data-testid="new-form-btn">
+              <IconPlus className="h-4 w-4" />
+              {tr("forms.new_form")}
+            </Button>
+          ) : undefined
+        }
+        toolbar={toolbar}
+      >
+        {body}
+      </ListShell>
+    );
+  }
+
+  return (
+    <div>
+      {toolbar && <div className="mb-4">{toolbar}</div>}
+      {body}
     </div>
   );
 }

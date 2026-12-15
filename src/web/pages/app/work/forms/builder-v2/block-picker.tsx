@@ -38,6 +38,7 @@ import {
   IconMail,
   IconMapPin,
   IconMessageCircle,
+  IconMic,
   IconMinus,
   IconPenLine,
   IconPhone,
@@ -45,6 +46,7 @@ import {
   IconReceipt,
   IconRowsSplit,
   IconSearch,
+  IconShieldCheck,
   IconSigma,
   IconSparkle,
   IconSquareCheck,
@@ -377,6 +379,20 @@ export const BLOCK_CATALOG_MAP: Record<FormBlockType, Omit<BlockCatalogEntry, "t
     keywords: "ai faq assistant help knowledge qa",
     icon: IconSparkle,
   },
+  media_response: {
+    label: "Video or audio reply",
+    hint: "Let respondents record or upload a video or audio answer.",
+    category: "Questions",
+    keywords: "video audio voice recording mic camera reply media",
+    icon: IconMic,
+  },
+  captcha: {
+    label: "Bot protection (CAPTCHA)",
+    hint: "Human verification challenge to stop automated spam submissions.",
+    category: "Logic & AI",
+    keywords: "captcha turnstile spam bot verification shield human",
+    icon: IconShieldCheck,
+  },
 };
 
 export const BLOCK_CATALOG: BlockCatalogEntry[] = FORM_V2_BLOCK_TYPES.map((type) => ({
@@ -473,6 +489,12 @@ export function createDefaultBlock(type: FormBlockType, existingIds: Set<string>
     block.maxFileMb = 10;
   } else if (type === "checkbox") {
     block.consentText = "I agree to be contacted regarding this request.";
+  } else if (type === "media_response") {
+    block.allowVideoAnswer = true;
+    block.allowAudioAnswer = true;
+  } else if (type === "captcha") {
+    block.label = "Verify you are human";
+    block.required = true;
   }
 
   return block;
@@ -1090,6 +1112,34 @@ function BlockMiniPreview({ entry }: { entry: BlockCatalogEntry }) {
           <div className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[11px] text-muted">
             "What is included in the Growth tier?"
           </div>
+        </div>
+      );
+
+    case "media_response":
+      return (
+        <div className="space-y-2">
+          <div className="text-[13px] font-semibold text-fg">Record a quick video or voice note</div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex items-center justify-center gap-1.5 rounded-lg border border-line bg-surface py-3 text-[11px] font-medium text-fg">
+              <IconVideo className="h-3.5 w-3.5 text-brand" />
+              <span>Record video</span>
+            </div>
+            <div className="flex items-center justify-center gap-1.5 rounded-lg border border-line bg-surface py-3 text-[11px] font-medium text-fg">
+              <IconMic className="h-3.5 w-3.5 text-brand" />
+              <span>Record audio</span>
+            </div>
+          </div>
+        </div>
+      );
+
+    case "captcha":
+      return (
+        <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <IconShieldCheck className="h-4 w-4 text-ok" />
+            <span className="font-medium text-fg">Human check ready</span>
+          </div>
+          <span className="text-[10px] text-subtle">Turnstile</span>
         </div>
       );
   }

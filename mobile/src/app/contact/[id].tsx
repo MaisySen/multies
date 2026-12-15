@@ -1,10 +1,9 @@
 /**
- * Contact & Lead Detail Cockpit (Privyr-style):
- * Preserves all existing contact info, click-to-call, email, notes, and Maps directions
- * while adding an Uncontacted banner, top 1-tap Quick Response (Template & Tracked Content Picker)
- * and channel action bar (WhatsApp, Call, SMS, Email), 1-tap Quick Follow-Up chip bar,
- * inline Lead Stage picker, Groups/Tags chips, Editable Notes, Quick Log Activity,
- * AI SDR Co-Pilot, Omnichannel Composer, Tracked Content & Dwell, and Canonical Timeline.
+ * Contact & Lead Detail Cockpit (iOS Contacts / Privyr native style):
+ * Calm centered hero, 4 uniform circular action tiles (WhatsApp, Call, SMS, Share),
+ * hairline-divided InsetGroup sections (Follow-Up, Stage, Quick Send Template, Contact Info,
+ * Notes, Shared Content, AI Co-Pilot, Log & Outreach, Address, Raw Lead Info),
+ * and chronological activity timeline.
  */
 import { useMemo, useState } from "react";
 import {
@@ -15,6 +14,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -22,7 +22,7 @@ import {
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Avatar, Badge, Banner, Button, Card, Chip, EmptyState, Icon, Loading } from "@/components/ui";
+import { Avatar, Badge, Banner, Button, Chip, EmptyState, Icon, Loading, type IconName } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { LoadError, NoAccess } from "@/components/m1-work";
 import { contactKeys, noAccess, notFoundErr, useContact, usePlace } from "@/lib/contacts-queries";
@@ -51,6 +51,7 @@ type CallOutcome = "connected" | "no_answer" | "voicemail" | "busy" | "wrong_num
 type ActivityKind = "note" | "call" | "whatsapp" | "meeting";
 
 interface LeadContactDetail extends ContactView {
+  displayName?: string | null;
   phoneE164?: string | null;
   whatsappId?: string | null;
   leadState?: string | null;
@@ -58,6 +59,26 @@ interface LeadContactDetail extends ContactView {
   leadSource?: string | null;
   firstResponseAt?: string | null;
   followUpAt?: string | null;
+}
+
+interface QualifierSessionSummary {
+  id: string;
+  contactId: string;
+  channel: "whatsapp" | "email" | "web";
+  status: "active" | "handed_over" | "completed" | "budget_exhausted";
+  intentScore: number;
+  intentLabel: "unknown" | "low" | "medium" | "high";
+  intentTier: "cold" | "warm" | "hot";
+  turnsUsed: number;
+  maxTurns: number;
+  answers?: {
+    extracted?: {
+      budget?: string;
+      timeline?: string;
+    };
+  };
+  handoverReason: string | null;
+  updatedAt: string;
 }
 
 interface LeadStageRow {
@@ -242,6 +263,24 @@ function cleanPhoneDigits(raw: string | null | undefined): string {
   return (raw ?? "").replace(/\D/g, "");
 }
 
+function timelineIconFor(kind: string): IconName {
+  if (kind.includes("call")) return "smartphone";
+  if (kind.includes("content")) return "eye";
+  if (kind.includes("consent")) return "shield";
+  if (kind.includes("email")) return "mail";
+  if (kind.includes("whatsapp")) return "message-circle";
+  return "activity";
+}
+
+function timelineTintFor(kind: string): { bg: string; fg: string } {
+  if (kind.includes("content")) return { bg: colors.warnSoft, fg: colors.warn };
+  if (kind.includes("consent") || kind.includes("whatsapp")) return { bg: colors.okSoft, fg: colors.ok };
+  if (kind.includes("outreach") || kind.includes("email") || kind.includes("call")) {
+    return { bg: colors.brandSoft, fg: colors.brand };
+  }
+  return { bg: colors.elevated, fg: colors.muted };
+}
+
 async function openUrl(url: string, what: string) {
   try {
     await Linking.openURL(url);
@@ -275,6 +314,11 @@ export default function ContactScreen() {
   const [quickBody, setQuickBody] = useState("Hi @clientName, thanks for getting in touch. Happy to help.");
   const [quickSubject, setQuickSubject] = useState("Quick follow-up");
   const [quickAssetId, setQuickAssetId] = useState<string | null>(null);
+
+  // Editable Greeting Name (displayName) state
+  const [editingGreetingName, setEditingGreetingName] = useState(false);
+  const [greetingNameDraft, setGreetingNameDraft] = useState("");
+  const [savedGreetingNameOverride, setSavedGreetingNameOverride] = useState<string | null | undefined>(undefined);
 
   // Editable Notes state
   const [editingNotes, setEditingNotes] = useState(false);
@@ -409,6 +453,17 @@ export default function ContactScreen() {
       ),
   });
 
+  const qualifierSessionsQuery = useQuery({
+    queryKey: ["crm-qualifier-sessions", contactId],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    queryFn: () =>
+      transport.request<{ sessions: QualifierSessionSummary[] }>(
+        "GET",
+        `/crm/engage/qualifier/sessions?contactId=${encodeURIComponent(contactId)}`,
+      ),
+  });
+
   const followUpMutation = useMutation({
     mutationFn: (iso: string | null) =>
       transport.request("PUT", `/crm/leads/contacts/${encodeURIComponent(contactId)}/follow-up`, {
@@ -456,6 +511,42 @@ export default function ContactScreen() {
     },
     onError: (err) => {
       Alert.alert("Could not update group", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const saveGreetingNameMutation = useMutation({
+    mutationFn: async (nextName: string | null) => {
+      await transport.request("PATCH", `/crm/leads/contacts/${encodeURIComponent(contactId)}`, {
+        displayName: nextName,
+      });
+      return nextName;
+    },
+    onSuccess: (nextName) => {
+      setSavedGreetingNameOverride(nextName);
+      setEditingGreetingName(false);
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+    },
+    onError: (err) => {
+      Alert.alert("Could not save greeting name", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const handoverQualifierMutation = useMutation({
+    mutationFn: (sessionId: string) =>
+      transport.request(
+        "POST",
+        `/crm/engage/qualifier/sessions/${encodeURIComponent(sessionId)}/handover`,
+        { reason: "Taken over from mobile app" },
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["crm-qualifier-sessions", contactId] });
+      qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      Alert.alert("Conversation handed over", "AI qualification paused. You now own this lead.");
+    },
+    onError: (err) => {
+      Alert.alert("Could not take over", isApiError(err) ? err.message : "Please try again.");
     },
   });
 
@@ -857,13 +948,20 @@ export default function ContactScreen() {
   const assignedGroups = contactGroupsQuery.data?.groups ?? [];
   const assignedGroupIds = new Set(assignedGroups.map((g) => g.id));
   const crmV2Ready = !draftsQuery.isError && !timelineQuery.isError;
-  const livePreview = renderClientMerge(composerBody, display, c.email, c.phone || c.phoneE164);
-  const quickLivePreview = renderClientMerge(quickBody, display, c.email, c.phone || c.phoneE164);
+  const effectiveGreetingName =
+    savedGreetingNameOverride !== undefined ? savedGreetingNameOverride : (c.displayName ?? null);
+  const greetingMergeName = effectiveGreetingName?.trim() || display;
+  const livePreview = renderClientMerge(composerBody, greetingMergeName, c.email, c.phone || c.phoneE164);
+  const quickLivePreview = renderClientMerge(quickBody, greetingMergeName, c.email, c.phone || c.phoneE164);
+  const qualifierSessions = qualifierSessionsQuery.data?.sessions ?? [];
+  const activeQualifierSession =
+    qualifierSessions.find((sess) => sess.status === "active") ?? qualifierSessions[0] ?? null;
   const showUncontactedBanner = !contactedLocally && isLeadUncontacted(c);
   const effectiveFollowUpAt = localFollowUpAt !== undefined ? localFollowUpAt : (c.followUpAt ?? null);
   const effectiveStage = localLeadStatus ?? c.leadStatus ?? c.leadState ?? "";
   const effectiveNotes = savedNotesOverride !== null ? savedNotesOverride : (c.notes ?? "");
   const presets = followUpPresets();
+  const heroSubtitle = [c.phone || c.phoneE164, c.email].filter(Boolean).join(" · ");
 
   const onRefresh = () => {
     q.refetch();
@@ -876,6 +974,7 @@ export default function ContactScreen() {
     timelineQuery.refetch();
     stagesQuery.refetch();
     contactGroupsQuery.refetch();
+    qualifierSessionsQuery.refetch();
   };
 
   const handleTopWhatsApp = () => {
@@ -913,19 +1012,62 @@ export default function ContactScreen() {
     openUrl(url, "Messages");
   };
 
-  const handleTopEmail = () => {
-    if (!c.email) {
-      Alert.alert("No email saved", "Save an email address on this contact to send an email.");
-      return;
-    }
-    setContactedLocally(true);
-    router.push({ pathname: "/compose", params: { to: c.email } });
+  const openQuickPicker = (initialTab: "templates" | "content" = "templates") => {
+    setQuickTab(initialTab);
+    setQuickModalOpen(true);
   };
+
+  const actionTiles: {
+    key: string;
+    label: string;
+    icon: IconName;
+    bg: string;
+    fg: string;
+    onPress: () => void;
+    testID: string;
+  }[] = [
+    {
+      key: "whatsapp",
+      label: "WhatsApp",
+      icon: "message-circle",
+      bg: colors.okSoft,
+      fg: colors.ok,
+      onPress: handleTopWhatsApp,
+      testID: "action-pill-whatsapp",
+    },
+    {
+      key: "call",
+      label: "Call",
+      icon: "smartphone",
+      bg: colors.brandSoft,
+      fg: colors.brand,
+      onPress: handleTopCall,
+      testID: "action-pill-call",
+    },
+    {
+      key: "sms",
+      label: "SMS",
+      icon: "message-square",
+      bg: colors.surface,
+      fg: colors.fg,
+      onPress: handleTopSms,
+      testID: "action-pill-sms",
+    },
+    {
+      key: "share",
+      label: "Share",
+      icon: "send",
+      bg: colors.surface,
+      fg: colors.brand,
+      onPress: () => openQuickPicker("templates"),
+      testID: "contact-quick-response",
+    },
+  ];
 
   return (
     <ScrollView
       style={{ backgroundColor: colors.bg }}
-      contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl, gap: space.lg }}
+      contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
       refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={onRefresh} />}
       keyboardShouldPersistTaps="handled"
       testID="contact-detail"
@@ -934,7 +1076,7 @@ export default function ContactScreen() {
 
       {/* Uncontacted Banner (auto-clears after outreach) */}
       {showUncontactedBanner ? (
-        <View style={{ marginHorizontal: space.lg, marginTop: space.md }} testID="contact-uncontacted-banner">
+        <View style={{ marginHorizontal: space.lg, marginTop: space.sm }} testID="contact-uncontacted-banner">
           <Banner
             tone="warn"
             icon="zap"
@@ -943,18 +1085,19 @@ export default function ContactScreen() {
         </View>
       ) : null}
 
-      <View style={{ alignItems: "center", gap: space.xs, paddingTop: showUncontactedBanner ? space.sm : space.xl, paddingHorizontal: space.lg }}>
-        <Avatar name={display} size={72} />
-        <Text style={[font.heading, { textAlign: "center" }]} accessibilityRole="header" testID="contact-name">
+      {/* Centered Calm Native Contact Hero */}
+      <View style={[s.hero, { paddingTop: showUncontactedBanner ? space.md : space.lg }]}>
+        <Avatar name={display} size={56} />
+        <Text style={s.heroName} accessibilityRole="header" testID="contact-name">
           {display}
         </Text>
-        {c.title || c.company ? (
-          <Text style={[font.small, { textAlign: "center" }]}>
-            {[c.title, c.company?.name].filter(Boolean).join(", ")}
+        {heroSubtitle ? (
+          <Text style={s.heroSub} numberOfLines={1}>
+            {heroSubtitle}
           </Text>
         ) : null}
         {c.leadState || c.leadStatus || c.leadSource ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.xs, marginTop: 4 }}>
+          <View style={s.heroPills}>
             {c.leadState || c.leadStatus ? (
               <Badge
                 label={humanLeadState(effectiveStage || c.leadState)}
@@ -962,132 +1105,64 @@ export default function ContactScreen() {
               />
             ) : null}
             {c.leadSource ? (
-              <Badge label={humanLeadSource(c.leadSource)} tone="neutral" icon="tag" />
+              <Badge label={humanLeadSource(c.leadSource)} tone="neutral" />
             ) : null}
           </View>
         ) : null}
       </View>
 
-      {/* Top 1-Tap Action Bar: Quick Response + WhatsApp / Call / SMS / Email */}
-      <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-action-bar">
-        <Button
-          label="Quick Response"
-          icon="sparkle"
-          variant="primary"
-          onPress={() => setQuickModalOpen(true)}
-          testID="contact-quick-response"
-        />
-        <View style={{ flexDirection: "row", gap: space.xs }}>
+      {/* 4 Uniform Circular iOS-Style Action Tiles */}
+      <View style={s.actionGrid} testID="contact-action-bar">
+        {actionTiles.map((tile) => (
           <Pressable
-            onPress={handleTopWhatsApp}
+            key={tile.key}
+            onPress={tile.onPress}
             accessibilityRole="button"
-            accessibilityLabel="WhatsApp"
-            testID="action-pill-whatsapp"
-            style={({ pressed }) => ({
-              flex: 1,
-              minHeight: TOUCH,
-              borderRadius: radius.md,
-              backgroundColor: pressed ? colors.hover : colors.okSoft,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 3,
-              paddingVertical: 6,
-            })}
+            accessibilityLabel={tile.label}
+            testID={tile.testID}
+            style={({ pressed }) => [s.actionTileCol, pressed && { opacity: 0.72 }]}
           >
-            <Icon name="message-circle" size={18} color={colors.ok} />
-            <Text style={{ color: colors.ok, fontSize: 12, fontWeight: "600" }}>WhatsApp</Text>
+            <View style={[s.actionCircle, { backgroundColor: tile.bg }]}>
+              <Icon name={tile.icon} size={20} color={tile.fg} />
+            </View>
+            <Text style={s.actionTileLabel} numberOfLines={1}>
+              {tile.label}
+            </Text>
           </Pressable>
-          <Pressable
-            onPress={handleTopCall}
-            accessibilityRole="button"
-            accessibilityLabel="Call"
-            testID="action-pill-call"
-            style={({ pressed }) => ({
-              flex: 1,
-              minHeight: TOUCH,
-              borderRadius: radius.md,
-              backgroundColor: pressed ? colors.hover : colors.brandSoft,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 3,
-              paddingVertical: 6,
-            })}
-          >
-            <Icon name="smartphone" size={18} color={colors.brand} />
-            <Text style={{ color: colors.brand, fontSize: 12, fontWeight: "600" }}>Call</Text>
-          </Pressable>
-          <Pressable
-            onPress={handleTopSms}
-            accessibilityRole="button"
-            accessibilityLabel="SMS"
-            testID="action-pill-sms"
-            style={({ pressed }) => ({
-              flex: 1,
-              minHeight: TOUCH,
-              borderRadius: radius.md,
-              backgroundColor: pressed ? colors.hover : colors.elevated,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 3,
-              paddingVertical: 6,
-            })}
-          >
-            <Icon name="message-square" size={18} color={colors.fg} />
-            <Text style={{ color: colors.fg, fontSize: 12, fontWeight: "600" }}>SMS</Text>
-          </Pressable>
-          <Pressable
-            onPress={handleTopEmail}
-            accessibilityRole="button"
-            accessibilityLabel="Email"
-            testID="action-pill-email"
-            style={({ pressed }) => ({
-              flex: 1,
-              minHeight: TOUCH,
-              borderRadius: radius.md,
-              backgroundColor: pressed ? colors.hover : colors.elevated,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 3,
-              paddingVertical: 6,
-            })}
-          >
-            <Icon name="mail" size={18} color={colors.fg} />
-            <Text style={{ color: colors.fg, fontSize: 12, fontWeight: "600" }}>Email</Text>
-          </Pressable>
-        </View>
+        ))}
       </View>
 
-      {/* 1-Tap Quick Follow-Up Chip Bar */}
-      <View style={{ marginHorizontal: space.lg, gap: space.xs }} testID="contact-follow-up-bar">
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-            Follow-Up
-          </Text>
-          <Badge
-            label={formatFollowUpLabel(effectiveFollowUpAt)}
-            tone={effectiveFollowUpAt ? "brand" : "neutral"}
-            icon="calendar"
-          />
+      {/* Grouped Lead Controls: Follow-Up, Stage, Groups, Quick Send Template */}
+      <InsetGroup header="Lead Status">
+        <View style={s.insetBlock} testID="contact-follow-up-bar">
+          <View style={s.blockHeaderRow}>
+            <Text style={s.rowHeading}>Follow-Up</Text>
+            <Text style={[font.tiny, { color: effectiveFollowUpAt ? colors.brand : colors.subtle, fontWeight: "600" }]}>
+              {formatFollowUpLabel(effectiveFollowUpAt)}
+            </Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {presets.map((preset) => (
+              <Chip
+                key={preset.id}
+                label={preset.label}
+                selected={preset.id === "clear" ? !effectiveFollowUpAt : false}
+                onPress={() => followUpMutation.mutate(preset.iso)}
+              />
+            ))}
+          </ScrollView>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
-          {presets.map((preset) => (
-            <Chip
-              key={preset.id}
-              label={preset.label}
-              selected={preset.id === "clear" ? !effectiveFollowUpAt : false}
-              onPress={() => followUpMutation.mutate(preset.iso)}
-            />
-          ))}
-        </ScrollView>
-      </View>
 
-      {/* Inline Lead Stage Picker & Groups/Tags Chips */}
-      <View style={{ marginHorizontal: space.lg, gap: space.md }}>
-        <View style={{ gap: space.xs }} testID="contact-stage-picker">
-          <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-            Lead Stage
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={s.insetBlock} testID="contact-stage-picker">
+          <View style={s.blockHeaderRow}>
+            <Text style={s.rowHeading}>Stage</Text>
+            {effectiveStage ? (
+              <Text style={[font.tiny, { color: colors.muted }]}>
+                {humanLeadState(effectiveStage)}
+              </Text>
+            ) : null}
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
             {stages.map((st) => {
               const selected =
                 effectiveStage.toLowerCase() === st.key.toLowerCase() ||
@@ -1105,11 +1180,9 @@ export default function ContactScreen() {
         </View>
 
         {allGroups.length > 0 || assignedGroups.length > 0 ? (
-          <View style={{ gap: space.xs }} testID="contact-groups-picker">
-            <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-              Groups & Tags
-            </Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+          <View style={s.insetBlock} testID="contact-groups-picker">
+            <Text style={s.rowHeading}>Groups</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {(allGroups.length > 0 ? allGroups : assignedGroups).map((grp) => {
                 const isAssigned = assignedGroupIds.has(grp.id);
                 return (
@@ -1124,10 +1197,62 @@ export default function ContactScreen() {
             </View>
           </View>
         ) : null}
-      </View>
+
+        <GroupRow
+          icon="sparkle"
+          tile="blue"
+          label="Quick Send Template"
+          sub="Merged replies and tracked files"
+          onPress={() => openQuickPicker("templates")}
+          testID="contact-quick-send-template"
+        />
+      </InsetGroup>
 
       {/* Core Contact Info (Preserves all existing rows and testIDs) */}
-      <InsetGroup>
+      <InsetGroup header="Contact Info">
+        {editingGreetingName ? (
+          <View style={s.insetBlock} testID="contact-greeting-name-editor">
+            <Text style={s.rowHeading}>Greeting name</Text>
+            <Text style={font.tiny}>Used for @clientName in templates</Text>
+            <TextInput
+              value={greetingNameDraft}
+              onChangeText={setGreetingNameDraft}
+              placeholder="e.g. Alex"
+              placeholderTextColor={colors.subtle}
+              style={s.singleLineInput}
+              testID="contact-greeting-name-input"
+            />
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Button
+                label="Save"
+                icon="check"
+                loading={saveGreetingNameMutation.isPending}
+                onPress={() => saveGreetingNameMutation.mutate(greetingNameDraft.trim() || null)}
+                style={{ flex: 1 }}
+                testID="contact-greeting-name-save"
+              />
+              <Button
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setEditingGreetingName(false)}
+                testID="contact-greeting-name-cancel"
+              />
+            </View>
+          </View>
+        ) : (
+          <GroupRow
+            icon="user"
+            tile="purple"
+            label="Greeting name"
+            sub={effectiveGreetingName?.trim() || "Used for @clientName in templates"}
+            onPress={() => {
+              setGreetingNameDraft(effectiveGreetingName ?? "");
+              setEditingGreetingName(true);
+            }}
+            hint="Edit preferred greeting name"
+            testID="contact-greeting-name"
+          />
+        )}
         {c.email ? (
           <GroupRow
             icon="mail"
@@ -1162,24 +1287,14 @@ export default function ContactScreen() {
       {/* Editable Notes */}
       <InsetGroup header="Notes">
         {editingNotes ? (
-          <View style={{ padding: space.md, gap: space.sm }}>
+          <View style={s.insetBlock}>
             <TextInput
               value={notesDraft}
               onChangeText={setNotesDraft}
               multiline
               placeholder="Write notes about this lead..."
               placeholderTextColor={colors.subtle}
-              style={{
-                minHeight: 88,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                borderColor: colors.lineStrong,
-                backgroundColor: colors.bg,
-                color: colors.fg,
-                padding: space.sm,
-                fontSize: 15,
-                textAlignVertical: "top",
-              }}
+              style={s.multilineInput}
               testID="contact-notes-input"
             />
             <View style={{ flexDirection: "row", gap: space.sm }}>
@@ -1207,30 +1322,216 @@ export default function ContactScreen() {
             }}
             accessibilityRole="button"
             accessibilityLabel="Edit notes"
-            style={{ padding: space.lg, gap: space.xs }}
+            style={s.notesView}
             testID="contact-notes-edit-trigger"
           >
             {effectiveNotes ? (
-              <Text style={{ color: colors.fg, fontSize: 16, lineHeight: 22 }} selectable testID="contact-notes">
+              <Text style={{ color: colors.fg, fontSize: 15.5, lineHeight: 22 }} selectable testID="contact-notes">
                 {effectiveNotes}
               </Text>
             ) : (
               <Text style={font.small}>Tap to add notes about this lead.</Text>
             )}
             <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>
-              {effectiveNotes ? "Tap to edit" : "Add note"}
+              {effectiveNotes ? "Edit note" : "Add note"}
             </Text>
           </Pressable>
         )}
       </InsetGroup>
 
-      {/* Quick Log Activity */}
-      <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-quick-log-activity">
-        <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-          Quick Log Activity
-        </Text>
-        <Card style={{ gap: space.sm }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+      {/* Shared Content & Dwell Tracking */}
+      {trackedViews.length > 0 || assets.length > 0 ? (
+        <InsetGroup header="Shared Content" testID="contact-tracked-views">
+          {assets.length > 0 ? (
+            <View style={s.insetBlock}>
+              <Text style={[font.tiny, { fontWeight: "600" }]}>Insert tracked link</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                {assets.slice(0, 8).map((asset) => (
+                  <Pressable
+                    key={asset.id}
+                    disabled={shareAssetMutation.isPending}
+                    onPress={() => shareAssetMutation.mutate(asset.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Share ${asset.title}`}
+                    testID={`share-asset-${asset.id}`}
+                    style={({ pressed }) => [
+                      s.shareChip,
+                      pressed && { backgroundColor: colors.hover },
+                      shareAssetMutation.isPending && { opacity: 0.55 },
+                    ]}
+                  >
+                    <Icon name="link" size={14} color={colors.brand} />
+                    <Text style={s.shareChipText} numberOfLines={1}>
+                      {asset.title}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {trackedViews.map((v) => {
+            const pageEntries = Object.entries(v.pageDwellMs ?? {}).sort((a, b) => Number(a[0]) - Number(b[0]));
+            const maxPageMs = pageEntries.reduce((max, [, ms]) => Math.max(max, ms), 1);
+            return (
+              <View key={v.linkId} style={s.insetBlock} testID={`tracked-view-${v.linkId}`}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[font.body, { fontSize: 15.5, fontWeight: "600" }]} numberOfLines={1}>
+                      {v.assetTitle}
+                    </Text>
+                    <Text style={[font.tiny, s.tabular]}>
+                      {v.viewCount} {v.viewCount === 1 ? "view" : "views"} · {formatDwellSec(v.totalDwellMs)}
+                      {v.lastViewedAt ? ` · ${timeAgo(v.lastViewedAt)}` : ""}
+                    </Text>
+                  </View>
+                  <Badge label={v.assetKind.toUpperCase()} tone={v.viewCount > 0 ? "ok" : "neutral"} icon="eye" />
+                </View>
+                {pageEntries.length > 0 ? (
+                  <View style={{ gap: 6, marginTop: 4 }}>
+                    {pageEntries.map(([pageNum, ms]) => {
+                      const pct = Math.max(8, Math.round((ms / maxPageMs) * 100));
+                      return (
+                        <View key={pageNum} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                          <Text style={[font.tiny, s.tabular, { width: 44 }]}>Page {pageNum}</Text>
+                          <View style={s.dwellTrack}>
+                            <View style={[s.dwellFill, { width: `${pct}%` }]} />
+                          </View>
+                          <Text style={[font.tiny, s.tabular, { width: 44, textAlign: "right" }]}>
+                            {formatDwellSec(ms)}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </InsetGroup>
+      ) : null}
+
+      {/* AI SDR Co-Pilot */}
+      {pendingDrafts.length > 0 || crmV2Ready ? (
+        <InsetGroup header="AI Co-Pilot" testID="contact-ai-copilot">
+          {crmV2Ready && pendingDrafts.length === 0 ? (
+            <GroupRow
+              icon="sparkle"
+              tile="purple"
+              label="Generate follow-up draft"
+              sub="Draft a reply tailored to this lead"
+              onPress={() => generateDraftMutation.mutate(c.phone ? "whatsapp" : "email")}
+              testID="ai-draft-generate"
+            />
+          ) : null}
+          {pendingDrafts.map((draft) => {
+            const edited = draftEdits[draft.id] ?? draft.body;
+            const slots = parseSlots(draft);
+            return (
+              <View key={draft.id} style={s.insetBlock} testID={`ai-draft-${draft.id}`}>
+                <View style={s.blockHeaderRow}>
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    <Badge label={draft.channel.toUpperCase()} tone="brand" icon="sparkle" />
+                    <Badge label={draft.source === "ai" ? "AI Draft" : "Suggested"} tone="neutral" />
+                  </View>
+                  <Text style={[font.tiny, s.tabular]}>{timeAgo(draft.createdAt)}</Text>
+                </View>
+                <TextInput
+                  value={edited}
+                  onChangeText={(val) => setDraftEdits((prev) => ({ ...prev, [draft.id]: val }))}
+                  multiline
+                  accessibilityLabel="AI draft message"
+                  style={s.multilineInput}
+                />
+                {slots.length > 0 ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {slots.map((slot) => (
+                      <Badge key={slot} label={slot} tone="neutral" icon="clock" />
+                    ))}
+                  </View>
+                ) : null}
+                <View style={{ flexDirection: "row", gap: space.sm }}>
+                  <Button
+                    label="Approve & Send"
+                    icon="check"
+                    variant="primary"
+                    loading={approveDraftMutation.isPending}
+                    onPress={() => approveDraftMutation.mutate({ draftId: draft.id, editedBody: edited })}
+                    style={{ flex: 1 }}
+                    testID={`ai-draft-approve-${draft.id}`}
+                  />
+                  <Button
+                    label="Dismiss"
+                    icon="x"
+                    variant="secondary"
+                    loading={dismissDraftMutation.isPending}
+                    onPress={() => dismissDraftMutation.mutate(draft.id)}
+                    testID={`ai-draft-dismiss-${draft.id}`}
+                  />
+                </View>
+              </View>
+            );
+          })}
+        </InsetGroup>
+      ) : null}
+
+      {/* Quick Log Activity & Omnichannel Outreach */}
+      <InsetGroup header="Log & Outreach">
+        {activeQualifierSession ? (
+          <View style={s.insetBlock} testID="contact-ai-qualifier">
+            <View style={s.blockHeaderRow}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={s.rowHeading}>AI Qualifier</Text>
+                <Badge
+                  label={`${activeQualifierSession.intentScore}/100 ${activeQualifierSession.intentTier}`}
+                  tone={
+                    activeQualifierSession.intentTier === "hot"
+                      ? "ok"
+                      : activeQualifierSession.intentTier === "warm"
+                        ? "warn"
+                        : "neutral"
+                  }
+                />
+              </View>
+              <Badge
+                label={activeQualifierSession.status.replace(/_/g, " ")}
+                tone={
+                  activeQualifierSession.status === "active"
+                    ? "brand"
+                    : activeQualifierSession.status === "handed_over"
+                      ? "ok"
+                      : "neutral"
+                }
+              />
+            </View>
+            <Text style={[font.tiny, s.tabular]}>
+              Turns {activeQualifierSession.turnsUsed}/{activeQualifierSession.maxTurns}
+              {activeQualifierSession.answers?.extracted?.budget
+                ? ` · Budget: ${activeQualifierSession.answers.extracted.budget}`
+                : ""}
+              {activeQualifierSession.answers?.extracted?.timeline
+                ? ` · Timeline: ${activeQualifierSession.answers.extracted.timeline}`
+                : ""}
+            </Text>
+            {activeQualifierSession.handoverReason ? (
+              <Text style={font.small}>{activeQualifierSession.handoverReason}</Text>
+            ) : null}
+            {activeQualifierSession.status === "active" ? (
+              <Button
+                label="Take Over"
+                icon="check"
+                variant="primary"
+                loading={handoverQualifierMutation.isPending}
+                onPress={() => handoverQualifierMutation.mutate(activeQualifierSession.id)}
+                testID="contact-ai-qualifier-handover"
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        <View style={s.insetBlock} testID="contact-quick-log-activity">
+          <Text style={s.rowHeading}>Quick Log Activity</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
             {ACTIVITY_KINDS.map((k) => (
               <Chip
                 key={k.id}
@@ -1246,17 +1547,7 @@ export default function ContactScreen() {
               onChangeText={setActivitySummary}
               placeholder={`Log a ${activityKind} summary...`}
               placeholderTextColor={colors.subtle}
-              style={{
-                flex: 1,
-                minHeight: TOUCH,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                borderColor: colors.lineStrong,
-                backgroundColor: colors.bg,
-                color: colors.fg,
-                paddingHorizontal: space.md,
-                fontSize: 14.5,
-              }}
+              style={s.singleLineInput}
               testID="activity-log-input"
             />
             <Button
@@ -1269,97 +1560,11 @@ export default function ContactScreen() {
               testID="activity-log-submit"
             />
           </View>
-        </Card>
-      </View>
-
-      {/* AI SDR Co-Pilot 1-Tap Approval Card */}
-      {pendingDrafts.length > 0 || crmV2Ready ? (
-        <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-ai-copilot">
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-              AI SDR Co-Pilot
-            </Text>
-            {crmV2Ready && pendingDrafts.length === 0 ? (
-              <Button
-                label="Generate draft"
-                icon="sparkle"
-                variant="ghost"
-                loading={generateDraftMutation.isPending}
-                onPress={() => generateDraftMutation.mutate(c.phone ? "whatsapp" : "email")}
-                testID="ai-draft-generate"
-              />
-            ) : null}
-          </View>
-          {pendingDrafts.map((draft) => {
-            const edited = draftEdits[draft.id] ?? draft.body;
-            const slots = parseSlots(draft);
-            return (
-              <View key={draft.id} testID={`ai-draft-${draft.id}`}>
-                <Card style={{ gap: space.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs }}>
-                    <View style={{ flexDirection: "row", gap: space.xs }}>
-                      <Badge label={draft.channel.toUpperCase()} tone="brand" icon="sparkle" />
-                      <Badge label={draft.source === "ai" ? "AI Draft" : "Suggested"} tone="neutral" />
-                    </View>
-                    <Text style={font.tiny}>{timeAgo(draft.createdAt)}</Text>
-                  </View>
-                  <TextInput
-                    value={edited}
-                    onChangeText={(val) => setDraftEdits((prev) => ({ ...prev, [draft.id]: val }))}
-                    multiline
-                    accessibilityLabel="AI draft message"
-                    style={{
-                      minHeight: 76,
-                      borderRadius: radius.md,
-                      borderWidth: 1,
-                      borderColor: colors.lineStrong,
-                      backgroundColor: colors.bg,
-                      color: colors.fg,
-                      padding: space.sm,
-                      fontSize: 14.5,
-                      textAlignVertical: "top",
-                    }}
-                  />
-                  {slots.length > 0 ? (
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-                      {slots.map((slot) => (
-                        <Badge key={slot} label={slot} tone="neutral" icon="clock" />
-                      ))}
-                    </View>
-                  ) : null}
-                  <View style={{ flexDirection: "row", gap: space.sm }}>
-                    <Button
-                      label="Approve & Send"
-                      icon="check"
-                      variant="primary"
-                      loading={approveDraftMutation.isPending}
-                      onPress={() => approveDraftMutation.mutate({ draftId: draft.id, editedBody: edited })}
-                      style={{ flex: 1 }}
-                      testID={`ai-draft-approve-${draft.id}`}
-                    />
-                    <Button
-                      label="Dismiss"
-                      icon="x"
-                      variant="secondary"
-                      loading={dismissDraftMutation.isPending}
-                      onPress={() => dismissDraftMutation.mutate(draft.id)}
-                      testID={`ai-draft-dismiss-${draft.id}`}
-                    />
-                  </View>
-                </Card>
-              </View>
-            );
-          })}
         </View>
-      ) : null}
 
-      {/* 1-Tap Omnichannel Composer + Consent Badge + Post-Call Quick-Log */}
-      <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-outreach-composer">
-        <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-          Quick Outreach
-        </Text>
-        <Card style={{ gap: space.md }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={s.insetBlock} testID="contact-outreach-composer">
+          <Text style={s.rowHeading}>Direct Message</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
             {OUTREACH_CHANNELS.map((ch) => (
               <Chip
                 key={ch.id}
@@ -1373,8 +1578,7 @@ export default function ContactScreen() {
             ))}
           </ScrollView>
 
-          {/* Consent Badge Row */}
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+          <View style={s.blockHeaderRow}>
             <Badge
               icon="shield"
               label={
@@ -1404,17 +1608,13 @@ export default function ContactScreen() {
                   })
                 }
                 testID="contact-grant-consent"
-                style={({ pressed }) => ({
-                  minHeight: 32,
-                  paddingHorizontal: 10,
-                  borderRadius: radius.md,
-                  justifyContent: "center",
-                  alignItems: "center",
-                  backgroundColor: pressed ? colors.hover : colors.brandSoft,
-                  opacity: grantConsentMutation.isPending ? 0.6 : 1,
-                })}
+                style={({ pressed }) => [
+                  s.consentBtn,
+                  { backgroundColor: pressed ? colors.hover : colors.brandSoft },
+                  grantConsentMutation.isPending && { opacity: 0.6 },
+                ]}
               >
-                <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "600" }}>
+                <Text style={{ color: colors.brand, fontSize: 12.5, fontWeight: "600" }}>
                   {grantConsentMutation.isPending ? "Saving..." : "Grant consent"}
                 </Text>
               </Pressable>
@@ -1430,16 +1630,7 @@ export default function ContactScreen() {
               }}
               placeholder="Subject"
               placeholderTextColor={colors.subtle}
-              style={{
-                minHeight: TOUCH,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                borderColor: colors.lineStrong,
-                backgroundColor: colors.bg,
-                color: colors.fg,
-                paddingHorizontal: space.md,
-                fontSize: 15,
-              }}
+              style={s.singleLineInput}
               testID="outreach-subject"
             />
           ) : null}
@@ -1455,28 +1646,10 @@ export default function ContactScreen() {
                 multiline
                 placeholder="Type message with @clientName..."
                 placeholderTextColor={colors.subtle}
-                style={{
-                  minHeight: 80,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.lineStrong,
-                  backgroundColor: colors.bg,
-                  color: colors.fg,
-                  padding: space.sm,
-                  fontSize: 15,
-                  textAlignVertical: "top",
-                }}
+                style={s.multilineInput}
                 testID="outreach-body"
               />
-              <View
-                style={{
-                  backgroundColor: colors.elevated,
-                  borderRadius: radius.md,
-                  padding: space.sm,
-                  gap: 2,
-                }}
-                testID="outreach-preview"
-              >
+              <View style={s.previewWell} testID="outreach-preview">
                 <Text style={[font.tiny, { fontWeight: "600" }]}>Live merge preview</Text>
                 <Text style={font.small}>{livePreview}</Text>
               </View>
@@ -1500,111 +1673,41 @@ export default function ContactScreen() {
             onPress={() => sendOutreachMutation.mutate(c)}
             testID="outreach-send"
           />
-
-          {/* Post-Call Quick-Log */}
-          <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingTop: space.md, gap: space.sm }}>
-            <Text style={[font.small, { fontWeight: "600", color: colors.fg }]}>Post-Call Quick-Log</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
-              {CALL_OUTCOMES.map((o) => (
-                <Chip
-                  key={o.id}
-                  label={o.label}
-                  selected={callOutcome === o.id}
-                  onPress={() => setCallOutcome(o.id)}
-                />
-              ))}
-            </ScrollView>
-            <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
-              <TextInput
-                value={callNotes}
-                onChangeText={setCallNotes}
-                placeholder="Call note (optional)"
-                placeholderTextColor={colors.subtle}
-                style={{
-                  flex: 1,
-                  minHeight: TOUCH,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.lineStrong,
-                  backgroundColor: colors.bg,
-                  color: colors.fg,
-                  paddingHorizontal: space.md,
-                  fontSize: 14.5,
-                }}
-                testID="call-log-notes"
-              />
-              <Button
-                label="Log call"
-                icon="check"
-                variant="secondary"
-                loading={logCallMutation.isPending}
-                onPress={() => logCallMutation.mutate()}
-                testID="call-log-submit"
-              />
-            </View>
-          </View>
-        </Card>
-      </View>
-
-      {/* Tracked File Share & Page-Dwell Summary */}
-      {trackedViews.length > 0 || assets.length > 0 ? (
-        <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-tracked-views">
-          <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-            Tracked Content & Dwell
-          </Text>
-          {assets.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
-              {assets.slice(0, 8).map((asset) => (
-                <Button
-                  key={asset.id}
-                  label={`Share: ${asset.title}`}
-                  icon="link"
-                  variant="secondary"
-                  loading={shareAssetMutation.isPending}
-                  onPress={() => shareAssetMutation.mutate(asset.id)}
-                  testID={`share-asset-${asset.id}`}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
-          {trackedViews.map((v) => {
-            const pageEntries = Object.entries(v.pageDwellMs ?? {}).sort((a, b) => Number(a[0]) - Number(b[0]));
-            const maxPageMs = pageEntries.reduce((max, [, ms]) => Math.max(max, ms), 1);
-            return (
-              <View key={v.linkId} testID={`tracked-view-${v.linkId}`}>
-                <Card style={{ gap: space.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={1}>{v.assetTitle}</Text>
-                      <Text style={font.tiny}>
-                        {v.viewCount} {v.viewCount === 1 ? "view" : "views"} · {formatDwellSec(v.totalDwellMs)} total
-                        {v.lastViewedAt ? ` · ${timeAgo(v.lastViewedAt)}` : ""}
-                      </Text>
-                    </View>
-                    <Badge label={v.assetKind.toUpperCase()} tone={v.viewCount > 0 ? "ok" : "neutral"} icon="eye" />
-                  </View>
-                  {pageEntries.length > 0 ? (
-                    <View style={{ gap: 6 }}>
-                      {pageEntries.map(([pageNum, ms]) => {
-                        const pct = Math.max(8, Math.round((ms / maxPageMs) * 100));
-                        return (
-                          <View key={pageNum} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                            <Text style={[font.tiny, { width: 42 }]}>Page {pageNum}</Text>
-                            <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.elevated, overflow: "hidden" }}>
-                              <View style={{ width: `${pct}%`, height: "100%", backgroundColor: colors.brand }} />
-                            </View>
-                            <Text style={[font.tiny, { width: 46, textAlign: "right" }]}>{formatDwellSec(ms)}</Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                </Card>
-              </View>
-            );
-          })}
         </View>
-      ) : null}
+
+        {/* Post-Call Quick-Log */}
+        <View style={s.insetBlock}>
+          <Text style={s.rowHeading}>Post-Call Outcome</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {CALL_OUTCOMES.map((o) => (
+              <Chip
+                key={o.id}
+                label={o.label}
+                selected={callOutcome === o.id}
+                onPress={() => setCallOutcome(o.id)}
+              />
+            ))}
+          </ScrollView>
+          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+            <TextInput
+              value={callNotes}
+              onChangeText={setCallNotes}
+              placeholder="Call note (optional)"
+              placeholderTextColor={colors.subtle}
+              style={s.singleLineInput}
+              testID="call-log-notes"
+            />
+            <Button
+              label="Log call"
+              icon="check"
+              variant="secondary"
+              loading={logCallMutation.isPending}
+              onPress={() => logCallMutation.mutate()}
+              testID="call-log-submit"
+            />
+          </View>
+        </View>
+      </InsetGroup>
 
       {/* Maps Address Section (Preserves all existing testIDs and behavior) */}
       {maps ? (
@@ -1634,37 +1737,43 @@ export default function ContactScreen() {
         </InsetGroup>
       ) : null}
 
-      {/* Collapsible Raw Lead Payload & Attribution */}
+      {/* Collapsible Raw Lead Payload & Attribution (Collapsed by Default) */}
       {rawLeadEvents.length > 0 ? (
-        <View style={{ marginHorizontal: space.lg, gap: space.xs }} testID="contact-raw-lead-info">
+        <InsetGroup testID="contact-raw-lead-info">
           <Pressable
             onPress={() => setRawInfoExpanded((prev) => !prev)}
             accessibilityRole="button"
             accessibilityLabel="Toggle raw lead payload"
             testID="contact-raw-lead-toggle"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingVertical: space.xs,
-            }}
+            style={({ pressed }) => [s.rawToggleRow, pressed && { backgroundColor: colors.hover }]}
           >
-            <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
-              Raw Lead Info ({rawLeadEvents.length})
-            </Text>
-            <Icon name={rawInfoExpanded ? "chevron-up" : "chevron-down"} size={16} color={colors.subtle} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+              <Icon name="info" size={17} color={colors.muted} />
+              <Text style={s.rowHeading}>Raw Lead Info</Text>
+              <Text style={[font.tiny, s.tabular]}>({rawLeadEvents.length})</Text>
+            </View>
+            <Icon name={rawInfoExpanded ? "chevron-up" : "chevron-down"} size={17} color={colors.subtle} />
           </Pressable>
           {rawInfoExpanded ? (
-            <Card style={{ gap: space.sm }}>
-              {rawLeadEvents.slice(0, 3).map((ev) => {
+            <View style={s.rawBody}>
+              {rawLeadEvents.slice(0, 3).map((ev, idx) => {
                 const flatEntries = Object.entries(ev.payload ?? {})
                   .filter(([, val]) => val !== null && val !== undefined && typeof val !== "object")
                   .slice(0, 10);
                 return (
-                  <View key={ev.id} style={{ gap: 4, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View
+                    key={ev.id}
+                    style={[
+                      { gap: 4, paddingVertical: space.sm },
+                      idx < Math.min(rawLeadEvents.length, 3) - 1 && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: colors.line,
+                      },
+                    ]}
+                  >
+                    <View style={s.blockHeaderRow}>
                       <Badge label={humanLeadSource(ev.source)} tone="neutral" />
-                      <Text style={font.tiny}>{timeAgo(ev.receivedAt)}</Text>
+                      <Text style={[font.tiny, s.tabular]}>{timeAgo(ev.receivedAt)}</Text>
                     </View>
                     {ev.sourceRef ? <Text style={font.tiny}>Ref: {ev.sourceRef}</Text> : null}
                     {flatEntries.map(([k, val]) => (
@@ -1675,42 +1784,43 @@ export default function ContactScreen() {
                   </View>
                 );
               })}
-            </Card>
+            </View>
           ) : null}
-        </View>
+        </InsetGroup>
       ) : null}
 
-      {/* Canonical Timeline */}
+      {/* Chronological Activity Timeline */}
       {mergedTimeline.length > 0 ? (
         <InsetGroup header="Timeline" testID="contact-canonical-timeline">
-          {mergedTimeline.slice(0, 25).map((ev) => (
-            <GroupRow
-              key={ev.id}
-              icon={
-                ev.kind.includes("call")
-                  ? "smartphone"
-                  : ev.kind.includes("content")
-                    ? "eye"
-                    : ev.kind.includes("consent")
-                      ? "shield"
-                      : ev.kind.includes("email")
-                        ? "mail"
-                        : "activity"
-              }
-              tile={
-                ev.kind.includes("content")
-                  ? "orange"
-                  : ev.kind.includes("consent")
-                    ? "green"
-                    : ev.kind.includes("outreach")
-                      ? "blue"
-                      : "gray"
-              }
-              label={ev.title}
-              sub={ev.summary || null}
-              value={timeAgo(ev.occurredAt)}
-            />
-          ))}
+          <View style={s.timelineWrap}>
+            {mergedTimeline.slice(0, 25).map((ev, idx, arr) => {
+              const tint = timelineTintFor(ev.kind);
+              const isLast = idx === arr.length - 1;
+              return (
+                <View key={ev.id} style={s.timelineRow}>
+                  <View style={s.timelineRail}>
+                    <View style={[s.timelineNode, { backgroundColor: tint.bg }]}>
+                      <Icon name={timelineIconFor(ev.kind)} size={14} color={tint.fg} />
+                    </View>
+                    {!isLast ? <View style={s.timelineLine} /> : null}
+                  </View>
+                  <View style={[s.timelineBody, !isLast && s.timelineBodyBorder]}>
+                    <View style={s.blockHeaderRow}>
+                      <Text style={[font.body, { fontSize: 15, fontWeight: "600", flex: 1 }]} numberOfLines={1}>
+                        {ev.title}
+                      </Text>
+                      <Text style={[font.tiny, s.tabular]}>{timeAgo(ev.occurredAt)}</Text>
+                    </View>
+                    {ev.summary ? (
+                      <Text style={font.small} numberOfLines={3}>
+                        {ev.summary}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
         </InsetGroup>
       ) : null}
 
@@ -1722,17 +1832,7 @@ export default function ContactScreen() {
         onRequestClose={() => setQuickModalOpen(false)}
       >
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top || space.lg }} testID="quick-response-modal">
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingHorizontal: space.lg,
-              paddingBottom: space.md,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.line,
-            }}
-          >
+          <View style={s.modalHeader}>
             <View>
               <Text style={font.heading}>Quick Response</Text>
               <Text style={font.tiny}>Auto-merged for {display}</Text>
@@ -1741,7 +1841,7 @@ export default function ContactScreen() {
               onPress={() => setQuickModalOpen(false)}
               accessibilityRole="button"
               accessibilityLabel="Close Quick Response"
-              style={{ minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" }}
+              style={s.modalClose}
               testID="quick-response-close"
             >
               <Icon name="x" size={22} color={colors.fg} />
@@ -1771,77 +1871,68 @@ export default function ContactScreen() {
               templates.length === 0 ? (
                 <Text style={font.small}>No saved templates yet. Edit the message below to send right away.</Text>
               ) : (
-                <View style={{ gap: space.xs }}>
-                  {templates.map((tpl) => (
-                    <Pressable
-                      key={tpl.id}
-                      onPress={() => {
-                        setQuickBody(tpl.body);
-                        if (tpl.subject) setQuickSubject(tpl.subject);
-                        if (tpl.channel === "email") setQuickChannel("email");
-                        else if (tpl.channel === "sms") setQuickChannel("sms");
-                        else setQuickChannel("whatsapp_link");
-                      }}
-                      style={({ pressed }) => ({
-                        backgroundColor: pressed ? colors.hover : colors.surface,
-                        borderRadius: radius.md,
-                        borderWidth: 1,
-                        borderColor: colors.line,
-                        padding: space.md,
-                        gap: 4,
-                      })}
-                      testID={`qr-template-${tpl.id}`}
-                    >
-                      <Text style={[font.body, { fontWeight: "700" }]}>{tpl.title}</Text>
-                      <Text style={font.small} numberOfLines={2}>
-                        {renderClientMerge(tpl.body, display, c.email, c.phone || c.phoneE164)}
-                      </Text>
-                    </Pressable>
+                <View style={s.modalGroup}>
+                  {templates.map((tpl, idx) => (
+                    <View key={tpl.id}>
+                      <Pressable
+                        onPress={() => {
+                          setQuickBody(tpl.body);
+                          if (tpl.subject) setQuickSubject(tpl.subject);
+                          if (tpl.channel === "email") setQuickChannel("email");
+                          else if (tpl.channel === "sms") setQuickChannel("sms");
+                          else setQuickChannel("whatsapp_link");
+                        }}
+                        style={({ pressed }) => [s.modalRow, pressed && { backgroundColor: colors.hover }]}
+                        testID={`qr-template-${tpl.id}`}
+                      >
+                        <Text style={[font.body, { fontSize: 15.5, fontWeight: "600" }]}>{tpl.title}</Text>
+                        <Text style={font.small} numberOfLines={2}>
+                          {renderClientMerge(tpl.body, display, c.email, c.phone || c.phoneE164)}
+                        </Text>
+                      </Pressable>
+                      {idx < templates.length - 1 ? <View style={s.hairlineSep} /> : null}
+                    </View>
                   ))}
                 </View>
               )
             ) : assets.length === 0 ? (
               <Text style={font.small}>No tracked files or pages yet.</Text>
             ) : (
-              <View style={{ gap: space.xs }}>
-                {assets.map((asset) => {
+              <View style={s.modalGroup}>
+                {assets.map((asset, idx) => {
                   const active = quickAssetId === asset.id;
                   return (
-                    <Pressable
-                      key={asset.id}
-                      onPress={() => {
-                        setQuickAssetId(active ? null : asset.id);
-                        if (!active) {
-                          setQuickBody(`Hi @clientName, sharing "${asset.title}" for your review.`);
-                        }
-                      }}
-                      style={{
-                        backgroundColor: active ? colors.brandSoft : colors.surface,
-                        borderRadius: radius.md,
-                        borderWidth: 1,
-                        borderColor: active ? colors.brand : colors.line,
-                        padding: space.md,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: space.sm,
-                      }}
-                      testID={`qr-asset-${asset.id}`}
-                    >
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[font.body, { fontWeight: "700" }]}>{asset.title}</Text>
-                        <Text style={font.tiny}>
-                          {asset.kind === "pdf"
-                            ? asset.pageCount
-                              ? `PDF · ${asset.pageCount} pages`
-                              : "Tracked PDF"
-                            : asset.kind === "page"
-                              ? "Tracked Page"
-                              : "Tracked Link"}
-                        </Text>
-                      </View>
-                      <Badge label={active ? "Attached" : "Attach"} tone={active ? "brand" : "neutral"} />
-                    </Pressable>
+                    <View key={asset.id}>
+                      <Pressable
+                        onPress={() => {
+                          setQuickAssetId(active ? null : asset.id);
+                          if (!active) {
+                            setQuickBody(`Hi @clientName, sharing "${asset.title}" for your review.`);
+                          }
+                        }}
+                        style={({ pressed }) => [
+                          s.modalRowHorizontal,
+                          active && { backgroundColor: colors.brandSoft },
+                          pressed && !active && { backgroundColor: colors.hover },
+                        ]}
+                        testID={`qr-asset-${asset.id}`}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={[font.body, { fontSize: 15.5, fontWeight: "600" }]}>{asset.title}</Text>
+                          <Text style={[font.tiny, s.tabular]}>
+                            {asset.kind === "pdf"
+                              ? asset.pageCount
+                                ? `PDF · ${asset.pageCount} pages`
+                                : "Tracked PDF"
+                              : asset.kind === "page"
+                                ? "Tracked Page"
+                                : "Tracked Link"}
+                          </Text>
+                        </View>
+                        <Badge label={active ? "Attached" : "Attach"} tone={active ? "brand" : "neutral"} />
+                      </Pressable>
+                      {idx < assets.length - 1 ? <View style={s.hairlineSep} /> : null}
+                    </View>
                   );
                 })}
               </View>
@@ -1867,21 +1958,11 @@ export default function ContactScreen() {
               multiline
               placeholder="Write your quick response with @clientName..."
               placeholderTextColor={colors.subtle}
-              style={{
-                minHeight: 84,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                borderColor: colors.lineStrong,
-                backgroundColor: colors.surface,
-                color: colors.fg,
-                padding: space.sm,
-                fontSize: 15,
-                textAlignVertical: "top",
-              }}
+              style={s.multilineInput}
               testID="quick-response-body"
             />
 
-            <View style={{ backgroundColor: colors.elevated, borderRadius: radius.md, padding: space.sm, gap: 2 }}>
+            <View style={s.previewWell}>
               <Text style={[font.tiny, { fontWeight: "600" }]}>Live @clientName preview</Text>
               <Text style={font.small} testID="quick-response-preview">{quickLivePreview}</Text>
             </View>
@@ -1905,3 +1986,233 @@ export default function ContactScreen() {
     </ScrollView>
   );
 }
+
+const s = StyleSheet.create({
+  hero: {
+    alignItems: "center",
+    paddingHorizontal: space.lg,
+    gap: 6,
+  },
+  heroName: {
+    fontSize: 21,
+    fontWeight: "700",
+    color: colors.fg,
+    letterSpacing: -0.3,
+    textAlign: "center",
+    marginTop: 2,
+  },
+  heroSub: {
+    ...font.small,
+    color: colors.subtle,
+    textAlign: "center",
+  },
+  heroPills: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 2,
+  },
+  actionGrid: {
+    flexDirection: "row",
+    marginHorizontal: space.lg,
+    marginTop: space.md,
+    gap: space.sm,
+  },
+  actionTileCol: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: TOUCH + 20,
+    gap: 6,
+  },
+  actionCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  actionTileLabel: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: colors.muted,
+    textAlign: "center",
+  },
+  insetBlock: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    gap: space.sm,
+  },
+  blockHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  rowHeading: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: colors.fg,
+  },
+  notesView: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    gap: space.xs,
+  },
+  singleLineInput: {
+    flex: 1,
+    minHeight: TOUCH,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.bg,
+    color: colors.fg,
+    paddingHorizontal: space.md,
+    fontSize: 14.5,
+  },
+  multilineInput: {
+    minHeight: 80,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.bg,
+    color: colors.fg,
+    padding: space.sm,
+    fontSize: 14.5,
+    textAlignVertical: "top",
+  },
+  previewWell: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.md,
+    padding: space.sm,
+    gap: 2,
+  },
+  consentBtn: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  shareChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: colors.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
+  },
+  shareChipText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.fg,
+    maxWidth: 180,
+  },
+  dwellTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.elevated,
+    overflow: "hidden",
+  },
+  dwellFill: {
+    height: "100%",
+    backgroundColor: colors.brand,
+    borderRadius: 3,
+  },
+  rawToggleRow: {
+    minHeight: 50,
+    paddingHorizontal: space.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  rawBody: {
+    paddingHorizontal: space.lg,
+    paddingBottom: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  timelineWrap: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+  },
+  timelineRow: {
+    flexDirection: "row",
+    gap: space.md,
+  },
+  timelineRail: {
+    width: 28,
+    alignItems: "center",
+    paddingTop: 10,
+  },
+  timelineNode: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  timelineLine: {
+    width: StyleSheet.hairlineWidth,
+    flex: 1,
+    backgroundColor: colors.lineStrong,
+    marginTop: 4,
+  },
+  timelineBody: {
+    flex: 1,
+    paddingVertical: 10,
+    gap: 3,
+  },
+  timelineBodyBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: space.lg,
+    paddingBottom: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  modalClose: {
+    minWidth: TOUCH,
+    minHeight: TOUCH,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalGroup: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: "hidden",
+  },
+  modalRow: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.md,
+    gap: 3,
+  },
+  modalRowHorizontal: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  hairlineSep: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginLeft: space.md,
+  },
+  tabular: { fontVariant: ["tabular-nums"] },
+});

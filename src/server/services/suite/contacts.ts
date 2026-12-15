@@ -208,7 +208,7 @@ type CompanyRow = typeof companies.$inferSelect;
 
 export function presentContact(c: ContactRow, company?: Pick<CompanyRow, "id" | "name" | "domain"> | null) {
   return {
-    id: c.id, name: c.name, email: c.email, phone: c.phone, title: c.title, notes: c.notes, source: c.source,
+    id: c.id, name: c.name, displayName: c.displayName ?? null, email: c.email, phone: c.phone, title: c.title, notes: c.notes, source: c.source,
     company: company ? { id: company.id, name: company.name, domain: company.domain } : null, companyId: c.companyId,
     ownerUserId: c.ownerUserId ?? null,
     phoneE164: c.phoneE164 ?? null,
@@ -251,7 +251,7 @@ export async function listContacts(deps: Deps, orgId: string, q: { q?: string; c
   if (q.lastWithinDays) conds.push(sql`${contacts.lastContactAt} >= ${deps.now().getTime() - q.lastWithinDays * day}`);
   if (q.lastOlderThanDays) conds.push(sql`(${contacts.lastContactAt} is null or ${contacts.lastContactAt} < ${deps.now().getTime() - q.lastOlderThanDays * day})`);
   if (q.hasOpenDeal) conds.push(sql`exists (select 1 from ${deals} where ${deals.contactId} = ${contacts.id} and ${deals.deletedAt} is null and ${deals.stage} not in ('won','lost'))`);
-  if (q.q) conds.push(containsAny([contacts.name, contacts.email, contacts.phone, contacts.phoneE164], q.q));
+  if (q.q) conds.push(containsAny([contacts.name, contacts.displayName, contacts.email, contacts.phone, contacts.phoneE164], q.q));
   const limit = Math.max(1, Math.min(q.limit !== undefined && Number.isFinite(q.limit) ? Math.trunc(q.limit) : 100, 500));
   const offset = Math.max(0, q.offset !== undefined && Number.isFinite(q.offset) ? Math.trunc(q.offset) : 0);
   // One round trip for the page with its companies, and the count beside it.
@@ -332,7 +332,7 @@ async function assertOrgMember(deps: Deps, orgId: string, userId: string) {
   if (!m) throw new HttpError(422, "validation_failed", "That person is not in this workspace.");
 }
 
-export async function createContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; phone?: string; title?: string; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
+export async function createContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; displayName?: string | null; phone?: string; title?: string; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
   assertWritable(actor);
   const email = input.email.trim().toLowerCase();
   const exists = await deps.db.select({ id: contacts.id, deletedAt: contacts.deletedAt }).from(contacts).where(and(eq(contacts.orgId, actor.orgId), eq(contacts.email, email))).get();
@@ -341,25 +341,30 @@ export async function createContact(deps: Deps, actor: SuiteActor, input: { emai
   const companyId = input.companyId !== undefined ? input.companyId : await ensureCompany(deps, actor, email.split("@")[1] ?? "");
   const now = deps.now();
   const id = exists?.id ?? sortableId("con", now.getTime());
-  const values = { orgId: actor.orgId, companyId, ownerUserId: input.ownerUserId ?? null, name: input.name?.trim() ?? "", email, phone: input.phone ?? null, title: input.title ?? null, notes: input.notes ?? "", source: actor.agentId ? "agent" as const : "manual" as const, ...createdBy(actor), updatedAt: now, deletedAt: null };
+  const displayName = input.displayName?.trim() || null;
+  const values = { orgId: actor.orgId, companyId, ownerUserId: input.ownerUserId ?? null, name: input.name?.trim() ?? "", displayName, email, phone: input.phone ?? null, title: input.title ?? null, notes: input.notes ?? "", source: actor.agentId ? "agent" as const : "manual" as const, ...createdBy(actor), updatedAt: now, deletedAt: null };
   if (exists) await deps.db.update(contacts).set(values).where(eq(contacts.id, id));
   else await deps.db.insert(contacts).values({ id, ...values, createdAt: now });
-  await recordWrite(deps, actor, { entityType: "contact", entityId: id, op: "create", verb: "created", data: { email }, event: "contact.created", eventData: { id, email, name: values.name, companyId } });
+  await recordWrite(deps, actor, { entityType: "contact", entityId: id, op: "create", verb: "created", data: { email }, event: "contact.created", eventData: { id, email, name: values.name, displayName, companyId } });
   return (await contactsByIds(deps, actor.orgId, [id]))[0];
 }
 
-export async function updateContact(deps: Deps, actor: SuiteActor, idOrEmail: string, patch: { name?: string; phone?: string | null; title?: string | null; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
+export async function updateContact(deps: Deps, actor: SuiteActor, idOrEmail: string, patch: { name?: string; displayName?: string | null; phone?: string | null; title?: string | null; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
   assertWritable(actor);
   const c = await contactRow(deps, actor.orgId, idOrEmail);
   if (patch.companyId) { const co = await deps.db.select({ id: companies.id }).from(companies).where(and(eq(companies.id, patch.companyId), eq(companies.orgId, actor.orgId))).get(); if (!co) throw notFound("Company"); }
   if (patch.ownerUserId) await assertOrgMember(deps, actor.orgId, patch.ownerUserId);
-  await deps.db.update(contacts).set({ ...patch, updatedAt: deps.now(), version: c.version + 1 }).where(eq(contacts.id, c.id));
+  const normalizedPatch = {
+    ...patch,
+    ...(patch.displayName !== undefined ? { displayName: patch.displayName?.trim() || null } : {}),
+  };
+  await deps.db.update(contacts).set({ ...normalizedPatch, updatedAt: deps.now(), version: c.version + 1 }).where(eq(contacts.id, c.id));
   await recordWrite(deps, actor, { entityType: "contact", entityId: c.id, op: "update", version: c.version + 1, verb: "updated", data: { fields: Object.keys(patch) }, event: "contact.updated", eventData: { id: c.id, fields: Object.keys(patch) } });
   return (await contactsByIds(deps, actor.orgId, [c.id]))[0];
 }
 
 /** For agents: create the contact, or update it when the email is already known. */
-export async function upsertContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; phone?: string; title?: string; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
+export async function upsertContact(deps: Deps, actor: SuiteActor, input: { email: string; name?: string; displayName?: string | null; phone?: string; title?: string; notes?: string; companyId?: string | null; ownerUserId?: string | null }) {
   const id = await contactIdFor(deps, actor.orgId, input.email);
   if (!id) return createContact(deps, actor, input);
   const { email: _e, ...patch } = input;
@@ -413,6 +418,7 @@ export async function mergeContacts(deps: Deps, actor: SuiteActor, input: { prim
   const mergedNotes = [primary.notes.trim(), duplicate.notes.trim()].filter(Boolean).join("\n\n");
   await deps.db.update(contacts).set({
     name: primary.name || duplicate.name,
+    displayName: primary.displayName || duplicate.displayName || null,
     phone: primary.phone || duplicate.phone,
     title: primary.title || duplicate.title,
     companyId: primary.companyId || duplicate.companyId,

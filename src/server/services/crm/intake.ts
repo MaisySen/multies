@@ -55,7 +55,7 @@ function parseSkippedOffDuty(raw: string | null | undefined): string[] {
 export async function ingestLead(
   deps: Deps,
   orgId: string,
-  input: LeadIntakeInput,
+  input: LeadIntakeInput & { displayName?: string | null },
 ): Promise<LeadIntakeResult> {
   const source = input.source?.trim();
   const externalEventId = input.externalEventId?.trim();
@@ -161,12 +161,15 @@ export async function ingestLead(
           ? "manual"
           : "agent";
 
+  const displayName = input.displayName?.trim() || null;
+
   // Insert with canonicalContactId = "__pending__" so unique indexes on canonical
   // email / phoneE164 do not collide before runDeterministicDedupe resolves identity.
   await deps.db.insert(contacts).values({
     id: contactId,
     orgId,
     name: (input.name ?? "").trim(),
+    displayName,
     email,
     phone: input.phone?.trim() || phoneE164 || null,
     phoneE164,
@@ -221,6 +224,7 @@ export async function ingestLead(
     phoneE164,
     email,
     name: input.name,
+    displayName,
     notes: input.notes,
   });
 

@@ -1,6 +1,6 @@
 /**
  * Lazy-loaded heavy block components for Forms Engine v2:
- * SignatureBlock, SchedulerBlock, PaymentBlock, AddressBlock, AiClarifyBlock, AiFaqBlock.
+ * SignatureBlock, SchedulerBlock, PaymentBlock, AddressBlock, AiClarifyBlock, AiFaqBlock, MediaResponseBlock.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "@/web/lib/api";
@@ -13,8 +13,14 @@ import {
   IconCreditCard,
   IconHelp,
   IconMapPin,
+  IconMic,
   IconPenLine,
+  IconRotate,
   IconSparkle,
+  IconSquare,
+  IconTrash,
+  IconUpload,
+  IconVideo,
 } from "@/web/components/ui/icon";
 import { td7Access } from "../../forms-td7/public-td7";
 import type { FormBlockV2 } from "@/shared/form-engine-v2";
@@ -1312,6 +1318,531 @@ export function AiFaqBlock({
       {faqError && (
         <p role="alert" className="text-[12.5px] text-bad">
           {faqError}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ---------- MediaResponseBlock ---------- */
+
+export interface StoredMediaResponseValue {
+  id: string;
+  kind: "video" | "audio";
+  name: string;
+  url?: string;
+  durationSec?: number;
+  size?: number;
+}
+
+function parseMediaResponseValue(value: unknown): StoredMediaResponseValue | null {
+  if (!value) return null;
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const obj = value as Partial<StoredMediaResponseValue>;
+    if (typeof obj.id === "string" && obj.id.trim()) {
+      return {
+        id: obj.id,
+        kind: obj.kind === "audio" ? "audio" : "video",
+        name: typeof obj.name === "string" && obj.name ? obj.name : obj.id,
+        url: typeof obj.url === "string" ? obj.url : undefined,
+        durationSec: typeof obj.durationSec === "number" ? obj.durationSec : undefined,
+        size: typeof obj.size === "number" ? obj.size : undefined,
+      };
+    }
+  }
+  if (typeof value === "string" && value.trim()) {
+    const trimmed = value.trim();
+    const isAudio = /\.(mp3|wav|m4a|ogg|oga|webm-audio)$/i.test(trimmed);
+    return {
+      id: trimmed,
+      kind: isAudio ? "audio" : "video",
+      name: trimmed,
+      url: /^https?:\/\/|^\//i.test(trimmed) ? trimmed : undefined,
+    };
+  }
+  return null;
+}
+
+function formatTimerSeconds(totalSec: number): string {
+  const sec = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+}
+
+async function uploadMediaBlob(
+  slug: string,
+  blockId: string,
+  blob: Blob,
+  fileName: string,
+): Promise<{ id: string; name: string; size: number } | null> {
+  if (typeof fetch === "undefined") return null;
+  const headers: Record<string, string> = {
+    "x-multies-upload": "1",
+    "x-file-name": encodeURIComponent(fileName),
+    "content-type": "application/octet-stream",
+  };
+  const access = td7Access(slug);
+  if (access) headers["x-form-access"] = access;
+
+  const res = await fetch(
+    `/api/public/forms/${encodeURIComponent(slug)}/uploads?field=${encodeURIComponent(blockId)}`,
+    {
+      method: "POST",
+      headers,
+      body: blob,
+    },
+  );
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => null)) as { id?: string; name?: string; size?: number } | null;
+  if (!body?.id) return null;
+  return {
+    id: body.id,
+    name: body.name ?? fileName,
+    size: body.size ?? blob.size,
+  };
+}
+
+export function MediaResponseBlock({
+  slug,
+  block,
+  value,
+  onChange,
+  onBlur,
+  onFocus,
+  onUploadingChange,
+  disabled,
+  required,
+  error,
+  labelId,
+  describedBy,
+  accentColor,
+  accentTextColor,
+  previewMode,
+}: HeavyBlockCommonProps) {
+  const allowVideo = block.allowVideoAnswer !== false;
+  const allowAudio = block.allowAudioAnswer !== false || !allowVideo;
+  const defaultMode: "video" | "audio" = allowVideo ? "video" : "audio";
+
+  const stored = parseMediaResponseValue(value);
+  const [mode, setMode] = useState<"video" | "audio">(stored?.kind ?? defaultMode);
+  const [recording, setRecording] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [localPreviewKind, setLocalPreviewKind] = useState<"video" | "audio">(defaultMode);
+
+  const liveVideoRef = useRef<HTMLVideoElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const elapsedRef = useRef(0);
+
+  const canRecordInBrowser =
+    typeof window !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== "undefined";
+
+  const stopTracks = () => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track cleanup errors.
+        }
+      }
+      streamRef.current = null;
+    }
+    if (liveVideoRef.current) {
+      liveVideoRef.current.srcObject = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopTracks();
+      onUploadingChange?.(false);
+    };
+  }, [onUploadingChange]);
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
+
+  const setPreviewObjectUrl = (blob: Blob, kind: "video" | "audio") => {
+    setLocalPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(blob);
+    });
+    setLocalPreviewKind(kind);
+  };
+
+  const persistClip = async (blob: Blob, kind: "video" | "audio", fileName: string, durationSec?: number) => {
+    setPreviewObjectUrl(blob, kind);
+    const isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    if (previewMode || !isOnline) {
+      onChange({
+        id: `preview_${kind}_${Date.now()}`,
+        kind,
+        name: fileName,
+        durationSec,
+        size: blob.size,
+      } satisfies StoredMediaResponseValue);
+      onBlur?.();
+      return;
+    }
+
+    setUploading(true);
+    onUploadingChange?.(true);
+    setMediaError(null);
+    try {
+      const uploaded = await uploadMediaBlob(slug, block.id, blob, fileName);
+      if (uploaded) {
+        onChange({
+          id: uploaded.id,
+          kind,
+          name: uploaded.name,
+          url: `/api/public/forms/${encodeURIComponent(slug)}/uploads/${encodeURIComponent(uploaded.id)}`,
+          durationSec,
+          size: uploaded.size,
+        } satisfies StoredMediaResponseValue);
+      } else {
+        setMediaError("Could not upload your clip. Try recording or uploading again.");
+      }
+    } catch {
+      setMediaError("Upload failed. Check your connection and try again.");
+    } finally {
+      setUploading(false);
+      onUploadingChange?.(false);
+      onBlur?.();
+    }
+  };
+
+  const startRecording = async () => {
+    if (disabled || uploading || recording) return;
+    onFocus?.();
+    setMediaError(null);
+
+    if (!canRecordInBrowser) {
+      setMediaError("Camera or microphone recording is not available in this browser. Upload a clip instead.");
+      return;
+    }
+
+    try {
+      const constraints: MediaStreamConstraints =
+        mode === "video" ? { video: true, audio: true } : { audio: true, video: false };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      streamRef.current = stream;
+
+      if (mode === "video" && liveVideoRef.current) {
+        liveVideoRef.current.srcObject = stream;
+        void liveVideoRef.current.play().catch(() => {});
+      }
+
+      const preferredMime =
+        mode === "video"
+          ? ["video/webm;codecs=vp9,opus", "video/webm", "video/mp4"].find((m) =>
+              typeof MediaRecorder.isTypeSupported === "function" ? MediaRecorder.isTypeSupported(m) : false,
+            )
+          : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) =>
+              typeof MediaRecorder.isTypeSupported === "function" ? MediaRecorder.isTypeSupported(m) : false,
+            );
+
+      const recorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      elapsedRef.current = 0;
+      setElapsedSec(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      const activeKind = mode;
+      recorder.onstop = () => {
+        const duration = Math.max(1, elapsedRef.current);
+        const mime = recorder.mimeType || (activeKind === "video" ? "video/webm" : "audio/webm");
+        const ext = mime.includes("mp4") ? (activeKind === "video" ? "mp4" : "m4a") : "webm";
+        const blob = new Blob(chunksRef.current, { type: mime });
+        stopTracks();
+        setRecording(false);
+        if (blob.size > 0) {
+          void persistClip(blob, activeKind, `${activeKind}-response.${ext}`, duration);
+        }
+      };
+
+      recorder.start(250);
+      setRecording(true);
+      timerRef.current = window.setInterval(() => {
+        elapsedRef.current += 1;
+        setElapsedSec(elapsedRef.current);
+      }, 1000);
+    } catch {
+      stopTracks();
+      setRecording(false);
+      setMediaError(
+        mode === "video"
+          ? "Camera or microphone permission was denied. Allow access or upload a video file instead."
+          : "Microphone permission was denied. Allow access or upload an audio file instead.",
+      );
+    }
+  };
+
+  const stopRecording = () => {
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.stop();
+      } catch {
+        stopTracks();
+        setRecording(false);
+      }
+    } else {
+      stopTracks();
+      setRecording(false);
+    }
+  };
+
+  const handleFilePicked = (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || disabled || uploading) return;
+    onFocus?.();
+    const maxMb = Math.max(5, block.maxFileSizeMb ?? block.maxFileMb ?? 50);
+    if (file.size > maxMb * 1024 * 1024) {
+      setMediaError(`File exceeds the ${maxMb} MB limit.`);
+      return;
+    }
+    const kind: "video" | "audio" =
+      file.type.startsWith("audio/") || (!allowVideo && allowAudio) ? "audio" : "video";
+    setMode(kind);
+    void persistClip(file, kind, file.name);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const clearRecording = () => {
+    if (recording) stopRecording();
+    if (localPreviewUrl) {
+      URL.revokeObjectURL(localPreviewUrl);
+      setLocalPreviewUrl(null);
+    }
+    setMediaError(null);
+    setElapsedSec(0);
+    onChange("");
+  };
+
+  const acceptAttr =
+    allowVideo && allowAudio ? "video/*,audio/*" : allowVideo ? "video/*" : "audio/*";
+  const playbackUrl = localPreviewUrl || stored?.url || null;
+  const playbackKind = localPreviewUrl ? localPreviewKind : (stored?.kind ?? mode);
+
+  return (
+    <div
+      id={`field-${block.id}`}
+      aria-labelledby={labelId}
+      aria-describedby={describedBy}
+      aria-required={required || undefined}
+      aria-invalid={error ? true : undefined}
+      className="space-y-3 rounded-xl border border-line bg-surface p-4"
+      data-testid={`v2-media-response-${block.id}`}
+    >
+      {/* Mode toggle when both video and audio answers are enabled */}
+      {allowVideo && allowAudio && !stored && !recording && (
+        <div className="inline-flex rounded-lg border border-line bg-bg p-1" role="tablist" aria-label="Recording mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "video"}
+            disabled={disabled || uploading}
+            onClick={() => setMode("video")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              mode === "video" ? "shadow-xs" : "text-muted hover:text-fg"
+            }`}
+            style={
+              mode === "video"
+                ? { backgroundColor: accentColor, color: accentTextColor }
+                : undefined
+            }
+          >
+            <IconVideo className="h-4 w-4" aria-hidden="true" />
+            Video
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "audio"}
+            disabled={disabled || uploading}
+            onClick={() => setMode("audio")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              mode === "audio" ? "shadow-xs" : "text-muted hover:text-fg"
+            }`}
+            style={
+              mode === "audio"
+                ? { backgroundColor: accentColor, color: accentTextColor }
+                : undefined
+            }
+          >
+            <IconMic className="h-4 w-4" aria-hidden="true" />
+            Audio
+          </button>
+        </div>
+      )}
+
+      {/* Live recording viewfinder / meter */}
+      {recording && (
+        <div className="space-y-3">
+          {mode === "video" ? (
+            <div className="relative overflow-hidden rounded-xl border border-line bg-black">
+              <video
+                ref={liveVideoRef}
+                muted
+                playsInline
+                autoPlay
+                className="aspect-video w-full object-cover"
+              />
+              <div className="absolute start-3 top-3 inline-flex items-center gap-2 rounded-full bg-black/70 px-3 py-1 text-[12px] font-semibold tabular-nums text-white backdrop-blur-sm">
+                <span className="h-2 w-2 rounded-full bg-[#ef4444] animate-pulse motion-reduce:animate-none" />
+                REC {formatTimerSeconds(elapsedSec)}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-bg px-4 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#ef4444] animate-pulse motion-reduce:animate-none" />
+                <span className="text-[13.5px] font-medium">Recording audio</span>
+              </div>
+              <span className="font-mono text-[14px] font-semibold tabular-nums">
+                {formatTimerSeconds(elapsedSec)}
+              </span>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={stopRecording}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#dc2626] px-4 text-[13.5px] font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              data-testid={`v2-media-stop-${block.id}`}
+            >
+              <IconSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              Stop recording
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Recorded / uploaded playback preview */}
+      {!recording && stored && (
+        <div className="space-y-3">
+          {playbackUrl && playbackKind === "video" && (
+            <video
+              src={playbackUrl}
+              controls
+              playsInline
+              className="aspect-video w-full rounded-xl border border-line bg-black object-contain"
+            />
+          )}
+          {playbackUrl && playbackKind === "audio" && (
+            <audio src={playbackUrl} controls className="w-full" />
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ok-soft px-3 py-2 text-[13px] text-ok">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+              <IconCheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {stored.kind === "video" ? "Video response attached" : "Audio response attached"}
+                {stored.durationSec ? ` (${formatTimerSeconds(stored.durationSec)})` : ""}
+              </span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled || uploading}
+                onClick={clearRecording}
+              >
+                <IconRotate className="h-3.5 w-3.5" aria-hidden="true" />
+                Re-record
+              </Button>
+              <button
+                type="button"
+                disabled={disabled || uploading}
+                onClick={clearRecording}
+                aria-label="Remove recording"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <IconTrash className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Idle capture controls + upload fallback */}
+      {!recording && !stored && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {canRecordInBrowser && (
+              <button
+                type="button"
+                disabled={disabled || uploading}
+                onClick={() => void startRecording()}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-[13.5px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                style={{ backgroundColor: accentColor, color: accentTextColor }}
+                data-testid={`v2-media-record-${block.id}`}
+              >
+                {mode === "video" ? (
+                  <IconVideo className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <IconMic className="h-4 w-4" aria-hidden="true" />
+                )}
+                {uploading ? "Uploading..." : mode === "video" ? "Record video" : "Record audio"}
+              </button>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={acceptAttr}
+              disabled={disabled || uploading}
+              className="sr-only"
+              id={`media-upload-${block.id}`}
+              onChange={(e) => handleFilePicked(e.target.files)}
+            />
+            <label
+              htmlFor={`media-upload-${block.id}`}
+              className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-line bg-bg px-3.5 text-[13.5px] font-medium hover:bg-hover ${
+                disabled || uploading ? "pointer-events-none opacity-50" : ""
+              }`}
+              data-testid={`v2-media-upload-${block.id}`}
+            >
+              <IconUpload className="h-4 w-4" aria-hidden="true" />
+              {uploading ? "Uploading clip..." : "Upload clip"}
+            </label>
+          </div>
+          <p className="text-[12px] text-muted">
+            {canRecordInBrowser
+              ? `Record directly in your browser or upload an existing ${allowVideo && allowAudio ? "video or audio" : allowVideo ? "video" : "audio"} clip.`
+              : `Upload a ${allowVideo && allowAudio ? "video or audio" : allowVideo ? "video" : "audio"} clip from your device.`}
+          </p>
+        </div>
+      )}
+
+      {mediaError && (
+        <p role="alert" className="flex items-center gap-1.5 text-[12.5px] text-bad">
+          <IconAlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {mediaError}
         </p>
       )}
     </div>

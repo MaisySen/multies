@@ -101,12 +101,30 @@ async function loadAuthoritativeDefinition(deps: Deps, form: typeof forms.$infer
   return legacyFieldsToDefinitionV2(form.name, form.description, legacyFields);
 }
 
+export type FormPaymentInterval = "one_time" | "month" | "year";
+
+function normalizePaymentInterval(raw: string | null | undefined): FormPaymentInterval {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s === "month" || s === "monthly") return "month";
+  if (s === "year" || s === "yearly" || s === "annual") return "year";
+  return "one_time";
+}
+
 export async function createFormPaymentIntent(
   deps: Deps,
-  input: { formId: string; answers: Record<string, unknown>; hidden?: Record<string, string> },
+  input: {
+    formId: string;
+    answers: Record<string, unknown>;
+    hidden?: Record<string, string>;
+    paymentInterval?: "one_time" | "once" | "month" | "year";
+  },
 ): Promise<{
+  mode: "payment" | "subscription";
+  interval: FormPaymentInterval;
   paymentIntentId: string;
   clientSecret: string;
+  checkoutSessionId?: string;
+  checkoutUrl?: string;
   amountCents: number;
   currency: string;
   testMode: boolean;
@@ -130,6 +148,9 @@ export async function createFormPaymentIntent(
   const visibleSet = new Set(evaluated.visibleBlockIds);
   const payBlock = definition.blocks.find((b) => b.type === "payment" && visibleSet.has(b.id));
   const currency = (payBlock?.paymentCurrency || definition.settings.defaultCurrency || "AUD").trim().toUpperCase();
+  const interval = normalizePaymentInterval(input.paymentInterval ?? payBlock?.paymentInterval);
+  const isSubscription = interval === "month" || interval === "year";
+  const mode: "payment" | "subscription" = isSubscription ? "subscription" : "payment";
 
   const stripeSecretKey = deps.config.billing.stripeSecretKey;
   const formTestMode = Boolean(form.stripeTestMode);
@@ -139,12 +160,29 @@ export async function createFormPaymentIntent(
     throw new HttpError(409, "stripe_not_connected", "Connect a Stripe account before taking payments on this form.");
   }
 
-  // Deterministic/local test-mode PaymentIntent when running in form test mode without live Stripe credentials
+  // Deterministic/local test-mode session or PaymentIntent when running in form test mode without live Stripe credentials
   if (formTestMode && (!stripeSecretKey || !form.stripeAccountId)) {
     const token = randomToken(18).replace(/[^A-Za-z0-9]/g, "").slice(0, 24);
     const secretPart = randomToken(18).replace(/[^A-Za-z0-9]/g, "").slice(0, 24);
+    if (isSubscription) {
+      const checkoutSessionId = `cs_test_${token}`;
+      return {
+        mode,
+        interval,
+        paymentIntentId: checkoutSessionId,
+        clientSecret: `${checkoutSessionId}_secret_${secretPart}`,
+        checkoutSessionId,
+        checkoutUrl: `${deps.config.appUrl.replace(/\/+$/, "")}/f/${form.slug}?checkout=${checkoutSessionId}`,
+        amountCents,
+        currency,
+        testMode: true,
+        applicationFeeCents: 0,
+      };
+    }
     const paymentIntentId = `pi_test_${token}`;
     return {
+      mode,
+      interval,
       paymentIntentId,
       clientSecret: `${paymentIntentId}_secret_${secretPart}`,
       amountCents,
@@ -156,6 +194,62 @@ export async function createFormPaymentIntent(
 
   if (!stripeSecretKey) {
     throw new HttpError(409, "stripe_not_configured", "Stripe payments are not configured on this server.");
+  }
+
+  if (isSubscription) {
+    const origin = deps.config.appUrl.replace(/\/+$/, "");
+    const productName = (payBlock?.paymentLabel || payBlock?.label || form.name || "Subscription").trim().slice(0, 120);
+    const body = new URLSearchParams();
+    body.set("mode", "subscription");
+    body.set("line_items[0][price_data][currency]", currency.toLowerCase());
+    body.set("line_items[0][price_data][unit_amount]", String(amountCents));
+    body.set("line_items[0][price_data][recurring][interval]", interval);
+    body.set("line_items[0][price_data][product_data][name]", productName);
+    body.set("line_items[0][quantity]", "1");
+    body.set("subscription_data[application_fee_percent]", "0");
+    body.set("subscription_data[metadata][formId]", form.id);
+    body.set("subscription_data[metadata][orgId]", form.orgId);
+    body.set("metadata[formId]", form.id);
+    body.set("metadata[orgId]", form.orgId);
+    body.set("success_url", `${origin}/f/${form.slug}?payment=success&session_id={CHECKOUT_SESSION_ID}`);
+    body.set("cancel_url", `${origin}/f/${form.slug}?payment=cancelled`);
+
+    const res = await deps.fetch("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${stripeSecretKey}`,
+        "Stripe-Account": form.stripeAccountId!,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: body.toString(),
+    });
+
+    if (!res.ok) {
+      deps.log?.warn("forms.stripe_subscription_session_failed", { status: res.status, formId: form.id });
+      throw new HttpError(
+        502,
+        "stripe_error",
+        `Stripe could not create the subscription session (status ${res.status}).`,
+      );
+    }
+
+    const data = (await res.json()) as { id?: string; url?: string; client_secret?: string };
+    if (!data.id) {
+      throw new HttpError(502, "stripe_error", "Stripe returned an incomplete checkout session response.");
+    }
+
+    return {
+      mode,
+      interval,
+      paymentIntentId: data.id,
+      clientSecret: data.client_secret ?? "",
+      checkoutSessionId: data.id,
+      checkoutUrl: data.url,
+      amountCents,
+      currency,
+      testMode: effectiveTestMode,
+      applicationFeeCents: 0,
+    };
   }
 
   const body = new URLSearchParams();
@@ -191,6 +285,8 @@ export async function createFormPaymentIntent(
   }
 
   return {
+    mode,
+    interval,
     paymentIntentId: data.id,
     clientSecret: data.client_secret,
     amountCents,
@@ -279,7 +375,7 @@ export async function reconcileStripeConnectWebhook(
 
   const eventType = event.type ?? "";
   let nextStatus: "paid" | "failed" | "refunded" | null = null;
-  if (eventType === "payment_intent.succeeded") nextStatus = "paid";
+  if (eventType === "payment_intent.succeeded" || eventType === "checkout.session.completed") nextStatus = "paid";
   else if (eventType === "payment_intent.payment_failed" || eventType === "payment_intent.canceled") nextStatus = "failed";
   else if (eventType === "charge.refunded") nextStatus = "refunded";
 

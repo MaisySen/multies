@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
 import {
   contacts,
@@ -121,16 +121,166 @@ export function isPreviewBotUserAgent(
 
 interface ContactPlaceholderValues {
   name: string;
+  displayName: string;
   email: string;
   phone: string;
 }
 
 function interpolateString(text: string, values: ContactPlaceholderValues): string {
+  const greeting = values.displayName || values.name || "there";
   return text
-    .replace(/@clientName\b/gi, values.name)
+    .replace(/@clientName\b/gi, greeting)
+    .replace(/\{\{\s*clientName\s*\}\}/gi, greeting)
+    .replace(/\{\{\s*contact\.displayName\s*\}\}/gi, greeting)
     .replace(/\{\{\s*contact\.name\s*\}\}/gi, values.name)
     .replace(/\{\{\s*contact\.email\s*\}\}/gi, values.email)
     .replace(/\{\{\s*contact\.phone\s*\}\}/gi, values.phone);
+}
+
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * Extracts and validates an 11-character YouTube video ID from a raw ID or YouTube URL.
+ */
+export function extractYoutubeVideoId(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (YOUTUBE_ID_RE.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "youtu.be") {
+      const candidate = parsed.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
+      return YOUTUBE_ID_RE.test(candidate) ? candidate : null;
+    }
+    if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+      const v = parsed.searchParams.get("v");
+      if (v && YOUTUBE_ID_RE.test(v)) return v;
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        (parts[0] === "embed" || parts[0] === "shorts" || parts[0] === "live" || parts[0] === "v") &&
+        YOUTUBE_ID_RE.test(parts[1]!)
+      ) {
+        return parts[1]!;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sanitizes and normalizes Micro-Page blocks, including safe `youtube` and `map` embeds.
+ */
+export function sanitizePageBlocks(
+  blocks: Array<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  return blocks.map((raw) => {
+    const type = typeof raw.type === "string" ? raw.type.trim().toLowerCase() : "";
+
+    if (type === "youtube") {
+      const candidate =
+        (typeof raw.videoId === "string" && raw.videoId.trim()) ||
+        (typeof raw.url === "string" && raw.url.trim()) ||
+        (typeof raw.embedUrl === "string" && raw.embedUrl.trim()) ||
+        "";
+      const videoId = extractYoutubeVideoId(candidate);
+      if (!videoId) {
+        throw badRequest("YouTube block requires a valid YouTube video ID or URL.");
+      }
+      const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 200) : undefined;
+      const caption = typeof raw.caption === "string" ? raw.caption.trim().slice(0, 500) : undefined;
+      return {
+        ...raw,
+        type: "youtube",
+        videoId,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+        watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        ...(title !== undefined ? { title } : {}),
+        ...(caption !== undefined ? { caption } : {}),
+      };
+    }
+
+    if (type === "map") {
+      const address = typeof raw.address === "string" ? raw.address.trim().slice(0, 400) : "";
+      const label = typeof raw.label === "string" ? raw.label.trim().slice(0, 200) : undefined;
+      const latRaw = typeof raw.lat === "number" ? raw.lat : typeof raw.lat === "string" && raw.lat.trim() !== "" ? Number(raw.lat) : NaN;
+      const lngRaw = typeof raw.lng === "number" ? raw.lng : typeof raw.lng === "string" && raw.lng.trim() !== "" ? Number(raw.lng) : NaN;
+      const hasCoords =
+        Number.isFinite(latRaw) &&
+        Number.isFinite(lngRaw) &&
+        latRaw >= -90 &&
+        latRaw <= 90 &&
+        lngRaw >= -180 &&
+        lngRaw <= 180;
+
+      if (!address && !hasCoords) {
+        throw badRequest("Map block requires an address or valid latitude and longitude.");
+      }
+
+      const zoomRaw = typeof raw.zoom === "number" ? raw.zoom : Number(raw.zoom);
+      const zoom = Number.isFinite(zoomRaw) ? Math.min(20, Math.max(1, Math.round(zoomRaw))) : 15;
+      const provider = raw.provider === "osm" ? "osm" : "google";
+
+      let embedUrl: string;
+      let googleMapsUrl: string;
+      let osmEmbedUrl: string | undefined;
+
+      if (hasCoords) {
+        const lat = Math.round(latRaw * 1_000_000) / 1_000_000;
+        const lng = Math.round(lngRaw * 1_000_000) / 1_000_000;
+        const delta = Math.max(0.002, 0.36 / Math.pow(2, Math.max(0, zoom - 10)));
+        const minLng = Math.max(-180, lng - delta).toFixed(6);
+        const minLat = Math.max(-90, lat - delta).toFixed(6);
+        const maxLng = Math.min(180, lng + delta).toFixed(6);
+        const maxLat = Math.min(90, lat + delta).toFixed(6);
+        osmEmbedUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${minLng}%2C${minLat}%2C${maxLng}%2C${maxLat}&layer=mapnik&marker=${lat}%2C${lng}`;
+        const coordQuery = `${lat},${lng}`;
+        googleMapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(coordQuery)}&z=${zoom}`;
+        embedUrl =
+          provider === "osm"
+            ? osmEmbedUrl
+            : `https://maps.google.com/maps?q=${encodeURIComponent(coordQuery)}&z=${zoom}&output=embed`;
+
+        return {
+          ...raw,
+          type: "map",
+          provider,
+          address: address || null,
+          ...(label !== undefined ? { label } : {}),
+          lat,
+          lng,
+          zoom,
+          embedUrl,
+          googleMapsUrl,
+          osmEmbedUrl,
+        };
+      }
+
+      googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+      embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(address)}&z=${zoom}&output=embed`;
+      const osmSearchUrl = `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`;
+
+      return {
+        ...raw,
+        type: "map",
+        provider,
+        address,
+        ...(label !== undefined ? { label } : {}),
+        lat: null,
+        lng: null,
+        zoom,
+        embedUrl,
+        googleMapsUrl,
+        osmSearchUrl,
+      };
+    }
+
+    return raw;
+  });
 }
 
 function interpolateValue(value: unknown, values: ContactPlaceholderValues): unknown {
@@ -434,6 +584,7 @@ export async function createTrackedAsset(
   input: {
     orgId: string;
     folderId?: string | null;
+    subteamId?: string | null;
     kind: TrackedAssetKind;
     title: string;
     description?: string;
@@ -451,6 +602,7 @@ export async function createTrackedAsset(
     throw badRequest("Asset title is required.");
   }
 
+  const sanitizedBlocks = input.pageBlocks ? sanitizePageBlocks(input.pageBlocks) : null;
   const now = deps.now();
   const id = newId("ast");
 
@@ -458,6 +610,7 @@ export async function createTrackedAsset(
     id,
     orgId: input.orgId,
     folderId: input.folderId ?? null,
+    subteamId: input.subteamId?.trim() || null,
     kind: input.kind,
     title,
     description: input.description ?? "",
@@ -468,7 +621,7 @@ export async function createTrackedAsset(
       typeof input.pageCount === "number" && Number.isFinite(input.pageCount)
         ? Math.max(1, Math.floor(input.pageCount))
         : null,
-    pageBlocksJson: input.pageBlocks ? JSON.stringify(input.pageBlocks) : null,
+    pageBlocksJson: sanitizedBlocks ? JSON.stringify(sanitizedBlocks) : null,
     externalUrl: input.externalUrl ?? null,
     createdBy: input.createdBy ?? null,
     createdAt: now,
@@ -481,8 +634,16 @@ export async function createTrackedAsset(
 export async function listTrackedAssets(
   deps: Deps,
   orgId: string,
-  kind?: TrackedAssetKind,
+  filter?:
+    | TrackedAssetKind
+    | { kind?: TrackedAssetKind; subteamId?: string | null },
 ): Promise<Array<typeof crmTrackedAssets.$inferSelect>> {
+  const kind = typeof filter === "string" ? filter : filter?.kind;
+  const subteamId =
+    typeof filter === "object" && filter !== null
+      ? filter.subteamId?.trim() || undefined
+      : undefined;
+
   return deps.db
     .select()
     .from(crmTrackedAssets)
@@ -490,6 +651,12 @@ export async function listTrackedAssets(
       and(
         eq(crmTrackedAssets.orgId, orgId),
         kind ? eq(crmTrackedAssets.kind, kind) : undefined,
+        subteamId
+          ? or(
+              eq(crmTrackedAssets.subteamId, subteamId),
+              isNull(crmTrackedAssets.subteamId),
+            )
+          : undefined,
       ),
     )
     .orderBy(desc(crmTrackedAssets.createdAt));
@@ -501,6 +668,7 @@ export async function updateTrackedAsset(
   assetId: string,
   patch: {
     folderId?: string | null;
+    subteamId?: string | null;
     title?: string;
     description?: string;
     fileKey?: string | null;
@@ -526,11 +694,22 @@ export async function updateTrackedAsset(
     throw badRequest("Asset title is required.");
   }
 
+  const sanitizedBlocks =
+    patch.pageBlocks !== undefined
+      ? patch.pageBlocks
+        ? sanitizePageBlocks(patch.pageBlocks)
+        : null
+      : undefined;
+
   const now = deps.now();
   const updates = {
     title: nextTitle,
     description: patch.description !== undefined ? patch.description : existing.description,
     folderId: patch.folderId !== undefined ? patch.folderId : existing.folderId,
+    subteamId:
+      patch.subteamId !== undefined
+        ? patch.subteamId?.trim() || null
+        : existing.subteamId,
     fileKey: patch.fileKey !== undefined ? patch.fileKey : existing.fileKey,
     fileName: patch.fileName !== undefined ? patch.fileName : existing.fileName,
     mimeType: patch.mimeType !== undefined ? patch.mimeType : existing.mimeType,
@@ -541,9 +720,9 @@ export async function updateTrackedAsset(
           : null
         : existing.pageCount,
     pageBlocksJson:
-      patch.pageBlocks !== undefined
-        ? patch.pageBlocks
-          ? JSON.stringify(patch.pageBlocks)
+      sanitizedBlocks !== undefined
+        ? sanitizedBlocks
+          ? JSON.stringify(sanitizedBlocks)
           : null
         : existing.pageBlocksJson,
     externalUrl: patch.externalUrl !== undefined ? patch.externalUrl : existing.externalUrl,
@@ -909,6 +1088,7 @@ export async function openTrackedLink(
   pageBlocks: Array<Record<string, unknown>>;
   externalUrl: string | null;
   contactName: string;
+  contactDisplayName: string | null;
   viewCount: number;
   repCard: TrackedRepCard;
 }> {
@@ -1001,6 +1181,7 @@ export async function openTrackedLink(
 
   const placeholderValues: ContactPlaceholderValues = {
     name: (contact.name ?? "").trim(),
+    displayName: (contact.displayName ?? "").trim(),
     email: (contact.email ?? "").trim(),
     phone: (contact.phone ?? contact.phoneE164 ?? "").trim(),
   };
@@ -1008,9 +1189,20 @@ export async function openTrackedLink(
   const renderedTitle = interpolateString(asset.title, placeholderValues);
   const renderedDescription = interpolateString(asset.description, placeholderValues);
   const rawBlocks = parsePageBlocks(asset.pageBlocksJson);
-  const renderedBlocks = rawBlocks.map(
+  const interpolatedBlocks = rawBlocks.map(
     (block) => interpolateValue(block, placeholderValues) as Record<string, unknown>,
   );
+  const renderedBlocks = interpolatedBlocks.map((block) => {
+    const type = typeof block.type === "string" ? block.type.trim().toLowerCase() : "";
+    if (type === "youtube" || type === "map") {
+      try {
+        return sanitizePageBlocks([block])[0] ?? block;
+      } catch {
+        return block;
+      }
+    }
+    return block;
+  });
 
   const sessionId =
     input.sessionId && input.sessionId.trim().length > 0
@@ -1037,6 +1229,7 @@ export async function openTrackedLink(
       pageBlocks: renderedBlocks,
       externalUrl: asset.externalUrl,
       contactName: contact.name,
+      contactDisplayName: contact.displayName ?? null,
       viewCount: link.viewCount,
       repCard,
     };
@@ -1133,6 +1326,7 @@ export async function openTrackedLink(
     pageBlocks: renderedBlocks,
     externalUrl: asset.externalUrl,
     contactName: contact.name,
+    contactDisplayName: contact.displayName ?? null,
     viewCount: link.viewCount + 1,
     repCard,
   };

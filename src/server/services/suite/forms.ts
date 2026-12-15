@@ -300,6 +300,11 @@ export interface SubmitMeta {
   td7?: { access?: unknown; resume?: unknown };
   /** Forms v2 password when the form is password-protected. */
   password?: string;
+  /** Forms v3: visitor HTTP headers for 6-dimension analytics, human flag, and partial completion cancellation. */
+  headers?: { userAgent?: string | null; acceptLanguage?: string | null; referer?: string | null; country?: string | null };
+  isHuman?: boolean;
+  isSimulator?: boolean;
+  partialId?: string;
 }
 
 function cleanHiddenVal(v: unknown): string {
@@ -664,6 +669,21 @@ async function saveSubmission(
   for (const [k, v] of Object.entries(hidden)) {
     if (k.toLowerCase().startsWith("utm_") && v) utm[k] = v;
   }
+  const { detectIsHuman, parseVisitorAnalyticsMeta, signSubmissionShareToken } = await import("../forms/analytics");
+  const analyticsMeta = parseVisitorAnalyticsMeta({
+    headers: meta.headers,
+    utm,
+    hidden,
+    fallbackLocale: f.locale,
+  });
+  const isHuman = detectIsHuman({
+    userAgent: meta.headers?.userAgent,
+    honeypot: meta.honeypot,
+    elapsedMs: meta.elapsedMs,
+    isSimulator: meta.isSimulator,
+    explicitIsHuman: meta.isHuman,
+  });
+  const shareToken = await signSubmissionShareToken(deps, f.orgId, f.id, sid).catch(() => null);
   const payment = v2Def && v2Eval ? extractPaymentInfo(v2Def, storedAnswers, v2Eval) : null;
   const metaJson = Object.keys(hidden).length ? JSON.stringify({ hidden }) : (extras as { meta?: string | null }).meta ?? null;
 
@@ -672,6 +692,8 @@ async function saveSubmission(
       id: sid, orgId: f.orgId, formId: f.id, data: JSON.stringify(storedAnswers),
       entityType: entity?.type ?? null, entityId: entity?.id ?? null, ipHash, createdAt: now, ...extras,
       ...(metaJson ? { meta: metaJson } : {}),
+      analyticsMetaJson: JSON.stringify(analyticsMeta),
+      isHuman,
       ...(v2Eval ? {
         version: f.publishedVersion || f.draftVersion || 1,
         score: v2Eval.score,
@@ -689,6 +711,18 @@ async function saveSubmission(
     ...(ctx.reserved ? [] : [deps.db.update(forms).set({ submitCount: sql`${forms.submitCount} + 1`, lastSubmitAt: now }).where(eq(forms.id, f.id))]),
   ]);
   if (ctx.td7) await td7Completed(deps, f, meta.td7?.resume); // TD7: completion count; the saved part is removed
+  const submittedEmail = emailField ? stringAnswers[emailField.id] : null;
+  const resumePartialId =
+    meta.partialId ??
+    (typeof meta.td7?.resume === "string" && meta.td7.resume.includes(".") ? meta.td7.resume.split(".")[0] : null);
+  if (submittedEmail || resumePartialId) {
+    const { cancelPartialFormReminders } = await import("../forms/notifications");
+    await cancelPartialFormReminders(deps, {
+      formId: f.id,
+      partialId: resumePartialId,
+      email: submittedEmail,
+    }).catch(() => undefined);
+  }
   await recordWrite(deps, system, { entityType: "form", entityId: f.id, op: "update", verb: "form.submitted", data: { submissionId: sid, entity },
     event: "form.submitted", eventData: { formId: f.id, form: f.name, submissionId: sid, answers: storedAnswers, created: entity } });
   // R90: flows on "a form is sent".
@@ -697,11 +731,12 @@ async function saveSubmission(
   let v2Actions: import("../forms/actions").ActionExecutionResult[] | undefined;
   const pdfUrl = pdfToken ? `${deps.config.appUrl}/api/public/forms/pdf/${encodeURIComponent(pdfToken)}` : undefined;
   if (v2Def && v2Eval) {
+    const { executePostSubmitActions } = await import("../forms/actions");
+    const executed = await executePostSubmitActions(deps, {
+      orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers: storedAnswers, hidden, evaluated: v2Eval,
+    });
     if (v2Def.actions?.length) {
-      const { executePostSubmitActions } = await import("../forms/actions");
-      v2Actions = await executePostSubmitActions(deps, {
-        orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers: storedAnswers, hidden, evaluated: v2Eval,
-      });
+      v2Actions = executed;
     }
     const { queueFormNotificationsV2 } = await import("../forms/notifications");
     await queueFormNotificationsV2(deps, {
@@ -738,6 +773,7 @@ async function saveSubmission(
       : f.successMessage;
   return {
     ...thanks,
+    submissionId: sid,
     message,
     created: entity,
     ...(v2Eval ? {
@@ -745,6 +781,7 @@ async function saveSubmission(
       outcome: v2Eval.outcome,
       redirectUrl: v2Eval.redirectUrl,
       ...(pdfUrl ? { pdfUrl } : {}),
+      ...(shareToken ? { shareToken } : {}),
       ...(v2Actions ? { actions: v2Actions } : {}),
     } : {}),
   };

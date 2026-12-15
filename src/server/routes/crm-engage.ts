@@ -49,7 +49,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context";
-import { notFound } from "../lib/errors";
+import { HttpError, notFound, zodToHttp } from "../lib/errors";
 import { parseBody, requireAuth } from "../middleware";
 import { flagOnNow } from "../services/console/flag-gate";
 import {
@@ -58,6 +58,23 @@ import {
   generateLeadAiDraft,
   listPendingAiDrafts,
 } from "../services/crm/ai-copilot";
+import {
+  getQualifierSession,
+  handoverQualifierSession,
+  listQualifierSessions,
+  replyToQualifierSession,
+  startQualifierSession,
+  type QualifierSessionStatus,
+} from "../services/crm/ai-qualifier";
+import {
+  createCampaign,
+  deleteCampaign,
+  launchCampaign,
+  listCampaignRecipients,
+  listCampaigns,
+  updateCampaign,
+  updateCampaignRecipientStatus,
+} from "../services/crm/campaigns";
 import {
   advanceDialerSession,
   createDialerSession,
@@ -151,6 +168,11 @@ const UpdateSequenceBody = z.object({
 
 const EnrollBody = z.object({
   contactId: z.string().trim().min(1).max(80),
+  startAt: z
+    .union([z.number().finite(), z.string().trim().min(1).max(80)])
+    .nullable()
+    .optional(),
+  delayHours: z.number().min(0).max(24 * 365).nullable().optional(),
 });
 
 const ReplyStopBody = z.object({
@@ -185,6 +207,7 @@ const UpdateTemplateBody = z.object({
 
 const AssetBody = z.object({
   folderId: z.string().max(80).nullable().optional(),
+  subteamId: z.string().max(80).nullable().optional(),
   kind: z.enum(["pdf", "page", "link"]),
   title: z.string().trim().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -198,6 +221,7 @@ const AssetBody = z.object({
 
 const UpdateAssetBody = z.object({
   folderId: z.string().max(80).nullable().optional(),
+  subteamId: z.string().max(80).nullable().optional(),
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(2000).optional(),
   fileKey: z.string().max(500).nullable().optional(),
@@ -270,6 +294,71 @@ const BeaconBody = z.object({
   page: z.coerce.number().int().min(1).max(5000).default(1),
   deltaMs: z.coerce.number().min(0).max(3_600_000),
 });
+
+const CreateCampaignBody = z.object({
+  name: z.string().trim().min(1).max(160),
+  channel: z.enum(["whatsapp_cloud", "whatsapp_link", "email", "sms"]).optional(),
+  templateId: z.string().max(80).nullable().optional(),
+  metaTemplateName: z.string().max(160).nullable().optional(),
+  bodyTemplate: z.string().max(20_000).optional(),
+  assetId: z.string().max(80).nullable().optional(),
+  scheduledAt: z
+    .union([z.number().finite(), z.string().trim().min(1).max(80)])
+    .nullable()
+    .optional(),
+  contactIds: z.array(z.string().trim().min(1).max(80)).max(500).optional(),
+  groupId: z.string().max(80).nullable().optional(),
+  leadStatus: z.string().max(64).nullable().optional(),
+});
+
+const UpdateCampaignBody = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
+  channel: z.enum(["whatsapp_cloud", "whatsapp_link", "email", "sms"]).optional(),
+  templateId: z.string().max(80).nullable().optional(),
+  metaTemplateName: z.string().max(160).nullable().optional(),
+  bodyTemplate: z.string().max(20_000).optional(),
+  assetId: z.string().max(80).nullable().optional(),
+  scheduledAt: z
+    .union([z.number().finite(), z.string().trim().min(1).max(80)])
+    .nullable()
+    .optional(),
+  status: z.enum(["draft", "scheduled", "cancelled"]).optional(),
+  contactIds: z.array(z.string().trim().min(1).max(80)).max(500).optional(),
+  groupId: z.string().max(80).nullable().optional(),
+  leadStatus: z.string().max(64).nullable().optional(),
+});
+
+const LaunchCampaignBody = z.object({
+  immediate: z.boolean().optional(),
+});
+
+const RecipientStatusBody = z.object({
+  status: z.enum(["delivered", "read", "replied", "failed"]),
+  error: z.string().max(500).nullable().optional(),
+});
+
+const StartQualifierBody = z.object({
+  contactId: z.string().trim().min(1).max(80),
+  channel: z.enum(["whatsapp", "email", "web"]).optional(),
+  maxTurns: z.number().int().min(1).max(20).optional(),
+  questions: z.array(z.string().trim().min(1).max(240)).max(10).optional(),
+});
+
+const ReplyQualifierBody = z.object({
+  message: z.string().trim().min(1).max(4000),
+});
+
+const HandoverQualifierBody = z.object({
+  reason: z.string().max(400).optional(),
+  assignToUserId: z.string().max(80).nullable().optional(),
+});
+
+const QUALIFIER_STATUSES = new Set<QualifierSessionStatus>([
+  "active",
+  "handed_over",
+  "completed",
+  "budget_exhausted",
+]);
 
 const TEMPLATE_CHANNELS = new Set<MessageTemplateChannel>([
   "whatsapp",
@@ -351,6 +440,8 @@ export function crmEngageRoutes(): Hono<AppEnv> {
       sequenceId: c.req.param("id"),
       contactId: body.contactId,
       enrolledBy: c.var.auth.userId,
+      startAt: body.startAt,
+      delayHours: body.delayHours,
     });
     return c.json(res, 201);
   });
@@ -476,7 +567,11 @@ export function crmEngageRoutes(): Hono<AppEnv> {
       rawKind && ASSET_KINDS.has(rawKind as TrackedAssetKind)
         ? (rawKind as TrackedAssetKind)
         : undefined;
-    const assets = await listTrackedAssets(c.var.deps, c.var.auth.orgId, kind);
+    const subteamId = c.req.query("subteamId")?.trim() || undefined;
+    const assets = await listTrackedAssets(c.var.deps, c.var.auth.orgId, {
+      kind,
+      subteamId,
+    });
     return c.json({ assets });
   });
   app.post("/assets/upload", async (c) => {
@@ -675,6 +770,147 @@ export function crmEngageRoutes(): Hono<AppEnv> {
       c.var.auth.orgId,
       c.req.param("id"),
     );
+    return c.json(res);
+  });
+
+  // Scheduled WABA Broadcast Campaigns
+  app.get("/campaigns", async (c) => {
+    const campaigns = await listCampaigns(c.var.deps, c.var.auth.orgId);
+    return c.json({ campaigns });
+  });
+  app.post("/campaigns", async (c) => {
+    const body = await parseBody(c, CreateCampaignBody);
+    const created = await createCampaign(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      createdBy: c.var.auth.userId,
+      ...body,
+    });
+    return c.json(created, 201);
+  });
+  app.patch("/campaigns/:id", async (c) => {
+    const body = await parseBody(c, UpdateCampaignBody);
+    const campaign = await updateCampaign(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      body,
+    );
+    return c.json({ campaign });
+  });
+  app.delete("/campaigns/:id", async (c) => {
+    const res = await deleteCampaign(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/campaigns/:id/launch", async (c) => {
+    const rawText = await c.req.text();
+    let immediate: boolean | undefined;
+    if (rawText.trim()) {
+      let json: unknown;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        throw new HttpError(400, "bad_json", "Malformed JSON body.");
+      }
+      const parsed = LaunchCampaignBody.safeParse(json);
+      if (!parsed.success) throw zodToHttp(parsed.error);
+      immediate = parsed.data.immediate;
+    }
+    const res = await launchCampaign(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      { actorId: c.var.auth.userId, immediate },
+    );
+    return c.json(res);
+  });
+  app.get("/campaigns/:id/recipients", async (c) => {
+    const recipients = await listCampaignRecipients(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json({ recipients });
+  });
+  app.post("/campaigns/:id/recipients/:recipientId/status", async (c) => {
+    const body = await parseBody(c, RecipientStatusBody);
+    const res = await updateCampaignRecipientStatus(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      campaignId: c.req.param("id"),
+      recipientId: c.req.param("recipientId"),
+      status: body.status,
+      error: body.error,
+    });
+    return c.json(res);
+  });
+
+  // Multi-Turn WABA AI Lead Qualification Engine
+  app.get("/qualifier/sessions", async (c) => {
+    const contactId = c.req.query("contactId")?.trim() || undefined;
+    const rawStatus = c.req.query("status")?.trim();
+    const status =
+      rawStatus && QUALIFIER_STATUSES.has(rawStatus as QualifierSessionStatus)
+        ? (rawStatus as QualifierSessionStatus)
+        : undefined;
+    const sessions = await listQualifierSessions(c.var.deps, c.var.auth.orgId, {
+      contactId,
+      status,
+    });
+    return c.json({ sessions });
+  });
+  app.post("/qualifier/sessions", async (c) => {
+    const body = await parseBody(c, StartQualifierBody);
+    const created = await startQualifierSession(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      actorId: c.var.auth.userId,
+      ...body,
+    });
+    return c.json(created, 201);
+  });
+  app.get("/qualifier/sessions/:id", async (c) => {
+    const detail = await getQualifierSession(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(detail);
+  });
+  app.post("/qualifier/sessions/:id/reply", async (c) => {
+    const body = await parseBody(c, ReplyQualifierBody);
+    const res = await replyToQualifierSession(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      sessionId: c.req.param("id"),
+      message: body.message,
+      actorId: c.var.auth.userId,
+    });
+    return c.json(res);
+  });
+  app.post("/qualifier/sessions/:id/handover", async (c) => {
+    const rawText = await c.req.text();
+    let reason: string | undefined;
+    let assignToUserId: string | null | undefined;
+    if (rawText.trim()) {
+      let json: unknown;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        throw new HttpError(400, "bad_json", "Malformed JSON body.");
+      }
+      const parsed = HandoverQualifierBody.safeParse(json);
+      if (!parsed.success) throw zodToHttp(parsed.error);
+      reason = parsed.data.reason;
+      assignToUserId = parsed.data.assignToUserId;
+    }
+    const res = await handoverQualifierSession(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      sessionId: c.req.param("id"),
+      reason,
+      assignToUserId,
+      actorId: c.var.auth.userId,
+    });
     return c.json(res);
   });
 

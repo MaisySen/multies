@@ -5,9 +5,9 @@ import { randomUuid } from "@/shared/random";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
-import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
-import { Badge, EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { SlideOverDrawer } from "@/web/components/ui/studio-primitives";
 import {
   IconCalendarClock,
   IconCheck,
@@ -98,7 +98,17 @@ export function QuickSendSheet({
     setSubject("");
     setBody(`Hi ${contact.name?.trim() || "there"}, thanks for reaching out. How can I help today?`);
     setJustSent(false);
-  }, [open, initialTab, initialChannel, contact.id, contact.name, contact.phone, contact.phoneE164, contact.whatsappId, contact.email]);
+  }, [
+    open,
+    initialTab,
+    initialChannel,
+    contact.id,
+    contact.name,
+    contact.phone,
+    contact.phoneE164,
+    contact.whatsappId,
+    contact.email,
+  ]);
 
   const templatesQuery = useQuery({
     queryKey: ["crm-engage-templates"],
@@ -129,7 +139,6 @@ export function QuickSendSheet({
   const files = useMemo(() => assets.filter((a) => a.kind === "pdf" || a.kind === "link"), [assets]);
   const pages = useMemo(() => assets.filter((a) => a.kind === "page"), [assets]);
 
-  // Determine which templates and assets were already sent to this lead
   const sentAssetIds = useMemo(() => {
     const ids = new Set<string>();
     for (const v of trackedViews) ids.add(v.assetId);
@@ -203,7 +212,12 @@ export function QuickSendSheet({
   const handlePickAsset = (asset: TrackedAssetOption) => {
     setSelectedAssetId(asset.id);
     const intro = `Hi ${contact.name?.trim() || "there"}, sharing ${asset.title} for your review: {{link}}`;
-    setBody(renderLeadTokens(intro, contact, asset.title).replace(`[Tracked link: ${asset.title}]`, "{{link}}"));
+    setBody(
+      renderLeadTokens(intro, contact, asset.title).replace(
+        `[Tracked link: ${asset.title}]`,
+        "{{link}}",
+      ),
+    );
     if (channel === "email" && !subject.trim()) {
       setSubject(`${asset.title} for ${contact.name?.trim() || "you"}`);
     }
@@ -229,7 +243,9 @@ export function QuickSendSheet({
       if (res.handoffUrl && typeof window !== "undefined") {
         window.open(res.handoffUrl, "_blank", "noopener,noreferrer");
       }
-      toast.success(`Message sent via ${CHANNEL_OPTIONS.find((c) => c.id === channel)?.label ?? channel}.`);
+      toast.success(
+        `Message sent via ${CHANNEL_OPTIONS.find((c) => c.id === channel)?.label ?? channel}.`,
+      );
       setJustSent(true);
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
       void qc.invalidateQueries({ queryKey: ["contacts"] });
@@ -265,16 +281,38 @@ export function QuickSendSheet({
       : !contact.phoneE164 && !contact.phone && !contact.whatsappId;
 
   return (
-    <Dialog
+    <SlideOverDrawer
       open={open}
       onClose={onClose}
+      size="lg"
       title={`Quick Send to ${displayName}`}
-      description="Pick a saved message, PDF, or micro-page. Tokens merge automatically and Uncontacted clears on send."
-      className="max-w-2xl"
+      description="Pick a saved message, brochure, or micro-page. Merge tokens fill automatically."
+      testId="quick-send-sheet"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!body.trim() || missingTarget}
+            loading={sendMutation.isPending}
+            onClick={() => sendMutation.mutate()}
+            data-testid="quick-send-submit-btn"
+          >
+            {justSent ? <IconCheck className="h-4 w-4" /> : <IconSend className="h-4 w-4" />}
+            Send via {activeChannelLabel}
+          </Button>
+        </>
+      }
     >
-      <div className="space-y-4" data-testid="quick-send-sheet">
-        {/* Channel selector pills */}
-        <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Send channel">
+      <div className="space-y-5">
+        {/* Channel segmented control */}
+        <div
+          className="grid grid-cols-4 gap-1 rounded-xl bg-fill p-1"
+          role="radiogroup"
+          aria-label="Send channel"
+        >
           {CHANNEL_OPTIONS.map((opt) => {
             const Icon = opt.icon;
             const active = channel === opt.id;
@@ -286,30 +324,30 @@ export function QuickSendSheet({
                 aria-checked={active}
                 onClick={() => setChannel(opt.id)}
                 className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+                  "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors",
                   active
-                    ? "border-brand bg-brand-soft text-brand-hover"
-                    : "border-line bg-surface text-muted hover:text-fg",
+                    ? "bg-surface text-fg shadow-card"
+                    : "text-muted hover:text-fg",
                 )}
                 data-testid={`quick-send-channel-${opt.id}`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                {opt.label}
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{opt.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Auto-Follow-Up banner after sending */}
+        {/* Auto-follow-up prompt after sending */}
         {justSent && (
           <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ok/30 bg-ok-soft/60 p-3.5"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ok-soft/60 px-4 py-3"
             data-testid="quick-send-followup-banner"
           >
             <div className="flex items-center gap-2 text-xs text-fg">
               <IconCalendarClock className="h-4 w-4 shrink-0 text-ok" />
               <span className="font-medium">
-                Schedule follow-up for 3 days from now (9:00 AM)?
+                Schedule a follow-up for 3 days from now at 9:00 AM?
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -337,180 +375,197 @@ export function QuickSendSheet({
           </div>
         )}
 
-        {/* Tabs + Search */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex rounded-lg bg-fill p-0.5" role="tablist" aria-label="Quick Send content type">
-            {(
-              [
-                { id: "messages", label: `Messages (${templates.length})` },
-                { id: "files", label: `Tracked Files (${files.length})` },
-                { id: "pages", label: `Micro-Pages (${pages.length})` },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                onClick={() => setTab(item.id)}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                  tab === item.id ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
-                )}
-                data-testid={`quick-send-tab-${item.id}`}
-              >
-                {item.label}
-              </button>
-            ))}
+        {/* Content picker header: editorial underline tabs + search */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line">
+            <div className="flex items-center gap-5" role="tablist" aria-label="Quick Send content type">
+              {(
+                [
+                  { id: "messages", label: "Messages", count: templates.length },
+                  { id: "files", label: "Files", count: files.length },
+                  { id: "pages", label: "Micro-Pages", count: pages.length },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === item.id}
+                  onClick={() => setTab(item.id)}
+                  className={cn(
+                    "-mb-px border-b-2 pb-2.5 text-[13px] transition-colors",
+                    tab === item.id
+                      ? "border-brand font-medium text-fg"
+                      : "border-transparent text-muted hover:text-fg",
+                  )}
+                  data-testid={`quick-send-tab-${item.id}`}
+                >
+                  {item.label}
+                  <span className="ml-1.5 text-[11.5px] tabular-nums text-subtle">{item.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="relative mb-2 w-full sm:w-48">
+              <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+              <Input
+                aria-label="Filter content"
+                placeholder="Search items..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
           </div>
 
-          <div className="relative w-full sm:w-52">
-            <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-            <Input
-              aria-label="Filter content"
-              placeholder="Search items..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-8 pl-8 text-xs"
-            />
+          {/* Hairline item picker list */}
+          <div className="max-h-56 divide-y divide-line overflow-y-auto rounded-xl bg-fill/35">
+            {tab === "messages" &&
+              (templatesQuery.isPending ? (
+                <div className="p-3">
+                  <Skeleton className="h-16" />
+                </div>
+              ) : filteredTemplates.length === 0 ? (
+                <EmptyState
+                  icon={<IconTemplate />}
+                  title="No saved message templates"
+                  body="Write a custom reply below or save scripts in Sales Content."
+                  className="py-6"
+                />
+              ) : (
+                filteredTemplates.map((tpl) => {
+                  const sentBefore = wasTemplateSentBefore(tpl);
+                  const selected = selectedTemplateId === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => handlePickTemplate(tpl)}
+                      className={cn(
+                        "flex w-full items-start justify-between gap-3 px-3.5 py-2.5 text-left transition-colors",
+                        selected ? "bg-brand-soft/45" : "hover:bg-hover/60",
+                      )}
+                      data-testid={`quick-send-template-${tpl.id}`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-fg">{tpl.title}</p>
+                        <p className="mt-0.5 line-clamp-1 text-xs text-muted">{tpl.body}</p>
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 pt-0.5 text-[11.5px] font-medium",
+                          sentBefore ? "text-warn" : "text-ok",
+                        )}
+                      >
+                        {sentBefore ? "Sent before" : "New"}
+                      </span>
+                    </button>
+                  );
+                })
+              ))}
+
+            {tab === "files" &&
+              (assetsQuery.isPending ? (
+                <div className="p-3">
+                  <Skeleton className="h-16" />
+                </div>
+              ) : filteredFiles.length === 0 ? (
+                <EmptyState
+                  icon={<IconFilePdf />}
+                  title="No tracked files yet"
+                  body="Upload PDFs or tracked links in Sales Content to share them with dwell tracking."
+                  className="py-6"
+                />
+              ) : (
+                filteredFiles.map((asset) => {
+                  const sentBefore = sentAssetIds.has(asset.id);
+                  const selected = selectedAssetId === asset.id;
+                  return (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() => handlePickAsset(asset)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors",
+                        selected ? "bg-brand-soft/45" : "hover:bg-hover/60",
+                      )}
+                      data-testid={`quick-send-file-${asset.id}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <IconFilePdf className="h-4 w-4 shrink-0 text-brand-hover" />
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium text-fg">{asset.title}</p>
+                          {asset.fileName && (
+                            <p className="truncate text-xs text-muted">{asset.fileName}</p>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 text-[11.5px] font-medium",
+                          sentBefore ? "text-warn" : "text-ok",
+                        )}
+                      >
+                        {sentBefore ? "Sent before" : "New"}
+                      </span>
+                    </button>
+                  );
+                })
+              ))}
+
+            {tab === "pages" &&
+              (assetsQuery.isPending ? (
+                <div className="p-3">
+                  <Skeleton className="h-16" />
+                </div>
+              ) : filteredPages.length === 0 ? (
+                <EmptyState
+                  icon={<IconGlobe />}
+                  title="No micro-pages yet"
+                  body="Create personalized micro-pages in Sales Content to greet each lead by name."
+                  className="py-6"
+                />
+              ) : (
+                filteredPages.map((page) => {
+                  const sentBefore = sentAssetIds.has(page.id);
+                  const selected = selectedAssetId === page.id;
+                  return (
+                    <button
+                      key={page.id}
+                      type="button"
+                      onClick={() => handlePickAsset(page)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors",
+                        selected ? "bg-brand-soft/45" : "hover:bg-hover/60",
+                      )}
+                      data-testid={`quick-send-page-${page.id}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <IconGlobe className="h-4 w-4 shrink-0 text-brand-hover" />
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium text-fg">{page.title}</p>
+                          {page.description && (
+                            <p className="truncate text-xs text-muted">{page.description}</p>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 text-[11.5px] font-medium",
+                          sentBefore ? "text-warn" : "text-ok",
+                        )}
+                      >
+                        {sentBefore ? "Sent before" : "New"}
+                      </span>
+                    </button>
+                  );
+                })
+              ))}
           </div>
         </div>
 
-        {/* Item Picker List */}
-        <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-line bg-fill/25 p-2">
-          {tab === "messages" && (
-            templatesQuery.isPending ? (
-              <Skeleton className="h-20" />
-            ) : filteredTemplates.length === 0 ? (
-              <EmptyState
-                icon={<IconTemplate />}
-                title="No saved message templates"
-                body="Type a message below or save reusable scripts in Content Library."
-                className="py-5"
-              />
-            ) : (
-              filteredTemplates.map((tpl) => {
-                const sentBefore = wasTemplateSentBefore(tpl);
-                const selected = selectedTemplateId === tpl.id;
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => handlePickTemplate(tpl)}
-                    className={cn(
-                      "flex w-full items-start justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors",
-                      selected
-                        ? "border-brand bg-brand-soft/35"
-                        : "border-transparent bg-surface hover:border-line-strong",
-                    )}
-                    data-testid={`quick-send-template-${tpl.id}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-fg">{tpl.title}</p>
-                      <p className="mt-0.5 line-clamp-1 text-[11.5px] text-muted">{tpl.body}</p>
-                    </div>
-                    <Badge tone={sentBefore ? "warn" : "ok"} className="shrink-0 text-[10.5px]">
-                      {sentBefore ? "Sent before" : "Not sent yet"}
-                    </Badge>
-                  </button>
-                );
-              })
-            )
-          )}
-
-          {tab === "files" && (
-            assetsQuery.isPending ? (
-              <Skeleton className="h-20" />
-            ) : filteredFiles.length === 0 ? (
-              <EmptyState
-                icon={<IconFilePdf />}
-                title="No tracked files yet"
-                body="Upload PDFs or tracked links in Content Library to share them with dwell tracking."
-                className="py-5"
-              />
-            ) : (
-              filteredFiles.map((asset) => {
-                const sentBefore = sentAssetIds.has(asset.id);
-                const selected = selectedAssetId === asset.id;
-                return (
-                  <button
-                    key={asset.id}
-                    type="button"
-                    onClick={() => handlePickAsset(asset)}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors",
-                      selected
-                        ? "border-brand bg-brand-soft/35"
-                        : "border-transparent bg-surface hover:border-line-strong",
-                    )}
-                    data-testid={`quick-send-file-${asset.id}`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <IconFilePdf className="h-4 w-4 shrink-0 text-brand-hover" />
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-fg">{asset.title}</p>
-                        {asset.fileName && (
-                          <p className="truncate text-[11px] text-muted">{asset.fileName}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Badge tone={sentBefore ? "warn" : "ok"} className="shrink-0 text-[10.5px]">
-                      {sentBefore ? "Sent before" : "Not sent yet"}
-                    </Badge>
-                  </button>
-                );
-              })
-            )
-          )}
-
-          {tab === "pages" && (
-            assetsQuery.isPending ? (
-              <Skeleton className="h-20" />
-            ) : filteredPages.length === 0 ? (
-              <EmptyState
-                icon={<IconGlobe />}
-                title="No micro-pages yet"
-                body="Create personalized micro-pages in Content Library to greet each lead by name."
-                className="py-5"
-              />
-            ) : (
-              filteredPages.map((page) => {
-                const sentBefore = sentAssetIds.has(page.id);
-                const selected = selectedAssetId === page.id;
-                return (
-                  <button
-                    key={page.id}
-                    type="button"
-                    onClick={() => handlePickAsset(page)}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors",
-                      selected
-                        ? "border-brand bg-brand-soft/35"
-                        : "border-transparent bg-surface hover:border-line-strong",
-                    )}
-                    data-testid={`quick-send-page-${page.id}`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <IconGlobe className="h-4 w-4 shrink-0 text-brand-hover" />
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-fg">{page.title}</p>
-                        {page.description && (
-                          <p className="truncate text-[11px] text-muted">{page.description}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Badge tone={sentBefore ? "warn" : "ok"} className="shrink-0 text-[10.5px]">
-                      {sentBefore ? "Sent before" : "Not sent yet"}
-                    </Badge>
-                  </button>
-                );
-              })
-            )
-          )}
-        </div>
-
-        {/* Editable live merged preview */}
-        <div className="space-y-2.5">
+        {/* Editable live merged message */}
+        <div className="space-y-3 border-t border-line pt-4">
           {channel === "email" && (
             <Field label="Email subject">
               {(props) => (
@@ -524,7 +579,7 @@ export function QuickSendSheet({
             </Field>
           )}
 
-          <Field label="Optional tracked file or micro-page attachment">
+          <Field label="Tracked file or micro-page attachment (optional)">
             {(props) => (
               <Select
                 {...props}
@@ -541,11 +596,11 @@ export function QuickSendSheet({
             )}
           </Field>
 
-          <Field label="Live personalized message">
+          <Field label="Personalized message">
             {(props) => (
               <Textarea
                 {...props}
-                rows={4}
+                rows={5}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="Write or pick a message..."
@@ -559,20 +614,8 @@ export function QuickSendSheet({
               This lead does not have {channel === "email" ? "an email address" : "a phone number"} saved yet.
             </p>
           )}
-
-          <Button
-            variant="primary"
-            className="w-full"
-            disabled={!body.trim() || missingTarget}
-            loading={sendMutation.isPending}
-            onClick={() => sendMutation.mutate()}
-            data-testid="quick-send-submit-btn"
-          >
-            {justSent ? <IconCheck className="h-4 w-4" /> : <IconSend className="h-4 w-4" />}
-            Send via {activeChannelLabel}
-          </Button>
         </div>
       </div>
-    </Dialog>
+    </SlideOverDrawer>
   );
 }

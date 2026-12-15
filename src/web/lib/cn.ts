@@ -1,2 +1,4 @@
 import { clsx, type ClassValue } from "clsx";
-export const cn = (...v: ClassValue[]) => clsx(v);
+import { twMerge } from "tailwind-merge";
+
+export const cn = (...v: ClassValue[]) => twMerge(clsx(v));

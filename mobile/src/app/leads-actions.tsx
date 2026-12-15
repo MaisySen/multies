@@ -1,15 +1,17 @@
 /**
  * Native Actions Due & Sequences screen:
- * Due Today, Overdue, Upcoming, and Sequences sub-tabs, floating overdue counter pill,
- * 1-tap Open & Complete with @clientName merge, and Active/Paused sequence toggle.
+ * Calm grouped inset lists with hairline separators for Due Today, Overdue, Upcoming,
+ * and Sequences, plus 1-tap Open & Complete with @clientName merge and overdue counter pill.
  */
 import { useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   Pressable,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   Switch,
   Text,
   View,
@@ -17,7 +19,7 @@ import {
 import { router, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Avatar, Badge, Button, Card, Chip, EmptyState, Icon, Loading, TILE } from "@/components/ui";
+import { Avatar, Chip, EmptyState, Icon, Loading, TILE } from "@/components/ui";
 import { LoadError, NoAccess } from "@/components/m1-work";
 import { noAccess } from "@/lib/contacts-queries";
 import { telUrl } from "@/lib/contacts";
@@ -30,7 +32,7 @@ import {
 } from "@/lib/lead-format";
 import { useSession } from "@/lib/session";
 import { isApiError } from "@/api/transport";
-import { colors, font, radius, space } from "@/theme";
+import { colors, font, radius, raised, space, TOUCH } from "@/theme";
 
 type ActionsTab = "due_today" | "overdue" | "upcoming" | "sequences";
 
@@ -224,14 +226,14 @@ export default function LeadsActionsScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }} testID="leads-actions-screen">
+    <View style={s.screen} testID="leads-actions-screen">
       {header}
       <ScrollView
         style={{ backgroundColor: colors.bg }}
         contentContainerStyle={{
-          paddingTop: space.md,
-          paddingBottom: insets.bottom + (overdue.length > 0 ? 96 : space.xxl),
-          gap: space.md,
+          paddingTop: space.sm,
+          paddingBottom: insets.bottom + (overdue.length > 0 ? 92 : space.xxl),
+          gap: space.sm,
         }}
         refreshControl={
           <RefreshControl
@@ -243,7 +245,7 @@ export default function LeadsActionsScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.xs }}
+          contentContainerStyle={{ paddingHorizontal: space.lg, gap: 6 }}
           testID="leads-actions-tabs"
         >
           <Chip
@@ -289,17 +291,24 @@ export default function LeadsActionsScreen() {
               art={null}
             />
           ) : (
-            <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="leads-sequences-list">
-              {sequences.map((seq) => {
+            <View style={s.groupCard} testID="leads-sequences-list">
+              {sequences.map((seq, idx) => {
                 const active = seq.status === "active";
                 const stepCount = parseStepCount(seq);
                 return (
-                  <Card key={seq.id} style={{ gap: space.sm }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <Text style={[font.body, { fontWeight: "700" }]}>{seq.name}</Text>
+                  <View key={seq.id}>
+                    <View style={s.seqRow}>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={[font.body, { fontSize: 15.5, fontWeight: "600" }]} numberOfLines={1}>
+                          {seq.name}
+                        </Text>
+                        <Text style={[font.tiny, s.tabular]} numberOfLines={1}>
+                          {active ? "Active" : "Paused"} · {stepCount} {stepCount === 1 ? "step" : "steps"}
+                        </Text>
                         {seq.description ? (
-                          <Text style={font.small} numberOfLines={2}>{seq.description}</Text>
+                          <Text style={font.small} numberOfLines={2}>
+                            {seq.description}
+                          </Text>
                         ) : null}
                       </View>
                       <Switch
@@ -313,15 +322,8 @@ export default function LeadsActionsScreen() {
                         trackColor={{ true: TILE.green, false: colors.elevated }}
                       />
                     </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-                      <Badge label={active ? "Active" : "Paused"} tone={active ? "ok" : "neutral"} />
-                      <Badge
-                        label={`${stepCount} ${stepCount === 1 ? "step" : "steps"}`}
-                        tone="brand"
-                        icon="list"
-                      />
-                    </View>
-                  </Card>
+                    {idx < sequences.length - 1 ? <View style={s.sepInset} /> : null}
+                  </View>
                 );
               })}
             </View>
@@ -348,8 +350,8 @@ export default function LeadsActionsScreen() {
             art={null}
           />
         ) : (
-          <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="leads-actions-list">
-            {activeItems.map((item) => {
+          <View style={s.groupCard} testID="leads-actions-list">
+            {activeItems.map((item, idx) => {
               const name = (item.contactName || "").trim() || item.contactPhone || item.contactEmail || "Lead";
               const preview = item.step?.templateBody
                 ? renderClientMerge(
@@ -360,61 +362,79 @@ export default function LeadsActionsScreen() {
                   )
                 : "";
               const isOverdue = tab === "overdue" || (item.overdueMs ?? 0) > 0;
+              const isBusy = completingId === item.enrollmentId;
               return (
-                <Card key={item.enrollmentId} style={{ gap: space.sm }}>
-                  <Pressable
-                    onPress={() => router.push({ pathname: "/contact/[id]", params: { id: item.contactId } })}
-                    style={{ flexDirection: "row", alignItems: "center", gap: space.md }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open ${name}`}
-                  >
-                    <Avatar name={name} size={38} />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[font.body, { fontWeight: "700" }]} numberOfLines={1}>
-                        {name}
-                      </Text>
-                      <Text style={font.tiny} numberOfLines={1}>
-                        {item.sequenceName} · Step {item.currentStepIndex + 1} of {Math.max(1, item.totalSteps)}
-                      </Text>
-                    </View>
-                    <Badge
-                      label={stepChannelLabel(item.step?.kind)}
-                      tone={isOverdue ? "bad" : "brand"}
-                    />
-                  </Pressable>
-
-                  <View style={{ gap: 4 }}>
-                    <Text style={[font.body, { fontWeight: "600" }]}>
-                      {item.step?.title || "Follow up with lead"}
-                    </Text>
-                    <Text style={[font.tiny, { color: isOverdue ? colors.bad : colors.subtle }]}>
-                      {formatFollowUpLabel(item.nextDueAt)}
-                    </Text>
-                    {preview ? (
-                      <View
-                        style={{
-                          backgroundColor: colors.elevated,
-                          borderRadius: radius.md,
-                          padding: space.sm,
-                          marginTop: 2,
-                        }}
-                      >
-                        <Text style={font.small} numberOfLines={3}>
-                          {preview}
+                <View key={item.enrollmentId}>
+                  <View style={s.actionRow}>
+                    <Pressable
+                      onPress={() => router.push({ pathname: "/contact/[id]", params: { id: item.contactId } })}
+                      style={s.actionTop}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${name}`}
+                    >
+                      <Avatar name={name} size={36} />
+                      <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+                        <View style={s.nameRow}>
+                          <Text style={[font.body, { fontSize: 15.5, fontWeight: "600", flexShrink: 1 }]} numberOfLines={1}>
+                            {name}
+                          </Text>
+                          <Text
+                            style={[
+                              font.tiny,
+                              s.tabular,
+                              { color: isOverdue ? colors.bad : colors.brand, fontWeight: "600" },
+                            ]}
+                          >
+                            {stepChannelLabel(item.step?.kind)}
+                          </Text>
+                        </View>
+                        <Text style={[font.tiny, s.tabular]} numberOfLines={1}>
+                          {item.sequenceName} · Step {item.currentStepIndex + 1} of {Math.max(1, item.totalSteps)}
                         </Text>
                       </View>
-                    ) : null}
-                  </View>
+                    </Pressable>
 
-                  <Button
-                    label="Open & Complete"
-                    icon="send"
-                    variant="primary"
-                    loading={completingId === item.enrollmentId}
-                    onPress={() => completeMutation.mutate(item)}
-                    testID={`action-complete-${item.enrollmentId}`}
-                  />
-                </Card>
+                    <View style={s.actionBody}>
+                      <View style={s.nameRow}>
+                        <Text style={[font.small, { color: colors.fg, fontWeight: "500", flex: 1 }]} numberOfLines={1}>
+                          {item.step?.title || "Follow up with lead"}
+                        </Text>
+                        <Text style={[font.tiny, s.tabular, { color: isOverdue ? colors.bad : colors.subtle }]}>
+                          {formatFollowUpLabel(item.nextDueAt)}
+                        </Text>
+                      </View>
+                      {preview ? (
+                        <View style={s.quoteBox}>
+                          <Text style={font.small} numberOfLines={2}>
+                            {preview}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <Pressable
+                        onPress={() => completeMutation.mutate(item)}
+                        disabled={isBusy}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open and Complete ${name}`}
+                        testID={`action-complete-${item.enrollmentId}`}
+                        style={({ pressed }) => [
+                          s.completeBtn,
+                          {
+                            backgroundColor: pressed ? colors.brandHover : colors.brandFill,
+                            opacity: isBusy ? 0.6 : 1,
+                          },
+                        ]}
+                      >
+                        {isBusy ? (
+                          <ActivityIndicator size="small" color={colors.brandFg} />
+                        ) : (
+                          <Icon name="send" size={14} color={colors.brandFg} />
+                        )}
+                        <Text style={s.completeBtnText}>Open & Complete</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  {idx < activeItems.length - 1 ? <View style={s.sepInset} /> : null}
+                </View>
               );
             })}
           </View>
@@ -424,13 +444,7 @@ export default function LeadsActionsScreen() {
       {/* Bottom Overdue Counter Pill */}
       {overdue.length > 0 ? (
         <View
-          style={{
-            position: "absolute",
-            left: space.lg,
-            right: space.lg,
-            bottom: Math.max(insets.bottom, space.md),
-            alignItems: "center",
-          }}
+          style={[s.overdueWrap, { bottom: Math.max(insets.bottom, space.md) }]}
           pointerEvents="box-none"
         >
           <Pressable
@@ -438,18 +452,13 @@ export default function LeadsActionsScreen() {
             accessibilityRole="button"
             accessibilityLabel={`${overdue.length} overdue actions`}
             testID="leads-overdue-pill"
-            style={({ pressed }) => ({
-              backgroundColor: pressed ? colors.bad : colors.badge,
-              paddingHorizontal: space.lg,
-              paddingVertical: 11,
-              borderRadius: radius.pill,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: space.sm,
-            })}
+            style={({ pressed }) => [
+              s.overduePill,
+              { backgroundColor: pressed ? colors.bad : colors.badge },
+            ]}
           >
-            <Icon name="alert-circle" size={16} color="#FFFFFF" />
-            <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14 }}>
+            <Icon name="alert-circle" size={15} color="#FFFFFF" />
+            <Text style={[s.overdueText, s.tabular]}>
               {overdue.length} {overdue.length === 1 ? "overdue action" : "overdue actions"}
             </Text>
           </Pressable>
@@ -458,3 +467,89 @@ export default function LeadsActionsScreen() {
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  groupCard: {
+    marginHorizontal: space.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: "hidden",
+  },
+  sepInset: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginLeft: space.md,
+  },
+  seqRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.md,
+    paddingHorizontal: space.md,
+    paddingVertical: 13,
+    minHeight: 60,
+  },
+  actionRow: {
+    paddingHorizontal: space.md,
+    paddingVertical: 13,
+    gap: space.sm,
+  },
+  actionTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  actionBody: {
+    paddingLeft: 36 + space.md,
+    gap: space.sm,
+  },
+  quoteBox: {
+    borderLeftWidth: 2,
+    borderLeftColor: colors.lineStrong,
+    paddingLeft: space.sm,
+  },
+  completeBtn: {
+    alignSelf: "flex-start",
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  completeBtnText: {
+    color: colors.brandFg,
+    fontSize: 13.5,
+    fontWeight: "600",
+  },
+  overdueWrap: {
+    position: "absolute",
+    left: space.lg,
+    right: space.lg,
+    alignItems: "center",
+  },
+  overduePill: {
+    minHeight: TOUCH,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.pill,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    ...raised,
+  },
+  overdueText: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+    fontSize: 14,
+  },
+  tabular: { fontVariant: ["tabular-nums"] },
+});

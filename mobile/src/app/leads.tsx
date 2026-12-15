@@ -1,25 +1,27 @@
 /**
- * Native Lead Inbox (Privyr-style): Duty toggle, Quick Add & Send modal,
- * Power Dialer, Uncontacted / Follow-Ups / Hot Views / All tabs,
- * live view telemetry, and 1-tap WhatsApp & Call buttons on every row.
+ * Native Lead Inbox (Privyr-style): compact header duty toggle, 2-strip search & filter bar,
+ * crisp 2-line native lead rows with 1-tap WhatsApp & Call, and floating bottom thumb-zone bar
+ * for Power Dialer and Quick Add & Send.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   Modal,
   Pressable,
   RefreshControl,
   ScrollView,
-  Switch,
+  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Avatar, Badge, Banner, Button, Card, Chip, EmptyState, Field, Icon, Loading, TILE } from "@/components/ui";
+import { Avatar, Banner, Button, Chip, EmptyState, Field, Icon, Loading, type IconName } from "@/components/ui";
 import { LoadError, NoAccess, SearchBox } from "@/components/m1-work";
 import { useOffline } from "@/lib/offline";
 import { contactSearchTerm, telUrl, type ContactView } from "@/lib/contacts";
@@ -31,13 +33,17 @@ import {
   humanLeadSource,
   humanLeadState,
   isLeadUncontacted,
-  leadStateTone,
   renderClientMerge,
 } from "@/lib/lead-format";
+import {
+  parseLeadIntentUrl,
+  parseSharedLeadPayload,
+  type ParsedLeadIntent,
+} from "@/lib/native-intent";
 import { useSession } from "@/lib/session";
 import { timeAgo } from "@/lib/format";
 import { isApiError } from "@/api/transport";
-import { colors, font, radius, space, TOUCH } from "@/theme";
+import { colors, font, radius, raised, space, TOUCH } from "@/theme";
 
 type LeadTab = "uncontacted" | "follow_ups" | "hot_views" | "all";
 type QuickSendMode = "save_only" | "whatsapp" | "sms";
@@ -79,6 +85,12 @@ const CALL_OUTCOMES: { id: CallOutcome; label: string }[] = [
   { id: "wrong_number", label: "Wrong number" },
 ];
 
+const SIBLING_SHORTCUTS: { label: string; icon: IconName; route: string }[] = [
+  { label: "Actions", icon: "check-square", route: "/leads-actions" },
+  { label: "Content", icon: "file-text", route: "/leads-content" },
+  { label: "KPI", icon: "activity", route: "/leads-team" },
+];
+
 const MAX_DIALER_QUEUE = 50;
 
 function leadDisplayName(c: Pick<LeadRow, "name" | "email" | "phone" | "phoneE164">): string {
@@ -93,50 +105,21 @@ async function openExternal(url: string, label: string) {
   }
 }
 
-export function parsePastedContactInfo(raw: string): { name?: string; phone?: string; email?: string } {
-  const text = raw.trim();
-  if (!text) return {};
-  let name: string | undefined;
-  let phone: string | undefined;
-  let email: string | undefined;
-
-  const fnMatch = /^FN(?:;[^:]*)?:(.+)$/im.exec(text);
-  if (fnMatch?.[1]?.trim()) name = fnMatch[1].trim();
-  const telMatch = /^TEL(?:;[^:]*)?:(.+)$/im.exec(text);
-  if (telMatch?.[1]?.trim()) phone = telMatch[1].trim();
-  const vEmailMatch = /^EMAIL(?:;[^:]*)?:(.+)$/im.exec(text);
-  if (vEmailMatch?.[1]?.trim()) email = vEmailMatch[1].trim();
-
-  if (!email) {
-    const emailRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(text);
-    if (emailRe?.[0]) email = emailRe[0].trim();
-  }
-  if (!phone) {
-    const phoneRe = /(?:\+?\d[\d\s\-().]{6,}\d)/.exec(text);
-    if (phoneRe?.[0]) phone = phoneRe[0].trim();
-  }
-  if (!name) {
-    const lines = text
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(
-        (l) =>
-          l.length >= 2 &&
-          !/^(?:BEGIN|END|VERSION|N|FN|TEL|EMAIL|ORG|ADR|NOTE|PRODID):/i.test(l) &&
-          !l.includes("@") &&
-          !/^\+?\d[\d\s\-().]{6,}$/.test(l),
-      );
-    if (lines[0]) {
-      name = lines[0].replace(/^name\s*:\s*/i, "").trim().slice(0, 80);
-    }
-  }
-  return { name, phone, email };
+export function parsePastedContactInfo(raw: string): ParsedLeadIntent {
+  return parseSharedLeadPayload(raw);
 }
 
 export default function LeadsScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const params = useLocalSearchParams<{ quickAdd?: string }>();
+  const params = useLocalSearchParams<{
+    quickAdd?: string;
+    name?: string;
+    displayName?: string;
+    phone?: string;
+    email?: string;
+    notes?: string;
+  }>();
   const { transport, me, status } = useSession();
   const offline = useOffline();
   const signedIn = status === "signedIn";
@@ -146,16 +129,61 @@ export default function LeadsScreen() {
   const [q, setQ] = useState("");
 
   // Quick Add & Send modal state
-  const [addOpen, setAddOpen] = useState(params.quickAdd === "1");
+  const [addOpen, setAddOpen] = useState(
+    Boolean(params.quickAdd === "1" || params.name || params.phone || params.email),
+  );
   const [pasteText, setPasteText] = useState("");
-  const [newName, setNewName] = useState("");
-  const [newDisplayName, setNewDisplayName] = useState("");
-  const [newPhone, setNewPhone] = useState("");
+  const [newName, setNewName] = useState(params.name ?? "");
+  const [newDisplayName, setNewDisplayName] = useState(
+    params.displayName ?? (params.name ? (params.name.split(/\s+/)[0] ?? "") : ""),
+  );
+  const [newPhone, setNewPhone] = useState(params.phone ?? "");
   const [newCountryCode, setNewCountryCode] = useState("61");
-  const [newEmail, setNewEmail] = useState("");
+  const [newEmail, setNewEmail] = useState(params.email ?? "");
+  const [newNotes, setNewNotes] = useState(params.notes ?? "");
   const [newSource, setNewSource] = useState<string>("manual");
   const [sendMode, setSendMode] = useState<QuickSendMode>("whatsapp");
   const [quickMessage, setQuickMessage] = useState("Hi @clientName, thanks for reaching out. How can I help?");
+
+  const applyParsedIntent = useCallback((parsed: ParsedLeadIntent, openSheet: boolean) => {
+    if (parsed.name) setNewName(parsed.name);
+    if (parsed.displayName) {
+      setNewDisplayName(parsed.displayName);
+    } else if (parsed.name) {
+      setNewDisplayName(parsed.name.split(/\s+/)[0] ?? "");
+    }
+    if (parsed.phone) setNewPhone(parsed.phone);
+    if (parsed.email) setNewEmail(parsed.email);
+    if (parsed.notes) setNewNotes(parsed.notes);
+    if (parsed.source && LEAD_SOURCES.some((src) => src.id === parsed.source)) {
+      setNewSource(parsed.source);
+    }
+    if (openSheet) setAddOpen(true);
+  }, []);
+
+  // Listen for incoming mymail://create-lead?... deep links
+  useEffect(() => {
+    let active = true;
+    const handleUrl = (url: string | null | undefined) => {
+      if (!active || !url) return;
+      const parsed = parseLeadIntentUrl(url);
+      if (parsed) {
+        applyParsedIntent(parsed, true);
+      }
+    };
+
+    void Linking.getInitialURL()
+      .then(handleUrl)
+      .catch(() => undefined);
+
+    const sub = Linking.addEventListener("url", (event) => {
+      handleUrl(event.url);
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [applyParsedIntent]);
 
   // Power Dialer modal state
   const [dialerOpen, setDialerOpen] = useState(false);
@@ -175,12 +203,12 @@ export default function LeadsScreen() {
     enabled: signedIn,
     retry: false,
     queryFn: async () => {
-      const params = new URLSearchParams({ limit: "200" });
-      if (q) params.set("q", q);
+      const qs = new URLSearchParams({ limit: "200" });
+      if (q) qs.set("q", q);
       try {
         return await transport.request<{ contacts: LeadRow[]; total: number }>(
           "GET",
-          `/crm/leads/contacts?${params.toString()}`,
+          `/crm/leads/contacts?${qs.toString()}`,
         );
       } catch (err) {
         if (isApiError(err) && err.status === 404) {
@@ -248,12 +276,11 @@ export default function LeadsScreen() {
           source: newSource,
           externalEventId: `mobile-quick-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           name: fullName || greetName || undefined,
+          displayName: newDisplayName.trim() || null,
           phone,
           defaultCountryCode: cc,
           email,
-          notes: newDisplayName.trim() && newDisplayName.trim() !== fullName
-            ? `Preferred name: ${newDisplayName.trim()}`
-            : undefined,
+          notes: newNotes.trim() || undefined,
         });
         contactId = res.canonicalContactId || res.contactId;
       } catch (err) {
@@ -301,6 +328,7 @@ export default function LeadsScreen() {
       setNewDisplayName("");
       setNewPhone("");
       setNewEmail("");
+      setNewNotes("");
       setAddOpen(false);
       qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
       qc.invalidateQueries({ queryKey: ["contacts"] });
@@ -459,15 +487,43 @@ export default function LeadsScreen() {
       options={{
         title: "Leads",
         headerRight: () => (
-          <Pressable
-            onPress={() => setAddOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Quick Add and Send"
-            testID="leads-header-add"
-            style={{ minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" }}
-          >
-            <Icon name="plus" size={22} color={colors.brand} />
-          </Pressable>
+          <View style={s.headerRight} testID="leads-duty-bar">
+            <Pressable
+              onPress={() => dutyMutation.mutate(!onDuty)}
+              disabled={dutyMutation.isPending}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: onDuty, disabled: dutyMutation.isPending }}
+              accessibilityLabel={onDuty ? "On Duty, receiving new leads" : "Off Duty, paused lead routing"}
+              testID="leads-duty-switch"
+              hitSlop={6}
+              style={({ pressed }) => [
+                s.dutyPill,
+                {
+                  backgroundColor: pressed ? colors.hover : onDuty ? colors.okSoft : colors.elevated,
+                  borderColor: onDuty ? colors.ok : colors.lineStrong,
+                  opacity: dutyMutation.isPending ? 0.6 : 1,
+                },
+              ]}
+            >
+              <View style={[s.dutyDot, { backgroundColor: onDuty ? colors.ok : colors.subtle }]} />
+              <Text style={[s.dutyLabel, { color: onDuty ? colors.ok : colors.muted }]}>
+                {onDuty ? "On Duty" : "Off Duty"}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setAddOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Quick Add and Send"
+              testID="leads-header-add"
+              hitSlop={4}
+              style={({ pressed }) => [
+                s.headerAddBtn,
+                pressed && { backgroundColor: colors.hover },
+              ]}
+            >
+              <Icon name="plus" size={22} color={colors.brand} />
+            </Pressable>
+          </View>
         ),
       }}
     />
@@ -490,11 +546,15 @@ export default function LeadsScreen() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }} testID="leads-screen">
+    <View style={s.screen} testID="leads-screen">
       {header}
       <ScrollView
         style={{ backgroundColor: colors.bg }}
-        contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.md }}
+        contentContainerStyle={{
+          paddingTop: space.sm,
+          paddingBottom: Math.max(insets.bottom, space.md) + 84,
+          gap: space.sm,
+        }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={leadsQuery.isRefetching} onRefresh={onRefresh} />}
       >
@@ -504,84 +564,20 @@ export default function LeadsScreen() {
           </View>
         ) : null}
 
-        {/* Duty Bar */}
-        <View
-          style={{
-            marginHorizontal: space.lg,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            backgroundColor: colors.surface,
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderColor: colors.line,
-            paddingHorizontal: space.md,
-            paddingVertical: space.sm,
-            gap: space.sm,
-          }}
-          testID="leads-duty-bar"
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flex: 1 }}>
-            <Badge label={onDuty ? "On Duty" : "Off Duty"} tone={onDuty ? "ok" : "neutral"} icon="zap" />
-            <Text style={[font.tiny, { flex: 1 }]} numberOfLines={1}>
-              {onDuty ? "Receiving instant new leads" : "Paused for new lead routing"}
-            </Text>
-          </View>
-          <Switch
-            value={onDuty}
-            disabled={dutyMutation.isPending}
-            onValueChange={(next) => dutyMutation.mutate(next)}
-            accessibilityLabel="Lead routing duty toggle"
-            testID="leads-duty-switch"
-            trackColor={{ true: TILE.green, false: colors.elevated }}
-          />
-        </View>
-
-        {/* Primary Action Row: Quick Add & Send + Power Dialer */}
-        <View style={{ marginHorizontal: space.lg, flexDirection: "row", gap: space.sm }}>
-          <Button
-            label="Quick Add & Send"
-            icon="plus"
-            variant="primary"
-            onPress={() => setAddOpen(true)}
-            style={{ flex: 1 }}
-            testID="leads-quick-add"
-          />
-          <Button
-            label="Power Dialer"
-            icon="smartphone"
-            variant="secondary"
-            loading={startDialerMutation.isPending}
-            onPress={launchPowerDialer}
-            style={{ flex: 1 }}
-            testID="leads-power-dialer"
-          />
-        </View>
-
-        {/* Sibling Lead CRM Shortcuts */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.xs }}
-        >
-          <Chip label="Actions Due" onPress={() => router.push("/leads-actions" as never)} />
-          <Chip label="Content Library" onPress={() => router.push("/leads-content" as never)} />
-          <Chip label="Team SLA" onPress={() => router.push("/leads-team" as never)} />
-        </ScrollView>
-
+        {/* Strip 1: Compact Search */}
         <SearchBox
           value={searchText}
           onChange={setSearchText}
           label="Search leads"
-          placeholder="Search by name, phone, or email"
+          placeholder="Search leads"
           testID="leads-search"
         />
 
-        {/* Lead Inbox Filter Tabs */}
+        {/* Strip 2: Filter Tabs + Compact Sibling Shortcuts */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.xs }}
+          contentContainerStyle={s.tabsStrip}
           testID="leads-tabs"
         >
           <Chip
@@ -608,10 +604,26 @@ export default function LeadsScreen() {
             count={filteredLeads.length}
             onPress={() => setTab("all")}
           />
+          <View style={s.stripDivider} />
+          {SIBLING_SHORTCUTS.map((sc) => (
+            <Pressable
+              key={sc.route}
+              onPress={() => router.push(sc.route as never)}
+              accessibilityRole="button"
+              accessibilityLabel={sc.label}
+              style={({ pressed }) => [
+                s.shortcutPill,
+                pressed && { backgroundColor: colors.hover },
+              ]}
+            >
+              <Icon name={sc.icon} size={14} color={colors.muted} />
+              <Text style={s.shortcutText}>{sc.label}</Text>
+            </Pressable>
+          ))}
         </ScrollView>
 
         {leadsQuery.isPending ? (
-          <Loading label="Loading leads" rows={5} />
+          <Loading label="Loading leads" rows={6} />
         ) : leadsQuery.error ? (
           <LoadError title="Could not load leads" error={leadsQuery.error} onRetry={() => leadsQuery.refetch()} />
         ) : visibleRows.length === 0 ? (
@@ -628,149 +640,183 @@ export default function LeadsScreen() {
             }
             body={
               tab === "all"
-                ? "Tap Quick Add & Send to capture a lead and message them right away."
+                ? "Tap Quick Add to capture a lead and message them right away."
                 : "Switch to All to see every lead in this workspace."
             }
             action={
               tab !== "all" ? (
                 <Button label="Show All Leads" variant="secondary" onPress={() => setTab("all")} />
               ) : (
-                <Button label="Quick Add & Send" icon="plus" onPress={() => setAddOpen(true)} />
+                <Button label="Quick Add" icon="plus" onPress={() => setAddOpen(true)} />
               )
             }
             art={null}
           />
         ) : (
-          <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="leads-list">
-            {visibleRows.map((lead) => {
+          <View style={s.listCard} testID="leads-list">
+            {visibleRows.map((lead, idx) => {
               const name = leadDisplayName(lead);
               const uncontacted = isLeadUncontacted(lead);
               const sourceLabel = humanLeadSource(lead.leadSource ?? lead.source);
               const hasPhone = !!(lead.whatsappId || lead.phoneE164 || lead.phone);
+              const stageLabel =
+                lead.leadStatus || lead.leadState
+                  ? humanLeadState(lead.leadStatus ?? lead.leadState)
+                  : null;
+              const secondaryParts = [
+                sourceLabel,
+                lead.lastViewedContentAt
+                  ? `Viewed ${timeAgo(lead.lastViewedContentAt)}`
+                  : stageLabel,
+                lead.followUpAt ? formatFollowUpLabel(lead.followUpAt) : null,
+              ].filter(Boolean);
+
               return (
-                <Pressable
-                  key={lead.id}
-                  onPress={() => router.push({ pathname: "/contact/[id]", params: { id: lead.id } })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${name}`}
-                  testID={`lead-row-${lead.id}`}
-                  style={({ pressed }) => ({
-                    backgroundColor: pressed ? colors.hover : colors.surface,
-                    borderRadius: radius.lg,
-                    borderWidth: 1,
-                    borderColor: uncontacted ? colors.brandLine : colors.line,
-                    borderLeftWidth: uncontacted ? 4 : 1,
-                    borderLeftColor: uncontacted ? colors.spark : colors.line,
-                    padding: space.md,
-                    gap: space.sm,
-                  })}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-                    {uncontacted ? (
-                      <View
-                        style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 20,
-                          backgroundColor: colors.warnSoft,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Icon name="zap" size={18} color={colors.warn} />
-                      </View>
-                    ) : (
+                <View key={lead.id}>
+                  <Pressable
+                    onPress={() => router.push({ pathname: "/contact/[id]", params: { id: lead.id } })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${name}`}
+                    testID={`lead-row-${lead.id}`}
+                    style={({ pressed }) => [
+                      s.leadRow,
+                      pressed && { backgroundColor: colors.hover },
+                    ]}
+                  >
+                    {/* Avatar + Unread Dot */}
+                    <View style={s.avatarWrap}>
                       <Avatar name={name} size={40} />
-                    )}
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs }}>
-                        <Text style={[font.body, { fontWeight: "700", flex: 1 }]} numberOfLines={1}>
+                      {uncontacted ? <View style={s.unreadDot} /> : null}
+                    </View>
+
+                    {/* 2-Line Native Content */}
+                    <View style={s.rowContent}>
+                      <View style={s.rowLine1}>
+                        <Text
+                          style={[
+                            font.body,
+                            { fontSize: 15.5, fontWeight: uncontacted ? "700" : "600", flexShrink: 1 },
+                          ]}
+                          numberOfLines={1}
+                        >
                           {name}
                         </Text>
                         {lead.createdAt ? (
-                          <Text style={font.tiny}>{timeAgo(lead.createdAt)}</Text>
+                          <Text style={[font.tiny, s.tabular]}>{timeAgo(lead.createdAt)}</Text>
                         ) : null}
                       </View>
+
                       {uncontacted ? (
-                        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
-                          <Badge label="Uncontacted" tone="warn" icon="zap" />
-                          <Text style={font.small} numberOfLines={1}>
+                        <View style={s.rowLine2}>
+                          <Text style={[font.tiny, { color: colors.muted, flexShrink: 1 }]} numberOfLines={1}>
                             Lead via {sourceLabel}
                           </Text>
+                          {lead.followUpAt ? (
+                            <Text style={[font.tiny, { color: colors.subtle }]} numberOfLines={1}>
+                              {" · "}{formatFollowUpLabel(lead.followUpAt)}
+                            </Text>
+                          ) : null}
                         </View>
                       ) : (
-                        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
-                          {lead.lastViewedContentAt ? (
-                            <Badge
-                              label={`Viewed ${timeAgo(lead.lastViewedContentAt)}`}
-                              tone="ok"
-                              icon="eye"
-                            />
-                          ) : lead.leadStatus || lead.leadState ? (
-                            <Badge
-                              label={humanLeadState(lead.leadStatus ?? lead.leadState)}
-                              tone={leadStateTone(lead.leadStatus ?? lead.leadState)}
-                            />
-                          ) : null}
-                          <Text style={font.tiny} numberOfLines={1}>
-                            {lead.followUpAt
-                              ? formatFollowUpLabel(lead.followUpAt)
-                              : `Via ${sourceLabel}`}
-                          </Text>
-                        </View>
+                        <Text
+                          style={[
+                            font.tiny,
+                            { color: lead.lastViewedContentAt ? colors.ok : colors.subtle },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {secondaryParts.join(" · ")}
+                        </Text>
                       )}
                     </View>
-                  </View>
 
-                  {/* 1-Tap Row Actions */}
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                    <Pressable
-                      onPress={() => handleQuickWhatsApp(lead)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`WhatsApp ${name}`}
-                      testID={`lead-wa-${lead.id}`}
-                      style={({ pressed }) => ({
-                        flex: 1,
-                        minHeight: 38,
-                        borderRadius: radius.md,
-                        backgroundColor: pressed ? colors.hover : colors.okSoft,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6,
-                        opacity: hasPhone ? 1 : 0.45,
-                      })}
-                    >
-                      <Icon name="message-circle" size={16} color={colors.ok} />
-                      <Text style={{ color: colors.ok, fontWeight: "600", fontSize: 13.5 }}>WhatsApp</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => handleQuickCall(lead)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Call ${name}`}
-                      testID={`lead-call-${lead.id}`}
-                      style={({ pressed }) => ({
-                        flex: 1,
-                        minHeight: 38,
-                        borderRadius: radius.md,
-                        backgroundColor: pressed ? colors.hover : colors.brandSoft,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6,
-                        opacity: hasPhone ? 1 : 0.45,
-                      })}
-                    >
-                      <Icon name="smartphone" size={16} color={colors.brand} />
-                      <Text style={{ color: colors.brand, fontWeight: "600", fontSize: 13.5 }}>Call</Text>
-                    </Pressable>
-                  </View>
-                </Pressable>
+                    {/* 2 Crisp 40x40 Circular 1-Tap Actions */}
+                    <View style={s.rowActions}>
+                      <Pressable
+                        onPress={() => handleQuickWhatsApp(lead)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`WhatsApp ${name}`}
+                        testID={`lead-wa-${lead.id}`}
+                        hitSlop={4}
+                        style={({ pressed }) => [
+                          s.circleAction,
+                          {
+                            backgroundColor: pressed ? colors.hover : colors.okSoft,
+                            opacity: hasPhone ? 1 : 0.35,
+                          },
+                        ]}
+                      >
+                        <Icon name="message-circle" size={18} color={colors.ok} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleQuickCall(lead)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Call ${name}`}
+                        testID={`lead-call-${lead.id}`}
+                        hitSlop={4}
+                        style={({ pressed }) => [
+                          s.circleAction,
+                          {
+                            backgroundColor: pressed ? colors.hover : colors.brandSoft,
+                            opacity: hasPhone ? 1 : 0.35,
+                          },
+                        ]}
+                      >
+                        <Icon name="smartphone" size={18} color={colors.brand} />
+                      </Pressable>
+                    </View>
+                  </Pressable>
+                  {idx < visibleRows.length - 1 ? <View style={s.rowSep} /> : null}
+                </View>
               );
             })}
           </View>
         )}
       </ScrollView>
+
+      {/* Floating Bottom Thumb-Zone Action Bar */}
+      <View
+        style={[s.thumbBarWrap, { bottom: Math.max(insets.bottom, space.sm) }]}
+        pointerEvents="box-none"
+      >
+        <View style={s.thumbBar}>
+          <Pressable
+            onPress={launchPowerDialer}
+            disabled={startDialerMutation.isPending}
+            accessibilityRole="button"
+            accessibilityLabel="Power Dialer"
+            testID="leads-power-dialer"
+            style={({ pressed }) => [
+              s.thumbBtn,
+              {
+                backgroundColor: pressed ? colors.hover : colors.elevated,
+                opacity: startDialerMutation.isPending ? 0.6 : 1,
+              },
+            ]}
+          >
+            {startDialerMutation.isPending ? (
+              <ActivityIndicator size="small" color={colors.fg} />
+            ) : (
+              <Icon name="smartphone" size={17} color={colors.fg} />
+            )}
+            <Text style={[s.thumbBtnText, { color: colors.fg }]}>Power Dialer</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setAddOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Quick Add"
+            testID="leads-quick-add"
+            style={({ pressed }) => [
+              s.thumbBtn,
+              { backgroundColor: pressed ? colors.brandHover : colors.brandFill },
+            ]}
+          >
+            <Icon name="plus" size={17} color={colors.brandFg} />
+            <Text style={[s.thumbBtnText, { color: colors.brandFg }]}>Quick Add</Text>
+          </Pressable>
+        </View>
+      </View>
 
       {/* Quick Add & Send Modal */}
       <Modal
@@ -780,23 +826,13 @@ export default function LeadsScreen() {
         onRequestClose={() => setAddOpen(false)}
       >
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top || space.lg }} testID="leads-quick-add-modal">
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingHorizontal: space.lg,
-              paddingBottom: space.md,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.line,
-            }}
-          >
+          <View style={s.modalHeader}>
             <Text style={font.heading}>Quick Add & Send</Text>
             <Pressable
               onPress={() => setAddOpen(false)}
               accessibilityRole="button"
               accessibilityLabel="Close Quick Add"
-              style={{ minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" }}
+              style={s.modalClose}
               testID="leads-quick-add-close"
             >
               <Icon name="x" size={22} color={colors.fg} />
@@ -806,7 +842,7 @@ export default function LeadsScreen() {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
           >
-            <Card style={{ gap: space.xs }}>
+            <View style={s.groupedBox}>
               <Text style={[font.tiny, { fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.6 }]}>
                 Paste Contact or vCard
               </Text>
@@ -816,37 +852,52 @@ export default function LeadsScreen() {
                 multiline
                 placeholder="Paste a phone number, email signature, or vCard to auto-fill..."
                 placeholderTextColor={colors.subtle}
-                style={{
-                  minHeight: 56,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.lineStrong,
-                  backgroundColor: colors.bg,
-                  color: colors.fg,
-                  padding: space.sm,
-                  fontSize: 13.5,
-                  textAlignVertical: "top",
-                }}
+                style={s.pasteInput}
                 testID="qa-paste-input"
               />
-              <Button
-                label="Extract Fields"
-                icon="sparkle"
-                variant="secondary"
-                disabled={!pasteText.trim()}
-                onPress={() => {
-                  const parsed = parsePastedContactInfo(pasteText);
-                  if (parsed.name) {
-                    setNewName(parsed.name);
-                    if (!newDisplayName) setNewDisplayName(parsed.name.split(/\s+/)[0] ?? "");
-                  }
-                  if (parsed.phone) setNewPhone(parsed.phone);
-                  if (parsed.email) setNewEmail(parsed.email);
-                  setPasteText("");
-                }}
-                testID="qa-paste-extract"
-              />
-            </Card>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button
+                  label="Paste vCard"
+                  icon="copy"
+                  variant="secondary"
+                  style={{ flex: 1 }}
+                  onPress={async () => {
+                    try {
+                      const clip = (await Clipboard.getStringAsync()).trim();
+                      const sourceText = clip || pasteText.trim();
+                      if (!sourceText) {
+                        Alert.alert("Clipboard empty", "Copy a contact card (.vcf) or contact details first, then tap Paste vCard.");
+                        return;
+                      }
+                      const parsed = parseSharedLeadPayload(sourceText);
+                      if (!parsed.name && !parsed.phone && !parsed.email && !parsed.notes) {
+                        setPasteText(sourceText);
+                        Alert.alert("No contact fields found", "We pasted the text above so you can review or edit it.");
+                        return;
+                      }
+                      applyParsedIntent(parsed, false);
+                      setPasteText("");
+                    } catch {
+                      Alert.alert("Could not read clipboard", "Paste the vCard text in the box above and tap Extract Fields.");
+                    }
+                  }}
+                  testID="qa-paste-vcard"
+                />
+                <Button
+                  label="Extract Fields"
+                  icon="sparkle"
+                  variant="secondary"
+                  style={{ flex: 1 }}
+                  disabled={!pasteText.trim()}
+                  onPress={() => {
+                    const parsed = parsePastedContactInfo(pasteText);
+                    applyParsedIntent(parsed, false);
+                    setPasteText("");
+                  }}
+                  testID="qa-paste-extract"
+                />
+              </View>
+            </View>
             <Field
               label="Full name"
               value={newName}
@@ -893,15 +944,24 @@ export default function LeadsScreen() {
               autoCorrect={false}
               testID="qa-email"
             />
+            <Field
+              label="Notes (optional)"
+              value={newNotes}
+              onChangeText={setNewNotes}
+              placeholder="Context or vCard notes..."
+              multiline
+              style={{ minHeight: 60, textAlignVertical: "top", paddingTop: space.sm }}
+              testID="qa-notes"
+            />
             <View style={{ gap: 6 }}>
               <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: "500" }}>Lead source</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-                {LEAD_SOURCES.map((s) => (
+                {LEAD_SOURCES.map((src) => (
                   <Chip
-                    key={s.id}
-                    label={s.label}
-                    selected={newSource === s.id}
-                    onPress={() => setNewSource(s.id)}
+                    key={src.id}
+                    label={src.label}
+                    selected={newSource === src.id}
+                    onPress={() => setNewSource(src.id)}
                   />
                 ))}
               </View>
@@ -936,7 +996,7 @@ export default function LeadsScreen() {
                   style={{ minHeight: 80, textAlignVertical: "top", paddingTop: space.sm }}
                   testID="qa-message"
                 />
-                <View style={{ backgroundColor: colors.elevated, borderRadius: radius.md, padding: space.sm, gap: 2 }}>
+                <View style={s.previewBox}>
                   <Text style={[font.tiny, { fontWeight: "600" }]}>Live preview</Text>
                   <Text style={font.small}>{quickAddPreview}</Text>
                 </View>
@@ -967,20 +1027,10 @@ export default function LeadsScreen() {
         onRequestClose={() => setDialerOpen(false)}
       >
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top || space.lg }} testID="leads-dialer-modal">
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingHorizontal: space.lg,
-              paddingBottom: space.md,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.line,
-            }}
-          >
+          <View style={s.modalHeader}>
             <View>
               <Text style={font.heading}>Power Dialer</Text>
-              <Text style={font.tiny}>
+              <Text style={[font.tiny, s.tabular]}>
                 {dialerComplete
                   ? `Completed ${dialerDoneCount} of ${dialerQueue.length}`
                   : `Lead ${Math.min(dialerIndex + 1, dialerQueue.length)} of ${dialerQueue.length}`}
@@ -990,7 +1040,7 @@ export default function LeadsScreen() {
               onPress={() => setDialerOpen(false)}
               accessibilityRole="button"
               accessibilityLabel="Close Power Dialer"
-              style={{ minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" }}
+              style={s.modalClose}
               testID="leads-dialer-close"
             >
               <Icon name="x" size={22} color={colors.fg} />
@@ -1010,13 +1060,17 @@ export default function LeadsScreen() {
               />
             ) : currentDialLead ? (
               <>
-                <Card style={{ gap: space.sm }}>
+                <View style={s.groupedBox}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
                     <Avatar name={leadDisplayName(currentDialLead)} size={48} />
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={font.heading}>{leadDisplayName(currentDialLead)}</Text>
-                      <Text style={font.small}>{currentDialLead.phone || currentDialLead.phoneE164 || "No phone"}</Text>
-                      <Text style={font.tiny}>Lead via {humanLeadSource(currentDialLead.leadSource ?? currentDialLead.source)}</Text>
+                      <Text style={[font.small, s.tabular]}>
+                        {currentDialLead.phone || currentDialLead.phoneE164 || "No phone"}
+                      </Text>
+                      <Text style={font.tiny}>
+                        Lead via {humanLeadSource(currentDialLead.leadSource ?? currentDialLead.source)}
+                      </Text>
                     </View>
                   </View>
                   <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
@@ -1035,7 +1089,7 @@ export default function LeadsScreen() {
                       onPress={() => handleQuickWhatsApp(currentDialLead)}
                     />
                   </View>
-                </Card>
+                </View>
 
                 <View style={{ gap: space.sm }}>
                   <Text style={[font.small, { fontWeight: "600", color: colors.fg }]}>Log outcome and advance</Text>
@@ -1044,16 +1098,7 @@ export default function LeadsScreen() {
                     onChangeText={setDialerNote}
                     placeholder="Quick call note (optional)"
                     placeholderTextColor={colors.subtle}
-                    style={{
-                      minHeight: TOUCH,
-                      borderRadius: radius.md,
-                      borderWidth: 1,
-                      borderColor: colors.lineStrong,
-                      backgroundColor: colors.surface,
-                      color: colors.fg,
-                      paddingHorizontal: space.md,
-                      fontSize: 15,
-                    }}
+                    style={s.dialerNoteInput}
                   />
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
                     {CALL_OUTCOMES.map((o) => (
@@ -1091,3 +1136,187 @@ export default function LeadsScreen() {
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 6 },
+  dutyPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  dutyDot: { width: 7, height: 7, borderRadius: 4 },
+  dutyLabel: { fontSize: 12, fontWeight: "600" },
+  headerAddBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabsStrip: {
+    paddingHorizontal: space.lg,
+    gap: 6,
+    alignItems: "center",
+  },
+  stripDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 18,
+    backgroundColor: colors.lineStrong,
+    marginHorizontal: 4,
+  },
+  shortcutPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
+  },
+  shortcutText: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: colors.muted,
+  },
+  listCard: {
+    marginHorizontal: space.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: "hidden",
+  },
+  leadRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: space.md,
+    paddingVertical: 11,
+    gap: space.md,
+    minHeight: 64,
+  },
+  rowSep: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginLeft: space.md + 40 + space.md,
+  },
+  avatarWrap: { position: "relative" },
+  unreadDot: {
+    position: "absolute",
+    top: -1,
+    right: -1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.spark,
+    borderWidth: 2,
+    borderColor: colors.surface,
+  },
+  rowContent: { flex: 1, gap: 2, minWidth: 0 },
+  rowLine1: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  rowLine2: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  rowActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  circleAction: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  thumbBarWrap: {
+    position: "absolute",
+    left: space.lg,
+    right: space.lg,
+  },
+  thumbBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    padding: 6,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.lineStrong,
+    ...raised,
+  },
+  thumbBtn: {
+    flex: 1,
+    minHeight: TOUCH,
+    borderRadius: radius.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: space.md,
+  },
+  thumbBtnText: { fontSize: 14.5, fontWeight: "600", letterSpacing: -0.1 },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: space.lg,
+    paddingBottom: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  modalClose: {
+    minWidth: TOUCH,
+    minHeight: TOUCH,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  groupedBox: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    padding: space.md,
+    gap: space.sm,
+  },
+  pasteInput: {
+    minHeight: 56,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.bg,
+    color: colors.fg,
+    padding: space.sm,
+    fontSize: 13.5,
+    textAlignVertical: "top",
+  },
+  previewBox: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.md,
+    padding: space.sm,
+    gap: 2,
+  },
+  dialerNoteInput: {
+    minHeight: TOUCH,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surface,
+    color: colors.fg,
+    paddingHorizontal: space.md,
+    fontSize: 15,
+  },
+  tabular: { fontVariant: ["tabular-nums"] },
+});

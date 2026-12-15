@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -15,21 +15,31 @@ import { initials, timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
-import { Avatar, Badge, Card, EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
+import {
+  Avatar,
+  EmptyState,
+  Skeleton,
+  Switch,
+  tableStyles,
+} from "@/web/components/ui/misc";
+import { Popover } from "@/web/components/ui/popover";
 import { ScrollRow } from "@/web/components/ui/scroll-row";
 import {
-  IconCalendarClock,
+  FloatingBulkDock,
+  ListShell,
+  QuietMetricStrip,
+} from "@/web/components/ui/studio-primitives";
+import {
   IconCheck,
   IconColumns,
   IconDownload,
-  IconEye,
   IconFilter,
-  IconFolder,
   IconInbox,
+  IconMore,
   IconPhone,
   IconPlugZap,
   IconPlus,
-  IconRepeat,
   IconSearch,
   IconSend,
   IconTable,
@@ -134,6 +144,202 @@ function loadSavedFilterPresets(): SavedLeadFilterPreset[] {
 
 const MAX_DIALER_SELECTION = 50;
 
+/** Upward-opening More panel for the fixed bottom FloatingBulkDock so options never clip off-screen. */
+function BulkOverflowMenu({
+  stages,
+  groups,
+  sequences,
+  presets,
+  busy,
+  onSetStage,
+  onSetFollowUp,
+  onAddGroup,
+  onEnrollSequence,
+  onRoundRobin,
+  onMarkUncontacted,
+  onArchive,
+}: {
+  stages: LeadStage[];
+  groups: GroupItem[];
+  sequences: SequenceOption[];
+  presets: ReturnType<typeof followUpPresets>;
+  busy: boolean;
+  onSetStage: (stageKey: string) => void;
+  onSetFollowUp: (iso: string) => void;
+  onAddGroup: (groupId: string) => void;
+  onEnrollSequence: (sequenceId: string) => void;
+  onRoundRobin: () => void;
+  onMarkUncontacted: () => void;
+  onArchive: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-testid="bulk-more-menu-btn"
+      >
+        <IconMore className="h-3.5 w-3.5" />
+        More
+      </Button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="More bulk lead actions"
+          className="absolute bottom-full right-0 z-50 mb-2 w-72 space-y-3 rounded-2xl border border-line bg-elevated p-3.5 shadow-pop"
+        >
+          <div className="space-y-2">
+            <Select
+              aria-label="Bulk set stage"
+              value=""
+              disabled={busy}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onSetStage(e.target.value);
+                  setOpen(false);
+                }
+              }}
+              className="h-8 text-xs"
+            >
+              <option value="">Set Stage...</option>
+              {stages.map((s) => (
+                <option key={s.id} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              aria-label="Bulk set follow-up"
+              value=""
+              disabled={busy}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onSetFollowUp(e.target.value);
+                  setOpen(false);
+                }
+              }}
+              className="h-8 text-xs"
+            >
+              <option value="">Set Follow-Up...</option>
+              {presets.slice(0, 5).map((p) => (
+                <option key={p.id} value={p.iso}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+
+            {groups.length > 0 && (
+              <Select
+                aria-label="Bulk add to group"
+                value=""
+                disabled={busy}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    onAddGroup(e.target.value);
+                    setOpen(false);
+                  }
+                }}
+                className="h-8 text-xs"
+              >
+                <option value="">Add Group...</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+
+            {sequences.length > 0 && (
+              <Select
+                aria-label="Bulk enroll in sequence"
+                value=""
+                disabled={busy}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    onEnrollSequence(e.target.value);
+                    setOpen(false);
+                  }
+                }}
+                className="h-8 text-xs"
+              >
+                <option value="">Enroll Sequence...</option>
+                {sequences.map((seq) => (
+                  <option key={seq.id} value={seq.id}>
+                    {seq.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </div>
+
+          <div className="space-y-0.5 border-t border-line pt-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onRoundRobin();
+                setOpen(false);
+              }}
+              className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-hover"
+              data-testid="bulk-round-robin-btn"
+            >
+              Round-Robin Assign
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onMarkUncontacted();
+                setOpen(false);
+              }}
+              className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:bg-hover"
+              data-testid="bulk-mark-uncontacted-btn"
+            >
+              Mark Uncontacted
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onArchive();
+                setOpen(false);
+              }}
+              className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bad transition-colors hover:bg-bad-soft"
+              data-testid="bulk-archive-btn"
+            >
+              Archive
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LeadInboxPage() {
   const qc = useQueryClient();
   const me = useMe();
@@ -144,7 +350,6 @@ export function LeadInboxPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortOption>("newest");
-  const [filterOpen, setFilterOpen] = useState(false);
   const [filterSource, setFilterSource] = useState("");
   const [filterStage, setFilterStage] = useState("");
   const [filterGroupId, setFilterGroupId] = useState("");
@@ -165,7 +370,7 @@ export function LeadInboxPage() {
   const [dialerAutoContacts, setDialerAutoContacts] = useState<LeadRecord[] | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
-  // Quick Add Lead modal state (supports phone-only without email + Quick WhatsApp send!)
+  // Quick Add Lead modal state
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
@@ -182,7 +387,6 @@ export function LeadInboxPage() {
   const [initialConsentChannel, setInitialConsentChannel] = useState<ConsentChannel>("whatsapp");
   const [initialConsentMethod, setInitialConsentMethod] = useState<ConsentMethod>("in_person");
 
-  // Sync deep-link ?contact= param
   useEffect(() => {
     const paramContact = searchParams.get("contact");
     if (paramContact) {
@@ -290,7 +494,8 @@ export function LeadInboxPage() {
   const customFieldsQuery = useQuery({
     queryKey: ["crm-custom-fields", "contact"],
     queryFn: async () =>
-      (await api.get<{ fields: CustomFieldOption[] }>("/crm/leads/custom-fields?entityType=contact")).fields,
+      (await api.get<{ fields: CustomFieldOption[] }>("/crm/leads/custom-fields?entityType=contact"))
+        .fields,
     staleTime: 60_000,
   });
 
@@ -325,8 +530,7 @@ export function LeadInboxPage() {
     mutationFn: (nextOnDuty: boolean) =>
       api.put<{ ok: true; onDuty: boolean }>("/crm/leads/duty", {
         onDuty: nextOnDuty,
-        timezone:
-          me.data?.user?.timezone || me.data?.organization?.timezone || "UTC",
+        timezone: me.data?.user?.timezone || me.data?.organization?.timezone || "UTC",
       }),
     onSuccess: (res) => {
       toast.success(
@@ -400,9 +604,7 @@ export function LeadInboxPage() {
       } else if (res.dedupeOutcome === "REVIEW") {
         toast.info("Email matched an existing contact. Added to Dedupe Review queue.");
       } else {
-        toast.success(
-          sendWhatsAppNow ? "Lead saved and WhatsApp opened." : "Lead added to inbox.",
-        );
+        toast.success(sendWhatsAppNow ? "Lead saved and WhatsApp opened." : "Lead added to inbox.");
       }
       setNewName("");
       setNewDisplayName("");
@@ -420,7 +622,6 @@ export function LeadInboxPage() {
     onError: (err) => showError(err as Error),
   });
 
-  // Bulk action mutations
   const bulkStageMutation = useMutation({
     mutationFn: async ({ ids, leadStatus }: { ids: string[]; leadStatus: string }) => {
       await Promise.all(
@@ -592,11 +793,7 @@ export function LeadInboxPage() {
   const toggleSelectAllVisible = () => {
     const visibleIds = filteredLeads.slice(0, MAX_DIALER_SELECTION).map((c) => c.id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => checkedSet.has(id));
-    if (allSelected) {
-      setCheckedIds([]);
-    } else {
-      setCheckedIds(visibleIds);
-    }
+    setCheckedIds(allSelected ? [] : visibleIds);
   };
 
   const normalizedPhonePreview = useMemo(
@@ -654,7 +851,6 @@ export function LeadInboxPage() {
     setFilterContacted(preset.contacted);
     setFilterCustomFieldId(preset.customFieldId);
     setFilterCustomFieldValue(preset.customFieldValue);
-    setFilterOpen(false);
   };
 
   const reportCard = statsBySourceQuery.data?.reportCard ?? null;
@@ -670,43 +866,425 @@ export function LeadInboxPage() {
     }
   };
 
-  return (
-    <div data-testid="lead-inbox-page">
-      <header className="mb-5 space-y-3 border-b border-line pb-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-[240px] flex-1">
-            <h1 className="text-xl font-semibold tracking-tight text-fg">Lead Inbox</h1>
-            <p className="mt-0.5 text-sm text-muted">
-              Respond to fresh leads in seconds with 2-tap WhatsApp templates, tracked PDFs, and 50-lead Power Dialer.
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <div
-              className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5"
-              data-testid="duty-switch-wrapper"
-            >
-              <Badge tone={onDuty ? "ok" : "neutral"} dot>
-                {onDuty ? "On Duty" : "Off Duty"}
-              </Badge>
-              <Switch
-                checked={onDuty}
-                disabled={dutyMutation.isPending}
-                onChange={(next) => dutyMutation.mutate(next)}
-                label="Toggle lead assignment duty status"
-                testId="lead-duty-switch"
-              />
-            </div>
+  const bulkBusy =
+    bulkStageMutation.isPending ||
+    bulkFollowUpMutation.isPending ||
+    bulkMarkContactedMutation.isPending ||
+    bulkEnrollMutation.isPending ||
+    bulkServerActionMutation.isPending;
 
-            <Button onClick={() => setQuickAddOpen(true)} data-testid="quick-add-lead-btn">
-              <IconPlus className="h-4 w-4" />
-              Add Lead
-            </Button>
+  const metricStripNode =
+    reportCard && tab !== "dedupe" ? (
+      <QuietMetricStrip
+        testId="leads-daily-report-card"
+        items={[
+          {
+            id: "uncontacted",
+            label: "Uncontacted",
+            value: reportCard.uncontactedLeads,
+            tone: reportCard.uncontactedLeads > 0 ? "brand" : "default",
+            active: tab === "uncontacted",
+            onClick: () => setTab(tab === "uncontacted" ? "all" : "uncontacted"),
+          },
+          {
+            id: "due-follow-ups",
+            label: "Due Follow-Ups",
+            value: reportCard.dueFollowUps,
+            tone: reportCard.dueFollowUps > 0 ? "warn" : "default",
+            active: tab === "follow_ups",
+            onClick: () => setTab(tab === "follow_ups" ? "all" : "follow_ups"),
+          },
+          {
+            id: "hot-views",
+            label: "Hot Views",
+            value: reportCard.hotViews24h,
+            tone: reportCard.hotViews24h > 0 ? "brand" : "default",
+            active: tab === "hot_views",
+            onClick: () => setTab(tab === "hot_views" ? "all" : "hot_views"),
+          },
+          {
+            id: "contacted-pct",
+            label: "Contacted",
+            value: `${reportCard.contactedPct}%`,
+            tone: "ok",
+            active: filterContacted === "contacted",
+            onClick: () => {
+              setFilterContacted(filterContacted === "contacted" ? "" : "contacted");
+              setTab("all");
+            },
+          },
+        ]}
+        trailing={
+          filterSource ? (
+            <button
+              type="button"
+              onClick={() => setFilterSource("")}
+              className="text-xs font-medium text-brand-hover hover:underline"
+            >
+              Source: {humanLeadSource(filterSource)} · Clear
+            </button>
+          ) : undefined
+        }
+      />
+    ) : undefined;
+
+  const toolbarNode = (
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <ScrollRow
+        role="tablist"
+        aria-label="Lead Inbox views"
+        activeKey={tab}
+        outerClassName="w-full xl:w-auto"
+        className="flex rounded-lg bg-fill p-0.5 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
+      >
+        {(
+          [
+            { id: "all", label: "All", count: allLeads.length },
+            { id: "uncontacted", label: "Uncontacted", count: uncontactedLeads.length },
+            { id: "follow_ups", label: "Follow Ups", count: followUpLeads.length },
+            { id: "hot_views", label: "Hot Views", count: hotViewLeads.length },
+            { id: "dedupe", label: "Dedupe Review", count: dedupeCount },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] transition-colors max-sm:min-h-11",
+              tab === item.id
+                ? "bg-surface font-medium text-fg shadow-card"
+                : "text-muted hover:text-fg",
+            )}
+            data-testid={`leads-tab-${item.id}`}
+          >
+            <span>{item.label}</span>
+            <span className="text-[11.5px] tabular-nums text-subtle">{item.count}</span>
+          </button>
+        ))}
+      </ScrollRow>
+
+      {tab !== "dedupe" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-52">
+            <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+            <Input
+              aria-label="Search leads"
+              placeholder="Search leads..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-9 pl-8.5 text-xs"
+            />
+          </div>
+
+          <Popover
+            label="Filter leads"
+            align="end"
+            testId="leads-filter-btn"
+            className="w-80"
+            button={() => (
+              <span
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
+                  activeFilterCount > 0
+                    ? "border-brand bg-brand-soft text-brand-hover"
+                    : "border-line-strong bg-surface text-fg hover:bg-hover",
+                )}
+              >
+                <IconFilter className="h-3.5 w-3.5" />
+                Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+              </span>
+            )}
+          >
+            <div className="space-y-2.5" data-testid="leads-filter-popover">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-fg">Filter leads</span>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-xs font-medium text-brand-hover hover:underline"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+
+              <Field label="Source">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={filterSource}
+                    onChange={(e) => setFilterSource(e.target.value)}
+                    className="h-8 text-xs"
+                  >
+                    <option value="">All sources</option>
+                    {sourceStats.map((s) => (
+                      <option key={`stat-${s.source}`} value={s.source}>
+                        {humanLeadSource(s.source)} ({s.total})
+                      </option>
+                    ))}
+                    {[
+                      "website_form",
+                      "multies_form",
+                      "meta_lead_ads",
+                      "linkedin_lead_gen",
+                      "google_ads",
+                      "tiktok_leads",
+                      "whatsapp_inbound",
+                      "manual",
+                      "csv_import",
+                      "smart_hook",
+                      "email_forward",
+                    ]
+                      .filter((src) => !sourceStats.some((s) => s.source === src))
+                      .map((src) => (
+                        <option key={src} value={src}>
+                          {humanLeadSource(src)}
+                        </option>
+                      ))}
+                  </Select>
+                )}
+              </Field>
+
+              <Field label="Stage">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={filterStage}
+                    onChange={(e) => setFilterStage(e.target.value)}
+                    className="h-8 text-xs"
+                  >
+                    <option value="">All stages</option>
+                    {stages.map((s) => (
+                      <option key={s.id} value={s.key}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+
+              <Field label="Group">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={filterGroupId}
+                    onChange={(e) => setFilterGroupId(e.target.value)}
+                    className="h-8 text-xs"
+                  >
+                    <option value="">All groups</option>
+                    {groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+
+              <Field label="Contacted status">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={filterContacted}
+                    onChange={(e) => setFilterContacted(e.target.value)}
+                    className="h-8 text-xs"
+                  >
+                    <option value="">Any status</option>
+                    <option value="uncontacted">Uncontacted only</option>
+                    <option value="contacted">Contacted only</option>
+                  </Select>
+                )}
+              </Field>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Added from">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="date"
+                      value={filterDateFrom}
+                      onChange={(e) => setFilterDateFrom(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  )}
+                </Field>
+                <Field label="Added to">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="date"
+                      value={filterDateTo}
+                      onChange={(e) => setFilterDateTo(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  )}
+                </Field>
+              </div>
+
+              {customFields.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Custom field">
+                    {(props) => (
+                      <Select
+                        {...props}
+                        value={filterCustomFieldId}
+                        onChange={(e) => setFilterCustomFieldId(e.target.value)}
+                        className="h-8 text-xs"
+                      >
+                        <option value="">Any field</option>
+                        {customFields.map((cf) => (
+                          <option key={cf.id} value={cf.id}>
+                            {cf.label}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="Value contains">
+                    {(props) => (
+                      <Input
+                        {...props}
+                        value={filterCustomFieldValue}
+                        onChange={(e) => setFilterCustomFieldValue(e.target.value)}
+                        placeholder="Match..."
+                        disabled={!filterCustomFieldId}
+                        className="h-8 text-xs"
+                      />
+                    )}
+                  </Field>
+                </div>
+              )}
+
+              <div className="space-y-1.5 border-t border-line pt-2.5">
+                <span className="text-[11.5px] font-medium text-muted">Saved presets</span>
+                {savedPresets.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {savedPresets.map((p) => (
+                      <span
+                        key={p.id}
+                        className="inline-flex items-center gap-1 rounded-full bg-fill px-2 py-0.5 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => applyFilterPreset(p)}
+                          className="font-medium text-fg hover:text-brand-hover"
+                        >
+                          {p.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove preset ${p.name}`}
+                          onClick={() =>
+                            persistPresets(savedPresets.filter((item) => item.id !== p.id))
+                          }
+                          className="text-subtle hover:text-bad"
+                        >
+                          x
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    value={presetNameDraft}
+                    onChange={(e) => setPresetNameDraft(e.target.value)}
+                    placeholder="Save filter as..."
+                    className="h-7 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!presetNameDraft.trim()}
+                    onClick={saveCurrentFilterPreset}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Save
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Popover>
+
+          <Select
+            aria-label="Sort leads"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortOption)}
+            className="h-9 !w-auto min-w-[130px] text-xs"
+            data-testid="leads-sort-select"
+          >
+            <option value="newest">Newest first</option>
+            <option value="last_activity">Last activity</option>
+            <option value="follow_up">Follow-up date</option>
+            <option value="name">Name (A-Z)</option>
+          </Select>
+
+          <div className="inline-flex rounded-lg bg-fill p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("split")}
+              className={cn(
+                "grid h-8 w-8 place-items-center rounded-md transition-colors",
+                viewMode === "split" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
+              )}
+              aria-label="Split-pane cockpit view"
+              title="Cockpit view"
+              data-testid="view-mode-split"
+            >
+              <IconColumns className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              className={cn(
+                "grid h-8 w-8 place-items-center rounded-md transition-colors",
+                viewMode === "table" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
+              )}
+              aria-label="Full table view"
+              title="Table view"
+              data-testid="view-mode-table"
+            >
+              <IconTable className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
+      )}
+    </div>
+  );
 
-        <div className="flex flex-wrap items-center gap-2">
+  return (
+    <>
+      <ListShell
+        title="Leads"
+        description="Respond to new leads quickly with saved templates, tracked brochures, and Power Dialer."
+        testId="lead-inbox-page"
+        statusControl={
+          <div
+            className="inline-flex items-center gap-2 rounded-full bg-fill px-3 py-1"
+            data-testid="duty-switch-wrapper"
+          >
+            <span
+              className={cn("h-2 w-2 rounded-full", onDuty ? "bg-ok" : "bg-subtle")}
+              aria-hidden
+            />
+            <span className="text-xs font-medium text-fg">
+              {onDuty ? "On Duty" : "Off Duty"}
+            </span>
+            <Switch
+              checked={onDuty}
+              disabled={dutyMutation.isPending}
+              onChange={(next) => dutyMutation.mutate(next)}
+              label="Toggle lead assignment duty status"
+              testId="lead-duty-switch"
+            />
+          </div>
+        }
+        secondaryAction={
           <Button
-            size="sm"
             variant="secondary"
             onClick={() => openPowerDialer("call", true)}
             data-testid="header-power-dialer-btn"
@@ -714,623 +1292,259 @@ export function LeadInboxPage() {
             <IconZap className="h-4 w-4 text-brand-hover" />
             Power Dialer
           </Button>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setSourcesOpen(true)}
-            data-testid="lead-sources-btn"
-          >
-            <IconPlugZap className="h-4 w-4" />
-            Sources
+        }
+        primaryAction={
+          <Button onClick={() => setQuickAddOpen(true)} data-testid="quick-add-lead-btn">
+            <IconPlus className="h-4 w-4" />
+            Add Lead
           </Button>
-
-          <a
-            href={csvExportHref}
-            download
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover max-sm:h-10"
-            data-testid="leads-export-csv-link"
-          >
-            <IconDownload className="h-3.5 w-3.5" />
-            Export CSV
-          </a>
-
-          <Link
-            to="/app/leads/sequences"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-fg hover:bg-elevated max-sm:h-10"
-          >
-            <IconRepeat className="h-3.5 w-3.5" />
-            Actions
-          </Link>
-
-          <Link
-            to="/app/contacts/content"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs font-medium text-fg hover:bg-elevated max-sm:h-10"
-          >
-            <IconFolder className="h-3.5 w-3.5" />
-            Content
-          </Link>
-        </div>
-      </header>
-
-      {/* Daily Report Card & Source Breakdown Strip */}
-      {reportCard && tab !== "dedupe" && (
-        <div
-          className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-surface px-4 py-2.5"
-          data-testid="leads-daily-report-card"
-        >
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <div>
-              <span className="text-subtle">Today </span>
-              <span className="font-semibold text-fg">{reportCard.todayLeads}</span>
-            </div>
-            <div>
-              <span className="text-subtle">Contacted </span>
-              <span className="font-semibold text-ok">{reportCard.contactedPct}%</span>
-            </div>
-            <div>
-              <span className="text-subtle">Due follow-ups </span>
-              <span className={cn("font-semibold", reportCard.dueFollowUps > 0 ? "text-warn" : "text-fg")}>
-                {reportCard.dueFollowUps}
-              </span>
-            </div>
-            <div>
-              <span className="text-subtle">Hot views (24h) </span>
-              <span className="font-semibold text-brand-hover">{reportCard.hotViews24h}</span>
-            </div>
-          </div>
-          {sourceStats.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {sourceStats.slice(0, 4).map((s) => {
-                const active = filterSource === s.source;
-                return (
-                  <button
-                    key={s.source}
-                    type="button"
-                    onClick={() => setFilterSource(active ? "" : s.source)}
-                    className={cn(
-                      "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
-                      active
-                        ? "border-brand bg-brand-soft text-brand-hover"
-                        : "border-line bg-fill/50 text-muted hover:text-fg",
-                    )}
-                  >
-                    {humanLeadSource(s.source)} ({s.total})
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Tabs + Search + Filters + Sort + Split/Table Toggle */}
-      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
-        <ScrollRow
-          role="tablist"
-          aria-label="Lead Inbox views"
-          activeKey={tab}
-          outerClassName="w-full xl:w-auto"
-          className="flex rounded-lg bg-fill p-0.5 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
-        >
-          {(
-            [
-              { id: "all", label: `All (${allLeads.length})` },
-              { id: "uncontacted", label: `Uncontacted (${uncontactedLeads.length})` },
-              { id: "follow_ups", label: `Follow Ups (${followUpLeads.length})` },
-              { id: "hot_views", label: `Hot Views (${hotViewLeads.length})` },
-              { id: "dedupe", label: `Dedupe Review (${dedupeCount})` },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
-                tab === item.id
-                  ? "bg-surface font-medium text-fg shadow-card"
-                  : "text-muted hover:text-fg",
-              )}
-              data-testid={`leads-tab-${item.id}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </ScrollRow>
-
-        {tab !== "dedupe" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-56">
-              <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-              <Input
-                aria-label="Search leads"
-                placeholder="Search name, phone, email..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-9 pl-9"
-              />
-            </div>
-
-            <div className="relative">
-              <Button
-                size="sm"
-                variant={activeFilterCount > 0 ? "primary" : "secondary"}
-                onClick={() => setFilterOpen((v) => !v)}
-                data-testid="leads-filter-btn"
-              >
-                <IconFilter className="h-3.5 w-3.5" />
-                Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+        }
+        overflowMenu={
+          <Menu
+            label="More lead actions"
+            align="end"
+            trigger={
+              <Button variant="secondary" size="icon" aria-label="More lead actions">
+                <IconMore className="h-4 w-4" />
               </Button>
+            }
+          >
+            <MenuItem
+              icon={<IconPlugZap />}
+              onSelect={() => setSourcesOpen(true)}
+              data-testid="lead-sources-btn"
+            >
+              Connect Sources
+            </MenuItem>
+            <MenuItem
+              icon={<IconDownload />}
+              onSelect={() => {
+                if (typeof window !== "undefined") window.location.href = csvExportHref;
+              }}
+              data-testid="leads-export-csv-link"
+            >
+              Export CSV
+            </MenuItem>
+          </Menu>
+        }
+        metricStrip={metricStripNode}
+        toolbar={toolbarNode}
+      >
+        {/* Main Content */}
+        {tab === "dedupe" ? (
+          <DedupeReviewCard />
+        ) : viewMode === "table" ? (
+          /* Table View using Multies tableStyles */
+          <div data-testid="lead-inbox-table">
+            {leadsQuery.isPending ? (
+              <div className="space-y-2 py-4">
+                <Skeleton className="h-12" />
+                <Skeleton className="h-12" />
+                <Skeleton className="h-12" />
+              </div>
+            ) : filteredLeads.length === 0 ? (
+              <div className="rounded-xl border border-line bg-surface">
+                <EmptyState
+                  icon={<IconInbox />}
+                  title="No matching leads"
+                  body="Try clearing filters or add a new lead to get started."
+                  action={
+                    <Button size="sm" onClick={() => setQuickAddOpen(true)}>
+                      <IconPlus className="h-3.5 w-3.5" />
+                      Add Lead
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className={tableStyles.wrap}>
+                <table className={tableStyles.table}>
+                  <thead className={tableStyles.head}>
+                    <tr>
+                      <th className={cn(tableStyles.th, "w-10")}>
+                        <input
+                          type="checkbox"
+                          checked={
+                            filteredLeads.length > 0 &&
+                            filteredLeads
+                              .slice(0, MAX_DIALER_SELECTION)
+                              .every((c) => checkedSet.has(c.id))
+                          }
+                          onChange={toggleSelectAllVisible}
+                          className="h-4 w-4 rounded border-line-strong accent-brand"
+                          aria-label="Select up to 50 visible leads"
+                        />
+                      </th>
+                      <th className={tableStyles.th}>Name</th>
+                      <th className={tableStyles.th}>Phone</th>
+                      <th className={tableStyles.th}>Email</th>
+                      <th className={tableStyles.th}>Stage</th>
+                      <th className={tableStyles.th}>Source</th>
+                      <th className={tableStyles.th}>Follow Up</th>
+                      <th className={tableStyles.th}>Last Activity</th>
+                    </tr>
+                  </thead>
+                  <tbody className={tableStyles.body}>
+                    {filteredLeads.map((lead) => {
+                      const checked = checkedSet.has(lead.id);
+                      const state = humanLeadState(
+                        lead.leadState,
+                        lead.firstResponseAt,
+                        lead.messageCount,
+                      );
+                      const displayName =
+                        lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";
+                      const fu = formatFollowUpLabel(lead.followUpAt);
+                      return (
+                        <tr
+                          key={lead.id}
+                          className={tableStyles.row}
+                          data-testid={`lead-table-row-${lead.id}`}
+                        >
+                          <td className={tableStyles.td}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleLeadCheckbox(lead.id)}
+                              aria-label={`Select ${displayName}`}
+                              className="h-4 w-4 rounded border-line-strong accent-brand"
+                            />
+                          </td>
+                          <td className={tableStyles.td}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectLead(lead.id);
+                                setViewMode("split");
+                              }}
+                              className="inline-flex items-center gap-2 text-left font-medium text-fg hover:underline"
+                            >
+                              {state.isUncontacted && (
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full bg-brand"
+                                  title="Uncontacted"
+                                  aria-label="Uncontacted"
+                                />
+                              )}
+                              <span>{displayName}</span>
+                            </button>
+                          </td>
+                          <td className={cn(tableStyles.td, "text-xs tabular-nums text-muted")}>
+                            {lead.phoneE164 || lead.phone || ""}
+                          </td>
+                          <td className={cn(tableStyles.td, "text-xs text-muted")}>
+                            {lead.email || ""}
+                          </td>
+                          <td className={cn(tableStyles.td, "text-xs text-fg")}>
+                            {humanLeadStage(lead.leadStatus, stages)}
+                          </td>
+                          <td className={cn(tableStyles.td, "text-xs text-muted")}>
+                            {humanLeadSource(lead.leadSource || lead.source)}
+                          </td>
+                          <td className={cn(tableStyles.td, "text-xs")}>
+                            {fu ? (
+                              <span className={cn(fu.overdue ? "font-medium text-bad" : "text-fg")}>
+                                {fu.text}
+                              </span>
+                            ) : (
+                              <span className="text-subtle">Not set</span>
+                            )}
+                          </td>
+                          <td className={cn(tableStyles.td, "text-xs tabular-nums text-muted")}>
+                            {lead.lastViewedContentAt ? (
+                              <span className="font-medium text-brand-hover">
+                                Viewed {timeAgo(lead.lastViewedContentAt)}
+                              </span>
+                            ) : lead.lastContactAt ? (
+                              timeAgo(lead.lastContactAt)
+                            ) : lead.createdAt ? (
+                              timeAgo(lead.createdAt)
+                            ) : (
+                              ""
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Master-Detail Split Cockpit (360px rail + DetailShell) */
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr] lg:items-start">
+            {/* Left Lead List Pane */}
+            <div
+              className="overflow-hidden rounded-[var(--ds-radius-card,14px)] bg-surface shadow-[var(--ds-shadow-card,0_0_0_1px_var(--color-line))]"
+              data-testid="lead-inbox-list"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5 text-xs text-muted">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={
+                      filteredLeads.length > 0 &&
+                      filteredLeads
+                        .slice(0, MAX_DIALER_SELECTION)
+                        .every((c) => checkedSet.has(c.id))
+                    }
+                    onChange={toggleSelectAllVisible}
+                    className="h-4 w-4 rounded border-line-strong accent-brand"
+                    aria-label="Select up to 50 visible leads for Power Dialer"
+                  />
+                  <span className="tabular-nums">
+                    {filteredLeads.length} {filteredLeads.length === 1 ? "lead" : "leads"}
+                  </span>
+                </label>
+                {checkedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openPowerDialer("call", false)}
+                    className="font-medium text-brand-hover hover:underline"
+                  >
+                    Dial {checkedIds.length}
+                  </button>
+                )}
+              </div>
 
-              {filterOpen && (
-                <div
-                  className="absolute right-0 top-full z-30 mt-2 w-80 space-y-2.5 rounded-xl border border-line bg-elevated p-4 shadow-xl"
-                  data-testid="leads-filter-popover"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-fg">Filter leads</span>
-                    {activeFilterCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={clearFilters}
-                        className="text-xs font-medium text-brand-hover hover:underline"
-                      >
-                        Clear all
-                      </button>
-                    )}
-                  </div>
-                  <Field label="Source">
-                    {(props) => (
-                      <Select
-                        {...props}
-                        value={filterSource}
-                        onChange={(e) => setFilterSource(e.target.value)}
-                        className="h-8 text-xs"
-                      >
-                        <option value="">All sources</option>
-                        <option value="website_form">Website Form</option>
-                        <option value="multies_form">Multies Form</option>
-                        <option value="meta_lead_ads">Meta Lead Ads</option>
-                        <option value="linkedin_lead_gen">LinkedIn Lead Gen</option>
-                        <option value="google_ads">Google Ads</option>
-                        <option value="tiktok_leads">TikTok Lead Gen</option>
-                        <option value="whatsapp_inbound">WhatsApp Chat</option>
-                        <option value="manual">Manual Entry</option>
-                        <option value="csv_import">CSV Import</option>
-                        <option value="smart_hook">Webhook</option>
-                        <option value="email_forward">Forwarded Email</option>
-                      </Select>
-                    )}
-                  </Field>
-                  <Field label="Stage">
-                    {(props) => (
-                      <Select
-                        {...props}
-                        value={filterStage}
-                        onChange={(e) => setFilterStage(e.target.value)}
-                        className="h-8 text-xs"
-                      >
-                        <option value="">All stages</option>
-                        {stages.map((s) => (
-                          <option key={s.id} value={s.key}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
-                  <Field label="Group">
-                    {(props) => (
-                      <Select
-                        {...props}
-                        value={filterGroupId}
-                        onChange={(e) => setFilterGroupId(e.target.value)}
-                        className="h-8 text-xs"
-                      >
-                        <option value="">All groups</option>
-                        {groups.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
-                  <Field label="Contacted status">
-                    {(props) => (
-                      <Select
-                        {...props}
-                        value={filterContacted}
-                        onChange={(e) => setFilterContacted(e.target.value)}
-                        className="h-8 text-xs"
-                      >
-                        <option value="">Any status</option>
-                        <option value="uncontacted">Uncontacted only</option>
-                        <option value="contacted">Contacted only</option>
-                      </Select>
-                    )}
-                  </Field>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="Added from">
-                      {(props) => (
-                        <Input
-                          {...props}
-                          type="date"
-                          value={filterDateFrom}
-                          onChange={(e) => setFilterDateFrom(e.target.value)}
-                          className="h-8 text-xs"
-                        />
-                      )}
-                    </Field>
-                    <Field label="Added to">
-                      {(props) => (
-                        <Input
-                          {...props}
-                          type="date"
-                          value={filterDateTo}
-                          onChange={(e) => setFilterDateTo(e.target.value)}
-                          className="h-8 text-xs"
-                        />
-                      )}
-                    </Field>
-                  </div>
-                  {customFields.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <Field label="Custom field">
-                        {(props) => (
-                          <Select
-                            {...props}
-                            value={filterCustomFieldId}
-                            onChange={(e) => setFilterCustomFieldId(e.target.value)}
-                            className="h-8 text-xs"
-                          >
-                            <option value="">Any field</option>
-                            {customFields.map((cf) => (
-                              <option key={cf.id} value={cf.id}>
-                                {cf.label}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </Field>
-                      <Field label="Value contains">
-                        {(props) => (
-                          <Input
-                            {...props}
-                            value={filterCustomFieldValue}
-                            onChange={(e) => setFilterCustomFieldValue(e.target.value)}
-                            placeholder="Match value..."
-                            disabled={!filterCustomFieldId}
-                            className="h-8 text-xs"
-                          />
-                        )}
-                      </Field>
-                    </div>
-                  )}
-                  <div className="space-y-1.5 border-t border-line pt-2">
-                    <span className="text-[11px] font-semibold text-muted">Saved presets</span>
-                    {savedPresets.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {savedPresets.map((p) => (
-                          <span
-                            key={p.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-line bg-fill/60 px-2 py-0.5 text-[11px]"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => applyFilterPreset(p)}
-                              className="font-medium text-fg hover:text-brand-hover"
-                            >
-                              {p.name}
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove preset ${p.name}`}
-                              onClick={() => persistPresets(savedPresets.filter((item) => item.id !== p.id))}
-                              className="text-subtle hover:text-bad"
-                            >
-                              x
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5">
-                      <Input
-                        value={presetNameDraft}
-                        onChange={(e) => setPresetNameDraft(e.target.value)}
-                        placeholder="Save current filter as..."
-                        className="h-7 text-xs"
-                      />
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={!presetNameDraft.trim()}
-                        onClick={saveCurrentFilterPreset}
-                        className="h-7 px-2 text-xs"
-                      >
-                        Save
+              {leadsQuery.isPending ? (
+                <div className="space-y-2 p-3">
+                  <Skeleton className="h-14" />
+                  <Skeleton className="h-14" />
+                  <Skeleton className="h-14" />
+                </div>
+              ) : filteredLeads.length === 0 ? (
+                <EmptyState
+                  icon={<IconInbox />}
+                  title={
+                    tab === "uncontacted"
+                      ? "No uncontacted leads"
+                      : tab === "follow_ups"
+                        ? "No follow-ups due"
+                        : tab === "hot_views"
+                          ? "No recent tracked views"
+                          : "No leads yet"
+                  }
+                  body="Capture a test lead from Sources or add a phone-only lead to start responding."
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setSourcesOpen(true)}>
+                        <IconPlugZap className="h-3.5 w-3.5" />
+                        Connect Sources
+                      </Button>
+                      <Button size="sm" onClick={() => setQuickAddOpen(true)}>
+                        <IconPlus className="h-3.5 w-3.5" />
+                        Add Lead
                       </Button>
                     </div>
-                  </div>
-                  <div className="flex justify-end pt-1">
-                    <Button size="sm" variant="primary" onClick={() => setFilterOpen(false)}>
-                      Apply
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <Select
-              aria-label="Sort leads"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortOption)}
-              className="h-9 !w-auto min-w-[138px] text-xs"
-              data-testid="leads-sort-select"
-            >
-              <option value="newest">Newest first</option>
-              <option value="last_activity">Last activity</option>
-              <option value="follow_up">Follow-up date</option>
-              <option value="name">Name (A-Z)</option>
-            </Select>
-
-            <div className="inline-flex rounded-lg border border-line bg-fill p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode("split")}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-medium",
-                  viewMode === "split" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
-                )}
-                aria-label="Split-pane cockpit view"
-                data-testid="view-mode-split"
-              >
-                <IconColumns className="h-3.5 w-3.5" />
-                Cockpit
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-medium",
-                  viewMode === "table" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
-                )}
-                aria-label="Full table view"
-                data-testid="view-mode-table"
-              >
-                <IconTable className="h-3.5 w-3.5" />
-                Table
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Complete Bulk Action Bar (up to 50 selected leads) */}
-      {tab !== "dedupe" && checkedIds.length > 0 && (
-        <div
-          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-soft/30 px-4 py-2.5"
-          data-testid="power-dialer-selection-bar"
-        >
-          <span className="text-sm font-medium text-fg">
-            {checkedIds.length} of {MAX_DIALER_SELECTION} max leads selected
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={() => openPowerDialer("call", false)}
-              data-testid="launch-power-dialer-btn"
-            >
-              <IconZap className="h-3.5 w-3.5" />
-              Power Dialer
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => openPowerDialer("whatsapp", false)}
-              data-testid="launch-bulk-campaign-btn"
-            >
-              <IconSend className="h-3.5 w-3.5" />
-              Bulk Campaign
-            </Button>
-            <Select
-              aria-label="Bulk set stage"
-              value=""
-              disabled={bulkStageMutation.isPending}
-              onChange={(e) => {
-                if (e.target.value) {
-                  bulkStageMutation.mutate({ ids: checkedIds, leadStatus: e.target.value });
-                }
-              }}
-              className="h-8 !w-auto min-w-[115px] py-0 text-xs"
-            >
-              <option value="">Set Stage...</option>
-              {stages.map((s) => (
-                <option key={s.id} value={s.key}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="Bulk set follow-up"
-              value=""
-              disabled={bulkFollowUpMutation.isPending}
-              onChange={(e) => {
-                if (e.target.value) {
-                  bulkFollowUpMutation.mutate({ ids: checkedIds, followUpAt: e.target.value });
-                }
-              }}
-              className="h-8 !w-auto min-w-[130px] py-0 text-xs"
-            >
-              <option value="">Set Follow-Up...</option>
-              {bulkPresets.slice(0, 5).map((p) => (
-                <option key={p.id} value={p.iso}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={bulkMarkContactedMutation.isPending}
-              onClick={() => bulkMarkContactedMutation.mutate(checkedIds)}
-            >
-              <IconCheck className="h-3.5 w-3.5" />
-              Mark Contacted
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={bulkServerActionMutation.isPending}
-              onClick={() =>
-                bulkServerActionMutation.mutate({
-                  contactIds: checkedIds,
-                  action: "mark_uncontacted",
-                })
-              }
-              data-testid="bulk-mark-uncontacted-btn"
-            >
-              Mark Uncontacted
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={bulkServerActionMutation.isPending}
-              onClick={() =>
-                bulkServerActionMutation.mutate({
-                  contactIds: checkedIds,
-                  action: "round_robin_reassign",
-                })
-              }
-              data-testid="bulk-round-robin-btn"
-            >
-              Round-Robin Assign
-            </Button>
-            {groups.length > 0 && (
-              <Select
-                aria-label="Bulk add to group"
-                value=""
-                disabled={bulkServerActionMutation.isPending}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    bulkServerActionMutation.mutate({
-                      contactIds: checkedIds,
-                      action: "add_group",
-                      groupId: e.target.value,
-                    });
                   }
-                }}
-                className="h-8 !w-auto min-w-[115px] py-0 text-xs"
-              >
-                <option value="">Add Group...</option>
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={bulkServerActionMutation.isPending}
-              onClick={() =>
-                bulkServerActionMutation.mutate({
-                  contactIds: checkedIds,
-                  action: "archive",
-                })
-              }
-              data-testid="bulk-archive-btn"
-            >
-              Archive
-            </Button>
-            {activeSequences.length > 0 && (
-              <Select
-                aria-label="Bulk enroll in sequence"
-                value=""
-                disabled={bulkEnrollMutation.isPending}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    bulkEnrollMutation.mutate({ ids: checkedIds, sequenceId: e.target.value });
-                  }
-                }}
-                className="h-8 !w-auto min-w-[135px] py-0 text-xs"
-              >
-                <option value="">Enroll Sequence...</option>
-                {activeSequences.map((seq) => (
-                  <option key={seq.id} value={seq.id}>
-                    {seq.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => setCheckedIds([])}>
-              Clear
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content */}
-      {tab === "dedupe" ? (
-        <DedupeReviewCard />
-      ) : viewMode === "table" ? (
-        /* Full Table View (Privyr Ch 5 Columns) */
-        <Card className="overflow-hidden" data-testid="lead-inbox-table">
-          {leadsQuery.isPending ? (
-            <div className="space-y-2 p-4">
-              <Skeleton className="h-12" />
-              <Skeleton className="h-12" />
-              <Skeleton className="h-12" />
-            </div>
-          ) : filteredLeads.length === 0 ? (
-            <EmptyState
-              icon={<IconInbox />}
-              title="No matching leads"
-              body="Try clearing filters or add a new lead to get started."
-              action={
-                <Button size="sm" onClick={() => setQuickAddOpen(true)}>
-                  <IconPlus className="h-3.5 w-3.5" />
-                  Add Lead
-                </Button>
-              }
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-line bg-fill/40 text-xs text-subtle">
-                    <th className="w-10 px-3 py-2.5">
-                      <input
-                        type="checkbox"
-                        checked={
-                          filteredLeads.length > 0 &&
-                          filteredLeads
-                            .slice(0, MAX_DIALER_SELECTION)
-                            .every((c) => checkedSet.has(c.id))
-                        }
-                        onChange={toggleSelectAllVisible}
-                        className="h-4 w-4 rounded border-line-strong accent-brand"
-                        aria-label="Select up to 50 visible leads"
-                      />
-                    </th>
-                    <th className="px-3 py-2.5 font-medium">Name</th>
-                    <th className="px-3 py-2.5 font-medium">Phone</th>
-                    <th className="px-3 py-2.5 font-medium">Email</th>
-                    <th className="px-3 py-2.5 font-medium">Stage</th>
-                    <th className="px-3 py-2.5 font-medium">Source</th>
-                    <th className="px-3 py-2.5 font-medium">Groups</th>
-                    <th className="px-3 py-2.5 font-medium">Follow Up</th>
-                    <th className="px-3 py-2.5 font-medium">Last Activity</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
+                  className="py-10"
+                />
+              ) : (
+                <ul className="max-h-[75vh] divide-y divide-line overflow-y-auto">
                   {filteredLeads.map((lead) => {
+                    const active = selectedLead?.id === lead.id;
                     const checked = checkedSet.has(lead.id);
                     const state = humanLeadState(
                       lead.leadState,
@@ -1339,311 +1553,217 @@ export function LeadInboxPage() {
                     );
                     const displayName =
                       lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";
+                    const sourceLabel = humanLeadSource(lead.leadSource || lead.source);
+                    const stageLabel = humanLeadStage(lead.leadStatus, stages);
                     const fu = formatFollowUpLabel(lead.followUpAt);
+                    const relativeTimestamp = lead.lastViewedContentAt
+                      ? timeAgo(lead.lastViewedContentAt)
+                      : lead.lastContactAt
+                        ? timeAgo(lead.lastContactAt)
+                        : lead.createdAt
+                          ? timeAgo(lead.createdAt)
+                          : "";
+
+                    const metaParts = [sourceLabel, stageLabel];
+                    if (fu) metaParts.push(fu.text);
+                    else if (lead.lastViewedContentAt) metaParts.push("Viewed content");
+
                     return (
-                      <tr
+                      <li
                         key={lead.id}
-                        className="hover:bg-hover/40"
-                        data-testid={`lead-table-row-${lead.id}`}
+                        className={cn(
+                          "flex items-center gap-2.5 px-3.5 py-3 transition-colors",
+                          active ? "bg-brand-soft/40" : "hover:bg-hover/50",
+                        )}
+                        data-testid={`lead-row-${lead.id}`}
                       >
-                        <td className="px-3 py-2.5">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleLeadCheckbox(lead.id)}
-                            aria-label={`Select ${displayName}`}
-                            className="h-4 w-4 rounded border-line-strong accent-brand"
-                          />
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleSelectLead(lead.id);
-                              setViewMode("split");
-                            }}
-                            className="flex items-center gap-2 text-left font-semibold text-fg hover:underline"
-                          >
-                            <span>{displayName}</span>
-                            {state.isUncontacted && (
-                              <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
-                                Uncontacted
-                              </span>
-                            )}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-muted">
-                          {lead.phoneE164 || lead.phone || ""}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-muted">{lead.email || ""}</td>
-                        <td className="px-3 py-2.5">
-                          <Badge tone="neutral" className="text-[11px]">
-                            {humanLeadStage(lead.leadStatus, stages)}
-                          </Badge>
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-muted">
-                          {humanLeadSource(lead.leadSource || lead.source)}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex flex-wrap gap-1">
-                            {(lead.groups ?? []).slice(0, 3).map((g) => (
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleLeadCheckbox(lead.id)}
+                          aria-label={`Select ${displayName}`}
+                          className="h-4 w-4 shrink-0 rounded border-line-strong accent-brand"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLead(lead.id)}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          <div className="relative shrink-0">
+                            <Avatar label={initials(displayName)} className="h-8 w-8" />
+                            {state.isUncontacted ? (
                               <span
-                                key={g.id}
-                                className="inline-flex items-center gap-1 rounded-full border border-line bg-fill px-2 py-0.5 text-[10.5px] text-fg"
-                              >
-                                <span
-                                  className="h-1.5 w-1.5 rounded-full"
-                                  style={{ backgroundColor: g.color || "#2563eb" }}
-                                />
-                                {g.name}
-                              </span>
-                            ))}
+                                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface"
+                                title="Uncontacted"
+                                aria-hidden
+                              />
+                            ) : lead.lastViewedContentAt ? (
+                              <span
+                                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-ok ring-2 ring-surface"
+                                title="Viewed shared content"
+                                aria-hidden
+                              />
+                            ) : null}
                           </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-xs">
-                          {fu ? (
-                            <span className={cn(fu.overdue ? "font-medium text-bad" : "text-fg")}>
-                              {fu.text}
-                            </span>
-                          ) : (
-                            <span className="text-subtle">Not set</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-muted">
-                          {lead.lastViewedContentAt ? (
-                            <span className="font-medium text-teal-600 dark:text-teal-400">
-                              Viewed {timeAgo(lead.lastViewedContentAt)}
-                            </span>
-                          ) : lead.lastContactAt ? (
-                            timeAgo(lead.lastContactAt)
-                          ) : lead.createdAt ? (
-                            `Added ${timeAgo(lead.createdAt)}`
-                          ) : (
-                            ""
-                          )}
-                        </td>
-                      </tr>
+
+                          <div className="min-w-0 flex-1">
+                            {/* Line 1: Bold Name + relative time */}
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span
+                                className={cn(
+                                  "truncate text-[13.5px] text-fg",
+                                  state.isUncontacted ? "font-semibold" : "font-medium",
+                                )}
+                              >
+                                {displayName}
+                              </span>
+                              {relativeTimestamp && (
+                                <span className="shrink-0 text-[11.5px] tabular-nums text-subtle">
+                                  {relativeTimestamp}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Line 2: Quiet single-line metadata (Source · Stage · Follow-up) */}
+                            <p
+                              className={cn(
+                                "mt-0.5 truncate text-xs",
+                                fu?.overdue
+                                  ? "text-bad"
+                                  : lead.lastViewedContentAt
+                                    ? "text-brand-hover"
+                                    : "text-muted",
+                              )}
+                            >
+                              {metaParts.join(" · ")}
+                            </p>
+                          </div>
+                        </button>
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      ) : (
-        /* Split-Pane Privyr Cockpit View (Default) */
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr] lg:items-start">
-          {/* Left Lead List Pane */}
-          <Card className="overflow-hidden" data-testid="lead-inbox-list">
-            <div className="flex items-center justify-between gap-2 border-b border-line bg-fill/40 px-3.5 py-2.5 text-xs text-muted">
-              <label className="inline-flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={
-                    filteredLeads.length > 0 &&
-                    filteredLeads
-                      .slice(0, MAX_DIALER_SELECTION)
-                      .every((c) => checkedSet.has(c.id))
-                  }
-                  onChange={toggleSelectAllVisible}
-                  className="h-4 w-4 rounded border-line-strong accent-brand"
-                  aria-label="Select up to 50 visible leads for Power Dialer"
-                />
-                <span>
-                  {filteredLeads.length} {filteredLeads.length === 1 ? "lead" : "leads"}
-                </span>
-              </label>
-              {checkedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openPowerDialer("call", false)}
-                  className="font-semibold text-brand-hover hover:underline"
-                >
-                  Dial {checkedIds.length}
-                </button>
+                </ul>
               )}
             </div>
 
-            {leadsQuery.isPending ? (
-              <div className="space-y-2 p-3">
-                <Skeleton className="h-16" />
-                <Skeleton className="h-16" />
-                <Skeleton className="h-16" />
-              </div>
-            ) : filteredLeads.length === 0 ? (
-              <EmptyState
-                icon={<IconInbox />}
-                title={
-                  tab === "uncontacted"
-                    ? "No uncontacted leads"
-                    : tab === "follow_ups"
-                      ? "No follow-ups due"
-                      : tab === "hot_views"
-                        ? "No recent tracked views"
-                        : "No leads yet"
-                }
-                body="Capture a test lead from Sources or add a phone-only lead to start responding in seconds."
-                action={
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => setSourcesOpen(true)}>
-                      <IconPlugZap className="h-3.5 w-3.5" />
-                      Connect Sources
-                    </Button>
-                    <Button size="sm" onClick={() => setQuickAddOpen(true)}>
-                      <IconPlus className="h-3.5 w-3.5" />
-                      Add Lead
-                    </Button>
-                  </div>
-                }
-                className="py-10"
-              />
-            ) : (
-              <ul className="max-h-[75vh] divide-y divide-line overflow-y-auto">
-                {filteredLeads.map((lead) => {
-                  const active = selectedLead?.id === lead.id;
-                  const checked = checkedSet.has(lead.id);
-                  const state = humanLeadState(
-                    lead.leadState,
-                    lead.firstResponseAt,
-                    lead.messageCount,
-                  );
-                  const displayName =
-                    lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";
-                  const sourceLabel = humanLeadSource(lead.leadSource || lead.source);
-                  const fu = formatFollowUpLabel(lead.followUpAt);
-
-                  return (
-                    <li
-                      key={lead.id}
-                      className={cn(
-                        "flex items-start gap-2.5 px-3.5 py-3 transition-colors",
-                        active ? "bg-brand-soft/35" : "hover:bg-hover/50",
-                      )}
-                      data-testid={`lead-row-${lead.id}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleLeadCheckbox(lead.id)}
-                        aria-label={`Select ${displayName}`}
-                        className="mt-1.5 h-4 w-4 shrink-0 rounded border-line-strong accent-brand"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSelectLead(lead.id)}
-                        className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
-                      >
-                        {state.isUncontacted ? (
-                          <span
-                            className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-600 text-white shadow-sm"
-                            aria-hidden
-                          >
-                            <IconZap className="h-4 w-4" />
-                          </span>
-                        ) : (
-                          <Avatar label={initials(displayName)} className="mt-0.5 h-8 w-8" />
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-[13.5px] font-semibold text-fg">
-                              {displayName}
-                            </span>
-                            {state.isUncontacted ? (
-                              <span className="shrink-0 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:text-indigo-300">
-                                Uncontacted
-                              </span>
-                            ) : (
-                              <Badge tone="neutral" className="shrink-0 text-[10.5px]">
-                                {humanLeadStage(lead.leadStatus, stages)}
-                              </Badge>
-                            )}
-                          </div>
-
-                          {state.isUncontacted ? (
-                            <p className="mt-0.5 truncate text-xs text-muted">
-                              Lead via {sourceLabel}
-                              {lead.createdAt ? ` · Added ${timeAgo(lead.createdAt)}` : ""}
-                            </p>
-                          ) : (
-                            <p className="mt-0.5 truncate text-xs text-muted">
-                              {lead.phoneE164 || lead.phone || lead.email || sourceLabel}
-                            </p>
-                          )}
-
-                          {/* Group chips + Live telemetry */}
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
-                            {!state.isUncontacted &&
-                              (lead.groups ?? []).slice(0, 3).map((g) => (
-                                <span
-                                  key={g.id}
-                                  className="inline-flex items-center gap-1 rounded-full border border-line bg-fill px-1.5 py-0.2 text-[10px] font-medium text-fg"
-                                >
-                                  <span
-                                    className="h-1.5 w-1.5 rounded-full"
-                                    style={{ backgroundColor: g.color || "#2563eb" }}
-                                  />
-                                  {g.name}
-                                </span>
-                              ))}
-                            {lead.lastViewedContentAt && (
-                              <span className="inline-flex items-center gap-1 font-medium text-teal-600 dark:text-teal-400">
-                                <IconEye className="h-3 w-3" />
-                                Viewed {timeAgo(lead.lastViewedContentAt)}
-                              </span>
-                            )}
-                            {fu && (
-                              <span
-                                className={cn(
-                                  "inline-flex items-center gap-1",
-                                  fu.overdue ? "font-medium text-bad" : "text-muted",
-                                )}
-                              >
-                                <IconCalendarClock className="h-3 w-3" />
-                                {fu.text}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-
-          {/* Right Split-Pane Detail */}
-          <div className="min-w-0">
-            {selectedLead ? (
-              <LeadDetailPanel
-                contact={selectedLead}
-                onUpdated={() => {
-                  void qc.invalidateQueries({ queryKey: ["crm-leads"] });
-                }}
-              />
-            ) : (
-              <Card>
-                <EmptyState
-                  icon={<IconUser />}
-                  title="Select a lead to view details"
-                  body="Pick any lead from the inbox to respond in two taps, schedule follow-ups, inspect PDF dwell heatmaps, and manage stages."
+            {/* Right Split-Pane Detail */}
+            <div className="min-w-0">
+              {selectedLead ? (
+                <LeadDetailPanel
+                  contact={selectedLead}
+                  onUpdated={() => {
+                    void qc.invalidateQueries({ queryKey: ["crm-leads"] });
+                  }}
                 />
-              </Card>
-            )}
+              ) : (
+                <div className="rounded-[var(--ds-radius-card,14px)] bg-surface shadow-[var(--ds-shadow-card,0_0_0_1px_var(--color-line))]">
+                  <EmptyState
+                    icon={<IconUser />}
+                    title="Select a lead to view details"
+                    body="Pick any lead from the list to send templates, schedule follow-ups, inspect brochure dwell, and manage stages."
+                  />
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
+      </ListShell>
+
+      {/* Bottom Floating Bulk Action Dock */}
+      {tab !== "dedupe" && (
+        <FloatingBulkDock
+          count={checkedIds.length}
+          maxCount={MAX_DIALER_SELECTION}
+          label="selected"
+          onClear={() => setCheckedIds([])}
+          testId="power-dialer-selection-bar"
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => openPowerDialer("call", false)}
+                data-testid="launch-power-dialer-btn"
+              >
+                <IconZap className="h-3.5 w-3.5" />
+                Power Dialer
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => openPowerDialer("whatsapp", false)}
+                data-testid="launch-bulk-campaign-btn"
+              >
+                <IconSend className="h-3.5 w-3.5" />
+                Bulk Campaign
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={bulkMarkContactedMutation.isPending}
+                onClick={() => bulkMarkContactedMutation.mutate(checkedIds)}
+              >
+                <IconCheck className="h-3.5 w-3.5" />
+                Mark Contacted
+              </Button>
+            </>
+          }
+          overflowMenu={
+            <BulkOverflowMenu
+              stages={stages}
+              groups={groups}
+              sequences={activeSequences}
+              presets={bulkPresets}
+              busy={bulkBusy}
+              onSetStage={(leadStatus) =>
+                bulkStageMutation.mutate({ ids: checkedIds, leadStatus })
+              }
+              onSetFollowUp={(followUpAt) =>
+                bulkFollowUpMutation.mutate({ ids: checkedIds, followUpAt })
+              }
+              onAddGroup={(groupId) =>
+                bulkServerActionMutation.mutate({
+                  contactIds: checkedIds,
+                  action: "add_group",
+                  groupId,
+                })
+              }
+              onEnrollSequence={(sequenceId) =>
+                bulkEnrollMutation.mutate({ ids: checkedIds, sequenceId })
+              }
+              onRoundRobin={() =>
+                bulkServerActionMutation.mutate({
+                  contactIds: checkedIds,
+                  action: "round_robin_reassign",
+                })
+              }
+              onMarkUncontacted={() =>
+                bulkServerActionMutation.mutate({
+                  contactIds: checkedIds,
+                  action: "mark_uncontacted",
+                })
+              }
+              onArchive={() =>
+                bulkServerActionMutation.mutate({
+                  contactIds: checkedIds,
+                  action: "archive",
+                })
+              }
+            />
+          }
+        />
       )}
 
-      {/* Quick Add Lead Modal (+ Save & Send WhatsApp Now mode) */}
+      {/* Quick Add Lead Modal */}
       <Dialog
         open={quickAddOpen}
         onClose={() => setQuickAddOpen(false)}
-        title="Quick Add Lead"
+        size="lg"
+        title="Add Lead"
         description="Phone-only leads work with no email required. Phone numbers normalize to E.164 automatically."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setQuickAddOpen(false)}>
+            <Button variant="ghost" onClick={() => setQuickAddOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -1661,14 +1781,14 @@ export function LeadInboxPage() {
               ) : (
                 <>
                   <IconCheck className="h-4 w-4" />
-                  Add lead
+                  Add Lead
                 </>
               )}
             </Button>
           </>
         }
       >
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Full name">
               {(props) => (
@@ -1694,7 +1814,7 @@ export function LeadInboxPage() {
             </Field>
           </div>
 
-          <div className="grid grid-cols-[100px_1fr] gap-2">
+          <div className="grid grid-cols-[108px_1fr] gap-2.5">
             <Field label="Country">
               {(props) => (
                 <Select
@@ -1780,29 +1900,24 @@ export function LeadInboxPage() {
             )}
           </Field>
 
-          {/* Toggleable Save & Send WhatsApp Now mode */}
-          <div className="rounded-lg border border-ok/30 bg-ok-soft/25 p-3">
+          <div className="space-y-3 border-t border-line pt-3.5">
             <Switch
               checked={sendWhatsAppNow}
               onChange={setSendWhatsAppNow}
-              label="Save and Send WhatsApp Now"
+              label="Save and send WhatsApp immediately"
               showLabel
             />
             {sendWhatsAppNow && (
-              <div className="mt-2.5">
-                <Textarea
-                  aria-label="Initial WhatsApp message"
-                  rows={2}
-                  value={quickWhatsAppBody}
-                  onChange={(e) => setQuickWhatsAppBody(e.target.value)}
-                  placeholder="Hi @clientName, thanks for reaching out."
-                  className="bg-surface text-xs"
-                />
-              </div>
+              <Textarea
+                aria-label="Initial WhatsApp message"
+                rows={2}
+                value={quickWhatsAppBody}
+                onChange={(e) => setQuickWhatsAppBody(e.target.value)}
+                placeholder="Hi @clientName, thanks for reaching out."
+                className="text-xs"
+              />
             )}
-          </div>
 
-          <div className="rounded-lg border border-line bg-fill/35 p-3">
             <Switch
               checked={recordInitialConsent}
               onChange={setRecordInitialConsent}
@@ -1810,7 +1925,7 @@ export function LeadInboxPage() {
               showLabel
             />
             {recordInitialConsent && (
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-3 pt-1">
                 <Field label="Channel">
                   {(props) => (
                     <Select
@@ -1851,7 +1966,7 @@ export function LeadInboxPage() {
         </div>
       </Dialog>
 
-      {/* Lead Sources & Integrations Hub Modal */}
+      {/* Lead Sources & Integrations Modal (size="4xl") */}
       <LeadSourcesModal
         open={sourcesOpen}
         onClose={() => setSourcesOpen(false)}
@@ -1861,7 +1976,7 @@ export function LeadInboxPage() {
         }}
       />
 
-      {/* 4-Mode Power Dialer & Bulk Campaign Drawer */}
+      {/* Power Dialer & Bulk Campaign Modal (size="4xl") */}
       <PowerDialerDrawer
         open={dialerOpen}
         onClose={() => {
@@ -1876,6 +1991,6 @@ export function LeadInboxPage() {
           void qc.invalidateQueries({ queryKey: ["crm-leads"] });
         }}
       />
-    </div>
+    </>
   );
 }

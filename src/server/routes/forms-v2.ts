@@ -38,19 +38,51 @@ import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { renderSVG } from "uqr";
 import { z } from "zod";
 import type { AppEnv, Deps } from "../context";
-import { formFieldErrors, formReachTd7, formStatsTd7, formSubmissions, formVersions, forms } from "../db/schema";
-import { randomToken, safeEqual } from "../lib/crypto";
+import { formFieldErrors, formPartialsTd7, formReachTd7, formStatsTd7, formSubmissions, formVersions, forms } from "../db/schema";
+import { hmacSha256Hex, randomToken, safeEqual } from "../lib/crypto";
 import { HttpError, badRequest, forbidden, notFound } from "../lib/errors";
 import { checkRateLimit } from "../lib/rate-limit";
 import { parseBody, requireAdmin, requireAuth } from "../middleware";
+import { audit } from "../services/audit";
 import { qrPng } from "../services/booking/qr-png";
 import { aiAllowed } from "../services/ai-trust-td1";
 import { flagOnForOwner, flagOnNow } from "../services/console/flag-gate";
 import { featureOn, featureVariesByWorkspace } from "../services/console/flags";
 import { runAiClarifyProbe, runAiFaqAnswer, synthesizeFormInsights } from "../services/forms/ai-blocks";
-import { canManageForm, loadPublicFormBySlug } from "../services/forms/common";
+import { runFormAiChat } from "../services/forms/ai-copilot";
+import {
+  buildFormTelemetryV3,
+  getSharedSubmissionPreview,
+  getWorkspaceFormInsights,
+  verifySubmissionShareToken,
+} from "../services/forms/analytics";
+import {
+  createBrandKit,
+  deleteBrandKit,
+  extractBrandKitFromUrl,
+  listBrandKits,
+  updateBrandKit,
+} from "../services/forms/brand-kit";
+import {
+  createBlockComment,
+  deleteBlockComment,
+  inspectFormAccessibility,
+  inspectFormBlockDeleteImpact,
+  listBlockComments,
+  updateBlockComment,
+} from "../services/forms/comments";
+import { canManageForm, hashFormSenderIp, loadPublicFormBySlug } from "../services/forms/common";
 import { detectAndImportForm } from "../services/forms/importer";
-import { issueEmailOtp, verifyEmailOtp } from "../services/forms/notifications";
+import {
+  createFormIntegration,
+  deleteFormIntegration,
+  listFormIntegrations,
+  suggestFormIntegrationMapping,
+  testFormIntegration,
+  updateFormIntegration,
+} from "../services/forms/integrations";
+import { listMediaCollections } from "../services/forms/media-library";
+import { issueEmailOtp, schedulePartialFormReminder, verifyEmailOtp } from "../services/forms/notifications";
 import { exportFormSubmissionsXlsx, generateSubmissionPdf, verifySubmissionPdfToken } from "../services/forms/pdf";
 import {
   configureFormStripeConnect,
@@ -75,6 +107,8 @@ import {
   updateFormWebhookConfig,
 } from "../services/forms/webhooks";
 import { assertWritable, createdBy, recordWrite, sortableId, type SuiteActor } from "../services/suite/common";
+import { submitForm } from "../services/suite/forms";
+import { getFormResponseDetail, toggleFormResponseFavorite } from "../services/suite/form-results";
 import {
   DEFAULT_SETTINGS_V2,
   DEFAULT_THEME_V2,
@@ -175,6 +209,7 @@ const OtpVerifyBody = z.object({
 const PaymentIntentBody = z.object({
   answers: z.record(z.string(), z.unknown()).default({}),
   hidden: z.record(z.string(), z.string()).optional(),
+  paymentInterval: z.enum(["one_time", "once", "month", "year"]).optional(),
 });
 
 const AiClarifyBody = z.object({
@@ -187,6 +222,126 @@ const AiFaqBody = z.object({
   blockId: z.string().min(1).max(64),
   question: z.string().max(1000),
 });
+
+const BrandKitCreateBody = z.object({
+  name: z.string().min(1).max(80),
+  sourceUrl: z.string().max(600).nullable().optional(),
+  logoUrl: z.string().max(600).nullable().optional(),
+  primaryColor: z.string().max(20).optional(),
+  bgColor: z.string().max(20).optional(),
+  cardColor: z.string().max(20).optional(),
+  textColor: z.string().max(20).optional(),
+  fontFamily: z.string().max(120).optional(),
+  buttonStyle: z.string().max(30).optional(),
+  isDefault: z.boolean().optional(),
+});
+
+const BrandKitUpdateBody = BrandKitCreateBody.partial();
+
+const BrandKitExtractBody = z.object({
+  url: z.string().min(4).max(1000),
+  save: z.boolean().optional(),
+  name: z.string().max(80).optional(),
+  isDefault: z.boolean().optional(),
+});
+
+const AiChatBody = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().min(1).max(2000),
+      }),
+    )
+    .min(1)
+    .max(30),
+  sourceUrl: z.string().max(1000).optional(),
+  apply: z.boolean().optional(),
+});
+
+const IntegrationCreateBody = z.object({
+  provider: z.string().min(2).max(40),
+  connectedAccountId: z.string().max(120).nullable().optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const IntegrationUpdateBody = z.object({
+  connectedAccountId: z.string().max(120).nullable().optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const BlockCommentCreateBody = z.object({
+  blockId: z.string().min(1).max(80),
+  body: z.string().min(1).max(2000),
+});
+
+const BlockCommentUpdateBody = z.object({
+  resolved: z.boolean().optional(),
+  body: z.string().min(1).max(2000).optional(),
+});
+
+const ResponseFavoriteBody = z.object({
+  favorited: z.boolean(),
+});
+
+const PartialSaveBody = z.object({
+  answers: z.record(z.string(), z.unknown()).default({}),
+  resume: z.string().max(240).optional().nullable(),
+  email: z.string().max(320).optional(),
+});
+
+const PartialLoadBody = z.object({
+  resume: z.string().min(8).max(240),
+});
+
+const ReportAbuseBody = z.object({
+  reason: z.string().min(2).max(60),
+  details: z.string().max(1000).optional(),
+});
+
+const PARTIAL_TTL_MS = 7 * 86_400_000;
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function signV2ResumeToken(deps: Deps, formId: string, partialId: string, expMs: number): Promise<string> {
+  const sig = (await hmacSha256Hex(deps.config.appSecret, `fv2r:${formId}:${partialId}:${expMs}`)).slice(0, 40);
+  return `${partialId}.${expMs}.${sig}`;
+}
+
+async function verifyV2ResumeToken(deps: Deps, formId: string, token: unknown): Promise<string | null> {
+  if (typeof token !== "string" || token.length > 240) return null;
+  const [id, expRaw, sig] = token.split(".");
+  const expMs = Number(expRaw);
+  if (!id || !/^fpt_[A-Za-z0-9_-]{6,64}$/.test(id) || !Number.isFinite(expMs) || !sig) return null;
+  if (expMs <= deps.now().getTime()) return null;
+  const expected = (await hmacSha256Hex(deps.config.appSecret, `fv2r:${formId}:${id}:${expMs}`)).slice(0, 40);
+  return safeEqual(sig, expected) ? id : null;
+}
+
+function findEmailInPartial(
+  def: FormDefinitionV2,
+  answers: Record<string, unknown>,
+  explicitEmail?: string,
+): string | null {
+  if (explicitEmail && SIMPLE_EMAIL_RE.test(explicitEmail.trim())) {
+    return explicitEmail.trim().toLowerCase();
+  }
+  for (const b of def.blocks) {
+    if (b.type === "email") {
+      const val = answers[b.id];
+      if (typeof val === "string" && SIMPLE_EMAIL_RE.test(val.trim())) {
+        return val.trim().toLowerCase();
+      }
+    }
+  }
+  for (const val of Object.values(answers)) {
+    if (typeof val === "string" && SIMPLE_EMAIL_RE.test(val.trim())) {
+      return val.trim().toLowerCase();
+    }
+  }
+  return null;
+}
 
 const formsV2OnForSlug = (c: Context<AppEnv>) =>
   flagOnForOwner(c, "formsV2", async () =>
@@ -589,6 +744,53 @@ export function formsV2Routes() {
         publish: Boolean(body.publish),
       });
       return c.json(created, 201);
+    })
+    .get("/v2/brand-kits", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const items = await listBrandKits(c.var.deps, actor(c).orgId);
+      return c.json({ items });
+    })
+    .post("/v2/brand-kits", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, BrandKitCreateBody);
+      const kit = await createBrandKit(c.var.deps, actor(c), body);
+      return c.json({ brandKit: kit }, 201);
+    })
+    .post("/v2/brand-kits/extract", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, BrandKitExtractBody);
+      const draft = await extractBrandKitFromUrl(body.url, { fetcher: c.var.deps.fetch });
+      if (body.save) {
+        const saved = await createBrandKit(c.var.deps, actor(c), {
+          ...draft,
+          ...(body.name ? { name: body.name } : {}),
+          ...(body.isDefault !== undefined ? { isDefault: body.isDefault } : {}),
+        });
+        return c.json({ draft, brandKit: saved }, 201);
+      }
+      return c.json({ draft });
+    })
+    .patch("/v2/brand-kits/:kitId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, BrandKitUpdateBody);
+      const kit = await updateBrandKit(c.var.deps, actor(c), c.req.param("kitId"), body);
+      return c.json({ brandKit: kit });
+    })
+    .delete("/v2/brand-kits/:kitId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      return c.json(await deleteBrandKit(c.var.deps, actor(c), c.req.param("kitId")));
+    })
+    .get("/v2/media/collections", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const q = c.req.query("q");
+      const category = c.req.query("category");
+      return c.json(await listMediaCollections(c.var.deps, actor(c).orgId, { q, category }));
+    })
+    .get("/v2/insights", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const rawIds = c.req.query("formIds");
+      const formIds = rawIds ? rawIds.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 50) : [];
+      return c.json(await getWorkspaceFormInsights(c.var.deps, actor(c), formIds));
     })
     .get("/trash", requireAuth, async (c) => {
       if (!flagOnNow(c, "formsV2")) throw notFound("Form");
@@ -1075,105 +1277,100 @@ export function formsV2Routes() {
         webmcpEnabled: patch.webmcpEnabled !== undefined ? patch.webmcpEnabled : form.webmcpEnabled,
       });
     })
+    .post("/:id/v2/ai-chat", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, AiChatBody);
+      return c.json(await runFormAiChat(c.var.deps, actor(c), c.req.param("id"), body));
+    })
+    .get("/:id/v2/integrations", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const items = await listFormIntegrations(c.var.deps, actor(c).orgId, c.req.param("id"));
+      return c.json({ items });
+    })
+    .post("/:id/v2/integrations", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, IntegrationCreateBody);
+      const integration = await createFormIntegration(c.var.deps, actor(c), c.req.param("id"), body);
+      return c.json({ integration }, 201);
+    })
+    .get("/:id/v2/integrations/suggest-mapping", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const provider = c.req.query("provider");
+      return c.json(await suggestFormIntegrationMapping(c.var.deps, actor(c).orgId, c.req.param("id"), provider));
+    })
+    .patch("/:id/v2/integrations/:integrationId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, IntegrationUpdateBody);
+      const integration = await updateFormIntegration(
+        c.var.deps,
+        actor(c),
+        c.req.param("id"),
+        c.req.param("integrationId"),
+        body,
+      );
+      return c.json({ integration });
+    })
+    .delete("/:id/v2/integrations/:integrationId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      return c.json(await deleteFormIntegration(c.var.deps, actor(c), c.req.param("id"), c.req.param("integrationId")));
+    })
+    .post("/:id/v2/integrations/:integrationId/test", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      return c.json(await testFormIntegration(c.var.deps, actor(c), c.req.param("id"), c.req.param("integrationId")));
+    })
+    .get("/:id/v2/comments", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const blockId = c.req.query("blockId");
+      const items = await listBlockComments(c.var.deps, actor(c).orgId, c.req.param("id"), blockId);
+      return c.json({ items });
+    })
+    .post("/:id/v2/comments", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, BlockCommentCreateBody);
+      const comment = await createBlockComment(c.var.deps, actor(c), c.req.param("id"), body);
+      return c.json({ comment }, 201);
+    })
+    .patch("/:id/v2/comments/:commentId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, BlockCommentUpdateBody);
+      const comment = await updateBlockComment(
+        c.var.deps,
+        actor(c),
+        c.req.param("id"),
+        c.req.param("commentId"),
+        body,
+      );
+      return c.json({ comment });
+    })
+    .delete("/:id/v2/comments/:commentId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      return c.json(await deleteBlockComment(c.var.deps, actor(c), c.req.param("id"), c.req.param("commentId")));
+    })
+    .get("/:id/v2/blocks/:blockId/impact", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      return c.json(
+        await inspectFormBlockDeleteImpact(c.var.deps, actor(c).orgId, c.req.param("id"), c.req.param("blockId")),
+      );
+    })
+    .get("/:id/v2/accessibility", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      return c.json(await inspectFormAccessibility(c.var.deps, actor(c).orgId, c.req.param("id")));
+    })
+    .patch("/:id/v2/responses/:subId/favorite", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const body = await parseBody(c, ResponseFavoriteBody);
+      return c.json(
+        await toggleFormResponseFavorite(c.var.deps, actor(c), c.req.param("id"), c.req.param("subId"), body.favorited),
+      );
+    })
+    .get("/:id/v2/responses/:subId", requireAuth, async (c) => {
+      if (!flagOnNow(c, "formsV2")) throw notFound("Form");
+      const response = await getFormResponseDetail(c.var.deps, actor(c).orgId, c.req.param("id"), c.req.param("subId"));
+      return c.json({ response });
+    })
     .get("/:id/v2/telemetry", requireAuth, async (c) => {
       if (!flagOnNow(c, "formsV2")) throw notFound("Form");
-      const orgId = actor(c).orgId;
-      const formId = c.req.param("id");
-      const form = await c.var.deps.db
-        .select()
-        .from(forms)
-        .where(and(eq(forms.id, formId), eq(forms.orgId, orgId), isNull(forms.deletedAt)))
-        .get();
-      if (!form) throw notFound("Form");
-
-      const fieldRows = await c.var.deps.db
-        .select()
-        .from(formFieldErrors)
-        .where(eq(formFieldErrors.formId, form.id))
-        .all();
-
-      const stats = await c.var.deps.db
-        .select({
-          views: sql<number>`coalesce(sum(${formStatsTd7.views}), 0)`,
-          starts: sql<number>`coalesce(sum(${formStatsTd7.starts}), 0)`,
-          completions: sql<number>`coalesce(sum(${formStatsTd7.completions}), 0)`,
-        })
-        .from(formStatsTd7)
-        .where(eq(formStatsTd7.formId, form.id))
-        .get();
-
-      const reachRows = await c.var.deps.db
-        .select()
-        .from(formReachTd7)
-        .where(eq(formReachTd7.formId, form.id))
-        .all();
-
-      const durationRow = await c.var.deps.db
-        .select({
-          avgDurationMs: sql<number | null>`avg(${formSubmissions.durationMs})`,
-          totalResponses: sql<number>`count(*)`,
-        })
-        .from(formSubmissions)
-        .where(and(eq(formSubmissions.formId, form.id), isNull(formSubmissions.deletedAt)))
-        .get();
-
-      const recentSubMeta = await c.var.deps.db
-        .select({ meta: formSubmissions.meta })
-        .from(formSubmissions)
-        .where(and(eq(formSubmissions.formId, form.id), isNull(formSubmissions.deletedAt)))
-        .limit(1000)
-        .all();
-
-      const langCounts = new Map<string, number>();
-      const deviceCounts = new Map<string, number>();
-      for (const row of recentSubMeta) {
-        const metaObj = parseJsonObjectSafe(row.meta);
-        const hid =
-          metaObj.hidden && typeof metaObj.hidden === "object" && !Array.isArray(metaObj.hidden)
-            ? (metaObj.hidden as Record<string, unknown>)
-            : metaObj;
-        const lang = typeof hid._locale === "string" && hid._locale.trim()
-          ? hid._locale.trim().toLowerCase()
-          : (form.locale || "en").toLowerCase();
-        langCounts.set(lang, (langCounts.get(lang) ?? 0) + 1);
-        const dev = typeof hid._device === "string" && hid._device.trim()
-          ? hid._device.trim().toLowerCase()
-          : "desktop";
-        deviceCounts.set(dev, (deviceCounts.get(dev) ?? 0) + 1);
-      }
-
-      const views = Number(stats?.views ?? 0);
-      const starts = Number(stats?.starts ?? 0);
-      const completions = Number(durationRow?.totalResponses ?? form.submitCount ?? 0);
-
-      return c.json({
-        formId: form.id,
-        submitCount: form.submitCount,
-        avgDurationMs: durationRow?.avgDurationMs ? Math.round(Number(durationRow.avgDurationMs)) : null,
-        fields: fieldRows.map((r) => ({
-          fieldId: r.fieldId,
-          errorCount: r.errorCount,
-          totalDwellMs: r.totalDwellMs,
-          samples: r.samples,
-          avgDwellMs: r.samples > 0 ? Math.round(r.totalDwellMs / r.samples) : 0,
-        })),
-        dropOff: {
-          views,
-          starts,
-          completions,
-          startRate: views > 0 ? Math.round((starts / views) * 1000) / 10 : 0,
-          completionRate: starts > 0 ? Math.round((completions / starts) * 1000) / 10 : 0,
-          reachByField: reachRows.map((r) => ({ fieldId: r.fieldId, reached: r.n })),
-        },
-        dimensions: {
-          byLanguage: [...langCounts.entries()]
-            .map(([label, count]) => ({ label, count }))
-            .sort((a, b) => b.count - a.count),
-          byDevice: [...deviceCounts.entries()]
-            .map(([label, count]) => ({ label, count }))
-            .sort((a, b) => b.count - a.count),
-        },
-      });
+      return c.json(await buildFormTelemetryV3(c.var.deps, actor(c).orgId, c.req.param("id")));
     });
 }
 
@@ -1413,8 +1610,190 @@ export function formsV2PublicRoutes() {
         formId: form.id,
         answers: body.answers,
         hidden: body.hidden,
+        paymentInterval: body.paymentInterval,
       });
       return c.json(intent);
+    })
+    .post("/forms/:slug/v2/submit", async (c) => {
+      if (!(await formsV2OnForSlug(c))) throw notFound("Form");
+      const slug = c.req.param("slug").toLowerCase();
+      const raw = (await c.req.json().catch(() => ({}))) as {
+        answers?: Record<string, unknown>;
+        turnstileToken?: string;
+        website?: string;
+        elapsedMs?: number;
+        hidden?: unknown;
+        td7Access?: unknown;
+        td7Resume?: unknown;
+        password?: string;
+        isSimulator?: boolean;
+        isHuman?: boolean;
+        partialId?: string;
+      };
+      const hidden =
+        raw.hidden && typeof raw.hidden === "object" && !Array.isArray(raw.hidden)
+          ? (raw.hidden as Record<string, unknown>)
+          : undefined;
+      const password = typeof raw.password === "string" ? raw.password : c.req.header("x-form-password");
+      let defer: ((p: Promise<unknown>) => void) | undefined;
+      try {
+        const ec = c.executionCtx;
+        defer = (p) => ec.waitUntil(p);
+      } catch {
+        defer = undefined;
+      }
+
+      return c.json(
+        await submitForm(c.var.deps, slug, raw.answers ?? {}, {
+          ip: c.var.ip,
+          turnstileToken: raw.turnstileToken,
+          honeypot: raw.website,
+          elapsedMs: typeof raw.elapsedMs === "number" ? raw.elapsedMs : undefined,
+          hidden,
+          defer,
+          td7: { access: raw.td7Access, resume: raw.td7Resume },
+          password,
+          headers: {
+            userAgent: c.req.header("user-agent") ?? null,
+            acceptLanguage: c.req.header("accept-language") ?? null,
+            referer: c.req.header("referer") ?? null,
+            country: c.req.header("cf-ipcountry") ?? null,
+          },
+          isSimulator: raw.isSimulator === true,
+          isHuman: typeof raw.isHuman === "boolean" ? raw.isHuman : undefined,
+          partialId: typeof raw.partialId === "string" ? raw.partialId : undefined,
+        }),
+      );
+    })
+    .post("/forms/:slug/v2/partial", async (c) => {
+      if (!(await formsV2OnForSlug(c))) throw notFound("Form");
+      const slug = c.req.param("slug").toLowerCase();
+      const limited = await checkRateLimit(c, "app", `fv2part:${c.var.ip}:${slug}`);
+      if (limited) return limited;
+
+      const body = await parseBody(c, PartialSaveBody);
+      const form = await loadPublicFormBySlug(c.var.deps, slug);
+      const { definition } = await getFormDefinitionV2(c.var.deps, form.orgId, form.id, "published");
+      const now = c.var.deps.now();
+      const expiresAt = new Date(now.getTime() + PARTIAL_TTL_MS);
+
+      const existingId = body.resume ? await verifyV2ResumeToken(c.var.deps, form.id, body.resume) : null;
+      const partialId = existingId ?? sortableId("fpt", now.getTime());
+      const answeredCount = Object.values(body.answers).filter(
+        (v) => v !== undefined && v !== null && String(v).trim() !== "",
+      ).length;
+
+      await c.var.deps.db
+        .insert(formPartialsTd7)
+        .values({
+          id: partialId,
+          orgId: form.orgId,
+          formId: form.id,
+          answers: JSON.stringify(body.answers),
+          answered: answeredCount,
+          expiresAt,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: formPartialsTd7.id,
+          set: {
+            answers: JSON.stringify(body.answers),
+            answered: answeredCount,
+            expiresAt,
+            updatedAt: now,
+          },
+        });
+
+      const resumeToken = await signV2ResumeToken(c.var.deps, form.id, partialId, expiresAt.getTime());
+      const origin = c.var.deps.config.appUrl.replace(/\/+$/, "");
+      const resumeUrl = `${origin}/f/${form.slug}#resume=${encodeURIComponent(resumeToken)}`;
+
+      const delayMinutes = definition.settings.partialReminderDelayMinutes ?? 0;
+      let reminderScheduled = false;
+      let reminderScheduledAt: string | undefined;
+      if (typeof delayMinutes === "number" && delayMinutes > 0) {
+        const email = findEmailInPartial(definition, body.answers, body.email);
+        if (email) {
+          const scheduled = await schedulePartialFormReminder(c.var.deps, {
+            orgId: form.orgId,
+            formId: form.id,
+            partialId,
+            email,
+            resumeUrl,
+            delayMinutes,
+          });
+          if (scheduled) {
+            reminderScheduled = true;
+            reminderScheduledAt = scheduled.scheduledAt;
+          }
+        }
+      }
+
+      return c.json({
+        partialId,
+        resume: resumeToken,
+        resumeUrl,
+        expiresAt: expiresAt.toISOString(),
+        reminderScheduled,
+        ...(reminderScheduledAt ? { reminderScheduledAt } : {}),
+      });
+    })
+    .post("/forms/:slug/v2/partial/load", async (c) => {
+      if (!(await formsV2OnForSlug(c))) throw notFound("Form");
+      const slug = c.req.param("slug").toLowerCase();
+      const body = await parseBody(c, PartialLoadBody);
+      const form = await loadPublicFormBySlug(c.var.deps, slug);
+      const partialId = await verifyV2ResumeToken(c.var.deps, form.id, body.resume);
+      if (!partialId) throw notFound("Saved progress");
+
+      const row = await c.var.deps.db
+        .select()
+        .from(formPartialsTd7)
+        .where(and(eq(formPartialsTd7.id, partialId), eq(formPartialsTd7.formId, form.id)))
+        .get();
+      if (!row || row.expiresAt.getTime() <= c.var.deps.now().getTime()) {
+        throw notFound("Saved progress");
+      }
+
+      return c.json({
+        partialId: row.id,
+        answers: parseJsonObjectSafe(row.answers),
+        updatedAt: row.updatedAt.toISOString(),
+      });
+    })
+    .post("/forms/:slug/v2/report-abuse", async (c) => {
+      if (!(await formsV2OnForSlug(c))) throw notFound("Form");
+      const slug = c.req.param("slug").toLowerCase();
+      const limited = await checkRateLimit(c, "app", `fv2ab:${c.var.ip}:${slug}`);
+      if (limited) return limited;
+
+      const body = await parseBody(c, ReportAbuseBody);
+      const form = await loadPublicFormBySlug(c.var.deps, slug);
+      const { definition } = await getFormDefinitionV2(c.var.deps, form.orgId, form.id, "published");
+      if (definition.settings.enableAbuseReport === false) {
+        throw new HttpError(403, "abuse_report_disabled", "Abuse reporting is disabled for this form.");
+      }
+
+      const reporterIpHash = await hashFormSenderIp(c.var.deps, c.var.ip);
+      const reportId = sortableId("abr", c.var.deps.now().getTime());
+      await audit(c.var.deps.db, {
+        orgId: form.orgId,
+        action: "form.abuse_reported",
+        targetType: "form",
+        targetId: form.id,
+        metadata: {
+          reportId,
+          slug: form.slug,
+          reason: body.reason.trim().slice(0, 60),
+          details: (body.details ?? "").trim().slice(0, 1000),
+          reporterIpHash,
+        },
+        ip: null,
+        at: c.var.deps.now(),
+      });
+
+      return c.json({ ok: true, reportId });
     })
     .post("/forms/:slug/v2/ai/clarify", async (c) => {
       if (!(await formsV2OnForSlug(c))) throw notFound("Form");
@@ -1458,6 +1837,16 @@ export function formsV2PublicRoutes() {
           question: body.question,
         }),
       );
+    })
+    .get("/forms/submission/:token", async (c) => {
+      const token = c.req.param("token");
+      const claims = await verifySubmissionShareToken(c.var.deps, token);
+      if (!claims) throw notFound("Submission");
+      if (!(await flagOnForOwner(c, "formsV2", async () => claims.orgId))) throw notFound("Submission");
+      const preview = await getSharedSubmissionPreview(c.var.deps, token);
+      if (!preview) throw notFound("Submission");
+      c.header("cache-control", "private, no-store");
+      return c.json({ submission: preview });
     })
     .get("/forms/pdf/:token", async (c) => {
       const claims = await verifySubmissionPdfToken(c.var.deps, c.req.param("token"));

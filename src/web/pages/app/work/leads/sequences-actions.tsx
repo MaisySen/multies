@@ -8,9 +8,18 @@ import { fullDate, shortDate, timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
-import { Badge, Card, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  PageHeader,
+  Skeleton,
+  Switch,
+} from "@/web/components/ui/misc";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { ScrollRow } from "@/web/components/ui/scroll-row";
+import { SlideOverDrawer } from "@/web/components/ui/studio-primitives";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -19,12 +28,14 @@ import {
   IconClock,
   IconEdit,
   IconExternalLink,
+  IconMore,
   IconOverdue,
   IconPause,
   IconPlay,
   IconPlus,
   IconRefresh,
   IconRepeat,
+  IconSend,
   IconTeam,
   IconTrash,
   IconZap,
@@ -147,6 +158,73 @@ interface DraftStep {
 }
 
 type EnrollmentFilterTab = "ACTIVE" | "PAUSED" | "COMPLETED" | "STOPPED";
+type EnrollDelayMode = "immediate" | "1h" | "24h" | "custom";
+type KeywordMatchMode = "contains" | "exact" | "starts_with";
+type CampaignChannel = "whatsapp_cloud" | "whatsapp_link" | "email" | "sms";
+type CampaignStatus = "draft" | "scheduled" | "sending" | "completed" | "cancelled";
+type CampaignAudienceMode = "all" | "group" | "stage";
+
+interface KeywordRuleRow {
+  id: string;
+  name: string;
+  keywords: string[];
+  matchMode: KeywordMatchMode;
+  templateId: string | null;
+  assetId: string | null;
+  sequenceId: string | null;
+  assignSubteamId: string | null;
+  enabled: boolean;
+  hitCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface BroadcastCampaignRow {
+  id: string;
+  name: string;
+  channel: CampaignChannel;
+  templateId: string | null;
+  metaTemplateName: string | null;
+  bodyTemplate: string;
+  assetId: string | null;
+  status: CampaignStatus;
+  scheduledAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  totalRecipients: number;
+  sentCount: number;
+  deliveredCount: number;
+  readCount: number;
+  repliedCount: number;
+  failedCount: number;
+  createdAt: string;
+}
+
+interface CampaignRecipientRow {
+  id: string;
+  campaignId: string;
+  contactId: string;
+  phoneE164: string;
+  displayName: string;
+  status: "queued" | "sent" | "delivered" | "read" | "replied" | "failed" | "skipped_consent";
+  error: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
+  repliedAt: string | null;
+}
+
+interface GroupOption {
+  id: string;
+  name: string;
+  color: string;
+}
+
+interface StageOption {
+  id: string;
+  key: string;
+  label: string;
+}
 
 const STEP_KINDS: ReadonlyArray<{ value: StepKind; label: string }> = [
   { value: "whatsapp", label: "WhatsApp" },
@@ -289,17 +367,19 @@ interface CrmAutomationSettingsData {
 
 export function SequencesActionsPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"actions" | "sequences" | "automation">("actions");
+  const [tab, setTab] = useState<"actions" | "sequences" | "automation" | "campaigns">("actions");
   const [onlyMine, setOnlyMine] = useState(false);
 
-  // Auto-Responder & AI Qualifier Studio state
+  // Automation settings state
   const [autoUnmarkOnSend, setAutoUnmarkOnSend] = useState(true);
   const [autoNextStepDays, setAutoNextStepDays] = useState("");
   const [breakOnReply, setBreakOnReply] = useState(true);
   const [breakOnStageChange, setBreakOnStageChange] = useState(false);
   const [breakOnDealWon, setBreakOnDealWon] = useState(true);
   const [autoRespEnabled, setAutoRespEnabled] = useState(false);
-  const [autoRespChannel, setAutoRespChannel] = useState<"whatsapp" | "email" | "ai_draft">("ai_draft");
+  const [autoRespChannel, setAutoRespChannel] = useState<"whatsapp" | "email" | "ai_draft">(
+    "ai_draft",
+  );
   const [autoRespAssetId, setAutoRespAssetId] = useState("");
   const [autoRespSequenceId, setAutoRespSequenceId] = useState("");
   const [aiQualEnabled, setAiQualEnabled] = useState(false);
@@ -308,7 +388,7 @@ export function SequencesActionsPage() {
   const [aiQualInstructions, setAiQualInstructions] = useState("");
   const [aiQualHandover, setAiQualHandover] = useState("");
 
-  // Create / Edit sequence modal state
+  // Sequence SlideOverDrawer editor state
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingSeqId, setEditingSeqId] = useState<string | null>(null);
   const [seqName, setSeqName] = useState("");
@@ -327,6 +407,29 @@ export function SequencesActionsPage() {
   const [enrollmentsSeq, setEnrollmentsSeq] = useState<SequenceRow | null>(null);
   const [enrollmentTab, setEnrollmentTab] = useState<EnrollmentFilterTab>("ACTIVE");
   const [enrollContactId, setEnrollContactId] = useState("");
+  const [enrollDelayMode, setEnrollDelayMode] = useState<EnrollDelayMode>("immediate");
+  const [enrollCustomStartAt, setEnrollCustomStartAt] = useState("");
+
+  // Inbound WhatsApp Keyword Rules drawer state
+  const [keywordDrawerOpen, setKeywordDrawerOpen] = useState(false);
+  const [kwName, setKwName] = useState("");
+  const [kwKeywordsText, setKwKeywordsText] = useState("");
+  const [kwMatchMode, setKwMatchMode] = useState<KeywordMatchMode>("contains");
+  const [kwSequenceId, setKwSequenceId] = useState("");
+  const [kwEnabled, setKwEnabled] = useState(true);
+
+  // WABA Broadcast Campaigns drawer & recipients state
+  const [campaignDrawerOpen, setCampaignDrawerOpen] = useState(false);
+  const [campName, setCampName] = useState("");
+  const [campChannel, setCampChannel] = useState<CampaignChannel>("whatsapp_cloud");
+  const [campBody, setCampBody] = useState(
+    "Hi @clientName, we have a quick update for you. Reply if you would like the details.",
+  );
+  const [campAudienceMode, setCampAudienceMode] = useState<CampaignAudienceMode>("all");
+  const [campGroupId, setCampGroupId] = useState("");
+  const [campStageKey, setCampStageKey] = useState("");
+  const [campScheduledAt, setCampScheduledAt] = useState("");
+  const [recipientsCampaign, setRecipientsCampaign] = useState<BroadcastCampaignRow | null>(null);
 
   const actionsQuery = useQuery({
     queryKey: ["crm-engage-actions", onlyMine],
@@ -351,9 +454,61 @@ export function SequencesActionsPage() {
   const automationSettingsQuery = useQuery({
     queryKey: ["crm-leads-automation-settings"],
     queryFn: async () =>
-      (await api.get<{ settings: CrmAutomationSettingsData }>("/crm/leads/automation-settings")).settings,
+      (
+        await api.get<{ settings: CrmAutomationSettingsData }>(
+          "/crm/leads/automation-settings",
+        )
+      ).settings,
     enabled: tab === "automation",
     staleTime: 30_000,
+  });
+
+  const keywordRulesQuery = useQuery({
+    queryKey: ["crm-keyword-rules"],
+    queryFn: async () =>
+      (await api.get<{ rules: KeywordRuleRow[] }>("/crm/leads/keyword-rules")).rules,
+    enabled: tab === "automation",
+    staleTime: 30_000,
+  });
+
+  const campaignsQuery = useQuery({
+    queryKey: ["crm-engage-campaigns"],
+    queryFn: async () =>
+      (await api.get<{ campaigns: BroadcastCampaignRow[] }>("/crm/engage/campaigns")).campaigns,
+    staleTime: 30_000,
+  });
+
+  const campaignRecipientsQuery = useQuery({
+    queryKey: ["crm-campaign-recipients", recipientsCampaign?.id],
+    queryFn: async () =>
+      (
+        await api.get<{ recipients: CampaignRecipientRow[] }>(
+          `/crm/engage/campaigns/${encodeURIComponent(recipientsCampaign!.id)}/recipients`,
+        )
+      ).recipients,
+    enabled: Boolean(recipientsCampaign?.id),
+  });
+
+  const groupsQuery = useQuery({
+    queryKey: ["crm-groups"],
+    queryFn: async () => (await api.get<{ groups: GroupOption[] }>("/crm/leads/groups")).groups,
+    enabled: campaignDrawerOpen,
+    staleTime: 60_000,
+  });
+
+  const stagesQuery = useQuery({
+    queryKey: ["crm-lead-stages"],
+    queryFn: async () => (await api.get<{ stages: StageOption[] }>("/crm/leads/stages")).stages,
+    enabled: campaignDrawerOpen,
+    staleTime: 60_000,
+  });
+
+  const allLeadsAudienceQuery = useQuery({
+    queryKey: ["crm-leads-campaign-audience"],
+    queryFn: async () =>
+      (await api.get<{ contacts: ContactPickerRow[] }>("/crm/leads/contacts?limit=500")).contacts,
+    enabled: campaignDrawerOpen && campAudienceMode === "all",
+    staleTime: 60_000,
   });
 
   useEffect(() => {
@@ -409,7 +564,7 @@ export function SequencesActionsPage() {
       });
     },
     onSuccess: () => {
-      toast.success("Auto-Responder and AI Qualifier settings saved.");
+      toast.success("Automation settings saved.");
       void qc.invalidateQueries({ queryKey: ["crm-leads-automation-settings"] });
     },
     onError: (err) => showError(err as Error),
@@ -469,7 +624,10 @@ export function SequencesActionsPage() {
 
   const resumeEnrollmentMutation = useMutation({
     mutationFn: (enrollmentId: string) =>
-      api.post<{ ok: true }>(`/crm/engage/enrollments/${encodeURIComponent(enrollmentId)}/resume`, {}),
+      api.post<{ ok: true }>(
+        `/crm/engage/enrollments/${encodeURIComponent(enrollmentId)}/resume`,
+        {},
+      ),
     onSuccess: () => {
       toast.success("Enrollment resumed from pinned timer.");
       void qc.invalidateQueries({ queryKey: ["crm-engage-actions"] });
@@ -481,14 +639,145 @@ export function SequencesActionsPage() {
   });
 
   const enrollLeadMutation = useMutation({
-    mutationFn: ({ sequenceId, contactId }: { sequenceId: string; contactId: string }) =>
-      api.post(`/crm/engage/sequences/${encodeURIComponent(sequenceId)}/enroll`, { contactId }),
+    mutationFn: ({
+      sequenceId,
+      contactId,
+      delayHours,
+      startAt,
+    }: {
+      sequenceId: string;
+      contactId: string;
+      delayHours?: number;
+      startAt?: string;
+    }) =>
+      api.post(`/crm/engage/sequences/${encodeURIComponent(sequenceId)}/enroll`, {
+        contactId,
+        ...(delayHours !== undefined ? { delayHours } : {}),
+        ...(startAt ? { startAt } : {}),
+      }),
     onSuccess: (_d, vars) => {
       setEnrollContactId("");
+      setEnrollDelayMode("immediate");
+      setEnrollCustomStartAt("");
       toast.success("Lead enrolled in sequence.");
       void qc.invalidateQueries({ queryKey: ["crm-sequence-enrollments", vars.sequenceId] });
       void qc.invalidateQueries({ queryKey: ["crm-engage-actions"] });
       void qc.invalidateQueries({ queryKey: ["crm-engage-sequences"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const createKeywordRuleMutation = useMutation({
+    mutationFn: () => {
+      const keywords = kwKeywordsText
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean);
+      return api.post<{ rule: KeywordRuleRow }>("/crm/leads/keyword-rules", {
+        name: kwName.trim(),
+        keywords,
+        matchMode: kwMatchMode,
+        sequenceId: kwSequenceId || null,
+        enabled: kwEnabled,
+      });
+    },
+    onSuccess: () => {
+      toast.success("Keyword rule created.");
+      setKwName("");
+      setKwKeywordsText("");
+      setKwMatchMode("contains");
+      setKwSequenceId("");
+      setKwEnabled(true);
+      setKeywordDrawerOpen(false);
+      void qc.invalidateQueries({ queryKey: ["crm-keyword-rules"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const toggleKeywordRuleMutation = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      api.patch<{ rule: KeywordRuleRow }>(
+        `/crm/leads/keyword-rules/${encodeURIComponent(id)}`,
+        { enabled },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["crm-keyword-rules"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const deleteKeywordRuleMutation = useMutation({
+    mutationFn: (id: string) => api.del(`/crm/leads/keyword-rules/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      toast.success("Keyword rule deleted.");
+      void qc.invalidateQueries({ queryKey: ["crm-keyword-rules"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const createCampaignMutation = useMutation({
+    mutationFn: () => {
+      const parsedScheduledAt = campScheduledAt
+        ? (() => {
+            const d = new Date(campScheduledAt);
+            return Number.isNaN(d.getTime()) ? null : d.toISOString();
+          })()
+        : null;
+      const allIds =
+        campAudienceMode === "all"
+          ? (allLeadsAudienceQuery.data ?? []).map((c) => c.id)
+          : undefined;
+      return api.post<{ campaign: BroadcastCampaignRow }>("/crm/engage/campaigns", {
+        name: campName.trim(),
+        channel: campChannel,
+        bodyTemplate: campBody.trim(),
+        scheduledAt: parsedScheduledAt,
+        ...(campAudienceMode === "all" ? { contactIds: allIds } : {}),
+        ...(campAudienceMode === "group" && campGroupId ? { groupId: campGroupId } : {}),
+        ...(campAudienceMode === "stage" && campStageKey ? { leadStatus: campStageKey } : {}),
+      });
+    },
+    onSuccess: () => {
+      toast.success("Broadcast campaign created.");
+      setCampName("");
+      setCampChannel("whatsapp_cloud");
+      setCampBody(
+        "Hi @clientName, we have a quick update for you. Reply if you would like the details.",
+      );
+      setCampAudienceMode("all");
+      setCampGroupId("");
+      setCampStageKey("");
+      setCampScheduledAt("");
+      setCampaignDrawerOpen(false);
+      setTab("campaigns");
+      void qc.invalidateQueries({ queryKey: ["crm-engage-campaigns"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const launchCampaignMutation = useMutation({
+    mutationFn: (id: string) =>
+      api.post<{ sentCount?: number; failedCount?: number }>(
+        `/crm/engage/campaigns/${encodeURIComponent(id)}/launch`,
+        { immediate: true },
+      ),
+    onSuccess: (res) => {
+      toast.success(
+        `Campaign launched (${res.sentCount ?? 0} sent, ${res.failedCount ?? 0} failed/skipped).`,
+      );
+      void qc.invalidateQueries({ queryKey: ["crm-engage-campaigns"] });
+      if (recipientsCampaign) {
+        void qc.invalidateQueries({ queryKey: ["crm-campaign-recipients", recipientsCampaign.id] });
+      }
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const deleteCampaignMutation = useMutation({
+    mutationFn: (id: string) => api.del(`/crm/engage/campaigns/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      toast.success("Campaign deleted.");
+      void qc.invalidateQueries({ queryKey: ["crm-engage-campaigns"] });
     },
     onError: (err) => showError(err as Error),
   });
@@ -602,8 +891,15 @@ export function SequencesActionsPage() {
   const dueNow = actionsQuery.data?.dueNow ?? [];
   const upcoming = actionsQuery.data?.upcoming ?? [];
   const totalActions = overdue.length + dueNow.length + upcoming.length;
-  const sequences = sequencesQuery.data ?? [];
+  const sequences = useMemo(() => sequencesQuery.data ?? [], [sequencesQuery.data]);
   const assets = assetsQuery.data ?? [];
+  const keywordRules = keywordRulesQuery.data ?? [];
+  const campaigns = campaignsQuery.data ?? [];
+  const sequenceNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const seq of sequences) map.set(seq.id, seq.name);
+    return map;
+  }, [sequences]);
 
   const filteredEnrollments = useMemo(() => {
     const list = enrollmentsQuery.data?.enrollments ?? [];
@@ -633,13 +929,22 @@ export function SequencesActionsPage() {
     <section className="space-y-2.5" data-testid={testId}>
       <div className="flex items-center gap-2">
         {icon}
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
-        <Badge tone={tone}>{items.length}</Badge>
+        <h2 className="text-[14px] font-semibold text-fg">{title}</h2>
+        <span
+          className={cn(
+            "text-xs font-medium tabular-nums",
+            tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn" : "text-subtle",
+          )}
+        >
+          {items.length}
+        </span>
       </div>
       {items.length === 0 ? (
-        <Card className="px-4 py-3 text-xs text-subtle">Nothing in {title.toLowerCase()}.</Card>
+        <p className="border-t border-line py-3 text-xs text-subtle">
+          Nothing in {title.toLowerCase()}.
+        </p>
       ) : (
-        <div className="space-y-2">
+        <Card className="divide-y divide-line overflow-hidden">
           {items.map((item) => {
             const label =
               item.contactName?.trim() ||
@@ -654,24 +959,24 @@ export function SequencesActionsPage() {
               completeActionMutation.variables === item.enrollmentId;
 
             return (
-              <Card
+              <div
                 key={item.enrollmentId}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                 data-testid={`action-row-${item.enrollmentId}`}
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-baseline gap-2">
                     <Link
                       to={`/app/leads?contact=${encodeURIComponent(item.contactId)}`}
-                      className="font-semibold text-fg hover:underline"
+                      className="text-[14px] font-semibold text-fg hover:underline"
                     >
                       {label}
                     </Link>
-                    <Badge tone="brand">{item.sequenceName}</Badge>
-                    <Badge tone="neutral">
-                      Step {item.currentStepIndex + 1} of {Math.max(1, item.totalSteps)}
-                    </Badge>
-                    {item.step && <Badge tone="neutral">{item.step.kind.replace(/_/g, " ")}</Badge>}
+                    <span className="text-xs text-muted">
+                      {item.sequenceName} · Step {item.currentStepIndex + 1} of{" "}
+                      {Math.max(1, item.totalSteps)}
+                      {item.step ? ` · ${item.step.kind.replace(/_/g, " ")}` : ""}
+                    </span>
                   </div>
                   <p className="text-[13px] font-medium text-fg/90">
                     {item.step?.title || "Scheduled follow-up"}
@@ -679,7 +984,7 @@ export function SequencesActionsPage() {
                   {mergedPreview && (
                     <p className="line-clamp-2 text-xs text-muted">{mergedPreview}</p>
                   )}
-                  <p className="text-xs text-subtle" title={fullDate(item.nextDueAt)}>
+                  <p className="text-xs tabular-nums text-subtle" title={fullDate(item.nextDueAt)}>
                     Due {timeAgo(item.nextDueAt)} ({shortDate(item.nextDueAt)})
                   </p>
                 </div>
@@ -718,10 +1023,10 @@ export function SequencesActionsPage() {
                     Complete
                   </Button>
                 </div>
-              </Card>
+              </div>
             );
           })}
-        </div>
+        </Card>
       )}
     </section>
   );
@@ -729,20 +1034,28 @@ export function SequencesActionsPage() {
   return (
     <div data-testid="sequences-actions-page">
       <PageHeader
-        title="Actions and Sequences"
-        description="Complete due follow-ups in one tap and manage multi-channel cadences with pinned pause and resume."
+        title="Follow-Ups"
+        description="Complete due follow-ups, manage multi-step sequences, configure automation, and run broadcast campaigns."
         actions={
-          <Button onClick={openCreateModal} data-testid="new-sequence-btn">
-            <IconPlus className="h-4 w-4" />
-            New sequence
-          </Button>
+          tab === "campaigns" ? (
+            <Button onClick={() => setCampaignDrawerOpen(true)} data-testid="new-campaign-btn">
+              <IconPlus className="h-4 w-4" />
+              New Campaign
+            </Button>
+          ) : (
+            <Button onClick={openCreateModal} data-testid="new-sequence-btn">
+              <IconPlus className="h-4 w-4" />
+              New Sequence
+            </Button>
+          )
         }
       />
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      {/* Crisp 4-Tab Header */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <ScrollRow
           role="tablist"
-          aria-label="Actions and Sequences tabs"
+          aria-label="Follow-Up views"
           activeKey={tab}
           outerClassName="w-full sm:w-auto"
           className="flex rounded-lg bg-fill p-0.5 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
@@ -753,18 +1066,16 @@ export function SequencesActionsPage() {
             aria-selected={tab === "actions"}
             onClick={() => setTab("actions")}
             className={cn(
-              "rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] transition-colors max-sm:min-h-11",
               tab === "actions"
                 ? "bg-surface font-medium text-fg shadow-card"
                 : "text-muted hover:text-fg",
             )}
             data-testid="tab-actions-center"
           >
-            Actions Command Center
+            <span>Due Actions</span>
             {totalActions > 0 && (
-              <span className="ml-1.5 rounded-full bg-brand/15 px-1.5 text-[11px] font-semibold text-fg">
-                {totalActions}
-              </span>
+              <span className="text-[11.5px] tabular-nums text-brand-hover">{totalActions}</span>
             )}
           </button>
           <button
@@ -773,17 +1084,15 @@ export function SequencesActionsPage() {
             aria-selected={tab === "sequences"}
             onClick={() => setTab("sequences")}
             className={cn(
-              "rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] transition-colors max-sm:min-h-11",
               tab === "sequences"
                 ? "bg-surface font-medium text-fg shadow-card"
                 : "text-muted hover:text-fg",
             )}
             data-testid="tab-sequences"
           >
-            Sequences
-            <span className="ml-1.5 rounded-full bg-fill px-1.5 text-[11px] font-semibold text-muted">
-              {sequences.length}
-            </span>
+            <span>Sequences</span>
+            <span className="text-[11.5px] tabular-nums text-subtle">{sequences.length}</span>
           </button>
           <button
             type="button"
@@ -791,14 +1100,32 @@ export function SequencesActionsPage() {
             aria-selected={tab === "automation"}
             onClick={() => setTab("automation")}
             className={cn(
-              "rounded-md px-3 py-1.5 text-[13px] max-sm:min-h-11",
+              "rounded-md px-3.5 py-1.5 text-[13px] transition-colors max-sm:min-h-11",
               tab === "automation"
                 ? "bg-surface font-medium text-fg shadow-card"
                 : "text-muted hover:text-fg",
             )}
             data-testid="tab-automation-studio"
           >
-            Auto-Responder & AI Qualifier
+            Automation
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "campaigns"}
+            onClick={() => setTab("campaigns")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] transition-colors max-sm:min-h-11",
+              tab === "campaigns"
+                ? "bg-surface font-medium text-fg shadow-card"
+                : "text-muted hover:text-fg",
+            )}
+            data-testid="tab-campaigns"
+          >
+            <span>Campaigns</span>
+            {campaigns.length > 0 && (
+              <span className="text-[11.5px] tabular-nums text-subtle">{campaigns.length}</span>
+            )}
           </button>
         </ScrollRow>
 
@@ -823,11 +1150,12 @@ export function SequencesActionsPage() {
         )}
       </div>
 
+      {/* Tab 1: Due Actions */}
       {tab === "actions" ? (
         actionsQuery.isPending ? (
           <div className="space-y-3">
-            <Skeleton className="h-28" />
-            <Skeleton className="h-28" />
+            <Skeleton className="h-24 rounded-xl" />
+            <Skeleton className="h-24 rounded-xl" />
           </div>
         ) : actionsQuery.isError ? (
           <LoadFailure error={actionsQuery.error} onRetry={() => void actionsQuery.refetch()} />
@@ -865,56 +1193,69 @@ export function SequencesActionsPage() {
           </div>
         )
       ) : tab === "automation" ? (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-testid="automation-qualifier-studio">
-          {/* Inbound Auto-Responder & Pipeline Rules */}
-          <Card className="space-y-4 p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-fg">Inbound Auto-Responder</h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  Queue a tailored first-touch response and default sequence the second a new lead arrives.
-                </p>
-              </div>
-              <Switch
-                checked={autoRespEnabled}
-                onChange={setAutoRespEnabled}
-                label="Enable Auto-Responder"
-                data-testid="auto-responder-toggle"
-              />
+        /* Tab 3: Automation (Clean Multies Settings left-label / right-control rows) */
+        <div
+          className="max-w-4xl divide-y divide-line border-t border-line"
+          data-testid="automation-qualifier-studio"
+        >
+          {/* Section 1: Inbound Auto-Responder */}
+          <section className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]">
+            <div>
+              <h2 className="text-[14px] font-semibold text-fg">Inbound Auto-Responder</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Queue a tailored first-touch response and enroll leads in a sequence as soon as they arrive.
+              </p>
             </div>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-[13px] font-medium text-fg">Enable auto-responder</p>
+                  <p className="text-xs text-muted">
+                    Prepare first outreach automatically for incoming leads.
+                  </p>
+                </div>
+                <Switch
+                  checked={autoRespEnabled}
+                  onChange={setAutoRespEnabled}
+                  label="Enable Auto-Responder"
+                  testId="auto-responder-toggle"
+                />
+              </div>
 
-            <div className="space-y-3 border-t border-line pt-3">
-              <Field label="Default response channel">
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={autoRespChannel}
-                    onChange={(e) =>
-                      setAutoRespChannel(e.target.value as "whatsapp" | "email" | "ai_draft")
-                    }
-                  >
-                    <option value="ai_draft">1-Tap AI Approval Draft (Recommended)</option>
-                    <option value="whatsapp">WhatsApp Draft / Connected WABA</option>
-                    <option value="email">Workspace Email Draft</option>
-                  </Select>
-                )}
-              </Field>
-              <Field label="Auto-attach tracked brochure or micro-page">
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={autoRespAssetId}
-                    onChange={(e) => setAutoRespAssetId(e.target.value)}
-                  >
-                    <option value="">No default attachment</option>
-                    {(assetsQuery.data ?? []).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        [{a.kind.toUpperCase()}] {a.title}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Default response channel">
+                  {(props) => (
+                    <Select
+                      {...props}
+                      value={autoRespChannel}
+                      onChange={(e) =>
+                        setAutoRespChannel(e.target.value as "whatsapp" | "email" | "ai_draft")
+                      }
+                    >
+                      <option value="ai_draft">1-Tap AI Approval Draft (Recommended)</option>
+                      <option value="whatsapp">WhatsApp Draft / Connected WABA</option>
+                      <option value="email">Workspace Email Draft</option>
+                    </Select>
+                  )}
+                </Field>
+                <Field label="Auto-attach brochure or micro-page">
+                  {(props) => (
+                    <Select
+                      {...props}
+                      value={autoRespAssetId}
+                      onChange={(e) => setAutoRespAssetId(e.target.value)}
+                    >
+                      <option value="">No default attachment</option>
+                      {(assetsQuery.data ?? []).map((a) => (
+                        <option key={a.id} value={a.id}>
+                          [{a.kind.toUpperCase()}] {a.title}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+              </div>
+
               <Field label="Auto-enroll new leads in sequence">
                 {(props) => (
                   <Select
@@ -934,18 +1275,25 @@ export function SequencesActionsPage() {
                 )}
               </Field>
             </div>
+          </section>
 
-            <div className="space-y-2.5 border-t border-line pt-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-subtle">
-                Pipeline & Sequence Break Rules
-              </h3>
+          {/* Section 2: Pipeline & Sequence Break Rules */}
+          <section className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]">
+            <div>
+              <h2 className="text-[14px] font-semibold text-fg">Pipeline & Break Rules</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Control when follow-ups pause automatically and default reminder spacing after outreach.
+              </p>
+            </div>
+            <div className="space-y-4">
               <Switch
                 checked={autoUnmarkOnSend}
                 onChange={setAutoUnmarkOnSend}
-                label="Auto-unmark Uncontacted badge after first message"
+                label="Clear Uncontacted status after first message"
                 showLabel
               />
-              <Field label="Default auto next-step reminder (days, optional)">
+
+              <Field label="Default next-step reminder (days, optional)">
                 {(props) => (
                   <Input
                     {...props}
@@ -955,60 +1303,67 @@ export function SequencesActionsPage() {
                     placeholder="e.g. 3"
                     value={autoNextStepDays}
                     onChange={(e) => setAutoNextStepDays(e.target.value)}
-                    className="h-8 !w-32 text-xs"
+                    className="h-9 !w-36 text-xs"
                   />
                 )}
               </Field>
-              <div className="space-y-1.5 pt-1 text-xs text-fg">
-                <label className="flex items-center gap-2">
+
+              <div className="space-y-2 pt-1 text-[13px] text-fg">
+                <label className="flex cursor-pointer items-center gap-2.5">
                   <input
                     type="checkbox"
                     checked={breakOnReply}
                     onChange={(e) => setBreakOnReply(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-line-strong accent-brand"
+                    className="h-4 w-4 rounded border-line-strong accent-brand"
                   />
-                  Stop active sequences automatically when lead replies
+                  <span>Stop active sequences automatically when a lead replies</span>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex cursor-pointer items-center gap-2.5">
                   <input
                     type="checkbox"
                     checked={breakOnStageChange}
                     onChange={(e) => setBreakOnStageChange(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-line-strong accent-brand"
+                    className="h-4 w-4 rounded border-line-strong accent-brand"
                   />
-                  Stop active sequences when lead stage changes
+                  <span>Stop active sequences when lead stage changes</span>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex cursor-pointer items-center gap-2.5">
                   <input
                     type="checkbox"
                     checked={breakOnDealWon}
                     onChange={(e) => setBreakOnDealWon(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-line-strong accent-brand"
+                    className="h-4 w-4 rounded border-line-strong accent-brand"
                   />
-                  Stop active sequences when linked deal is marked Won
+                  <span>Stop active sequences when a linked deal is marked Won</span>
                 </label>
               </div>
             </div>
-          </Card>
+          </section>
 
-          {/* AI Lead Qualifier Studio */}
-          <Card className="space-y-4 p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-fg">AI Lead Qualifier Studio</h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  Guide every AI SDR Co-Pilot pre-draft with your greeting, qualification questions, and handover trigger.
-                </p>
-              </div>
-              <Switch
-                checked={aiQualEnabled}
-                onChange={setAiQualEnabled}
-                label="Enable AI Qualifier"
-                data-testid="ai-qualifier-toggle"
-              />
+          {/* Section 3: AI Lead Qualifier */}
+          <section className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]">
+            <div>
+              <h2 className="text-[14px] font-semibold text-fg">AI Lead Qualifier</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Guide every AI Co-Pilot pre-draft with your greeting, qualification questions, and handover trigger.
+              </p>
             </div>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-[13px] font-medium text-fg">Enable AI Qualifier</p>
+                  <p className="text-xs text-muted">
+                    Draft qualification replies for human review before sending.
+                  </p>
+                </div>
+                <Switch
+                  checked={aiQualEnabled}
+                  onChange={setAiQualEnabled}
+                  label="Enable AI Qualifier"
+                  testId="ai-qualifier-toggle"
+                />
+              </div>
 
-            <div className="space-y-3 border-t border-line pt-3">
               <Field label="Welcome greeting (supports @clientName)">
                 {(props) => (
                   <Input
@@ -1026,11 +1381,13 @@ export function SequencesActionsPage() {
                     rows={3}
                     value={aiQualQuestionsText}
                     onChange={(e) => setAiQualQuestionsText(e.target.value)}
-                    placeholder={"What timeline are you aiming for?\nWhat budget range works best for your project?"}
+                    placeholder={
+                      "What timeline are you aiming for?\nWhat budget range works best for your project?"
+                    }
                   />
                 )}
               </Field>
-              <Field label="Business instructions & tone">
+              <Field label="Business instructions and tone">
                 {(props) => (
                   <Textarea
                     {...props}
@@ -1052,9 +1409,9 @@ export function SequencesActionsPage() {
                 )}
               </Field>
 
-              <div className="rounded-lg border border-line bg-fill/35 p-3 text-xs">
-                <p className="mb-1 font-semibold text-muted">Live Draft Preview</p>
-                <p className="whitespace-pre-wrap text-fg">
+              <div className="rounded-xl bg-fill/45 p-4 text-xs">
+                <p className="mb-1.5 font-semibold text-muted">Live Draft Preview</p>
+                <p className="whitespace-pre-wrap leading-relaxed text-fg">
                   {(aiQualWelcome.trim() || "Hi @clientName, thanks for reaching out.").replace(
                     /@clientName/gi,
                     "Alex",
@@ -1066,24 +1423,253 @@ export function SequencesActionsPage() {
                 </p>
               </div>
             </div>
+          </section>
 
-            <div className="flex justify-end border-t border-line pt-3">
-              <Button
-                variant="primary"
-                loading={saveAutomationMutation.isPending}
-                onClick={() => saveAutomationMutation.mutate()}
-                data-testid="save-automation-settings-btn"
-              >
-                <IconCheck className="h-4 w-4" />
-                Save Automation Settings
-              </Button>
+          {/* Section 4: Inbound WhatsApp Keyword Rules */}
+          <section
+            className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]"
+            data-testid="automation-keyword-rules-section"
+          >
+            <div>
+              <h2 className="text-[14px] font-semibold text-fg">WhatsApp Keyword Rules</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Match inbound WhatsApp keywords to trigger sequence enrollment or instant routing.
+              </p>
             </div>
-          </Card>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted">
+                  {keywordRules.length} {keywordRules.length === 1 ? "rule" : "rules"} configured
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setKeywordDrawerOpen(true)}
+                  data-testid="add-keyword-rule-btn"
+                >
+                  <IconPlus className="h-3.5 w-3.5" />
+                  Add Keyword Rule
+                </Button>
+              </div>
+
+              {keywordRulesQuery.isPending ? (
+                <Skeleton className="h-20 rounded-xl" />
+              ) : keywordRules.length === 0 ? (
+                <p className="rounded-xl bg-fill/40 px-4 py-3 text-xs text-muted">
+                  No keyword rules yet. Add triggers like pricing, brochure, or demo to enroll leads automatically.
+                </p>
+              ) : (
+                <div className="divide-y divide-line border-t border-line">
+                  {keywordRules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                      data-testid={`keyword-rule-row-${rule.id}`}
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-semibold text-fg">{rule.name}</span>
+                          <span className="text-[11px] text-subtle">
+                            {rule.matchMode.replace(/_/g, " ")}
+                          </span>
+                          <span className="text-[11px] tabular-nums text-subtle">
+                            · {rule.hitCount} {rule.hitCount === 1 ? "hit" : "hits"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted">
+                          Keywords: {rule.keywords.join(", ")}
+                          {rule.sequenceId && sequenceNameById.get(rule.sequenceId)
+                            ? ` · Sequence: ${sequenceNameById.get(rule.sequenceId)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Switch
+                          checked={rule.enabled}
+                          onChange={(next) =>
+                            toggleKeywordRuleMutation.mutate({ id: rule.id, enabled: next })
+                          }
+                          label={`Toggle ${rule.name}`}
+                        />
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Delete keyword rule ${rule.name}`}
+                          onClick={() => deleteKeywordRuleMutation.mutate(rule.id)}
+                          data-testid={`delete-keyword-rule-${rule.id}`}
+                        >
+                          <IconTrash className="h-3.5 w-3.5 text-muted hover:text-bad" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <div className="flex justify-end pt-5">
+            <Button
+              variant="primary"
+              loading={saveAutomationMutation.isPending}
+              onClick={() => saveAutomationMutation.mutate()}
+              data-testid="save-automation-settings-btn"
+            >
+              <IconCheck className="h-4 w-4" />
+              Save Automation Settings
+            </Button>
+          </div>
         </div>
+      ) : tab === "campaigns" ? (
+        /* Tab 4: WABA Broadcast Campaigns */
+        campaignsQuery.isPending ? (
+          <div className="space-y-3">
+            <Skeleton className="h-28 rounded-xl" />
+            <Skeleton className="h-28 rounded-xl" />
+          </div>
+        ) : campaignsQuery.isError ? (
+          <LoadFailure error={campaignsQuery.error} onRetry={() => void campaignsQuery.refetch()} />
+        ) : campaigns.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={<IconSend />}
+              title="No broadcast campaigns yet"
+              body="Send personalized WhatsApp, email, or SMS updates to a group, pipeline stage, or all leads."
+              action={
+                <Button onClick={() => setCampaignDrawerOpen(true)}>
+                  <IconPlus className="h-4 w-4" />
+                  New Campaign
+                </Button>
+              }
+            />
+          </Card>
+        ) : (
+          <Card className="divide-y divide-line overflow-hidden" data-testid="campaigns-list">
+            {campaigns.map((camp) => {
+              const canLaunch = camp.status === "draft" || camp.status === "scheduled";
+              const isLaunching =
+                launchCampaignMutation.isPending && launchCampaignMutation.variables === camp.id;
+              return (
+                <div
+                  key={camp.id}
+                  className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between"
+                  data-testid={`campaign-row-${camp.id}`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-[14.5px] font-semibold text-fg">{camp.name}</h3>
+                      <Badge
+                        tone={
+                          camp.status === "completed"
+                            ? "ok"
+                            : camp.status === "scheduled" || camp.status === "sending"
+                              ? "brand"
+                              : camp.status === "cancelled"
+                                ? "bad"
+                                : "neutral"
+                        }
+                        dot
+                      >
+                        {camp.status}
+                      </Badge>
+                      <span className="text-xs text-subtle">
+                        {camp.channel === "whatsapp_cloud"
+                          ? "WhatsApp Cloud"
+                          : camp.channel === "whatsapp_link"
+                            ? "WhatsApp Link"
+                            : camp.channel.toUpperCase()}
+                      </span>
+                      {camp.scheduledAt && (
+                        <span
+                          className="text-xs tabular-nums text-subtle"
+                          title={fullDate(camp.scheduledAt)}
+                        >
+                          · Scheduled {shortDate(camp.scheduledAt)}
+                        </span>
+                      )}
+                    </div>
+                    {camp.bodyTemplate && (
+                      <p className="line-clamp-2 text-xs leading-relaxed text-muted">
+                        {camp.bodyTemplate}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-subtle">
+                      <span>
+                        Audience <strong className="font-medium text-fg">{camp.totalRecipients}</strong>
+                      </span>
+                      <span>
+                        Sent <strong className="font-medium text-fg">{camp.sentCount}</strong>
+                      </span>
+                      <span>
+                        Delivered{" "}
+                        <strong className="font-medium text-fg">{camp.deliveredCount}</strong>
+                      </span>
+                      <span>
+                        Read <strong className="font-medium text-fg">{camp.readCount}</strong>
+                      </span>
+                      <span>
+                        Replied <strong className="font-medium text-fg">{camp.repliedCount}</strong>
+                      </span>
+                      <span>
+                        Failed <strong className="font-medium text-fg">{camp.failedCount}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {canLaunch && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={isLaunching}
+                        onClick={() => launchCampaignMutation.mutate(camp.id)}
+                        data-testid={`launch-campaign-${camp.id}`}
+                      >
+                        <IconSend className="h-3.5 w-3.5" />
+                        Launch
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setRecipientsCampaign(camp)}
+                      data-testid={`campaign-recipients-btn-${camp.id}`}
+                    >
+                      <IconTeam className="h-3.5 w-3.5" />
+                      Recipients
+                    </Button>
+                    <Menu
+                      label={`Actions for ${camp.name}`}
+                      align="end"
+                      trigger={
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`More actions for ${camp.name}`}
+                        >
+                          <IconMore className="h-4 w-4" />
+                        </Button>
+                      }
+                    >
+                      <MenuItem
+                        icon={<IconTrash />}
+                        danger
+                        onSelect={() => deleteCampaignMutation.mutate(camp.id)}
+                        data-testid={`delete-campaign-${camp.id}`}
+                      >
+                        Delete campaign
+                      </MenuItem>
+                    </Menu>
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        )
       ) : sequencesQuery.isPending ? (
-        <div className="space-y-3">
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton className="h-40 rounded-xl" />
+          <Skeleton className="h-40 rounded-xl" />
         </div>
       ) : sequencesQuery.isError ? (
         <LoadFailure error={sequencesQuery.error} onRetry={() => void sequencesQuery.refetch()} />
@@ -1096,12 +1682,13 @@ export function SequencesActionsPage() {
             action={
               <Button onClick={openCreateModal}>
                 <IconPlus className="h-4 w-4" />
-                Create your first sequence
+                Create Sequence
               </Button>
             }
           />
         </Card>
       ) : (
+        /* Tab 2: Sequences Grid */
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-testid="sequences-list">
           {sequences.map((seq) => {
             const steps = extractSteps(seq);
@@ -1112,11 +1699,11 @@ export function SequencesActionsPage() {
             return (
               <Card
                 key={seq.id}
-                className="flex flex-col justify-between p-4"
+                className="flex flex-col justify-between p-5"
                 data-testid={`sequence-card-${seq.id}`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-[15px] font-semibold text-fg">{seq.name}</h3>
@@ -1126,70 +1713,66 @@ export function SequencesActionsPage() {
                         >
                           {seq.status}
                         </Badge>
-                        {seq.stopOnReply && <Badge tone="neutral">Stop on reply</Badge>}
                       </div>
                       {seq.description && (
-                        <p className="mt-1 text-xs text-muted">{seq.description}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted">{seq.description}</p>
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      {seq.status !== "archived" && (
-                        <Button
-                          size="sm"
-                          variant={isPaused ? "primary" : "secondary"}
-                          loading={busy}
-                          onClick={() =>
-                            toggleSequenceMutation.mutate({
-                              id: seq.id,
-                              action: isPaused ? "resume" : "pause",
-                            })
-                          }
-                          data-testid={`sequence-toggle-${seq.id}`}
-                        >
-                          {isPaused ? (
-                            <>
-                              <IconPlay className="h-3.5 w-3.5" />
-                              Resume
-                            </>
-                          ) : (
-                            <>
-                              <IconPause className="h-3.5 w-3.5" />
-                              Pause
-                            </>
-                          )}
-                        </Button>
-                      )}
-                    </div>
+                    {seq.status !== "archived" && (
+                      <Button
+                        size="sm"
+                        variant={isPaused ? "primary" : "secondary"}
+                        loading={busy}
+                        onClick={() =>
+                          toggleSequenceMutation.mutate({
+                            id: seq.id,
+                            action: isPaused ? "resume" : "pause",
+                          })
+                        }
+                        data-testid={`sequence-toggle-${seq.id}`}
+                      >
+                        {isPaused ? (
+                          <>
+                            <IconPlay className="h-3.5 w-3.5" />
+                            Resume
+                          </>
+                        ) : (
+                          <>
+                            <IconPause className="h-3.5 w-3.5" />
+                            Pause
+                          </>
+                        )}
+                      </Button>
+                    )}
                   </div>
 
                   {/* Step cadence preview */}
-                  <ol className="mt-3 space-y-1.5 border-t border-line pt-3">
+                  <ol className="mt-4 space-y-2 border-t border-line pt-3.5">
                     {steps.map((step, i) => (
                       <li
                         key={step.id || i}
                         className="flex items-center justify-between gap-2 text-xs"
                       >
                         <span className="truncate text-fg">
-                          <span className="mr-1.5 font-mono text-subtle">{i + 1}.</span>
+                          <span className="mr-2 font-mono tabular-nums text-subtle">{i + 1}.</span>
                           {step.title}
                         </span>
-                        <span className="flex shrink-0 items-center gap-1.5">
-                          <Badge tone="neutral">{step.kind.replace(/_/g, " ")}</Badge>
-                          <span className="font-mono text-[11px] text-subtle">
-                            {formatDelay(step.delayMs)}
-                          </span>
+                        <span className="flex shrink-0 items-center gap-2 text-subtle">
+                          <span className="capitalize">{step.kind.replace(/_/g, " ")}</span>
+                          <span className="font-mono tabular-nums">{formatDelay(step.delayMs)}</span>
                         </span>
                       </li>
                     ))}
                   </ol>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
-                  <span className="text-subtle">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs">
+                  <span className="tabular-nums text-subtle">
                     {steps.length} {steps.length === 1 ? "step" : "steps"} · {seq.timezone}
+                    {seq.stopOnReply ? " · Stops on reply" : ""}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
                       variant="secondary"
@@ -1203,24 +1786,35 @@ export function SequencesActionsPage() {
                       <IconTeam className="h-3.5 w-3.5" />
                       Enrollments
                     </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Edit sequence ${seq.name}`}
-                      onClick={() => openEditModal(seq)}
-                      data-testid={`sequence-edit-btn-${seq.id}`}
+                    <Menu
+                      label={`Actions for ${seq.name}`}
+                      align="end"
+                      trigger={
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`More actions for ${seq.name}`}
+                        >
+                          <IconMore className="h-4 w-4" />
+                        </Button>
+                      }
                     >
-                      <IconEdit className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Delete sequence ${seq.name}`}
-                      onClick={() => deleteSequenceMutation.mutate(seq.id)}
-                      data-testid={`sequence-delete-btn-${seq.id}`}
-                    >
-                      <IconTrash className="h-3.5 w-3.5" />
-                    </Button>
+                      <MenuItem
+                        icon={<IconEdit />}
+                        onSelect={() => openEditModal(seq)}
+                        data-testid={`sequence-edit-btn-${seq.id}`}
+                      >
+                        Edit Sequence
+                      </MenuItem>
+                      <MenuItem
+                        icon={<IconTrash />}
+                        danger
+                        onSelect={() => deleteSequenceMutation.mutate(seq.id)}
+                        data-testid={`sequence-delete-btn-${seq.id}`}
+                      >
+                        Delete
+                      </MenuItem>
+                    </Menu>
                   </div>
                 </div>
               </Card>
@@ -1229,16 +1823,16 @@ export function SequencesActionsPage() {
         </div>
       )}
 
-      {/* Create / Edit Sequence Modal */}
-      <Dialog
+      {/* Create / Edit Sequence SlideOverDrawer */}
+      <SlideOverDrawer
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
-        title={editingSeqId ? "Edit follow-up sequence" : "Create follow-up sequence"}
+        size="xl"
+        title={editingSeqId ? "Edit Follow-Up Sequence" : "Create Follow-Up Sequence"}
         description="Pausing a sequence pins remaining step timers so resuming preserves exact follow-up intervals."
-        className="max-w-2xl"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEditorOpen(false)}>
+            <Button variant="ghost" onClick={() => setEditorOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -1249,12 +1843,12 @@ export function SequencesActionsPage() {
               data-testid="create-sequence-submit"
             >
               <IconCheck className="h-4 w-4" />
-              {editingSeqId ? "Save sequence" : "Create sequence"}
+              {editingSeqId ? "Save Sequence" : "Create Sequence"}
             </Button>
           </>
         }
       >
-        <div className="max-h-[72vh] space-y-4 overflow-y-auto pr-1">
+        <div className="space-y-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Sequence name">
               {(props) => (
@@ -1297,7 +1891,7 @@ export function SequencesActionsPage() {
             showLabel
           />
 
-          <div className="space-y-3 border-t border-line pt-3">
+          <div className="space-y-3 border-t border-line pt-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-fg">Steps ({draftSteps.length})</h3>
               <Button
@@ -1320,17 +1914,14 @@ export function SequencesActionsPage() {
                 }
               >
                 <IconPlus className="h-3.5 w-3.5" />
-                Add step
+                Add Step
               </Button>
             </div>
 
             {draftSteps.map((step, idx) => (
-              <div
-                key={step.localId}
-                className="space-y-2.5 rounded-lg border border-line bg-fill/30 p-3"
-              >
+              <div key={step.localId} className="space-y-3 rounded-xl bg-fill/40 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-muted">Step {idx + 1}</span>
+                  <span className="text-xs font-semibold text-fg">Step {idx + 1}</span>
                   <div className="flex items-center gap-0.5">
                     <Button
                       size="icon"
@@ -1367,7 +1958,7 @@ export function SequencesActionsPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <Select
                     aria-label={`Step ${idx + 1} channel`}
                     value={step.kind}
@@ -1498,15 +2089,15 @@ export function SequencesActionsPage() {
             ))}
           </div>
         </div>
-      </Dialog>
+      </SlideOverDrawer>
 
-      {/* Sequence Enrollments Panel Modal */}
+      {/* Sequence Enrollments Panel Dialog */}
       <Dialog
         open={Boolean(enrollmentsSeq)}
         onClose={() => setEnrollmentsSeq(null)}
+        size="2xl"
         title={`Enrollments: ${enrollmentsSeq?.name ?? ""}`}
         description="Enroll leads, inspect status buckets, and pause or resume individual timers."
-        className="max-w-2xl"
         footer={
           <Button variant="secondary" onClick={() => setEnrollmentsSeq(null)}>
             Close
@@ -1514,42 +2105,93 @@ export function SequencesActionsPage() {
         }
       >
         <div className="space-y-4" data-testid="sequence-enrollments-panel">
-          {/* Enroll Lead Picker */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-fill/35 p-3">
-            <Select
-              aria-label="Choose lead to enroll"
-              value={enrollContactId}
-              onChange={(e) => setEnrollContactId(e.target.value)}
-              className="h-9 flex-1 text-xs"
-            >
-              <option value="">Pick a lead to enroll...</option>
-              {(contactsPickerQuery.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name || c.phoneE164 || c.phone || c.email || c.id}
-                </option>
-              ))}
-            </Select>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={!enrollContactId || !enrollmentsSeq}
-              loading={enrollLeadMutation.isPending}
-              onClick={() => {
-                if (enrollmentsSeq && enrollContactId) {
-                  enrollLeadMutation.mutate({
-                    sequenceId: enrollmentsSeq.id,
-                    contactId: enrollContactId,
-                  });
+          <div className="space-y-2.5 rounded-xl bg-fill/40 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label="Choose lead to enroll"
+                value={enrollContactId}
+                onChange={(e) => setEnrollContactId(e.target.value)}
+                className="h-9 min-w-[180px] flex-1 text-xs"
+              >
+                <option value="">Pick a lead to enroll...</option>
+                {(contactsPickerQuery.data ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name || c.phoneE164 || c.phone || c.email || c.id}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Sequence start timing"
+                value={enrollDelayMode}
+                onChange={(e) => setEnrollDelayMode(e.target.value as EnrollDelayMode)}
+                className="h-9 !w-auto min-w-[152px] text-xs"
+                data-testid="enroll-delay-select"
+              >
+                <option value="immediate">Send immediately</option>
+                <option value="1h">Wait 1 hour</option>
+                <option value="24h">Wait 24 hours</option>
+                <option value="custom">Custom date</option>
+              </Select>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={
+                  !enrollContactId ||
+                  !enrollmentsSeq ||
+                  (enrollDelayMode === "custom" && !enrollCustomStartAt)
                 }
-              }}
-              data-testid="enroll-lead-submit-btn"
-            >
-              <IconPlus className="h-3.5 w-3.5" />
-              Enroll Lead
-            </Button>
+                loading={enrollLeadMutation.isPending}
+                onClick={() => {
+                  if (!enrollmentsSeq || !enrollContactId) return;
+                  if (enrollDelayMode === "1h") {
+                    enrollLeadMutation.mutate({
+                      sequenceId: enrollmentsSeq.id,
+                      contactId: enrollContactId,
+                      delayHours: 1,
+                    });
+                  } else if (enrollDelayMode === "24h") {
+                    enrollLeadMutation.mutate({
+                      sequenceId: enrollmentsSeq.id,
+                      contactId: enrollContactId,
+                      delayHours: 24,
+                    });
+                  } else if (enrollDelayMode === "custom" && enrollCustomStartAt) {
+                    const parsed = new Date(enrollCustomStartAt);
+                    if (!Number.isNaN(parsed.getTime())) {
+                      enrollLeadMutation.mutate({
+                        sequenceId: enrollmentsSeq.id,
+                        contactId: enrollContactId,
+                        startAt: parsed.toISOString(),
+                      });
+                    }
+                  } else {
+                    enrollLeadMutation.mutate({
+                      sequenceId: enrollmentsSeq.id,
+                      contactId: enrollContactId,
+                    });
+                  }
+                }}
+                data-testid="enroll-lead-submit-btn"
+              >
+                <IconPlus className="h-3.5 w-3.5" />
+                Enroll Lead
+              </Button>
+            </div>
+            {enrollDelayMode === "custom" && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted">Start at:</span>
+                <Input
+                  type="datetime-local"
+                  aria-label="Custom sequence start date"
+                  value={enrollCustomStartAt}
+                  onChange={(e) => setEnrollCustomStartAt(e.target.value)}
+                  className="h-8 max-w-xs bg-surface text-xs"
+                  data-testid="enroll-custom-start-input"
+                />
+              </div>
+            )}
           </div>
 
-          {/* Status Filter Tabs */}
           <div className="flex flex-wrap gap-1 rounded-lg bg-fill p-0.5">
             {(
               [
@@ -1591,11 +2233,11 @@ export function SequencesActionsPage() {
               className="py-8"
             />
           ) : (
-            <div className="max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+            <div className="max-h-72 divide-y divide-line overflow-y-auto border-t border-line">
               {filteredEnrollments.map((en) => (
                 <div
                   key={en.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -1605,10 +2247,10 @@ export function SequencesActionsPage() {
                       >
                         {en.contactName || en.contactPhone || en.contactEmail || "Lead"}
                       </Link>
-                      <Badge tone="neutral">
+                      <span className="tabular-nums text-subtle">
                         Step {Math.min(en.currentStepIndex + 1, Math.max(1, en.totalSteps))} of{" "}
                         {Math.max(1, en.totalSteps)}
-                      </Badge>
+                      </span>
                     </div>
                     <p className="mt-0.5 text-[11.5px] text-muted">
                       {en.currentStepTitle || "Sequence enrolled"}
@@ -1642,7 +2284,7 @@ export function SequencesActionsPage() {
                     )}
                     <Link
                       to={`/app/leads?contact=${encodeURIComponent(en.contactId)}`}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted hover:text-fg"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:bg-hover hover:text-fg"
                     >
                       <IconExternalLink className="h-3 w-3" />
                       Open
@@ -1654,6 +2296,297 @@ export function SequencesActionsPage() {
           )}
         </div>
       </Dialog>
+
+      {/* Add Keyword Rule SlideOverDrawer */}
+      <SlideOverDrawer
+        open={keywordDrawerOpen}
+        onClose={() => setKeywordDrawerOpen(false)}
+        size="md"
+        title="Add WhatsApp Keyword Rule"
+        description="Automatically enroll leads or route messages when an inbound WhatsApp reply matches a keyword."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setKeywordDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!kwName.trim() || !kwKeywordsText.trim()}
+              loading={createKeywordRuleMutation.isPending}
+              onClick={() => createKeywordRuleMutation.mutate()}
+              data-testid="save-keyword-rule-btn"
+            >
+              <IconCheck className="h-4 w-4" />
+              Save Rule
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Rule name">
+            {(props) => (
+              <Input
+                {...props}
+                autoFocus
+                placeholder="e.g. Pricing Inquiry"
+                value={kwName}
+                onChange={(e) => setKwName(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Keywords (comma-separated)">
+            {(props) => (
+              <Input
+                {...props}
+                placeholder="pricing, quote, brochure"
+                value={kwKeywordsText}
+                onChange={(e) => setKwKeywordsText(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Match mode">
+            {(props) => (
+              <Select
+                {...props}
+                value={kwMatchMode}
+                onChange={(e) => setKwMatchMode(e.target.value as KeywordMatchMode)}
+              >
+                <option value="contains">Contains keyword</option>
+                <option value="exact">Exact match</option>
+                <option value="starts_with">Starts with keyword</option>
+              </Select>
+            )}
+          </Field>
+          <Field label="Enroll in sequence (optional)">
+            {(props) => (
+              <Select
+                {...props}
+                value={kwSequenceId}
+                onChange={(e) => setKwSequenceId(e.target.value)}
+              >
+                <option value="">No automatic enrollment</option>
+                {sequences
+                  .filter((s) => s.status !== "archived")
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </Select>
+            )}
+          </Field>
+          <Switch
+            checked={kwEnabled}
+            onChange={setKwEnabled}
+            label="Enable rule immediately"
+            showLabel
+          />
+        </div>
+      </SlideOverDrawer>
+
+      {/* New Broadcast Campaign SlideOverDrawer */}
+      <SlideOverDrawer
+        open={campaignDrawerOpen}
+        onClose={() => setCampaignDrawerOpen(false)}
+        size="lg"
+        title="New Broadcast Campaign"
+        description="Send a personalized message using @clientName to a chosen lead audience."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setCampaignDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={
+                !campName.trim() ||
+                !campBody.trim() ||
+                (campAudienceMode === "group" && !campGroupId) ||
+                (campAudienceMode === "stage" && !campStageKey)
+              }
+              loading={createCampaignMutation.isPending}
+              onClick={() => createCampaignMutation.mutate()}
+              data-testid="save-campaign-btn"
+            >
+              <IconCheck className="h-4 w-4" />
+              Create Campaign
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Campaign name">
+              {(props) => (
+                <Input
+                  {...props}
+                  autoFocus
+                  placeholder="e.g. April Open House Invite"
+                  value={campName}
+                  onChange={(e) => setCampName(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Channel">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={campChannel}
+                  onChange={(e) => setCampChannel(e.target.value as CampaignChannel)}
+                >
+                  <option value="whatsapp_cloud">WhatsApp Cloud (WABA)</option>
+                  <option value="whatsapp_link">WhatsApp Link</option>
+                  <option value="email">Email</option>
+                  <option value="sms">SMS</option>
+                </Select>
+              )}
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Audience">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={campAudienceMode}
+                  onChange={(e) => setCampAudienceMode(e.target.value as CampaignAudienceMode)}
+                >
+                  <option value="all">
+                    All leads ({allLeadsAudienceQuery.data?.length ?? 0})
+                  </option>
+                  <option value="group">By group</option>
+                  <option value="stage">By pipeline stage</option>
+                </Select>
+              )}
+            </Field>
+
+            {campAudienceMode === "group" && (
+              <Field label="Select group">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={campGroupId}
+                    onChange={(e) => setCampGroupId(e.target.value)}
+                  >
+                    <option value="">Choose group...</option>
+                    {(groupsQuery.data ?? []).map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            )}
+
+            {campAudienceMode === "stage" && (
+              <Field label="Select stage">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={campStageKey}
+                    onChange={(e) => setCampStageKey(e.target.value)}
+                  >
+                    <option value="">Choose stage...</option>
+                    {(stagesQuery.data ?? []).map((st) => (
+                      <option key={st.id} value={st.key}>
+                        {st.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            )}
+          </div>
+
+          <Field label="Message body (supports @clientName)">
+            {(props) => (
+              <Textarea
+                {...props}
+                rows={4}
+                placeholder="Hi @clientName, ..."
+                value={campBody}
+                onChange={(e) => setCampBody(e.target.value)}
+              />
+            )}
+          </Field>
+
+          <Field label="Schedule send (optional)">
+            {(props) => (
+              <Input
+                {...props}
+                type="datetime-local"
+                value={campScheduledAt}
+                onChange={(e) => setCampScheduledAt(e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+      </SlideOverDrawer>
+
+      {/* Campaign Recipients SlideOverDrawer */}
+      <SlideOverDrawer
+        open={Boolean(recipientsCampaign)}
+        onClose={() => setRecipientsCampaign(null)}
+        size="lg"
+        title={`Recipients: ${recipientsCampaign?.name ?? ""}`}
+        description="Delivery status for each lead in this broadcast campaign."
+        footer={
+          <Button variant="secondary" onClick={() => setRecipientsCampaign(null)}>
+            Close
+          </Button>
+        }
+      >
+        {campaignRecipientsQuery.isPending ? (
+          <Skeleton className="h-32" />
+        ) : (campaignRecipientsQuery.data ?? []).length === 0 ? (
+          <EmptyState
+            icon={<IconTeam />}
+            title="No recipients in this campaign"
+            body="Select a group, stage, or active leads when creating a campaign."
+            className="py-10"
+          />
+        ) : (
+          <div className="divide-y divide-line border-t border-line" data-testid="campaign-recipients-list">
+            {(campaignRecipientsQuery.data ?? []).map((rec) => (
+              <div
+                key={rec.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-fg">
+                    {rec.displayName || rec.phoneE164 || rec.contactId}
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] text-muted">
+                    {rec.phoneE164 || "No phone"}
+                    {rec.error ? ` · ${rec.error}` : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge
+                    tone={
+                      rec.status === "replied" || rec.status === "read" || rec.status === "delivered"
+                        ? "ok"
+                        : rec.status === "failed" || rec.status === "skipped_consent"
+                          ? "bad"
+                          : rec.status === "sent"
+                            ? "brand"
+                            : "neutral"
+                    }
+                  >
+                    {rec.status.replace(/_/g, " ")}
+                  </Badge>
+                  {(rec.repliedAt || rec.readAt || rec.deliveredAt || rec.sentAt) && (
+                    <span className="tabular-nums text-[11px] text-subtle">
+                      {timeAgo(rec.repliedAt || rec.readAt || rec.deliveredAt || rec.sentAt || "")}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

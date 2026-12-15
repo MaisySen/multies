@@ -1,9 +1,7 @@
 /**
  * Native Content Library (Privyr-style):
- * Sub-tabs: Messages | Files | Pages.
- * Clean cards with preview or page count, and a 1-tap Send to Lead modal that
- * auto-merges @clientName, mints a tracked /t/:token link for files/pages,
- * and opens WhatsApp, SMS, or Email via POST /crm/engage/outreach/send.
+ * Compact search + Messages | Files | Pages tabs, calm grouped inset rows with hairline dividers,
+ * trailing 1-tap Send action, and Send to Lead modal with live @clientName merge.
  */
 import { useMemo, useState } from "react";
 import {
@@ -13,6 +11,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -20,7 +19,7 @@ import {
 import { router, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Avatar, Badge, Button, Card, Chip, EmptyState, Icon, Loading } from "@/components/ui";
+import { Avatar, Button, Chip, EmptyState, Icon, Loading } from "@/components/ui";
 import { LoadError, NoAccess, SearchBox } from "@/components/m1-work";
 import { noAccess } from "@/lib/contacts-queries";
 import type { ContactView } from "@/lib/contacts";
@@ -297,11 +296,11 @@ export default function LeadsContentScreen() {
   const err = tab === "messages" ? templatesQuery.error : assetsQuery.error;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }} testID="leads-content-screen">
+    <View style={s.screen} testID="leads-content-screen">
       {header}
       <ScrollView
         style={{ backgroundColor: colors.bg }}
-        contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.md }}
+        contentContainerStyle={{ paddingTop: space.sm, paddingBottom: insets.bottom + space.xxl, gap: space.sm }}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
@@ -321,7 +320,7 @@ export default function LeadsContentScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.xs }}
+          contentContainerStyle={{ paddingHorizontal: space.lg, gap: 6 }}
           testID="leads-content-tabs"
         >
           <Chip
@@ -345,7 +344,7 @@ export default function LeadsContentScreen() {
         </ScrollView>
 
         {loading ? (
-          <Loading label="Loading content library" rows={4} />
+          <Loading label="Loading content library" rows={5} />
         ) : err ? (
           <LoadError title="Could not load content" error={err} onRetry={onRefresh} />
         ) : tab === "messages" ? (
@@ -357,26 +356,38 @@ export default function LeadsContentScreen() {
               art={null}
             />
           ) : (
-            <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="content-messages-list">
-              {templates.map((tpl) => (
-                <Card key={tpl.id} style={{ gap: space.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-                    <Text style={[font.body, { fontWeight: "700", flex: 1 }]} numberOfLines={1}>
-                      {tpl.title}
-                    </Text>
-                    <Badge label={channelLabel(tpl.channel)} tone="brand" />
-                  </View>
-                  <Text style={font.small} numberOfLines={3}>
-                    {tpl.body}
-                  </Text>
-                  <Button
-                    label="Send to Lead"
-                    icon="send"
-                    variant="secondary"
+            <View style={s.groupCard} testID="content-messages-list">
+              {templates.map((tpl, idx) => (
+                <View key={tpl.id}>
+                  <Pressable
                     onPress={() => openSendModal({ type: "template", item: tpl })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Send ${tpl.title}`}
                     testID={`send-template-${tpl.id}`}
-                  />
-                </Card>
+                    style={({ pressed }) => [s.itemRow, pressed && { backgroundColor: colors.hover }]}
+                  >
+                    <View style={[s.itemIcon, { backgroundColor: colors.brandSoft }]}>
+                      <Icon name="message-square" size={16} color={colors.brand} />
+                    </View>
+                    <View style={s.itemMain}>
+                      <View style={s.itemHeader}>
+                        <Text style={[font.body, { fontSize: 15.5, fontWeight: "600", flex: 1 }]} numberOfLines={1}>
+                          {tpl.title}
+                        </Text>
+                        <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>
+                          {channelLabel(tpl.channel)}
+                        </Text>
+                      </View>
+                      <Text style={font.small} numberOfLines={2}>
+                        {tpl.body}
+                      </Text>
+                    </View>
+                    <View style={s.sendIconCircle}>
+                      <Icon name="send" size={15} color={colors.brand} />
+                    </View>
+                  </Pressable>
+                  {idx < templates.length - 1 ? <View style={s.sepInset} /> : null}
+                </View>
               ))}
             </View>
           )
@@ -389,39 +400,48 @@ export default function LeadsContentScreen() {
               art={null}
             />
           ) : (
-            <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="content-files-list">
-              {files.map((file) => (
-                <Card key={file.id} style={{ gap: space.sm }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[font.body, { fontWeight: "700" }]} numberOfLines={1}>
-                        {file.title}
-                      </Text>
-                      <Text style={font.tiny} numberOfLines={1}>
-                        {[
-                          file.pageCount ? `${file.pageCount} ${file.pageCount === 1 ? "page" : "pages"}` : null,
-                          file.fileName,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Tracked file"}
-                      </Text>
-                    </View>
-                    <Badge label={file.kind === "pdf" ? "PDF" : "Link"} tone="ok" icon="eye" />
+            <View style={s.groupCard} testID="content-files-list">
+              {files.map((file, idx) => {
+                const meta = [
+                  file.kind === "pdf" ? "PDF" : "Link",
+                  file.pageCount ? `${file.pageCount} ${file.pageCount === 1 ? "page" : "pages"}` : null,
+                  file.fileName,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <View key={file.id}>
+                    <Pressable
+                      onPress={() => openSendModal({ type: "asset", item: file })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Send ${file.title}`}
+                      testID={`send-asset-${file.id}`}
+                      style={({ pressed }) => [s.itemRow, pressed && { backgroundColor: colors.hover }]}
+                    >
+                      <View style={[s.itemIcon, { backgroundColor: colors.okSoft }]}>
+                        <Icon name="file-text" size={16} color={colors.ok} />
+                      </View>
+                      <View style={s.itemMain}>
+                        <Text style={[font.body, { fontSize: 15.5, fontWeight: "600" }]} numberOfLines={1}>
+                          {file.title}
+                        </Text>
+                        <Text style={[font.tiny, s.tabular]} numberOfLines={1}>
+                          {meta || "Tracked file"}
+                        </Text>
+                        {file.description ? (
+                          <Text style={font.small} numberOfLines={1}>
+                            {file.description}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View style={s.sendIconCircle}>
+                        <Icon name="send" size={15} color={colors.brand} />
+                      </View>
+                    </Pressable>
+                    {idx < files.length - 1 ? <View style={s.sepInset} /> : null}
                   </View>
-                  {file.description ? (
-                    <Text style={font.small} numberOfLines={2}>
-                      {file.description}
-                    </Text>
-                  ) : null}
-                  <Button
-                    label="Send to Lead"
-                    icon="send"
-                    variant="secondary"
-                    onPress={() => openSendModal({ type: "asset", item: file })}
-                    testID={`send-asset-${file.id}`}
-                  />
-                </Card>
-              ))}
+                );
+              })}
             </View>
           )
         ) : pages.length === 0 ? (
@@ -432,28 +452,33 @@ export default function LeadsContentScreen() {
             art={null}
           />
         ) : (
-          <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="content-pages-list">
-            {pages.map((page) => (
-              <Card key={page.id} style={{ gap: space.sm }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-                  <Text style={[font.body, { fontWeight: "700", flex: 1 }]} numberOfLines={1}>
-                    {page.title}
-                  </Text>
-                  <Badge label="Page" tone="brand" icon="globe" />
-                </View>
-                {page.description ? (
-                  <Text style={font.small} numberOfLines={2}>
-                    {page.description}
-                  </Text>
-                ) : null}
-                <Button
-                  label="Send to Lead"
-                  icon="send"
-                  variant="secondary"
+          <View style={s.groupCard} testID="content-pages-list">
+            {pages.map((page, idx) => (
+              <View key={page.id}>
+                <Pressable
                   onPress={() => openSendModal({ type: "asset", item: page })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Send ${page.title}`}
                   testID={`send-asset-${page.id}`}
-                />
-              </Card>
+                  style={({ pressed }) => [s.itemRow, pressed && { backgroundColor: colors.hover }]}
+                >
+                  <View style={[s.itemIcon, { backgroundColor: colors.brandSoft }]}>
+                    <Icon name="globe" size={16} color={colors.brand} />
+                  </View>
+                  <View style={s.itemMain}>
+                    <Text style={[font.body, { fontSize: 15.5, fontWeight: "600" }]} numberOfLines={1}>
+                      {page.title}
+                    </Text>
+                    <Text style={font.tiny} numberOfLines={1}>
+                      {page.description || "Tracked page"}
+                    </Text>
+                  </View>
+                  <View style={s.sendIconCircle}>
+                    <Icon name="send" size={15} color={colors.brand} />
+                  </View>
+                </Pressable>
+                {idx < pages.length - 1 ? <View style={s.sepInset} /> : null}
+              </View>
             ))}
           </View>
         )}
@@ -467,17 +492,7 @@ export default function LeadsContentScreen() {
         onRequestClose={() => setSelected(null)}
       >
         <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top || space.lg }} testID="send-to-lead-modal">
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingHorizontal: space.lg,
-              paddingBottom: space.md,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.line,
-            }}
-          >
+          <View style={s.modalHeader}>
             <View style={{ flex: 1 }}>
               <Text style={font.heading}>Send to Lead</Text>
               {selected ? (
@@ -490,7 +505,7 @@ export default function LeadsContentScreen() {
               onPress={() => setSelected(null)}
               accessibilityRole="button"
               accessibilityLabel="Close Send to Lead"
-              style={{ minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" }}
+              style={s.modalClose}
               testID="send-to-lead-close"
             >
               <Icon name="x" size={22} color={colors.fg} />
@@ -502,62 +517,50 @@ export default function LeadsContentScreen() {
             contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
           >
             <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: "600" }}>1. Choose lead</Text>
+              <Text style={s.stepLabel}>1. Choose lead</Text>
               <TextInput
                 value={leadQuery}
                 onChangeText={setLeadQuery}
                 placeholder="Search lead by name, phone, or email"
                 placeholderTextColor={colors.subtle}
-                style={{
-                  minHeight: TOUCH,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.lineStrong,
-                  backgroundColor: colors.surface,
-                  color: colors.fg,
-                  paddingHorizontal: space.md,
-                  fontSize: 15,
-                }}
+                style={s.input}
                 testID="send-lead-search"
               />
               {leadsPickerQuery.isPending ? (
                 <Loading label="Loading leads" rows={2} />
               ) : (
-                <View style={{ gap: 6 }}>
-                  {pickerLeads.map((lead) => {
+                <View style={s.pickerGroup}>
+                  {pickerLeads.map((lead, idx) => {
                     const isPicked = pickedLead?.id === lead.id;
                     const name = leadName(lead);
                     return (
-                      <Pressable
-                        key={lead.id}
-                        onPress={() => setPickedLead(lead)}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isPicked }}
-                        testID={`pick-lead-${lead.id}`}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: space.sm,
-                          padding: space.sm,
-                          borderRadius: radius.md,
-                          borderWidth: 1,
-                          borderColor: isPicked ? colors.brand : colors.line,
-                          backgroundColor: isPicked ? colors.brandSoft : colors.surface,
-                        }}
-                      >
-                        <Avatar name={name} size={32} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={1}>
-                            {name}
-                          </Text>
-                          <Text style={font.tiny} numberOfLines={1}>
-                            {[lead.phone || lead.phoneE164 || lead.email, humanLeadSource(lead.leadSource ?? lead.source)]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Text>
-                        </View>
-                        {isPicked ? <Icon name="check-circle" size={18} color={colors.brand} /> : null}
-                      </Pressable>
+                      <View key={lead.id}>
+                        <Pressable
+                          onPress={() => setPickedLead(lead)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isPicked }}
+                          testID={`pick-lead-${lead.id}`}
+                          style={({ pressed }) => [
+                            s.pickRow,
+                            isPicked && { backgroundColor: colors.brandSoft },
+                            pressed && !isPicked && { backgroundColor: colors.hover },
+                          ]}
+                        >
+                          <Avatar name={name} size={32} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[font.body, { fontSize: 15, fontWeight: "600" }]} numberOfLines={1}>
+                              {name}
+                            </Text>
+                            <Text style={font.tiny} numberOfLines={1}>
+                              {[lead.phone || lead.phoneE164 || lead.email, humanLeadSource(lead.leadSource ?? lead.source)]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </Text>
+                          </View>
+                          {isPicked ? <Icon name="check-circle" size={18} color={colors.brand} /> : null}
+                        </Pressable>
+                        {idx < pickerLeads.length - 1 ? <View style={s.pickerSep} /> : null}
+                      </View>
                     );
                   })}
                 </View>
@@ -565,7 +568,7 @@ export default function LeadsContentScreen() {
             </View>
 
             <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: "600" }}>2. Channel</Text>
+              <Text style={s.stepLabel}>2. Channel</Text>
               <View style={{ flexDirection: "row", gap: space.xs }}>
                 {CHANNELS.map((ch) => (
                   <Chip
@@ -579,27 +582,17 @@ export default function LeadsContentScreen() {
             </View>
 
             <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: "600" }}>3. Message</Text>
+              <Text style={s.stepLabel}>3. Message</Text>
               <TextInput
                 value={customBody}
                 onChangeText={setCustomBody}
                 multiline
                 placeholder="Write a message with @clientName..."
                 placeholderTextColor={colors.subtle}
-                style={{
-                  minHeight: 84,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.lineStrong,
-                  backgroundColor: colors.surface,
-                  color: colors.fg,
-                  padding: space.sm,
-                  fontSize: 15,
-                  textAlignVertical: "top",
-                }}
+                style={s.multilineInput}
                 testID="send-lead-body"
               />
-              <View style={{ backgroundColor: colors.elevated, borderRadius: radius.md, padding: space.sm, gap: 2 }}>
+              <View style={s.previewBox}>
                 <Text style={[font.tiny, { fontWeight: "600" }]}>
                   {pickedLead ? `Preview for ${leadName(pickedLead)}` : "Sample @clientName preview"}
                 </Text>
@@ -632,3 +625,118 @@ export default function LeadsContentScreen() {
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  groupCard: {
+    marginHorizontal: space.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: "hidden",
+  },
+  itemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
+    minHeight: 64,
+  },
+  itemIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  itemMain: {
+    flex: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  itemHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  sendIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.brandSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sepInset: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginLeft: space.md + 34 + space.md,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: space.lg,
+    paddingBottom: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  modalClose: {
+    minWidth: TOUCH,
+    minHeight: TOUCH,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepLabel: { color: colors.muted, fontSize: 13.5, fontWeight: "600" },
+  input: {
+    minHeight: TOUCH,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surface,
+    color: colors.fg,
+    paddingHorizontal: space.md,
+    fontSize: 15,
+  },
+  multilineInput: {
+    minHeight: 84,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    backgroundColor: colors.surface,
+    color: colors.fg,
+    padding: space.sm,
+    fontSize: 15,
+    textAlignVertical: "top",
+  },
+  pickerGroup: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: "hidden",
+  },
+  pickRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+    minHeight: 52,
+  },
+  pickerSep: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginLeft: space.md + 32 + space.sm,
+  },
+  previewBox: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.md,
+    padding: space.sm,
+    gap: 2,
+  },
+  tabular: { fontVariant: ["tabular-nums"] },
+});

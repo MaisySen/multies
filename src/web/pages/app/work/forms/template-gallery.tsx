@@ -15,10 +15,9 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
-import { Badge } from "@/web/components/ui/misc";
+import { VisualFormThumbnail } from "@/web/components/ui/studio-primitives";
 import {
   IconArrowRight,
-  IconClipboardList,
   IconDocs,
   IconEye,
   IconSparkle,
@@ -752,8 +751,8 @@ const TEMPLATE_PRESETS: FormTemplatePreset[] = [
     },
   },
   {
-    id: "job_application",
-    name: "Job Application",
+    id: "candidate_intake",
+    name: "Candidate Screening",
     category: "Business",
     tagline: "Collect candidate profiles, portfolio URLs, availability, and PDF resumes cleanly.",
     layoutLabel: "Document sheet",
@@ -813,7 +812,7 @@ const TEMPLATE_PRESETS: FormTemplatePreset[] = [
   },
   {
     id: "instant_quote_calculator",
-    name: "Instant Quote Calculator",
+    name: "Seat Pricing Calculator",
     category: "Payments",
     tagline: "Live formula-calculated project estimate with automatic CRM lead capture.",
     layoutLabel: "One at a time",
@@ -1026,26 +1025,33 @@ export function FormTemplateGalleryModal({
       <Dialog
         open={open}
         onClose={onClose}
+        size="5xl"
         title="Create a new form"
-        description="Start with a clean document canvas, a one-question-at-a-time experience, a curated template, or import an existing form."
-        className="max-w-3xl"
+        description="Start from a blank canvas, pick a ready template, or import an existing form."
+        footer={
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+        }
       >
-        <div className="space-y-6" data-testid="form-template-gallery">
-          {/* Quick Starters */}
-          <div className="grid gap-3 sm:grid-cols-3">
+        <div className="max-h-[65vh] space-y-6 overflow-y-auto pr-1" data-testid="form-template-gallery">
+          {/* Quick Start Row */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <button
               type="button"
               disabled={creatingId !== null}
               onClick={() => void createAndOpen("blank_page", "Untitled form", "task", makeBlankDefinition("page"), false)}
-              className="group flex flex-col items-start rounded-xl border border-line bg-surface p-4 text-left transition-colors hover:border-brand hover:bg-hover/40 disabled:opacity-60"
+              className="group flex flex-col items-start rounded-[14px] border border-line bg-surface p-4 text-left transition-all hover:border-line-strong hover:bg-hover/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
               data-testid="starter-blank-page"
             >
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-fill text-fg">
-                <IconDocs className="h-4.5 w-4.5" />
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-fill text-fg transition-colors group-hover:bg-elevated">
+                <IconDocs className="h-4 w-4" />
               </span>
-              <span className="mt-3 text-sm font-semibold text-fg">Blank Document</span>
-              <span className="mt-0.5 text-xs text-muted">
-                Write like a doc with slash commands and instant live preview.
+              <span className="mt-3 w-full truncate text-[14.5px] font-semibold tracking-tight text-fg">
+                Blank Document
+              </span>
+              <span className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">
+                Write like a doc with slash commands and live preview.
               </span>
             </button>
 
@@ -1053,15 +1059,17 @@ export function FormTemplateGalleryModal({
               type="button"
               disabled={creatingId !== null}
               onClick={() => void createAndOpen("blank_one", "Untitled form", "contact", makeBlankDefinition("one_at_a_time"), false)}
-              className="group flex flex-col items-start rounded-xl border border-line bg-surface p-4 text-left transition-colors hover:border-brand hover:bg-hover/40 disabled:opacity-60"
+              className="group flex flex-col items-start rounded-[14px] border border-line bg-surface p-4 text-left transition-all hover:border-line-strong hover:bg-hover/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
               data-testid="starter-blank-one-at-a-time"
             >
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-soft text-brand-hover">
-                <IconSparkle className="h-4.5 w-4.5" />
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-hover">
+                <IconSparkle className="h-4 w-4" />
               </span>
-              <span className="mt-3 text-sm font-semibold text-fg">One Question at a Time</span>
-              <span className="mt-0.5 text-xs text-muted">
-                Full-viewport conversational flow with keyboard shortcuts and recall.
+              <span className="mt-3 w-full truncate text-[14.5px] font-semibold tracking-tight text-fg">
+                One Question at a Time
+              </span>
+              <span className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">
+                Focused step-by-step flow with keyboard navigation and recall.
               </span>
             </button>
 
@@ -1069,26 +1077,35 @@ export function FormTemplateGalleryModal({
               type="button"
               disabled={creatingId !== null}
               onClick={() => setImportOpen(true)}
-              className="group flex flex-col items-start rounded-xl border border-dashed border-line-strong bg-surface p-4 text-left transition-colors hover:border-brand hover:bg-hover/40 disabled:opacity-60"
+              className="group flex flex-col items-start rounded-[14px] border border-line bg-surface p-4 text-left transition-all hover:border-line-strong hover:bg-hover/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
               data-testid="starter-import-form"
             >
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-fill text-fg">
-                <IconUpload className="h-4.5 w-4.5" />
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-fill text-fg transition-colors group-hover:bg-elevated">
+                <IconUpload className="h-4 w-4" />
               </span>
-              <span className="mt-3 text-sm font-semibold text-fg">Import Existing Form</span>
-              <span className="mt-0.5 text-xs text-muted">
-                Bring Typeform JSON, Tally JSON, Markdown, CSV, or OCR text.
+              <span className="mt-3 w-full truncate text-[14.5px] font-semibold tracking-tight text-fg">
+                Import Existing Form
+              </span>
+              <span className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">
+                Import Typeform JSON, Tally JSON, Markdown, CSV, or OCR text.
               </span>
             </button>
           </div>
 
-          {/* Curated Templates with Category Filter Pills */}
-          <div>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-subtle">
-                Ready-to-publish templates ({visibleTemplates.length})
+          {/* Templates Section */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="flex items-baseline gap-2 text-[15px] font-semibold tracking-tight text-fg">
+                <span>Templates</span>
+                <span className="text-[13px] font-normal tabular-nums text-muted">
+                  {visibleTemplates.length}
+                </span>
               </h3>
-              <div className="flex flex-wrap gap-1" role="tablist" aria-label="Template categories">
+              <div
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-fill/75 p-1"
+                role="tablist"
+                aria-label="Template categories"
+              >
                 {TEMPLATE_CATEGORIES.map((cat) => {
                   const active = selectedCategory === cat;
                   return (
@@ -1099,10 +1116,10 @@ export function FormTemplateGalleryModal({
                       aria-selected={active}
                       onClick={() => setSelectedCategory(cat)}
                       className={cn(
-                        "rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors",
+                        "whitespace-nowrap rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                         active
-                          ? "bg-brand text-brand-fg"
-                          : "bg-fill/80 text-muted hover:bg-hover hover:text-fg",
+                          ? "bg-surface text-fg shadow-xs"
+                          : "text-muted hover:text-fg",
                       )}
                       data-testid={`template-cat-${cat.toLowerCase().replace(/\s+/g, "-")}`}
                     >
@@ -1113,19 +1130,22 @@ export function FormTemplateGalleryModal({
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {visibleTemplates.map((tpl) => {
                 const busy = creatingId === tpl.id;
+                const ctaLabel =
+                  tpl.definition.settings.submitButtonText ||
+                  (tpl.definition.settings.layout === "one_at_a_time" ? "Start" : "Submit");
                 return (
-                  <div
+                  <article
                     key={tpl.id}
-                    className="group flex flex-col overflow-hidden rounded-xl border border-line bg-surface text-left transition-all hover:border-brand hover:shadow-sm"
+                    className="group flex flex-col overflow-hidden rounded-[14px] border border-line bg-surface text-left transition-colors hover:border-line-strong"
                     data-testid={`template-card-${tpl.id}`}
                   >
-                    {/* Miniature theme preview strip */}
                     <button
                       type="button"
                       disabled={creatingId !== null}
+                      aria-label={`Use ${tpl.name} template`}
                       onClick={() =>
                         void createAndOpen(
                           tpl.id,
@@ -1135,76 +1155,72 @@ export function FormTemplateGalleryModal({
                           tpl.publishImmediately,
                         )
                       }
-                      className="flex h-20 w-full flex-col justify-between border-b border-line/60 px-4 py-3 text-left disabled:opacity-60"
-                      style={{ backgroundColor: tpl.swatchBg, color: tpl.swatchText }}
+                      className="block w-full border-b border-line/70 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand disabled:opacity-60"
                     >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span
-                          className="inline-flex h-2 w-10 rounded-full"
-                          style={{ backgroundColor: tpl.swatchAccent }}
-                        />
-                        <span className="rounded bg-black/5 px-1.5 py-0.5 text-[10px] font-medium opacity-80">
-                          {tpl.layoutLabel}
-                        </span>
-                      </div>
-                      <div className="w-full truncate text-[13px] font-semibold">{tpl.definition.title}</div>
+                      <VisualFormThumbnail
+                        title={tpl.definition.title}
+                        accentColor={tpl.definition.theme.accentColor}
+                        backgroundColor={tpl.definition.theme.backgroundColor}
+                        cardColor={tpl.definition.theme.cardColor}
+                        textColor={tpl.definition.theme.textColor}
+                        layout={tpl.definition.settings.layout}
+                        ctaLabel={ctaLabel}
+                      />
                     </button>
 
-                    <div className="flex flex-1 flex-col justify-between p-3.5">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-fg">{tpl.name}</span>
-                          <Badge tone="neutral">{tpl.definition.blocks.length} blocks</Badge>
+                    <div className="flex flex-1 flex-col p-4">
+                      <h4 className="truncate text-[14.5px] font-semibold tracking-tight text-fg">
+                        {tpl.name}
+                      </h4>
+                      <p className="mt-1 text-[12px] tabular-nums text-muted">
+                        {tpl.definition.blocks.length} blocks · {tpl.category}
+                      </p>
+                      <p className="mt-2 line-clamp-2 text-[13px] leading-relaxed text-muted">
+                        {tpl.tagline}
+                      </p>
+
+                      <div className="mt-auto pt-4">
+                        <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewTemplate(tpl)}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 -ml-2 text-[12.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            data-testid={`template-preview-btn-${tpl.id}`}
+                          >
+                            <IconEye className="h-3.5 w-3.5" />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={creatingId !== null}
+                            onClick={() =>
+                              void createAndOpen(
+                                tpl.id,
+                                tpl.definition.title,
+                                tpl.target,
+                                tpl.definition,
+                                tpl.publishImmediately,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 -mr-1.5 text-[12.5px] font-semibold text-brand-hover transition-colors hover:bg-brand-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
+                            data-testid={`template-use-btn-${tpl.id}`}
+                          >
+                            {busy ? (
+                              <span>Creating...</span>
+                            ) : (
+                              <>
+                                <span>Use template</span>
+                                <IconArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                              </>
+                            )}
+                          </button>
                         </div>
-                        <p className="mt-1 text-xs leading-relaxed text-muted">{tpl.tagline}</p>
-                      </div>
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/60 pt-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewTemplate(tpl)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-fg"
-                          data-testid={`template-preview-btn-${tpl.id}`}
-                        >
-                          <IconEye className="h-3.5 w-3.5" />
-                          <span>Preview</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={creatingId !== null}
-                          onClick={() =>
-                            void createAndOpen(
-                              tpl.id,
-                              tpl.definition.title,
-                              tpl.target,
-                              tpl.definition,
-                              tpl.publishImmediately,
-                            )
-                          }
-                          className="inline-flex items-center gap-1 text-xs font-medium text-brand-hover disabled:opacity-60"
-                          data-testid={`template-use-btn-${tpl.id}`}
-                        >
-                          {busy ? (
-                            <span>Creating...</span>
-                          ) : (
-                            <>
-                              <span>Use template</span>
-                              <IconArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                            </>
-                          )}
-                        </button>
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
-          </div>
-
-          <div className="flex justify-end border-t border-line pt-3">
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              <IconClipboardList className="h-3.5 w-3.5" />
-              Cancel
-            </Button>
           </div>
         </div>
       </Dialog>
@@ -1212,13 +1228,13 @@ export function FormTemplateGalleryModal({
       <Dialog
         open={previewTemplate !== null}
         onClose={() => setPreviewTemplate(null)}
+        size="4xl"
         title={previewTemplate ? `${previewTemplate.name} Preview` : "Template Preview"}
-        description="Interactive live preview. Try answering questions before creating this form."
-        className="max-w-3xl"
+        description="Try answering questions in this interactive preview before creating your form."
         footer={
           previewTemplate ? (
             <>
-              <Button variant="secondary" onClick={() => setPreviewTemplate(null)}>
+              <Button variant="ghost" onClick={() => setPreviewTemplate(null)}>
                 Back to gallery
               </Button>
               <Button
@@ -1244,7 +1260,10 @@ export function FormTemplateGalleryModal({
         }
       >
         {previewTemplate && (
-          <div className="max-h-[68vh] overflow-y-auto rounded-xl border border-line" data-testid="template-live-preview">
+          <div
+            className="max-h-[70vh] overflow-y-auto rounded-[14px] border border-line bg-bg"
+            data-testid="template-live-preview"
+          >
             <UnifiedFormRenderer
               slug={`preview-${previewTemplate.id}`}
               definition={previewTemplate.definition}

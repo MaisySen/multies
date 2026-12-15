@@ -32,7 +32,9 @@ import {
   EmptyState,
   PageHeader,
   Skeleton,
+  StatTile,
   Switch,
+  tableStyles,
 } from "@/web/components/ui/misc";
 import { ScrollRow } from "@/web/components/ui/scroll-row";
 import {
@@ -51,7 +53,6 @@ import {
   IconRefresh,
   IconSliders,
   IconSparkle,
-  IconTarget,
   IconTrash,
   IconTrendingUp,
   IconUserCheck,
@@ -218,14 +219,15 @@ const CHART_TOOLTIP = {
   cursor: { fill: "var(--color-fill)" },
 } as const;
 
+// Calm monochromatic-to-brand progression
 const FUNNEL_COLORS = [
+  "#94a3b8",
   "#64748b",
-  "#475569",
+  "#3b82f6",
   "#2563eb",
-  "#0284c7",
-  "#0d9488",
-  "#d97706",
-  "#16a34a",
+  "#1d4ed8",
+  "#0f766e",
+  "#15803d",
 ];
 
 const STANDARD_SOURCES = [
@@ -241,7 +243,10 @@ const STANDARD_SOURCES = [
 const ACTIVITY_FILTER_GROUPS = [
   { id: "", label: "All Activity" },
   { id: "lead.received,lead.ingested", label: "Leads Captured" },
-  { id: "outreach.sent,outreach.call_logged,activity_whatsapp,activity_call,activity_email", label: "Messages & Calls" },
+  {
+    id: "outreach.sent,outreach.call_logged,activity_whatsapp,activity_call,activity_email",
+    label: "Messages & Calls",
+  },
   { id: "activity_note,activity_meeting", label: "Notes & Meetings" },
   { id: "lead.content_viewed,tracked.viewed", label: "Content Views" },
   { id: "lead.status_changed,follow_up_set,lead.reassigned", label: "Stages & Follow-Ups" },
@@ -276,6 +281,12 @@ function slaToneClass(pct: number): string {
   return "text-bad";
 }
 
+function slaStatTone(pct: number): "ok" | "warn" | "bad" {
+  if (pct >= 80) return "ok";
+  if (pct >= 50) return "warn";
+  return "bad";
+}
+
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -283,35 +294,6 @@ function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-function KpiCard({
-  icon,
-  label,
-  value,
-  hint,
-  toneClass,
-  testId,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  hint?: string;
-  toneClass?: string;
-  testId?: string;
-}) {
-  return (
-    <Card className="p-4" data-testid={testId}>
-      <div className="flex items-center gap-2 text-[12.5px] text-muted">
-        {icon}
-        <span>{label}</span>
-      </div>
-      <div className={cn("mt-1.5 text-2xl font-semibold tabular-nums", toneClass)}>
-        {value}
-      </div>
-      {hint && <div className="mt-0.5 text-[12px] text-subtle">{hint}</div>}
-    </Card>
-  );
 }
 
 export function TeamDashboardPage() {
@@ -330,7 +312,9 @@ export function TeamDashboardPage() {
 
   // Assignment Rule creation state
   const [ruleName, setRuleName] = useState("");
-  const [ruleStrategy, setRuleStrategy] = useState<"round_robin" | "weighted" | "specific">("round_robin");
+  const [ruleStrategy, setRuleStrategy] = useState<"round_robin" | "weighted" | "specific">(
+    "round_robin",
+  );
   const [ruleSourceFilter, setRuleSourceFilter] = useState("");
   const [ruleMemberIds, setRuleMemberIds] = useState<string[]>([]);
   const [ruleEscalationMin, setRuleEscalationMin] = useState("15");
@@ -409,8 +393,9 @@ export function TeamDashboardPage() {
     queryFn: async () => {
       const qs = new URLSearchParams({ limit: "150" });
       if (activityKindFilter) qs.set("kind", activityKindFilter);
-      return (await api.get<{ events: OrgActivityEventRow[] }>(`/crm/leads/activity?${qs.toString()}`))
-        .events;
+      return (
+        await api.get<{ events: OrgActivityEventRow[] }>(`/crm/leads/activity?${qs.toString()}`)
+      ).events;
     },
     enabled: tab === "activity",
   });
@@ -501,10 +486,7 @@ export function TeamDashboardPage() {
   const overview = overviewQuery.data;
   const funnel = funnelQuery.data;
   const reps = repsQuery.data?.reps ?? [];
-  const pins = useMemo(
-    () => territoryQuery.data?.pins ?? [],
-    [territoryQuery.data?.pins],
-  );
+  const pins = useMemo(() => territoryQuery.data?.pins ?? [], [territoryQuery.data?.pins]);
   const humanMembers = useMemo(
     () => (teamQuery.data?.members ?? []).filter((m) => m.kind === "human"),
     [teamQuery.data?.members],
@@ -534,9 +516,9 @@ export function TeamDashboardPage() {
       { stage: "Submissions", count: funnel.formSubmissions },
       { stage: "Assigned", count: funnel.leadsAssigned },
       { stage: "Contacted", count: funnel.leadsContacted },
-      { stage: "Content Viewed", count: funnel.contentViewed },
+      { stage: "Viewed", count: funnel.contentViewed },
       { stage: "Meetings", count: funnel.meetingsBooked },
-      { stage: "Deals Won", count: funnel.dealsWonCount },
+      { stage: "Won", count: funnel.dealsWonCount },
     ];
   }, [funnel]);
 
@@ -562,8 +544,8 @@ export function TeamDashboardPage() {
   return (
     <div className="space-y-6" data-testid="crm-team-dashboard">
       <PageHeader
-        title="Revenue Command Center"
-        description="Speed-to-lead SLAs, source-to-revenue funnel, assignment routing, stages, and team activity timeline."
+        title="Revenue KPI"
+        description="Speed-to-lead SLAs, source-to-revenue funnel, routing rules, and team activity."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -576,7 +558,7 @@ export function TeamDashboardPage() {
               <span>Export XLSX</span>
             </a>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={refreshAll}
               data-testid="dashboard-refresh"
@@ -591,7 +573,7 @@ export function TeamDashboardPage() {
       {/* 3 Clean Top-Level Tabs */}
       <ScrollRow
         role="tablist"
-        aria-label="Revenue Command Center sections"
+        aria-label="Revenue KPI sections"
         activeKey={tab}
         outerClassName="w-full sm:w-auto"
         className="flex rounded-lg bg-fill p-0.5 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
@@ -610,7 +592,7 @@ export function TeamDashboardPage() {
             aria-selected={tab === item.id}
             onClick={() => setTab(item.id)}
             className={cn(
-              "rounded-md px-3.5 py-1.5 text-[13px] max-sm:min-h-11",
+              "rounded-md px-3.5 py-1.5 text-[13px] transition-colors max-sm:min-h-11",
               tab === item.id
                 ? "bg-surface font-medium text-fg shadow-card"
                 : "text-muted hover:text-fg",
@@ -625,43 +607,59 @@ export function TeamDashboardPage() {
       {/* TAB 1: Overview & Funnel */}
       {tab === "overview" && (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2" data-testid="dashboard-filters">
-            <Select
-              aria-label="Date range"
-              value={days}
-              onChange={(e) => setDays(e.target.value as DateRangeOption)}
-              className="h-9 !w-auto min-w-[140px] text-[13px]"
-              data-testid="filter-range"
-            >
-              <option value="7">Last 7 days</option>
-              <option value="30">Last 30 days</option>
-              <option value="90">Last 90 days</option>
-              <option value="all">All time</option>
-            </Select>
-            <Select
-              aria-label="Team visibility"
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as VisibilityMode)}
-              className="h-9 !w-auto min-w-[160px] text-[13px]"
-              data-testid="filter-visibility"
-            >
-              <option value="workspace">All workspace</option>
-              <option value="own_and_subteam">My leads and subteam</option>
-            </Select>
-            <Select
-              aria-label="Lead source"
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-              className="h-9 !w-auto min-w-[140px] text-[13px]"
-              data-testid="filter-source"
-            >
-              <option value="all">All sources</option>
-              {sourceOptions.map((src) => (
-                <option key={src} value={src}>
-                  {humanLeadSource(src)}
-                </option>
-              ))}
-            </Select>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2" data-testid="dashboard-filters">
+              <Select
+                aria-label="Date range"
+                value={days}
+                onChange={(e) => setDays(e.target.value as DateRangeOption)}
+                className="h-9 !w-auto min-w-[136px] text-xs"
+                data-testid="filter-range"
+              >
+                <option value="7">Last 7 days</option>
+                <option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="all">All time</option>
+              </Select>
+              <Select
+                aria-label="Team visibility"
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value as VisibilityMode)}
+                className="h-9 !w-auto min-w-[156px] text-xs"
+                data-testid="filter-visibility"
+              >
+                <option value="workspace">All workspace</option>
+                <option value="own_and_subteam">My leads and subteam</option>
+              </Select>
+              <Select
+                aria-label="Lead source"
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+                className="h-9 !w-auto min-w-[136px] text-xs"
+                data-testid="filter-source"
+              >
+                <option value="all">All sources</option>
+                {sourceOptions.map((src) => (
+                  <option key={src} value={src}>
+                    {humanLeadSource(src)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            {digestQuery.data && (
+              <div className="flex items-center gap-1.5 text-xs text-subtle">
+                <IconBell className="h-3.5 w-3.5" aria-hidden />
+                <span>
+                  Daily digest:{" "}
+                  {new Date(digestQuery.data.nextRunAt).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}{" "}
+                  ({digestQuery.data.timezone})
+                </span>
+              </div>
+            )}
           </div>
 
           {overviewQuery.isError && !overview ? (
@@ -670,117 +668,65 @@ export function TeamDashboardPage() {
             </Card>
           ) : isInitialLoading ? (
             <div className="space-y-4" aria-busy="true">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <Skeleton key={i} className="h-24 rounded-xl" />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-28 rounded-xl" />
                 ))}
               </div>
               <Skeleton className="h-72 rounded-xl" />
             </div>
           ) : (
             <>
-              {/* Scope notice and next daily digest strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-fill/40 px-4 py-2.5 text-[12.5px] text-muted">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={overview?.restricted ? "brand" : "neutral"}>
-                    {overview?.restricted ? "Scoped to your leads and subteam" : "Workspace scope"}
-                  </Badge>
-                  <span>
-                    {overview?.contactedLeads ?? 0} contacted of {overview?.totalAssignedLeads ?? 0}{" "}
-                    assigned leads ({overview?.uncontactedLeads ?? 0} awaiting first reply)
-                  </span>
-                </div>
-                {digestQuery.data && (
-                  <div className="flex items-center gap-1.5 text-[12px] text-subtle">
-                    <IconBell className="h-3.5 w-3.5" aria-hidden />
-                    <span>
-                      Next daily digest:{" "}
-                      {new Date(digestQuery.data.nextRunAt).toLocaleString(undefined, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}{" "}
-                      ({digestQuery.data.timezone})
-                    </span>
-                  </div>
-                )}
+              {/* Top 4 KPIs via Multies StatTile */}
+              <div
+                className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                data-testid="speed-to-lead-kpis"
+              >
+                <StatTile
+                  label="Median Speed-to-Lead"
+                  value={formatDurationMs(overview?.medianSpeedToLeadMs ?? null)}
+                  hint={`Avg ${formatDurationMs(overview?.averageSpeedToLeadMs ?? null)} · ${overview?.contactedLeads ?? 0}/${overview?.totalAssignedLeads ?? 0} contacted`}
+                  icon={<IconClock />}
+                  tone="brand"
+                />
+                <StatTile
+                  label="SLA Under 15m"
+                  value={`${overview?.slaUnder15mPct ?? 0}%`}
+                  hint={`< 5m: ${overview?.slaUnder5mPct ?? 0}% · < 1h: ${overview?.slaUnder1hPct ?? 0}%`}
+                  icon={<IconCheckCircle />}
+                  tone={slaStatTone(overview?.slaUnder15mPct ?? 0)}
+                />
+                <StatTile
+                  label="Deals Won Value"
+                  value={formatAudCents(funnel?.dealsWonValueCents ?? 0)}
+                  hint={`${funnel?.dealsWonCount ?? 0} won deals · ${funnel?.meetingsBooked ?? 0} meetings`}
+                  icon={<IconTrendingUp />}
+                  tone="ok"
+                />
+                <StatTile
+                  label="Activated Reps"
+                  value={String(overview?.activatedReps ?? 0)}
+                  hint={`${overview?.uncontactedLeads ?? 0} leads awaiting first reply`}
+                  icon={<IconUserCheck />}
+                  tone="neutral"
+                />
               </div>
 
-              {/* Speed-to-Lead KPI Row */}
-              <section aria-labelledby="kpi-heading">
-                <h2
-                  id="kpi-heading"
-                  className="mb-2 px-1 text-[12px] font-medium uppercase tracking-[0.04em] text-subtle"
-                >
-                  Speed to Lead
-                </h2>
-                <div
-                  className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
-                  data-testid="speed-to-lead-kpis"
-                >
-                  <KpiCard
-                    icon={<IconClock className="h-4 w-4" aria-hidden />}
-                    label="Median Speed"
-                    value={formatDurationMs(overview?.medianSpeedToLeadMs ?? null)}
-                    hint="Contacted leads only"
-                    testId="kpi-median-speed"
-                  />
-                  <KpiCard
-                    icon={<IconActivity className="h-4 w-4" aria-hidden />}
-                    label="Average Speed"
-                    value={formatDurationMs(overview?.averageSpeedToLeadMs ?? null)}
-                    hint="Excludes uncontacted"
-                    testId="kpi-avg-speed"
-                  />
-                  <KpiCard
-                    icon={<IconTarget className="h-4 w-4" aria-hidden />}
-                    label="SLA Under 5m"
-                    value={`${overview?.slaUnder5mPct ?? 0}%`}
-                    toneClass={slaToneClass(overview?.slaUnder5mPct ?? 0)}
-                    hint="First reply <= 5 min"
-                    testId="kpi-sla-5m"
-                  />
-                  <KpiCard
-                    icon={<IconCheckCircle className="h-4 w-4" aria-hidden />}
-                    label="SLA Under 15m"
-                    value={`${overview?.slaUnder15mPct ?? 0}%`}
-                    toneClass={slaToneClass(overview?.slaUnder15mPct ?? 0)}
-                    hint="First reply <= 15 min"
-                    testId="kpi-sla-15m"
-                  />
-                  <KpiCard
-                    icon={<IconTrendingUp className="h-4 w-4" aria-hidden />}
-                    label="SLA Under 1h"
-                    value={`${overview?.slaUnder1hPct ?? 0}%`}
-                    toneClass={slaToneClass(overview?.slaUnder1hPct ?? 0)}
-                    hint="First reply <= 60 min"
-                    testId="kpi-sla-1h"
-                  />
-                  <KpiCard
-                    icon={<IconUserCheck className="h-4 w-4" aria-hidden />}
-                    label="Activated Reps"
-                    value={String(overview?.activatedReps ?? 0)}
-                    hint={`${overview?.uncontactedLeads ?? 0} leads uncontacted`}
-                    testId="kpi-activated-reps"
-                  />
-                </div>
-              </section>
-
               {/* Funnel Chart + Uncontacted Breaches */}
-              <div className="grid gap-4 lg:grid-cols-12">
-                <Card className="p-4 lg:col-span-7" data-testid="source-revenue-funnel">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="grid gap-5 lg:grid-cols-12">
+                <Card className="p-5 lg:col-span-7" data-testid="source-revenue-funnel">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-[14px] font-semibold">Source-to-Revenue Funnel</h2>
-                      <p className="text-[12px] text-muted">
+                      <h2 className="text-[15px] font-semibold text-fg">
+                        Source-to-Revenue Funnel
+                      </h2>
+                      <p className="mt-0.5 text-xs text-muted">
                         End-to-end conversion from form views through won deals.
                       </p>
                     </div>
-                    <div className="text-right">
-                      <div className="text-[11.5px] text-subtle">Deals Won Value</div>
-                      <div className="text-[16px] font-semibold tabular-nums text-ok">
-                        {formatAudCents(funnel?.dealsWonValueCents ?? 0)}
-                      </div>
-                    </div>
+                    <Badge tone={overview?.restricted ? "brand" : "neutral"}>
+                      {overview?.restricted ? "My team scope" : "Workspace scope"}
+                    </Badge>
                   </div>
 
                   <div className="h-64" data-testid="funnel-bar-chart">
@@ -793,7 +739,7 @@ export function TeamDashboardPage() {
                         <XAxis dataKey="stage" {...CHART_AXIS} interval={0} />
                         <YAxis {...CHART_AXIS} allowDecimals={false} />
                         <Tooltip {...CHART_TOOLTIP} />
-                        <Bar dataKey="count" name="Count" radius={[5, 5, 0, 0]}>
+                        <Bar dataKey="count" name="Count" radius={[6, 6, 0, 0]}>
                           {funnelChartData.map((entry, idx) => (
                             <Cell
                               key={entry.stage}
@@ -807,62 +753,64 @@ export function TeamDashboardPage() {
 
                   {/* Clients by Source Breakdown */}
                   {(funnel?.bySource.length ?? 0) > 0 && (
-                    <div className="mt-4 overflow-x-auto border-t border-line pt-3">
-                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-subtle">
+                    <div className="mt-5 border-t border-line pt-4">
+                      <h3 className="mb-2.5 text-[13px] font-semibold text-fg">
                         Clients by Source
                       </h3>
-                      <table className="w-full text-left text-[12.5px]">
-                        <thead>
-                          <tr className="border-b border-line text-[11.5px] text-subtle">
-                            <th className="py-1.5 pr-3 font-medium">Source</th>
-                            <th className="py-1.5 px-2 text-right font-medium">Assigned</th>
-                            <th className="py-1.5 px-2 text-right font-medium">Contacted</th>
-                            <th className="py-1.5 px-2 text-right font-medium">Viewed</th>
-                            <th className="py-1.5 px-2 text-right font-medium">Meetings</th>
-                            <th className="py-1.5 pl-2 text-right font-medium">Won</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line">
-                          {funnel?.bySource.map((row) => (
-                            <tr key={row.source}>
-                              <td className="py-2 pr-3 font-medium">
-                                {humanLeadSource(row.source)}
-                              </td>
-                              <td className="py-2 px-2 text-right tabular-nums">
-                                {row.leadsAssigned}
-                              </td>
-                              <td className="py-2 px-2 text-right tabular-nums">
-                                {row.leadsContacted}
-                              </td>
-                              <td className="py-2 px-2 text-right tabular-nums">
-                                {row.contentViewed}
-                              </td>
-                              <td className="py-2 px-2 text-right tabular-nums">
-                                {row.meetingsBooked}
-                              </td>
-                              <td className="py-2 pl-2 text-right tabular-nums">
-                                {row.dealsWonCount} ({formatAudCents(row.dealsWonValueCents)})
-                              </td>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-[12.5px]">
+                          <thead>
+                            <tr className="border-b border-line text-xs text-muted">
+                              <th className="py-2 pr-3 font-medium">Source</th>
+                              <th className="py-2 px-2 text-right font-medium">Assigned</th>
+                              <th className="py-2 px-2 text-right font-medium">Contacted</th>
+                              <th className="py-2 px-2 text-right font-medium">Viewed</th>
+                              <th className="py-2 px-2 text-right font-medium">Meetings</th>
+                              <th className="py-2 pl-2 text-right font-medium">Won</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-line">
+                            {funnel?.bySource.map((row) => (
+                              <tr key={row.source} className="transition-colors hover:bg-hover/40">
+                                <td className="py-2.5 pr-3 font-medium text-fg">
+                                  {humanLeadSource(row.source)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right tabular-nums text-muted">
+                                  {row.leadsAssigned}
+                                </td>
+                                <td className="py-2.5 px-2 text-right tabular-nums text-muted">
+                                  {row.leadsContacted}
+                                </td>
+                                <td className="py-2.5 px-2 text-right tabular-nums text-muted">
+                                  {row.contentViewed}
+                                </td>
+                                <td className="py-2.5 px-2 text-right tabular-nums text-muted">
+                                  {row.meetingsBooked}
+                                </td>
+                                <td className="py-2.5 pl-2 text-right font-medium tabular-nums text-fg">
+                                  {row.dealsWonCount} ({formatAudCents(row.dealsWonValueCents)})
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
                 </Card>
 
                 {/* Uncontacted Breach List */}
-                <Card className="flex flex-col p-4 lg:col-span-5" data-testid="uncontacted-breaches">
-                  <div className="mb-3 flex items-center justify-between gap-2">
+                <Card className="flex flex-col p-5 lg:col-span-5" data-testid="uncontacted-breaches">
+                  <div className="mb-1 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <IconAlertCircle className="h-4 w-4 text-bad" aria-hidden />
-                      <h2 className="text-[14px] font-semibold">Uncontacted Breaches</h2>
+                      <h2 className="text-[15px] font-semibold text-fg">Uncontacted Breaches</h2>
                     </div>
                     <Badge tone={(overview?.uncontactedBreaches.length ?? 0) > 0 ? "bad" : "ok"}>
                       {overview?.uncontactedBreaches.length ?? 0} past 15m
                     </Badge>
                   </div>
-                  <p className="mb-3 text-[12px] text-muted">
+                  <p className="mb-3 text-xs text-muted">
                     Assigned leads waiting longer than 15 minutes for first outreach, oldest first.
                   </p>
 
@@ -871,14 +819,14 @@ export function TeamDashboardPage() {
                       icon={<IconCheckCircle />}
                       title="No SLA breaches"
                       body="Every lead assigned more than 15 minutes ago has received outreach."
-                      className="py-8"
+                      className="py-10"
                     />
                   ) : (
-                    <ul className="divide-y divide-line">
+                    <ul className="divide-y divide-line border-t border-line">
                       {overview?.uncontactedBreaches.map((breach) => (
                         <li
                           key={breach.contactId}
-                          className="flex items-start justify-between gap-3 py-2.5 text-[13px]"
+                          className="flex items-start justify-between gap-3 py-3 text-[13px]"
                         >
                           <div className="min-w-0 flex-1">
                             <Link
@@ -887,7 +835,7 @@ export function TeamDashboardPage() {
                             >
                               {breach.name}
                             </Link>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
                               {breach.phone && (
                                 <a
                                   href={`tel:${breach.phone}`}
@@ -903,9 +851,9 @@ export function TeamDashboardPage() {
                               {breach.ownerName && <span>Rep: {breach.ownerName}</span>}
                             </div>
                           </div>
-                          <Badge tone="bad" className="shrink-0 tabular-nums">
+                          <span className="shrink-0 text-xs font-semibold tabular-nums text-bad">
                             {formatDurationMs(breach.waitingMs)}
-                          </Badge>
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -913,65 +861,68 @@ export function TeamDashboardPage() {
                 </Card>
               </div>
 
-              {/* Rep Leaderboard */}
-              <Card className="p-4" data-testid="rep-leaderboard">
-                <div className="mb-3 flex items-center justify-between gap-2">
+              {/* Rep Leaderboard using Multies tableStyles */}
+              <section className="space-y-3" data-testid="rep-leaderboard">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <IconChart className="h-4 w-4 text-muted" aria-hidden />
-                    <h2 className="text-[14px] font-semibold">Rep Leaderboard</h2>
+                    <h2 className="text-[15px] font-semibold text-fg">Rep Leaderboard</h2>
                   </div>
-                  <span className="text-[12px] text-subtle">
+                  <span className="text-xs text-subtle">
                     Median speed excludes uncontacted leads
                   </span>
                 </div>
 
                 {!reps.length ? (
-                  <EmptyState
-                    icon={<IconUserCheck />}
-                    title="No assigned reps yet"
-                    body="Assign leads to teammates to compare speed-to-lead, SLA attainment, and activity volume."
-                    className="py-8"
-                  />
+                  <Card>
+                    <EmptyState
+                      icon={<IconUserCheck />}
+                      title="No assigned reps yet"
+                      body="Assign leads to teammates to compare speed-to-lead, SLA attainment, and activity volume."
+                      className="py-10"
+                    />
+                  </Card>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-[13px]">
-                      <thead>
-                        <tr className="border-b border-line text-[12px] text-subtle">
-                          <th className="py-2 pr-4 font-medium">Rep</th>
-                          <th className="py-2 px-3 text-right font-medium">Assigned</th>
-                          <th className="py-2 px-3 text-right font-medium">Contacted</th>
-                          <th className="py-2 px-3 text-right font-medium">Median Speed</th>
-                          <th className="py-2 px-3 text-right font-medium">SLA &lt; 15m</th>
-                          <th className="py-2 pl-3 text-right font-medium">Activities</th>
+                  <div className={tableStyles.wrap}>
+                    <table className={tableStyles.table}>
+                      <thead className={tableStyles.head}>
+                        <tr>
+                          <th className={tableStyles.th}>Rep</th>
+                          <th className={cn(tableStyles.th, "text-right")}>Assigned</th>
+                          <th className={cn(tableStyles.th, "text-right")}>Contacted</th>
+                          <th className={cn(tableStyles.th, "text-right")}>Median Speed</th>
+                          <th className={cn(tableStyles.th, "text-right")}>SLA &lt; 15m</th>
+                          <th className={cn(tableStyles.th, "text-right")}>Activities</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-line">
+                      <tbody className={tableStyles.body}>
                         {reps.map((rep) => (
-                          <tr key={rep.userId}>
-                            <td className="py-2.5 pr-4">
+                          <tr key={rep.userId} className={tableStyles.row}>
+                            <td className={tableStyles.td}>
                               <div className="font-medium text-fg">{rep.name}</div>
                               {rep.email && (
-                                <div className="text-[11.5px] text-subtle">{rep.email}</div>
+                                <div className="text-xs text-subtle">{rep.email}</div>
                               )}
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums">
+                            <td className={cn(tableStyles.td, "text-right tabular-nums")}>
                               {rep.assignedCount}
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums">
+                            <td className={cn(tableStyles.td, "text-right tabular-nums")}>
                               {rep.contactedCount}
                             </td>
-                            <td className="py-2.5 px-3 text-right tabular-nums">
+                            <td className={cn(tableStyles.td, "text-right tabular-nums")}>
                               {formatDurationMs(rep.medianSpeedToLeadMs)}
                             </td>
                             <td
                               className={cn(
-                                "py-2.5 px-3 text-right font-medium tabular-nums",
+                                tableStyles.td,
+                                "text-right font-medium tabular-nums",
                                 slaToneClass(rep.slaUnder15mPct),
                               )}
                             >
                               {rep.slaUnder15mPct}%
                             </td>
-                            <td className="py-2.5 pl-3 text-right tabular-nums">
+                            <td className={cn(tableStyles.td, "text-right tabular-nums")}>
                               {rep.activitiesCount}
                             </td>
                           </tr>
@@ -980,18 +931,20 @@ export function TeamDashboardPage() {
                     </table>
                   </div>
                 )}
-              </Card>
+              </section>
 
               {/* Field Sales Territory Map Pins */}
-              <Card className="p-4" data-testid="territory-map-pins">
+              <Card className="p-5" data-testid="territory-map-pins">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <IconMapPin className="h-4 w-4 text-brand" aria-hidden />
-                      <h2 className="text-[14px] font-semibold">Field Sales Territory Map</h2>
+                      <IconMapPin className="h-4 w-4 text-brand-hover" aria-hidden />
+                      <h2 className="text-[15px] font-semibold text-fg">
+                        Field Sales Territory Map
+                      </h2>
                     </div>
-                    <p className="mt-0.5 text-[12px] text-muted">
-                      Contacts with saved addresses ready for door-knocking or field visits.
+                    <p className="mt-0.5 text-xs text-muted">
+                      Contacts with saved addresses ready for field visits.
                     </p>
                   </div>
                   {territoryLegs.length > 0 && (
@@ -1000,7 +953,7 @@ export function TeamDashboardPage() {
                         href={territoryLegs[0].google}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[12.5px] font-medium text-fg hover:bg-hover"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
                         data-testid="territory-route-google"
                       >
                         <IconExternalLink className="h-3.5 w-3.5" aria-hidden />
@@ -1010,7 +963,7 @@ export function TeamDashboardPage() {
                         href={territoryLegs[0].apple}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[12.5px] font-medium text-fg hover:bg-hover"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
                         data-testid="territory-route-apple"
                       >
                         <IconExternalLink className="h-3.5 w-3.5" aria-hidden />
@@ -1028,7 +981,7 @@ export function TeamDashboardPage() {
                     className="py-8"
                   />
                 ) : (
-                  <ul className="divide-y divide-line">
+                  <ul className="divide-y divide-line border-t border-line">
                     {orderedPins.map((pin) => {
                       const links = directionsLinks({
                         address: pin.address,
@@ -1052,19 +1005,17 @@ export function TeamDashboardPage() {
                                 {pin.uncontacted ? "Uncontacted" : "Contacted"}
                               </Badge>
                             </div>
-                            <p className="mt-0.5 text-[12.5px] text-muted">
+                            <p className="mt-0.5 text-xs text-muted">
                               {shortAddress(pin.address)}
+                              {pin.phone ? ` · ${pin.phone}` : ""}
                             </p>
-                            {pin.phone && (
-                              <p className="mt-0.5 text-[12px] text-subtle">{pin.phone}</p>
-                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             <a
                               href={links.google}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex h-8 items-center gap-1 rounded-md border border-line px-2.5 text-[12px] font-medium text-fg hover:bg-hover"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-xs font-medium text-fg hover:bg-hover"
                             >
                               <span>Google Maps</span>
                               <IconExternalLink className="h-3 w-3" aria-hidden />
@@ -1073,7 +1024,7 @@ export function TeamDashboardPage() {
                               href={links.apple}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex h-8 items-center gap-1 rounded-md border border-line px-2.5 text-[12px] font-medium text-fg hover:bg-hover"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-xs font-medium text-fg hover:bg-hover"
                             >
                               <span>Apple Maps</span>
                               <IconExternalLink className="h-3 w-3" aria-hidden />
@@ -1094,21 +1045,21 @@ export function TeamDashboardPage() {
       {tab === "rules" && (
         <div className="space-y-6" data-testid="team-rules-stages-tab">
           <div className="grid gap-5 lg:grid-cols-12">
-            {/* Assignment Rules CRUD */}
-            <Card className="p-4 lg:col-span-7">
-              <div className="mb-3 flex items-center gap-2">
+            {/* Assignment Rules */}
+            <Card className="p-5 lg:col-span-7">
+              <div className="mb-4 flex items-center gap-2">
                 <IconSliders className="h-4 w-4 text-brand-hover" />
-                <h2 className="text-sm font-semibold text-fg">Lead Assignment Rules</h2>
+                <h2 className="text-[15px] font-semibold text-fg">Lead Assignment Rules</h2>
               </div>
 
               <form
-                className="mb-4 space-y-3 rounded-xl border border-line bg-fill/30 p-3.5"
+                className="mb-5 space-y-3 rounded-xl bg-fill/40 p-4"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (ruleName.trim()) createRuleMutation.mutate();
                 }}
               >
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Rule name">
                     {(props) => (
                       <Input
@@ -1138,7 +1089,7 @@ export function TeamDashboardPage() {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Source condition (optional)">
                     {(props) => (
                       <Select
@@ -1210,7 +1161,7 @@ export function TeamDashboardPage() {
                     data-testid="create-assignment-rule-btn"
                   >
                     <IconPlus className="h-3.5 w-3.5" />
-                    Add rule
+                    Add Rule
                   </Button>
                 </div>
               </form>
@@ -1222,24 +1173,30 @@ export function TeamDashboardPage() {
                   No assignment rules yet. Leads route to available On Duty teammates by default.
                 </p>
               ) : (
-                <div className="divide-y divide-line rounded-xl border border-line">
+                <div className="divide-y divide-line border-t border-line">
                   {(rulesQuery.data ?? []).map((rule) => {
                     const conds = safeParseJson<Record<string, unknown>>(rule.conditionsJson, {});
                     const memberIds = safeParseJson<string[]>(rule.memberIdsJson, []);
                     return (
                       <div
                         key={rule.id}
-                        className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
+                        className="flex items-start justify-between gap-3 py-3 text-xs"
                       >
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-fg">{rule.name}</span>
-                            <Badge tone="brand">{rule.strategy.replace(/_/g, " ")}</Badge>
+                            <span className="capitalize text-brand-hover">
+                              {rule.strategy.replace(/_/g, " ")}
+                            </span>
                             {typeof conds.source === "string" && (
-                              <Badge tone="neutral">{humanLeadSource(conds.source)}</Badge>
+                              <span className="text-muted">
+                                · {humanLeadSource(conds.source)}
+                              </span>
                             )}
                             {rule.escalationMinutes && (
-                              <Badge tone="warn">Escalate {rule.escalationMinutes}m</Badge>
+                              <span className="tabular-nums text-warn">
+                                · Escalate {rule.escalationMinutes}m
+                              </span>
                             )}
                           </div>
                           <p className="mt-1 text-muted">
@@ -1264,12 +1221,12 @@ export function TeamDashboardPage() {
               )}
             </Card>
 
-            {/* Lead Stages CRUD */}
-            <Card className="p-4 lg:col-span-5">
-              <h2 className="mb-3 text-sm font-semibold text-fg">Customizable Lead Stages</h2>
+            {/* Lead Stages */}
+            <Card className="p-5 lg:col-span-5">
+              <h2 className="mb-4 text-[15px] font-semibold text-fg">Lead Stages</h2>
 
               <form
-                className="mb-4 flex items-end gap-2 rounded-xl border border-line bg-fill/30 p-3"
+                className="mb-5 flex items-end gap-2 rounded-xl bg-fill/40 p-3.5"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (stageLabel.trim()) upsertStageMutation.mutate();
@@ -1310,20 +1267,20 @@ export function TeamDashboardPage() {
               {stagesQuery.isPending ? (
                 <Skeleton className="h-32" />
               ) : (
-                <div className="divide-y divide-line rounded-xl border border-line">
+                <div className="divide-y divide-line border-t border-line">
                   {(stagesQuery.data ?? []).map((stg) => (
                     <div
                       key={stg.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 py-2.5 text-xs"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
                         <span
                           className="h-2.5 w-2.5 rounded-full"
                           style={{ backgroundColor: stg.color || "#2563eb" }}
                           aria-hidden
                         />
                         <span className="font-medium text-fg">{stg.label}</span>
-                        {stg.isDefault && <Badge tone="neutral">Default</Badge>}
+                        {stg.isDefault && <span className="text-subtle">Default</span>}
                       </div>
                       {!stg.isDefault && (
                         <Button
@@ -1342,21 +1299,19 @@ export function TeamDashboardPage() {
             </Card>
           </div>
 
-          {/* Team Duty & Working Hours Grid */}
-          <Card className="p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-fg">Team Duty & Working Hours</h2>
-                <p className="text-xs text-muted">
-                  Off-duty reps and members outside working hours are skipped automatically during lead assignment.
-                </p>
-              </div>
+          {/* Team Duty & Working Hours */}
+          <Card className="p-5">
+            <div className="mb-3">
+              <h2 className="text-[15px] font-semibold text-fg">Team Duty & Working Hours</h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Off-duty reps and members outside working hours are skipped automatically during lead assignment.
+              </p>
             </div>
 
             {humanMembers.length === 0 ? (
               <p className="text-xs text-muted">No workspace members loaded yet.</p>
             ) : (
-              <div className="divide-y divide-line rounded-xl border border-line">
+              <div className="divide-y divide-line border-t border-line">
                 {humanMembers.map((m) => {
                   const duty = dutyByUserId.get(m.userId);
                   const isOnDuty = duty ? duty.onDuty : true;
@@ -1369,11 +1324,11 @@ export function TeamDashboardPage() {
                   return (
                     <div
                       key={m.userId}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-fg">{m.name || m.email}</p>
-                        <p className="text-[11.5px] text-muted">
+                        <p className="mt-0.5 text-muted">
                           {tz} ·{" "}
                           {hours
                             ? `Mon to Fri, ${String(hours.startHour).padStart(2, "0")}:00 to ${String(hours.endHour).padStart(2, "0")}:00`
@@ -1419,36 +1374,34 @@ export function TeamDashboardPage() {
             )}
           </Card>
 
-          {/* Auto-Responder & AI Qualification Overview */}
-          <Card className="border-brand/25 bg-brand-soft/15 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <IconSparkle className="h-4 w-4 text-brand-hover" />
-                  <h2 className="text-sm font-semibold text-fg">
-                    Auto-Responder & AI SDR Co-Pilot
-                  </h2>
-                </div>
-                <p className="mt-1 text-xs text-muted">
-                  New leads can receive structured Default Intro follow-up cadences and 1-tap AI-drafted qualification replies with human approval before sending.
-                </p>
+          {/* Auto-Responder link strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-soft/30 px-5 py-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <IconSparkle className="h-4 w-4 text-brand-hover" />
+                <h2 className="text-sm font-semibold text-fg">
+                  Auto-Responder & AI SDR Co-Pilot
+                </h2>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  to="/app/leads/sequences"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
-                >
-                  Manage Sequences
-                </Link>
-                <Link
-                  to="/app/leads"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-brand-fg hover:bg-brand-press"
-                >
-                  Open Lead Inbox
-                </Link>
-              </div>
+              <p className="mt-1 text-xs text-muted">
+                Configure inbound follow-up sequences and AI qualification pre-drafts with human approval.
+              </p>
             </div>
-          </Card>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/app/leads/sequences"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+              >
+                Manage Follow-Ups
+              </Link>
+              <Link
+                to="/app/leads"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-brand-fg hover:bg-brand-press"
+              >
+                Open Leads
+              </Link>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1481,11 +1434,11 @@ export function TeamDashboardPage() {
               data-testid="activity-export-csv-link"
             >
               <IconDownload className="h-3.5 w-3.5" />
-              Export Activity CSV
+              Export CSV
             </a>
           </div>
 
-          <Card className="p-4">
+          <Card className="p-5">
             {activityQuery.isPending ? (
               <div className="space-y-2.5">
                 <Skeleton className="h-14" />
@@ -1507,19 +1460,21 @@ export function TeamDashboardPage() {
                     className="flex flex-wrap items-start justify-between gap-3 py-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-baseline gap-2">
                         <Link
                           to={`/app/leads?contact=${encodeURIComponent(ev.contactId)}`}
-                          className="font-semibold text-fg hover:underline"
+                          className="text-[13px] font-semibold text-fg hover:underline"
                         >
                           {ev.contactName || ev.contactPhone || ev.contactEmail || "Lead"}
                         </Link>
-                        <Badge tone="neutral">{humanTimelineKind(ev.kind)}</Badge>
+                        <span className="text-muted">{humanTimelineKind(ev.kind)}</span>
                         {ev.actorName && (
-                          <span className="text-[11px] text-subtle">by {ev.actorName}</span>
+                          <span className="text-subtle">by {ev.actorName}</span>
                         )}
                       </div>
-                      <p className="mt-0.5 font-medium text-fg/90">{humanizeTimelineText(ev.title)}</p>
+                      <p className="mt-0.5 font-medium text-fg/90">
+                        {humanizeTimelineText(ev.title)}
+                      </p>
                       {ev.summary && (
                         <p className="mt-0.5 text-muted [overflow-wrap:anywhere]">
                           {humanizeTimelineText(ev.summary)}
@@ -1529,7 +1484,7 @@ export function TeamDashboardPage() {
                     <time
                       dateTime={ev.occurredAt}
                       title={fullDate(ev.occurredAt)}
-                      className="shrink-0 text-[11.5px] text-subtle"
+                      className="shrink-0 tabular-nums text-[11.5px] text-subtle"
                     >
                       {timeAgo(ev.occurredAt)}
                     </time>

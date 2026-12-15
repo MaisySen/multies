@@ -10,7 +10,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { api, ApiError, errorMessage } from "@/web/lib/api";
 import { useShield } from "@/web/lib/use-shield";
 import { Logo } from "@/web/components/logo";
-import { Select } from "@/web/components/ui/input";
+import { Button } from "@/web/components/ui/button";
+import { Dialog } from "@/web/components/ui/dialog";
+import { Select, Textarea } from "@/web/components/ui/input";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -20,6 +22,7 @@ import {
   IconChevronUp,
   IconDownload,
   IconExternalLink,
+  IconFlag,
   IconGlobe,
   IconLock,
   IconRefresh,
@@ -39,7 +42,14 @@ import {
   type OutcomeRuleV2,
   type ThemePreset,
 } from "@/shared/form-engine-v2";
-import { deterministicShuffle, FormBlockField } from "./blocks/block-registry";
+import {
+  computeBackdropScrim,
+  deterministicShuffle,
+  FormBlockField,
+  resolveBlockMediaUrl,
+  resolveCtaGeometry,
+  resolveFocalPointPosition,
+} from "./blocks/block-registry";
 
 export interface BlockTranslationEntry {
   label?: string;
@@ -114,18 +124,52 @@ const FONT_STACKS: Record<ThemePreset, string> = {
 
 const STEP_MOTION_CSS = `
 @keyframes multiesStepForward {
-  from { opacity: 0; transform: translateY(18px); }
+  from { opacity: 0; transform: translateY(20px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes multiesStepBackward {
-  from { opacity: 0; transform: translateY(-18px); }
+  from { opacity: 0; transform: translateY(-20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes multiesStepForwardSubtle {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes multiesStepBackwardSubtle {
+  from { opacity: 0; transform: translateY(-12px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes multiesStepFade {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+@keyframes multiesCheckPulse {
+  0% { opacity: 0; transform: scale(0.75); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.multies-check-pulse {
+  animation: multiesCheckPulse 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .multies-check-pulse {
+    animation: none;
+  }
+}
 `;
+
+const ABUSE_REASONS = [
+  "Spam or phishing",
+  "Harassment or illegal content",
+  "Impersonation",
+  "Other",
+] as const;
+
+const COVER_HEIGHT_MAP: Record<"compact" | "medium" | "tall", number> = {
+  compact: 140,
+  medium: 220,
+  tall: 320,
+};
 
 function draftStorageKey(slug: string): string {
   return `multies_form_draft_${slug}`;
@@ -345,6 +389,9 @@ function formatAnswerSummary(block: FormBlockV2, val: unknown): string {
     if ("paymentIntentId" in obj) {
       return `Payment ${String(obj.status ?? "ready")} (${String(obj.paymentIntentId)})`;
     }
+    if ("kind" in obj && (obj.kind === "video" || obj.kind === "audio")) {
+      return obj.kind === "video" ? "Video response" : "Audio response";
+    }
     if ("answer" in obj) {
       const base = String(obj.answer ?? "");
       const extra = obj.clarification ? ` / ${String(obj.clarification)}` : "";
@@ -355,6 +402,8 @@ function formatAnswerSummary(block: FormBlockV2, val: unknown): string {
       .join(", ");
   }
   const str = String(val);
+  if (block.type === "captcha") return "Verified";
+  if (block.type === "media_response") return "Media response";
   if (block.type === "signature" || str.startsWith("data:image/")) return "Signature added";
   if (block.options?.length) {
     const match = block.options.find((o) => o.id === str || o.value === str || o.label === str);
@@ -422,29 +471,6 @@ function groupBlocksIntoRows(blocks: FormBlockV2[]): DocumentRowGroup[] {
     }
   }
   return rows;
-}
-
-function buttonClassesAndStyle(
-  buttonStyle: "solid" | "pill" | "outline" | undefined,
-  accentColor: string,
-  accentTextColor: string,
-): { shapeClass: string; style: CSSProperties } {
-  if (buttonStyle === "outline") {
-    return {
-      shapeClass: "rounded-[6px] border-2 bg-transparent",
-      style: { borderColor: accentColor, color: accentColor },
-    };
-  }
-  if (buttonStyle === "pill") {
-    return {
-      shapeClass: "rounded-full",
-      style: { backgroundColor: accentColor, color: accentTextColor },
-    };
-  }
-  return {
-    shapeClass: "rounded-[6px]",
-    style: { backgroundColor: accentColor, color: accentTextColor },
-  };
 }
 
 export function UnifiedFormRenderer({
@@ -602,6 +628,12 @@ export function UnifiedFormRenderer({
   const [uploadingBlocks, setUploadingBlocks] = useState<Record<string, boolean>>({});
   const [verifiedEmails, setVerifiedEmails] = useState<Record<string, string>>({});
   const [resumeCopied, setResumeCopied] = useState(false);
+  const [abuseOpen, setAbuseOpen] = useState(false);
+  const [abuseReason, setAbuseReason] = useState<string>(ABUSE_REASONS[0]);
+  const [abuseDetails, setAbuseDetails] = useState("");
+  const [abuseSubmitting, setAbuseSubmitting] = useState(false);
+  const [abuseSubmitted, setAbuseSubmitted] = useState(false);
+  const [abuseError, setAbuseError] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -644,6 +676,21 @@ export function UnifiedFormRenderer({
     mq.addEventListener?.("change", update);
     return () => mq.removeEventListener?.("change", update);
   }, [theme.motion]);
+
+  // Search indexing control: dynamically inject/cleanup <meta name="robots" content="noindex, nofollow" />
+  const blockSearchIndexing =
+    settings.allowSearchIndexing === false || settings.allowIndexing === false;
+  useEffect(() => {
+    if (previewMode || !blockSearchIndexing || typeof document === "undefined") return;
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "robots");
+    meta.setAttribute("content", "noindex, nofollow");
+    meta.setAttribute("data-multies-robots", "1");
+    document.head.appendChild(meta);
+    return () => {
+      meta.remove();
+    };
+  }, [blockSearchIndexing, previewMode]);
 
   // Persist draft answers to localStorage
   useEffect(() => {
@@ -855,6 +902,23 @@ export function UnifiedFormRenderer({
     [sendFunnel],
   );
 
+  const setOtherAnswer = useCallback(
+    (blockId: string, nextText: string) => {
+      if (!funnelSentRef.current.start) {
+        funnelSentRef.current.start = true;
+        sendFunnel("start");
+      }
+      setAnswers((prev) => ({ ...prev, [`${blockId}__other`]: nextText }));
+      setErrors((prev) => {
+        if (!prev[blockId]) return prev;
+        const copy = { ...prev };
+        delete copy[blockId];
+        return copy;
+      });
+    },
+    [sendFunnel],
+  );
+
   // Validate a specific subset of blocks (or entire form), enforcing email OTP verification
   const validateScope = useCallback(
     (scopeBlocks?: FormBlockV2[]): Record<string, string> => {
@@ -1014,7 +1078,9 @@ export function UnifiedFormRenderer({
 
     const sendable: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(answers)) {
-      if (visibleSet.has(k)) sendable[k] = v;
+      if (visibleSet.has(k) || (k.endsWith("__other") && visibleSet.has(k.slice(0, -7)))) {
+        sendable[k] = v;
+      }
     }
 
     if (previewMode) {
@@ -1398,7 +1464,10 @@ export function UnifiedFormRenderer({
   const backdropUrl = safeMediaUrl(theme.backdropImageUrl);
   const coverUrl = !urlOptions.hideHeaders ? safeMediaUrl(theme.coverImageUrl) : null;
   const logoUrl = !urlOptions.hideHeaders ? safeMediaUrl(theme.logoUrl) : null;
-  const coverHeightPx = Math.max(80, Math.min(480, theme.coverHeightPx ?? 200));
+  const coverHeightPx =
+    theme.coverHeight && COVER_HEIGHT_MAP[theme.coverHeight]
+      ? COVER_HEIGHT_MAP[theme.coverHeight]
+      : Math.max(80, Math.min(480, theme.coverHeightPx ?? 200));
   const isSplit = surface === "split_left" || surface === "split_right";
   const isTypeformLayout = settings.layout === "one_at_a_time";
   const isTypeformStage = isTypeformLayout && surface === "minimal_doc";
@@ -1407,7 +1476,46 @@ export function UnifiedFormRenderer({
     isTypeformStage ? theme.backgroundColor : theme.cardColor || theme.backgroundColor,
   );
 
-  const primaryCta = buttonClassesAndStyle(theme.buttonStyle, theme.accentColor, theme.accentTextColor);
+  const effectiveButtonWidthMode =
+    theme.buttonWidthMode ?? (theme.buttonAlign === "full" ? "full" : "auto");
+  const primaryCtaGeom = resolveCtaGeometry({
+    buttonStyle: theme.buttonStyle,
+    buttonVariant: theme.buttonVariant as "solid" | "outline" | "ghost" | "soft" | undefined,
+    buttonHeight: theme.buttonHeight,
+    buttonWidthMode: effectiveButtonWidthMode,
+    buttonFontSize: theme.buttonFontSize,
+    accentColor: theme.accentColor,
+    accentTextColor: theme.accentTextColor,
+  });
+  const primaryCta = { shapeClass: primaryCtaGeom.className, style: primaryCtaGeom.style };
+
+  // Resolve active step stage media for Typeform Experience-Mode (split_left, split_right, backdrop, wallpaper)
+  const activeStepPrimaryBlock =
+    isTypeformStage && !submittedResult && !isFormClosed && !isPasswordLocked
+      ? currentBlocks[0] ?? null
+      : null;
+  const stageMediaUrl =
+    activeStepPrimaryBlock &&
+    activeStepPrimaryBlock.type !== "image" &&
+    activeStepPrimaryBlock.type !== "embed_media"
+      ? resolveBlockMediaUrl(activeStepPrimaryBlock)
+      : null;
+  const stageMediaLayout = stageMediaUrl ? (activeStepPrimaryBlock?.mediaLayout ?? "inline") : null;
+  const isStageFullMediaLayout = Boolean(
+    stageMediaUrl &&
+      (stageMediaLayout === "split_left" ||
+        stageMediaLayout === "split_right" ||
+        stageMediaLayout === "backdrop" ||
+        stageMediaLayout === "wallpaper"),
+  );
+  const stageMediaFocal = resolveFocalPointPosition(activeStepPrimaryBlock?.mediaFocalPoint);
+  const stageMediaBrightnessFilter =
+    typeof activeStepPrimaryBlock?.mediaBrightness === "number" &&
+    Number.isFinite(activeStepPrimaryBlock.mediaBrightness)
+      ? `brightness(${(0.55 + (Math.max(0, Math.min(100, activeStepPrimaryBlock.mediaBrightness)) / 100) * 0.55).toFixed(2)})`
+      : undefined;
+  const stageBackdropScrim =
+    stageMediaLayout === "backdrop" ? computeBackdropScrim(activeStepPrimaryBlock?.mediaBrightness) : null;
 
   // Resolve end screen / outcome on submission
   const matchedOutcome = submittedResult?.outcome ?? evaluated.outcome;
@@ -1427,7 +1535,7 @@ export function UnifiedFormRenderer({
       };
     }
     return {
-      animation: "multiesStepFade 180ms ease-out both",
+      animation: `${navDir === "backward" ? "multiesStepBackwardSubtle" : "multiesStepForwardSubtle"} 220ms cubic-bezier(0.22, 1, 0.36, 1) both`,
     };
   }, [navDir, reducedMotion, theme.motion]);
 
@@ -1444,6 +1552,7 @@ export function UnifiedFormRenderer({
       stageVariant: "typeform" | "document";
       questionNumber?: number;
       autoFocus?: boolean;
+      suppressStageMedia?: boolean;
     },
   ) => (
     <FormBlockField
@@ -1452,6 +1561,7 @@ export function UnifiedFormRenderer({
       block={block}
       allBlocks={effectiveDef.blocks}
       value={answers[block.id]}
+      otherValue={typeof answers[`${block.id}__other`] === "string" ? String(answers[`${block.id}__other`]) : undefined}
       answers={answers}
       hidden={mergedHidden}
       variables={evaluated.variables}
@@ -1468,11 +1578,17 @@ export function UnifiedFormRenderer({
       questionNumber={opts.questionNumber}
       autoFocus={opts.autoFocus}
       buttonStyle={theme.buttonStyle}
+      buttonVariant={theme.buttonVariant as "solid" | "outline" | "ghost" | "soft" | undefined}
+      buttonHeight={theme.buttonHeight}
+      buttonWidthMode={effectiveButtonWidthMode}
+      buttonFontSize={theme.buttonFontSize}
+      suppressStageMedia={opts.suppressStageMedia}
       shuffleSeed={sessionSeed}
       verifiedEmail={verifiedEmails[block.id] ?? null}
       disabled={submitting}
       previewMode={previewMode}
       onChange={(nextVal) => setAnswer(block.id, nextVal)}
+      onOtherChange={(nextText) => setOtherAnswer(block.id, nextText)}
       onAutoAdvance={scheduleAutoAdvance}
       onActionContinue={opts.onContinue}
       onFocusField={handleFocusField}
@@ -1481,6 +1597,45 @@ export function UnifiedFormRenderer({
       onEmailVerified={handleEmailVerified}
     />
   );
+
+  const showAbuseReport = settings.enableAbuseReport !== false && !previewMode && Boolean(slug);
+
+  const handleSubmitAbuse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (abuseSubmitting || !slug) return;
+    setAbuseSubmitting(true);
+    setAbuseError(null);
+    try {
+      await api.post(`/public/forms/${encodeURIComponent(slug)}/v2/report-abuse`, {
+        reason: abuseReason,
+        details: abuseDetails.trim() || undefined,
+      });
+      setAbuseSubmitted(true);
+    } catch (err) {
+      setAbuseError(errorMessage(err, "Could not send your report right now. Try again."));
+    } finally {
+      setAbuseSubmitting(false);
+    }
+  };
+
+  const renderAbuseReportButton = () => {
+    if (!showAbuseReport) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setAbuseSubmitted(false);
+          setAbuseError(null);
+          setAbuseOpen(true);
+        }}
+        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] opacity-55 transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        data-testid="v2-report-abuse-btn"
+      >
+        <IconFlag className="h-3 w-3" aria-hidden="true" />
+        Report abuse
+      </button>
+    );
+  };
 
   const renderClosedView = () => (
     <div className="space-y-4 py-10 text-center" data-testid="v2-form-closed">
@@ -1537,7 +1692,7 @@ export function UnifiedFormRenderer({
               href={ctaHref}
               target="_blank"
               rel="noopener noreferrer"
-              className={`inline-flex min-h-10 items-center gap-1.5 px-5 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
+              className={`inline-flex items-center gap-1.5 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
               style={primaryCta.style}
             >
               {ctaLabel}
@@ -1721,7 +1876,7 @@ export function UnifiedFormRenderer({
           <button
             type="submit"
             disabled={unlocking || !passwordInput.trim()}
-            className={`inline-flex min-h-11 items-center justify-center gap-2 px-6 text-[14.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 ${primaryCta.shapeClass}`}
+            className={`inline-flex items-center justify-center gap-2 text-[14.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 ${primaryCta.shapeClass}`}
             style={primaryCta.style}
             data-testid="v2-password-submit"
           >
@@ -1810,7 +1965,7 @@ export function UnifiedFormRenderer({
                       type="button"
                       disabled={submitting}
                       onClick={goNext}
-                      className={`inline-flex min-h-10 items-center gap-1.5 px-5 text-[14px] font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
+                      className={`inline-flex items-center gap-1.5 text-[14px] font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
                       style={primaryCta.style}
                       data-testid={isLastStep ? "v2-submit-btn" : "v2-next-btn"}
                     >
@@ -1858,6 +2013,7 @@ export function UnifiedFormRenderer({
                 stageVariant: "typeform",
                 questionNumber: questionNumbers.get(blk.id),
                 autoFocus: idx === (primaryBlock?.type === "question_group" ? 1 : 0) && (!previewMode || clampedStep > 0),
+                suppressStageMedia: idx === 0 && isStageFullMediaLayout,
               }),
             )}
           </div>
@@ -1881,7 +2037,7 @@ export function UnifiedFormRenderer({
               <button
                 type="submit"
                 disabled={submitting}
-                className={`inline-flex min-h-11 items-center gap-2 px-5 text-[15px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
+                className={`inline-flex items-center gap-2 text-[15px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
                 style={primaryCta.style}
                 data-testid={isLastStep ? "v2-submit-btn" : "v2-next-btn"}
               >
@@ -1889,11 +2045,13 @@ export function UnifiedFormRenderer({
                 {!submitting && !isLastStep && <IconCheck className="h-4 w-4" aria-hidden="true" />}
               </button>
 
-              <span className="hidden items-center gap-1 text-[12.5px] opacity-60 sm:inline-flex">
-                <span>press</span>
-                <strong className="font-semibold">{isTextareaPrimary ? "Ctrl + Enter" : "Enter"}</strong>
-                <span aria-hidden="true">&#8629;</span>
-              </span>
+              {effectiveButtonWidthMode !== "full" && (
+                <span className="hidden items-center gap-1 text-[12.5px] opacity-60 sm:inline-flex">
+                  <span>press</span>
+                  <strong className="font-semibold">{isTextareaPrimary ? "Ctrl + Enter" : "Enter"}</strong>
+                  <span aria-hidden="true">&#8629;</span>
+                </span>
+              )}
 
               {renderSaveResumeButton() && <div className="ms-auto">{renderSaveResumeButton()}</div>}
             </div>
@@ -2002,9 +2160,9 @@ export function UnifiedFormRenderer({
             <button
               type="submit"
               disabled={submitting}
-              className={`inline-flex min-h-11 items-center justify-center gap-2 px-6 text-[14.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              className={`inline-flex items-center justify-center gap-2 text-[14.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                 primaryCta.shapeClass
-              } ${!hasBackButton && buttonAlign === "full" ? "w-full" : ""}`}
+              } ${!hasBackButton && (buttonAlign === "full" || effectiveButtonWidthMode === "full") ? "w-full" : ""}`}
               style={primaryCta.style}
               data-testid={isLastStep ? "v2-submit-btn" : "v2-next-btn"}
             >
@@ -2048,7 +2206,7 @@ export function UnifiedFormRenderer({
         }
   ) as unknown as CSSProperties;
 
-  // Edge-to-edge 4px Typeform progress bar pinned flush to top
+  // Clean hairline 2px top progress bar pinned flush to top
   const renderTopEdgeProgressBar = () => {
     if (!isTypeformLayout || !settings.showProgressBar || submittedResult || isFormClosed || pages.length <= 1) {
       return null;
@@ -2056,7 +2214,7 @@ export function UnifiedFormRenderer({
     const posClass = !embed && !previewMode ? "fixed top-0 inset-x-0 z-30" : "sticky top-0 inset-x-0 z-20";
     return (
       <div
-        className={`${posClass} h-1 w-full overflow-hidden`}
+        className={`${posClass} h-[2px] w-full overflow-hidden`}
         style={{ backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)` }}
         role="progressbar"
         aria-label="Form progress"
@@ -2070,6 +2228,13 @@ export function UnifiedFormRenderer({
         />
       </div>
     );
+  };
+
+  // Quiet bottom-left abuse link for Typeform mode (balances docked stepper on bottom-right)
+  const renderDockedAbuseCorner = () => {
+    if (!isTypeformLayout || !showAbuseReport) return null;
+    const posClass = !embed && !previewMode ? "fixed bottom-5 start-5 z-20" : "absolute bottom-4 start-4 z-20";
+    return <div className={posClass}>{renderAbuseReportButton()}</div>;
   };
 
   // Docked bottom-right [▲ | ▼] joined chevron capsule for Typeform mode
@@ -2163,10 +2328,17 @@ export function UnifiedFormRenderer({
         {renderBanners()}
         {renderFormBody()}
 
-        {settings.showMultiesBranding && !embed && !isTypeformLayout && (
-          <div className="mt-8 flex items-center justify-center gap-2 border-t border-line pt-4 text-[12px] opacity-65">
-            <span>Form by</span>
-            <Logo className="h-4" />
+        {((settings.showMultiesBranding && !embed && !isTypeformLayout) || (showAbuseReport && !isTypeformLayout)) && (
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-[12px]">
+            {settings.showMultiesBranding && !embed ? (
+              <div className="flex items-center gap-2 opacity-65">
+                <span>Form by</span>
+                <Logo className="h-4" />
+              </div>
+            ) : (
+              <span />
+            )}
+            {renderAbuseReportButton()}
           </div>
         )}
       </div>
@@ -2273,14 +2445,39 @@ export function UnifiedFormRenderer({
           </div>
         </div>
       ) : isTypeformStage ? (
-        /* True full-viewport Typeform stage directly on theme.backgroundColor */
+        /* True full-viewport Experience-Mode Typeform stage with 6 per-question media layouts */
         <div
           className={`relative flex w-full flex-col ${
             !embed && !previewMode ? "min-h-dvh" : "min-h-[540px]"
           }`}
+          data-media-layout={stageMediaLayout ?? undefined}
+          style={stageBackdropScrim ? stageBackdropScrim.surfaceStyle : undefined}
         >
+          {/* Full-bleed Backdrop or Wallpaper ambient layer */}
+          {stageMediaUrl && (stageMediaLayout === "backdrop" || stageMediaLayout === "wallpaper") && (
+            <>
+              <img
+                src={stageMediaUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                style={{
+                  objectPosition: stageMediaFocal,
+                  filter: stageBackdropScrim ? stageBackdropScrim.imageFilter : stageMediaBrightnessFilter,
+                }}
+              />
+              {stageBackdropScrim && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{ backgroundImage: stageBackdropScrim.overlayCss }}
+                />
+              )}
+            </>
+          )}
+
           {(!urlOptions.hideHeaders && (logoUrl || workspaceName)) || availableLocales.length > 0 ? (
-            <header className="flex items-center justify-between gap-4 px-6 pt-5 sm:px-10 sm:pt-6">
+            <header className="relative z-10 flex items-center justify-between gap-4 px-6 pt-5 sm:px-10 sm:pt-6">
               <div className="flex items-center gap-2.5">
                 {!urlOptions.hideHeaders && logoUrl ? (
                   <img
@@ -2296,10 +2493,48 @@ export function UnifiedFormRenderer({
             </header>
           ) : null}
 
-          <main className="mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center px-6 py-12 sm:px-14">
-            {renderBanners()}
-            {renderFormBody()}
-          </main>
+          {stageMediaUrl && (stageMediaLayout === "split_left" || stageMediaLayout === "split_right") ? (
+            <div className="relative z-10 grid flex-1 grid-cols-1 lg:min-h-[420px] lg:grid-cols-2">
+              <div
+                className={`relative h-56 w-full overflow-hidden bg-bg sm:h-72 lg:h-auto lg:min-h-[420px] ${
+                  stageMediaLayout === "split_right" ? "lg:order-2" : "lg:order-1"
+                }`}
+              >
+                <img
+                  src={stageMediaUrl}
+                  alt={activeStepPrimaryBlock?.mediaAlt || activeStepPrimaryBlock?.label || "Question visual"}
+                  className="h-full w-full object-cover"
+                  style={{
+                    objectPosition: stageMediaFocal,
+                    filter: stageMediaBrightnessFilter,
+                  }}
+                />
+              </div>
+              <main
+                className={`mx-auto flex w-full max-w-[640px] flex-col justify-center px-6 py-10 sm:px-12 lg:py-14 ${
+                  stageMediaLayout === "split_right" ? "lg:order-1" : "lg:order-2"
+                }`}
+              >
+                {renderBanners()}
+                {renderFormBody()}
+              </main>
+            </div>
+          ) : stageMediaUrl && stageMediaLayout === "wallpaper" ? (
+            <main className="relative z-10 mx-auto flex w-full max-w-[740px] flex-1 flex-col justify-center px-4 py-10 sm:px-8 sm:py-14">
+              <div
+                className="rounded-2xl border border-line p-6 shadow-e2 backdrop-blur-md sm:p-10"
+                style={{ backgroundColor: "color-mix(in srgb, var(--color-surface) 90%, transparent)" }}
+              >
+                {renderBanners()}
+                {renderFormBody()}
+              </div>
+            </main>
+          ) : (
+            <main className="relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center px-6 py-12 sm:px-14">
+              {renderBanners()}
+              {renderFormBody()}
+            </main>
+          )}
         </div>
       ) : isPageMinimal ? (
         /* Tally-grade document sheet with full-bleed cover banner and spacious 680px column */
@@ -2340,10 +2575,17 @@ export function UnifiedFormRenderer({
             {renderBanners()}
             {renderFormBody()}
 
-            {settings.showMultiesBranding && !embed && (
-              <div className="mt-10 flex items-center justify-center gap-2 border-t border-line pt-5 text-[12px] opacity-60">
-                <span>Form by</span>
-                <Logo className="h-4" />
+            {((settings.showMultiesBranding && !embed) || showAbuseReport) && (
+              <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-[12px]">
+                {settings.showMultiesBranding && !embed ? (
+                  <div className="flex items-center gap-2 opacity-60">
+                    <span>Form by</span>
+                    <Logo className="h-4" />
+                  </div>
+                ) : (
+                  <span />
+                )}
+                {renderAbuseReportButton()}
               </div>
             )}
           </main>
@@ -2360,7 +2602,86 @@ export function UnifiedFormRenderer({
         </main>
       )}
 
+      {renderDockedAbuseCorner()}
       {renderDockedStepper()}
+
+      {showAbuseReport && (
+        <Dialog
+          open={abuseOpen}
+          onClose={() => setAbuseOpen(false)}
+          title="Report abuse"
+          description="Let our safety team know why this form should be reviewed."
+          size="sm"
+        >
+          {abuseSubmitted ? (
+            <div className="space-y-4" data-testid="v2-report-abuse-done">
+              <p className="text-[14px] leading-relaxed text-muted" role="status">
+                Thank you. Your report has been received and will be reviewed shortly.
+              </p>
+              <div className="flex justify-end">
+                <Button type="button" size="sm" onClick={() => setAbuseOpen(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleSubmitAbuse(e)} className="space-y-4" data-testid="v2-report-abuse-form">
+              <fieldset className="space-y-2">
+                <legend className="mb-1.5 text-[13px] font-medium">Reason</legend>
+                {ABUSE_REASONS.map((reason) => (
+                  <label
+                    key={reason}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2 text-[13.5px] transition-colors hover:bg-hover/50"
+                  >
+                    <input
+                      type="radio"
+                      name="abuse-reason"
+                      value={reason}
+                      checked={abuseReason === reason}
+                      onChange={() => setAbuseReason(reason)}
+                      className="h-4 w-4 shrink-0"
+                      style={{ accentColor: theme.accentColor }}
+                    />
+                    <span>{reason}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <div className="space-y-1.5">
+                <label htmlFor="abuse-details" className="block text-[13px] font-medium">
+                  Additional details (optional)
+                </label>
+                <Textarea
+                  id="abuse-details"
+                  value={abuseDetails}
+                  onChange={(e) => setAbuseDetails(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  placeholder="Share any context that helps our review..."
+                />
+              </div>
+              {abuseError && (
+                <p role="alert" className="text-[12.5px] text-bad">
+                  {abuseError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={abuseSubmitting}
+                  onClick={() => setAbuseOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={abuseSubmitting} data-testid="v2-report-abuse-submit">
+                  {abuseSubmitting ? "Sending..." : "Submit report"}
+                </Button>
+              </div>
+            </form>
+          )}
+        </Dialog>
+      )}
     </div>
   );
 }

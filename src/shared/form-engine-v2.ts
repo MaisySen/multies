@@ -58,6 +58,8 @@ export const FORM_V2_BLOCK_TYPES = [
   "payment",
   "ai_clarify",
   "ai_faq",
+  "captcha",
+  "media_response",
 ] as const;
 
 export type FormBlockType = (typeof FORM_V2_BLOCK_TYPES)[number];
@@ -115,24 +117,32 @@ export interface FormBlockV2 {
   /** Options for select, multiselect, picture_choice, ranking. */
   options?: ChoiceOption[];
   allowOther?: boolean;
+  requireOtherText?: boolean;
   randomizeOptions?: boolean;
   /** Matrix rows & columns. */
   matrixRows?: ChoiceOption[];
   matrixCols?: ChoiceOption[];
-  /** Scale / rating / number / currency bounds. */
+  /** Scale / rating / number / currency bounds & formatting. */
   min?: number;
   max?: number;
   step?: number;
+  numberPrefix?: string;
+  numberSuffix?: string;
+  numberDecimals?: number;
   /** Text / textarea character limits. */
   minLength?: number;
   maxLength?: number;
   /** Multiselect selection count limits. */
   minSelections?: number;
   maxSelections?: number;
-  /** Date range bounds (YYYY-MM-DD). */
+  /** Date range & granular date restriction rules (YYYY-MM-DD). */
   minDate?: string;
   maxDate?: string;
+  dateRule?: "any" | "future_only" | "past_only" | "weekdays_only" | "specific_dates";
+  enabledDates?: string[];
   currency?: string;
+  /** Email work-domain enforcement (blocks free consumer email providers). */
+  blockFreeEmails?: boolean;
   scaleLowLabel?: string;
   scaleMidLabel?: string;
   scaleHighLabel?: string;
@@ -148,10 +158,15 @@ export interface FormBlockV2 {
   maxFileSizeMb?: number;
   acceptMime?: string[];
   acceptedFileTypes?: string;
-  /** Media / heading / welcome / end settings. */
+  /** Media / heading / welcome / end settings & Typeform 6-layout media framing. */
   headingLevel?: 1 | 2 | 3;
   mediaUrl?: string;
   mediaAlt?: string;
+  mediaLayout?: "inline" | "split_left" | "split_right" | "backdrop" | "stack" | "wallpaper";
+  mediaBrightness?: number;
+  mediaFocalPoint?: string;
+  allowVideoAnswer?: boolean;
+  allowAudioAnswer?: boolean;
   buttonLabel?: string;
   redirectUrl?: string;
   showTimeEstimate?: boolean;
@@ -168,6 +183,7 @@ export interface FormBlockV2 {
   paymentAmountCents?: number;
   paymentAmountVariable?: string;
   paymentLabel?: string;
+  paymentInterval?: "once" | "month" | "year";
   /** AI blocks config (BYO-AI). */
   aiSourceBlockId?: string;
   aiSystemPrompt?: string;
@@ -244,9 +260,14 @@ export interface ThemeV2 {
   backdropImageUrl?: string;
   coverImageUrl?: string;
   coverHeightPx?: number;
+  coverHeight?: "compact" | "medium" | "tall";
   logoUrl?: string;
   buttonStyle?: "solid" | "pill" | "outline";
   buttonAlign?: "start" | "center" | "full";
+  buttonWidthMode?: "auto" | "full" | "custom";
+  buttonHeight?: "sm" | "md" | "lg";
+  buttonFontSize?: number;
+  buttonVariant?: "solid" | "outline" | "ghost";
   customCss?: string;
 }
 
@@ -304,6 +325,11 @@ export interface FormSettingsV2 {
   maxSubmissions?: number | null;
   closedMessage?: string;
   submitButtonText?: string;
+  allowSearchIndexing?: boolean;
+  enableAbuseReport?: boolean;
+  customHeadCode?: string;
+  partialReminderDelayMinutes?: number | null;
+  analyticsPixels?: { gaId?: string; metaPixelId?: string; gtmId?: string };
 }
 
 export const DEFAULT_SETTINGS_V2: FormSettingsV2 = {
@@ -806,10 +832,21 @@ export function evaluateFormGraph(
       }
       const val = answers[b.id];
       if (!isEmptyVal(val)) {
-        if (b.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val).trim())) {
-          errors[b.id] = "Enter a valid email address.";
-        } else if (b.type === "url" && !/^https?:\/\/[^\s]+$/i.test(String(val).trim())) {
-          errors[b.id] = "Enter a valid http(s) URL.";
+        if (b.type === "email") {
+          const emailStr = String(val).trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr)) {
+            errors[b.id] = "Enter a valid email address.";
+          } else if (b.blockFreeEmails) {
+            const domain = emailStr.split("@")[1] ?? "";
+            if (FREE_EMAIL_DOMAINS.has(domain)) {
+              errors[b.id] = "Please enter a work email address.";
+            }
+          }
+        } else if (b.type === "url") {
+          const urlStr = String(val).trim();
+          if (!/^https?:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:[/:?#][^\s]*)?$/i.test(urlStr)) {
+            errors[b.id] = "Enter a valid website URL (e.g. https://example.com).";
+          }
         } else if (b.type === "text" || b.type === "textarea") {
           const len = String(val).trim().length;
           if (typeof b.minLength === "number" && b.minLength > 0 && len < b.minLength) {
@@ -817,19 +854,37 @@ export function evaluateFormGraph(
           } else if (typeof b.maxLength === "number" && b.maxLength > 0 && len > b.maxLength) {
             errors[b.id] = `Keep your answer under ${b.maxLength} characters.`;
           }
-        } else if (b.type === "multiselect") {
-          const count = Array.isArray(val) ? val.filter((x) => String(x).trim() !== "").length : 1;
-          if (typeof b.minSelections === "number" && b.minSelections > 0 && count < b.minSelections) {
-            errors[b.id] = `Select at least ${b.minSelections} options.`;
-          } else if (typeof b.maxSelections === "number" && b.maxSelections > 0 && count > b.maxSelections) {
-            errors[b.id] = `Select at most ${b.maxSelections} options.`;
+        } else if (b.type === "select" || b.type === "multiselect") {
+          if (b.type === "multiselect") {
+            const arr = Array.isArray(val) ? val.map((x) => String(x).trim()).filter(Boolean) : [String(val).trim()].filter(Boolean);
+            if (typeof b.minSelections === "number" && b.minSelections > 0 && arr.length < b.minSelections) {
+              errors[b.id] = `Select at least ${b.minSelections} options.`;
+            } else if (typeof b.maxSelections === "number" && b.maxSelections > 0 && arr.length > b.maxSelections) {
+              errors[b.id] = `Select at most ${b.maxSelections} options.`;
+            } else if (b.requireOtherText && arr.includes("__other__")) {
+              const otherText = String(answers[`${b.id}__other`] ?? "").trim();
+              if (!otherText) errors[b.id] = "Please specify your 'Other' answer.";
+            }
+          } else if (b.requireOtherText && String(val).trim() === "__other__") {
+            const otherText = String(answers[`${b.id}__other`] ?? "").trim();
+            if (!otherText) errors[b.id] = "Please specify your 'Other' answer.";
           }
         } else if (b.type === "date") {
           const dateStr = String(val).trim().slice(0, 10);
+          const todayIso = new Date().toISOString().slice(0, 10);
           if (b.minDate && /^\d{4}-\d{2}-\d{2}$/.test(b.minDate) && dateStr < b.minDate) {
             errors[b.id] = `Date must be on or after ${b.minDate}.`;
           } else if (b.maxDate && /^\d{4}-\d{2}-\d{2}$/.test(b.maxDate) && dateStr > b.maxDate) {
             errors[b.id] = `Date must be on or before ${b.maxDate}.`;
+          } else if (b.dateRule === "future_only" && dateStr < todayIso) {
+            errors[b.id] = "Choose today or a future date.";
+          } else if (b.dateRule === "past_only" && dateStr > todayIso) {
+            errors[b.id] = "Choose a past date.";
+          } else if (b.dateRule === "weekdays_only" && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+            const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+            if (day === 0 || day === 6) errors[b.id] = "Weekends are unavailable. Choose a weekday.";
+          } else if (b.dateRule === "specific_dates" && Array.isArray(b.enabledDates) && b.enabledDates.length > 0 && !b.enabledDates.includes(dateStr)) {
+            errors[b.id] = "Choose one of the available dates.";
           }
         } else if (b.type === "file") {
           const fileCount = Array.isArray(val) ? val.length : String(val).split(",").filter(Boolean).length;
@@ -987,4 +1042,194 @@ export function buildEmailEmbedQuestion1Html(def: FormDefinitionV2, publicFormUr
     .join("");
 
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border:1px solid #e5e7eb;border-radius:12px;background:#ffffff;"><tr><td style="padding:24px;font-family:sans-serif;"><p style="margin:0 0 16px 0;font-size:18px;font-weight:600;color:#111827;">${safeTitle}</p><div>${cells}</div></td></tr></table>`;
+}
+
+const FREE_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.com.au", "yahoo.co.uk",
+  "hotmail.com", "outlook.com", "live.com", "msn.com", "icloud.com", "me.com",
+  "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "mail.com", "yandex.com",
+]);
+
+/* ---------- Typeform-Grade Accessibility Checker, Delete-Impact Inspector & Smart Mapping ---------- */
+
+export interface FormA11yIssue {
+  id: string;
+  severity: "error" | "warning";
+  blockId?: string;
+  title: string;
+  fixHint: string;
+}
+
+export function auditFormAccessibility(def: FormDefinitionV2): { score: number; issues: FormA11yIssue[] } {
+  const issues: FormA11yIssue[] = [];
+  const textRatio = contrastRatio(def.theme.textColor, def.theme.cardColor || def.theme.backgroundColor);
+  if (textRatio !== null && textRatio < 4.5) {
+    issues.push({
+      id: "contrast_text",
+      severity: "error",
+      title: `Body text contrast is ${textRatio.toFixed(2)}:1 (WCAG AA requires 4.5:1).`,
+      fixHint: "Darken your text color or lighten the form card background in Design.",
+    });
+  }
+  const btnRatio = contrastRatio(def.theme.accentTextColor, def.theme.accentColor);
+  if (btnRatio !== null && btnRatio < 4.5) {
+    issues.push({
+      id: "contrast_button",
+      severity: "error",
+      title: `Primary button contrast is ${btnRatio.toFixed(2)}:1 (WCAG AA requires 4.5:1).`,
+      fixHint: "Switch button text color to white or near-black to restore legibility.",
+    });
+  }
+
+  let lastHeadingLevel = 1;
+  for (const b of def.blocks) {
+    if (isInputBlock(b.type) && b.type !== "hidden" && !b.label?.trim()) {
+      issues.push({
+        id: `label_${b.id}`,
+        severity: "error",
+        blockId: b.id,
+        title: `Question (${b.type}) is missing an accessible label.`,
+        fixHint: "Add a clear question label so screen readers can announce this input.",
+      });
+    }
+    if ((b.type === "image" || b.mediaUrl) && !b.mediaAlt?.trim()) {
+      issues.push({
+        id: `alt_${b.id}`,
+        severity: "warning",
+        blockId: b.id,
+        title: `"${b.label || b.id}" has an image without alternative text.`,
+        fixHint: "Add a concise alt text description in the Question inspector.",
+      });
+    }
+    if (b.type === "heading") {
+      const lvl = b.headingLevel ?? 2;
+      if (lvl > lastHeadingLevel + 1) {
+        issues.push({
+          id: `heading_${b.id}`,
+          severity: "warning",
+          blockId: b.id,
+          title: `Heading "${b.label || b.id}" skips from H${lastHeadingLevel} to H${lvl}.`,
+          fixHint: "Use sequential heading levels (H1, H2, H3) for clean keyboard navigation.",
+        });
+      }
+      lastHeadingLevel = lvl;
+    }
+    if (b.type === "picture_choice" && (b.options ?? []).some((o) => !o.label?.trim())) {
+      issues.push({
+        id: `pic_label_${b.id}`,
+        severity: "warning",
+        blockId: b.id,
+        title: `Picture choice "${b.label || b.id}" has an option without a text label.`,
+        fixHint: "Give every visual choice a short text caption.",
+      });
+    }
+  }
+
+  const penalty = issues.reduce((sum, iss) => sum + (iss.severity === "error" ? 20 : 8), 0);
+  return { score: Math.max(0, 100 - penalty), issues };
+}
+
+export interface BlockDeleteImpact {
+  blockId: string;
+  logicCount: number;
+  recallCount: number;
+  actionCount: number;
+  details: string[];
+}
+
+export function analyzeBlockDeleteImpact(def: FormDefinitionV2, blockId: string): BlockDeleteImpact {
+  const target = def.blocks.find((b) => b.id === blockId);
+  const refs = new Set<string>([blockId]);
+  if (target?.ref) refs.add(target.ref);
+
+  let logicCount = 0;
+  let recallCount = 0;
+  let actionCount = 0;
+  const details: string[] = [];
+
+  for (const rule of def.logic ?? []) {
+    const hitsCond = rule.conditions.some((c) => refs.has(c.source));
+    const hitsAct = rule.actions.some(
+      (a) =>
+        ("blockId" in a && refs.has(a.blockId)) ||
+        ("targetBlockId" in a && refs.has(a.targetBlockId)) ||
+        ("fromSource" in a && a.fromSource && refs.has(a.fromSource)),
+    );
+    if (hitsCond || hitsAct) {
+      logicCount += 1;
+      details.push(`Referenced in logic rule "${rule.id}".`);
+    }
+  }
+
+  for (const b of def.blocks) {
+    if (b.id === blockId) continue;
+    const hay = `${b.label ?? ""} ${b.description ?? ""} ${b.formula ?? ""}`;
+    for (const r of refs) {
+      if (hay.includes(`{{${r}}}`) || hay.includes(`{{${r}|`) || (b.type === "calculated" && b.formula?.includes(r))) {
+        recallCount += 1;
+        details.push(`Used by "${b.label || b.id}".`);
+        break;
+      }
+    }
+  }
+
+  for (const act of def.actions ?? []) {
+    const raw = JSON.stringify(act);
+    for (const r of refs) {
+      if (raw.includes(`"${r}"`) || raw.includes(`{{${r}}}`)) {
+        actionCount += 1;
+        details.push(`Mapped in post-submit action "${act.type}".`);
+        break;
+      }
+    }
+  }
+
+  return { blockId, logicCount, recallCount, actionCount, details };
+}
+
+export interface SmartFieldMappingSuggestion {
+  blockId: string;
+  blockLabel: string;
+  suggestedTarget: "contact.name" | "contact.displayName" | "contact.email" | "contact.phone" | "contact.company" | "contact.notes" | "sheet.column";
+  columnHeader: string;
+  confidence: "high" | "medium";
+}
+
+export function suggestSmartFieldMappings(def: FormDefinitionV2): SmartFieldMappingSuggestion[] {
+  const out: SmartFieldMappingSuggestion[] = [];
+  for (const b of def.blocks) {
+    if (!isInputBlock(b.type) || b.type === "hidden") continue;
+    const hay = `${b.ref ?? ""} ${b.label ?? ""}`.toLowerCase();
+    let suggestedTarget: SmartFieldMappingSuggestion["suggestedTarget"] = "sheet.column";
+    let confidence: "high" | "medium" = "medium";
+
+    if (b.type === "email" || /\b(e-?mail)\b/.test(hay)) {
+      suggestedTarget = "contact.email";
+      confidence = "high";
+    } else if (b.type === "phone" || /\b(phone|mobile|whatsapp|tel)\b/.test(hay)) {
+      suggestedTarget = "contact.phone";
+      confidence = "high";
+    } else if (/\b(company|organization|business|brand)\b/.test(hay)) {
+      suggestedTarget = "contact.company";
+      confidence = "high";
+    } else if (/\b(first\s*name|nickname|preferred\s*name|call\s*you)\b/.test(hay)) {
+      suggestedTarget = "contact.displayName";
+      confidence = "high";
+    } else if (/\b(full\s*name|your\s*name|name)\b/.test(hay) && b.type === "text") {
+      suggestedTarget = "contact.name";
+      confidence = "high";
+    } else if (b.type === "textarea" || /\b(notes?|message|details?|brief)\b/.test(hay)) {
+      suggestedTarget = "contact.notes";
+      confidence = "medium";
+    }
+
+    out.push({
+      blockId: b.id,
+      blockLabel: b.label || b.id,
+      suggestedTarget,
+      columnHeader: (b.label || b.ref || b.id).replace(/\s+/g, " ").trim().slice(0, 60),
+      confidence,
+    });
+  }
+  return out;
 }

@@ -152,7 +152,7 @@ export async function generateLeadAiDraft(
   const qualifier = automationSettings.aiQualifier;
 
   const fallback = buildDeterministicDraft({
-    contactName: contact.name,
+    contactName: contact.displayName?.trim() || contact.name,
     leadSource: contact.leadSource ?? null,
     channel,
     context: input.context,
@@ -172,7 +172,7 @@ export async function generateLeadAiDraft(
       const { askWorkspaceAi } = await import("../ai");
       const userParts = [
         `Channel: ${channel}`,
-        fenceTag("lead_name", contact.name || "Prospect", 120),
+        fenceTag("lead_name", contact.displayName?.trim() || contact.name || "Prospect", 120),
         fenceTag("lead_source", contact.leadSource || "direct inquiry", 120),
         fenceTag("proposed_slots", slots.join(" | "), 200),
       ];

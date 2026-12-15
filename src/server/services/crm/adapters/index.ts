@@ -4,13 +4,21 @@ import {
   type ConsentChannel,
 } from "@/shared/lead-contracts";
 import type { Deps } from "../../../context";
-import { contacts, msgConversations } from "../../../db/schema";
+import { contacts } from "../../../db/schema";
 import { hmacSha256Hex, safeEqual, sha256Hex } from "../../../lib/crypto";
 import { HttpError, badRequest } from "../../../lib/errors";
 import { inIds } from "../../../lib/sql-chunks";
 import { registerJob } from "../../jobs";
-import { handleInboundOptOut } from "../consent";
 import { ingestLead, type LeadIntakeResult } from "../intake";
+import { processAsyncWhatsAppInboundLead } from "./whatsapp";
+
+export { processAsyncWhatsAppInboundLead } from "./whatsapp";
+export {
+  backfillLeadsFromProvider,
+  getLeadSourcesOAuthStatus,
+  type LeadAdBackfillHours,
+  type LeadAdOAuthProvider,
+} from "./social-oauth";
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const STRICT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -930,40 +938,14 @@ export function registerAsyncWhatsAppLeadJob(): void {
         ? new Date(payload.receivedAt)
         : undefined;
 
-    const lead = await ingestLead(deps, orgId, {
-      source: "whatsapp_inbound",
-      externalEventId: messageExternalId,
-      sourceRef: conversationId,
-      name: contactName,
-      phone: contactExternalId.startsWith("+") ? contactExternalId : `+${contactExternalId}`,
-      whatsappId: contactExternalId,
-      notes: text,
+    await processAsyncWhatsAppInboundLead(deps, {
+      orgId,
+      conversationId,
+      messageExternalId,
+      contactExternalId,
+      contactName,
+      text,
       receivedAt: receivedAt && !Number.isNaN(receivedAt.getTime()) ? receivedAt : undefined,
-      payload: {
-        conversationId,
-        contactExternalId,
-        messageExternalId,
-      },
     });
-
-    await deps.db
-      .update(msgConversations)
-      .set({ contactId: lead.canonicalContactId })
-      .where(
-        and(
-          eq(msgConversations.orgId, orgId),
-          eq(msgConversations.id, conversationId),
-        ),
-      );
-
-    if (text) {
-      await handleInboundOptOut(deps, {
-        orgId,
-        contactId: lead.canonicalContactId,
-        channel: "whatsapp",
-        text,
-        sourceRef: `wa:${messageExternalId}`,
-      });
-    }
   });
 }

@@ -250,11 +250,12 @@ function RecallPicker({ options, onPick, onClose }: RecallPickerProps) {
 interface SortableBlockRowProps {
   block: FormBlockV2;
   nextBlock?: FormBlockV2;
-  prevBlock?: FormBlockV2;
   index: number;
   questionNumber: number | null;
   total: number;
   definition: FormDefinitionV2;
+  selected?: boolean;
+  onSelect?: () => void;
   onUpdate: (patch: Partial<FormBlockV2>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
@@ -266,11 +267,12 @@ interface SortableBlockRowProps {
 function SortableBlockRow({
   block,
   nextBlock,
-  prevBlock,
   index,
   questionNumber,
   total,
   definition,
+  selected = false,
+  onSelect,
   onUpdate,
   onDelete,
   onDuplicate,
@@ -289,7 +291,8 @@ function SortableBlockRow({
     replaceAt: boolean;
   } | null>(null);
 
-  const labelInputRef = useRef<HTMLInputElement>(null);
+  const labelInputRef = useRef<HTMLTextAreaElement>(null);
+  const pageLabelInputRef = useRef<HTMLInputElement>(null);
   const descInputRef = useRef<HTMLInputElement>(null);
   const optionInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [pendingFocusOptIdx, setPendingFocusOptIdx] = useState<number | null>(null);
@@ -307,7 +310,6 @@ function SortableBlockRow({
   const isInput = isInputBlock(block.type);
   const accentColor = definition.theme.accentColor || "#2563eb";
   const isPairedWithNext = Boolean(block.columnGroupId && nextBlock?.columnGroupId === block.columnGroupId);
-  const isPairedWithPrev = Boolean(block.columnGroupId && prevBlock?.columnGroupId === block.columnGroupId);
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -440,11 +442,13 @@ function SortableBlockRow({
     <div
       ref={setNodeRef}
       style={style}
+      onClick={() => onSelect?.()}
+      onFocusCapture={() => onSelect?.()}
       data-testid={`doc-block-${block.id}`}
       className={cn(
-        "group relative -mx-2 rounded-xl px-2 py-2.5 transition-colors hover:bg-hover/30 focus-within:bg-hover/25",
+        "group relative -mx-2 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-hover/30 focus-within:bg-hover/25",
+        selected && "bg-brand-soft/15 ring-1 ring-brand/40",
         isDragging && "z-20 bg-surface shadow-lg ring-1 ring-brand/40 opacity-95",
-        (isPairedWithNext || isPairedWithPrev) && "border-l-2 border-brand/35 pl-3",
       )}
     >
       {/* Left Hover Gutter: [+] insert below & [drag] handle */}
@@ -530,7 +534,7 @@ function SortableBlockRow({
           <div className="flex items-center gap-3 py-2">
             <span className="h-px flex-1 border-t border-dashed border-line-strong" />
             <input
-              ref={labelInputRef}
+              ref={pageLabelInputRef}
               type="text"
               value={block.label}
               onChange={(e) => handleTextChange("label", e.target.value, e.target.selectionStart)}
@@ -570,11 +574,26 @@ function SortableBlockRow({
                   {questionNumber}.
                 </span>
               )}
-              <input
-                ref={labelInputRef}
-                type="text"
+              <textarea
+                ref={(el) => {
+                  labelInputRef.current = el;
+                  if (el) {
+                    el.style.height = "auto";
+                    el.style.height = `${el.scrollHeight}px`;
+                  }
+                }}
+                rows={1}
                 value={block.label}
-                onChange={(e) => handleTextChange("label", e.target.value, e.target.selectionStart)}
+                onChange={(e) => {
+                  e.currentTarget.style.height = "auto";
+                  e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                  handleTextChange("label", e.target.value, e.target.selectionStart);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                  }
+                }}
                 placeholder={
                   block.type === "heading"
                     ? "Section heading..."
@@ -584,7 +603,7 @@ function SortableBlockRow({
                 }
                 aria-label={`Block ${index + 1} label`}
                 className={cn(
-                  "w-full border-0 bg-transparent px-0 py-0.5 text-fg placeholder:text-subtle/75 focus:outline-none",
+                  "w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-0.5 leading-snug text-fg placeholder:text-subtle/75 focus:outline-none",
                   labelSizeClass,
                 )}
               />
@@ -1583,9 +1602,15 @@ function SortableBlockRow({
 export function DocModeEditor({
   definition,
   onChange,
+  selectedBlockId,
+  onSelectBlock,
+  onRequestDeleteBlock,
 }: {
   definition: FormDefinitionV2;
   onChange: (next: FormDefinitionV2) => void;
+  selectedBlockId?: string | null;
+  onSelectBlock?: (blockId: string) => void;
+  onRequestDeleteBlock?: (block: FormBlockV2) => void;
 }) {
   const [composerText, setComposerText] = useState("");
   const [bottomPaletteOpen, setBottomPaletteOpen] = useState(false);
@@ -1614,6 +1639,7 @@ export function DocModeEditor({
       ...definition,
       blocks: nextBlocks,
     });
+    onSelectBlock?.(block.id);
     setComposerText("");
     setBottomPaletteOpen(false);
     setInsertAfterIndex(null);
@@ -1638,10 +1664,14 @@ export function DocModeEditor({
     });
   };
 
-  const deleteBlock = (id: string) => {
+  const deleteBlock = (block: FormBlockV2) => {
+    if (onRequestDeleteBlock) {
+      onRequestDeleteBlock(block);
+      return;
+    }
     onChange({
       ...definition,
-      blocks: definition.blocks.filter((b) => b.id !== id),
+      blocks: definition.blocks.filter((b) => b.id !== block.id),
     });
   };
 
@@ -1989,28 +2019,82 @@ export function DocModeEditor({
             />
           </div>
 
-          {/* Sortable Borderless WYSIWYG Block List */}
+          {/* Sortable Borderless WYSIWYG Block List with 2-Column Side-by-Side Layout */}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={definition.blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
               <div className="space-y-1">
-                {definition.blocks.map((block, idx) => (
-                  <SortableBlockRow
-                    key={block.id}
-                    block={block}
-                    prevBlock={definition.blocks[idx - 1]}
-                    nextBlock={definition.blocks[idx + 1]}
-                    index={idx}
-                    questionNumber={questionNumbers[idx]}
-                    total={definition.blocks.length}
-                    definition={definition}
-                    onUpdate={(patch) => updateBlock(block.id, patch)}
-                    onDelete={() => deleteBlock(block.id)}
-                    onDuplicate={() => duplicateBlock(block)}
-                    onMove={(delta) => moveBlock(idx, delta)}
-                    onInsertBelow={() => setInsertAfterIndex(idx)}
-                    onTogglePairWithNext={() => togglePairWithNext(idx)}
-                  />
-                ))}
+                {(() => {
+                  const rows: React.ReactNode[] = [];
+                  for (let idx = 0; idx < definition.blocks.length; idx++) {
+                    const block = definition.blocks[idx];
+                    const next = definition.blocks[idx + 1];
+                    const paired = Boolean(block.columnGroupId && next && next.columnGroupId === block.columnGroupId);
+                    if (paired && next) {
+                      rows.push(
+                        <div
+                          key={`pair-${block.id}-${next.id}`}
+                          className="grid grid-cols-1 gap-4 rounded-xl border border-dashed border-line/70 px-3 py-1 md:grid-cols-2"
+                          data-testid={`doc-2col-row-${block.columnGroupId}`}
+                        >
+                          <SortableBlockRow
+                            block={block}
+                            nextBlock={next}
+                            index={idx}
+                            questionNumber={questionNumbers[idx]}
+                            total={definition.blocks.length}
+                            definition={definition}
+                            selected={selectedBlockId === block.id}
+                            onSelect={() => onSelectBlock?.(block.id)}
+                            onUpdate={(patch) => updateBlock(block.id, patch)}
+                            onDelete={() => deleteBlock(block)}
+                            onDuplicate={() => duplicateBlock(block)}
+                            onMove={(delta) => moveBlock(idx, delta)}
+                            onInsertBelow={() => setInsertAfterIndex(idx)}
+                            onTogglePairWithNext={() => togglePairWithNext(idx)}
+                          />
+                          <SortableBlockRow
+                            block={next}
+                            nextBlock={definition.blocks[idx + 2]}
+                            index={idx + 1}
+                            questionNumber={questionNumbers[idx + 1]}
+                            total={definition.blocks.length}
+                            definition={definition}
+                            selected={selectedBlockId === next.id}
+                            onSelect={() => onSelectBlock?.(next.id)}
+                            onUpdate={(patch) => updateBlock(next.id, patch)}
+                            onDelete={() => deleteBlock(next)}
+                            onDuplicate={() => duplicateBlock(next)}
+                            onMove={(delta) => moveBlock(idx + 1, delta)}
+                            onInsertBelow={() => setInsertAfterIndex(idx + 1)}
+                            onTogglePairWithNext={() => togglePairWithNext(idx + 1)}
+                          />
+                        </div>,
+                      );
+                      idx++;
+                      continue;
+                    }
+                    rows.push(
+                      <SortableBlockRow
+                        key={block.id}
+                        block={block}
+                        nextBlock={next}
+                        index={idx}
+                        questionNumber={questionNumbers[idx]}
+                        total={definition.blocks.length}
+                        definition={definition}
+                        selected={selectedBlockId === block.id}
+                        onSelect={() => onSelectBlock?.(block.id)}
+                        onUpdate={(patch) => updateBlock(block.id, patch)}
+                        onDelete={() => deleteBlock(block)}
+                        onDuplicate={() => duplicateBlock(block)}
+                        onMove={(delta) => moveBlock(idx, delta)}
+                        onInsertBelow={() => setInsertAfterIndex(idx)}
+                        onTogglePairWithNext={() => togglePairWithNext(idx)}
+                      />,
+                    );
+                  }
+                  return rows;
+                })()}
               </div>
             </SortableContext>
           </DndContext>

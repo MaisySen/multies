@@ -5,13 +5,13 @@ import { randomUuid } from "@/shared/random";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
+import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
-import { Badge, Card, Meter, Skeleton } from "@/web/components/ui/misc";
+import { Badge, Meter, Skeleton } from "@/web/components/ui/misc";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import {
   IconArrowRight,
   IconCheckCircle,
-  IconClose,
   IconFilePdf,
   IconMail,
   IconMessageCircle,
@@ -153,15 +153,6 @@ export function PowerDialerDrawer({
     if (mode) setSessionName(mode.defaultSessionName);
   }, [open, initialChannel, sessionId]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
-
   const templatesQuery = useQuery({
     queryKey: ["crm-engage-templates"],
     queryFn: async () => {
@@ -217,7 +208,9 @@ export function PowerDialerDrawer({
         const refreshed = await api.get<{ contacts: LeadRecord[] }>(
           `/crm/leads/contacts?limit=${Math.min(MAX_DIALER_LEADS, Math.max(10, imported.importedCount))}&sort=newest`,
         );
-        ids = refreshed.contacts.slice(0, Math.min(MAX_DIALER_LEADS, imported.importedCount)).map((c) => c.id);
+        ids = refreshed.contacts
+          .slice(0, Math.min(MAX_DIALER_LEADS, imported.importedCount))
+          .map((c) => c.id);
         void qc.invalidateQueries({ queryKey: ["crm-leads"] });
       }
       if (ids.length === 0) {
@@ -325,7 +318,6 @@ export function PowerDialerDrawer({
     [assets, assetId],
   );
 
-  // Sync active contact draft when lead changes
   useEffect(() => {
     setCustomDraft(null);
     if (chosenTemplate && currentContact) {
@@ -364,8 +356,6 @@ export function PowerDialerDrawer({
   const skippedCount = outcomeCounts.skipped ?? 0;
   const completedCount = Object.keys(view?.outcomes ?? {}).length - skippedCount;
 
-  if (!open) return null;
-
   const phoneTarget = currentContact?.phoneE164 || currentContact?.phone || "";
   const waDigits = digitsOnly(currentContact?.whatsappId || phoneTarget);
   const whatsappHandoffUrl = waDigits
@@ -386,350 +376,461 @@ export function PowerDialerDrawer({
     }
   };
 
+  const subtitle = view
+    ? view.status === "completed"
+      ? `Completed ${view.totalCount} leads`
+      : `Lead ${activeNumber} of ${view.totalCount}`
+    : `${Math.min(selectedContacts.length, MAX_DIALER_LEADS)} leads ready (max 50 per session)`;
+
+  const footer = !sessionId ? (
+    <>
+      <Button variant="ghost" onClick={onClose}>
+        Cancel
+      </Button>
+      <Button
+        variant="primary"
+        disabled={
+          recipientSource === "csv" ? !csvRecipients.trim() : selectedContacts.length === 0
+        }
+        loading={createSessionMutation.isPending}
+        onClick={() => createSessionMutation.mutate()}
+        data-testid="dialer-start-btn"
+      >
+        <IconPlay className="h-4 w-4" />
+        {recipientSource === "csv" ? "Import & Start" : "Start session"}
+      </Button>
+    </>
+  ) : view && view.status !== "completed" && currentContact ? (
+    <div className="flex w-full items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setPausedLocal((p) => !p);
+            toast.info(pausedLocal ? "Queue resumed." : "Queue paused. Your position is saved.");
+          }}
+          data-testid="dialer-pause-btn"
+        >
+          {pausedLocal ? <IconPlay className="h-3.5 w-3.5" /> : <IconPause className="h-3.5 w-3.5" />}
+          {pausedLocal ? "Resume" : "Pause"}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={advanceMutation.isPending || sendAndAdvanceMutation.isPending}
+          onClick={() =>
+            advanceMutation.mutate({
+              contactId: currentContact.id,
+              chosenOutcome: "skipped",
+              noteText: notes,
+            })
+          }
+        >
+          Skip lead
+        </Button>
+      </div>
+      {isMessagingMode ? (
+        <Button
+          variant="primary"
+          disabled={pausedLocal || missingTarget || !activeMessageText.trim()}
+          loading={sendAndAdvanceMutation.isPending}
+          onClick={() =>
+            sendAndAdvanceMutation.mutate({
+              contactId: currentContact.id,
+              sendChannel: activeModeChannel as "whatsapp" | "sms" | "email",
+              messageBody: activeMessageText,
+              subject: emailSubject,
+            })
+          }
+          data-testid="dialer-next-btn"
+        >
+          <IconSend className="h-4 w-4" />
+          Send and Next
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          disabled={pausedLocal}
+          loading={advanceMutation.isPending}
+          onClick={() =>
+            advanceMutation.mutate({
+              contactId: currentContact.id,
+              chosenOutcome: outcome,
+              noteText: notes,
+            })
+          }
+          data-testid="dialer-next-btn"
+        >
+          Call and Log Next
+          <IconArrowRight className="h-4 w-4" />
+        </Button>
+      )}
+    </div>
+  ) : (
+    <Button variant="primary" onClick={onClose}>
+      Done
+    </Button>
+  );
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Power Dialer and Bulk Campaigns"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      data-testid="power-dialer-drawer"
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="4xl"
+      title={modeMeta.label}
+      description={subtitle}
+      footer={footer}
     >
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-line bg-elevated text-fg shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-fg">{modeMeta.label}</h2>
-            <p className="text-xs text-muted">
-              {view
-                ? view.status === "completed"
-                  ? `Completed ${view.totalCount} leads`
-                  : `Lead ${activeNumber} of ${view.totalCount}`
-                : `${Math.min(selectedContacts.length, MAX_DIALER_LEADS)} leads ready (max 50)`}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {view && view.status !== "completed" && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setPausedLocal((p) => !p);
-                  toast.info(
-                    pausedLocal ? "Queue resumed." : "Queue paused. Your position is saved.",
-                  );
-                }}
-                data-testid="dialer-pause-btn"
-              >
-                {pausedLocal ? <IconPlay className="h-3.5 w-3.5" /> : <IconPause className="h-3.5 w-3.5" />}
-                {pausedLocal ? "Resume" : "Pause"}
-              </Button>
-            )}
-            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close Power Dialer">
-              <IconClose className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-
-        {/* 4-Mode Switcher Strip */}
-        <div className="border-b border-line bg-fill/35 px-5 py-2.5">
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-fill p-0.5" role="tablist" aria-label="Campaign mode">
-            {DIALER_MODES.map((m) => {
-              const Icon = m.icon;
-              const active = activeModeChannel === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleModeSelect(m.id)}
-                  className={cn(
-                    "inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11.5px] font-medium transition-colors",
-                    active ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
-                  )}
-                  data-testid={`dialer-mode-${m.id}`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{m.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          {!sessionId ? (
-            <div className="space-y-4">
-              <Card className="p-4">
-                <h3 className="mb-3 text-sm font-semibold text-fg">
-                  Configure {modeMeta.label}
-                </h3>
-                <div className="mb-3 flex rounded-lg bg-fill p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setRecipientSource("selected")}
-                    className={cn(
-                      "flex-1 rounded-md px-2.5 py-1.5 font-medium transition-colors",
-                      recipientSource === "selected" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
-                    )}
-                    data-testid="dialer-source-selected"
-                  >
-                    Selected Leads ({Math.min(selectedContacts.length, MAX_DIALER_LEADS)})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRecipientSource("csv")}
-                    className={cn(
-                      "flex-1 rounded-md px-2.5 py-1.5 font-medium transition-colors",
-                      recipientSource === "csv" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
-                    )}
-                    data-testid="dialer-source-csv"
-                  >
-                    Paste / Upload CSV
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {recipientSource === "csv" && (
-                    <div className="space-y-2 rounded-lg border border-line bg-fill/35 p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-fg">CSV recipients (name, phone, email)</span>
-                        <Input
-                          aria-label="Default country code"
-                          value={csvCountryCode}
-                          onChange={(e) => setCsvCountryCode(e.target.value)}
-                          placeholder="61"
-                          className="h-7 !w-16 text-center text-xs"
-                        />
-                      </div>
-                      <Textarea
-                        rows={4}
-                        value={csvRecipients}
-                        onChange={(e) => setCsvRecipients(e.target.value)}
-                        placeholder={"Maya Lin, +61412555018, maya@example.com\nNoah Chen, +61412555019,"}
-                        className="font-mono text-xs"
-                        data-testid="dialer-csv-textarea"
-                      />
-                      <p className="text-[11px] text-subtle">
-                        Contacts are deduplicated automatically and queued for 1-by-1 sending.
-                      </p>
-                    </div>
-                  )}
-                  <Field label="Session name">
-                    {(props) => (
-                      <Input
-                        {...props}
-                        value={sessionName}
-                        onChange={(e) => setSessionName(e.target.value)}
-                      />
-                    )}
-                  </Field>
-                  <Field label="Saved message template (optional)">
-                    {(props) => (
-                      <Select
-                        {...props}
-                        value={templateId}
-                        onChange={(e) => setTemplateId(e.target.value)}
-                      >
-                        <option value="">Default intro script</option>
-                        {templates.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            [{t.channel}] {t.title}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
-                  <Field label="Attach tracked PDF or micro-page (optional)">
-                    {(props) => (
-                      <Select
-                        {...props}
-                        value={assetId}
-                        onChange={(e) => setAssetId(e.target.value)}
-                      >
-                        <option value="">No tracked attachment</option>
-                        {assets.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            [{a.kind.toUpperCase()}] {a.title}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </Field>
-                </div>
-
-                {selectedContacts.length > 0 && (
-                  <div className="mt-3 rounded-lg border border-line bg-fill/40 p-3 text-xs">
-                    <p className="mb-1 font-semibold text-muted">
-                      Preview for {selectedContacts[0]?.name || "first lead"}
-                    </p>
-                    <p className="whitespace-pre-wrap text-fg">
-                      {chosenTemplate
-                        ? renderLeadTokens(
-                            chosenTemplate.body,
-                            selectedContacts[0]!,
-                            chosenAsset?.title ?? null,
-                          )
-                        : `Hi ${selectedContacts[0]?.name?.trim() || "there"}, following up on your recent inquiry. Do you have two minutes to chat?`}
-                    </p>
-                  </div>
+      <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1" data-testid="power-dialer-drawer">
+        {/* 4-Mode Switcher */}
+        <div
+          className="grid grid-cols-2 gap-1 rounded-xl bg-fill p-1 sm:grid-cols-4"
+          role="tablist"
+          aria-label="Campaign mode"
+        >
+          {DIALER_MODES.map((m) => {
+            const Icon = m.icon;
+            const active = activeModeChannel === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleModeSelect(m.id)}
+                className={cn(
+                  "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
+                  active ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
                 )}
+                data-testid={`dialer-mode-${m.id}`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{m.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
-                  <span className="text-xs text-muted">
-                    {recipientSource === "csv"
-                      ? csvRecipients.trim()
-                        ? `${csvRecipients.trim().split(/\r?\n/).filter(Boolean).length} CSV lines ready`
-                        : "Paste CSV rows above"
-                      : selectedContacts.length === 0
-                        ? "Select at least 1 lead from the inbox."
-                        : `${Math.min(selectedContacts.length, MAX_DIALER_LEADS)} leads queued`}
-                  </span>
-                  <Button
-                    variant="primary"
-                    disabled={
-                      recipientSource === "csv"
-                        ? !csvRecipients.trim()
-                        : selectedContacts.length === 0
-                    }
-                    loading={createSessionMutation.isPending}
-                    onClick={() => createSessionMutation.mutate()}
-                    data-testid="dialer-start-btn"
-                  >
-                    <IconPlay className="h-4 w-4" />
-                    {recipientSource === "csv" ? "Import & Start" : "Start session"}
-                  </Button>
-                </div>
-              </Card>
-            </div>
-          ) : sessionQuery.isPending && !view ? (
-            <div className="space-y-3">
-              <Skeleton className="h-20" />
-              <Skeleton className="h-44" />
-            </div>
-          ) : !view ? (
-            <LoadFailure error={sessionQuery.error} onRetry={() => setSessionId(null)} />
-          ) : view.status === "completed" ? (
-            <Card className="p-6 text-center" data-testid="dialer-completed-summary">
-              <IconCheckCircle className="mx-auto mb-3 h-10 w-10 text-ok" />
-              <h3 className="text-base font-semibold text-fg">Queue complete</h3>
-              <p className="mt-1 text-sm text-muted">
-                Worked through all {view.totalCount} leads in {view.session.name}.
-              </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Badge tone="ok">{completedCount} completed</Badge>
-                <Badge tone="neutral">{skippedCount} skipped</Badge>
-                {Object.entries(outcomeCounts)
-                  .filter(([k]) => k !== "skipped")
-                  .map(([label, count]) => (
-                    <Badge key={label} tone="brand">
-                      {label.replace(/_/g, " ")}: {count}
-                    </Badge>
-                  ))}
-              </div>
-              <div className="mt-5 flex justify-center gap-2">
-                <Button variant="secondary" onClick={() => setSessionId(null)}>
-                  New session
-                </Button>
-                <Button variant="primary" onClick={onClose}>
-                  Done
-                </Button>
-              </div>
-            </Card>
-          ) : (
+        {/* Setup Screen (Spacious 2-Column) */}
+        {!sessionId ? (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div className="space-y-4">
-              {/* Progress */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-muted">
-                  <span data-testid="dialer-progress-label">
-                    Lead {activeNumber} of {view.totalCount}
-                  </span>
-                  <span>
-                    {completedCount} done · {skippedCount} skipped · {view.remainingCount} left
-                  </span>
-                </div>
-                <Meter
-                  value={view.currentIndex}
-                  max={Math.max(1, view.totalCount)}
-                  label={`Lead ${activeNumber} of ${view.totalCount}`}
-                />
+              <div className="flex rounded-lg bg-fill p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setRecipientSource("selected")}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                    recipientSource === "selected"
+                      ? "bg-surface text-fg shadow-card"
+                      : "text-muted hover:text-fg",
+                  )}
+                  data-testid="dialer-source-selected"
+                >
+                  Selected Leads ({Math.min(selectedContacts.length, MAX_DIALER_LEADS)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecipientSource("csv")}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                    recipientSource === "csv"
+                      ? "bg-surface text-fg shadow-card"
+                      : "text-muted hover:text-fg",
+                  )}
+                  data-testid="dialer-source-csv"
+                >
+                  Paste / Upload CSV
+                </button>
               </div>
 
-              {pausedLocal && (
-                <div className="rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn">
-                  Session paused at Lead {activeNumber}. Resume when ready or close this drawer and come back later.
+              {recipientSource === "csv" && (
+                <div className="space-y-2 rounded-xl bg-fill/40 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-fg">
+                      CSV recipients (name, phone, email)
+                    </span>
+                    <Input
+                      aria-label="Default country code"
+                      value={csvCountryCode}
+                      onChange={(e) => setCsvCountryCode(e.target.value)}
+                      placeholder="61"
+                      className="h-7 !w-16 text-center text-xs"
+                    />
+                  </div>
+                  <Textarea
+                    rows={4}
+                    value={csvRecipients}
+                    onChange={(e) => setCsvRecipients(e.target.value)}
+                    placeholder={
+                      "Maya Lin, +61412555018, maya@example.com\nNoah Chen, +61412555019,"
+                    }
+                    className="font-mono text-xs"
+                    data-testid="dialer-csv-textarea"
+                  />
+                  <p className="text-[11.5px] text-subtle">
+                    Contacts deduplicate automatically and queue for 1-by-1 outreach.
+                  </p>
                 </div>
               )}
 
-              {/* Current Lead Card */}
-              <Card className="p-4" data-testid="dialer-current-lead">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-fg">
-                      {currentContact?.name?.trim() || phoneTarget || currentContact?.email || "Lead"}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {phoneTarget || "No phone"}
-                      {currentContact?.email ? ` | ${currentContact.email}` : ""}
-                    </p>
-                    <p className="mt-0.5 text-[11.5px] text-subtle">
-                      Lead via {humanLeadSource(currentContact?.leadSource || currentContact?.source)}
-                    </p>
+              <Field label="Session name">
+                {(props) => (
+                  <Input
+                    {...props}
+                    value={sessionName}
+                    onChange={(e) => setSessionName(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Saved message template (optional)">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={templateId}
+                    onChange={(e) => setTemplateId(e.target.value)}
+                  >
+                    <option value="">Default intro script</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        [{t.channel}] {t.title}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Tracked PDF or micro-page attachment (optional)">
+                {(props) => (
+                  <Select
+                    {...props}
+                    value={assetId}
+                    onChange={(e) => setAssetId(e.target.value)}
+                  >
+                    <option value="">No tracked attachment</option>
+                    {assets.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        [{a.kind.toUpperCase()}] {a.title}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            </div>
+
+            {/* Live Preview Column */}
+            <div className="flex flex-col justify-between rounded-xl bg-fill/40 p-4">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-fg">
+                    Preview for {selectedContacts[0]?.name || "first lead"}
+                  </span>
+                  <span className="text-xs tabular-nums text-muted">
+                    {recipientSource === "csv"
+                      ? csvRecipients.trim()
+                        ? `${csvRecipients.trim().split(/\r?\n/).filter(Boolean).length} CSV lines`
+                        : "Waiting for CSV"
+                      : `${Math.min(selectedContacts.length, MAX_DIALER_LEADS)} leads queued`}
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap rounded-lg bg-surface p-3.5 text-[13px] leading-relaxed text-fg">
+                  {selectedContacts.length > 0
+                    ? chosenTemplate
+                      ? renderLeadTokens(
+                          chosenTemplate.body,
+                          selectedContacts[0]!,
+                          chosenAsset?.title ?? null,
+                        )
+                      : `Hi ${selectedContacts[0]?.name?.trim() || "there"}, following up on your recent inquiry. Do you have two minutes to chat?`
+                    : "Select leads from your inbox or paste CSV rows to preview your personalized script."}
+                </p>
+              </div>
+              {chosenAsset && (
+                <div className="mt-3 flex items-center gap-2 text-xs text-brand-hover">
+                  <IconFilePdf className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Tracked attachment: {chosenAsset.title}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : sessionQuery.isPending && !view ? (
+          <div className="space-y-3">
+            <Skeleton className="h-16" />
+            <Skeleton className="h-44" />
+          </div>
+        ) : !view ? (
+          <LoadFailure error={sessionQuery.error} onRetry={() => setSessionId(null)} />
+        ) : view.status === "completed" ? (
+          <div className="py-6 text-center" data-testid="dialer-completed-summary">
+            <IconCheckCircle className="mx-auto mb-3 h-10 w-10 text-ok" />
+            <h3 className="text-base font-semibold text-fg">Queue complete</h3>
+            <p className="mt-1 text-sm text-muted">
+              Worked through all {view.totalCount} leads in {view.session.name}.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Badge tone="ok">{completedCount} completed</Badge>
+              <Badge tone="neutral">{skippedCount} skipped</Badge>
+              {Object.entries(outcomeCounts)
+                .filter(([k]) => k !== "skipped")
+                .map(([label, count]) => (
+                  <Badge key={label} tone="brand">
+                    {label.replace(/_/g, " ")}: {count}
+                  </Badge>
+                ))}
+            </div>
+            <div className="mt-5 flex justify-center gap-2">
+              <Button variant="secondary" onClick={() => setSessionId(null)}>
+                New session
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* Progress Bar */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-muted">
+                <span data-testid="dialer-progress-label" className="tabular-nums">
+                  Lead {activeNumber} of {view.totalCount}
+                </span>
+                <span className="tabular-nums">
+                  {completedCount} done · {skippedCount} skipped · {view.remainingCount} left
+                </span>
+              </div>
+              <Meter
+                value={view.currentIndex}
+                max={Math.max(1, view.totalCount)}
+                label={`Lead ${activeNumber} of ${view.totalCount}`}
+              />
+            </div>
+
+            {pausedLocal && (
+              <div className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-xs text-warn">
+                Session paused at Lead {activeNumber}. Resume when ready or close this window and come back later.
+              </div>
+            )}
+
+            {/* Active 2-Column Dialer Workspace */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {/* Left Column: Current Lead + Handoff + Outcome */}
+              <div className="space-y-4" data-testid="dialer-current-lead">
+                <div className="rounded-xl bg-fill/40 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-semibold text-fg">
+                        {currentContact?.name?.trim() || phoneTarget || currentContact?.email || "Lead"}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {phoneTarget || "No phone"}
+                        {currentContact?.email ? ` · ${currentContact.email}` : ""}
+                      </p>
+                      <p className="mt-0.5 text-xs text-subtle">
+                        Via {humanLeadSource(currentContact?.leadSource || currentContact?.source)}
+                      </p>
+                    </div>
+                    {currentContact?.leadStatus && (
+                      <Badge tone="brand">{humanLeadStage(currentContact.leadStatus)}</Badge>
+                    )}
                   </div>
-                  {currentContact?.leadStatus && (
-                    <Badge tone="brand">{humanLeadStage(currentContact.leadStatus)}</Badge>
-                  )}
+
+                  {/* 1-Tap Handoff Actions */}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {phoneTarget && (
+                      <a
+                        href={`tel:${phoneTarget}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-brand-fg hover:bg-brand-press"
+                        data-testid="dialer-call-handoff"
+                      >
+                        <IconPhone className="h-3.5 w-3.5" />
+                        Call now
+                      </a>
+                    )}
+                    {whatsappHandoffUrl && (
+                      <a
+                        href={whatsappHandoffUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+                        data-testid="dialer-whatsapp-handoff"
+                      >
+                        <IconWhatsapp className="h-3.5 w-3.5 text-ok" />
+                        WhatsApp
+                      </a>
+                    )}
+                    {phoneTarget && (
+                      <a
+                        href={`sms:${phoneTarget}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+                      >
+                        <IconMessageCircle className="h-3.5 w-3.5" />
+                        SMS
+                      </a>
+                    )}
+                    {currentContact?.email && (
+                      <a
+                        href={`mailto:${currentContact.email}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+                      >
+                        <IconMail className="h-3.5 w-3.5" />
+                        Email
+                      </a>
+                    )}
+                  </div>
                 </div>
 
-                {/* 1-Tap Handoff Actions */}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {phoneTarget && (
-                    <a
-                      href={`tel:${phoneTarget}`}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-sm font-medium text-brand-fg hover:bg-brand-press"
-                      data-testid="dialer-call-handoff"
+                {!isMessagingMode ? (
+                  <div className="space-y-3">
+                    <p className="text-[13px] font-semibold text-fg">Call outcome</p>
+                    <div
+                      className="flex flex-wrap gap-1.5"
+                      role="radiogroup"
+                      aria-label="Lead outcome"
                     >
-                      <IconPhone className="h-4 w-4" />
-                      Call now
-                    </a>
-                  )}
-                  {whatsappHandoffUrl && (
-                    <a
-                      href={whatsappHandoffUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-sm font-medium text-fg hover:bg-hover"
-                      data-testid="dialer-whatsapp-handoff"
-                    >
-                      <IconWhatsapp className="h-4 w-4 text-ok" />
-                      WhatsApp
-                    </a>
-                  )}
-                  {phoneTarget && (
-                    <a
-                      href={`sms:${phoneTarget}`}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-fg hover:bg-hover"
-                    >
-                      <IconMessageCircle className="h-4 w-4" />
-                      SMS
-                    </a>
-                  )}
-                  {currentContact?.email && (
-                    <a
-                      href={`mailto:${currentContact.email}`}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-fg hover:bg-hover"
-                    >
-                      <IconMail className="h-4 w-4" />
-                      Email
-                    </a>
-                  )}
-                </div>
+                      {DIALER_OUTCOMES.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={outcome === item.id}
+                          onClick={() => setOutcome(item.id)}
+                          className={cn(
+                            "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-sm:min-h-10",
+                            outcome === item.id
+                              ? "border-brand bg-brand-soft text-brand-hover"
+                              : "border-line bg-surface text-muted hover:text-fg",
+                          )}
+                          data-testid={`dialer-outcome-${item.id}`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
 
-                {/* Template + Tracked Asset selector inside active queue */}
-                <div className="mt-3 grid grid-cols-1 gap-2 border-t border-line pt-3 sm:grid-cols-2">
+                    <Field label="Notes (optional)">
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          rows={2}
+                          placeholder="Quick summary before advancing to next lead..."
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                ) : (
+                  missingTarget && (
+                    <div className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-xs text-warn">
+                      This lead is missing{" "}
+                      {activeModeChannel === "email" ? "an email address" : "a phone number"}. Skip
+                      to continue.
+                    </div>
+                  )
+                )}
+              </div>
+
+              {/* Right Column: Script & Live Personalized Message */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <Select
                     aria-label="Message template"
                     value={templateId}
@@ -762,26 +863,23 @@ export function PowerDialerDrawer({
                 </div>
 
                 {activeModeChannel === "email" && (
-                  <div className="mt-2.5">
-                    <Input
-                      aria-label="Email subject"
-                      value={emailSubject}
-                      onChange={(e) => setEmailSubject(e.target.value)}
-                      placeholder="Email subject"
-                      className="h-8 text-xs"
-                    />
-                  </div>
+                  <Input
+                    aria-label="Email subject"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    placeholder="Email subject"
+                    className="h-8 text-xs"
+                  />
                 )}
 
-                {/* Live @clientName-merged editable preview */}
-                <div className="mt-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wide text-subtle">
-                    <span>
-                      Live merged {isMessagingMode ? "message" : "script"}
-                      {chosenTemplate ? `: ${chosenTemplate.title}` : ""}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-muted">
+                    <span className="font-medium text-fg">
+                      Personalized {isMessagingMode ? "message" : "script"}
+                      {chosenTemplate ? ` · ${chosenTemplate.title}` : ""}
                     </span>
                     {chosenAsset && (
-                      <span className="inline-flex items-center gap-1 font-normal normal-case text-brand-hover">
+                      <span className="inline-flex items-center gap-1 text-brand-hover">
                         <IconFilePdf className="h-3 w-3" />
                         {chosenAsset.title}
                       </span>
@@ -789,118 +887,17 @@ export function PowerDialerDrawer({
                   </div>
                   <Textarea
                     aria-label="Live personalized message"
-                    rows={3}
+                    rows={7}
                     value={activeMessageText}
                     onChange={(e) => setCustomDraft(e.target.value)}
                     className="bg-surface text-[13px]"
                   />
                 </div>
-              </Card>
-
-              {/* Call mode outcome selector OR quick campaign notes */}
-              {!isMessagingMode ? (
-                <Card className="p-4">
-                  <p className="mb-2 text-[13px] font-semibold text-fg">Quick outcome</p>
-                  <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Lead outcome">
-                    {DIALER_OUTCOMES.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={outcome === item.id}
-                        onClick={() => setOutcome(item.id)}
-                        className={cn(
-                          "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-sm:min-h-10",
-                          outcome === item.id
-                            ? "border-brand bg-brand-soft text-brand-hover"
-                            : "border-line bg-surface text-muted hover:text-fg",
-                        )}
-                        data-testid={`dialer-outcome-${item.id}`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <Field label="Notes (optional)">
-                    {(props) => (
-                      <Textarea
-                        {...props}
-                        rows={2}
-                        placeholder="Quick summary before advancing to next lead..."
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                      />
-                    )}
-                  </Field>
-                </Card>
-              ) : (
-                missingTarget && (
-                  <div className="rounded-lg border border-warn/30 bg-warn-soft/50 px-3 py-2 text-xs text-warn">
-                    This lead is missing {activeModeChannel === "email" ? "an email address" : "a phone number"}. Skip to continue.
-                  </div>
-                )
-              )}
+              </div>
             </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        {view && view.status !== "completed" && currentContact && (
-          <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={advanceMutation.isPending || sendAndAdvanceMutation.isPending}
-              onClick={() =>
-                advanceMutation.mutate({
-                  contactId: currentContact.id,
-                  chosenOutcome: "skipped",
-                  noteText: notes,
-                })
-              }
-            >
-              Skip lead
-            </Button>
-            {isMessagingMode ? (
-              <Button
-                variant="primary"
-                disabled={pausedLocal || missingTarget || !activeMessageText.trim()}
-                loading={sendAndAdvanceMutation.isPending}
-                onClick={() =>
-                  sendAndAdvanceMutation.mutate({
-                    contactId: currentContact.id,
-                    sendChannel: activeModeChannel as "whatsapp" | "sms" | "email",
-                    messageBody: activeMessageText,
-                    subject: emailSubject,
-                  })
-                }
-                data-testid="dialer-next-btn"
-              >
-                <IconSend className="h-4 w-4" />
-                Send and Next
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                disabled={pausedLocal}
-                loading={advanceMutation.isPending}
-                onClick={() =>
-                  advanceMutation.mutate({
-                    contactId: currentContact.id,
-                    chosenOutcome: outcome,
-                    noteText: notes,
-                  })
-                }
-                data-testid="dialer-next-btn"
-              >
-                Call and Log Next
-                <IconArrowRight className="h-4 w-4" />
-              </Button>
-            )}
           </div>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

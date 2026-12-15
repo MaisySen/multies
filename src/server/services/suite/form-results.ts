@@ -17,6 +17,8 @@ import { normaliseFields, updateForm, type FormField } from "./forms";
 import { containsText } from "../../lib/like-search";
 import { filesFor } from "../forms-td2/uploads";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
+import { signSubmissionShareToken } from "../forms/analytics";
+import { assertWritable, recordWrite } from "./common";
 
 /** Rows read per page while building a summary or an export. */
 export const RESULTS_PAGE = 500;
@@ -100,7 +102,7 @@ function formatSummaryAnswer(v: unknown): string {
   return String(v);
 }
 
-function present(s: typeof formSubmissions.$inferSelect) {
+function present(s: typeof formSubmissions.$inferSelect, shareToken?: string) {
   return {
     id: s.id,
     answers: JSON.parse(s.data) as Record<string, unknown>,
@@ -117,6 +119,10 @@ function present(s: typeof formSubmissions.$inferSelect) {
     paymentIntentId: s.paymentIntentId ?? null,
     durationMs: s.durationMs ?? null,
     utm: parseJsonRecord<Record<string, string>>(s.utmJson),
+    analyticsMeta: parseJsonRecord<Record<string, string>>(s.analyticsMetaJson),
+    isHuman: s.isHuman !== false,
+    favoritedAt: s.favoritedAt ? s.favoritedAt.toISOString() : null,
+    ...(shareToken ? { shareToken } : {}),
     provenance: "external" as const,
     untrusted: true,
     createdAt: s.createdAt.toISOString(),
@@ -142,11 +148,63 @@ export async function formResponses(deps: Deps, orgId: string, formId: string, q
     deps.db.select().from(formSubmissions).where(w).orderBy(...order).limit(limit).offset(offset),
     deps.db.select({ n: sql<number>`count(*)` }).from(formSubmissions).where(w).get(),
   ]);
+  const responses = await Promise.all(
+    rows.map(async (r) => present(r, await signSubmissionShareToken(deps, orgId, formId, r.id))),
+  );
   return {
     fields: fields.map((f) => ({ id: f.id, label: f.label, type: f.type })),
-    responses: rows.map(present), total: Number(total?.n ?? 0), limit, offset,
+    responses, total: Number(total?.n ?? 0), limit, offset,
     // TD2: each response's files and signatures (names and sizes only; bytes open through the signed in file path).
     ...(featureOn(deps, "formsTd2", orgId) ? { files: await filesFor(deps, orgId, formId, rows.map((r) => r.id)) } : {}),
+  };
+}
+
+export async function getFormResponseDetail(deps: Deps, orgId: string, formId: string, submissionId: string) {
+  await formFor(deps, orgId, formId);
+  const sub = await deps.db
+    .select()
+    .from(formSubmissions)
+    .where(and(eq(formSubmissions.id, submissionId), eq(formSubmissions.formId, formId), eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)))
+    .get();
+  if (!sub) throw notFound("Response");
+  const shareToken = await signSubmissionShareToken(deps, orgId, formId, sub.id);
+  return present(sub, shareToken);
+}
+
+export async function toggleFormResponseFavorite(
+  deps: Deps,
+  actor: SuiteActor,
+  formId: string,
+  submissionId: string,
+  favorited: boolean,
+) {
+  assertWritable(actor);
+  await formFor(deps, actor.orgId, formId);
+  const sub = await deps.db
+    .select({ id: formSubmissions.id })
+    .from(formSubmissions)
+    .where(and(eq(formSubmissions.id, submissionId), eq(formSubmissions.formId, formId), eq(formSubmissions.orgId, actor.orgId), isNull(formSubmissions.deletedAt)))
+    .get();
+  if (!sub) throw notFound("Response");
+
+  const favoritedAt = favorited ? deps.now() : null;
+  await deps.db
+    .update(formSubmissions)
+    .set({ favoritedAt })
+    .where(eq(formSubmissions.id, sub.id));
+
+  await recordWrite(deps, actor, {
+    entityType: "form",
+    entityId: formId,
+    op: "update",
+    verb: favorited ? "form.response_favorited" : "form.response_unfavorited",
+    data: { submissionId: sub.id },
+  });
+
+  return {
+    id: sub.id,
+    favorited,
+    favoritedAt: favoritedAt ? favoritedAt.toISOString() : null,
   };
 }
 

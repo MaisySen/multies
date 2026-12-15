@@ -114,9 +114,20 @@ import {
   updateCrmAutomationSettings,
   upsertLeadStage,
 } from "../services/crm/metadata";
-import { listContactTimelineEvents } from "../services/crm/timeline";
 import {
+  listContactTimelineEvents,
+  updateManualTimelineEvent,
+} from "../services/crm/timeline";
+import {
+  createKeywordRule,
+  deleteKeywordRule,
+  listKeywordRules,
+  updateKeywordRule,
+} from "../services/crm/keyword-rules";
+import {
+  backfillLeadsFromProvider,
   commitContactsImport,
+  getLeadSourcesOAuthStatus,
   ingestExternalAdLead,
   ingestForwardedLeadEmail,
   ingestMetaLeadgenWebhook,
@@ -147,6 +158,7 @@ const IntakeBody = z.object({
   source: z.string().trim().min(1).max(64).default("manual"),
   externalEventId: z.string().trim().min(1).max(200),
   name: z.string().max(200).optional(),
+  displayName: z.string().max(120).nullable().optional(),
   email: z.string().max(320).nullable().optional(),
   phone: z.string().max(40).nullable().optional(),
   defaultCountryCode: z.string().max(6).optional(),
@@ -237,6 +249,65 @@ const ContactActivityBody = z.object({
   kind: z.enum(["note", "meeting", "whatsapp", "call", "email"]),
   summary: z.string().trim().min(1).max(5000),
   followUpAt: z.string().datetime().nullable().optional(),
+});
+
+const PatchLeadContactBody = z.object({
+  name: z.string().max(200).optional(),
+  displayName: z.string().max(120).nullable().optional(),
+  phone: z.string().max(40).nullable().optional(),
+  title: z.string().max(160).nullable().optional(),
+  notes: z.string().max(20_000).optional(),
+});
+
+const PatchTimelineEventBody = z.object({
+  title: z.string().max(200).optional(),
+  summary: z.string().max(5000).optional(),
+  notes: z.string().max(5000).optional(),
+  outcome: z.string().max(80).optional(),
+  durationSec: z.number().int().min(0).max(86_400).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
+
+const KeywordRuleBody = z.object({
+  name: z.string().trim().min(1).max(160),
+  keywords: z.array(z.string().trim().min(1).max(120)).min(1).max(50),
+  matchMode: z.enum(["contains", "exact", "starts_with"]).optional(),
+  templateId: z.string().max(80).nullable().optional(),
+  assetId: z.string().max(80).nullable().optional(),
+  sequenceId: z.string().max(80).nullable().optional(),
+  assignSubteamId: z.string().max(80).nullable().optional(),
+  enabled: z.boolean().optional(),
+});
+
+const UpdateKeywordRuleBody = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
+  keywords: z.array(z.string().trim().min(1).max(120)).min(1).max(50).optional(),
+  matchMode: z.enum(["contains", "exact", "starts_with"]).optional(),
+  templateId: z.string().max(80).nullable().optional(),
+  assetId: z.string().max(80).nullable().optional(),
+  sequenceId: z.string().max(80).nullable().optional(),
+  assignSubteamId: z.string().max(80).nullable().optional(),
+  enabled: z.boolean().optional(),
+});
+
+const BackfillCandidateSchema = z.object({
+  externalEventId: z.string().max(200).optional(),
+  name: z.string().max(200).optional(),
+  displayName: z.string().max(120).nullable().optional(),
+  email: z.string().max(320).nullable().optional(),
+  phone: z.string().max(40).nullable().optional(),
+  notes: z.string().max(20_000).optional(),
+  sourceRef: z.string().max(200).nullable().optional(),
+  receivedAt: z.union([z.number().finite(), z.string().max(80)]).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
+
+const SourcesBackfillBody = z.object({
+  provider: z.enum(["meta", "linkedin", "tiktok", "google_ads"]),
+  pastHours: z.union([z.literal(24), z.literal(72), z.literal(168)]),
+  dryRun: z.boolean().optional(),
+  sampleLeads: z.array(BackfillCandidateSchema).max(500).optional(),
 });
 
 const AssignContactBody = z.object({
@@ -364,7 +435,14 @@ async function queryFilteredLeads(
   if (qText) {
     conds.push(
       containsAny(
-        [contacts.name, contacts.email, contacts.phone, contacts.phoneE164, contacts.notes],
+        [
+          contacts.name,
+          contacts.displayName,
+          contacts.email,
+          contacts.phone,
+          contacts.phoneE164,
+          contacts.notes,
+        ],
         qText,
       ),
     );
@@ -1006,6 +1084,48 @@ export function crmLeadsRoutes(): Hono<AppEnv> {
   app.put("/consents/:id", () => refuseConsentMutation());
   app.patch("/consents/:id", () => refuseConsentMutation());
   app.delete("/consents/:id", () => refuseConsentMutation());
+  app.patch("/contacts/:contactId", async (c) => {
+    const body = await parseBody(c, PatchLeadContactBody);
+    const contactId = c.req.param("contactId");
+    const [existing] = await c.var.deps.db
+      .select()
+      .from(contacts)
+      .where(
+        and(
+          eq(contacts.orgId, c.var.auth.orgId),
+          eq(contacts.id, contactId),
+          isNull(contacts.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!existing) throw notFound("Contact");
+
+    const now = c.var.deps.now();
+    const updates: Partial<typeof contacts.$inferInsert> = {
+      ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+      ...(body.displayName !== undefined
+        ? { displayName: body.displayName?.trim() || null }
+        : {}),
+      ...(body.phone !== undefined ? { phone: body.phone?.trim() || null } : {}),
+      ...(body.title !== undefined ? { title: body.title?.trim() || null } : {}),
+      ...(body.notes !== undefined ? { notes: body.notes } : {}),
+      updatedAt: now,
+      version: existing.version + 1,
+    };
+
+    await c.var.deps.db
+      .update(contacts)
+      .set(updates)
+      .where(and(eq(contacts.orgId, c.var.auth.orgId), eq(contacts.id, contactId)));
+
+    const [updated] = await c.var.deps.db
+      .select()
+      .from(contacts)
+      .where(and(eq(contacts.orgId, c.var.auth.orgId), eq(contacts.id, contactId)))
+      .limit(1);
+
+    return c.json({ contact: presentContact(updated!) });
+  });
   app.get("/contacts/:contactId/timeline", async (c) => {
     const limitRaw = Number(c.req.query("limit"));
     const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(1, limitRaw), 200) : 100;
@@ -1016,6 +1136,62 @@ export function crmLeadsRoutes(): Hono<AppEnv> {
       limit,
     );
     return c.json({ events });
+  });
+  app.patch("/contacts/:contactId/timeline/:eventId", async (c) => {
+    const body = await parseBody(c, PatchTimelineEventBody);
+    const event = await updateManualTimelineEvent(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      contactId: c.req.param("contactId"),
+      eventId: c.req.param("eventId"),
+      actorId: c.var.auth.userId,
+      ...body,
+    });
+    return c.json({ event });
+  });
+  app.get("/keyword-rules", async (c) => {
+    const rules = await listKeywordRules(c.var.deps, c.var.auth.orgId);
+    return c.json({ rules });
+  });
+  app.post("/keyword-rules", async (c) => {
+    const body = await parseBody(c, KeywordRuleBody);
+    const rule = await createKeywordRule(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      ...body,
+    });
+    return c.json({ rule }, 201);
+  });
+  app.patch("/keyword-rules/:id", async (c) => {
+    const body = await parseBody(c, UpdateKeywordRuleBody);
+    const rule = await updateKeywordRule(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      body,
+    );
+    return c.json({ rule });
+  });
+  app.delete("/keyword-rules/:id", async (c) => {
+    const res = await deleteKeywordRule(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.get("/sources/oauth-status", async (c) => {
+    const status = await getLeadSourcesOAuthStatus(c.var.deps, c.var.auth.orgId);
+    return c.json(status);
+  });
+  app.post("/sources/backfill", async (c) => {
+    const body = await parseBody(c, SourcesBackfillBody);
+    const result = await backfillLeadsFromProvider(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      provider: body.provider,
+      pastHours: body.pastHours,
+      dryRun: body.dryRun,
+      sampleLeads: body.sampleLeads,
+    });
+    return c.json(result);
   });
   app.get("/groups", async (c) => {
     const groups = await listGroups(c.var.deps, c.var.auth.orgId);

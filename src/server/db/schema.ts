@@ -1210,6 +1210,8 @@ export const contacts = sqliteTable("contacts", {
   orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   companyId: text("company_id"),
   name: text("name").notNull().default(""),
+  /** Privyr preferred greeting name (e.g. "Jon" vs full name "Dr. Jonathan Smith"). */
+  displayName: text("display_name"),
   email: text("email"),
   phone: text("phone"),
   phoneE164: text("phone_e164"),
@@ -1567,6 +1569,10 @@ export const formSubmissions = sqliteTable("form_submissions", {
   durationMs: integer("duration_ms"),
   utmJson: text("utm_json"),
   pdfToken: text("pdf_token"),
+  /** Forms v3 (0213): 6-dimension visitor analytics JSON, human/bot flag, and favorites pin. */
+  analyticsMetaJson: text("analytics_meta_json"),
+  isHuman: integer("is_human", { mode: "boolean" }).notNull().default(true),
+  favoritedAt: integer("favorited_at", { mode: "timestamp_ms" }),
   deletedAt: ts("deleted_at"),
   createdAt: createdAt(),
 }, (t) => [index("form_submissions_form_idx").on(t.formId, t.createdAt), index("form_submissions_deleted_idx").on(t.orgId, t.formId, t.deletedAt)]);
@@ -5942,6 +5948,8 @@ export const crmTrackedAssets = sqliteTable("crm_tracked_assets", {
   id: text("id").primaryKey(),
   orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   folderId: text("folder_id"),
+  /** Privyr subteam content visibility restriction (null = visible to whole workspace). */
+  subteamId: text("subteam_id"),
   kind: text("kind", { enum: ["pdf", "page", "link"] }).notNull().default("pdf"),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
@@ -6039,3 +6047,149 @@ export const crmDialerSessions = sqliteTable("crm_dialer_sessions", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 }, (t) => [index("crm_dialer_sessions_user_idx").on(t.orgId, t.userId, t.status)]);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Forms & CRM v3 Complete Parity (0213): Keyword Rules, WABA Campaigns, AI Qualifier, Brand Kits, Comments, Integrations
+// ---------------------------------------------------------------------------------------------------------------
+export const crmInboundKeywordRules = sqliteTable("crm_inbound_keyword_rules", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  keywordsJson: text("keywords_json").notNull().default("[]"),
+  matchMode: text("match_mode", { enum: ["contains", "exact", "starts_with"] }).notNull().default("contains"),
+  templateId: text("template_id"),
+  assetId: text("asset_id"),
+  sequenceId: text("sequence_id"),
+  assignSubteamId: text("assign_subteam_id"),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  hitCount: integer("hit_count").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("crm_inbound_keyword_rules_org_idx").on(t.orgId, t.enabled)]);
+
+export const crmWhatsappCampaigns = sqliteTable("crm_whatsapp_campaigns", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  channel: text("channel", { enum: ["whatsapp_cloud", "whatsapp_link", "email", "sms"] }).notNull().default("whatsapp_cloud"),
+  templateId: text("template_id"),
+  metaTemplateName: text("meta_template_name"),
+  bodyTemplate: text("body_template").notNull().default(""),
+  assetId: text("asset_id"),
+  status: text("status", { enum: ["draft", "scheduled", "sending", "completed", "cancelled"] }).notNull().default("draft"),
+  scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
+  startedAt: integer("started_at", { mode: "timestamp_ms" }),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+  totalRecipients: integer("total_recipients").notNull().default(0),
+  sentCount: integer("sent_count").notNull().default(0),
+  deliveredCount: integer("delivered_count").notNull().default(0),
+  readCount: integer("read_count").notNull().default(0),
+  repliedCount: integer("replied_count").notNull().default(0),
+  failedCount: integer("failed_count").notNull().default(0),
+  createdBy: text("created_by"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("crm_whatsapp_campaigns_org_idx").on(t.orgId, t.status, t.createdAt)]);
+
+export const crmWhatsappCampaignRecipients = sqliteTable("crm_whatsapp_campaign_recipients", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  campaignId: text("campaign_id").notNull().references(() => crmWhatsappCampaigns.id, { onDelete: "cascade" }),
+  contactId: text("contact_id"),
+  phoneE164: text("phone_e164").notNull(),
+  displayName: text("display_name").notNull().default(""),
+  status: text("status", { enum: ["queued", "sent", "delivered", "read", "replied", "failed", "skipped_consent"] }).notNull().default("queued"),
+  outboundRequestId: text("outbound_request_id"),
+  error: text("error"),
+  sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+  deliveredAt: integer("delivered_at", { mode: "timestamp_ms" }),
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+  repliedAt: integer("replied_at", { mode: "timestamp_ms" }),
+}, (t) => [
+  index("crm_wa_campaign_recip_idx").on(t.campaignId, t.status),
+  index("crm_wa_campaign_recip_org_idx").on(t.orgId, t.contactId),
+]);
+
+export const crmAiQualifierSessions = sqliteTable("crm_ai_qualifier_sessions", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  contactId: text("contact_id").notNull(),
+  channel: text("channel", { enum: ["whatsapp", "email", "web"] }).notNull().default("whatsapp"),
+  status: text("status", { enum: ["active", "handed_over", "completed", "budget_exhausted"] }).notNull().default("active"),
+  intentScore: integer("intent_score").notNull().default(0),
+  intentLabel: text("intent_label", { enum: ["unknown", "low", "medium", "high"] }).notNull().default("unknown"),
+  turnsUsed: integer("turns_used").notNull().default(0),
+  maxTurns: integer("max_turns").notNull().default(6),
+  answersJson: text("answers_json").notNull().default("{}"),
+  handoverReason: text("handover_reason"),
+  handedOverAt: integer("handed_over_at", { mode: "timestamp_ms" }),
+  assignedToUserId: text("assigned_to_user_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("crm_ai_qual_sessions_org_idx").on(t.orgId, t.contactId, t.status)]);
+
+export const crmAiQualifierMessages = sqliteTable("crm_ai_qualifier_messages", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").notNull().references(() => crmAiQualifierSessions.id, { onDelete: "cascade" }),
+  role: text("role", { enum: ["assistant", "lead", "human_rep", "system"] }).notNull(),
+  content: text("content").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("crm_ai_qual_messages_sess_idx").on(t.sessionId, t.createdAt)]);
+
+export const workspaceBrandKits = sqliteTable("workspace_brand_kits", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sourceUrl: text("source_url"),
+  logoUrl: text("logo_url"),
+  primaryColor: text("primary_color").notNull().default("#2563eb"),
+  bgColor: text("bg_color").notNull().default("#f8fafc"),
+  cardColor: text("card_color").notNull().default("#ffffff"),
+  textColor: text("text_color").notNull().default("#0f172a"),
+  fontFamily: text("font_family").notNull().default("Inter, system-ui, sans-serif"),
+  buttonStyle: text("button_style").notNull().default("rounded"),
+  isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("workspace_brand_kits_org_idx").on(t.orgId, t.isDefault)]);
+
+export const formBlockComments = sqliteTable("form_block_comments", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  formId: text("form_id").notNull().references(() => forms.id, { onDelete: "cascade" }),
+  blockId: text("block_id").notNull(),
+  authorUserId: text("author_user_id"),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull(),
+  resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+  resolvedBy: text("resolved_by"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("form_block_comments_form_idx").on(t.orgId, t.formId, t.blockId)]);
+
+export const formIntegrations = sqliteTable("form_integrations", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  formId: text("form_id").notNull().references(() => forms.id, { onDelete: "cascade" }),
+  provider: text("provider", { enum: ["google_sheets", "google_drive", "notion", "slack", "discord", "airtable", "hubspot", "linear"] }).notNull(),
+  connectedAccountId: text("connected_account_id"),
+  configJson: text("config_json").notNull().default("{}"),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  lastSyncedAt: integer("last_synced_at", { mode: "timestamp_ms" }),
+  lastError: text("last_error"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("form_integrations_form_idx").on(t.orgId, t.formId, t.enabled)]);
+
+export const formPartialReminders = sqliteTable("form_partial_reminders", {
+  id: text("id").primaryKey(),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  formId: text("form_id").notNull().references(() => forms.id, { onDelete: "cascade" }),
+  partialId: text("partial_id").notNull(),
+  email: text("email").notNull(),
+  resumeUrl: text("resume_url").notNull(),
+  status: text("status", { enum: ["scheduled", "sent", "cancelled", "failed"] }).notNull().default("scheduled"),
+  scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }).notNull(),
+  sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [index("form_partial_reminders_due_idx").on(t.status, t.scheduledAt)]);

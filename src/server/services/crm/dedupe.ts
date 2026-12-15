@@ -41,6 +41,7 @@ export async function runDeterministicDedupe(
     phoneE164: string | null;
     email: string | null;
     name?: string;
+    displayName?: string | null;
     notes?: string;
   },
 ): Promise<DedupeResult> {
@@ -78,6 +79,10 @@ export async function runDeterministicDedupe(
       const incomingName = input.name?.trim();
       if (!matched.name.trim() && incomingName) {
         enrich.name = incomingName;
+      }
+      const incomingDisplayName = input.displayName?.trim();
+      if (!matched.displayName?.trim() && incomingDisplayName) {
+        enrich.displayName = incomingDisplayName;
       }
       if (!matched.email && normalizedEmail) {
         const [emailOwner] = await deps.db
@@ -392,6 +397,9 @@ export async function resolveDedupeReview(
     const enrich: Partial<typeof contacts.$inferInsert> = {};
     if (!matched.name.trim() && incoming.name.trim()) {
       enrich.name = incoming.name.trim();
+    }
+    if (!matched.displayName?.trim() && incoming.displayName?.trim()) {
+      enrich.displayName = incoming.displayName.trim();
     }
     if (!matched.phone && incoming.phone) {
       enrich.phone = incoming.phone;

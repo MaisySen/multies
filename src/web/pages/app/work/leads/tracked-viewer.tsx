@@ -3,7 +3,7 @@ import { useParams } from "react-router";
 import { randomUuid } from "@/shared/random";
 import { initials } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
-import { Avatar, Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
+import { Avatar, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -84,8 +84,10 @@ function safeHttpUrl(raw: string | null | undefined): string | null {
 
 function extractYouTubeVideoId(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
   try {
-    const parsed = new URL(raw.trim());
+    const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
     let id: string | null = null;
     if (host === "youtu.be") {
@@ -95,6 +97,8 @@ function extractYouTubeVideoId(raw: string | null | undefined): string | null {
         id = parsed.pathname.split("/embed/")[1]?.split("/")[0] ?? null;
       } else if (parsed.pathname.startsWith("/shorts/")) {
         id = parsed.pathname.split("/shorts/")[1]?.split("/")[0] ?? null;
+      } else if (parsed.pathname.startsWith("/live/")) {
+        id = parsed.pathname.split("/live/")[1]?.split("/")[0] ?? null;
       } else {
         id = parsed.searchParams.get("v");
       }
@@ -105,7 +109,13 @@ function extractYouTubeVideoId(raw: string | null | undefined): string | null {
   }
 }
 
-function StickyRepCardFooter({ repCard, title }: { repCard?: TrackedRepCard; title: string }) {
+function RefinedRepBusinessCardFooter({
+  repCard,
+  title,
+}: {
+  repCard?: TrackedRepCard;
+  title: string;
+}) {
   if (!repCard || (!repCard.name && !repCard.workspaceName)) return null;
   const waUrl = buildWhatsAppUrl(
     repCard.phone,
@@ -114,11 +124,11 @@ function StickyRepCardFooter({ repCard, title }: { repCard?: TrackedRepCard; tit
 
   return (
     <footer
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-elevated/95 backdrop-blur-md"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-4 pt-2"
       data-testid="tracked-viewer-rep-footer"
     >
-      <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="pointer-events-auto mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl bg-elevated/95 px-5 py-3 shadow-pop ring-1 ring-line backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-3">
           {repCard.avatarUrl ? (
             <img
               src={repCard.avatarUrl}
@@ -126,10 +136,13 @@ function StickyRepCardFooter({ repCard, title }: { repCard?: TrackedRepCard; tit
               className="h-9 w-9 shrink-0 rounded-full object-cover"
             />
           ) : (
-            <Avatar label={initials(repCard.name || repCard.workspaceName || "Rep")} className="h-9 w-9" />
+            <Avatar
+              label={initials(repCard.name || repCard.workspaceName || "Rep")}
+              className="h-9 w-9"
+            />
           )}
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-fg">{repCard.name}</p>
+            <p className="truncate text-[13.5px] font-semibold text-fg">{repCard.name}</p>
             {repCard.workspaceName && (
               <p className="truncate text-xs text-muted">{repCard.workspaceName}</p>
             )}
@@ -142,16 +155,16 @@ function StickyRepCardFooter({ repCard, title }: { repCard?: TrackedRepCard; tit
               href={waUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ok px-3.5 text-xs font-semibold text-white hover:opacity-90"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ok px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
             >
-              <IconWhatsapp className="h-4 w-4" />
+              <IconWhatsapp className="h-3.5 w-3.5" />
               WhatsApp
             </a>
           )}
           {repCard.phone && (
             <a
               href={`tel:${repCard.phone}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg transition-colors hover:bg-hover"
             >
               <IconPhone className="h-3.5 w-3.5" />
               Call
@@ -160,7 +173,7 @@ function StickyRepCardFooter({ repCard, title }: { repCard?: TrackedRepCard; tit
           {repCard.email && (
             <a
               href={`mailto:${repCard.email}?subject=${encodeURIComponent(`Re: ${title}`)}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg transition-colors hover:bg-hover"
             >
               <IconMail className="h-3.5 w-3.5" />
               Email
@@ -242,13 +255,11 @@ export function TrackedContentPublicPage() {
     [postBeacon],
   );
 
-  // Update document title for public tracked content view
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.title = payload?.title ? `${payload.title} | Multies` : "Tracked Document | Multies";
   }, [payload?.title]);
 
-  // 1. Fetch public tracked payload
   useEffect(() => {
     if (!token) {
       setError("Missing tracked content token.");
@@ -293,7 +304,6 @@ export function TrackedContentPublicPage() {
     };
   }, [token]);
 
-  // 2. Periodic dwell beacon + visibility/pagehide flush for PDF and micro-page views
   useEffect(() => {
     if (!payload || payload.kind === "link") return;
 
@@ -327,7 +337,6 @@ export function TrackedContentPublicPage() {
     };
   }, [payload, flushCurrentPageDwell]);
 
-  // 3. External link redirect handling
   const safeRedirectUrl = useMemo(() => safeHttpUrl(payload?.externalUrl), [payload?.externalUrl]);
 
   useEffect(() => {
@@ -339,7 +348,6 @@ export function TrackedContentPublicPage() {
     return () => window.clearTimeout(timer);
   }, [payload, safeRedirectUrl, postBeacon]);
 
-  // 4. Resolve PDF or uploaded Image source URL (supports R2 fileUrl!)
   const isUploadedImage = Boolean(payload?.mimeType?.toLowerCase().startsWith("image/"));
   const fileSourceUrl = useMemo(() => {
     if (!payload || payload.kind !== "pdf") return null;
@@ -390,7 +398,6 @@ export function TrackedContentPublicPage() {
     };
   }, [payload, fileSourceUrl, isUploadedImage]);
 
-  // 5. Render current PDF page onto canvas
   useEffect(() => {
     if (!pdfDoc || !canvasRef.current) return;
     let cancelled = false;
@@ -434,7 +441,6 @@ export function TrackedContentPublicPage() {
     [totalPages, flushCurrentPageDwell],
   );
 
-  // Keyboard navigation for PDF viewer
   useEffect(() => {
     if (!payload || payload.kind !== "pdf" || isUploadedImage) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -450,16 +456,16 @@ export function TrackedContentPublicPage() {
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-10" data-testid="tracked-viewer-loading">
-        <Skeleton className="mb-4 h-12" />
-        <Skeleton className="h-[60vh]" />
+      <main className="mx-auto max-w-3xl px-6 py-14" data-testid="tracked-viewer-loading">
+        <Skeleton className="mb-6 h-10 w-2/3" />
+        <Skeleton className="h-[60vh] rounded-2xl" />
       </main>
     );
   }
 
   if (error || !payload) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16" data-testid="tracked-viewer-error">
+      <main className="mx-auto max-w-xl px-6 py-20" data-testid="tracked-viewer-error">
         <Card>
           <EmptyState
             icon={<IconWarning />}
@@ -475,14 +481,17 @@ export function TrackedContentPublicPage() {
   // External link redirect screen
   if (payload.kind === "link") {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16 pb-28" data-testid="tracked-viewer-redirect">
-        <Card className="p-8 text-center">
-          <h1 className="text-lg font-semibold text-fg">{payload.title}</h1>
+      <main
+        className="mx-auto max-w-xl px-6 py-20 pb-32"
+        data-testid="tracked-viewer-redirect"
+      >
+        <div className="rounded-2xl bg-surface p-10 text-center shadow-[var(--ds-shadow-card,0_0_0_1px_var(--color-line))]">
+          <h1 className="text-xl font-semibold tracking-tight text-fg">{payload.title}</h1>
           {payload.description && (
-            <p className="mt-2 text-sm text-muted">{payload.description}</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted">{payload.description}</p>
           )}
           {safeRedirectUrl ? (
-            <div className="mt-5 space-y-3">
+            <div className="mt-6 space-y-3">
               <p className="text-xs text-subtle">Redirecting you now...</p>
               <a
                 href={safeRedirectUrl}
@@ -496,271 +505,328 @@ export function TrackedContentPublicPage() {
           ) : (
             <p className="mt-4 text-sm text-bad">Destination link is invalid.</p>
           )}
-        </Card>
-        <StickyRepCardFooter repCard={payload.repCard} title={payload.title} />
+        </div>
+        <RefinedRepBusinessCardFooter repCard={payload.repCard} title={payload.title} />
       </main>
     );
   }
 
-  // Personalized Dynamic Micro-Page view (heading, paragraph, image, youtube, map, button)
+  // Calm Experience-Mode Personalized Micro-Page
   if (payload.kind === "page") {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-10 pb-28" data-testid="tracked-viewer-micropage">
-        <Card className="p-6 sm:p-10">
-          <header className="border-b border-line pb-5">
+      <div className="min-h-screen bg-bg" data-testid="tracked-viewer-micropage">
+        {/* Clean minimal top title bar */}
+        <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-6 py-3.5">
+            <span className="truncate text-sm font-medium text-fg">
+              {payload.repCard?.workspaceName || payload.title}
+            </span>
             {payload.contactName && (
-              <Badge tone="brand" className="mb-3">
+              <span className="shrink-0 text-xs text-muted">
                 Prepared for {payload.contactName}
-              </Badge>
+              </span>
             )}
-            <h1 className="text-2xl font-semibold tracking-tight text-fg">{payload.title}</h1>
-            {payload.description && (
-              <p className="mt-2 text-sm leading-relaxed text-muted">{payload.description}</p>
-            )}
-          </header>
+          </div>
+        </header>
 
-          <div className="mt-6 space-y-5">
-            {payload.pageBlocks.map((block, idx) => {
-              const type = typeof block.type === "string" ? block.type : "paragraph";
-              const text = typeof block.text === "string" ? block.text : "";
-              const rawUrl = typeof block.url === "string" ? block.url : null;
-              const url = safeHttpUrl(rawUrl);
+        <main className="mx-auto max-w-2xl px-6 py-12 pb-36">
+          <article className="space-y-8">
+            <div className="space-y-3 border-b border-line pb-8">
+              <h1 className="text-3xl font-semibold leading-tight tracking-[-0.025em] text-fg">
+                {payload.title}
+              </h1>
+              {payload.description && (
+                <p className="text-base leading-relaxed text-muted">{payload.description}</p>
+              )}
+            </div>
 
-              if (type === "heading") {
-                return (
-                  <h2 key={idx} className="text-lg font-semibold text-fg">
-                    {text}
-                  </h2>
-                );
-              }
-              if (type === "cta" || type === "button") {
-                return url ? (
-                  <div key={idx} className="pt-1">
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-medium text-brand-fg hover:bg-brand-press"
+            <div className="space-y-6">
+              {payload.pageBlocks.map((block, idx) => {
+                const type = typeof block.type === "string" ? block.type : "paragraph";
+                const text = typeof block.text === "string" ? block.text : "";
+                const rawUrl = typeof block.url === "string" ? block.url : null;
+                const url = safeHttpUrl(rawUrl);
+
+                if (type === "heading") {
+                  return (
+                    <h2
+                      key={idx}
+                      className="pt-2 text-xl font-semibold tracking-[-0.015em] text-fg"
                     >
-                      {text || "Continue"}
-                      <IconExternalLink className="h-4 w-4" />
-                    </a>
-                  </div>
-                ) : null;
-              }
-              if (type === "image" && url) {
-                return (
-                  <figure key={idx} className="overflow-hidden rounded-xl border border-line">
-                    <img
-                      src={url}
-                      alt={text || payload.title}
-                      className="max-h-[480px] w-full object-cover"
-                    />
-                    {text && (
-                      <figcaption className="px-3 py-2 text-xs text-muted">{text}</figcaption>
-                    )}
-                  </figure>
-                );
-              }
-              if (type === "youtube") {
-                const videoId = extractYouTubeVideoId(rawUrl);
-                if (!videoId) return null;
-                return (
-                  <div key={idx} className="space-y-1.5">
-                    <div className="aspect-video overflow-hidden rounded-xl border border-line bg-black">
-                      <iframe
-                        src={`https://www.youtube-nocookie.com/embed/${videoId}`}
-                        title={text || "Video presentation"}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        className="h-full w-full"
-                      />
-                    </div>
-                    {text && <p className="text-xs text-muted">{text}</p>}
-                  </div>
-                );
-              }
-              if (type === "map") {
-                const mapHref =
-                  url ||
-                  (text.trim()
-                    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text.trim())}`
-                    : null);
-                return (
-                  <div
-                    key={idx}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-fill/35 p-4"
-                  >
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <IconMapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand-hover" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-subtle">
-                          Location
-                        </p>
-                        <p className="text-sm font-medium text-fg">
-                          {text || "View location on map"}
-                        </p>
-                      </div>
-                    </div>
-                    {mapHref && (
+                      {text}
+                    </h2>
+                  );
+                }
+                if (type === "cta" || type === "button") {
+                  return url ? (
+                    <div key={idx} className="pt-2">
                       <a
-                        href={mapHref}
+                        href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-fg hover:bg-hover"
+                        className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-medium text-brand-fg transition-colors hover:bg-brand-press"
                       >
-                        <IconExternalLink className="h-3.5 w-3.5" />
-                        Open in Google Maps
+                        {text || "Continue"}
+                        <IconExternalLink className="h-4 w-4" />
                       </a>
-                    )}
-                  </div>
+                    </div>
+                  ) : null;
+                }
+                if (type === "image" && url) {
+                  return (
+                    <figure key={idx} className="overflow-hidden rounded-2xl bg-fill/35">
+                      <img
+                        src={url}
+                        alt={text || payload.title}
+                        className="max-h-[520px] w-full object-cover"
+                      />
+                      {text && (
+                        <figcaption className="px-4 py-2.5 text-xs text-muted">{text}</figcaption>
+                      )}
+                    </figure>
+                  );
+                }
+                if (type === "youtube") {
+                  const ytSource =
+                    (typeof block.videoId === "string" && block.videoId) ||
+                    (typeof block.embedUrl === "string" && block.embedUrl) ||
+                    (typeof block.watchUrl === "string" && block.watchUrl) ||
+                    rawUrl;
+                  const videoId = extractYouTubeVideoId(ytSource);
+                  if (!videoId) return null;
+                  const caption =
+                    (typeof block.title === "string" && block.title.trim()) ||
+                    (typeof block.caption === "string" && block.caption.trim()) ||
+                    text;
+                  return (
+                    <div key={idx} className="space-y-2" data-testid={`micropage-youtube-${idx}`}>
+                      <div className="aspect-video overflow-hidden rounded-2xl bg-black">
+                        <iframe
+                          src={`https://www.youtube-nocookie.com/embed/${videoId}`}
+                          title={caption || "Video presentation"}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="h-full w-full border-0"
+                        />
+                      </div>
+                      {caption && <p className="text-xs text-muted">{caption}</p>}
+                    </div>
+                  );
+                }
+                if (type === "map") {
+                  const address =
+                    (typeof block.address === "string" && block.address.trim()) || text.trim();
+                  const label =
+                    (typeof block.label === "string" && block.label.trim()) ||
+                    text.trim() ||
+                    address;
+                  const mapHref =
+                    safeHttpUrl(
+                      typeof block.googleMapsUrl === "string" ? block.googleMapsUrl : null,
+                    ) ||
+                    url ||
+                    (address
+                      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
+                      : null);
+                  const mapEmbedUrl =
+                    safeHttpUrl(typeof block.embedUrl === "string" ? block.embedUrl : null) ||
+                    (address
+                      ? `https://maps.google.com/maps?q=${encodeURIComponent(address)}&z=15&output=embed`
+                      : null);
+                  return (
+                    <div
+                      key={idx}
+                      className="overflow-hidden rounded-2xl bg-fill/45"
+                      data-testid={`micropage-map-${idx}`}
+                    >
+                      {mapEmbedUrl && (
+                        <iframe
+                          src={mapEmbedUrl}
+                          title={label || "Location map"}
+                          loading="lazy"
+                          referrerPolicy="no-referrer-when-downgrade"
+                          className="h-56 w-full border-0"
+                        />
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <IconMapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand-hover" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-muted">Location</p>
+                            <p className="mt-0.5 text-sm font-medium text-fg">
+                              {label || "View location on map"}
+                            </p>
+                            {address && label && address !== label && (
+                              <p className="mt-0.5 text-xs text-muted">{address}</p>
+                            )}
+                          </div>
+                        </div>
+                        {mapHref && (
+                          <a
+                            href={mapHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 text-xs font-medium text-fg hover:bg-hover"
+                          >
+                            <IconExternalLink className="h-3.5 w-3.5" />
+                            Open in Maps
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+                if (type === "divider") {
+                  return <hr key={idx} className="border-line" />;
+                }
+                return (
+                  <p
+                    key={idx}
+                    className="whitespace-pre-wrap text-[15.5px] leading-[1.7] text-fg/90"
+                  >
+                    {text}
+                  </p>
                 );
-              }
-              if (type === "divider") {
-                return <hr key={idx} className="border-line" />;
-              }
-              return (
-                <p
-                  key={idx}
-                  className="whitespace-pre-wrap text-[15px] leading-relaxed text-fg/90"
-                >
-                  {text}
-                </p>
-              );
-            })}
-          </div>
-        </Card>
+              })}
+            </div>
+          </article>
+        </main>
 
-        <StickyRepCardFooter repCard={payload.repCard} title={payload.title} />
-      </main>
+        <RefinedRepBusinessCardFooter repCard={payload.repCard} title={payload.title} />
+      </div>
     );
   }
 
   // Interactive PDF or Uploaded Image File Viewer
   return (
-    <main className="mx-auto max-w-5xl px-4 py-6 pb-28" data-testid="tracked-viewer-pdf">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <IconFilePdf className="h-5 w-5 shrink-0 text-brand-hover" />
-            <h1 className="truncate text-lg font-semibold text-fg">{payload.title}</h1>
+    <div className="min-h-screen bg-bg" data-testid="tracked-viewer-pdf">
+      {/* Clean top title bar */}
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <IconFilePdf className="h-4 w-4 shrink-0 text-brand-hover" />
+              <h1 className="truncate text-[15px] font-semibold text-fg">{payload.title}</h1>
+            </div>
+            {payload.description && (
+              <p className="mt-0.5 truncate text-xs text-muted">{payload.description}</p>
+            )}
           </div>
-          {payload.description && (
-            <p className="mt-0.5 text-xs text-muted">{payload.description}</p>
-          )}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {!isUploadedImage && (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={currentPage <= 1}
-                onClick={() => goToPage(currentPage - 1)}
-                data-testid="pdf-prev-page"
-              >
-                <IconArrowLeft className="h-4 w-4" />
-                Prev
-              </Button>
-              <span
-                className="min-w-[96px] text-center text-xs font-medium tabular-nums text-fg"
-                data-testid="pdf-page-indicator"
-              >
-                Page {currentPage} of {totalPages}
-              </span>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={currentPage >= totalPages}
-                onClick={() => goToPage(currentPage + 1)}
-                data-testid="pdf-next-page"
-              >
-                Next
-                <IconArrowRight className="h-4 w-4" />
-              </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isUploadedImage && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={currentPage <= 1}
+                  onClick={() => goToPage(currentPage - 1)}
+                  data-testid="pdf-prev-page"
+                >
+                  <IconArrowLeft className="h-3.5 w-3.5" />
+                  Prev
+                </Button>
+                <span
+                  className="min-w-[88px] text-center text-xs font-medium tabular-nums text-fg"
+                  data-testid="pdf-page-indicator"
+                >
+                  Page {currentPage} of {totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => goToPage(currentPage + 1)}
+                  data-testid="pdf-next-page"
+                >
+                  Next
+                  <IconArrowRight className="h-3.5 w-3.5" />
+                </Button>
 
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  setScale((s) => Math.max(0.7, Math.round((s - 0.15) * 100) / 100))
-                }
-                aria-label="Zoom out"
-              >
-                -
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  setScale((s) => Math.min(2.2, Math.round((s + 0.15) * 100) / 100))
-                }
-                aria-label="Zoom in"
-              >
-                +
-              </Button>
-            </>
-          )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setScale((s) => Math.max(0.7, Math.round((s - 0.15) * 100) / 100))
+                  }
+                  aria-label="Zoom out"
+                >
+                  -
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setScale((s) => Math.min(2.2, Math.round((s + 0.15) * 100) / 100))
+                  }
+                  aria-label="Zoom in"
+                >
+                  +
+                </Button>
+              </>
+            )}
 
-          {fileSourceUrl && (
-            <a
-              href={fileSourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-xs font-medium text-fg hover:bg-hover"
-            >
-              <IconDownload className="h-3.5 w-3.5" />
-              {isUploadedImage ? "Download Image" : "Download PDF"}
-            </a>
-          )}
-        </div>
-      </div>
-
-      <Card className="flex min-h-[65vh] flex-col items-center justify-center overflow-auto bg-fill/40 p-4">
-        {isUploadedImage && fileSourceUrl ? (
-          <img
-            src={fileSourceUrl}
-            alt={payload.title}
-            className="max-h-[75vh] max-w-full rounded-lg shadow-sm"
-          />
-        ) : pdfError ? (
-          <div className="max-w-md space-y-3 text-center">
-            <IconFilePdf className="mx-auto h-10 w-10 text-muted" />
-            <p className="text-sm font-medium text-fg">{payload.fileName || payload.title}</p>
-            <p className="text-xs text-muted">{pdfError}</p>
             {fileSourceUrl && (
               <a
                 href={fileSourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
               >
-                <IconExternalLink className="h-4 w-4" />
-                Open PDF
+                <IconDownload className="h-3.5 w-3.5" />
+                {isUploadedImage ? "Download Image" : "Download PDF"}
               </a>
             )}
           </div>
-        ) : !fileSourceUrl ? (
-          <div className="space-y-2 text-center">
-            <IconFilePdf className="mx-auto h-10 w-10 text-brand-hover" />
-            <p className="text-sm font-semibold text-fg">
-              {payload.fileName || payload.title} (Page {currentPage} of {totalPages})
-            </p>
-            <p className="text-xs text-muted">
-              Use Previous and Next controls to navigate pages.
-            </p>
-          </div>
-        ) : (
-          <canvas
-            ref={canvasRef}
-            aria-label={`${payload.title} page ${currentPage} of ${totalPages}`}
-            className="max-w-full rounded-md bg-white shadow-sm"
-          />
-        )}
-      </Card>
+        </div>
+      </header>
 
-      <StickyRepCardFooter repCard={payload.repCard} title={payload.title} />
-    </main>
+      <main className="mx-auto max-w-5xl px-6 py-8 pb-32">
+        <div className="flex min-h-[68vh] flex-col items-center justify-center overflow-auto rounded-2xl bg-fill/40 p-6 sm:p-8">
+          {isUploadedImage && fileSourceUrl ? (
+            <img
+              src={fileSourceUrl}
+              alt={payload.title}
+              className="max-h-[75vh] max-w-full rounded-xl shadow-card"
+            />
+          ) : pdfError ? (
+            <div className="max-w-md space-y-3 text-center">
+              <IconFilePdf className="mx-auto h-10 w-10 text-muted" />
+              <p className="text-sm font-medium text-fg">{payload.fileName || payload.title}</p>
+              <p className="text-xs text-muted">{pdfError}</p>
+              {fileSourceUrl && (
+                <a
+                  href={fileSourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press"
+                >
+                  <IconExternalLink className="h-4 w-4" />
+                  Open PDF
+                </a>
+              )}
+            </div>
+          ) : !fileSourceUrl ? (
+            <div className="space-y-2 text-center">
+              <IconFilePdf className="mx-auto h-10 w-10 text-brand-hover" />
+              <p className="text-sm font-semibold text-fg">
+                {payload.fileName || payload.title} (Page {currentPage} of {totalPages})
+              </p>
+              <p className="text-xs text-muted">
+                Use Previous and Next controls to navigate pages.
+              </p>
+            </div>
+          ) : (
+            <canvas
+              ref={canvasRef}
+              aria-label={`${payload.title} page ${currentPage} of ${totalPages}`}
+              className="max-w-full rounded-lg bg-white shadow-card"
+            />
+          )}
+        </div>
+      </main>
+
+      <RefinedRepBusinessCardFooter repCard={payload.repCard} title={payload.title} />
+    </div>
   );
 }

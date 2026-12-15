@@ -2,13 +2,14 @@
  * Forms Engine v2 submission notifications (owner + respondent receipts via jobs.ts)
  * and stateless HMAC-signed email OTP verification.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, or } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { members, users } from "../../db/schema";
+import { formPartialReminders, forms, members, users } from "../../db/schema";
 import { hmacSha256Hex, randomBytes, randomToken, safeEqual, toB64, tryFromB64 } from "../../lib/crypto";
 import { badRequest } from "../../lib/errors";
 import { enqueue, registerJob } from "../jobs";
 import { sendSystemEmail } from "../system-mail";
+import { sortableId } from "../suite/common";
 import {
   fillRecall,
   isInputBlock,
@@ -226,6 +227,162 @@ export function registerFormNotificationJob(): void {
       template: "form-notification",
     }).catch(() => undefined);
   });
+
+  registerJob("form.partial_reminder_sweep", async (deps, rawPayload) => {
+    const p = (rawPayload && typeof rawPayload === "object" ? rawPayload : {}) as { limit?: number };
+    await processDuePartialFormReminders(deps, typeof p.limit === "number" ? p.limit : 50);
+  });
+}
+
+/* ---------- Abandoned-Form Partial Completion Reminders (Forms v3) ---------- */
+
+export async function schedulePartialFormReminder(
+  deps: Deps,
+  input: {
+    orgId: string;
+    formId: string;
+    partialId: string;
+    email: string;
+    resumeUrl: string;
+    delayMinutes: number;
+  },
+): Promise<{ id: string; scheduledAt: string } | null> {
+  const cleanEmail = String(input.email ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(cleanEmail)) return null;
+  const delayMinutes = Math.max(1, Math.min(10_080, Math.round(input.delayMinutes)));
+  const now = deps.now();
+  const scheduledAt = new Date(now.getTime() + delayMinutes * 60_000);
+
+  const existing = await deps.db
+    .select({ id: formPartialReminders.id })
+    .from(formPartialReminders)
+    .where(
+      and(
+        eq(formPartialReminders.orgId, input.orgId),
+        eq(formPartialReminders.formId, input.formId),
+        eq(formPartialReminders.partialId, input.partialId),
+        eq(formPartialReminders.status, "scheduled"),
+      ),
+    )
+    .get();
+
+  if (existing) {
+    await deps.db
+      .update(formPartialReminders)
+      .set({
+        email: cleanEmail,
+        resumeUrl: input.resumeUrl.slice(0, 1000),
+        scheduledAt,
+      })
+      .where(eq(formPartialReminders.id, existing.id));
+    return { id: existing.id, scheduledAt: scheduledAt.toISOString() };
+  }
+
+  const id = sortableId("fpr", now.getTime());
+  await deps.db.insert(formPartialReminders).values({
+    id,
+    orgId: input.orgId,
+    formId: input.formId,
+    partialId: input.partialId,
+    email: cleanEmail,
+    resumeUrl: input.resumeUrl.slice(0, 1000),
+    status: "scheduled",
+    scheduledAt,
+    sentAt: null,
+    createdAt: now,
+  });
+
+  return { id, scheduledAt: scheduledAt.toISOString() };
+}
+
+export async function cancelPartialFormReminders(
+  deps: Deps,
+  input: { formId: string; partialId?: string | null; email?: string | null },
+): Promise<number> {
+  const matchers = [];
+  if (input.partialId && input.partialId.trim()) {
+    matchers.push(eq(formPartialReminders.partialId, input.partialId.trim()));
+  }
+  const cleanEmail = input.email?.trim().toLowerCase();
+  if (cleanEmail && EMAIL_RE.test(cleanEmail)) {
+    matchers.push(eq(formPartialReminders.email, cleanEmail));
+  }
+  if (matchers.length === 0) return 0;
+
+  const updated = await deps.db
+    .update(formPartialReminders)
+    .set({ status: "cancelled" })
+    .where(
+      and(
+        eq(formPartialReminders.formId, input.formId),
+        eq(formPartialReminders.status, "scheduled"),
+        matchers.length === 1 ? matchers[0] : or(...matchers),
+      ),
+    )
+    .returning({ id: formPartialReminders.id });
+
+  return updated.length;
+}
+
+export async function processDuePartialFormReminders(
+  deps: Deps,
+  limit = 50,
+): Promise<{ processed: number; sent: number; cancelled: number; failed: number }> {
+  const now = deps.now();
+  const cappedLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+  const due = await deps.db
+    .select()
+    .from(formPartialReminders)
+    .where(and(eq(formPartialReminders.status, "scheduled"), lte(formPartialReminders.scheduledAt, now)))
+    .orderBy(asc(formPartialReminders.scheduledAt))
+    .limit(cappedLimit)
+    .all();
+
+  let sent = 0;
+  let cancelled = 0;
+  let failed = 0;
+
+  for (const row of due) {
+    const form = await deps.db
+      .select({ id: forms.id, name: forms.name, enabled: forms.enabled, deletedAt: forms.deletedAt })
+      .from(forms)
+      .where(and(eq(forms.id, row.formId), eq(forms.orgId, row.orgId)))
+      .get();
+
+    if (!form || !form.enabled || form.deletedAt !== null) {
+      await deps.db
+        .update(formPartialReminders)
+        .set({ status: "cancelled" })
+        .where(eq(formPartialReminders.id, row.id));
+      cancelled++;
+      continue;
+    }
+
+    try {
+      await sendSystemEmail(deps, {
+        to: row.email,
+        orgId: row.orgId,
+        subject: `Continue your response: ${form.name}`,
+        text: `You started filling out "${form.name}" and saved your progress. Use the link below to pick up right where you left off.`,
+        action: { label: "Continue form", url: row.resumeUrl },
+        template: "form-partial-reminder",
+      });
+
+      await deps.db
+        .update(formPartialReminders)
+        .set({ status: "sent", sentAt: deps.now() })
+        .where(eq(formPartialReminders.id, row.id));
+      sent++;
+    } catch {
+      await deps.db
+        .update(formPartialReminders)
+        .set({ status: "failed" })
+        .where(eq(formPartialReminders.id, row.id));
+      failed++;
+    }
+  }
+
+  return { processed: due.length, sent, cancelled, failed };
 }
 
 // Register immediately so importing this module wires the handler on jobs.ts.

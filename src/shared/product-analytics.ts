@@ -12,7 +12,7 @@
 /** Rail areas, by the first path segment after /app. Anything else is reported as "other". */
 export const ANALYTICS_AREAS = [
   "mail", "inbox", "triage", "mailboxes", "domains", "deliverability", "tasks", "my-work", "docs", "files", "chat",
-  "meetings", "contacts", "deals", "social", "dashboards", "reports", "goals", "time", "portfolio", "scheduling",
+  "meetings", "contacts", "leads", "deals", "social", "dashboards", "reports", "goals", "time", "portfolio", "scheduling",
   "forms", "approvals", "automations", "agents", "templates", "activity", "notifications", "tools", "settings", "admin",
   "home", "search", "maps", "calendar", "ai", "ai-control", "one-inbox", "lobby", "spaces", "analyses", "rooms", "go",
 ] as const;
@@ -27,6 +27,11 @@ export const ANALYTICS_TOOLS = [
 export const ANALYTICS_ACTIONS = [
   "mail_sent", "task_created", "doc_created", "social_post_created", "invite_sent", "upgrade_started",
   "upgrade_completed", "mail_account_connected", "social_connect_started",
+  "form_created", "form_published", "form_submitted", "form_ai_edited", "form_brand_kit_extracted",
+  "form_integration_connected", "form_comment_added",
+  "lead_captured", "lead_quick_sent", "lead_sequence_enrolled", "lead_campaign_launched",
+  "lead_keyword_rule_created", "lead_ai_qualifier_started", "lead_ai_qualifier_handover",
+  "lead_dialer_started", "lead_oauth_synced", "tracked_content_shared", "tracked_content_viewed",
 ] as const;
 
 /** The only events the browser may send. */
@@ -38,7 +43,7 @@ export type AnalyticsEventName = AnalyticsAction | (typeof ANALYTICS_CLIENT_EVEN
 
 /** Allowed property names and their allowed values; nothing else survives sanitizeProps. */
 const SAFE_VALUE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-export const ANALYTICS_PROP_KEYS = ["area", "tool", "plan", "source", "provider"] as const;
+export const ANALYTICS_PROP_KEYS = ["area", "tool", "plan", "source", "provider", "feature", "channel"] as const;
 
 /** The area and tool for an app path. Only names from the lists above; ids and the rest of the path are dropped. */
 export function areaFromPath(path: string): { area: AnalyticsArea; tool?: string } | null {

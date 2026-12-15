@@ -63,10 +63,27 @@ export interface WhatsAppProviderAdapter {
 
 export interface OutreachTemplateContext {
   contactName?: string;
+  contactDisplayName?: string | null;
   contactEmail?: string | null;
   contactPhone?: string | null;
   senderName?: string;
   link?: string;
+}
+
+export function firstWordOf(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return "";
+  return trimmed.split(/\s+/)[0] ?? trimmed;
+}
+
+export function resolveGreetingName(contact: {
+  displayName?: string | null;
+  name?: string | null;
+}): string {
+  const preferred = contact.displayName?.trim();
+  if (preferred) return preferred;
+  const full = contact.name?.trim();
+  return full || "there";
 }
 
 /**
@@ -77,14 +94,22 @@ export function renderOutreachTemplate(
   ctx: OutreachTemplateContext,
 ): string {
   const contactName = ctx.contactName?.trim() || "there";
+  const greetingName = resolveGreetingName({
+    displayName: ctx.contactDisplayName,
+    name: ctx.contactName,
+  });
+  const firstName =
+    firstWordOf(ctx.contactDisplayName) || firstWordOf(ctx.contactName) || "there";
   const contactEmail = ctx.contactEmail?.trim() || "";
   const contactPhone = ctx.contactPhone?.trim() || "";
   const senderName = ctx.senderName?.trim() || "";
   const link = ctx.link?.trim() || "";
 
   return template
-    .replace(/(?<![A-Za-z0-9._%+-])@clientName\b/g, contactName)
-    .replace(/\{\{\s*clientName\s*\}\}/g, contactName)
+    .replace(/(?<![A-Za-z0-9._%+-])@clientName\b/g, greetingName)
+    .replace(/\{\{\s*clientName\s*\}\}/g, greetingName)
+    .replace(/\{\{\s*contact\.displayName\s*\}\}/g, greetingName)
+    .replace(/\{\{\s*contact\.firstName\s*\}\}/g, firstName)
     .replace(/\{\{\s*contact\.name\s*\}\}/g, contactName)
     .replace(/\{\{\s*contact\.email\s*\}\}/g, contactEmail)
     .replace(/\{\{\s*contact\.phone\s*\}\}/g, contactPhone)
@@ -224,6 +249,7 @@ export async function sendOmnichannelOutreach(
 
   const templateCtx: OutreachTemplateContext = {
     contactName: contact.name,
+    contactDisplayName: contact.displayName,
     contactEmail: contact.email,
     contactPhone: contact.phoneE164 ?? contact.phone,
     senderName: input.senderName,
@@ -690,6 +716,7 @@ export async function getDialerSession(
       templateTitle = tpl.title;
       mergedScript = renderOutreachTemplate(tpl.body, {
         contactName: currentContact?.name,
+        contactDisplayName: currentContact?.displayName,
         contactEmail: currentContact?.email,
         contactPhone: currentContact?.phoneE164 ?? currentContact?.phone,
       });

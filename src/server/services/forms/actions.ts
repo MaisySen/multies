@@ -29,6 +29,7 @@ import { createRows } from "../tables-r125";
 import { featureOn } from "../console/flags";
 import { ingestFromFormSubmission } from "../crm/adapters/index";
 import { enqueueFormWebhookV2 } from "./webhooks";
+import { dispatchFormIntegrations } from "./integrations";
 import type { ConsentChannel } from "@/shared/lead-contracts";
 
 export interface ActionExecutionResult {
@@ -827,68 +828,78 @@ export async function executePostSubmitActions(
   input: PostSubmitActionInput,
 ): Promise<ActionExecutionResult[]> {
   const nodes = input.definition.actions ?? [];
-  if (nodes.length === 0) return [];
-
-  const hidden = input.hidden ?? {};
-  const resolver = buildResolver(input);
-  const { suiteActor, authCtx } = await resolveActors(deps, input.orgId, input.formId);
-  const appBase = deps.config.appUrl.replace(/\/$/, "");
-  const state: ActionState = {};
   const results: ActionExecutionResult[] = [];
 
-  for (const node of nodes) {
-    if (!node.enabled) {
-      results.push({ nodeId: node.id, type: node.type, status: "skipped" });
-      continue;
-    }
+  if (nodes.length > 0) {
+    const hidden = input.hidden ?? {};
+    const resolver = buildResolver(input);
+    const { suiteActor, authCtx } = await resolveActors(deps, input.orgId, input.formId);
+    const appBase = deps.config.appUrl.replace(/\/$/, "");
+    const state: ActionState = {};
 
-    if (
-      node.when &&
-      !matchesCondition(node.when, input.answers, hidden, input.evaluated.variables, input.definition.blocks)
-    ) {
-      results.push({ nodeId: node.id, type: node.type, status: "skipped" });
-      continue;
-    }
-
-    try {
-      let res: ActionExecutionResult;
-      switch (node.type) {
-        case "lead_upsert":
-          res = await runLeadUpsert(deps, suiteActor, node, input, resolver, state, appBase);
-          break;
-        case "booking_confirm":
-          res = await runBookingConfirm(deps, node, input, resolver, state);
-          break;
-        case "quote_invoice":
-          res = await runQuoteInvoice(deps, suiteActor, node, input, resolver, state, appBase);
-          break;
-        case "esign_contract":
-          res = await runEsignContract(deps, authCtx, node, input, resolver, state, appBase);
-          break;
-        case "client_portal":
-          res = await runClientPortal(deps, suiteActor, authCtx, node, input, resolver, state);
-          break;
-        case "table_sync":
-          res = await runTableSync(deps, suiteActor, node, input, resolver, appBase);
-          break;
-        case "webhook":
-          res = await runWebhookAction(deps, node, input, resolver);
-          break;
-        case "notify_owner":
-        case "notify_respondent":
-          res = { nodeId: node.id, type: node.type, status: "skipped" };
-          break;
+    for (const node of nodes) {
+      if (!node.enabled) {
+        results.push({ nodeId: node.id, type: node.type, status: "skipped" });
+        continue;
       }
-      results.push(res);
-    } catch (err) {
-      results.push({
-        nodeId: node.id,
-        type: node.type,
-        status: "error",
-        error: err instanceof Error ? err.message : String(err),
-      });
+
+      if (
+        node.when &&
+        !matchesCondition(node.when, input.answers, hidden, input.evaluated.variables, input.definition.blocks)
+      ) {
+        results.push({ nodeId: node.id, type: node.type, status: "skipped" });
+        continue;
+      }
+
+      try {
+        let res: ActionExecutionResult;
+        switch (node.type) {
+          case "lead_upsert":
+            res = await runLeadUpsert(deps, suiteActor, node, input, resolver, state, appBase);
+            break;
+          case "booking_confirm":
+            res = await runBookingConfirm(deps, node, input, resolver, state);
+            break;
+          case "quote_invoice":
+            res = await runQuoteInvoice(deps, suiteActor, node, input, resolver, state, appBase);
+            break;
+          case "esign_contract":
+            res = await runEsignContract(deps, authCtx, node, input, resolver, state, appBase);
+            break;
+          case "client_portal":
+            res = await runClientPortal(deps, suiteActor, authCtx, node, input, resolver, state);
+            break;
+          case "table_sync":
+            res = await runTableSync(deps, suiteActor, node, input, resolver, appBase);
+            break;
+          case "webhook":
+            res = await runWebhookAction(deps, node, input, resolver);
+            break;
+          case "notify_owner":
+          case "notify_respondent":
+            res = { nodeId: node.id, type: node.type, status: "skipped" };
+            break;
+        }
+        results.push(res);
+      } catch (err) {
+        results.push({
+          nodeId: node.id,
+          type: node.type,
+          status: "error",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }
+
+  // Dispatch 1-click external form integrations without failing the submission.
+  await dispatchFormIntegrations(deps, {
+    orgId: input.orgId,
+    formId: input.formId,
+    submissionId: input.submissionId,
+    definition: input.definition,
+    answers: input.answers,
+  }).catch((err) => deps.reportError?.(err, { where: "form_v3_integrations" }));
 
   return results;
 }
