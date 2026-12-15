@@ -143,6 +143,8 @@ describe("device names on the Allow page", () => {
     expect(deviceNameProblem("   ")).toMatch(/Enter a name/);
     expect(deviceNameProblem("x".repeat(41))).toMatch(/40 characters/);
     expect(deviceNameProblem("bad\u0007name")).toMatch(/letters/);
+    expect(deviceNameProblem("evil\u202Eenohp")).toMatch(/letters/);
+    expect(deviceNameProblem("\u{1F4F1}".repeat(40))).toBeNull(); // 40 characters, though 80 UTF-16 units
   });
 });
 

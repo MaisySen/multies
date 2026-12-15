@@ -68,12 +68,15 @@ export async function removeAndRefresh(id: string, deps: { remove: (id: string) 
   }
 }
 
-/** A device name as the launch and the approval accept it: 1 to 40 characters once trimmed, no control characters. */
+/**
+ * A device name as the launch and the approval accept it: 1 to 40 characters once trimmed, with no control characters,
+ * line separators or direction overrides (which could make a name read differently from what it is).
+ */
 export function deviceNameProblem(name: string): string | null {
-  const t = name.trim();
+  const t = name.normalize("NFC").trim();
   if (!t) return "Enter a name for this device.";
-  if (t.length > 40) return "Use 40 characters or fewer.";
+  if ([...t].length > 40) return "Use 40 characters or fewer.";
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(t)) return "Use letters, numbers and spaces.";
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(t)) return "Use letters, numbers and spaces.";
   return null;
 }

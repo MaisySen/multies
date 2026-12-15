@@ -425,6 +425,8 @@ export interface MnetLaunchRequest {
 /** GET /api/mnet/authorize?<launch>: who is signed in and the workspaces they may approve for. */
 export interface MnetLaunchInfo {
   email: string;
+  /** The signed in person's name, when the server sends it. */
+  name?: string;
   request: MnetLaunchRequest;
   workspaces: { id: string; name: string }[];
   truncated: boolean;
