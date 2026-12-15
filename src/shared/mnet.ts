@@ -17,13 +17,16 @@ export const MNET_DEVICE_NAME_MAX = 40;
 export type MnetPlatform = "linux" | "windows" | "macos" | "android";
 export type MnetCapability = "list" | "enroll";
 
+/** C0 and C1 controls, the Arabic letter mark, LRM/RLM, line and paragraph separators, embeddings, overrides and isolates. */
+const UNSAFE_NAME_POINTS: readonly (readonly [number, number])[] = [[0x00, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069]];
+
 /**
  * True when a device name is acceptable after trimming: 1 to 40 characters, no control characters, no line or
  * paragraph separators and no bidirectional overrides (which could make a name read differently from what it is).
  */
 export function mnetDeviceNameOk(name: string): boolean {
-  const n = [...name].length;
-  return n >= 1 && n <= MNET_DEVICE_NAME_MAX && !/[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(name);
+  const points = [...name].map((ch) => ch.codePointAt(0) ?? 0);
+  return points.length >= 1 && points.length <= MNET_DEVICE_NAME_MAX && !points.some((p) => UNSAFE_NAME_POINTS.some(([a, b]) => p >= a && p <= b));
 }
 
 /** A name for a device that did not send one. */
