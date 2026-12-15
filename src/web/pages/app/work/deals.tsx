@@ -28,7 +28,7 @@ function DealCard({ d, crm, onOpen }: { d: Deal; crm?: boolean; onOpen?: (d: Dea
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: d.id });
   return (
     <li ref={setNodeRef} {...listeners} style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)` } : undefined}
-      className={cn("touch-none rounded-lg border border-line bg-elevated p-3", isDragging && "z-10 border-brand/40 shadow-pop")} data-testid="deal-card">
+      className={cn("touch-none rounded-[14px] bg-surface p-3.5 shadow-[var(--ds-shadow-card)] transition-[box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:shadow-[var(--ds-shadow-card-hover)]", isDragging && "z-10 ring-1 ring-brand/40 shadow-pop")} data-testid="deal-card">
       <div className="flex items-start gap-2">
         {crm && onOpen ? <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => onOpen(d)} className="flex-1 text-left text-[13.5px] font-medium hover:underline max-sm:min-h-11" data-testid="deal-open">{d.title}</button> : <div className="flex-1 text-[13.5px] font-medium">{d.title}</div>}
         <button type="button" {...attributes} {...listeners} aria-roledescription={tr("contacts.draggable_deal")} aria-label={tr("contacts.move_title", { title: d.title })}
@@ -38,7 +38,7 @@ function DealCard({ d, crm, onOpen }: { d: Deal; crm?: boolean; onOpen?: (d: Dea
         <span className="truncate">{d.company?.name ?? d.contact?.name ?? d.contact?.email ?? ""}</span>
         <span className="font-medium tabular-nums text-fg">{aud(d.value)}</span>
       </div>
-      {crm && d.stage !== "won" && d.stage !== "lost" && d.probability !== undefined && <div className="mt-1 text-[12px] text-subtle" data-testid="deal-chance">{d.probability}{tr("contacts.chance")}{d.expectedClose ? ` · ${tr("contacts.closes_on", { date: new Date(d.expectedClose).toLocaleDateString(uiLocale() ?? "en-AU", { day: "numeric", month: "short" }) })}` : ""}</div>}
+      {crm && d.stage !== "won" && d.stage !== "lost" && d.probability !== undefined && <div className="mt-1 text-[12px] tabular-nums text-subtle" data-testid="deal-chance">{d.probability}{tr("contacts.chance")}{d.expectedClose ? ` · ${tr("contacts.closes_on", { date: new Date(d.expectedClose).toLocaleDateString(uiLocale() ?? "en-AU", { day: "numeric", month: "short" }) })}` : ""}</div>}
       {crm && d.closeReason && <div className="mt-1 truncate text-[12px] text-subtle">{tr("contacts.why")} {d.closeReason}</div>}
       {d.contact && <Link to={`/app/contacts/${d.contact.id}`} onPointerDown={(e) => e.stopPropagation()} className="mt-1 block min-h-6 truncate py-1 text-[12px] text-subtle hover:text-fg max-sm:py-[13px]">{d.contact.email}</Link>}
     </li>
@@ -48,12 +48,12 @@ function DealCard({ d, crm, onOpen }: { d: Deal; crm?: boolean; onOpen?: (d: Dea
 function StageColumn({ s, deals, crm, onOpen }: { s: Stage; deals: Deal[]; crm?: boolean; onOpen?: (d: Deal) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: s.id });
   return (
-    <section aria-label={s.name} className={cn("flex w-[260px] shrink-0 flex-col rounded-xl border border-line bg-surface/70", isOver && "border-brand/40")}>
+    <section aria-label={s.name} className={cn("flex w-[272px] shrink-0 flex-col rounded-[18px] bg-fill/60 p-1.5 transition-colors", isOver && "bg-brand/8 ring-1 ring-brand/35")}>
       <header className="px-3 py-2.5">
-        <div className="flex items-center gap-2"><h2 className="text-[13px] font-semibold">{s.name}</h2><span className="text-[12px] text-subtle">{deals.length}</span></div>
-        <div className="text-[12px] tabular-nums text-muted">{aud(s.total)}</div>
+        <div className="flex items-center gap-2"><h2 className="text-[13px] font-semibold tracking-tight text-fg">{s.name}</h2><span className="text-[12px] tabular-nums text-subtle">{deals.length}</span></div>
+        <div className="mt-0.5 text-[12px] font-medium tabular-nums text-muted">{aud(s.total)}</div>
       </header>
-      <ul ref={setNodeRef} className="flex min-h-[80px] flex-1 flex-col gap-2 px-2 pb-3">{deals.map((d) => <DealCard key={d.id} d={d} crm={crm} onOpen={onOpen} />)}</ul>
+      <ul ref={setNodeRef} className="flex min-h-[88px] flex-1 flex-col gap-2.5 px-1.5 pb-2">{deals.map((d) => <DealCard key={d.id} d={d} crm={crm} onOpen={onOpen} />)}</ul>
     </section>
   );
 }

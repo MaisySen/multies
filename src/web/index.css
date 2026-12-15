@@ -1013,3 +1013,32 @@ a.ref-chip:focus-visible { outline: 2px solid var(--ring-color); outline-offset:
     background-size: 24px 24px;
   }
 }
+
+/* Brand-themed browser chrome: selection, caret, thin scrollbars, underline rhythm, tabular figures */
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+  color: var(--color-fg);
+}
+
+input,
+textarea,
+[contenteditable="true"] {
+  caret-color: var(--color-brand);
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+html {
+  scrollbar-color: color-mix(in srgb, var(--color-fg) 22%, transparent) transparent;
+}
+
+* {
+  scrollbar-width: thin;
+}
+
+.ds-table,
+[data-tabular="true"] {
+  font-variant-numeric: tabular-nums;
+}
