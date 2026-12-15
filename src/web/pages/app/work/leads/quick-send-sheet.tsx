@@ -378,7 +378,7 @@ export function QuickSendSheet({
         {/* Content picker header: editorial underline tabs + search */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line">
-            <div className="flex items-center gap-5" role="tablist" aria-label="Quick Send content type">
+            <div className="flex items-center gap-5" role="tablist" data-tab-style="underline" aria-label="Quick Send content type">
               {(
                 [
                   { id: "messages", label: "Messages", count: templates.length },

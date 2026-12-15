@@ -418,7 +418,7 @@ export function FormResultsV2Panel({
       />
 
       {/* Clean Underline Sub-Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line" role="tablist" aria-label="Results views">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line" role="tablist" data-tab-style="underline" aria-label="Results views">
         <div className="flex flex-wrap items-center gap-6">
           {(
             [

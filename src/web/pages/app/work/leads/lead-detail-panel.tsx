@@ -1181,7 +1181,7 @@ export function LeadDetailPanel({
     ) : undefined;
 
   const tabsNode = (
-    <div className="-mb-px flex items-center gap-6" role="tablist" aria-label="Lead detail sections">
+    <div className="-mb-px flex items-center gap-6" role="tablist" data-tab-style="underline" aria-label="Lead detail sections">
       {(
         [
           { id: "timeline", label: "Activity", count: timelineEvents.length },

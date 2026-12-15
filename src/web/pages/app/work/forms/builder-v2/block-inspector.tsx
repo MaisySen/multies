@@ -480,8 +480,9 @@ export function BlockInspector({
       {/* 4 Calm Underline Tabs */}
       <div
         role="tablist"
+        data-tab-style="underline"
         aria-label="Inspector sections"
-        className="grid grid-cols-4 border-b border-line px-2"
+        className="grid shrink-0 grid-cols-4 border-b border-line bg-surface px-2"
       >
         {tabs.map((t) => {
           const active = activeTab === t.id;

@@ -299,11 +299,11 @@
 @media (min-width: 1024px) { :root[data-design="des1"] [data-testid="tours-ring"] { height: 30px; min-width: 0; } }
 :root[data-design="des1"] [data-testid="tours-ring"] svg { width: 16px; height: 16px; }
 :root[data-design="des1"] [data-testid="tours-ring"]::after { content: attr(data-done) "/" attr(data-total); font-size: 12px; font-weight: 600; color: var(--color-brand-hover); font-variant-numeric: tabular-nums; }
-/* DES1 v2: tab strips become segmented controls; in page navigation gets a clear current pill. */
-:root[data-design="des1"] #main [role="tablist"] { background: color-mix(in srgb, var(--color-fill) 80%, transparent); border-radius: 12px; padding: 3px; gap: 2px; border-bottom-color: transparent; width: fit-content; max-width: 100%; }
-:root[data-design="des1"] #main [role="tablist"] > [role="tab"] { border-radius: 9px; border-bottom-color: transparent; box-shadow: none; }
-:root[data-design="des1"] #main [role="tablist"] > [role="tab"][aria-selected="true"] { background: var(--color-surface); box-shadow: var(--ds-shadow-control); color: var(--color-fg); }
-:root[data-design="des1"] #main [role="tablist"] > [role="tab"][aria-selected="true"]::after { display: none; }
+/* DES1 v2: tab strips become segmented controls (unless explicitly opting into underline tabs); in page navigation gets a clear current pill. */
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) { background: color-mix(in srgb, var(--color-fill) 80%, transparent); border-radius: 12px; padding: 3px; gap: 2px; border-bottom-color: transparent; width: fit-content; max-width: 100%; }
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) > [role="tab"] { padding-inline: 10px; border-radius: 9px; border-bottom-color: transparent; box-shadow: none; }
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) > [role="tab"][aria-selected="true"] { background: var(--color-surface); box-shadow: var(--ds-shadow-control); color: var(--color-fg); }
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) > [role="tab"][aria-selected="true"]::after { display: none; }
 :root[data-design="des1"] #main nav a[aria-current="page"] { background: color-mix(in srgb, var(--color-brand) 13%, var(--color-surface)); color: var(--color-fg); font-weight: 600; border-radius: 10px; }
 
 /* ===== DES1 v3: mail and one inbox rows, board tiles, headers. ===== */

@@ -544,7 +544,7 @@ function SortableBlockRow({
             <span className="h-px flex-1 border-t border-dashed border-line-strong" />
           </div>
         ) : (
-          <div className="space-y-0.5 pr-2 sm:pr-24">
+          <div className="space-y-0.5 pr-2">
             {/* Subtle metadata tag only for non-obvious structural blocks or 2-col indicator */}
             {(block.type === "welcome_screen" ||
               block.type === "end_screen" ||
@@ -572,6 +572,16 @@ function SortableBlockRow({
               {questionNumber !== null && (
                 <span className="shrink-0 text-xs font-semibold tabular-nums text-subtle">
                   {questionNumber}.
+                  {block.required && isInput && (
+                    <span className="ml-0.5 text-brand" title="Required">
+                      *
+                    </span>
+                  )}
+                </span>
+              )}
+              {questionNumber === null && block.required && isInput && (
+                <span className="shrink-0 text-xs font-bold text-brand" title="Required">
+                  *
                 </span>
               )}
               <textarea
@@ -607,11 +617,6 @@ function SortableBlockRow({
                   labelSizeClass,
                 )}
               />
-              {block.required && isInput && (
-                <span className="shrink-0 text-sm font-bold text-brand" title="Required">
-                  *
-                </span>
-              )}
             </div>
 
             {/* Quiet Description Input */}
@@ -2009,13 +2014,23 @@ export function DocModeEditor({
               aria-label="Form title"
               className="w-full border-0 bg-transparent text-3xl font-extrabold tracking-tight text-fg placeholder:text-subtle/60 focus:outline-none sm:text-[36px] sm:leading-[1.15]"
             />
-            <Textarea
-              rows={2}
+            <textarea
+              ref={(el) => {
+                if (el) {
+                  el.style.height = "auto";
+                  el.style.height = `${el.scrollHeight}px`;
+                }
+              }}
+              rows={1}
               value={definition.description ?? ""}
-              onChange={(e) => onChange({ ...definition, description: e.target.value })}
+              onChange={(e) => {
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                onChange({ ...definition, description: e.target.value });
+              }}
               placeholder="Add an introduction or note for respondents..."
               aria-label="Form description"
-              className="mt-2 min-h-0 resize-none border-0 bg-transparent px-0 py-1 text-[15px] leading-relaxed text-muted shadow-none placeholder:text-subtle/60 focus:ring-0"
+              className="mt-2 block w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-1 text-[15px] leading-relaxed text-muted shadow-none placeholder:text-subtle/60 focus:outline-none"
             />
           </div>
 

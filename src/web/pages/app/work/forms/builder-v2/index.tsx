@@ -562,9 +562,9 @@ export function FormStudioV2Page() {
   }
 
   return (
-    <div className="flex h-full min-h-[calc(100vh-48px)] flex-col bg-bg" data-testid="form-studio-v2">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-bg" data-testid="form-studio-v2">
       {/* CALM 52px SINGLE-ROW STUDIO HEADER */}
-      <header className="sticky top-0 z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3 sm:px-4">
+      <header className="z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3 sm:px-4">
         {/* Left: Back + Editable Title + Quiet Draft/Published Indicator */}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Link
@@ -597,11 +597,11 @@ export function FormStudioV2Page() {
           </span>
         </div>
 
-        {/* Center: Clean 4-Tab Underline Switcher */}
+        {/* Center: Clean 4-Tab DES1 Segmented Switcher */}
         <nav
           role="tablist"
           aria-label="Form studio sections"
-          className="flex h-full shrink-0 items-center gap-1 sm:gap-5"
+          className="flex shrink-0 items-center"
         >
           {studioTabs.map((t) => {
             const active = tab === t.id;
@@ -613,14 +613,13 @@ export function FormStudioV2Page() {
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
                 className={cn(
-                  "relative flex h-full items-center px-2 text-[13px] font-medium transition-colors",
+                  "flex items-center px-3 py-1 text-[13px] font-medium transition-colors",
                   active ? "text-fg" : "text-muted hover:text-fg",
                 )}
                 data-testid={`studio-tab-${t.id}`}
               >
                 <span>{t.label}</span>
                 {t.srSuffix && <span className="sr-only">{t.srSuffix}</span>}
-                {active && <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-brand" />}
               </button>
             );
           })}
@@ -768,10 +767,10 @@ export function FormStudioV2Page() {
       )}
 
       {/* MAIN STUDIO WORKSPACE */}
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* TAB 1: SPATIAL 3-PANE BUILD WORKSPACE */}
         {tab === "build" && (
-          <div className="flex h-full min-h-[calc(100vh-100px)] flex-col lg:flex-row">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
             {/* Left Outline Rail (240px, collapsible) */}
             {outlineOpen && (
               <OutlineRail
@@ -787,8 +786,8 @@ export function FormStudioV2Page() {
             )}
 
             {/* Center Hero Canvas (Generous Whitespace + Document vs Slide Switcher) */}
-            <main className="flex min-w-0 flex-1 flex-col bg-bg">
-              <div className="flex items-center justify-between gap-2 border-b border-line/70 bg-surface/60 px-4 py-2">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg" aria-label="Form canvas">
+              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 sm:px-4">
                 <button
                   type="button"
                   onClick={() => setOutlineOpen((v) => !v)}
@@ -920,7 +919,7 @@ export function FormStudioV2Page() {
                   </div>
                 )}
               </div>
-            </main>
+            </section>
 
             {/* Right Inspector (300px, collapsible) */}
             {inspectorOpen && (
@@ -939,23 +938,31 @@ export function FormStudioV2Page() {
 
         {/* TAB 2: LOGIC DAG & STEP-THROUGH SIMULATOR */}
         {tab === "logic" && (
-          <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-            <LogicDagSimulator definition={definition} onChange={(next) => commitDefinition(next)} />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+              <LogicDagSimulator definition={definition} onChange={(next) => commitDefinition(next)} />
+            </div>
           </div>
         )}
 
         {/* TAB 3: CONNECT (EXTERNAL INTEGRATIONS, POST-SUBMIT ACTIONS, WEBHOOKS, TRACKING/SEO) */}
         {tab === "connect" && (
-          <ConnectPanel
-            formId={formId}
-            definition={definition}
-            initialSettings={meta.settings}
-            onDefinitionChange={(next) => commitDefinition(next)}
-          />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <ConnectPanel
+              formId={formId}
+              definition={definition}
+              initialSettings={meta.settings}
+              onDefinitionChange={(next) => commitDefinition(next)}
+            />
+          </div>
         )}
 
         {/* TAB 4: RESULTS (METRICS, RESPONSES, 30-DAY ANALYTICS, 6 DIMENSIONS, SMART INSIGHTS) */}
-        {tab === "results" && <FormResultsV2Panel formId={formId} definition={definition} />}
+        {tab === "results" && (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <FormResultsV2Panel formId={formId} definition={definition} />
+          </div>
+        )}
       </div>
 
       {/* CONVERSATIONAL AI COPILOT SLIDE-OVER */}

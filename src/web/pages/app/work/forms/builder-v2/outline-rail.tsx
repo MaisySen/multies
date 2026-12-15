@@ -70,15 +70,15 @@ function OutlineRow({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-colors",
-        selected ? "bg-brand-soft/60 text-fg font-medium" : "text-muted hover:bg-hover hover:text-fg",
+        "group relative flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors",
+        selected ? "bg-brand-soft/60 font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg",
         isDragging && "z-20 bg-surface shadow-md ring-1 ring-brand/40",
       )}
       data-testid={`outline-block-${block.id}`}
     >
       <button
         type="button"
-        className="inline-flex h-5 w-4 shrink-0 cursor-grab items-center justify-center text-subtle opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 active:cursor-grabbing"
+        className="hidden h-5 w-3.5 shrink-0 cursor-grab items-center justify-center text-subtle hover:text-fg group-hover:inline-flex focus:inline-flex active:cursor-grabbing"
         aria-label={`Drag to reorder ${block.label || meta.label}`}
         {...attributes}
         {...listeners}
@@ -107,13 +107,13 @@ function OutlineRow({
         )}
       </button>
 
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+      <div className="absolute right-1.5 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded-md border border-line/80 bg-surface/95 px-0.5 py-0.5 shadow-xs group-hover:flex group-focus-within:flex">
         <button
           type="button"
           onClick={onDuplicate}
           title="Duplicate block"
           aria-label={`Duplicate ${block.label || meta.label}`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-subtle hover:bg-surface hover:text-fg"
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-subtle hover:bg-hover hover:text-fg"
           data-testid={`outline-duplicate-${block.id}`}
         >
           <IconCopy className="h-3 w-3" />
@@ -123,7 +123,7 @@ function OutlineRow({
           onClick={onRequestDelete}
           title="Delete block"
           aria-label={`Delete ${block.label || meta.label}`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-subtle hover:bg-surface hover:text-bad"
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-subtle hover:bg-hover hover:text-bad"
           data-testid={`outline-delete-${block.id}`}
         >
           <IconTrash className="h-3 w-3" />

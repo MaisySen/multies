@@ -27,7 +27,6 @@ import {
   IconCheck,
   IconCreditCard,
   IconGlobe,
-  IconPlugZap,
   IconRefresh,
   IconSend,
   IconSparkle,
@@ -110,6 +109,9 @@ interface TestWebhookResult {
 const INTEGRATION_PROVIDERS: Array<{
   id: string;
   name: string;
+  badge: string;
+  badgeBg: string;
+  badgeFg: string;
   summary: string;
   primaryField: { key: string; label: string; placeholder: string };
   secondaryField?: { key: string; label: string; placeholder: string };
@@ -117,6 +119,9 @@ const INTEGRATION_PROVIDERS: Array<{
   {
     id: "google_sheets",
     name: "Google Sheets",
+    badge: "GS",
+    badgeBg: "#e6f4ea",
+    badgeFg: "#137333",
     summary: "Append each response as a new spreadsheet row.",
     primaryField: { key: "spreadsheetId", label: "Spreadsheet ID", placeholder: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs" },
     secondaryField: { key: "sheetName", label: "Sheet tab name", placeholder: "Responses" },
@@ -124,18 +129,27 @@ const INTEGRATION_PROVIDERS: Array<{
   {
     id: "google_drive",
     name: "Google Drive",
+    badge: "GD",
+    badgeBg: "#e8f0fe",
+    badgeFg: "#1967d2",
     summary: "Save formatted submission files into a Drive folder.",
     primaryField: { key: "folderId", label: "Drive folder ID", placeholder: "1A2b3C4d5E..." },
   },
   {
     id: "notion",
     name: "Notion",
+    badge: "N",
+    badgeBg: "#f3f4f6",
+    badgeFg: "#111827",
     summary: "Create a database page for every new submission.",
     primaryField: { key: "databaseId", label: "Notion database ID", placeholder: "a1b2c3d4..." },
   },
   {
     id: "slack",
     name: "Slack",
+    badge: "#",
+    badgeBg: "#f3e8ff",
+    badgeFg: "#6b21a8",
     summary: "Post formatted submission alerts into a Slack channel.",
     primaryField: { key: "webhookUrl", label: "Incoming webhook URL", placeholder: "https://hooks.slack.com/services/..." },
     secondaryField: { key: "channel", label: "Channel (optional)", placeholder: "#leads" },
@@ -143,12 +157,18 @@ const INTEGRATION_PROVIDERS: Array<{
   {
     id: "discord",
     name: "Discord",
+    badge: "D",
+    badgeBg: "#eef2ff",
+    badgeFg: "#4338ca",
     summary: "Send rich embed notifications to a Discord channel.",
     primaryField: { key: "webhookUrl", label: "Discord webhook URL", placeholder: "https://discord.com/api/webhooks/..." },
   },
   {
     id: "airtable",
     name: "Airtable",
+    badge: "AT",
+    badgeBg: "#fef3c7",
+    badgeFg: "#b45309",
     summary: "Create a structured record in an Airtable base.",
     primaryField: { key: "baseId", label: "Base ID", placeholder: "appXXXXXXXXXXXXXX" },
     secondaryField: { key: "tableName", label: "Table name", placeholder: "Submissions" },
@@ -156,18 +176,27 @@ const INTEGRATION_PROVIDERS: Array<{
   {
     id: "hubspot",
     name: "HubSpot",
+    badge: "HS",
+    badgeBg: "#ffedd5",
+    badgeFg: "#c2410c",
     summary: "Sync form leads directly into HubSpot CRM contacts.",
     primaryField: { key: "webhookUrl", label: "Webhook or endpoint URL", placeholder: "https://api.hubapi.com/..." },
   },
   {
     id: "linear",
     name: "Linear",
+    badge: "LN",
+    badgeBg: "#ede9fe",
+    badgeFg: "#4c1d95",
     summary: "Create Linear issues from bug reports or requests.",
     primaryField: { key: "teamId", label: "Linear team ID", placeholder: "team_..." },
   },
   {
     id: "webhook",
     name: "Custom Webhook",
+    badge: "{}",
+    badgeBg: "#f1f5f9",
+    badgeFg: "#334155",
     summary: "Forward mapped JSON fields to any HTTPS endpoint.",
     primaryField: { key: "webhookUrl", label: "Destination HTTPS URL", placeholder: "https://api.example.com/forms" },
   },
@@ -743,7 +772,12 @@ export function ConnectPanel({
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6" data-testid="connect-panel">
       {/* Sub-navigation underline strip */}
-      <div className="mb-6 flex flex-wrap items-center gap-6 border-b border-line" role="tablist" aria-label="Connect sections">
+      <div
+        className="mb-6 flex flex-wrap items-center gap-6 border-b border-line"
+        role="tablist"
+        data-tab-style="underline"
+        aria-label="Connect sections"
+      >
         {(
           [
             { id: "integrations", label: "External Integrations", count: integrationsQuery.data?.items.length ?? 0 },
@@ -796,36 +830,45 @@ export function ConnectPanel({
               <Skeleton className="h-16" />
             </div>
           ) : (
-            <div className="divide-y divide-line border-y border-line">
+            <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-xs divide-y divide-line">
               {INTEGRATION_PROVIDERS.map((provider) => {
                 const connected = integrationsByProvider.get(provider.id);
                 const isConfiguring = configuringProvider === provider.id;
                 const mappedCount = Object.keys(connected?.config?.fieldMap ?? {}).length;
 
                 return (
-                  <div key={provider.id} className="py-4" data-testid={`integration-row-${provider.id}`}>
+                  <div key={provider.id} className="px-5 py-4 transition-colors hover:bg-hover/30" data-testid={`integration-row-${provider.id}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-fg">{provider.name}</span>
-                          {connected && (
-                            <Badge tone={connected.enabled ? "ok" : "neutral"}>
-                              {connected.enabled ? "Connected" : "Paused"}
-                            </Badge>
+                      <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                        <span
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-bold tracking-tight"
+                          style={{ backgroundColor: provider.badgeBg, color: provider.badgeFg }}
+                          aria-hidden="true"
+                        >
+                          {provider.badge}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-fg">{provider.name}</span>
+                            {connected && (
+                              <Badge tone={connected.enabled ? "ok" : "neutral"}>
+                                {connected.enabled ? "Connected" : "Paused"}
+                              </Badge>
+                            )}
+                            {mappedCount > 0 && (
+                              <span className="text-[11px] text-muted">{mappedCount} fields mapped</span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted">{provider.summary}</p>
+                          {connected?.lastSyncedAt && (
+                            <p className="mt-1 text-[11px] text-subtle">
+                              Last synced {timeAgo(connected.lastSyncedAt)}
+                            </p>
                           )}
-                          {mappedCount > 0 && (
-                            <span className="text-[11px] text-muted">{mappedCount} fields mapped</span>
+                          {connected?.lastError && (
+                            <p className="mt-1 text-[11px] text-bad">Last error: {connected.lastError}</p>
                           )}
                         </div>
-                        <p className="mt-0.5 text-xs text-muted">{provider.summary}</p>
-                        {connected?.lastSyncedAt && (
-                          <p className="mt-1 text-[11px] text-subtle">
-                            Last synced {timeAgo(connected.lastSyncedAt)}
-                          </p>
-                        )}
-                        {connected?.lastError && (
-                          <p className="mt-1 text-[11px] text-bad">Last error: {connected.lastError}</p>
-                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -860,13 +903,12 @@ export function ConnectPanel({
                         )}
                         <Button
                           size="sm"
-                          variant={connected ? "outline" : "secondary"}
+                          variant="outline"
                           onClick={() =>
                             isConfiguring ? setConfiguringProvider(null) : startConfigureProvider(provider.id)
                           }
                           data-testid={`integration-configure-${provider.id}`}
                         >
-                          <IconPlugZap className="h-3.5 w-3.5" />
                           {isConfiguring ? "Close" : connected ? "Configure" : "Connect"}
                         </Button>
                         {connected && (
@@ -1004,9 +1046,9 @@ export function ConnectPanel({
 
       {/* SECTION 2: POST-SUBMIT ACTIONS, WEBHOOKS & STRIPE */}
       {subTab === "actions" && (
-        <div className="space-y-8" data-testid="actions-integrations-panel">
+        <div className="space-y-5" data-testid="actions-integrations-panel">
           {/* Post-Submit Actions */}
-          <section className="space-y-4">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <IconZap className="h-4 w-4 text-brand-hover" />
@@ -1079,7 +1121,7 @@ export function ConnectPanel({
           </section>
 
           {/* Durable Webhooks */}
-          <section className="space-y-4 border-t border-line pt-6">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs">
             <div className="flex items-center gap-2">
               <IconWebhook className="h-4 w-4 text-brand-hover" />
               <div>
@@ -1225,7 +1267,7 @@ export function ConnectPanel({
           </section>
 
           {/* Stripe Connect */}
-          <section className="space-y-3 border-t border-line pt-6">
+          <section className="space-y-3 rounded-2xl border border-line bg-surface p-6 shadow-xs">
             <div className="flex items-center gap-2">
               <IconCreditCard className="h-4 w-4 text-brand-hover" />
               <h2 className="text-sm font-semibold text-fg">Stripe Connect Payments</h2>
@@ -1261,7 +1303,7 @@ export function ConnectPanel({
       {subTab === "tracking" && (
         <div className="space-y-8" data-testid="connect-tracking-section">
           {/* Analytics Pixels & Custom Head Code */}
-          <section className="space-y-4">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs">
             <div>
               <h2 className="text-sm font-semibold text-fg">Analytics & Tracking Pixels</h2>
               <p className="mt-0.5 text-xs text-muted">
@@ -1326,7 +1368,7 @@ export function ConnectPanel({
           </section>
 
           {/* SEO, Safety & Partial Completion Reminders */}
-          <section className="space-y-4 border-t border-line pt-6">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs">
             <div>
               <h2 className="text-sm font-semibold text-fg">SEO, Safety & Abandoned-Form Reminders</h2>
               <p className="mt-0.5 text-xs text-muted">
@@ -1398,7 +1440,7 @@ export function ConnectPanel({
           </section>
 
           {/* Retention, Custom Domain & WebMCP */}
-          <section className="space-y-4 border-t border-line pt-6">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-xs">
             <div className="flex items-center gap-2">
               <IconGlobe className="h-4 w-4 text-brand-hover" />
               <h2 className="text-sm font-semibold text-fg">Domain, Retention & WebMCP</h2>
