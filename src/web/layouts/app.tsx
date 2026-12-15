@@ -444,7 +444,8 @@ export function AppLayout() {
   if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <Suspense fallback={<AppSkeleton />}><JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} /></Suspense>;
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
-  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
+  const isFormStudio = /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
+  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
 
   const signOut = async (redirectTo = "/login") => {
     if (signingOutRef.current) return;
@@ -598,7 +599,7 @@ export function AppLayout() {
             <Suspense fallback={null}><AnnouncementBanner announcement={announcement} role={me.data?.organization?.role} /></Suspense>
           </div>
         )}
-        {desktop && (
+        {desktop && !isFormStudio && (
           <header className="@container hairline-b flex h-12 shrink-0 items-center gap-3 px-4" data-desktop-topbar>
             <Breadcrumbs projectName={projectName} />
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
@@ -633,7 +634,7 @@ export function AppLayout() {
             </div>
           </header>
         )}
-        {!desktop && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
+        {!desktop && !isFormStudio && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
           {/* R46 mobile: phones get the tab bar (More opens the menu); a tablet keeps the menu button here. */}
           <button type="button" className="hidden h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover transition-colors hover:bg-hover md:grid" onClick={() => setDrawer(true)} aria-label={tr("shell.open_navigation")}><IconMenu className="h-[22px] w-[22px]" /></button>
           <div className="min-w-0"><WorkspaceSwitcher current={organization} variant="chip" compact={!!barTitle} /></div>
@@ -671,10 +672,10 @@ export function AppLayout() {
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
         {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}
-        <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", fullViewport ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
+        <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", isFormStudio ? "h-dvh overflow-hidden bg-surface" : fullViewport ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
           {fullViewport ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
         </main>
-        <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
+        {!isFormStudio && <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />}
         <PaletteHost onSignOut={() => void signOut()} />
         <AiSidecarHost enabled={!!config.data?.askR110} />
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
@@ -696,14 +697,14 @@ export function AppLayout() {
       {!!me.data.session?.impersonation && <Suspense fallback={null}><ImpersonationBanner /></Suspense>}{/* OPS1 impersonation: fixed at the very top while an operator views as this person */}
       <BrandTokens orgId={organization?.id} />
       {createPortal(content, mainHost)}
-      {desktop && createPortal(desktopSidebar, sidebarHost)}
+      {desktop && !isFormStudio && createPortal(desktopSidebar, sidebarHost)}
       {/* R79 (MB-278): the first Tab stop jumps past the navigation to the page. */}
       <a href="#main" data-testid="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.skip_to_content")}</a>
       {/* R82F (MB-282): the second Tab stop opens Create (it sat 24 stops in, behind the rail and the sidebar). */}
-      {desktop && <a href="#create" data-testid="skip-create" onClick={(e) => { e.preventDefault(); const b = document.querySelector<HTMLElement>("[data-testid=create-menu]"); b?.focus(); b?.click(); }}
+      {desktop && !isFormStudio && <a href="#create" data-testid="skip-create" onClick={(e) => { e.preventDefault(); const b = document.querySelector<HTMLElement>("[data-testid=create-menu]"); b?.focus(); b?.click(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.create_something")}</a>}
-      {desktop ? (<>
+      {desktop && !isFormStudio ? (<>
         <IconRail sections={sections} active={section.id} counts={navCounts} footer={accountButton} />
         <Suspense fallback={<div className="flex min-w-0 flex-1">
           {!sidebarHidden && <aside aria-label={tr("common.sidebar")} className="glass-sidebar w-[248px] shrink-0">{sidebarSlot}</aside>}

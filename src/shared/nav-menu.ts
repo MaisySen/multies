@@ -69,8 +69,8 @@ export const SECTIONS_P1: Section[] = [
     { to: "/app/chat", label: "Chat", icon: "chat" },
     { to: "/app/meetings", label: "Meetings", icon: "meetings" },
     { to: "/app/scheduling", label: "Booking page", icon: "booking", flag: "scheduling" },
-    { to: "/app/contacts", label: "Contacts", icon: "contacts" },
-    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2" },
+    { to: "/app/contacts", label: "Contacts", icon: "contacts", end: true },
+    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2", end: true },
     { to: "/app/leads/sequences", label: "Follow-Ups", icon: "automations", flag: "crmLeadsV2" },
     { to: "/app/contacts/content", label: "Sales Content", icon: "library", flag: "crmLeadsV2" },
     { to: "/app/leads/team", label: "Revenue KPI", icon: "analytics", flag: "crmLeadsV2" },
@@ -132,8 +132,8 @@ export const SECTIONS_P2: Section[] = [
   p1("social"),
   // Contacts out of Chat; Deals gets a home (it had no menu entry).
   { id: "contacts", label: "Contacts", icon: "contacts", to: "/app/contacts", pages: [
-    { to: "/app/contacts", label: "People", icon: "people" },
-    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2" },
+    { to: "/app/contacts", label: "People", icon: "people", end: true },
+    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2", end: true },
     { to: "/app/leads/sequences", label: "Follow-Ups", icon: "automations", flag: "crmLeadsV2" },
     { to: "/app/contacts/content", label: "Sales Content", icon: "library", flag: "crmLeadsV2" },
     { to: "/app/deals", label: "Deals", icon: "deals" },

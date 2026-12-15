@@ -331,9 +331,12 @@ export async function buildFormTelemetryV3(deps: Deps, orgId: string, formId: st
     dropOff: {
       views,
       starts,
-      completions: totalResponses || form.submitCount || 0,
+      completions: totalResponses,
       startRate: views > 0 ? Math.round((starts / views) * 1000) / 10 : 0,
-      completionRate: starts > 0 ? Math.round(((totalResponses || form.submitCount || 0) / starts) * 1000) / 10 : 0,
+      completionRate:
+        starts > 0 && totalResponses > 0
+          ? Math.min(100, Math.round((totalResponses / starts) * 1000) / 10)
+          : 0,
       reachByField: reachRows.map((r) => ({ fieldId: r.fieldId, reached: r.n })),
     },
     dimensions: {

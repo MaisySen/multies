@@ -34,7 +34,6 @@ import {
   IconMessageCircle,
   IconPalette,
   IconRefresh,
-  IconShieldCheck,
   IconSliders,
   IconSparkle,
   IconTrash,
@@ -120,6 +119,20 @@ const THEME_PRESETS: Array<{
   defaults: Partial<ThemeV2>;
 }> = [
   {
+    id: "warm_alabaster",
+    preset: "swiss_sans",
+    label: "Warm Alabaster",
+    defaults: {
+      backgroundColor: "#faf9f6",
+      cardColor: "#ffffff",
+      textColor: "#141518",
+      accentColor: "#2563eb",
+      accentTextColor: "#ffffff",
+      borderRadiusPx: 12,
+      fontFamily: "Inter, system-ui, -apple-system, sans-serif",
+    },
+  },
+  {
     id: "swiss_sans",
     preset: "swiss_sans",
     label: "Swiss Sans",
@@ -148,40 +161,12 @@ const THEME_PRESETS: Array<{
     },
   },
   {
-    id: "technical_mono",
-    preset: "technical_mono",
-    label: "Technical Mono",
-    defaults: {
-      backgroundColor: "#0f172a",
-      cardColor: "#1e293b",
-      textColor: "#f8fafc",
-      accentColor: "#38bdf8",
-      accentTextColor: "#0f172a",
-      borderRadiusPx: 4,
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    },
-  },
-  {
-    id: "optical_display",
-    preset: "optical_display",
-    label: "Optical Display",
-    defaults: {
-      backgroundColor: "#f4f2ff",
-      cardColor: "#ffffff",
-      textColor: "#1e1b4b",
-      accentColor: "#6d28d9",
-      accentTextColor: "#ffffff",
-      borderRadiusPx: 16,
-      fontFamily: "'SF Pro Display', 'Trebuchet MS', Inter, sans-serif",
-    },
-  },
-  {
     id: "obsidian",
     preset: "swiss_sans",
-    label: "Obsidian",
+    label: "Obsidian Cinema",
     defaults: {
-      backgroundColor: "#09090b",
-      cardColor: "#18181b",
+      backgroundColor: "#141518",
+      cardColor: "#1f2024",
       textColor: "#fafafa",
       accentColor: "#f59e0b",
       accentTextColor: "#111827",
@@ -201,6 +186,20 @@ const THEME_PRESETS: Array<{
       accentTextColor: "#ffffff",
       borderRadiusPx: 8,
       fontFamily: "Georgia, 'Iowan Old Style', serif",
+    },
+  },
+  {
+    id: "optical_display",
+    preset: "optical_display",
+    label: "Optical",
+    defaults: {
+      backgroundColor: "#f4f2ff",
+      cardColor: "#ffffff",
+      textColor: "#1e1b4b",
+      accentColor: "#6d28d9",
+      accentTextColor: "#ffffff",
+      borderRadiusPx: 16,
+      fontFamily: "'SF Pro Display', 'Trebuchet MS', Inter, sans-serif",
     },
   },
 ];
@@ -291,6 +290,7 @@ export function BlockInspector({
   const [commentFilter, setCommentFilter] = useState<"block" | "all">("block");
   const [commentDraft, setCommentDraft] = useState("");
   const [postingComment, setPostingComment] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const brandKitsQuery = useQuery({
     queryKey: ["forms-v2-brand-kits"],
@@ -306,7 +306,7 @@ export function BlockInspector({
 
   const a11yQuery = useQuery({
     queryKey: ["forms-v2-a11y", formId, definition.theme, definition.blocks.length],
-    enabled: Boolean(formId) && activeTab === "a11y",
+    enabled: Boolean(formId) && (activeTab === "design" || activeTab === "a11y"),
     queryFn: () => api.get<A11yAuditPayload>(`/forms/${encodeURIComponent(formId)}/v2/accessibility`),
   });
 
@@ -468,24 +468,25 @@ export function BlockInspector({
     { id: "question", label: "Question", icon: IconSliders },
     { id: "design", label: "Design", srSuffix: " (Cinema Theme)", icon: IconPalette },
     { id: "comments", label: "Comments", icon: IconMessageCircle },
-    { id: "a11y", label: "A11y", icon: IconShieldCheck },
   ];
+
+  const effectiveTab: InspectorTab = activeTab === "a11y" ? "design" : activeTab;
 
   return (
     <aside
-      className="flex h-full w-full flex-col border-l border-line bg-surface lg:w-[300px] lg:shrink-0"
+      className="flex h-full w-full flex-col border-l border-line/80 bg-[var(--studio-rail)] lg:w-[292px] lg:shrink-0"
       aria-label="Form studio inspector"
       data-testid="studio-right-inspector"
     >
-      {/* 4 Calm Underline Tabs */}
+      {/* 3 Calm Underline Tabs (WCAG 2.2 AA Contrast lives cleanly inside Design) */}
       <div
         role="tablist"
         data-tab-style="underline"
         aria-label="Inspector sections"
-        className="grid shrink-0 grid-cols-4 border-b border-line bg-surface px-2"
+        className="grid shrink-0 grid-cols-3 border-b border-line/80 bg-[var(--studio-rail)] px-2"
       >
         {tabs.map((t) => {
-          const active = activeTab === t.id;
+          const active = effectiveTab === t.id;
           return (
             <button
               key={t.id}
@@ -501,7 +502,7 @@ export function BlockInspector({
             >
               <span>{t.label}</span>
               {t.srSuffix && <span className="sr-only">{t.srSuffix}</span>}
-              {active && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brand" />}
+              {active && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-brand" />}
             </button>
           );
         })}
@@ -509,23 +510,31 @@ export function BlockInspector({
 
       {/* Scrollable Inspector Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {/* TAB 1: QUESTION */}
-        {activeTab === "question" && (
+        {/* TAB 1: QUESTION (Contextual settings only; title & description live on the canvas) */}
+        {effectiveTab === "question" && (
           <div className="space-y-5" data-testid="inspector-panel-question">
             {!selectedBlock ? (
               <p className="py-8 text-center text-xs text-muted">
-                Select a block on the canvas or outline rail to inspect its settings.
+                Select any question on the canvas or left outline to configure its settings.
               </p>
             ) : (
               <>
-                <div className="space-y-3">
-                  <SectionHeading>Block settings</SectionHeading>
+                <div className="space-y-3.5">
+                  <div className="rounded-xl bg-surface/85 px-3 py-2.5 ring-1 ring-line/70">
+                    <div className="text-[11px] font-medium text-subtle">
+                      {BLOCK_CATALOG_MAP[selectedBlock.type].label}
+                    </div>
+                    <div className="mt-0.5 truncate text-[13px] font-semibold text-fg">
+                      {selectedBlock.label || "Untitled question"}
+                    </div>
+                  </div>
+
                   <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-muted">Block type</span>
+                    <span className="text-[11px] font-medium text-muted">Question type</span>
                     <Select
                       value={selectedBlock.type}
                       onChange={(e) => patchSelectedBlock({ type: e.target.value as FormBlockType })}
-                      className="h-8 text-xs"
+                      className="h-8 bg-surface text-xs"
                       data-testid="inspector-block-type"
                     >
                       {FORM_V2_BLOCK_TYPES.map((t) => (
@@ -536,37 +545,7 @@ export function BlockInspector({
                     </Select>
                   </label>
 
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-muted">Question label</span>
-                    <Input
-                      value={selectedBlock.label}
-                      onChange={(e) => patchSelectedBlock({ label: e.target.value })}
-                      className="h-8 text-xs"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-muted">Help text / description</span>
-                    <Textarea
-                      rows={2}
-                      value={selectedBlock.description ?? ""}
-                      onChange={(e) => patchSelectedBlock({ description: e.target.value || undefined })}
-                      placeholder="Optional helper text..."
-                      className="text-xs"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-muted">Placeholder</span>
-                    <Input
-                      value={selectedBlock.placeholder ?? ""}
-                      onChange={(e) => patchSelectedBlock({ placeholder: e.target.value || undefined })}
-                      placeholder="Type your answer..."
-                      className="h-8 text-xs"
-                    />
-                  </label>
-
-                  <div className="flex items-center justify-between pt-1">
+                  <div className="flex items-center justify-between pt-0.5">
                     <span className="text-xs font-medium text-fg">Required</span>
                     <Switch
                       checked={Boolean(selectedBlock.required)}
@@ -575,19 +554,6 @@ export function BlockInspector({
                       testId="inspector-required-toggle"
                     />
                   </div>
-
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-muted">Recall reference key</span>
-                    <Input
-                      value={selectedBlock.ref ?? selectedBlock.id}
-                      onChange={(e) =>
-                        patchSelectedBlock({
-                          ref: e.target.value.replace(/[^a-zA-Z0-9_-]/g, "") || selectedBlock.id,
-                        })
-                      }
-                      className="h-8 font-mono text-xs"
-                    />
-                  </label>
                 </div>
 
                 {/* Granular Validations by Block Type */}
@@ -1239,19 +1205,124 @@ export function BlockInspector({
                     </>
                   )}
                 </div>
+
+                {/* Collapsible Advanced Disclosure (Placeholder & Recall Key) */}
+                <div className="border-t border-line pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setAdvancedOpen((v) => !v)}
+                    className="flex w-full items-center justify-between py-1 text-xs font-medium text-muted hover:text-fg"
+                    aria-expanded={advancedOpen}
+                  >
+                    <span>Advanced</span>
+                    <span className="text-[11px] text-subtle">{advancedOpen ? "Hide" : "Show"}</span>
+                  </button>
+                  {advancedOpen && (
+                    <div className="mt-2.5 space-y-3">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-medium text-muted">Placeholder</span>
+                        <Input
+                          value={selectedBlock.placeholder ?? ""}
+                          onChange={(e) => patchSelectedBlock({ placeholder: e.target.value || undefined })}
+                          placeholder="Type your answer..."
+                          className="h-8 bg-surface text-xs"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-medium text-muted">Recall reference key</span>
+                        <Input
+                          value={selectedBlock.ref ?? selectedBlock.id}
+                          onChange={(e) =>
+                            patchSelectedBlock({
+                              ref: e.target.value.replace(/[^a-zA-Z0-9_-]/g, "") || selectedBlock.id,
+                            })
+                          }
+                          className="h-8 bg-surface font-mono text-xs"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
               </>
             )}
           </div>
         )}
 
-        {/* TAB 2: DESIGN */}
-        {activeTab === "design" && (
+        {/* TAB 2: DESIGN (Visual Theme Swatches, Brand Kit, Tokens & Integrated WCAG 2.2 AA Audit) */}
+        {effectiveTab === "design" && (
           <div className="space-y-5" data-testid="inspector-panel-design">
-            {/* Auto Brand Kit Extractor */}
+            {/* Visual Theme Preset Swatch Cards */}
             <div className="space-y-2.5">
-              <SectionHeading>Brand Kit Extractor</SectionHeading>
+              <SectionHeading>Themes</SectionHeading>
+              <div className="grid grid-cols-2 gap-2">
+                {THEME_PRESETS.map((p) => {
+                  const active =
+                    definition.theme.backgroundColor === p.defaults.backgroundColor &&
+                    definition.theme.accentColor === p.defaults.accentColor;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => patchTheme({ ...p.defaults, preset: p.preset })}
+                      className={cn(
+                        "group overflow-hidden rounded-xl border text-left transition-all",
+                        active
+                          ? "border-brand ring-2 ring-brand/20"
+                          : "border-line/80 hover:border-line-strong",
+                      )}
+                    >
+                      <div
+                        className="flex h-12 flex-col justify-between p-2"
+                        style={{ backgroundColor: p.defaults.backgroundColor }}
+                      >
+                        <div
+                          className="flex items-center justify-between rounded-md px-1.5 py-1 shadow-2xs"
+                          style={{ backgroundColor: p.defaults.cardColor }}
+                        >
+                          <span
+                            className="text-[10px] font-semibold"
+                            style={{ color: p.defaults.textColor, fontFamily: p.defaults.fontFamily }}
+                          >
+                            Aa
+                          </span>
+                          <span
+                            className="h-2.5 w-6 rounded-full"
+                            style={{ backgroundColor: p.defaults.accentColor }}
+                          />
+                        </div>
+                      </div>
+                      <div className="bg-surface px-2.5 py-1.5 text-[11.5px] font-medium text-fg">
+                        {p.label}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="block space-y-1 pt-1">
+                <span className="text-[11px] font-medium text-muted">Font family</span>
+                <Select
+                  value={definition.theme.fontFamily ?? ""}
+                  onChange={(e) => patchTheme({ fontFamily: e.target.value || undefined })}
+                  className="h-8 bg-surface text-xs"
+                >
+                  {FONT_STACKS.map((f) => (
+                    <option key={f.label} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
+
+            {/* Auto Brand Kit Extractor (Included on all plans) */}
+            <div className="space-y-2.5 border-t border-line pt-4">
+              <div className="flex items-center justify-between">
+                <SectionHeading>Brand Kit URL</SectionHeading>
+                <span className="text-[11px] font-medium text-ok">Included</span>
+              </div>
               <p className="text-[11.5px] leading-relaxed text-muted">
-                Paste any website URL to pull its logo, palette, and font into this form.
+                Pull logo, palette, and font from any website URL.
               </p>
               <form
                 className="flex gap-1.5"
@@ -1264,7 +1335,7 @@ export function BlockInspector({
                   value={brandUrl}
                   onChange={(e) => setBrandUrl(e.target.value)}
                   placeholder="https://yourbrand.com"
-                  className="h-8 flex-1 text-xs"
+                  className="h-8 flex-1 bg-surface text-xs"
                   data-testid="brand-kit-url-input"
                 />
                 <Button
@@ -1295,7 +1366,7 @@ export function BlockInspector({
                     {(brandKitsQuery.data?.items ?? []).map((kit) => (
                       <div
                         key={kit.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs"
                       >
                         <button
                           type="button"
@@ -1327,52 +1398,6 @@ export function BlockInspector({
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Theme Presets & Typography */}
-            <div className="space-y-2.5 border-t border-line pt-4">
-              <SectionHeading>Themes & typography</SectionHeading>
-              <div className="grid grid-cols-2 gap-1.5">
-                {THEME_PRESETS.map((p) => {
-                  const active =
-                    definition.theme.backgroundColor === p.defaults.backgroundColor &&
-                    definition.theme.accentColor === p.defaults.accentColor;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => patchTheme({ ...p.defaults, preset: p.preset })}
-                      className={cn(
-                        "flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
-                        active ? "border-brand bg-brand-soft/40 font-medium text-fg" : "border-line hover:bg-hover",
-                      )}
-                    >
-                      <span
-                        className="h-4 w-4 shrink-0 rounded-full border border-line"
-                        style={{
-                          background: `linear-gradient(135deg, ${p.defaults.backgroundColor} 50%, ${p.defaults.accentColor} 50%)`,
-                        }}
-                      />
-                      <span className="truncate">{p.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-muted">Font family</span>
-                <Select
-                  value={definition.theme.fontFamily ?? ""}
-                  onChange={(e) => patchTheme({ fontFamily: e.target.value || undefined })}
-                  className="h-8 text-xs"
-                >
-                  {FONT_STACKS.map((f) => (
-                    <option key={f.label} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
             </div>
 
             {/* Color Tokens + Live Contrast Check */}
@@ -1667,15 +1692,99 @@ export function BlockInspector({
                   value={definition.settings.submitButtonText ?? ""}
                   onChange={(e) => patchSettings({ submitButtonText: e.target.value || undefined })}
                   placeholder="Submit"
-                  className="h-8 text-xs"
+                  className="h-8 bg-surface text-xs"
                 />
               </label>
+            </div>
+
+            {/* Integrated WCAG 2.2 AA Accessibility & Contrast Card */}
+            <div
+              className="space-y-2.5 rounded-xl border border-line bg-surface p-3.5 shadow-[0_1px_2px_rgba(20,21,24,0.04)]"
+              data-testid="inspector-panel-a11y"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-fg">
+                    <IconCheckCircle
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0",
+                        contrast.ok ? "text-ok" : "text-warn",
+                      )}
+                    />
+                    <span>WCAG 2.2 AA Contrast</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-[1.45] text-muted">
+                    Text {a11yQuery.data?.contrast.textOnCard ?? contrast.textOnCard}:1 · Button{" "}
+                    {a11yQuery.data?.contrast.accentTextOnAccent ?? contrast.accentTextOnAccent}:1
+                  </p>
+                </div>
+                <div className="shrink-0 text-right tabular-nums">
+                  <div
+                    className={cn(
+                      "text-[16px] font-bold leading-none",
+                      (a11yQuery.data?.score ?? (contrast.ok ? 100 : 78)) >= 90 ? "text-ok" : "text-warn",
+                    )}
+                  >
+                    {a11yQuery.data?.score ?? (contrast.ok ? 100 : 78)}
+                    <span className="text-[10.5px] font-normal text-subtle">/100</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void a11yQuery.refetch()}
+                    className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-subtle hover:text-fg"
+                  >
+                    <IconRefresh className="h-2.5 w-2.5" />
+                    Recheck
+                  </button>
+                </div>
+              </div>
+              {(a11yQuery.data?.issues ?? []).length === 0 && contrast.ok ? (
+                <div className="flex items-center gap-1.5 rounded-lg bg-ok-soft px-2.5 py-2 text-[11.5px] text-ok">
+                  <IconCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>All WCAG 2.2 AA checks passed.</span>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={handleApplyAccessiblePalette}
+                  data-testid="apply-accessible-palette-btn"
+                >
+                  <IconSparkle className="h-3.5 w-3.5" />
+                  Apply Accessible Palette
+                </Button>
+              )}
+              {(a11yQuery.data?.issues ?? []).length > 0 && (
+                <ul className="space-y-1.5 pt-1">
+                  {(a11yQuery.data?.issues ?? []).map((iss, idx) => (
+                    <li key={`${iss.code}-${idx}`} className="rounded-lg border border-line bg-surface p-2 text-[11.5px]">
+                      <div className="flex items-start gap-1.5">
+                        <IconWarning className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", iss.severity === "error" ? "text-bad" : "text-warn")} />
+                        <span className="leading-snug text-fg">{iss.message}</span>
+                      </div>
+                      {iss.blockId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectBlock(iss.blockId!);
+                            onTabChange("question");
+                          }}
+                          className="mt-1 pl-5 text-[11px] font-medium text-brand-hover hover:underline"
+                        >
+                          Jump to {blockLabelById.get(iss.blockId) ?? iss.blockId}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         )}
 
         {/* TAB 3: COMMENTS */}
-        {activeTab === "comments" && (
+        {effectiveTab === "comments" && (
           <div className="space-y-4" data-testid="inspector-panel-comments">
             <div className="flex items-center justify-between gap-2">
               <SectionHeading>Block comments</SectionHeading>
@@ -1787,115 +1896,6 @@ export function BlockInspector({
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
-        )}
-
-        {/* TAB 4: ACCESSIBILITY (A11Y) */}
-        {activeTab === "a11y" && (
-          <div className="space-y-4" data-testid="inspector-panel-a11y">
-            <div className="flex items-center justify-between">
-              <SectionHeading>WCAG 2.2 AA Audit</SectionHeading>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-xs"
-                onClick={() => void a11yQuery.refetch()}
-              >
-                <IconRefresh className="h-3.5 w-3.5" />
-                Recheck
-              </Button>
-            </div>
-
-            {a11yQuery.isPending ? (
-              <div className="space-y-2">
-                <Skeleton className="h-16" />
-                <Skeleton className="h-24" />
-              </div>
-            ) : (
-              <>
-                <div className="flex items-baseline justify-between border-y border-line py-3">
-                  <div>
-                    <div className="text-xs text-muted">Accessibility score</div>
-                    <div className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums text-fg">
-                      {a11yQuery.data?.score ?? (contrast.ok ? 100 : 78)}
-                      <span className="text-sm font-normal text-muted">/100</span>
-                    </div>
-                  </div>
-                  <Badge tone={(a11yQuery.data?.score ?? 100) >= 90 ? "ok" : "warn"}>
-                    {(a11yQuery.data?.score ?? 100) >= 90 ? "AA Pass" : "Needs fixes"}
-                  </Badge>
-                </div>
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted">Text on card contrast</span>
-                    <span className="font-semibold tabular-nums text-fg">
-                      {a11yQuery.data?.contrast.textOnCard ?? contrast.textOnCard}:1
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted">Button text contrast</span>
-                    <span className="font-semibold tabular-nums text-fg">
-                      {a11yQuery.data?.contrast.accentTextOnAccent ?? contrast.accentTextOnAccent}:1
-                    </span>
-                  </div>
-                </div>
-
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={handleApplyAccessiblePalette}
-                  data-testid="apply-accessible-palette-btn"
-                >
-                  <IconSparkle className="h-3.5 w-3.5" />
-                  Apply Accessible Palette
-                </Button>
-
-                <div className="space-y-2 border-t border-line pt-3">
-                  <div className="text-xs font-medium text-fg">
-                    Issues ({a11yQuery.data?.issues.length ?? 0})
-                  </div>
-                  {(a11yQuery.data?.issues ?? []).length === 0 ? (
-                    <div className="flex items-center gap-2 rounded-lg bg-ok-soft px-3 py-2.5 text-xs text-ok">
-                      <IconCheck className="h-4 w-4 shrink-0" />
-                      <span>All WCAG 2.2 AA checks passed.</span>
-                    </div>
-                  ) : (
-                    <ul className="space-y-2">
-                      {(a11yQuery.data?.issues ?? []).map((iss, idx) => (
-                        <li
-                          key={`${iss.code}-${idx}`}
-                          className="space-y-1 rounded-lg border border-line p-2.5 text-xs"
-                        >
-                          <div className="flex items-start gap-1.5">
-                            <IconWarning
-                              className={cn(
-                                "mt-0.5 h-3.5 w-3.5 shrink-0",
-                                iss.severity === "error" ? "text-bad" : "text-warn",
-                              )}
-                            />
-                            <span className="leading-snug text-fg">{iss.message}</span>
-                          </div>
-                          {iss.blockId && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectBlock(iss.blockId!);
-                                onTabChange("question");
-                              }}
-                              className="pl-5 text-[11px] font-medium text-brand-hover hover:underline"
-                            >
-                              Jump to {blockLabelById.get(iss.blockId) ?? iss.blockId}
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </>
             )}
           </div>
         )}

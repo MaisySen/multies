@@ -125,6 +125,7 @@ export interface QuietMetricItem {
   id: string;
   label: string;
   value: string | number;
+  hint?: string;
   tone?: "default" | "ok" | "warn" | "bad" | "brand";
   active?: boolean;
   onClick?: () => void;
@@ -164,16 +165,21 @@ export function QuietMetricStrip({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
         {items.slice(0, 4).map((item) => {
           const inner = (
-            <span className="inline-flex items-baseline gap-2">
-              <span className="text-[12.5px] text-muted">{item.label}</span>
-              <span
-                className={cn(
-                  "text-[15px] font-semibold tracking-tight tabular-nums",
-                  METRIC_TONES[item.tone ?? "default"],
-                )}
-              >
-                {item.value}
+            <span className="inline-flex flex-col">
+              <span className="inline-flex items-baseline gap-2">
+                <span className="text-[12.5px] text-muted">{item.label}</span>
+                <span
+                  className={cn(
+                    "text-[15px] font-semibold tracking-tight tabular-nums",
+                    METRIC_TONES[item.tone ?? "default"],
+                  )}
+                >
+                  {item.value}
+                </span>
               </span>
+              {item.hint && (
+                <span className="mt-0.5 text-[11px] tabular-nums text-subtle">{item.hint}</span>
+              )}
             </span>
           );
           if (item.onClick) {

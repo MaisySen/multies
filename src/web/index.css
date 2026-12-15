@@ -962,3 +962,54 @@ a.ref-chip:focus-visible { outline: 2px solid var(--ring-color); outline-offset:
     animation: none !important;
   }
 }
+
+/* Warm Editorial Atelier + Floating Studio Stage tokens (strict CSP, dark-mode aware) */
+.studio-warm-shell {
+  --studio-bg: #FAF9F6;
+  --studio-rail: #F3F1EC;
+  --studio-paper: #FFFFFF;
+  --studio-ink: #141518;
+  --studio-hover: #EBE8E1;
+  --studio-fill: #EFECE5;
+  background-color: var(--studio-bg);
+}
+
+:where([data-theme="dark"], [data-theme="dark"] *) .studio-warm-shell {
+  --studio-bg: var(--color-bg);
+  --studio-rail: var(--color-surface);
+  --studio-paper: var(--color-elevated);
+  --studio-ink: var(--color-fg);
+  --studio-hover: var(--color-hover);
+  --studio-fill: var(--color-fill);
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) .studio-warm-shell {
+    --studio-bg: var(--color-bg);
+    --studio-rail: var(--color-surface);
+    --studio-paper: var(--color-elevated);
+    --studio-ink: var(--color-fg);
+    --studio-hover: var(--color-hover);
+    --studio-fill: var(--color-fill);
+  }
+}
+
+.studio-dot-grid {
+  background-color: #F4F3EF;
+  background-image: radial-gradient(rgba(20, 21, 24, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+:where([data-theme="dark"], [data-theme="dark"] *) .studio-dot-grid {
+  background-color: var(--color-bg);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) .studio-dot-grid {
+    background-color: var(--color-bg);
+    background-image: radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+}

@@ -34,10 +34,12 @@ import { LoadError } from "@/web/components/load-error-t1g";
 import {
   IconChart,
   IconDownload,
+  IconEye,
   IconFilePdf,
   IconLink,
   IconRefresh,
   IconSearch,
+  IconShare,
   IconSparkle,
   IconStar,
   IconTrash,
@@ -194,9 +196,13 @@ function getAppOrigin(): string {
 export function FormResultsV2Panel({
   formId,
   definition,
+  onShare,
+  onPreview,
 }: {
   formId: string;
   definition: FormDefinitionV2;
+  onShare?: () => void;
+  onPreview?: () => void;
 }) {
   const qc = useQueryClient();
   const [subTab, setSubTab] = useState<ResultsSubTab>("responses");
@@ -285,7 +291,8 @@ export function FormResultsV2Panel({
     telemetryQuery.data?.humanResponses ?? rawResponses.filter((r) => r.isHuman !== false).length;
   const favoritedCount =
     telemetryQuery.data?.favoritedCount ?? rawResponses.filter((r) => Boolean(r.favoritedAt)).length;
-  const completionRate = telemetryQuery.data?.dropOff.completionRate ?? 0;
+  const rawCompletionRate = telemetryQuery.data?.dropOff.completionRate ?? 0;
+  const completionRate = totalCount === 0 ? 0 : rawCompletionRate;
 
   const handleToggleFavorite = useCallback(
     async (row: SubmissionRow, e?: React.MouseEvent) => {
@@ -498,17 +505,37 @@ export function FormResultsV2Panel({
               <Skeleton className="h-10" />
             </div>
           ) : filteredResponses.length === 0 ? (
-            <EmptyState
-              icon={<IconChart className="h-6 w-6" />}
-              title="No matching responses"
-              body={
-                filterMode === "favorited"
-                  ? "Star responses to keep top leads or answers easy to revisit."
-                  : "Share your form to start collecting responses."
-              }
-            />
+            <div className="rounded-2xl border border-line bg-surface p-6 shadow-card">
+              <EmptyState
+                icon={<IconChart className="h-6 w-6" />}
+                title={filterMode === "favorited" ? "No favorited responses yet" : "No responses yet"}
+                body={
+                  filterMode === "favorited"
+                    ? "Star responses to keep top leads or answers easy to revisit."
+                    : "Share your live link or preview the form to start collecting responses."
+                }
+                action={
+                  filterMode !== "favorited" && (onShare || onPreview) ? (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {onShare && (
+                        <Button size="sm" variant="primary" onClick={onShare} className="!bg-fg !text-bg hover:opacity-90">
+                          <IconShare className="h-3.5 w-3.5" />
+                          Share form
+                        </Button>
+                      )}
+                      {onPreview && (
+                        <Button size="sm" variant="secondary" onClick={onPreview}>
+                          <IconEye className="h-3.5 w-3.5" />
+                          Preview form
+                        </Button>
+                      )}
+                    </div>
+                  ) : undefined
+                }
+              />
+            </div>
           ) : (
-            <div className="overflow-x-auto border-y border-line">
+            <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
               <table className={tableStyles.table} data-testid="results-responses-table">
                 <thead className={tableStyles.head}>
                   <tr>

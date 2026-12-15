@@ -873,39 +873,60 @@ export function LeadInboxPage() {
     bulkEnrollMutation.isPending ||
     bulkServerActionMutation.isPending;
 
+  const hasCompleteClientSlice =
+    Boolean(leadsQuery.data) && (leadsQuery.data?.total ?? 0) <= allLeads.length;
+  const displayUncontacted =
+    activeFilterCount > 0 || search.trim() || hasCompleteClientSlice
+      ? uncontactedLeads.length
+      : (reportCard?.uncontactedLeads ?? uncontactedLeads.length);
+  const displayDueFollowUps =
+    activeFilterCount > 0 || search.trim() || hasCompleteClientSlice
+      ? followUpLeads.length
+      : (reportCard?.dueFollowUps ?? followUpLeads.length);
+  const displayHotViews =
+    activeFilterCount > 0 || search.trim() || hasCompleteClientSlice
+      ? hotViewLeads.length
+      : (reportCard?.hotViews24h ?? hotViewLeads.length);
+  const displayContactedPct =
+    activeFilterCount > 0 || search.trim() || hasCompleteClientSlice
+      ? allLeads.length > 0
+        ? Math.round(((allLeads.length - uncontactedLeads.length) / allLeads.length) * 100)
+        : 0
+      : (reportCard?.contactedPct ?? 0);
+
   const metricStripNode =
-    reportCard && tab !== "dedupe" ? (
+    (reportCard || leadsQuery.data) && tab !== "dedupe" ? (
       <QuietMetricStrip
         testId="leads-daily-report-card"
         items={[
           {
             id: "uncontacted",
             label: "Uncontacted",
-            value: reportCard.uncontactedLeads,
-            tone: reportCard.uncontactedLeads > 0 ? "brand" : "default",
+            value: displayUncontacted,
+            tone: displayUncontacted > 0 ? "brand" : "default",
             active: tab === "uncontacted",
             onClick: () => setTab(tab === "uncontacted" ? "all" : "uncontacted"),
           },
           {
             id: "due-follow-ups",
             label: "Due Follow-Ups",
-            value: reportCard.dueFollowUps,
-            tone: reportCard.dueFollowUps > 0 ? "warn" : "default",
+            value: displayDueFollowUps,
+            tone: displayDueFollowUps > 0 ? "warn" : "default",
             active: tab === "follow_ups",
             onClick: () => setTab(tab === "follow_ups" ? "all" : "follow_ups"),
           },
           {
             id: "hot-views",
             label: "Hot Views",
-            value: reportCard.hotViews24h,
-            tone: reportCard.hotViews24h > 0 ? "brand" : "default",
+            value: displayHotViews,
+            tone: displayHotViews > 0 ? "brand" : "default",
             active: tab === "hot_views",
             onClick: () => setTab(tab === "hot_views" ? "all" : "hot_views"),
           },
           {
             id: "contacted-pct",
             label: "Contacted",
-            value: `${reportCard.contactedPct}%`,
+            value: `${displayContactedPct}%`,
             tone: "ok",
             active: filterContacted === "contacted",
             onClick: () => {
@@ -1294,7 +1315,11 @@ export function LeadInboxPage() {
           </Button>
         }
         primaryAction={
-          <Button onClick={() => setQuickAddOpen(true)} data-testid="quick-add-lead-btn">
+          <Button
+            onClick={() => setQuickAddOpen(true)}
+            className="!bg-fg !text-bg shadow-xs hover:opacity-90"
+            data-testid="quick-add-lead-btn"
+          >
             <IconPlus className="h-4 w-4" />
             Add Lead
           </Button>

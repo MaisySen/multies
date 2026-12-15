@@ -784,7 +784,11 @@ export function ContentLibraryPage() {
               Manage Sequences
             </Link>
           ) : (
-            <Button onClick={openPrimaryCreate} data-testid="content-library-create-btn">
+            <Button
+              onClick={openPrimaryCreate}
+              className="!bg-fg !text-bg shadow-xs hover:opacity-90"
+              data-testid="content-library-create-btn"
+            >
               <IconPlus className="h-4 w-4" />
               {tab === "templates"
                 ? "New Template"
@@ -985,13 +989,13 @@ export function ContentLibraryPage() {
                 <Skeleton className="h-44 rounded-xl" />
               </div>
             ) : filteredTemplates.length === 0 ? (
-              <Card>
+              <Card className="rounded-2xl shadow-card">
                 <EmptyState
                   icon={<IconTemplate />}
                   title="No message templates yet"
                   body="Save WhatsApp, email, SMS, and call scripts with @clientName merge tokens for fast outreach."
                   action={
-                    <Button onClick={openCreateTemplate}>
+                    <Button variant="secondary" onClick={openCreateTemplate}>
                       <IconPlus className="h-4 w-4" />
                       Create Template
                     </Button>
@@ -1064,13 +1068,13 @@ export function ContentLibraryPage() {
                 <Skeleton className="h-56 rounded-xl" />
               </div>
             ) : filteredFiles.length === 0 ? (
-              <Card>
+              <Card className="rounded-2xl shadow-card">
                 <EmptyState
                   icon={<IconFilePdf />}
                   title="No tracked files or links yet"
                   body="Upload brochures, proposals, or add links to generate per-lead tracked URLs with page dwell."
                   action={
-                    <Button onClick={openCreateFile}>
+                    <Button variant="secondary" onClick={openCreateFile}>
                       <IconPlus className="h-4 w-4" />
                       Add File or Link
                     </Button>
@@ -1183,13 +1187,13 @@ export function ContentLibraryPage() {
                 <Skeleton className="h-56 rounded-xl" />
               </div>
             ) : filteredPages.length === 0 ? (
-              <Card>
+              <Card className="rounded-2xl shadow-card">
                 <EmptyState
                   icon={<IconGlobe />}
                   title="No dynamic micro-pages yet"
                   body="Build personalized proposal or property pages with @clientName tokens, videos, maps, and CTA buttons."
                   action={
-                    <Button onClick={openCreatePage}>
+                    <Button variant="secondary" onClick={openCreatePage}>
                       <IconPlus className="h-4 w-4" />
                       Create Micro-Page
                     </Button>

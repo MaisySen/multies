@@ -562,46 +562,71 @@ export function FormStudioV2Page() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-bg" data-testid="form-studio-v2">
-      {/* CALM 52px SINGLE-ROW STUDIO HEADER */}
-      <header className="z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3 sm:px-4">
-        {/* Left: Back + Editable Title + Quiet Draft/Published Indicator */}
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="studio-warm-shell flex h-full min-h-0 flex-col overflow-hidden" data-testid="form-studio-v2">
+      {/* SINGLE CALM 52px IMMERSIVE STUDIO HEADER */}
+      <header className="z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/80 bg-[var(--studio-bg)] px-3 sm:px-4">
+        {/* Left: Multies Logo + Back + Outline Toggle + Inline Title + Whisper Status */}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <img
+            src="/brand/multies-logo-512.png"
+            alt="Multies"
+            className="mr-0.5 h-6 w-6 shrink-0 rounded-md object-contain"
+          />
           <Link
             to="/app/forms"
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg"
             aria-label="Back to forms"
+            title="Back to forms"
           >
             <IconBack className="h-4 w-4" />
           </Link>
+
+          {tab === "build" && (
+            <button
+              type="button"
+              onClick={() => setOutlineOpen((v) => !v)}
+              className={cn(
+                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                outlineOpen ? "bg-fill/80 text-fg" : "text-muted hover:bg-hover hover:text-fg",
+              )}
+              aria-label="Toggle outline rail"
+              title={outlineOpen ? "Hide outline" : "Show outline"}
+              data-testid="toggle-outline-rail"
+            >
+              <IconSidebar className="h-4 w-4" />
+            </button>
+          )}
+
+          <span className="hidden h-4 w-px bg-line/80 sm:inline-block" aria-hidden />
 
           <input
             type="text"
             value={definition.title}
             onChange={(e) => commitDefinition({ ...definition, title: e.target.value }, { recordUndo: false })}
             aria-label="Studio form title"
-            className="min-w-[90px] max-w-[200px] truncate rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[14px] font-semibold tracking-tight text-fg hover:border-line focus:border-brand focus:bg-surface focus:outline-none"
+            className="min-w-[100px] max-w-[260px] truncate rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[14px] font-semibold tracking-tight text-fg transition-colors hover:border-line/80 focus:border-brand focus:bg-surface focus:outline-none"
           />
 
           <span
-            className="hidden shrink-0 items-center gap-1.5 rounded-full bg-fill px-2.5 py-0.5 text-[11px] font-medium text-muted sm:inline-flex"
+            className="hidden shrink-0 items-center gap-1.5 pl-1 text-[11.5px] font-medium text-subtle sm:inline-flex"
             data-testid="version-pill"
           >
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                saving ? "animate-pulse bg-brand" : isPublishedLive ? "bg-ok" : "bg-subtle",
+                saving ? "animate-pulse bg-brand" : isPublishedLive ? "bg-ok" : "bg-subtle/70",
               )}
             />
             <span>{statusLabel}</span>
           </span>
         </div>
 
-        {/* Center: Clean 4-Tab DES1 Segmented Switcher */}
+        {/* Center: Clean 4-Tab Underline Switcher */}
         <nav
           role="tablist"
+          data-tab-style="underline"
           aria-label="Form studio sections"
-          className="flex shrink-0 items-center"
+          className="flex shrink-0 items-center gap-1"
         >
           {studioTabs.map((t) => {
             const active = tab === t.id;
@@ -613,20 +638,37 @@ export function FormStudioV2Page() {
                 aria-selected={active}
                 onClick={() => setTab(t.id)}
                 className={cn(
-                  "flex items-center px-3 py-1 text-[13px] font-medium transition-colors",
-                  active ? "text-fg" : "text-muted hover:text-fg",
+                  "relative flex h-[52px] items-center px-3.5 text-[13px] transition-colors",
+                  active ? "font-semibold text-fg" : "font-medium text-muted hover:text-fg",
                 )}
                 data-testid={`studio-tab-${t.id}`}
               >
                 <span>{t.label}</span>
                 {t.srSuffix && <span className="sr-only">{t.srSuffix}</span>}
+                {active && <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-fg" />}
               </button>
             );
           })}
         </nav>
 
-        {/* Right: AI Copilot, Preview (ghost), Share (secondary), ONE Publish (primary), Overflow Menu */}
+        {/* Right: Inspector Toggle, AI Copilot, Preview, Share, Publish, Overflow */}
         <div className="flex flex-1 items-center justify-end gap-1.5">
+          {tab === "build" && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              className={cn(
+                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                inspectorOpen ? "bg-fill/80 text-fg" : "text-muted hover:bg-hover hover:text-fg",
+              )}
+              aria-label="Toggle right inspector"
+              title={inspectorOpen ? "Hide inspector" : "Show inspector"}
+              data-testid="toggle-right-inspector"
+            >
+              <IconSliders className="h-4 w-4" />
+            </button>
+          )}
+
           <Button
             size="sm"
             variant={aiOpen ? "secondary" : "ghost"}
@@ -634,8 +676,8 @@ export function FormStudioV2Page() {
             className="text-xs"
             data-testid="studio-ai-toggle"
           >
-            <IconSparkle className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">AI Copilot</span>
+            <IconSparkle className="h-3.5 w-3.5 text-brand-hover" />
+            <span className="hidden lg:inline">AI Copilot</span>
           </Button>
 
           <Button
@@ -646,7 +688,7 @@ export function FormStudioV2Page() {
             data-testid="studio-preview-btn"
           >
             <IconEye className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Preview</span>
+            <span className="hidden md:inline">Preview</span>
           </Button>
 
           <Button
@@ -665,6 +707,7 @@ export function FormStudioV2Page() {
             variant="primary"
             loading={publishing}
             onClick={() => void handlePublish()}
+            className="!bg-fg !text-bg shadow-xs hover:opacity-90"
             data-testid="studio-publish-btn"
           >
             <IconCheck className="h-3.5 w-3.5" />
@@ -785,108 +828,16 @@ export function FormStudioV2Page() {
               />
             )}
 
-            {/* Center Hero Canvas (Generous Whitespace + Document vs Slide Switcher) */}
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg" aria-label="Form canvas">
-              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 sm:px-4">
-                <button
-                  type="button"
-                  onClick={() => setOutlineOpen((v) => !v)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                    outlineOpen ? "text-fg hover:bg-hover" : "text-muted hover:bg-hover hover:text-fg",
-                  )}
-                  aria-label="Toggle outline rail"
-                  data-testid="toggle-outline-rail"
-                >
-                  <IconSidebar className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Outline</span>
-                </button>
-
-                {/* Document vs Slide Canvas Mode Switcher */}
-                <div className="flex items-center gap-2">
-                  <div className="inline-flex rounded-lg bg-fill p-0.5 text-xs" role="group" aria-label="Canvas mode">
-                    <button
-                      type="button"
-                      onClick={() => setCanvasMode("document")}
-                      aria-pressed={canvasMode === "document"}
-                      className={cn(
-                        "rounded-md px-3 py-1 font-medium transition-colors",
-                        canvasMode === "document" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
-                      )}
-                      data-testid="canvas-mode-document"
-                    >
-                      Document
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCanvasMode("slide")}
-                      aria-pressed={canvasMode === "slide"}
-                      className={cn(
-                        "rounded-md px-3 py-1 font-medium transition-colors",
-                        canvasMode === "slide" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
-                      )}
-                      data-testid="canvas-mode-slide"
-                    >
-                      Slide
-                    </button>
-                  </div>
-
-                  {canvasMode === "slide" && (
-                    <div className="inline-flex items-center gap-1">
-                      <div className="inline-flex rounded-lg bg-fill p-0.5 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDevice("desktop")}
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors",
-                            previewDevice === "desktop" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
-                          )}
-                          aria-label="Desktop viewport"
-                        >
-                          <IconMonitor className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDevice("mobile")}
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors",
-                            previewDevice === "mobile" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
-                          )}
-                          aria-label="Mobile viewport"
-                        >
-                          <IconSmartphone className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewResetKey((k) => k + 1)}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg"
-                        title="Reset slide preview"
-                        aria-label="Reset slide preview"
-                      >
-                        <IconRefresh className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setInspectorOpen((v) => !v)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                    inspectorOpen ? "text-fg hover:bg-hover" : "text-muted hover:bg-hover hover:text-fg",
-                  )}
-                  aria-label="Toggle right inspector"
-                  data-testid="toggle-right-inspector"
-                >
-                  <IconSliders className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Inspector</span>
-                </button>
-              </div>
-
-              {/* Hero Canvas Viewport */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-8">
+            {/* Center Hero Canvas: Frameless Tally Paper (Document) or Floating Studio Stage (Slide) */}
+            <section
+              className={cn(
+                "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-colors",
+                canvasMode === "document" ? "bg-[var(--studio-paper)]" : "studio-dot-grid",
+              )}
+              aria-label="Form canvas"
+            >
+              {/* Scrollable Hero Canvas Viewport */}
+              <div className="min-h-0 flex-1 overflow-y-auto">
                 {canvasMode === "document" ? (
                   <DocModeEditor
                     definition={definition}
@@ -894,16 +845,20 @@ export function FormStudioV2Page() {
                     selectedBlockId={selectedBlockId}
                     onSelectBlock={(id) => {
                       setSelectedBlockId(id);
-                      if (!inspectorOpen) setInspectorOpen(true);
                     }}
                     onRequestDeleteBlock={(block) => void handleRequestDeleteBlock(block)}
                   />
                 ) : (
-                  <div className="flex justify-center" data-testid="studio-slide-canvas">
+                  <div
+                    className="flex min-h-full items-center justify-center px-4 py-10 pb-24 sm:px-8"
+                    data-testid="studio-slide-canvas"
+                  >
                     <div
                       className={cn(
-                        "w-full overflow-hidden rounded-2xl border border-line bg-surface shadow-sm transition-all",
-                        previewDevice === "mobile" ? "max-w-[390px]" : "max-w-3xl",
+                        "w-full overflow-hidden rounded-[20px] border border-line bg-surface shadow-card transition-all",
+                        previewDevice === "mobile"
+                          ? "max-w-[390px] rounded-[28px] ring-4 ring-fg/5"
+                          : "max-w-[700px]",
                       )}
                     >
                       <UnifiedFormRenderer
@@ -919,9 +874,94 @@ export function FormStudioV2Page() {
                   </div>
                 )}
               </div>
+
+              {/* Unified Bottom-Center Floating Canvas Dock (Document | Slide + Desktop | Mobile) */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center px-4">
+                <div
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-line/90 bg-surface/92 p-1 shadow-lg backdrop-blur-md"
+                  role="group"
+                  aria-label="Canvas mode"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setCanvasMode("document")}
+                    aria-pressed={canvasMode === "document"}
+                    className={cn(
+                      "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                      canvasMode === "document"
+                        ? "bg-fg text-bg shadow-xs"
+                        : "text-muted hover:bg-hover hover:text-fg",
+                    )}
+                    data-testid="canvas-mode-document"
+                  >
+                    Document
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCanvasMode("slide")}
+                    aria-pressed={canvasMode === "slide"}
+                    className={cn(
+                      "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                      canvasMode === "slide"
+                        ? "bg-fg text-bg shadow-xs"
+                        : "text-muted hover:bg-hover hover:text-fg",
+                    )}
+                    data-testid="canvas-mode-slide"
+                  >
+                    Slide
+                  </button>
+
+                  <span className="mx-1 h-4 w-px bg-line-strong" aria-hidden />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanvasMode("slide");
+                      setPreviewDevice("desktop");
+                    }}
+                    className={cn(
+                      "inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors",
+                      canvasMode === "slide" && previewDevice === "desktop"
+                        ? "bg-fill text-fg"
+                        : "text-muted hover:bg-hover hover:text-fg",
+                    )}
+                    aria-label="Desktop viewport"
+                    title="Desktop slide view"
+                  >
+                    <IconMonitor className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanvasMode("slide");
+                      setPreviewDevice("mobile");
+                    }}
+                    className={cn(
+                      "inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors",
+                      canvasMode === "slide" && previewDevice === "mobile"
+                        ? "bg-fill text-fg"
+                        : "text-muted hover:bg-hover hover:text-fg",
+                    )}
+                    aria-label="Mobile viewport"
+                    title="Mobile slide view"
+                  >
+                    <IconSmartphone className="h-3.5 w-3.5" />
+                  </button>
+                  {canvasMode === "slide" && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewResetKey((k) => k + 1)}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"
+                      title="Reset slide preview"
+                      aria-label="Reset slide preview"
+                    >
+                      <IconRefresh className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </section>
 
-            {/* Right Inspector (300px, collapsible) */}
+            {/* Right Inspector (296px, collapsible) */}
             {inspectorOpen && (
               <BlockInspector
                 formId={formId}
@@ -936,18 +976,16 @@ export function FormStudioV2Page() {
           </div>
         )}
 
-        {/* TAB 2: LOGIC DAG & STEP-THROUGH SIMULATOR */}
+        {/* TAB 2: FULL-BLEED LOGIC DAG & DOCKED SIMULATOR */}
         {tab === "logic" && (
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-              <LogicDagSimulator definition={definition} onChange={(next) => commitDefinition(next)} />
-            </div>
+          <div className="flex min-h-0 flex-1 overflow-hidden bg-bg">
+            <LogicDagSimulator definition={definition} onChange={(next) => commitDefinition(next)} />
           </div>
         )}
 
         {/* TAB 3: CONNECT (EXTERNAL INTEGRATIONS, POST-SUBMIT ACTIONS, WEBHOOKS, TRACKING/SEO) */}
         {tab === "connect" && (
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
             <ConnectPanel
               formId={formId}
               definition={definition}
@@ -959,8 +997,13 @@ export function FormStudioV2Page() {
 
         {/* TAB 4: RESULTS (METRICS, RESPONSES, 30-DAY ANALYTICS, 6 DIMENSIONS, SMART INSIGHTS) */}
         {tab === "results" && (
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <FormResultsV2Panel formId={formId} definition={definition} />
+          <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
+            <FormResultsV2Panel
+              formId={formId}
+              definition={definition}
+              onShare={() => setShareOpen(true)}
+              onPreview={() => setFullPreviewOpen(true)}
+            />
           </div>
         )}
       </div>

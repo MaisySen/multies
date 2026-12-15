@@ -9,7 +9,6 @@ import {
   Background,
   Controls,
   MarkerType,
-  MiniMap,
   ReactFlow,
   type Edge,
   type Node,
@@ -168,7 +167,7 @@ export function LogicDagSimulator({
 
       nextNodes.push({
         id: b.id,
-        position: { x: col * 260 + 24, y: row * 124 + 24 },
+        position: { x: col * 280 + 32, y: row * 140 + 32 },
         data: {
           label: (
             <div className="text-left">
@@ -188,15 +187,16 @@ export function LogicDagSimulator({
           ),
         },
         style: {
-          width: 220,
-          borderRadius: 10,
-          padding: 10,
-          borderWidth: 2,
+          width: 230,
+          borderRadius: 16,
+          padding: 12,
+          borderWidth: isVisible ? 1.5 : 1,
           borderStyle: isVisible ? "solid" : "dashed",
-          borderColor: isVisible ? (hasAns ? "#16a34a" : "#2563eb") : "#9ca3af",
-          background: isVisible ? "#ffffff" : "#f3f4f6",
-          color: isVisible ? "#111827" : "#6b7280",
-          opacity: isVisible ? 1 : 0.65,
+          borderColor: isVisible ? (hasAns ? "#17692C" : "#2563EB") : "rgba(20,21,24,0.16)",
+          background: isVisible ? "#ffffff" : "#f3f1ec",
+          color: isVisible ? "#141518" : "#767880",
+          boxShadow: isVisible ? "0 1px 2px rgba(20,21,24,0.04), 0 8px 24px -8px rgba(20,21,24,0.08)" : "none",
+          opacity: isVisible ? 1 : 0.7,
         },
       });
 
@@ -214,12 +214,12 @@ export function LogicDagSimulator({
     });
 
     // Outcome nodes
-    const outcomeBaseY = Math.ceil(definition.blocks.length / 3) * 124 + 48;
+    const outcomeBaseY = Math.ceil(definition.blocks.length / 3) * 140 + 56;
     (definition.outcomes ?? []).forEach((o, idx) => {
       const active = evalResult.outcome?.id === o.id;
       nextNodes.push({
         id: `outcome_${o.id}`,
-        position: { x: idx * 260 + 24, y: outcomeBaseY },
+        position: { x: idx * 280 + 32, y: outcomeBaseY },
         data: {
           label: (
             <div className="text-left">
@@ -367,7 +367,7 @@ export function LogicDagSimulator({
   };
 
   return (
-    <div className="space-y-5" data-testid="logic-dag-simulator">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto bg-[var(--studio-bg)] p-5 sm:p-6" data-testid="logic-dag-simulator">
       {issues.length > 0 && (
         <div
           role="alert"
@@ -386,25 +386,28 @@ export function LogicDagSimulator({
         </div>
       )}
 
-      {/* Top Row: Visual DAG + Step-Through Simulator side-by-side */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-4 py-2.5 text-xs">
+      {/* Top Row: Visual DAG (Dot-Grid, No MiniMap, No Attribution Watermark) + Step-Through Simulator */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_372px]">
+        <Card className="overflow-hidden rounded-2xl border-line shadow-card">
+          <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 text-xs">
             <div className="flex items-center gap-2 font-semibold text-fg">
               <IconBranch className="h-4 w-4 text-brand-hover" />
-              <span>Logic & Jump Graph ({definition.blocks.length} blocks, {definition.logic.length} rules)</span>
+              <span>Logic &amp; Jump Graph</span>
+              <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[10.5px] font-medium text-ok">
+                {issues.length === 0 ? "0 cycles" : `${issues.length} warnings`} · {definition.logic.length} rules
+              </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-muted">
-              <span className="inline-flex items-center gap-1">
+            <div className="flex items-center gap-3 text-[11px] text-muted">
+              <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-brand" /> Visible
               </span>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-subtle" /> Skipped
               </span>
             </div>
           </div>
           <div
-            className="h-[420px] w-full bg-elevated/40"
+            className="studio-dot-grid h-[460px] w-full"
             style={
               {
                 "--xy-controls-button-background-color": "var(--color-surface)",
@@ -412,8 +415,6 @@ export function LogicDagSimulator({
                 "--xy-controls-button-color": "var(--color-fg)",
                 "--xy-controls-button-color-hover": "var(--color-fg)",
                 "--xy-controls-button-border-color": "var(--color-line-strong)",
-                "--xy-minimap-background-color": "var(--color-surface)",
-                "--xy-attribution-background-color": "var(--color-surface)",
               } as unknown as CSSProperties
             }
           >
@@ -421,35 +422,34 @@ export function LogicDagSimulator({
               nodes={nodes}
               edges={edges}
               fitView
+              fitViewOptions={{ padding: 0.2 }}
+              proOptions={{ hideAttribution: true }}
               nodesDraggable={false}
               nodesConnectable={false}
-              className="[&_.react-flow__controls]:!border [&_.react-flow__controls]:!border-line-strong [&_.react-flow__controls]:!bg-surface [&_.react-flow__controls]:!shadow-card [&_.react-flow__controls-button]:!border-line [&_.react-flow__controls-button]:!bg-surface [&_.react-flow__controls-button]:!text-fg [&_.react-flow__controls-button_svg]:!fill-current [&_.react-flow__controls-button:hover]:!bg-hover [&_.react-flow__minimap]:!rounded-lg [&_.react-flow__minimap]:!border [&_.react-flow__minimap]:!border-line [&_.react-flow__minimap]:!bg-surface/95 [&_.react-flow__attribution]:!bg-surface/80 [&_.react-flow__attribution]:!text-muted"
+              className="[&_.react-flow__controls]:!overflow-hidden [&_.react-flow__controls]:!rounded-xl [&_.react-flow__controls]:!border [&_.react-flow__controls]:!border-line [&_.react-flow__controls]:!bg-surface [&_.react-flow__controls]:!shadow-card [&_.react-flow__controls-button]:!border-line [&_.react-flow__controls-button]:!bg-surface [&_.react-flow__controls-button]:!text-fg [&_.react-flow__controls-button_svg]:!fill-current [&_.react-flow__controls-button:hover]:!bg-hover"
             >
-              <Background gap={16} size={1} color="var(--color-line-strong)" />
-              <MiniMap
-                pannable
-                zoomable
-                style={{ width: 120, height: 76 }}
-                bgColor="var(--color-surface)"
-                maskColor="rgb(128 128 128 / 0.16)"
-                nodeColor="var(--color-brand)"
-              />
+              <Background gap={24} size={1} color="transparent" />
               <Controls showInteractive={false} />
             </ReactFlow>
           </div>
         </Card>
 
         {/* Step-Through Simulator */}
-        <Card className="flex flex-col p-4" data-testid="step-through-simulator">
+        <Card className="flex flex-col rounded-2xl border-line bg-[var(--studio-rail)] p-4 shadow-card" data-testid="step-through-simulator">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <IconPlay className="h-4 w-4 text-brand-hover" />
-              <h3 className="text-sm font-semibold">Step-through simulator</h3>
+              <h3 className="text-sm font-semibold text-fg">Step-through simulator</h3>
             </div>
-            <Button size="sm" variant="ghost" onClick={resetSimulation} className="h-7 px-2 text-xs">
-              <IconRefresh className="h-3.5 w-3.5" />
-              Reset
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[10.5px] font-semibold text-ok">
+                Zero quota burn
+              </span>
+              <Button size="sm" variant="ghost" onClick={resetSimulation} className="h-7 px-2 text-xs">
+                <IconRefresh className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            </div>
           </div>
           <p className="mt-1 text-[11.5px] text-muted">
             Runs deterministic graph evaluation locally with zero submission quota burn.

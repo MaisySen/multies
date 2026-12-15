@@ -10,9 +10,11 @@ import {
   KeyboardSensor,
   PointerSensor,
   closestCenter,
+  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -255,6 +257,7 @@ interface SortableBlockRowProps {
   total: number;
   definition: FormDefinitionV2;
   selected?: boolean;
+  activeDragId?: string | null;
   onSelect?: () => void;
   onUpdate: (patch: Partial<FormBlockV2>) => void;
   onDelete: () => void;
@@ -272,6 +275,7 @@ function SortableBlockRow({
   total,
   definition,
   selected = false,
+  activeDragId = null,
   onSelect,
   onUpdate,
   onDelete,
@@ -281,6 +285,17 @@ function SortableBlockRow({
   onTogglePairWithNext,
 }: SortableBlockRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.id });
+  const canDropBeside =
+    Boolean(activeDragId) &&
+    activeDragId !== block.id &&
+    block.type !== "page" &&
+    block.type !== "divider" &&
+    block.type !== "welcome_screen" &&
+    block.type !== "end_screen";
+  const { setNodeRef: setSideDropRef, isOver: isOverSide } = useDroppable({
+    id: `side:${block.id}`,
+    disabled: !canDropBeside,
+  });
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [showScoringPricing, setShowScoringPricing] = useState(
     () => (block.options ?? []).some((o) => o.score !== undefined || o.priceCents !== undefined),
@@ -446,11 +461,35 @@ function SortableBlockRow({
       onFocusCapture={() => onSelect?.()}
       data-testid={`doc-block-${block.id}`}
       className={cn(
-        "group relative -mx-2 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-hover/30 focus-within:bg-hover/25",
-        selected && "bg-brand-soft/15 ring-1 ring-brand/40",
-        isDragging && "z-20 bg-surface shadow-lg ring-1 ring-brand/40 opacity-95",
+        "group relative -mx-3 rounded-xl px-3 py-3 transition-colors",
+        selected ? "bg-fill/45" : "hover:bg-fill/25 focus-within:bg-fill/35",
+        isDragging && "z-20 bg-surface shadow-lg ring-1 ring-line-strong opacity-95",
       )}
     >
+      {/* Horizontal Drag-Beside 2-Column Drop Zone (visible while dragging another block) */}
+      {canDropBeside && (
+        <div
+          ref={setSideDropRef}
+          data-testid={`side-drop-zone-${block.id}`}
+          className={cn(
+            "absolute inset-y-1 right-0 z-30 flex w-10 items-center justify-end pr-1 transition-all",
+            isOverSide ? "opacity-100" : "opacity-60",
+          )}
+        >
+          <span
+            className={cn(
+              "h-full rounded-full transition-all",
+              isOverSide ? "w-1 bg-brand shadow-[0_0_0_3px_rgba(37,99,235,0.18)]" : "w-0.5 bg-line-strong",
+            )}
+          />
+          {isOverSide && (
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-brand px-2 py-0.5 text-[10.5px] font-semibold text-brand-fg shadow-sm">
+              Place side by side
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Left Hover Gutter: [+] insert below & [drag] handle */}
       <div className="mb-1 flex items-center gap-0.5 sm:absolute sm:left-0 sm:top-2.5 sm:mb-0 sm:-ml-11 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
@@ -559,18 +598,31 @@ function SortableBlockRow({
               <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-subtle">
                 <span className="rounded-md bg-fill/80 px-1.5 py-0.5 text-muted">{meta.label}</span>
                 {isPairedWithNext && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-brand-soft/60 px-1.5 py-0.5 text-brand-hover">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onTogglePairWithNext();
+                    }}
+                    title="Unpair 2-column row"
+                    className="inline-flex items-center gap-1 rounded-md bg-brand-soft/60 px-1.5 py-0.5 text-brand-hover transition-colors hover:bg-brand-soft"
+                  >
                     <IconColumns className="h-3 w-3" />
-                    2-col paired
-                  </span>
+                    2-col paired · Unpair
+                  </button>
                 )}
               </div>
             )}
 
             {/* Question / Heading Editable Title */}
-            <div className="flex items-baseline gap-1.5">
+            <div className="flex items-baseline gap-2">
               {questionNumber !== null && (
-                <span className="shrink-0 text-xs font-semibold tabular-nums text-subtle">
+                <span
+                  className={cn(
+                    "shrink-0 text-[13px] font-semibold tabular-nums transition-colors",
+                    selected ? "text-brand" : "text-subtle",
+                  )}
+                >
                   {questionNumber}.
                   {block.required && isInput && (
                     <span className="ml-0.5 text-brand" title="Required">
@@ -654,8 +706,8 @@ function SortableBlockRow({
           block.type === "time" ||
           block.type === "datetime" ||
           block.type === "country") && (
-          <div className="max-w-md pt-0.5">
-            <div className="flex items-center gap-2 border-b border-line pb-1.5 text-[13.5px] text-subtle/80">
+          <div className="max-w-md pt-1">
+            <div className="flex h-10 items-center gap-2 rounded-lg border border-line/70 bg-bg/50 px-3.5 text-[13.5px] text-subtle/80">
               {block.type === "currency" && (
                 <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] font-medium text-muted">
                   {block.currency || "AUD"}
@@ -701,17 +753,17 @@ function SortableBlockRow({
           </div>
         )}
 
-        {/* Choices: Inline Editable [A] / [B] Rows (Enter adds next, Backspace on empty removes) */}
+        {/* Choices: Frameless Tally-style Inline [A] / [B] Rows */}
         {OPTION_BLOCK_TYPES.has(block.type) && (
-          <div className="max-w-lg space-y-1.5 pt-1">
+          <div className="max-w-lg space-y-1 pt-1">
             {(block.options ?? []).map((opt, optIdx) => (
               <div
                 key={opt.id}
                 data-testid={`option-row-${block.id}-${optIdx}`}
                 className="space-y-1"
               >
-                <div className="flex items-center gap-2 rounded-lg border border-line/80 bg-surface px-2.5 py-1.5 transition-colors focus-within:border-brand">
-                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-line bg-fill text-[10.5px] font-semibold text-muted">
+                <div className="group/opt flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-fill/55 focus-within:bg-fill/65">
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-fill text-[10.5px] font-semibold text-muted">
                     {block.type === "ranking" ? optIdx + 1 : optionLetter(optIdx)}
                   </span>
                   <input
@@ -732,7 +784,7 @@ function SortableBlockRow({
                       }
                     }}
                     placeholder={`Option ${optIdx + 1}`}
-                    className="min-w-0 flex-1 border-0 bg-transparent text-[13.5px] text-fg placeholder:text-subtle/70 focus:outline-none"
+                    className="min-w-0 flex-1 border-0 bg-transparent text-[14px] text-fg placeholder:text-subtle/65 focus:outline-none"
                   />
                   {showScoringPricing && (
                     <div className="flex items-center gap-1.5">
@@ -746,7 +798,7 @@ function SortableBlockRow({
                           })
                         }
                         placeholder="Score"
-                        className="h-6 w-16 rounded border border-line bg-elevated px-1.5 text-[11px] tabular-nums text-fg focus:border-brand focus:outline-none"
+                        className="h-6 w-16 rounded-md border border-line bg-surface px-1.5 text-[11px] tabular-nums text-fg focus:border-brand focus:outline-none"
                       />
                       <input
                         aria-label={`Option ${optIdx + 1} price cents`}
@@ -760,14 +812,14 @@ function SortableBlockRow({
                           })
                         }
                         placeholder="Cents"
-                        className="h-6 w-20 rounded border border-line bg-elevated px-1.5 text-[11px] tabular-nums text-fg focus:border-brand focus:outline-none"
+                        className="h-6 w-20 rounded-md border border-line bg-surface px-1.5 text-[11px] tabular-nums text-fg focus:border-brand focus:outline-none"
                       />
                     </div>
                   )}
                   <button
                     type="button"
                     onClick={() => removeOption(optIdx)}
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-subtle opacity-60 hover:bg-hover hover:text-bad hover:opacity-100"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-subtle opacity-0 transition-opacity hover:bg-hover hover:text-bad group-hover/opt:opacity-100 group-focus-within/opt:opacity-100"
                     aria-label={`Remove option ${optIdx + 1}`}
                   >
                     <IconClose className="h-3 w-3" />
@@ -780,47 +832,33 @@ function SortableBlockRow({
                     value={opt.imageUrl ?? ""}
                     onChange={(e) => updateOption(optIdx, { imageUrl: e.target.value || undefined })}
                     placeholder="https://... image URL for this option"
-                    className="h-7 text-xs"
+                    className="ml-7 h-7 text-xs"
                   />
                 )}
               </div>
             ))}
 
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+            <div className="flex items-center gap-3 px-2 pt-1 text-xs">
               <button
                 type="button"
                 onClick={addOption}
-                className="inline-flex items-center gap-1 font-medium text-muted hover:text-fg"
+                className="inline-flex items-center gap-1.5 rounded-md py-1 font-medium text-subtle transition-colors hover:text-fg"
               >
                 <IconPlus className="h-3.5 w-3.5" />
                 <span>Add option</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setShowScoringPricing((v) => !v)}
-                className={cn(
-                  "text-xs transition-colors",
-                  showScoringPricing ? "font-medium text-brand-hover" : "text-subtle hover:text-fg",
-                )}
-              >
-                {showScoringPricing ? "Hide scoring & pricing" : "Scoring & pricing"}
-              </button>
-              <label className="inline-flex items-center gap-1.5 text-subtle hover:text-fg">
-                <input
-                  type="checkbox"
-                  checked={!!block.allowOther}
-                  onChange={(e) => onUpdate({ allowOther: e.target.checked })}
-                />
-                Allow "Other"
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-subtle hover:text-fg">
-                <input
-                  type="checkbox"
-                  checked={!!block.randomizeOptions}
-                  onChange={(e) => onUpdate({ randomizeOptions: e.target.checked })}
-                />
-                Randomize
-              </label>
+              {(selected || showScoringPricing) && (
+                <button
+                  type="button"
+                  onClick={() => setShowScoringPricing((v) => !v)}
+                  className={cn(
+                    "rounded-md py-1 text-xs transition-colors",
+                    showScoringPricing ? "font-medium text-brand-hover" : "text-subtle hover:text-fg",
+                  )}
+                >
+                  {showScoringPricing ? "Hide scoring & pricing" : "Scoring & pricing"}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1624,7 +1662,20 @@ export function DocModeEditor({
   const [logoPopoverOpen, setLogoPopoverOpen] = useState(false);
   const [coverUrlDraft, setCoverUrlDraft] = useState("");
   const [logoUrlDraft, setLogoUrlDraft] = useState("");
+  const [coverLoadFailed, setCoverLoadFailed] = useState(false);
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
+
+  const rawCover = (definition.theme.coverImageUrl ?? "").trim();
+  const isGradientOrColorCover =
+    /^(linear|radial|conic)-gradient\(/i.test(rawCover) ||
+    /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(rawCover);
+  const isBlankWhiteHex = /^#(fff|ffffff)$/i.test(rawCover);
+  const hasVisibleCover = Boolean(rawCover && !isBlankWhiteHex && !coverLoadFailed);
+
+  useEffect(() => {
+    setCoverLoadFailed(false);
+  }, [rawCover]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -1650,15 +1701,55 @@ export function DocModeEditor({
     setInsertAfterIndex(null);
   };
 
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveDragId(String(event.active.id));
+  };
+
   const handleDragEnd = (event: DragEndEvent) => {
+    setActiveDragId(null);
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const oldIndex = definition.blocks.findIndex((b) => b.id === String(active.id));
-    const newIndex = definition.blocks.findIndex((b) => b.id === String(over.id));
+    if (!over) return;
+    const activeId = String(active.id);
+    const overId = String(over.id);
+
+    // Horizontal drag-beside 2-column drop zone
+    if (overId.startsWith("side:")) {
+      const targetId = overId.slice(5);
+      if (!targetId || targetId === activeId) return;
+      const oldIndex = definition.blocks.findIndex((b) => b.id === activeId);
+      const targetIndex = definition.blocks.findIndex((b) => b.id === targetId);
+      if (oldIndex < 0 || targetIndex < 0) return;
+
+      const moving = definition.blocks[oldIndex];
+      const without = definition.blocks.filter((b) => b.id !== activeId);
+      const insertAt = without.findIndex((b) => b.id === targetId) + 1;
+      const groupId = `col_${Date.now().toString(36)}`;
+      const pairedNext: FormBlockV2[] = [...without];
+      pairedNext.splice(insertAt, 0, { ...moving, columnGroupId: groupId, columnSpan: 1 as const });
+      const normalized: FormBlockV2[] = pairedNext.map((b) =>
+        b.id === targetId || b.id === activeId
+          ? { ...b, columnGroupId: groupId, columnSpan: 1 as const }
+          : b.columnGroupId === moving.columnGroupId && moving.columnGroupId
+            ? { ...b, columnGroupId: undefined, columnSpan: undefined }
+            : b,
+      );
+      onChange({ ...definition, blocks: normalized });
+      return;
+    }
+
+    if (activeId === overId) return;
+    const oldIndex = definition.blocks.findIndex((b) => b.id === activeId);
+    const newIndex = definition.blocks.findIndex((b) => b.id === overId);
     if (oldIndex < 0 || newIndex < 0) return;
+    const movedGroup = definition.blocks[oldIndex]?.columnGroupId;
+    const reordered = arrayMove(definition.blocks, oldIndex, newIndex).map((b) =>
+      movedGroup && b.columnGroupId === movedGroup
+        ? { ...b, columnGroupId: undefined, columnSpan: undefined }
+        : b,
+    );
     onChange({
       ...definition,
-      blocks: arrayMove(definition.blocks, oldIndex, newIndex),
+      blocks: reordered,
     });
   };
 
@@ -1763,61 +1854,97 @@ export function DocModeEditor({
   const slashQuery = composerText.startsWith("/") ? composerText.slice(1) : "";
 
   return (
-    <div className="pb-12" data-testid="doc-mode-editor">
-      {/* Pure Editorial Document Sheet */}
-      <div
-        className="mx-auto max-w-[680px] overflow-visible rounded-2xl border border-line/60 bg-surface shadow-sm"
-        style={{
-          borderTopWidth: definition.theme.coverImageUrl ? undefined : "3px",
-          borderTopColor: definition.theme.coverImageUrl
-            ? undefined
-            : definition.theme.accentColor || "#2563eb",
-        }}
-      >
-        {/* Live Cover Image Banner (when set) */}
-        {definition.theme.coverImageUrl && (
+    <div className="mx-auto max-w-[700px] px-6 pb-28 pt-8 sm:px-12" data-testid="doc-mode-editor">
+      {/* Live Cover Image Banner (only when valid & loaded; broken images collapse cleanly) */}
+      {hasVisibleCover && (
+        <div
+          className="group/cover relative mb-6 w-full overflow-hidden rounded-2xl transition-all"
+          style={{
+            height: `${coverHeight}px`,
+            ...(isGradientOrColorCover ? coverBackgroundStyle(rawCover) : undefined),
+          }}
+        >
+          {!isGradientOrColorCover && (
+            <img
+              src={rawCover}
+              alt=""
+              onError={() => setCoverLoadFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute right-3 top-3 flex items-center gap-1 rounded-lg bg-black/55 p-1 text-[11px] text-white opacity-0 backdrop-blur-xs transition-opacity group-hover/cover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              onClick={() => {
+                setCoverUrlDraft(definition.theme.coverImageUrl ?? "");
+                setCoverPopoverOpen((v) => !v);
+              }}
+              className="rounded px-2 py-1 hover:bg-white/15"
+            >
+              Replace
+            </button>
+            {COVER_HEIGHTS.map((h) => (
+              <button
+                key={h.px}
+                type="button"
+                onClick={() =>
+                  onChange({ ...definition, theme: { ...definition.theme, coverHeightPx: h.px } })
+                }
+                className={cn(
+                  "rounded px-1.5 py-1 hover:bg-white/15",
+                  coverHeight === h.px && "bg-white/25 font-semibold",
+                )}
+              >
+                {h.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  ...definition,
+                  theme: { ...definition.theme, coverImageUrl: undefined },
+                })
+              }
+              className="rounded px-2 py-1 hover:bg-red-500/60"
+            >
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div>
+        {/* Live Logo Badge (when set) */}
+        {definition.theme.logoUrl && (
           <div
-            className="group/cover relative w-full overflow-hidden rounded-t-2xl transition-all"
-            style={{
-              height: `${coverHeight}px`,
-              ...coverBackgroundStyle(definition.theme.coverImageUrl),
-            }}
+            className={cn(
+              "group/logo relative mb-4 inline-flex items-center gap-2",
+              hasVisibleCover && "-mt-14 ml-4 rounded-2xl border-4 border-surface bg-surface p-1 shadow-sm",
+            )}
           >
-            <div className="absolute right-3 top-3 flex items-center gap-1 rounded-lg bg-black/55 p-1 text-[11px] text-white opacity-0 backdrop-blur-xs transition-opacity group-hover/cover:opacity-100 focus-within:opacity-100">
+            <img
+              src={definition.theme.logoUrl}
+              alt="Form logo"
+              className="h-14 w-14 rounded-xl object-contain"
+            />
+            <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover/logo:opacity-100">
               <button
                 type="button"
                 onClick={() => {
-                  setCoverUrlDraft(definition.theme.coverImageUrl ?? "");
-                  setCoverPopoverOpen((v) => !v);
+                  setLogoUrlDraft(definition.theme.logoUrl ?? "");
+                  setLogoPopoverOpen(true);
                 }}
-                className="rounded px-2 py-1 hover:bg-white/15"
+                className="rounded-md bg-fill px-2 py-1 text-[11px] font-medium text-fg hover:bg-hover"
               >
-                Replace
+                Change
               </button>
-              {COVER_HEIGHTS.map((h) => (
-                <button
-                  key={h.px}
-                  type="button"
-                  onClick={() =>
-                    onChange({ ...definition, theme: { ...definition.theme, coverHeightPx: h.px } })
-                  }
-                  className={cn(
-                    "rounded px-1.5 py-1 hover:bg-white/15",
-                    coverHeight === h.px && "bg-white/25 font-semibold",
-                  )}
-                >
-                  {h.label}
-                </button>
-              ))}
               <button
                 type="button"
                 onClick={() =>
-                  onChange({
-                    ...definition,
-                    theme: { ...definition.theme, coverImageUrl: undefined },
-                  })
+                  onChange({ ...definition, theme: { ...definition.theme, logoUrl: undefined } })
                 }
-                className="rounded px-2 py-1 hover:bg-red-500/60"
+                className="rounded-md bg-fill px-2 py-1 text-[11px] font-medium text-muted hover:text-bad"
               >
                 Remove
               </button>
@@ -1825,87 +1952,49 @@ export function DocModeEditor({
           </div>
         )}
 
-        <div className="px-6 py-9 sm:px-14">
-          {/* Live Logo Badge (when set) */}
-          {definition.theme.logoUrl && (
-            <div
-              className={cn(
-                "group/logo relative mb-4 inline-flex items-center gap-2",
-                definition.theme.coverImageUrl && "-mt-16 rounded-2xl border-4 border-surface bg-surface p-1 shadow-sm",
-              )}
-            >
-              <img
-                src={definition.theme.logoUrl}
-                alt="Form logo"
-                className="h-14 w-14 rounded-xl object-contain"
-              />
-              <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover/logo:opacity-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLogoUrlDraft(definition.theme.logoUrl ?? "");
-                    setLogoPopoverOpen(true);
-                  }}
-                  className="rounded-md bg-fill px-2 py-1 text-[11px] font-medium text-fg hover:bg-hover"
-                >
-                  Change
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange({ ...definition, theme: { ...definition.theme, logoUrl: undefined } })
-                  }
-                  className="rounded-md bg-fill px-2 py-1 text-[11px] font-medium text-muted hover:text-bad"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Hover-Revealed Cover / Logo / Layout Header Bar */}
-          <div className="group/header mb-6">
-            <div className="mb-2 flex flex-wrap items-center gap-1 text-xs text-subtle transition-opacity sm:opacity-75 sm:group-hover/header:opacity-100 sm:focus-within/header:opacity-100">
-              {!definition.theme.logoUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLogoPopoverOpen((v) => !v);
-                    setCoverPopoverOpen(false);
-                    setLogoUrlDraft("");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
-                >
-                  <IconPlus className="h-3 w-3" />
-                  <span>Add logo</span>
-                </button>
-              )}
-              {!definition.theme.coverImageUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCoverPopoverOpen((v) => !v);
-                    setLogoPopoverOpen(false);
-                    setCoverUrlDraft("");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
-                >
-                  <IconImage className="h-3 w-3" />
-                  <span>Add cover</span>
-                </button>
-              )}
+        {/* Quiet Hover-Revealed Cover / Logo / Layout Header Bar */}
+        <div className="group/header mb-8">
+          <div className="mb-2.5 flex flex-wrap items-center gap-1 text-xs text-subtle/80 transition-opacity sm:opacity-60 sm:group-hover/header:opacity-100 sm:focus-within/header:opacity-100">
+            {!definition.theme.logoUrl && (
               <button
                 type="button"
-                onClick={toggleLayout}
+                onClick={() => {
+                  setLogoPopoverOpen((v) => !v);
+                  setCoverPopoverOpen(false);
+                  setLogoUrlDraft("");
+                }}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
-                title="Switch between One-at-a-time and Page layout"
               >
-                <IconLayers className="h-3 w-3" />
-                <span>
-                  {definition.settings.layout === "one_at_a_time" ? "One-at-a-time" : "Page"}
-                </span>
+                <IconPlus className="h-3 w-3" />
+                <span>Add logo</span>
               </button>
-            </div>
+            )}
+            {!hasVisibleCover && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCoverPopoverOpen((v) => !v);
+                  setLogoPopoverOpen(false);
+                  setCoverUrlDraft("");
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
+              >
+                <IconImage className="h-3 w-3" />
+                <span>Add cover</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleLayout}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
+              title="Switch between One-at-a-time and Page layout"
+            >
+              <IconLayers className="h-3 w-3" />
+              <span>
+                {definition.settings.layout === "one_at_a_time" ? "One-at-a-time" : "Page"}
+              </span>
+            </button>
+          </div>
 
             {/* Cover Picker Popover */}
             {coverPopoverOpen && (
@@ -2005,14 +2094,29 @@ export function DocModeEditor({
               </div>
             )}
 
-            {/* Form Title & Description */}
-            <input
-              type="text"
+            {/* Form Title (Auto-Wrapping Editorial Headline) & Description */}
+            <textarea
+              ref={(el) => {
+                if (el) {
+                  el.style.height = "auto";
+                  el.style.height = `${el.scrollHeight}px`;
+                }
+              }}
+              rows={1}
               value={definition.title}
-              onChange={(e) => onChange({ ...definition, title: e.target.value })}
+              onChange={(e) => {
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+                onChange({ ...definition, title: e.target.value });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                }
+              }}
               placeholder="Form title"
               aria-label="Form title"
-              className="w-full border-0 bg-transparent text-3xl font-extrabold tracking-tight text-fg placeholder:text-subtle/60 focus:outline-none sm:text-[36px] sm:leading-[1.15]"
+              className="block w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-0 text-[32px] font-bold leading-[1.15] tracking-[-0.03em] text-fg shadow-none placeholder:text-subtle/60 focus:outline-none sm:text-[38px]"
             />
             <textarea
               ref={(el) => {
@@ -2030,14 +2134,20 @@ export function DocModeEditor({
               }}
               placeholder="Add an introduction or note for respondents..."
               aria-label="Form description"
-              className="mt-2 block w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-1 text-[15px] leading-relaxed text-muted shadow-none placeholder:text-subtle/60 focus:outline-none"
+              className="mt-2.5 block w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-1 text-[15px] leading-relaxed text-muted shadow-none placeholder:text-subtle/60 focus:outline-none"
             />
           </div>
 
-          {/* Sortable Borderless WYSIWYG Block List with 2-Column Side-by-Side Layout */}
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          {/* Sortable Borderless WYSIWYG Block List with Horizontal Drag-to-Columns */}
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={handleDragStart}
+            onDragCancel={() => setActiveDragId(null)}
+            onDragEnd={handleDragEnd}
+          >
             <SortableContext items={definition.blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-              <div className="space-y-1">
+              <div className="space-y-4">
                 {(() => {
                   const rows: React.ReactNode[] = [];
                   for (let idx = 0; idx < definition.blocks.length; idx++) {
@@ -2059,6 +2169,7 @@ export function DocModeEditor({
                             total={definition.blocks.length}
                             definition={definition}
                             selected={selectedBlockId === block.id}
+                            activeDragId={activeDragId}
                             onSelect={() => onSelectBlock?.(block.id)}
                             onUpdate={(patch) => updateBlock(block.id, patch)}
                             onDelete={() => deleteBlock(block)}
@@ -2075,6 +2186,7 @@ export function DocModeEditor({
                             total={definition.blocks.length}
                             definition={definition}
                             selected={selectedBlockId === next.id}
+                            activeDragId={activeDragId}
                             onSelect={() => onSelectBlock?.(next.id)}
                             onUpdate={(patch) => updateBlock(next.id, patch)}
                             onDelete={() => deleteBlock(next)}
@@ -2098,6 +2210,7 @@ export function DocModeEditor({
                         total={definition.blocks.length}
                         definition={definition}
                         selected={selectedBlockId === block.id}
+                        activeDragId={activeDragId}
                         onSelect={() => onSelectBlock?.(block.id)}
                         onUpdate={(patch) => updateBlock(block.id, patch)}
                         onDelete={() => deleteBlock(block)}
@@ -2115,7 +2228,7 @@ export function DocModeEditor({
           </DndContext>
 
           {/* Bottom Quick-Add Slash Bar */}
-          <div className="mt-6 border-t border-line/60 pt-5">
+          <div className="mt-8 border-t border-line/60 pt-5">
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 ref={composerInputRef}
@@ -2141,6 +2254,28 @@ export function DocModeEditor({
               </Button>
             </div>
 
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { type: "text", label: "Short text" },
+                  { type: "select", label: "Choice" },
+                  { type: "email", label: "Email" },
+                  { type: "rating", label: "Rating" },
+                  { type: "page", label: "Page break" },
+                ] as Array<{ type: FormBlockType; label: string }>
+              ).map((item) => (
+                <button
+                  key={item.type}
+                  type="button"
+                  onClick={() => insertBlockAt(item.type, null)}
+                  className="inline-flex items-center gap-1 rounded-full bg-fill/60 px-2.5 py-1 text-[11.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg"
+                >
+                  <IconPlus className="h-3 w-3" />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+
             {bottomPaletteOpen && (
               <div className="mt-3">
                 <BlockPickerPopover
@@ -2155,7 +2290,6 @@ export function DocModeEditor({
               </div>
             )}
           </div>
-        </div>
       </div>
 
       {/* Modal Block Picker when clicking [+] in a block's left gutter */}

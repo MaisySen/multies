@@ -1193,25 +1193,19 @@ export function SequencesActionsPage() {
           </div>
         )
       ) : tab === "automation" ? (
-        /* Tab 3: Automation (Clean Multies Settings left-label / right-control rows) */
+        /* Tab 3: Automation Studio (Elevated Surface Cards + Live Lead Journey Preview) */
         <div
-          className="max-w-4xl divide-y divide-line border-t border-line"
+          className="grid max-w-6xl grid-cols-1 gap-6 lg:grid-cols-12"
           data-testid="automation-qualifier-studio"
         >
-          {/* Section 1: Inbound Auto-Responder */}
-          <section className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]">
-            <div>
-              <h2 className="text-[14px] font-semibold text-fg">Inbound Auto-Responder</h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Queue a tailored first-touch response and enroll leads in a sequence as soon as they arrive.
-              </p>
-            </div>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
+          <div className="space-y-5 lg:col-span-8">
+            {/* Card 1: Inbound Auto-Responder */}
+            <section className="rounded-2xl border border-line bg-surface p-6 shadow-card">
+              <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-[13px] font-medium text-fg">Enable auto-responder</p>
-                  <p className="text-xs text-muted">
-                    Prepare first outreach automatically for incoming leads.
+                  <h2 className="text-[15px] font-semibold text-fg">Inbound Auto-Responder</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                    Queue a tailored first-touch response and enroll leads in a sequence as soon as they arrive.
                   </p>
                 </div>
                 <Switch
@@ -1222,138 +1216,162 @@ export function SequencesActionsPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Default response channel">
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Default response channel">
+                    {(props) => (
+                      <Select
+                        {...props}
+                        value={autoRespChannel}
+                        onChange={(e) =>
+                          setAutoRespChannel(e.target.value as "whatsapp" | "email" | "ai_draft")
+                        }
+                      >
+                        <option value="ai_draft">1-Tap AI Approval Draft (Recommended)</option>
+                        <option value="whatsapp">WhatsApp Draft / Connected WABA</option>
+                        <option value="email">Workspace Email Draft</option>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="Auto-attach brochure or micro-page">
+                    {(props) => (
+                      <Select
+                        {...props}
+                        value={autoRespAssetId}
+                        onChange={(e) => setAutoRespAssetId(e.target.value)}
+                      >
+                        <option value="">No default attachment</option>
+                        {(assetsQuery.data ?? []).map((a) => (
+                          <option key={a.id} value={a.id}>
+                            [{a.kind.toUpperCase()}] {a.title}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+
+                <Field label="Auto-enroll new leads in sequence">
                   {(props) => (
                     <Select
                       {...props}
-                      value={autoRespChannel}
-                      onChange={(e) =>
-                        setAutoRespChannel(e.target.value as "whatsapp" | "email" | "ai_draft")
-                      }
+                      value={autoRespSequenceId}
+                      onChange={(e) => setAutoRespSequenceId(e.target.value)}
                     >
-                      <option value="ai_draft">1-Tap AI Approval Draft (Recommended)</option>
-                      <option value="whatsapp">WhatsApp Draft / Connected WABA</option>
-                      <option value="email">Workspace Email Draft</option>
-                    </Select>
-                  )}
-                </Field>
-                <Field label="Auto-attach brochure or micro-page">
-                  {(props) => (
-                    <Select
-                      {...props}
-                      value={autoRespAssetId}
-                      onChange={(e) => setAutoRespAssetId(e.target.value)}
-                    >
-                      <option value="">No default attachment</option>
-                      {(assetsQuery.data ?? []).map((a) => (
-                        <option key={a.id} value={a.id}>
-                          [{a.kind.toUpperCase()}] {a.title}
-                        </option>
-                      ))}
+                      <option value="">No auto-enrollment</option>
+                      {sequences
+                        .filter((s) => s.status !== "archived")
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
                     </Select>
                   )}
                 </Field>
               </div>
+            </section>
 
-              <Field label="Auto-enroll new leads in sequence">
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={autoRespSequenceId}
-                    onChange={(e) => setAutoRespSequenceId(e.target.value)}
-                  >
-                    <option value="">No auto-enrollment</option>
-                    {sequences
-                      .filter((s) => s.status !== "archived")
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                  </Select>
-                )}
-              </Field>
-            </div>
-          </section>
+            {/* Card 2: Pipeline & Sequence Break Rules (Modern Pill Switches, Zero Raw Checkboxes) */}
+            <section className="rounded-2xl border border-line bg-surface p-6 shadow-card">
+              <div>
+                <h2 className="text-[15px] font-semibold text-fg">Pipeline &amp; Break Rules</h2>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  Deterministic guards that pause automation on human reply and protect SLA response times.
+                </p>
+              </div>
 
-          {/* Section 2: Pipeline & Sequence Break Rules */}
-          <section className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]">
-            <div>
-              <h2 className="text-[14px] font-semibold text-fg">Pipeline & Break Rules</h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Control when follow-ups pause automatically and default reminder spacing after outreach.
-              </p>
-            </div>
-            <div className="space-y-4">
-              <Switch
-                checked={autoUnmarkOnSend}
-                onChange={setAutoUnmarkOnSend}
-                label="Clear Uncontacted status after first message"
-                showLabel
-              />
-
-              <Field label="Default next-step reminder (days, optional)">
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="number"
-                    min={1}
-                    max={365}
-                    placeholder="e.g. 3"
-                    value={autoNextStepDays}
-                    onChange={(e) => setAutoNextStepDays(e.target.value)}
-                    className="h-9 !w-36 text-xs"
+              <div className="mt-5 divide-y divide-line">
+                <div className="flex items-center justify-between gap-4 py-3 first:pt-0">
+                  <div>
+                    <p className="text-[13px] font-medium text-fg">
+                      Clear Uncontacted status after first message
+                    </p>
+                    <p className="text-xs text-muted">
+                      Marks the lead as contacted automatically as soon as first outreach is sent.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={autoUnmarkOnSend}
+                    onChange={setAutoUnmarkOnSend}
+                    label="Clear Uncontacted status after first message"
                   />
-                )}
-              </Field>
+                </div>
 
-              <div className="space-y-2 pt-1 text-[13px] text-fg">
-                <label className="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-fg">
+                      Stop active sequences automatically when a lead replies
+                    </p>
+                    <p className="text-xs text-muted">
+                      Halts queued follow-up steps immediately across Email, WhatsApp, and Social DMs.
+                    </p>
+                  </div>
+                  <Switch
                     checked={breakOnReply}
-                    onChange={(e) => setBreakOnReply(e.target.checked)}
-                    className="h-4 w-4 rounded border-line-strong accent-brand"
+                    onChange={setBreakOnReply}
+                    label="Stop active sequences when a lead replies"
                   />
-                  <span>Stop active sequences automatically when a lead replies</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={breakOnStageChange}
-                    onChange={(e) => setBreakOnStageChange(e.target.checked)}
-                    className="h-4 w-4 rounded border-line-strong accent-brand"
-                  />
-                  <span>Stop active sequences when lead stage changes</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={breakOnDealWon}
-                    onChange={(e) => setBreakOnDealWon(e.target.checked)}
-                    className="h-4 w-4 rounded border-line-strong accent-brand"
-                  />
-                  <span>Stop active sequences when a linked deal is marked Won</span>
-                </label>
-              </div>
-            </div>
-          </section>
+                </div>
 
-          {/* Section 3: AI Lead Qualifier */}
-          <section className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]">
-            <div>
-              <h2 className="text-[14px] font-semibold text-fg">AI Lead Qualifier</h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Guide every AI Co-Pilot pre-draft with your greeting, qualification questions, and handover trigger.
-              </p>
-            </div>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-fg">
+                      Stop active sequences when lead stage changes
+                    </p>
+                    <p className="text-xs text-muted">
+                      Prevents intro cadences from running once a rep qualifies or advances the lead.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={breakOnStageChange}
+                    onChange={setBreakOnStageChange}
+                    label="Stop active sequences when lead stage changes"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-fg">
+                      Stop active sequences when a linked deal is marked Won
+                    </p>
+                    <p className="text-xs text-muted">
+                      Protects closed customers from receiving automated prospecting messages.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={breakOnDealWon}
+                    onChange={setBreakOnDealWon}
+                    label="Stop active sequences when deal is won"
+                  />
+                </div>
+
+                <div className="pt-4">
+                  <Field label="Default next-step reminder (days, optional)">
+                    {(props) => (
+                      <Input
+                        {...props}
+                        type="number"
+                        min={1}
+                        max={365}
+                        placeholder="e.g. 3"
+                        value={autoNextStepDays}
+                        onChange={(e) => setAutoNextStepDays(e.target.value)}
+                        className="h-9 !w-36 text-xs"
+                      />
+                    )}
+                  </Field>
+                </div>
+              </div>
+            </section>
+
+            {/* Card 3: AI Lead Qualifier & WhatsApp Keyword Rules */}
+            <section className="rounded-2xl border border-line bg-surface p-6 shadow-card">
+              <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-[13px] font-medium text-fg">Enable AI Qualifier</p>
-                  <p className="text-xs text-muted">
-                    Draft qualification replies for human review before sending.
+                  <h2 className="text-[15px] font-semibold text-fg">AI Lead Qualifier</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                    Guide every AI Co-Pilot pre-draft with your greeting, qualification questions, and handover trigger.
                   </p>
                 </div>
                 <Switch
@@ -1364,161 +1382,217 @@ export function SequencesActionsPage() {
                 />
               </div>
 
-              <Field label="Welcome greeting (supports @clientName)">
-                {(props) => (
-                  <Input
-                    {...props}
-                    value={aiQualWelcome}
-                    onChange={(e) => setAiQualWelcome(e.target.value)}
-                    placeholder="Hi @clientName, thanks for reaching out to our team!"
-                  />
-                )}
-              </Field>
-              <Field label="Qualification questions (one per line)">
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={3}
-                    value={aiQualQuestionsText}
-                    onChange={(e) => setAiQualQuestionsText(e.target.value)}
-                    placeholder={
-                      "What timeline are you aiming for?\nWhat budget range works best for your project?"
-                    }
-                  />
-                )}
-              </Field>
-              <Field label="Business instructions and tone">
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={2}
-                    value={aiQualInstructions}
-                    onChange={(e) => setAiQualInstructions(e.target.value)}
-                    placeholder="Be warm, concise, and offer a 15-minute discovery call."
-                  />
-                )}
-              </Field>
-              <Field label="Human handover rule">
-                {(props) => (
-                  <Input
-                    {...props}
-                    value={aiQualHandover}
-                    onChange={(e) => setAiQualHandover(e.target.value)}
-                    placeholder="Hand over immediately if the lead asks for custom pricing or a call."
-                  />
-                )}
-              </Field>
-
-              <div className="rounded-xl bg-fill/45 p-4 text-xs">
-                <p className="mb-1.5 font-semibold text-muted">Live Draft Preview</p>
-                <p className="whitespace-pre-wrap leading-relaxed text-fg">
-                  {(aiQualWelcome.trim() || "Hi @clientName, thanks for reaching out.").replace(
-                    /@clientName/gi,
-                    "Alex",
+              <div className="mt-5 space-y-4">
+                <Field label="Welcome greeting (supports @clientName)">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      value={aiQualWelcome}
+                      onChange={(e) => setAiQualWelcome(e.target.value)}
+                      placeholder="Hi @clientName, thanks for reaching out to our team!"
+                    />
                   )}
-                  {aiQualQuestionsText.split(/\r?\n/).find((q) => q.trim())
-                    ? ` Quick question: ${aiQualQuestionsText.split(/\r?\n/).find((q) => q.trim())!.trim()}`
-                    : ""}{" "}
-                  Would Tomorrow at 10:00 AM or Tomorrow at 2:00 PM work for a quick chat?
-                </p>
-              </div>
-            </div>
-          </section>
+                </Field>
+                <Field label="Qualification questions (one per line)">
+                  {(props) => (
+                    <Textarea
+                      {...props}
+                      rows={3}
+                      value={aiQualQuestionsText}
+                      onChange={(e) => setAiQualQuestionsText(e.target.value)}
+                      placeholder={
+                        "What timeline are you aiming for?\nWhat budget range works best for your project?"
+                      }
+                    />
+                  )}
+                </Field>
+                <Field label="Business instructions and tone">
+                  {(props) => (
+                    <Textarea
+                      {...props}
+                      rows={2}
+                      value={aiQualInstructions}
+                      onChange={(e) => setAiQualInstructions(e.target.value)}
+                      placeholder="Be warm, concise, and offer a 15-minute discovery call."
+                    />
+                  )}
+                </Field>
+                <Field label="Human handover rule">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      value={aiQualHandover}
+                      onChange={(e) => setAiQualHandover(e.target.value)}
+                      placeholder="Hand over immediately if the lead asks for custom pricing or a call."
+                    />
+                  )}
+                </Field>
 
-          {/* Section 4: Inbound WhatsApp Keyword Rules */}
-          <section
-            className="grid grid-cols-1 gap-6 py-6 md:grid-cols-[260px_1fr]"
-            data-testid="automation-keyword-rules-section"
-          >
-            <div>
-              <h2 className="text-[14px] font-semibold text-fg">WhatsApp Keyword Rules</h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Match inbound WhatsApp keywords to trigger sequence enrollment or instant routing.
-              </p>
-            </div>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-muted">
-                  {keywordRules.length} {keywordRules.length === 1 ? "rule" : "rules"} configured
-                </span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setKeywordDrawerOpen(true)}
-                  data-testid="add-keyword-rule-btn"
-                >
-                  <IconPlus className="h-3.5 w-3.5" />
-                  Add Keyword Rule
-                </Button>
-              </div>
-
-              {keywordRulesQuery.isPending ? (
-                <Skeleton className="h-20 rounded-xl" />
-              ) : keywordRules.length === 0 ? (
-                <p className="rounded-xl bg-fill/40 px-4 py-3 text-xs text-muted">
-                  No keyword rules yet. Add triggers like pricing, brochure, or demo to enroll leads automatically.
-                </p>
-              ) : (
-                <div className="divide-y divide-line border-t border-line">
-                  {keywordRules.map((rule) => (
-                    <div
-                      key={rule.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3"
-                      data-testid={`keyword-rule-row-${rule.id}`}
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[13px] font-semibold text-fg">{rule.name}</span>
-                          <span className="text-[11px] text-subtle">
-                            {rule.matchMode.replace(/_/g, " ")}
-                          </span>
-                          <span className="text-[11px] tabular-nums text-subtle">
-                            · {rule.hitCount} {rule.hitCount === 1 ? "hit" : "hits"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted">
-                          Keywords: {rule.keywords.join(", ")}
-                          {rule.sequenceId && sequenceNameById.get(rule.sequenceId)
-                            ? ` · Sequence: ${sequenceNameById.get(rule.sequenceId)}`
-                            : ""}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <Switch
-                          checked={rule.enabled}
-                          onChange={(next) =>
-                            toggleKeywordRuleMutation.mutate({ id: rule.id, enabled: next })
-                          }
-                          label={`Toggle ${rule.name}`}
-                        />
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={`Delete keyword rule ${rule.name}`}
-                          onClick={() => deleteKeywordRuleMutation.mutate(rule.id)}
-                          data-testid={`delete-keyword-rule-${rule.id}`}
-                        >
-                          <IconTrash className="h-3.5 w-3.5 text-muted hover:text-bad" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                <div className="rounded-xl border border-line bg-bg/70 p-4 text-xs">
+                  <p className="mb-1.5 font-semibold text-muted">Live Draft Preview</p>
+                  <p className="whitespace-pre-wrap leading-relaxed text-fg">
+                    {(aiQualWelcome.trim() || "Hi @clientName, thanks for reaching out.").replace(
+                      /@clientName/gi,
+                      "Alex",
+                    )}
+                    {aiQualQuestionsText.split(/\r?\n/).find((q) => q.trim())
+                      ? ` Quick question: ${aiQualQuestionsText.split(/\r?\n/).find((q) => q.trim())!.trim()}`
+                      : ""}{" "}
+                    Would Tomorrow at 10:00 AM or Tomorrow at 2:00 PM work for a quick chat?
+                  </p>
                 </div>
-              )}
-            </div>
-          </section>
+              </div>
 
-          <div className="flex justify-end pt-5">
-            <Button
-              variant="primary"
-              loading={saveAutomationMutation.isPending}
-              onClick={() => saveAutomationMutation.mutate()}
-              data-testid="save-automation-settings-btn"
-            >
-              <IconCheck className="h-4 w-4" />
-              Save Automation Settings
-            </Button>
+              {/* Inbound WhatsApp Keyword Rules */}
+              <div
+                className="mt-6 border-t border-line pt-5"
+                data-testid="automation-keyword-rules-section"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[14px] font-semibold text-fg">WhatsApp Keyword Rules</h2>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {keywordRules.length} {keywordRules.length === 1 ? "rule" : "rules"} configured for instant keyword routing.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setKeywordDrawerOpen(true)}
+                    data-testid="add-keyword-rule-btn"
+                  >
+                    <IconPlus className="h-3.5 w-3.5" />
+                    Add Keyword Rule
+                  </Button>
+                </div>
+
+                {keywordRulesQuery.isPending ? (
+                  <Skeleton className="h-20 rounded-xl" />
+                ) : keywordRules.length === 0 ? (
+                  <p className="rounded-xl border border-line bg-bg/60 px-4 py-3 text-xs text-muted">
+                    No keyword rules yet. Add triggers like PRICING, BROCHURE, or BOOK to reply and enroll leads automatically.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-line rounded-xl border border-line bg-bg/50 px-4">
+                    {keywordRules.map((rule) => (
+                      <div
+                        key={rule.id}
+                        className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        data-testid={`keyword-rule-row-${rule.id}`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold text-fg">{rule.name}</span>
+                            <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium text-subtle border border-line">
+                              {rule.matchMode.replace(/_/g, " ")}
+                            </span>
+                            <span className="text-[11px] tabular-nums text-subtle">
+                              · {rule.hitCount} {rule.hitCount === 1 ? "hit" : "hits"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted">
+                            Keywords: {rule.keywords.join(", ")}
+                            {rule.sequenceId && sequenceNameById.get(rule.sequenceId)
+                              ? ` · Sequence: ${sequenceNameById.get(rule.sequenceId)}`
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Switch
+                            checked={rule.enabled}
+                            onChange={(next) =>
+                              toggleKeywordRuleMutation.mutate({ id: rule.id, enabled: next })
+                            }
+                            label={`Toggle ${rule.name}`}
+                          />
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Delete keyword rule ${rule.name}`}
+                            onClick={() => deleteKeywordRuleMutation.mutate(rule.id)}
+                            data-testid={`delete-keyword-rule-${rule.id}`}
+                          >
+                            <IconTrash className="h-3.5 w-3.5 text-muted hover:text-bad" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                loading={saveAutomationMutation.isPending}
+                onClick={() => saveAutomationMutation.mutate()}
+                className="!bg-fg !text-bg shadow-xs hover:opacity-90"
+                data-testid="save-automation-settings-btn"
+              >
+                <IconCheck className="h-4 w-4" />
+                Save Automation Settings
+              </Button>
+            </div>
           </div>
+
+          {/* Right 4 Cols: Live Lead Journey Preview */}
+          <aside className="lg:col-span-4">
+            <div className="sticky top-4 rounded-2xl border border-line bg-surface p-6 shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[14px] font-semibold text-fg">Live Lead Journey Preview</h2>
+                <Badge tone={autoRespEnabled || aiQualEnabled ? "ok" : "neutral"}>
+                  {autoRespEnabled || aiQualEnabled ? "Armed" : "Manual"}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Deterministic execution path for every new inbound lead.
+              </p>
+
+              <div className="mt-5 space-y-4 border-l border-line-strong pl-4">
+                <div className="relative">
+                  <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-surface bg-fg" />
+                  <div className="text-[11px] font-semibold tabular-nums text-subtle">00:00</div>
+                  <div className="text-[13px] font-semibold text-fg">Lead captured &amp; deduped</div>
+                  <div className="text-xs text-muted">Idempotent intake with E.164 phone merge.</div>
+                </div>
+                <div className="relative">
+                  <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-surface bg-ok" />
+                  <div className="text-[11px] font-semibold tabular-nums text-subtle">00:02</div>
+                  <div className="text-[13px] font-semibold text-fg">Consent ledger verified</div>
+                  <div className="text-xs text-muted">Confirms explicit channel opt-in before outreach.</div>
+                </div>
+                <div className="relative">
+                  <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-surface bg-brand" />
+                  <div className="text-[11px] font-semibold tabular-nums text-subtle">00:04</div>
+                  <div className="text-[13px] font-semibold text-fg">
+                    {autoRespEnabled
+                      ? autoRespChannel === "ai_draft"
+                        ? "1-Tap AI approval draft ready"
+                        : `Auto-responder via ${autoRespChannel}`
+                      : "Instant push alert to assigned rep"}
+                  </div>
+                  <div className="text-xs text-muted">
+                    {autoRespSequenceId
+                      ? `Enrolls in ${sequenceNameById.get(autoRespSequenceId) ?? "selected sequence"}.`
+                      : "Ready for 1-tap outreach from Web or Mobile."}
+                  </div>
+                </div>
+                <div className="relative">
+                  <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-surface bg-subtle" />
+                  <div className="text-[11px] font-semibold text-subtle">On reply</div>
+                  <div className="text-[13px] font-semibold text-fg">
+                    {breakOnReply ? "Sequence auto-paused" : "Sequence continues until closed"}
+                  </div>
+                  <div className="text-xs text-muted">
+                    {breakOnReply
+                      ? "Hands the live thread smoothly to the rep."
+                      : "Enable break on reply to pause automatically."}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
         </div>
       ) : tab === "campaigns" ? (
         /* Tab 4: WABA Broadcast Campaigns */

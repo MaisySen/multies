@@ -1,0 +1,310 @@
+{
+  "schemaVersion": 1,
+  "targets": {
+    "/app/forms/:id/edit": {
+      "targetKind": "existing-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "baselineDraftId": "06e65d46-72df-4cb7-8a12-572b67be6218",
+      "activeDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "6831ad3c-7fb2-48f7-8350-44f7e3feba20",
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70",
+        "src/web/pages/app/work/forms/builder-v2/index.tsx:564:936",
+        "src/web/pages/app/work/forms/builder-v2/outline-rail.tsx:195:257",
+        "src/web/pages/app/work/forms/builder-v2/doc-mode.tsx:1760:2045"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc",
+        "src/web/pages/app/work/forms/builder-v2/index.tsx": "5773aaba62555196646b46f60dd7d435bdc0e0ecd4c8483e1ba8b2b6cabf711d",
+        "src/web/pages/app/work/forms/builder-v2/outline-rail.tsx": "9fd3426f6beb12f8019de135fbe21d6b6ed9738e4f70832d3c4b677c68b85199",
+        "src/web/pages/app/work/forms/builder-v2/doc-mode.tsx": "984e6dc7493189b40066684aca29e7474281b2bd34106c3f89fdb1a51fabe5ec"
+      },
+      "components": [],
+      "drafts": {
+        "06e65d46-72df-4cb7-8a12-572b67be6218": {
+          "title": "Baseline - Current Form Studio",
+          "visualDirection": "ground-truth baseline reproduction",
+          "currentVersion": 1
+        },
+        "d252e798-2be7-4803-a144-17e22cbb43f2": {
+          "title": "Direction 1 - Warm Editorial Atelier (Tally + Notion Zen)",
+          "visualDirection": "locked Direction 1 + Direction 2 hybrid (Warm Editorial Atelier + Floating Slide Stage + Design Swatches)",
+          "parentDraftId": "06e65d46-72df-4cb7-8a12-572b67be6218",
+          "currentVersion": 1
+        },
+        "5350f3f4-2477-46d2-ab11-a9936f8e36bb": {
+          "title": "Direction 2 - Floating Studio Stage (Typeform + Linear Precision)",
+          "visualDirection": "floating concentric studio stage on dot grid",
+          "parentDraftId": "06e65d46-72df-4cb7-8a12-572b67be6218",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/forms/:id/edit#slide": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "b6b54c73-6f05-4fd6-b127-b59a917e7810",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "b6b54c73-6f05-4fd6-b127-b59a917e7810": {
+          "title": "Form Studio - Slide Mode and Design",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Editorial Atelier header/rails + Floating Slide Stage on dot-grid + Design Theme Swatch Cards",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/forms/:id/edit#logic": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "8628746c-44f8-4773-be0d-82524ace3aa0",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "8628746c-44f8-4773-be0d-82524ace3aa0": {
+          "title": "Form Studio - Logic DAG and Simulator",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Editorial Atelier Logic DAG flow canvas and Step-Through Simulator",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/forms/:id/edit#results": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "36fbedca-67e7-4c0d-8693-b5d504d0a6b3",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "36fbedca-67e7-4c0d-8693-b5d504d0a6b3": {
+          "title": "Form Studio - Results and Insights",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Editorial Atelier Results, Responses table, and Drop-Off Waterfall",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/leads": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "a72035b8-1af7-4916-be69-5ce183ceb582",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "a72035b8-1af7-4916-be69-5ce183ceb582": {
+          "title": "Lead Inbox and Omnichannel Cockpit",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Alabaster Lead Inbox and Omnichannel Composer Cockpit",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/leads/sequences": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "448158d8-e694-4286-93e9-a7f51901b291",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "448158d8-e694-4286-93e9-a7f51901b291": {
+          "title": "Follow-Ups and Automation Studio",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Alabaster Follow-Ups and Automation Studio",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/contacts/content": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "0cabb47b-0537-4923-8755-5fa52dc3086e",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "0cabb47b-0537-4923-8755-5fa52dc3086e": {
+          "title": "Sales Content Library and Dwell Tracking",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Alabaster Sales Content Library and PDF Dwell Tracking",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    },
+    "/app/leads/team": {
+      "targetKind": "new-ui",
+      "projectId": "e5e18e33-f20d-4098-b11f-16b884abcdcb",
+      "activeDraftId": "6dedddd9-bfa6-4c35-a0ab-827ce854c3c9",
+      "sourceTarget": "/app/forms/:id/edit",
+      "sourceDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "public-brand-multies-logo-512.png"
+      ],
+      "brandAssets": {
+        "logo": {
+          "assetKey": "public-brand-multies-logo-512.png",
+          "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/e5e18e33-f20d-4098-b11f-16b884abcdcb/brand-assets/public-brand-multies-logo-512.png/multies-logo-512.png",
+          "sourcePath": "public/brand/multies-logo-512.png"
+        }
+      },
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:70"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "591ac607add8e7377c200c98b489f95c1269cdb44f7455cdf658acdd39b7338f",
+        ".superdesign/init/theme.md": "ca50f79a2277b4610f5e1e676e49c02351c7e2507925a0ab467da1cdd8ad04bc"
+      },
+      "components": [],
+      "drafts": {
+        "6dedddd9-bfa6-4c35-a0ab-827ce854c3c9": {
+          "title": "Revenue Command Center and Team KPI",
+          "visualDirection": "locked Direction 1 + 2 hybrid: Warm Alabaster Revenue Command Center and Team KPI",
+          "parentDraftId": "d252e798-2be7-4803-a144-17e22cbb43f2",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-15T09:38:44.523Z"
+    }
+  }
+}

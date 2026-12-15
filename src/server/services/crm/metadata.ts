@@ -718,6 +718,7 @@ export async function logContactActivity(
       id: contacts.id,
       leadState: contacts.leadState,
       firstResponseAt: contacts.firstResponseAt,
+      messageCount: contacts.messageCount,
       followUpAt: contacts.followUpAt,
     })
     .from(contacts)
@@ -1113,6 +1114,7 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
       source: contacts.source,
       leadState: contacts.leadState,
       firstResponseAt: contacts.firstResponseAt,
+      messageCount: contacts.messageCount,
       followUpAt: contacts.followUpAt,
       lastViewedContentAt: contacts.lastViewedContentAt,
       createdAt: contacts.createdAt,
@@ -1143,7 +1145,8 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
     const isContacted =
       Boolean(row.firstResponseAt) ||
       row.leadState === "CONTACTED" ||
-      row.leadState === "ENGAGED";
+      row.leadState === "ENGAGED" ||
+      (row.messageCount ?? 0) > 0;
     if (isContacted) {
       bucket.contacted += 1;
       contactedLeads += 1;

@@ -71,7 +71,9 @@ function OutlineRow({
       style={style}
       className={cn(
         "group relative flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors",
-        selected ? "bg-brand-soft/60 font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg",
+        selected
+          ? "bg-surface font-medium text-fg shadow-[0_1px_2px_rgba(20,21,24,0.05)]"
+          : "text-muted hover:bg-hover hover:text-fg",
         isDragging && "z-20 bg-surface shadow-md ring-1 ring-brand/40",
       )}
       data-testid={`outline-block-${block.id}`}
@@ -201,30 +203,30 @@ export function OutlineRail({
 
   return (
     <aside
-      className="flex h-full w-full flex-col border-r border-line bg-surface lg:w-[240px] lg:shrink-0"
+      className="flex h-full w-full flex-col border-r border-line/80 bg-[var(--studio-rail)] lg:w-[232px] lg:shrink-0"
       aria-label="Form outline"
       data-testid="studio-outline-rail"
     >
-      <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
+      <div className="flex items-center justify-between px-3.5 py-3">
         <span className="text-xs font-semibold text-fg">
-          Outline <span className="ml-1 font-normal tabular-nums text-muted">{blocks.length}</span>
+          Questions <span className="ml-1 font-normal tabular-nums text-subtle">{blocks.length}</span>
         </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 px-2 text-xs"
+        <button
+          type="button"
           onClick={() => setPickerOpen(true)}
+          title="Add block"
+          aria-label="Add block"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg"
           data-testid="outline-add-block-btn"
         >
-          <IconPlus className="h-3.5 w-3.5" />
-          Add block
-        </Button>
+          <IconPlus className="h-4 w-4" />
+        </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {blocks.length === 0 ? (
           <div className="px-2 py-8 text-center text-xs text-muted">
-            No blocks yet. Click Add block to start.
+            No questions yet. Click + to add one.
           </div>
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -245,6 +247,18 @@ export function OutlineRail({
             </SortableContext>
           </DndContext>
         )}
+      </div>
+
+      <div className="border-t border-line/70 p-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="w-full justify-center text-xs text-muted hover:text-fg"
+          onClick={() => setPickerOpen(true)}
+        >
+          <IconPlus className="h-3.5 w-3.5" />
+          Add block
+        </Button>
       </div>
 
       <BlockPickerModal

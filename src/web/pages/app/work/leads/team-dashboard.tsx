@@ -32,10 +32,10 @@ import {
   EmptyState,
   PageHeader,
   Skeleton,
-  StatTile,
   Switch,
   tableStyles,
 } from "@/web/components/ui/misc";
+import { QuietMetricStrip } from "@/web/components/ui/studio-primitives";
 import { ScrollRow } from "@/web/components/ui/scroll-row";
 import {
   IconActivity,
@@ -44,7 +44,6 @@ import {
   IconChart,
   IconCheck,
   IconCheckCircle,
-  IconClock,
   IconDownload,
   IconExternalLink,
   IconMapPin,
@@ -54,7 +53,6 @@ import {
   IconSliders,
   IconSparkle,
   IconTrash,
-  IconTrendingUp,
   IconUserCheck,
 } from "@/web/components/ui/icon";
 import { humanLeadSource, humanTimelineKind, humanizeTimelineText } from "./lead-format";
@@ -253,7 +251,7 @@ const ACTIVITY_FILTER_GROUPS = [
 ] as const;
 
 function formatDurationMs(ms: number | null): string {
-  if (ms === null || !Number.isFinite(ms)) return "No replies yet";
+  if (ms === null || !Number.isFinite(ms)) return "No replies";
   const totalSec = Math.max(0, Math.round(ms / 1000));
   if (totalSec < 60) return `${totalSec}s`;
   const totalMin = Math.floor(totalSec / 60);
@@ -268,11 +266,9 @@ function formatDurationMs(ms: number | null): string {
 }
 
 function formatAudCents(cents: number): string {
-  return (cents / 100).toLocaleString("en-AU", {
-    style: "currency",
-    currency: "AUD",
-    maximumFractionDigits: 0,
-  });
+  const sign = cents < 0 ? "-" : "";
+  const formatted = Math.round(Math.abs(cents) / 100).toLocaleString("en-AU");
+  return `${sign}A$${formatted}`;
 }
 
 function slaToneClass(pct: number): string {
@@ -613,7 +609,7 @@ export function TeamDashboardPage() {
                 aria-label="Date range"
                 value={days}
                 onChange={(e) => setDays(e.target.value as DateRangeOption)}
-                className="h-9 !w-auto min-w-[136px] text-xs"
+                className="h-9 !w-auto min-w-[136px] !rounded-full !border-line-strong !bg-surface px-3.5 text-xs shadow-xs"
                 data-testid="filter-range"
               >
                 <option value="7">Last 7 days</option>
@@ -625,7 +621,7 @@ export function TeamDashboardPage() {
                 aria-label="Team visibility"
                 value={visibility}
                 onChange={(e) => setVisibility(e.target.value as VisibilityMode)}
-                className="h-9 !w-auto min-w-[156px] text-xs"
+                className="h-9 !w-auto min-w-[156px] !rounded-full !border-line-strong !bg-surface px-3.5 text-xs shadow-xs"
                 data-testid="filter-visibility"
               >
                 <option value="workspace">All workspace</option>
@@ -635,7 +631,7 @@ export function TeamDashboardPage() {
                 aria-label="Lead source"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
-                className="h-9 !w-auto min-w-[136px] text-xs"
+                className="h-9 !w-auto min-w-[136px] !rounded-full !border-line-strong !bg-surface px-3.5 text-xs shadow-xs"
                 data-testid="filter-source"
               >
                 <option value="all">All sources</option>
@@ -677,44 +673,53 @@ export function TeamDashboardPage() {
             </div>
           ) : (
             <>
-              {/* Top 4 KPIs via Multies StatTile */}
-              <div
-                className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-                data-testid="speed-to-lead-kpis"
-              >
-                <StatTile
-                  label="Median Speed-to-Lead"
-                  value={formatDurationMs(overview?.medianSpeedToLeadMs ?? null)}
-                  hint={`Avg ${formatDurationMs(overview?.averageSpeedToLeadMs ?? null)} · ${overview?.contactedLeads ?? 0}/${overview?.totalAssignedLeads ?? 0} contacted`}
-                  icon={<IconClock />}
-                  tone="brand"
-                />
-                <StatTile
-                  label="SLA Under 15m"
-                  value={`${overview?.slaUnder15mPct ?? 0}%`}
-                  hint={`< 5m: ${overview?.slaUnder5mPct ?? 0}% · < 1h: ${overview?.slaUnder1hPct ?? 0}%`}
-                  icon={<IconCheckCircle />}
-                  tone={slaStatTone(overview?.slaUnder15mPct ?? 0)}
-                />
-                <StatTile
-                  label="Deals Won Value"
-                  value={formatAudCents(funnel?.dealsWonValueCents ?? 0)}
-                  hint={`${funnel?.dealsWonCount ?? 0} won deals · ${funnel?.meetingsBooked ?? 0} meetings`}
-                  icon={<IconTrendingUp />}
-                  tone="ok"
-                />
-                <StatTile
-                  label="Activated Reps"
-                  value={String(overview?.activatedReps ?? 0)}
-                  hint={`${overview?.uncontactedLeads ?? 0} leads awaiting first reply`}
-                  icon={<IconUserCheck />}
-                  tone="neutral"
-                />
-              </div>
+              {/* Quiet Flat 4-Metric Strip (AUD currency, single clean delta, zero boxed StatTiles) */}
+              <QuietMetricStrip
+                testId="speed-to-lead-kpis"
+                items={[
+                  {
+                    id: "deals-won",
+                    label: "Deals Won Value",
+                    value: formatAudCents(funnel?.dealsWonValueCents ?? 0),
+                    tone: (funnel?.dealsWonValueCents ?? 0) > 0 ? "ok" : "default",
+                    hint: `${funnel?.dealsWonCount ?? 0} won deals · ${funnel?.meetingsBooked ?? 0} meetings`,
+                  },
+                  {
+                    id: "speed-to-lead",
+                    label: "Median Speed-to-Lead",
+                    value: formatDurationMs(overview?.medianSpeedToLeadMs ?? null),
+                    tone: overview?.medianSpeedToLeadMs != null ? "brand" : "default",
+                    hint:
+                      overview?.averageSpeedToLeadMs != null
+                        ? `Avg ${formatDurationMs(overview.averageSpeedToLeadMs)} · ${overview?.contactedLeads ?? 0}/${overview?.totalAssignedLeads ?? 0} contacted`
+                        : `${overview?.contactedLeads ?? 0} of ${overview?.totalAssignedLeads ?? 0} assigned contacted`,
+                  },
+                  {
+                    id: "sla-15m",
+                    label: "SLA Under 15m",
+                    value: `${overview?.slaUnder15mPct ?? 0}%`,
+                    tone:
+                      (overview?.totalAssignedLeads ?? 0) === 0
+                        ? "default"
+                        : slaStatTone(overview?.slaUnder15mPct ?? 0) === "bad"
+                          ? "warn"
+                          : slaStatTone(overview?.slaUnder15mPct ?? 0) === "ok"
+                            ? "ok"
+                            : "warn",
+                    hint: `<5m: ${overview?.slaUnder5mPct ?? 0}% · <1h: ${overview?.slaUnder1hPct ?? 0}%`,
+                  },
+                  {
+                    id: "activated-reps",
+                    label: "Activated Reps",
+                    value: overview?.activatedReps ?? 0,
+                    hint: `${overview?.uncontactedLeads ?? 0} awaiting first reply`,
+                  },
+                ]}
+              />
 
               {/* Funnel Chart + Uncontacted Breaches */}
               <div className="grid gap-5 lg:grid-cols-12">
-                <Card className="p-5 lg:col-span-7" data-testid="source-revenue-funnel">
+                <Card className="rounded-2xl p-6 shadow-card lg:col-span-7" data-testid="source-revenue-funnel">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-[15px] font-semibold text-fg">
