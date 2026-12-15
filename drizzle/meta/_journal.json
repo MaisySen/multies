@@ -1296,6 +1296,13 @@
                         "when":  1794300208000,
                         "tag":  "0208_whatsapp_coexistence_and_bridge",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  206,
+                        "version":  "6",
+                        "when":  1794300209000,
+                        "tag":  "0209_mnet_enrollment",
+                        "breakpoints":  true
                     }
                 ]
 }

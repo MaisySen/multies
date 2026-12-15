@@ -2198,5 +2198,19 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "ALTER TABLE msg_channels ADD COLUMN bridge_mode text NOT NULL DEFAULT 'cloud';\nALTER TABLE msg_channels ADD COLUMN bridge_url text;\nALTER TABLE msg_channels ADD COLUMN bridge_secret_enc text;\nALTER TABLE msg_channels ADD COLUMN lease_epoch integer NOT NULL DEFAULT 0;\nALTER TABLE msg_channels ADD COLUMN last_sync_at integer;\nALTER TABLE msg_channels ADD COLUMN health_status text NOT NULL DEFAULT 'ok';\nALTER TABLE msg_conversations ADD COLUMN is_group integer NOT NULL DEFAULT 0;\nALTER TABLE msg_conversations ADD COLUMN participant_count integer;\nALTER TABLE msg_conversations ADD COLUMN participants_json text;\nALTER TABLE msg_messages ADD COLUMN origin text NOT NULL DEFAULT 'inbound';\nALTER TABLE msg_messages ADD COLUMN sender_external_id text;\nALTER TABLE msg_messages ADD COLUMN sender_name text;"
     ]
+  },
+  {
+    "name": "0209_mnet_enrollment",
+    "statements": [
+      "ALTER TABLE mnet_devices ADD COLUMN capability text NOT NULL DEFAULT 'list';",
+      "ALTER TABLE mnet_devices ADD COLUMN device_name text;",
+      "CREATE TABLE mnet_enrollments (\n id text PRIMARY KEY NOT NULL,\n user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n workspace_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n membership_id text REFERENCES members(id) ON DELETE SET NULL,\n device_key text NOT NULL, device_name text NOT NULL, platform text NOT NULL,\n status text NOT NULL, created_at integer NOT NULL, removed_at integer, removed_by text\n);",
+      "CREATE UNIQUE INDEX mnet_enrollment_active_uq ON mnet_enrollments(workspace_id, device_key) WHERE status = 'active';",
+      "CREATE INDEX mnet_enrollment_owner_idx ON mnet_enrollments(user_id, workspace_id);",
+      "CREATE INDEX mnet_enrollment_workspace_idx ON mnet_enrollments(workspace_id, status);",
+      "CREATE TABLE mnet_add_codes (\n id text PRIMARY KEY NOT NULL,\n code_hash text NOT NULL,\n user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n workspace_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n membership_id text REFERENCES members(id) ON DELETE SET NULL,\n expires_at integer NOT NULL, used_at integer\n);",
+      "CREATE UNIQUE INDEX mnet_add_code_uq ON mnet_add_codes(code_hash);",
+      "CREATE INDEX mnet_add_code_owner_idx ON mnet_add_codes(user_id, workspace_id);"
+    ]
   }
 ];
