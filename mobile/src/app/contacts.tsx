@@ -128,7 +128,7 @@ async function openExternal(url: string, appLabel: string) {
 export default function Contacts() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const { transport, me, status } = useSession();
+  const { transport, me, status, mode } = useSession();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<LeadFilterTab>("all");
@@ -165,7 +165,7 @@ export default function Contacts() {
 
   // Lead Inbox queries (silently ignore 404 when crmLeadsV2 is off or in sample mode)
   const dutyQuery = useQuery({
-    queryKey: ["crm-leads-duty"],
+    queryKey: ["crm-leads-duty", mode],
     enabled: signedIn,
     retry: false,
     staleTime: 30_000,
@@ -173,7 +173,7 @@ export default function Contacts() {
   });
 
   const dedupeQuery = useQuery({
-    queryKey: ["crm-dedupe-review"],
+    queryKey: ["crm-dedupe-review", mode],
     enabled: signedIn,
     retry: false,
     staleTime: 30_000,
@@ -181,7 +181,7 @@ export default function Contacts() {
   });
 
   const actionsQuery = useQuery({
-    queryKey: ["crm-engage-actions"],
+    queryKey: ["crm-engage-actions", mode],
     enabled: signedIn,
     retry: false,
     staleTime: 30_000,
@@ -389,7 +389,32 @@ export default function Contacts() {
   const currentDialLead = dialerQueue[dialerIndex] ?? null;
   const dialerComplete = dialerOpen && !currentDialLead && dialerQueue.length > 0;
 
-  const header = <Stack.Screen options={{ title: "Contacts" }} />;
+  const canGoBack = typeof router.canGoBack === "function" ? router.canGoBack() : true;
+  const header = (
+    <Stack.Screen
+      options={{
+        title: "Contacts",
+        headerLeft: !canGoBack
+          ? () => (
+              <Pressable
+                onPress={() => router.replace("/(tabs)" as never)}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Today"
+                testID="contacts-home-back"
+                hitSlop={8}
+                style={({ pressed }) => ({
+                  paddingRight: space.sm,
+                  paddingVertical: space.xs,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <Icon name="chevron-left" size={22} color={colors.fg} />
+              </Pressable>
+            )
+          : undefined,
+      }}
+    />
+  );
 
   if (noAccess(list.error)) return <>{header}<NoAccess what="Contacts" /></>;
 

@@ -120,7 +120,7 @@ export default function LeadsScreen() {
     email?: string;
     notes?: string;
   }>();
-  const { transport, me, status } = useSession();
+  const { transport, me, status, mode } = useSession();
   const offline = useOffline();
   const signedIn = status === "signedIn";
 
@@ -199,7 +199,7 @@ export default function LeadsScreen() {
   }, [searchText]);
 
   const leadsQuery = useQuery({
-    queryKey: ["crm-leads-inbox", q],
+    queryKey: ["crm-leads-inbox", mode, q],
     enabled: signedIn,
     retry: false,
     queryFn: async () => {
@@ -223,7 +223,7 @@ export default function LeadsScreen() {
   });
 
   const dutyQuery = useQuery({
-    queryKey: ["crm-leads-duty"],
+    queryKey: ["crm-leads-duty", mode],
     enabled: signedIn,
     retry: false,
     staleTime: 30_000,
@@ -482,10 +482,29 @@ export default function LeadsScreen() {
     openExternal(url, "the phone app");
   };
 
+  const canGoBack = typeof router.canGoBack === "function" ? router.canGoBack() : true;
   const header = (
     <Stack.Screen
       options={{
         title: "Leads",
+        headerLeft: !canGoBack
+          ? () => (
+              <Pressable
+                onPress={() => router.replace("/(tabs)" as never)}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Today"
+                testID="leads-home-back"
+                hitSlop={8}
+                style={({ pressed }) => ({
+                  paddingRight: space.sm,
+                  paddingVertical: space.xs,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <Icon name="chevron-left" size={22} color={colors.fg} />
+              </Pressable>
+            )
+          : undefined,
         headerRight: () => (
           <View style={s.headerRight} testID="leads-duty-bar">
             <Pressable

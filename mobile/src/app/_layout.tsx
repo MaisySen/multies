@@ -24,6 +24,10 @@ import { LockScreen, PrivacyCover } from "@/components/lock-screen";
 import { LockOffer } from "@/components/lock-offer";
 import { useAppLock } from "@/lib/app-lock";
 import { QuickActionsHost, QuickToastHost } from "@/components/quick-actions";
+import { shouldClearQueryCache, type SessionCacheSnapshot } from "@/lib/session-cache";
+
+export { shouldClearQueryCache, type SessionCacheSnapshot };
+export const unstable_settings = { initialRouteName: "(tabs)" };
 
 // MPAR2: a fixed Light or Dark choice also sets the phone's own controls (keyboard, alerts) for this app. Fails soft.
 if (themeMode !== "system") { try { Appearance.setColorScheme?.(scheme); } catch { /* older runtime */ } }
@@ -59,7 +63,7 @@ export default function RootLayout() {
 const useSafePathname = typeof usePathname === "function" ? usePathname : () => "";
 
 function Navigator({ client }: { client: QueryClient }) {
-  const { status, mode } = useSession();
+  const { status, mode, me } = useSession();
   const pathname = useSafePathname();
   const reduceMotion = useReduceMotion();
   // M4: Lock Multies (Face ID, fingerprint or PIN), set in Settings > Security.
@@ -75,8 +79,17 @@ function Navigator({ client }: { client: QueryClient }) {
   }, [status, pathname]);
   useEffect(() => { if (pathname) recordOtaScreen(pathname); }, [pathname]);
   useEffect(() => { SplashScreen.hideAsync().catch(() => {}); }, []);
-  // Never show one account's mail to another session.
-  useEffect(() => { client.clear(); }, [mode, status === "signedOut", client]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Never show one account's data to another session, without destroying initial hydration queries.
+  const orgId = me?.organization?.id ?? null;
+  const prevCacheRef = useRef<SessionCacheSnapshot>({ status, mode, orgId });
+  useEffect(() => {
+    const prev = prevCacheRef.current;
+    const next: SessionCacheSnapshot = { status, mode, orgId };
+    prevCacheRef.current = next;
+    const action = shouldClearQueryCache(prev, next);
+    if (action === "clear") client.clear();
+    else if (action === "reset") void client.resetQueries();
+  }, [status, mode, orgId, client]);
 
   // Tapping a notification opens the screen it is about: a local one carries its url, a server
   // push carries { type, id }. A tap that launched the app is read once sign in is restored.
