@@ -25,6 +25,9 @@ export interface ShareFormV2ModalProps {
   formId: string;
   slug: string;
   name: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
   open: boolean;
   onClose: () => void;
 }
@@ -77,7 +80,16 @@ function getAppOrigin(): string {
   return "https://multies.si";
 }
 
-export function ShareFormV2Modal({ formId, slug, name, open, onClose }: ShareFormV2ModalProps) {
+export function ShareFormV2Modal({
+  formId,
+  slug,
+  name,
+  ogTitle,
+  ogDescription,
+  ogImageUrl,
+  open,
+  onClose,
+}: ShareFormV2ModalProps) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<ShareTab>("link");
 
@@ -87,6 +99,7 @@ export function ShareFormV2Modal({ formId, slug, name, open, onClose }: ShareFor
 
   // Embed tab state.
   const [embedMode, setEmbedMode] = useState<EmbedMode>("standard");
+  const [embedLang, setEmbedLang] = useState<"html" | "react" | "js">("html");
   const [hideHeaders, setHideHeaders] = useState(false);
   const [transparentBackground, setTransparentBackground] = useState(false);
   const [fullScreenMobile, setFullScreenMobile] = useState(true);
@@ -126,9 +139,81 @@ export function ShareFormV2Modal({ formId, slug, name, open, onClose }: ShareFor
     if (hideHeaders) attrs.push(`data-hide-headers="true"`);
     if (transparentBackground) attrs.push(`data-transparent-background="true"`);
     if (!fullScreenMobile) attrs.push(`data-full-screen-mobile="false"`);
+    attrs.push(`data-loading="lazy"`);
+
+    if (embedLang === "react") {
+      const iframeParams = new URLSearchParams();
+      if (hideHeaders) iframeParams.set("hideHeaders", "1");
+      if (transparentBackground) iframeParams.set("transparentBackground", "1");
+      const iframeQuery = iframeParams.toString() ? `?${iframeParams.toString()}` : "";
+      if (embedMode === "standard" || embedMode === "fullpage") {
+        return `import { useEffect } from "react";
+
+export function MultiesFormEmbed() {
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "multies:form:submission") {
+        console.log("Form submitted:", e.data);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  return (
+    <iframe
+      src="${origin}/f/${slug}/embed${iframeQuery}"
+      loading="lazy"
+      title="${escapeHtmlAttr(name)}"
+      style={{ width: "100%", minHeight: "${embedMode === "fullpage" ? "100vh" : "560px"}", border: 0 }}
+    />
+  );
+}`;
+      }
+      return `import { useEffect } from "react";
+
+export function MultiesFormWidget() {
+  useEffect(() => {
+    const s = document.createElement("script");
+    s.src = "${origin}/forms-embed.js";
+    s.async = true;
+    document.body.appendChild(s);
+    const onSubmit = (e: Event) => {
+      console.log("Form submitted:", (e as CustomEvent).detail);
+    };
+    window.addEventListener("multies:form:submission", onSubmit);
+    return () => {
+      window.removeEventListener("multies:form:submission", onSubmit);
+      s.remove();
+    };
+  }, []);
+
+  return <div ${attrs.join(" ")} />;
+}`;
+    }
+
+    if (embedLang === "js") {
+      return `<script src="${origin}/forms-embed.js" async></script>
+<button onclick="window.MultiesForms?.openPopup('${slug}', { hideHeaders: ${hideHeaders}, transparentBackground: ${transparentBackground} })">
+  ${triggerLabel || "Open form"}
+</button>
+<!-- Close programmatically anytime: window.MultiesForms?.closePopup() -->`;
+    }
+
+    if (embedMode === "standard") {
+      return `<div ${attrs.join(" ")}></div>
+<script src="${origin}/forms-embed.js" async></script>
+<script>
+  window.addEventListener("message", function (e) {
+    if (e.data && e.data.type === "multies:form:submission") {
+      console.log("Form submitted:", e.data);
+    }
+  });
+</script>`;
+    }
 
     return `<div ${attrs.join(" ")}></div>\n<script src="${origin}/forms-embed.js" async></script>`;
-  }, [embedMode, fullScreenMobile, hideHeaders, origin, position, slug, transparentBackground, triggerLabel]);
+  }, [embedLang, embedMode, fullScreenMobile, hideHeaders, name, origin, position, slug, transparentBackground, triggerLabel]);
 
   const emailQuery = useQuery({
     queryKey: ["form-v2-email-embed", formId],
@@ -233,6 +318,33 @@ export function ShareFormV2Modal({ formId, slug, name, open, onClose }: ShareFor
                   <IconExternalLink className="h-3.5 w-3.5" aria-hidden />
                   <span>Preview</span>
                 </a>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[13px] font-medium text-fg">Social & link preview (Open Graph)</div>
+              <div className="overflow-hidden rounded-xl border border-line bg-surface">
+                {ogImageUrl && (
+                  <div
+                    className="h-28 w-full border-b border-line bg-fill"
+                    style={
+                      /^(linear|radial|conic)-gradient\(/i.test(ogImageUrl)
+                        ? { backgroundImage: ogImageUrl }
+                        : { backgroundImage: `url(${ogImageUrl})`, backgroundSize: "cover", backgroundPosition: "center" }
+                    }
+                  />
+                )}
+                <div className="space-y-0.5 p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-subtle">
+                    {origin.replace(/^https?:\/\//, "")}
+                  </div>
+                  <div className="truncate text-[13.5px] font-semibold text-fg">
+                    {ogTitle || name}
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted">
+                    {ogDescription || "Fill out this form on Multies."}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -364,18 +476,53 @@ export function ShareFormV2Modal({ formId, slug, name, open, onClose }: ShareFor
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[13px] font-medium text-fg">Embed snippet</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg border border-line bg-fill/60 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEmbedLang("html")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      embedLang === "html" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+                    )}
+                    data-testid="embed-lang-html"
+                  >
+                    HTML
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEmbedLang("react")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      embedLang === "react" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+                    )}
+                    data-testid="embed-lang-react"
+                  >
+                    React / Next.js
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEmbedLang("js")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      embedLang === "js" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+                    )}
+                    data-testid="embed-lang-js"
+                  >
+                    JS Popup API
+                  </button>
+                </div>
                 <CopyButton value={embedSnippet} label="Copy snippet" toastText="Embed snippet copied" />
               </div>
               <pre
-                className="overflow-x-auto rounded-lg border border-line bg-fill p-3 text-xs leading-relaxed text-fg"
+                className="max-h-60 overflow-auto rounded-lg border border-line bg-fill p-3 text-xs leading-relaxed text-fg"
                 data-testid="share-embed-snippet"
               >
                 <code>{embedSnippet}</code>
               </pre>
               <p className="text-xs text-muted">
-                Host page URL query parameters are automatically forwarded into hidden fields on the embedded form.
+                Host page URL query parameters are forwarded into hidden fields, and the embed emits{" "}
+                <code className="rounded bg-fill px-1 text-[11px]">multies:form:submission</code> on completion.
               </p>
             </div>
           </div>

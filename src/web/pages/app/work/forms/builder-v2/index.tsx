@@ -1,25 +1,25 @@
 /**
- * Forms Engine v2 3-Mode Multiplayer Studio (/app/forms/:id/edit).
- * Combines Doc Mode, Cinema Theme Studio, Logic DAG & Simulator, Actions & Integrations
- * (Action Graph, 5-step durable webhooks + replay, Stripe Connect + Test Mode, Retention & Custom Domain),
- * Results & Telemetry Analytics, Versions Drawer, Multi-Format Import, Share Modal,
- * BYO-AI Iterative Draft with Undo Stack, Optimistic Save Draft, and Validated Publish.
+ * Forms Engine v2 Studio (/app/forms/:id/edit).
+ * Borderless single-row header, debounced 1.5s autosave, persistent split-screen live
+ * interactive preview (Desktop / Mobile / Reset), 1:1 full-canvas preview mode,
+ * native V2 AI Copilot (/v2/ai-edit), Guided Actions & Test Webhook, Versions Drawer,
+ * Multi-Format Import, and Share Modal.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   DEFAULT_SETTINGS_V2,
   DEFAULT_THEME_V2,
-  legacyFieldsToDefinitionV2,
+  isInputBlock,
   validateDefinitionV2,
   type ActionGraphNode,
   type ActionNodeType,
+  type FormBlockV2,
   type FormDefinitionV2,
   type ValidationIssue,
 } from "@/shared/form-engine-v2";
-import type { FormField } from "@/shared/form-logic";
 import { ApiError, api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
@@ -33,25 +33,30 @@ import {
   IconBranch,
   IconChart,
   IconCheck,
+  IconClose,
   IconCreditCard,
   IconDocs,
+  IconEye,
   IconGlobe,
   IconHistory,
+  IconMonitor,
   IconPalette,
   IconPlugZap,
   IconPlus,
   IconRefresh,
+  IconSend,
   IconShare,
+  IconSmartphone,
   IconSparkle,
   IconTrash,
   IconUndo,
   IconUpload,
   IconWarning,
   IconWebhook,
-  IconWifiOff,
   IconZap,
 } from "@/web/components/ui/icon";
 import { ShareFormV2Modal } from "../share-v2-modal";
+import { UnifiedFormRenderer, type FormTranslationsMap } from "../unified-renderer";
 import { useFormCollab } from "./collab-yjs";
 import { DocModeEditor } from "./doc-mode";
 import { ImportFormV2Modal } from "./import-modal";
@@ -106,6 +111,15 @@ interface WebhookEventRow {
   createdAt: string;
 }
 
+interface TestWebhookResult {
+  ok: boolean;
+  eventId: string;
+  status: "delivered" | "failed";
+  httpStatus: number | null;
+  durationMs: number;
+  responseSnippet: string | null;
+}
+
 const EMPTY_DEF: FormDefinitionV2 = {
   schemaVersion: 2,
   title: "Untitled form",
@@ -120,18 +134,330 @@ const EMPTY_DEF: FormDefinitionV2 = {
 };
 
 const ACTION_NODE_TYPES: Array<{ type: ActionNodeType; label: string; hint: string }> = [
+  { type: "notify_owner", label: "Notify Owner", hint: "Email workspace admins on submission" },
+  { type: "notify_respondent", label: "Notify Respondent", hint: "Send confirmation email with recall values" },
   { type: "lead_upsert", label: "Upsert CRM Lead", hint: "Create or update contact and lead record" },
   { type: "booking_confirm", label: "Confirm Booking", hint: "Attach submission to a scheduled slot" },
-  { type: "quote_invoice", label: "Generate Quote / Invoice", hint: "Create invoice from computed price" },
+  { type: "quote_invoice", label: "Generate Quote / Invoice", hint: "Create quote or invoice from computed price" },
   { type: "esign_contract", label: "Send eSign Contract", hint: "Trigger document signature flow" },
   { type: "client_portal", label: "Provision Client Portal", hint: "Grant respondent portal access" },
   { type: "table_sync", label: "Sync to Table", hint: "Append structured row to workspace table" },
-  { type: "notify_owner", label: "Notify Owner", hint: "Email workspace admins on submission" },
-  { type: "notify_respondent", label: "Notify Respondent", hint: "Send confirmation email with recall values" },
   { type: "webhook", label: "Trigger Webhook", hint: "Dispatch signed HTTP POST payload" },
 ];
 
 const MAX_UNDO_HISTORY = 30;
+const AUTOSAVE_DELAY_MS = 1500;
+
+function parseTranslationsMapSafe(raw: string | null | undefined): FormTranslationsMap | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as FormTranslationsMap;
+    }
+  } catch {
+    // Ignore malformed JSON.
+  }
+  return null;
+}
+
+function strCfg(cfg: Record<string, unknown>, key: string): string {
+  const v = cfg[key];
+  return typeof v === "string" ? v : v !== undefined && v !== null ? String(v) : "";
+}
+
+function GuidedActionNodeConfig({
+  node,
+  blocks,
+  onPatchConfig,
+  onReplaceConfig,
+}: {
+  node: ActionGraphNode;
+  blocks: FormBlockV2[];
+  onPatchConfig: (patch: Record<string, unknown>) => void;
+  onReplaceConfig: (next: Record<string, unknown>) => void;
+}) {
+  const cfg = node.config ?? {};
+  const inputBlocks = useMemo(() => blocks.filter((b) => isInputBlock(b.type) && b.type !== "hidden"), [blocks]);
+  const emailBlocks = useMemo(() => inputBlocks.filter((b) => b.type === "email" || b.type === "text"), [inputBlocks]);
+  const schedulerBlocks = useMemo(() => blocks.filter((b) => b.type === "scheduler"), [blocks]);
+
+  const blockSelect = (label: string, configKey: string, list: FormBlockV2[], placeholder = "Auto-detect") => (
+    <label className="space-y-1">
+      <span className="text-[11px] font-medium text-muted">{label}</span>
+      <Select
+        value={strCfg(cfg, configKey)}
+        onChange={(e) => onPatchConfig({ [configKey]: e.target.value || undefined })}
+        className="h-8 text-xs"
+      >
+        <option value="">{placeholder}</option>
+        {list.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.label || b.id}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+
+  return (
+    <div className="space-y-3">
+      {(node.type === "notify_owner" || node.type === "notify_respondent") && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {node.type === "notify_owner" ? (
+            <label className="space-y-1">
+              <span className="text-[11px] font-medium text-muted">Recipients (blank = workspace admins)</span>
+              <Input
+                value={Array.isArray(cfg.to) ? cfg.to.join(", ") : strCfg(cfg, "to")}
+                onChange={(e) => onPatchConfig({ to: e.target.value || undefined })}
+                placeholder="ops@company.com, sales@company.com"
+                className="h-8 text-xs"
+              />
+            </label>
+          ) : (
+            blockSelect("Respondent email block", "toFieldId", emailBlocks, "Auto-detect email block")
+          )}
+
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Email subject</span>
+            <Input
+              value={strCfg(cfg, "subject")}
+              onChange={(e) => onPatchConfig({ subject: e.target.value || undefined })}
+              placeholder={
+                node.type === "notify_owner"
+                  ? "New submission from {{name|a respondent}}"
+                  : "Thanks for your response, {{name|friend}}"
+              }
+              className="h-8 text-xs"
+            />
+          </label>
+
+          <label className="space-y-1 sm:col-span-2">
+            <span className="text-[11px] font-medium text-muted">
+              Message body (supports {"{{field_ref}}"} recall tokens)
+            </span>
+            <Textarea
+              rows={2}
+              value={strCfg(cfg, "body") || strCfg(cfg, "message")}
+              onChange={(e) => onPatchConfig({ body: e.target.value || undefined })}
+              placeholder="Leave blank to include a clean summary of all answers."
+              className="text-xs"
+            />
+          </label>
+
+          <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 sm:col-span-2">
+            <div>
+              <div className="text-xs font-medium text-fg">Attach PDF copy</div>
+              <div className="text-[11px] text-muted">Include a signed download link to the formatted PDF receipt</div>
+            </div>
+            <Switch
+              checked={Boolean(cfg.includePdf)}
+              onChange={(includePdf) => onPatchConfig({ includePdf })}
+              label="Attach PDF copy"
+            />
+          </div>
+        </div>
+      )}
+
+      {node.type === "lead_upsert" && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {blockSelect("Name block", "nameField", inputBlocks)}
+          {blockSelect("Email block", "emailField", emailBlocks)}
+          {blockSelect("Phone block", "phoneField", inputBlocks)}
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Lead source / note</span>
+            <Input
+              value={strCfg(cfg, "notes")}
+              onChange={(e) => onPatchConfig({ notes: e.target.value || undefined })}
+              placeholder="Website enquiry ({{hidden.utm_source|direct}})"
+              className="h-8 text-xs"
+            />
+          </label>
+        </div>
+      )}
+
+      {node.type === "booking_confirm" && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {blockSelect("Scheduler block", "blockId", schedulerBlocks, "First scheduler block")}
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Booking page slug (override)</span>
+            <Input
+              value={strCfg(cfg, "bookingSlug")}
+              onChange={(e) => onPatchConfig({ bookingSlug: e.target.value.trim() || undefined })}
+              placeholder="intro-call-30m"
+              className="h-8 font-mono text-xs"
+            />
+          </label>
+          {blockSelect("Guest name block", "nameField", inputBlocks)}
+          {blockSelect("Guest email block", "emailField", emailBlocks)}
+        </div>
+      )}
+
+      {node.type === "quote_invoice" && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Document type</span>
+            <Select
+              value={cfg.kind === "invoice" ? "invoice" : "quote"}
+              onChange={(e) => onPatchConfig({ kind: e.target.value })}
+              className="h-8 text-xs"
+            >
+              <option value="quote">Quote</option>
+              <option value="invoice">Invoice</option>
+            </Select>
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Line description</span>
+            <Input
+              value={strCfg(cfg, "description")}
+              onChange={(e) => onPatchConfig({ description: e.target.value || undefined })}
+              placeholder="Project package"
+              className="h-8 text-xs"
+            />
+          </label>
+          {blockSelect("Client name block", "nameField", inputBlocks)}
+          {blockSelect("Client email block", "emailField", emailBlocks)}
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Fallback unit amount (cents)</span>
+            <Input
+              type="number"
+              min={0}
+              value={typeof cfg.unitCents === "number" ? cfg.unitCents : ""}
+              onChange={(e) =>
+                onPatchConfig({
+                  unitCents: e.target.value === "" ? undefined : Math.max(0, Math.round(Number(e.target.value))),
+                })
+              }
+              placeholder="Uses computed option price if blank"
+              className="h-8 text-xs tabular-nums"
+            />
+          </label>
+          <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2">
+            <span className="text-xs font-medium text-fg">Auto-issue document</span>
+            <Switch
+              checked={Boolean(cfg.autoIssue)}
+              onChange={(autoIssue) => onPatchConfig({ autoIssue })}
+              label="Auto-issue quote or invoice"
+            />
+          </div>
+        </div>
+      )}
+
+      {node.type === "esign_contract" && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">eSign template ID</span>
+            <Input
+              value={strCfg(cfg, "esignTemplateId")}
+              onChange={(e) => onPatchConfig({ esignTemplateId: e.target.value.trim() || undefined })}
+              placeholder="tpl_..."
+              className="h-8 font-mono text-xs"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Or contract template ID</span>
+            <Input
+              value={strCfg(cfg, "contractTemplateId")}
+              onChange={(e) => onPatchConfig({ contractTemplateId: e.target.value.trim() || undefined })}
+              placeholder="contract_tpl_..."
+              className="h-8 font-mono text-xs"
+            />
+          </label>
+          {blockSelect("Signer name block", "nameField", inputBlocks)}
+          {blockSelect("Signer email block", "emailField", emailBlocks)}
+          <label className="space-y-1 sm:col-span-2">
+            <span className="text-[11px] font-medium text-muted">Email subject</span>
+            <Input
+              value={strCfg(cfg, "subject")}
+              onChange={(e) => onPatchConfig({ subject: e.target.value || undefined })}
+              placeholder="Please sign your agreement"
+              className="h-8 text-xs"
+            />
+          </label>
+        </div>
+      )}
+
+      {node.type === "client_portal" && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Portal name</span>
+            <Input
+              value={strCfg(cfg, "portalName")}
+              onChange={(e) => onPatchConfig({ portalName: e.target.value || undefined })}
+              placeholder="{{name|Client}} Workspace"
+              className="h-8 text-xs"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Welcome message</span>
+            <Input
+              value={strCfg(cfg, "welcome")}
+              onChange={(e) => onPatchConfig({ welcome: e.target.value || undefined })}
+              placeholder="Welcome! Track project progress here."
+              className="h-8 text-xs"
+            />
+          </label>
+          {blockSelect("Client name block", "nameField", inputBlocks)}
+          {blockSelect("Client email block", "emailField", emailBlocks)}
+        </div>
+      )}
+
+      {node.type === "table_sync" && (
+        <div className="space-y-1">
+          <label className="space-y-1">
+            <span className="text-[11px] font-medium text-muted">Target table document ID</span>
+            <Input
+              value={strCfg(cfg, "tableDocId")}
+              onChange={(e) => onPatchConfig({ tableDocId: e.target.value.trim() || undefined })}
+              placeholder="doc_..."
+              className="h-8 font-mono text-xs"
+            />
+          </label>
+          <p className="text-[11px] text-subtle">
+            Columns matching block labels or recall keys are automatically mapped on each submission.
+          </p>
+        </div>
+      )}
+
+      {node.type === "webhook" && (
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-muted">Destination webhook URL</span>
+          <Input
+            value={strCfg(cfg, "url")}
+            onChange={(e) => onPatchConfig({ url: e.target.value.trim() || undefined })}
+            placeholder="https://api.example.com/webhooks/form"
+            className="h-8 font-mono text-xs"
+          />
+        </label>
+      )}
+
+      {/* Optional collapsible Advanced JSON fallback */}
+      <details className="rounded-lg border border-line/70 bg-surface/60 px-2.5 py-1.5">
+        <summary className="cursor-pointer text-[11px] font-medium text-subtle hover:text-fg">
+          Advanced JSON
+        </summary>
+        <div className="mt-2">
+          <Textarea
+            rows={3}
+            defaultValue={JSON.stringify(cfg, null, 2)}
+            key={JSON.stringify(cfg)}
+            onBlur={(e) => {
+              try {
+                const parsed = JSON.parse(e.target.value || "{}") as Record<string, unknown>;
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                  onReplaceConfig(parsed);
+                }
+              } catch {
+                showError(new Error("Advanced config must be a valid JSON object."));
+              }
+            }}
+            className="font-mono text-[11px]"
+          />
+        </div>
+      </details>
+    </div>
+  );
+}
 
 function ActionsIntegrationsPanel({
   formId,
@@ -152,6 +478,8 @@ function ActionsIntegrationsPanel({
   const [webhookHeadersText, setWebhookHeadersText] = useState("{}");
   const [newWebhookSecret, setNewWebhookSecret] = useState<string | null>(null);
   const [webhookSaving, setWebhookSaving] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [testResult, setTestResult] = useState<TestWebhookResult | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
 
   // Stripe Connect state
@@ -170,8 +498,25 @@ function ActionsIntegrationsPanel({
 
   const eventsQuery = useQuery({
     queryKey: ["forms-v2-webhook-events", formId],
-    queryFn: () => api.get<{ events: WebhookEventRow[] }>(`/forms/${encodeURIComponent(formId)}/v2/webhook/events?limit=30`),
+    queryFn: () =>
+      api.get<{ events: WebhookEventRow[] }>(`/forms/${encodeURIComponent(formId)}/v2/webhook/events?limit=30`),
   });
+
+  const conditionSources = useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [
+      { value: "var:score", label: "Variable: score" },
+      { value: "var:price_cents", label: "Variable: price_cents" },
+    ];
+    for (const b of definition.blocks) {
+      if (b.type === "hidden") {
+        const key = b.hiddenKey || b.ref || b.id;
+        opts.push({ value: `hidden:${key}`, label: `Hidden: ${key}` });
+      } else if (isInputBlock(b.type)) {
+        opts.push({ value: b.id, label: b.label || b.id });
+      }
+    }
+    return opts;
+  }, [definition.blocks]);
 
   const addActionNode = (type: ActionNodeType) => {
     const node: ActionGraphNode = {
@@ -190,6 +535,21 @@ function ActionsIntegrationsPanel({
     onDefinitionChange({
       ...definition,
       actions: (definition.actions ?? []).map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    });
+  };
+
+  const patchActionConfig = (id: string, patch: Record<string, unknown>) => {
+    onDefinitionChange({
+      ...definition,
+      actions: (definition.actions ?? []).map((n) => {
+        if (n.id !== id) return n;
+        const nextCfg: Record<string, unknown> = { ...(n.config ?? {}) };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === undefined) delete nextCfg[k];
+          else nextCfg[k] = v;
+        }
+        return { ...n, config: nextCfg };
+      }),
     });
   };
 
@@ -238,6 +598,25 @@ function ActionsIntegrationsPanel({
     }
   };
 
+  const sendTestWebhook = async () => {
+    setTestingWebhook(true);
+    setTestResult(null);
+    try {
+      const res = await api.post<TestWebhookResult>(`/forms/${encodeURIComponent(formId)}/v2/webhook/test`, {});
+      setTestResult(res);
+      if (res.ok) {
+        toast.success(`Test webhook delivered (HTTP ${res.httpStatus ?? 200})`);
+      } else {
+        toast.error(`Test webhook failed (${res.httpStatus ? `HTTP ${res.httpStatus}` : "network error"})`);
+      }
+      void qc.invalidateQueries({ queryKey: ["forms-v2-webhook-events", formId] });
+    } catch (err) {
+      showError(err as Error);
+    } finally {
+      setTestingWebhook(false);
+    }
+  };
+
   const replayEvent = async (eventId: string) => {
     setReplayingId(eventId);
     try {
@@ -269,7 +648,8 @@ function ActionsIntegrationsPanel({
   const saveDomainAndRetention = async () => {
     setSettingsSaving(true);
     try {
-      const parsedDays = retentionDays.trim() === "" ? null : Math.max(1, Math.min(3650, Math.trunc(Number(retentionDays))));
+      const parsedDays =
+        retentionDays.trim() === "" ? null : Math.max(1, Math.min(3650, Math.trunc(Number(retentionDays))));
       await api.put(`/forms/${encodeURIComponent(formId)}/v2/settings`, {
         retentionDays: parsedDays,
         customDomain: customDomain.trim() || null,
@@ -285,16 +665,16 @@ function ActionsIntegrationsPanel({
   };
 
   return (
-    <div className="space-y-6" data-testid="actions-integrations-panel">
-      {/* 1. Action Graph Node Editor */}
-      <Card className="p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="mx-auto max-w-4xl space-y-6" data-testid="actions-integrations-panel">
+      {/* 1. Guided Action Graph */}
+      <Card className="p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <IconZap className="h-4 w-4 text-brand-hover" />
             <div>
-              <h3 className="text-sm font-semibold">Action Graph</h3>
+              <h3 className="text-sm font-semibold">Post-submit actions</h3>
               <p className="text-xs text-muted">
-                Automated workspace actions executed when a respondent submits this form.
+                Run emails, CRM leads, bookings, quotes, contracts, or webhooks automatically on submit.
               </p>
             </div>
           </div>
@@ -307,7 +687,7 @@ function ActionsIntegrationsPanel({
             className="h-8 w-56 text-xs"
             data-testid="add-action-node-select"
           >
-            <option value="">+ Add action node...</option>
+            <option value="">+ Add action...</option>
             {ACTION_NODE_TYPES.map((a) => (
               <option key={a.type} value={a.type}>
                 {a.label}
@@ -317,83 +697,84 @@ function ActionsIntegrationsPanel({
         </div>
 
         {(definition.actions ?? []).length === 0 ? (
-          <p className="rounded-lg border border-dashed border-line py-5 text-center text-xs text-muted">
-            No action nodes added yet. Pick an action above to connect CRM leads, bookings, invoices, or emails.
+          <p className="rounded-xl border border-dashed border-line py-6 text-center text-xs text-muted">
+            No post-submit actions configured yet. Choose an action above to connect emails, CRM, invoices, or webhooks.
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {definition.actions.map((node) => {
               const info = ACTION_NODE_TYPES.find((a) => a.type === node.type);
               return (
-                <div key={node.id} className="space-y-2 rounded-xl border border-line bg-elevated/40 p-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                <div key={node.id} className="space-y-3 rounded-xl border border-line bg-elevated/35 p-3.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-2.5">
+                    <div className="flex items-center gap-2.5">
                       <Switch
                         checked={node.enabled}
                         onChange={(enabled) => updateActionNode(node.id, { enabled })}
                         label={`Toggle ${info?.label ?? node.type}`}
                       />
                       <div>
-                        <span className="font-semibold text-fg">{info?.label ?? node.type}</span>
-                        <span className="ml-2 text-[11px] text-muted">{info?.hint}</span>
+                        <div className="font-semibold text-fg">{info?.label ?? node.type}</div>
+                        <div className="text-[11px] text-muted">{info?.hint}</div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => removeActionNode(node.id)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:text-bad"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-bad"
                       aria-label="Remove action node"
                     >
                       <IconTrash className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="space-y-1">
-                      <span className="text-[11px] text-muted">Optional condition (source = value)</span>
-                      <div className="flex gap-1.5">
+
+                  {/* Guided per-type fields */}
+                  <GuidedActionNodeConfig
+                    node={node}
+                    blocks={definition.blocks}
+                    onPatchConfig={(patch) => patchActionConfig(node.id, patch)}
+                    onReplaceConfig={(config) => updateActionNode(node.id, { config })}
+                  />
+
+                  {/* Optional run condition */}
+                  <div className="border-t border-line/60 pt-2.5">
+                    <div className="mb-1 text-[11px] font-medium text-muted">
+                      Optional run condition (leave blank to run on every submission)
+                    </div>
+                    <div className="grid gap-1.5 sm:grid-cols-[1fr_1fr]">
+                      <Select
+                        aria-label="Action condition source"
+                        value={node.when?.source ?? ""}
+                        onChange={(e) =>
+                          updateActionNode(node.id, {
+                            when: e.target.value
+                              ? { source: e.target.value, op: node.when?.op ?? "equals", value: node.when?.value ?? "" }
+                              : undefined,
+                          })
+                        }
+                        className="h-7 text-xs"
+                      >
+                        <option value="">Always run</option>
+                        {conditionSources.map((s) => (
+                          <option key={s.value} value={s.value}>
+                            When {s.label} equals...
+                          </option>
+                        ))}
+                      </Select>
+                      {node.when && (
                         <Input
-                          value={node.when?.source ?? ""}
+                          aria-label="Action condition expected value"
+                          value={String(node.when.value ?? "")}
                           onChange={(e) =>
                             updateActionNode(node.id, {
-                              when: e.target.value
-                                ? { source: e.target.value, op: node.when?.op ?? "equals", value: node.when?.value ?? "" }
-                                : undefined,
+                              when: { ...node.when!, value: e.target.value },
                             })
                           }
-                          placeholder="block_id or var:score"
-                          className="h-7 font-mono text-xs"
-                        />
-                        <Input
-                          value={String(node.when?.value ?? "")}
-                          onChange={(e) =>
-                            updateActionNode(node.id, {
-                              when: node.when
-                                ? { ...node.when, value: e.target.value }
-                                : { source: "var:score", op: "equals", value: e.target.value },
-                            })
-                          }
-                          placeholder="expected value"
+                          placeholder="Expected answer or score..."
                           className="h-7 text-xs"
                         />
-                      </div>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] text-muted">Node config JSON</span>
-                      <Input
-                        defaultValue={JSON.stringify(node.config ?? {})}
-                        onBlur={(e) => {
-                          try {
-                            const parsed = JSON.parse(e.target.value || "{}") as Record<string, unknown>;
-                            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                              updateActionNode(node.id, { config: parsed });
-                            }
-                          } catch {
-                            showError(new Error("Action config must be a valid JSON object."));
-                          }
-                        }}
-                        className="h-7 font-mono text-xs"
-                      />
-                    </label>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -402,8 +783,8 @@ function ActionsIntegrationsPanel({
         )}
       </Card>
 
-      {/* 2. Durable 5-Step Webhooks & Replay */}
-      <Card className="space-y-4 p-4">
+      {/* 2. Durable 5-Step Webhooks, Test Ping & Replay */}
+      <Card className="space-y-4 p-4 sm:p-5">
         <div className="flex items-center gap-2">
           <IconWebhook className="h-4 w-4 text-brand-hover" />
           <div>
@@ -458,16 +839,45 @@ function ActionsIntegrationsPanel({
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => void saveWebhook(false)} loading={webhookSaving}>
             Save webhook
           </Button>
           {webhookUrl.trim() && (
-            <Button size="sm" variant="secondary" onClick={() => void saveWebhook(true)} disabled={webhookSaving}>
-              Rotate secret
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void sendTestWebhook()}
+                loading={testingWebhook}
+                data-testid="send-test-webhook-btn"
+              >
+                <IconSend className="h-3.5 w-3.5" />
+                Send Test Webhook
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => void saveWebhook(true)} disabled={webhookSaving}>
+                Rotate secret
+              </Button>
+            </>
           )}
         </div>
+
+        {testResult && (
+          <div
+            className={cn(
+              "rounded-lg border px-3 py-2 text-xs",
+              testResult.ok
+                ? "border-ok/30 bg-ok-soft/60 text-ok"
+                : "border-bad/30 bg-bad-soft/60 text-bad",
+            )}
+          >
+            <span className="font-semibold">
+              {testResult.ok ? "Test delivered" : "Test failed"}
+            </span>{" "}
+            (HTTP {testResult.httpStatus ?? "none"}, {testResult.durationMs}ms)
+            {testResult.responseSnippet ? `: ${testResult.responseSnippet.slice(0, 140)}` : ""}
+          </div>
+        )}
 
         {/* Delivery & Replay Log */}
         <div className="border-t border-line pt-3">
@@ -536,7 +946,7 @@ function ActionsIntegrationsPanel({
         </div>
       </Card>
 
-      {/* 3. Stripe Connect & Test Mode + 4. Retention & Custom Domain */}
+      {/* 3. Stripe Connect & 4. Retention & Custom Domain */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="space-y-3 p-4">
           <div className="flex items-center gap-2">
@@ -630,6 +1040,7 @@ function ActionsIntegrationsPanel({
 
 export function FormStudioV2Page() {
   const { id: formId = "" } = useParams();
+  const [searchParams] = useSearchParams();
   const qc = useQueryClient();
 
   const formQuery = useQuery({
@@ -644,10 +1055,21 @@ export function FormStudioV2Page() {
   const [publishedVersion, setPublishedVersion] = useState(0);
   const [dirty, setDirty] = useState(false);
 
-  const [tab, setTab] = useState<StudioTab>("doc");
+  const initialTabParam = searchParams.get("tab");
+  const [tab, setTab] = useState<StudioTab>(() =>
+    initialTabParam === "theme" ||
+    initialTabParam === "logic" ||
+    initialTabParam === "actions" ||
+    initialTabParam === "results"
+      ? initialTabParam
+      : "doc",
+  );
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [fullPreviewOpen, setFullPreviewOpen] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
+  const [previewResetKey, setPreviewResetKey] = useState(0);
 
   const [undoStack, setUndoStack] = useState<FormDefinitionV2[]>([]);
   const [aiPrompt, setAiPrompt] = useState("");
@@ -660,6 +1082,12 @@ export function FormStudioV2Page() {
   const [publishIssues, setPublishIssues] = useState<ValidationIssue[]>([]);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [reviewBanner, setReviewBanner] = useState<string | null>(null);
+
+  const savingRef = useRef(false);
+  const definitionRef = useRef(definition);
+  const draftVersionRef = useRef(draftVersion);
+  definitionRef.current = definition;
+  draftVersionRef.current = draftVersion;
 
   useEffect(() => {
     const data = formQuery.data;
@@ -684,14 +1112,14 @@ export function FormStudioV2Page() {
   const commitDefinition = useCallback(
     (next: FormDefinitionV2, opts: { recordUndo?: boolean } = { recordUndo: true }) => {
       if (opts.recordUndo !== false) {
-        setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), definition]);
+        setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), definitionRef.current]);
       }
       setDefinition(next);
       setDirty(true);
       setPublishIssues([]);
       collab.broadcastDefinition(next);
     },
-    [collab, definition],
+    [collab],
   );
 
   const handleUndo = () => {
@@ -710,35 +1138,69 @@ export function FormStudioV2Page() {
     queryFn: () => api.get<{ versions: VersionSnapshot[] }>(`/forms/${encodeURIComponent(formId)}/v2/versions`),
   });
 
-  const saveDraft = async (): Promise<boolean> => {
-    if (!formId) return false;
-    setSaving(true);
-    setConflictMsg(null);
-    try {
-      const saved = await api.put<{ draftVersion: number; definition: FormDefinitionV2; issues: ValidationIssue[] }>(
-        `/forms/${encodeURIComponent(formId)}/v2/draft`,
-        {
-          definition,
-          expectedDraftVersion: draftVersion,
-        },
-      );
-      setDraftVersion(saved.draftVersion);
-      setDirty(false);
-      setPublishIssues(saved.issues ?? []);
-      toast.success(`Draft v${saved.draftVersion} saved`);
-      void qc.invalidateQueries({ queryKey: ["form-v2-versions", formId] });
-      return true;
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        setConflictMsg(err.message || "Another session saved a newer draft version. Reload to fetch the latest draft.");
-      } else {
-        showError(err as Error);
+  const saveDraft = useCallback(
+    async (opts: { silent?: boolean } = {}): Promise<boolean> => {
+      if (!formId || savingRef.current) return false;
+      savingRef.current = true;
+      setSaving(true);
+      setConflictMsg(null);
+      try {
+        const snapshotToSave = definitionRef.current;
+        const saved = await api.put<{ draftVersion: number; definition: FormDefinitionV2; issues: ValidationIssue[] }>(
+          `/forms/${encodeURIComponent(formId)}/v2/draft`,
+          {
+            definition: snapshotToSave,
+            expectedDraftVersion: draftVersionRef.current,
+          },
+        );
+        setDraftVersion(saved.draftVersion);
+        draftVersionRef.current = saved.draftVersion;
+        // Only clear dirty if no newer edits arrived during flight
+        if (definitionRef.current === snapshotToSave) {
+          setDirty(false);
+        }
+        setPublishIssues(saved.issues ?? []);
+        if (!opts.silent) {
+          toast.success(`Draft v${saved.draftVersion} saved`);
+        }
+        void qc.invalidateQueries({ queryKey: ["form-v2-versions", formId] });
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          setConflictMsg(
+            err.message || "Another session saved a newer draft version. Reload to fetch the latest draft.",
+          );
+        } else if (!opts.silent) {
+          showError(err as Error);
+        }
+        return false;
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
       }
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+    [formId, qc],
+  );
+
+  // Debounced 1.5s autosave when dirty
+  useEffect(() => {
+    if (!dirty || !hydratedId || saving || publishing || conflictMsg) return;
+    const timer = window.setTimeout(() => {
+      void saveDraft({ silent: true });
+    }, AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [dirty, definition, hydratedId, saving, publishing, conflictMsg, saveDraft]);
+
+  // Warn before closing tab with unsaved changes
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   const handlePublish = async () => {
     if (!formId) return;
@@ -753,7 +1215,7 @@ export function FormStudioV2Page() {
     setPublishIssues([]);
     try {
       if (dirty) {
-        const ok = await saveDraft();
+        const ok = await saveDraft({ silent: true });
         if (!ok) return;
       }
       const res = await api.post<{ publishedVersion: number; versionId: string }>(
@@ -801,44 +1263,23 @@ export function FormStudioV2Page() {
 
   const handleAiIterativeDraft = async (mode: "append" | "replace") => {
     const prompt = aiPrompt.trim();
-    if (prompt.length < 4) return;
+    if (prompt.length < 4 || !formId) return;
     setAiBusy(true);
     try {
       const res = await api.post<{
-        draft: { name?: string; description?: string; fields: FormField[] };
-        fallback?: { message: string };
-      }>("/forms/td7/ai-draft", { prompt });
+        definition: FormDefinitionV2;
+        addedBlocks: FormBlockV2[];
+        source: "ai" | "deterministic";
+        summary: string;
+      }>(`/forms/${encodeURIComponent(formId)}/v2/ai-edit`, {
+        prompt,
+        mode,
+        definition,
+      });
 
-      const generated = legacyFieldsToDefinitionV2(
-        res.draft.name || definition.title,
-        res.draft.description ?? definition.description ?? "",
-        res.draft.fields ?? [],
-        { layout: definition.settings.layout },
-      );
-
-      if (mode === "replace") {
-        commitDefinition({
-          ...definition,
-          title: res.draft.name || definition.title,
-          description: res.draft.description ?? definition.description,
-          blocks: generated.blocks,
-        });
-      } else {
-        const existingIds = new Set(definition.blocks.map((b) => b.id));
-        const deduped = generated.blocks.map((b, idx) => {
-          let id = b.id;
-          while (existingIds.has(id)) id = `${b.id}_ai_${idx + 1}`;
-          existingIds.add(id);
-          return { ...b, id, ref: id };
-        });
-        commitDefinition({
-          ...definition,
-          blocks: [...definition.blocks, ...deduped],
-        });
-      }
+      commitDefinition(res.definition);
       setAiPrompt("");
-      if (res.fallback?.message) toast(res.fallback.message);
-      else toast.success(mode === "replace" ? "Replaced blocks with AI draft" : "Appended AI-drafted blocks");
+      toast.success(res.summary || (mode === "replace" ? "Replaced draft with AI blocks" : "Appended AI blocks"));
     } catch (err) {
       showError(err as Error);
     } finally {
@@ -856,8 +1297,8 @@ export function FormStudioV2Page() {
     () => [
       { id: "doc", label: "Doc", icon: IconDocs },
       { id: "theme", label: "Cinema Theme", icon: IconPalette },
-      { id: "logic", label: "Logic DAG & Simulator", icon: IconBranch },
-      { id: "actions", label: "Actions & Integrations", icon: IconPlugZap },
+      { id: "logic", label: "Logic DAG", icon: IconBranch },
+      { id: "actions", label: "Actions", icon: IconPlugZap },
       { id: "results", label: "Results", icon: IconChart },
     ],
     [],
@@ -881,100 +1322,246 @@ export function FormStudioV2Page() {
   }
 
   const meta = formQuery.data;
+  const translationsMap = parseTranslationsMapSafe(meta.settings.translationsJson);
+  const showSplitPreview = (tab === "doc" || tab === "theme") && !fullPreviewOpen;
+
+  const statusText = saving
+    ? "Saving..."
+    : dirty
+      ? publishedVersion > 0
+        ? "Unpublished changes"
+        : `Draft v${draftVersion} · Unsaved`
+      : publishedVersion > 0
+        ? draftVersion > publishedVersion
+          ? `Saved · Unpublished changes`
+          : `Saved · Live v${publishedVersion}`
+        : `Saved · Draft v${draftVersion}`;
+
+  // 1:1 Full-Canvas In-Place Preview Mode
+  if (fullPreviewOpen) {
+    return (
+      <div className="flex min-h-full flex-col" data-testid="form-studio-full-preview">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur">
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setFullPreviewOpen(false)}>
+              <IconBack className="h-3.5 w-3.5" />
+              Back to editor
+            </Button>
+            <span className="text-xs text-subtle">|</span>
+            <span className="truncate text-xs font-medium text-fg">{definition.title || meta.name}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div className="inline-flex rounded-lg border border-line bg-fill/50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setPreviewDevice("desktop")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  previewDevice === "desktop" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+                )}
+              >
+                <IconMonitor className="h-3.5 w-3.5" /> Desktop
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewDevice("mobile")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  previewDevice === "mobile" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+                )}
+              >
+                <IconSmartphone className="h-3.5 w-3.5" /> Mobile
+              </button>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setPreviewResetKey((k) => k + 1)}
+              title="Reset preview answers"
+            >
+              <IconRefresh className="h-3.5 w-3.5" />
+              Reset
+            </Button>
+          </div>
+        </header>
+
+        <div className="flex flex-1 justify-center bg-bg/60 p-4 sm:p-6">
+          <div
+            className={cn(
+              "w-full overflow-hidden rounded-2xl border border-line bg-surface shadow-lg transition-all",
+              previewDevice === "mobile" ? "max-w-[390px]" : "max-w-5xl",
+            )}
+          >
+            <UnifiedFormRenderer
+              key={`full-${previewResetKey}`}
+              slug={meta.slug}
+              definition={definition}
+              translations={translationsMap}
+              locale={meta.settings.locale ?? undefined}
+              previewMode
+              shieldEnabled={false}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex min-h-full flex-col gap-4 pb-10" data-testid="form-studio-v2">
-      {/* Top Studio Bar */}
-      <header className="sticky top-0 z-20 rounded-xl border border-line bg-surface/95 px-4 py-3 shadow-sm backdrop-blur">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            to="/app/forms"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted hover:bg-hover hover:text-fg"
-            aria-label="Back to forms"
-          >
-            <IconBack className="h-4 w-4" />
-          </Link>
+    <div className="flex min-h-full flex-col gap-5 pb-10" data-testid="form-studio-v2">
+      {/* Clean Single-Row Borderless Studio Header */}
+      <header className="sticky top-0 z-20 -mx-1 border-b border-line/80 bg-surface/95 px-3 py-2.5 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Left: Back + Editable Title + Quiet Status Pill */}
+          <div className="flex min-w-0 items-center gap-2">
+            <Link
+              to="/app/forms"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg"
+              aria-label="Back to forms"
+            >
+              <IconBack className="h-4 w-4" />
+            </Link>
 
-          <input
-            type="text"
-            value={definition.title}
-            onChange={(e) => commitDefinition({ ...definition, title: e.target.value }, { recordUndo: false })}
-            aria-label="Studio form title"
-            className="min-w-[140px] max-w-[260px] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[15px] font-semibold text-fg hover:border-line focus:border-brand focus:bg-surface focus:outline-none"
-          />
+            <input
+              type="text"
+              value={definition.title}
+              onChange={(e) => commitDefinition({ ...definition, title: e.target.value }, { recordUndo: false })}
+              aria-label="Studio form title"
+              className="min-w-[110px] max-w-[200px] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[14.5px] font-semibold text-fg hover:border-line focus:border-brand focus:bg-surface focus:outline-none"
+            />
 
-          {/* Draft / Published Version Pill */}
-          <Badge tone={dirty ? "warn" : "neutral"} data-testid="version-pill">
-            Draft v{draftVersion} · {publishedVersion > 0 ? `Published v${publishedVersion}` : "Unpublished"}
-            {dirty ? " (unsaved)" : ""}
-          </Badge>
+            <span
+              className={cn(
+                "hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex",
+                dirty
+                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : "bg-fill/80 text-muted",
+              )}
+              data-testid="version-pill"
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  saving ? "animate-pulse bg-brand" : dirty ? "bg-amber-500" : publishedVersion > 0 ? "bg-ok" : "bg-subtle",
+                )}
+              />
+              <span>{statusText}</span>
+            </span>
 
-          {/* Live Yjs Peer Indicator */}
-          <Badge
-            tone={collab.status === "connected" ? "ok" : collab.status === "connecting" ? "neutral" : "warn"}
-            dot={collab.status === "connected"}
-            data-testid="collab-peer-indicator"
-          >
-            {collab.status === "connected" ? (
-              <span>Live · {collab.peerCount} {collab.peerCount === 1 ? "editor" : "editors"}</span>
-            ) : collab.status === "connecting" ? (
-              <span>Syncing...</span>
-            ) : (
-              <span className="inline-flex items-center gap-1">
-                <IconWifiOff className="h-3 w-3" /> Offline (local)
-              </span>
+            {collab.status === "connected" && (
+              <Badge tone="ok" dot data-testid="collab-peer-indicator">
+                Live · {collab.peerCount} {collab.peerCount === 1 ? "editor" : "editors"}
+              </Badge>
             )}
-          </Badge>
+          </div>
 
-          {/* Right Toolbar Actions */}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {/* Center: Segmented Mode Tabs */}
+          <nav
+            role="tablist"
+            aria-label="Form studio modes"
+            className="order-3 flex w-full items-center gap-0.5 overflow-x-auto rounded-xl bg-fill/65 p-1 lg:order-none lg:mx-auto lg:w-auto"
+          >
+            {modeTabs.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(t.id)}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all",
+                    active
+                      ? "bg-surface text-fg shadow-xs"
+                      : "text-muted hover:text-fg",
+                  )}
+                  data-testid={`studio-tab-${t.id}`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Utility Cluster + ONE Filled Primary CTA (Publish) */}
+          <div className="ml-auto flex flex-wrap items-center gap-1 lg:ml-0">
             <Button
               size="sm"
               variant="ghost"
               disabled={undoStack.length === 0}
               onClick={handleUndo}
-              title="Undo last change"
+              title={`Undo last change (${undoStack.length})`}
+              className="px-2 text-xs"
               data-testid="studio-undo-btn"
             >
               <IconUndo className="h-3.5 w-3.5" />
-              Undo ({undoStack.length})
+              <span className="hidden 2xl:inline">Undo</span>
             </Button>
 
             <Button
               size="sm"
               variant={aiOpen ? "secondary" : "ghost"}
               onClick={() => setAiOpen((v) => !v)}
+              className="px-2 text-xs"
               data-testid="studio-ai-toggle"
             >
               <IconSparkle className="h-3.5 w-3.5" />
-              AI Draft
+              <span>AI</span>
             </Button>
 
             <Button
               size="sm"
               variant={versionsOpen ? "secondary" : "ghost"}
               onClick={() => setVersionsOpen((v) => !v)}
+              className="px-2 text-xs"
               data-testid="studio-versions-btn"
             >
               <IconHistory className="h-3.5 w-3.5" />
-              Versions
-            </Button>
-
-            <Button size="sm" variant="ghost" onClick={() => setImportOpen(true)} data-testid="studio-import-btn">
-              <IconUpload className="h-3.5 w-3.5" />
-              Import
-            </Button>
-
-            <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} data-testid="studio-share-btn">
-              <IconShare className="h-3.5 w-3.5" />
-              Share
+              <span className="hidden xl:inline">Versions</span>
             </Button>
 
             <Button
               size="sm"
-              variant="secondary"
+              variant="ghost"
+              onClick={() => setImportOpen(true)}
+              className="px-2 text-xs"
+              data-testid="studio-import-btn"
+            >
+              <IconUpload className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Import</span>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setFullPreviewOpen(true)}
+              className="px-2 text-xs"
+              data-testid="studio-preview-btn"
+            >
+              <IconEye className="h-3.5 w-3.5" />
+              <span>Preview</span>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setShareOpen(true)}
+              className="px-2 text-xs"
+              data-testid="studio-share-btn"
+            >
+              <IconShare className="h-3.5 w-3.5" />
+              <span>Share</span>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="ghost"
               loading={saving}
               onClick={() => void saveDraft()}
+              className="px-2 text-xs"
               data-testid="studio-save-draft-btn"
             >
               Save Draft
@@ -993,51 +1580,22 @@ export function FormStudioV2Page() {
           </div>
         </div>
 
-        {/* 3 Mode Tabs + Actions + Results */}
-        <nav
-          role="tablist"
-          aria-label="Form studio modes"
-          className="mt-3 flex gap-1 overflow-x-auto border-t border-line pt-2"
-        >
-          {modeTabs.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                  active ? "bg-brand text-brand-fg" : "text-muted hover:bg-hover hover:text-fg",
-                )}
-                data-testid={`studio-tab-${t.id}`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* BYO-AI Iterative Draft Bar */}
+        {/* Native V2 AI Copilot Bar */}
         {aiOpen && (
           <div
-            className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-brand/25 bg-brand-soft/30 p-3"
+            className="mt-2.5 flex flex-wrap items-end gap-2 rounded-xl border border-brand/25 bg-brand-soft/25 p-3"
             data-testid="ai-draft-bar"
           >
             <div className="min-w-[240px] flex-1">
               <label htmlFor="studio-ai-prompt" className="mb-1 block text-xs font-medium text-fg">
-                BYO-AI iterative draft instructions (previous state is saved to Undo stack)
+                AI Form Copilot (edits any V2 block; previous state saved to Undo)
               </label>
               <Textarea
                 id="studio-ai-prompt"
                 rows={2}
                 value={aiPrompt}
                 onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="Describe questions to add or draft, e.g. Add a 5-step client onboarding intake with budget, timeline, and consent checkbox."
+                placeholder="e.g. Add a 5-step client onboarding flow with NPS, budget, file upload, and consent checkbox."
                 className="text-xs"
               />
             </div>
@@ -1105,7 +1663,10 @@ export function FormStudioV2Page() {
         >
           <div className="flex items-center gap-1.5 font-semibold">
             <IconWarning className="h-4 w-4" />
-            <span>Cannot publish until {publishIssues.length} {publishIssues.length === 1 ? "issue is" : "issues are"} resolved:</span>
+            <span>
+              Cannot publish until {publishIssues.length}{" "}
+              {publishIssues.length === 1 ? "issue is" : "issues are"} resolved:
+            </span>
           </div>
           <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
             {publishIssues.map((iss, i) => (
@@ -1118,8 +1679,15 @@ export function FormStudioV2Page() {
         </div>
       )}
 
-      {/* Main Content + Optional Versions Drawer */}
-      <div className={cn("grid gap-5", versionsOpen && "lg:grid-cols-[minmax(0,1fr)_300px]")}>
+      {/* Main Content + Persistent Split-Screen Live Preview / Versions Drawer */}
+      <div
+        className={cn(
+          "grid gap-6",
+          versionsOpen
+            ? "lg:grid-cols-[minmax(0,1fr)_320px]"
+            : showSplitPreview && "xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px]",
+        )}
+      >
         <main className="min-w-0">
           {tab === "doc" && (
             <DocModeEditor definition={definition} onChange={(next) => commitDefinition(next)} />
@@ -1130,6 +1698,11 @@ export function FormStudioV2Page() {
               settings={definition.settings}
               onThemeChange={(theme) => commitDefinition({ ...definition, theme })}
               onSettingsChange={(settings) => commitDefinition({ ...definition, settings })}
+              formId={formId}
+              slug={meta.slug}
+              definition={definition}
+              initialTranslationsJson={meta.settings.translationsJson}
+              hideStandalonePreview
             />
           )}
           {tab === "logic" && (
@@ -1146,10 +1719,78 @@ export function FormStudioV2Page() {
           {tab === "results" && <FormResultsV2Panel formId={formId} definition={definition} />}
         </main>
 
+        {/* Sticky Split-Screen Live Interactive Preview on Doc & Theme Tabs */}
+        {showSplitPreview && !versionsOpen && (
+          <aside
+            className="hidden xl:block xl:sticky xl:top-20 xl:self-start"
+            aria-label="Live interactive form preview"
+            data-testid="studio-live-preview"
+          >
+            <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
+              <div className="flex items-center justify-between gap-2 border-b border-line bg-elevated/60 px-3.5 py-2 text-xs">
+                <span className="font-semibold text-fg">Live preview</span>
+                <div className="flex items-center gap-1">
+                  <div className="inline-flex rounded-md border border-line bg-surface p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDevice("desktop")}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        previewDevice === "desktop" ? "bg-fill text-fg" : "text-muted hover:text-fg",
+                      )}
+                      aria-label="Desktop preview"
+                    >
+                      <IconMonitor className="h-3 w-3" /> Desktop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDevice("mobile")}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        previewDevice === "mobile" ? "bg-fill text-fg" : "text-muted hover:text-fg",
+                      )}
+                      aria-label="Mobile preview"
+                    >
+                      <IconSmartphone className="h-3 w-3" /> Mobile
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewResetKey((k) => k + 1)}
+                    className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-muted hover:bg-hover hover:text-fg"
+                    title="Reset preview answers"
+                  >
+                    <IconRefresh className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-[calc(100vh-140px)] overflow-y-auto bg-bg/50 p-3">
+                <div
+                  className={cn(
+                    "mx-auto overflow-hidden rounded-xl border border-line/70 bg-surface shadow-xs transition-all",
+                    previewDevice === "mobile" ? "max-w-[390px]" : "w-full",
+                  )}
+                >
+                  <UnifiedFormRenderer
+                    key={`split-${previewResetKey}`}
+                    slug={meta.slug}
+                    definition={definition}
+                    translations={translationsMap}
+                    locale={meta.settings.locale ?? undefined}
+                    previewMode
+                    shieldEnabled={false}
+                  />
+                </div>
+              </div>
+            </div>
+          </aside>
+        )}
+
         {/* Versions Drawer */}
         {versionsOpen && (
           <aside
-            className="rounded-xl border border-line bg-surface p-4 lg:sticky lg:top-24 lg:self-start"
+            className="rounded-2xl border border-line bg-surface p-4 lg:sticky lg:top-20 lg:self-start"
             aria-label="Form version history"
             data-testid="versions-drawer"
           >
@@ -1158,9 +1799,14 @@ export function FormStudioV2Page() {
                 <IconHistory className="h-4 w-4 text-brand-hover" />
                 <h2 className="text-sm font-semibold">Versions</h2>
               </div>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setVersionsOpen(false)}>
-                Close
-              </Button>
+              <button
+                type="button"
+                onClick={() => setVersionsOpen(false)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg"
+                aria-label="Close versions"
+              >
+                <IconClose className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             {versionsQuery.isPending ? (
@@ -1219,11 +1865,14 @@ export function FormStudioV2Page() {
         }}
       />
 
-      {/* Share Modal (Worker 4B) */}
+      {/* Share Modal */}
       <ShareFormV2Modal
         formId={formId}
         slug={meta.slug}
         name={definition.title || meta.name}
+        ogTitle={definition.settings.ogTitle}
+        ogDescription={definition.settings.ogDescription || definition.description}
+        ogImageUrl={definition.settings.ogImageUrl || definition.theme.coverImageUrl}
         open={shareOpen}
         onClose={() => setShareOpen(false)}
       />

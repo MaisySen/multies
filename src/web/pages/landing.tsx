@@ -58,9 +58,9 @@ const deeper: { id: string; kicker: string; title: string; body: string; shot?: 
     body: "Quote, invoice, schedule, and sign contracts from the same client timeline.",
     shot: { name: "invoices", alt: "A Multies invoice with line items and tax totals." },
     points: [
-      "Quotes, invoices, part payments, and expense tracking with payment links.",
-      "Booking pages, rooms and desks, time polls, and events with tickets.",
-      "Client portals, deal pipelines, sealed e-signing, and multi-page forms.",
+      "36-block Forms Studio with Cinema themes, visual logic graph, live coediting, six embed modes, and instant quotes or signing.",
+      "Phone-first Lead CRM with automatic deduplication, duty routing, follow up sequences, tracked PDF page dwell alerts, and 50-lead power dialer.",
+      "Australian tax invoices, booking pages, deal pipelines, sealed e-signing, and client portals in one timeline.",
     ],
     more: "/features/invoices",
   },
@@ -88,7 +88,7 @@ const steps = [
 
 // Keep the launch code as literal words so pricing-r62 and marketing-funnel hold the page to the real code.
 const faqs = LANDING_FAQ.map((item) => item.q === "Is it really free?"
-  ? { ...item, a: `Yes. One domain, three mailboxes, 3 GB, three agent inboxes, every feature, no card. Add-ons are A$1 to A$3 a month for the whole business. Pay yearly for two months free, or use the code LAUNCH30 for 30 percent off your first 3 months of monthly billing. ${OFFER_COPY.launchEligibility}` }
+  ? { ...item, a: `Yes. One domain, three mailboxes, 3 GB, three agent inboxes, every feature, no card. Add-ons are A$1 to A$5 a month for the whole business. Pay yearly for two months free, or use the code LAUNCH30 for 30 percent off your first 3 months of monthly billing. ${OFFER_COPY.launchEligibility}` }
   : item);
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

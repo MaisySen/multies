@@ -1,8 +1,8 @@
 /**
- * Doc Mode editor for Forms Engine v2.
- * Supports typing directly like a document, "/" searchable keyboard block palette covering
- * all FORM_V2_BLOCK_TYPES, "@" recall token insertion, @dnd-kit drag reordering,
- * structured choice option rows (commas never split options), and per-block settings.
+ * Tally-style Notion-like Document Canvas for Forms Engine v2.
+ * Pure editorial document sheet with hover-revealed Cover / Logo / Layout controls,
+ * borderless WYSIWYG block rows, left [+] / drag gutters, caret-aware @ recall picker,
+ * Enter/Backspace keyboard choice editing, 2-column pairing, and 2-pane Block Picker.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -23,7 +23,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  FORM_V2_BLOCK_TYPES,
   isInputBlock,
   type ChoiceOption,
   type FormBlockType,
@@ -32,85 +31,38 @@ import {
 } from "@/shared/form-engine-v2";
 import { Button } from "@/web/components/ui/button";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
-import { Badge, Switch } from "@/web/components/ui/misc";
+import { Switch } from "@/web/components/ui/misc";
 import {
   IconArrowDown,
   IconArrowUp,
-  IconChevronDown,
-  IconChevronRight,
+  IconCalendarClock,
+  IconCheck,
+  IconClose,
+  IconColumns,
   IconCopy,
+  IconCreditCard,
+  IconFileUp,
   IconGrip,
+  IconHeart,
+  IconImage,
+  IconLayers,
   IconMention,
+  IconPenLine,
   IconPlus,
-  IconSearch,
   IconSettings,
+  IconSparkle,
+  IconStar,
   IconTrash,
+  IconVideo,
 } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
-
-type BlockCategory = "Screens" | "Inputs" | "Choices & Scales" | "Media & Advanced";
-
-interface BlockCatalogEntry {
-  type: FormBlockType;
-  label: string;
-  hint: string;
-  category: BlockCategory;
-}
-
-const BLOCK_CATALOG_MAP: Record<FormBlockType, Omit<BlockCatalogEntry, "type">> = {
-  // Screens
-  welcome_screen: { label: "Welcome screen", hint: "Opening hero cover with Start button", category: "Screens" },
-  statement: { label: "Statement", hint: "Interstitial message between questions", category: "Screens" },
-  end_screen: { label: "End screen", hint: "Closing thank-you or redirect screen", category: "Screens" },
-  page: { label: "Page break", hint: "Split long forms into separate steps", category: "Screens" },
-  partial_submit_point: { label: "Partial submit checkpoint", hint: "Save progress before continuing", category: "Screens" },
-  question_group: { label: "Question group", hint: "Group related fields under one section", category: "Screens" },
-  // Inputs
-  text: { label: "Short text", hint: "Single-line text answer", category: "Inputs" },
-  textarea: { label: "Long text", hint: "Multi-line paragraph response", category: "Inputs" },
-  email: { label: "Email", hint: "Validated email with optional OTP check", category: "Inputs" },
-  phone: { label: "Phone", hint: "Telephone number input", category: "Inputs" },
-  url: { label: "Website URL", hint: "Validated http(s) link", category: "Inputs" },
-  number: { label: "Number", hint: "Numeric input with min/max bounds", category: "Inputs" },
-  currency: { label: "Currency", hint: "Monetary amount with currency code", category: "Inputs" },
-  date: { label: "Date", hint: "Calendar date picker", category: "Inputs" },
-  time: { label: "Time", hint: "Time of day picker", category: "Inputs" },
-  datetime: { label: "Date & time", hint: "Combined date and time input", category: "Inputs" },
-  address: { label: "Address", hint: "Structured street and postal address", category: "Inputs" },
-  country: { label: "Country", hint: "Country selector dropdown", category: "Inputs" },
-  // Choices & Scales
-  select: { label: "Single choice", hint: "Radio or dropdown with score and price", category: "Choices & Scales" },
-  multiselect: { label: "Multiple choice", hint: "Select multiple options with score and price", category: "Choices & Scales" },
-  yes_no: { label: "Yes / No", hint: "Binary toggle question", category: "Choices & Scales" },
-  checkbox: { label: "Consent checkbox", hint: "Single checkbox with channel consent", category: "Choices & Scales" },
-  picture_choice: { label: "Picture choice", hint: "Visual cards with image URLs", category: "Choices & Scales" },
-  ranking: { label: "Ranking", hint: "Drag options into preferred order", category: "Choices & Scales" },
-  matrix: { label: "Matrix grid", hint: "Rows and columns choice matrix", category: "Choices & Scales" },
-  rating: { label: "Rating", hint: "Star, heart, or thumb rating scale", category: "Choices & Scales" },
-  nps: { label: "NPS (0 to 10)", hint: "Net Promoter Score scale", category: "Choices & Scales" },
-  opinion_scale: { label: "Opinion scale", hint: "Labeled numeric scale", category: "Choices & Scales" },
-  // Media & Advanced
-  heading: { label: "Heading", hint: "Section heading (H1, H2, or H3)", category: "Media & Advanced" },
-  paragraph: { label: "Paragraph", hint: "Informational body text", category: "Media & Advanced" },
-  divider: { label: "Divider", hint: "Horizontal visual separator", category: "Media & Advanced" },
-  image: { label: "Image", hint: "Display an image with alt text", category: "Media & Advanced" },
-  embed_media: { label: "Embed media", hint: "Embed video or external media URL", category: "Media & Advanced" },
-  file: { label: "File upload", hint: "Collect documents or photos", category: "Media & Advanced" },
-  signature: { label: "Signature", hint: "Capture drawn signature", category: "Media & Advanced" },
-  hidden: { label: "Hidden field", hint: "Read URL query param without showing", category: "Media & Advanced" },
-  calculated: { label: "Calculated variable", hint: "Compute score or price formula", category: "Media & Advanced" },
-  scheduler: { label: "Scheduler", hint: "Link a Multies booking page slug", category: "Media & Advanced" },
-  payment: { label: "Payment", hint: "Collect Stripe payment on submit", category: "Media & Advanced" },
-  ai_clarify: { label: "AI clarify probe", hint: "BYO-AI brief follow-up for short answers", category: "Media & Advanced" },
-  ai_faq: { label: "AI FAQ helper", hint: "BYO-AI grounded Q&A for respondents", category: "Media & Advanced" },
-};
-
-const CATEGORIES: BlockCategory[] = ["Screens", "Inputs", "Choices & Scales", "Media & Advanced"];
-
-const BLOCK_CATALOG: BlockCatalogEntry[] = FORM_V2_BLOCK_TYPES.map((type) => ({
-  type,
-  ...BLOCK_CATALOG_MAP[type],
-}));
+import {
+  BLOCK_CATALOG_MAP,
+  BlockPickerModal,
+  BlockPickerPopover,
+  createDefaultBlock,
+  nextUniqueId,
+} from "./block-picker";
 
 const OPTION_BLOCK_TYPES: ReadonlySet<FormBlockType> = new Set([
   "select",
@@ -127,91 +79,53 @@ const SCALE_BLOCK_TYPES: ReadonlySet<FormBlockType> = new Set([
   "currency",
 ]);
 
-function nextUniqueId(base: string, existing: Set<string>): string {
-  const clean =
-    base
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 44) || "block";
-  let candidate = clean;
-  let n = 1;
-  while (existing.has(candidate)) {
-    candidate = `${clean}_${n++}`;
+const COVER_PRESETS: Array<{ id: string; label: string; value: string }> = [
+  {
+    id: "warm_linen",
+    label: "Warm Linen",
+    value: "linear-gradient(135deg, #fef3c7 0%, #fde68a 45%, #fed7aa 100%)",
+  },
+  {
+    id: "studio_slate",
+    label: "Studio Slate",
+    value: "linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #334155 100%)",
+  },
+  {
+    id: "editorial_forest",
+    label: "Editorial Forest",
+    value: "linear-gradient(135deg, #064e3b 0%, #047857 50%, #34d399 100%)",
+  },
+  {
+    id: "terracotta_dusk",
+    label: "Terracotta Dusk",
+    value: "linear-gradient(135deg, #7c2d12 0%, #c2410c 50%, #fb923c 100%)",
+  },
+];
+
+const COVER_HEIGHTS: Array<{ label: string; px: number }> = [
+  { label: "Compact", px: 160 },
+  { label: "Standard", px: 220 },
+  { label: "Tall", px: 280 },
+];
+
+function coverBackgroundStyle(raw?: string): React.CSSProperties {
+  if (!raw) return {};
+  const trimmed = raw.trim();
+  if (/^(linear|radial|conic)-gradient\(/i.test(trimmed)) {
+    return { backgroundImage: trimmed };
   }
-  return candidate;
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed)) {
+    return { backgroundColor: trimmed };
+  }
+  return {
+    backgroundImage: `url(${trimmed})`,
+    backgroundSize: "cover",
+    backgroundPosition: "center",
+  };
 }
 
-function createDefaultBlock(type: FormBlockType, existingIds: Set<string>, seedLabel?: string): FormBlockV2 {
-  const meta = BLOCK_CATALOG_MAP[type];
-  const id = nextUniqueId(type, existingIds);
-  const label = seedLabel?.trim() || meta.label;
-  const block: FormBlockV2 = {
-    id,
-    ref: id,
-    type,
-    label,
-  };
-
-  if (OPTION_BLOCK_TYPES.has(type)) {
-    block.options = [
-      { id: `${id}_opt_1`, label: "Option 1", value: "option_1" },
-      { id: `${id}_opt_2`, label: "Option 2", value: "option_2" },
-    ];
-  } else if (type === "matrix") {
-    block.matrixRows = [
-      { id: `${id}_row_1`, label: "Quality", value: "quality" },
-      { id: `${id}_row_2`, label: "Speed", value: "speed" },
-    ];
-    block.matrixCols = [
-      { id: `${id}_col_1`, label: "Low", value: "low" },
-      { id: `${id}_col_2`, label: "Medium", value: "medium" },
-      { id: `${id}_col_3`, label: "High", value: "high" },
-    ];
-  } else if (type === "rating") {
-    block.min = 1;
-    block.max = 5;
-    block.ratingIcon = "star";
-  } else if (type === "nps") {
-    block.min = 0;
-    block.max = 10;
-    block.scaleLowLabel = "Not likely";
-    block.scaleHighLabel = "Very likely";
-  } else if (type === "opinion_scale") {
-    block.min = 1;
-    block.max = 7;
-    block.scaleLowLabel = "Disagree";
-    block.scaleHighLabel = "Agree";
-  } else if (type === "currency") {
-    block.currency = "AUD";
-  } else if (type === "heading") {
-    block.headingLevel = 2;
-  } else if (type === "welcome_screen") {
-    block.buttonLabel = "Start";
-    block.showTimeEstimate = true;
-  } else if (type === "end_screen") {
-    block.label = "Thank you";
-    block.description = "We have received your response.";
-  } else if (type === "hidden") {
-    block.hiddenKey = "utm_source";
-    block.label = "utm_source";
-  } else if (type === "calculated") {
-    block.variableName = "score";
-    block.formula = "score";
-  } else if (type === "payment") {
-    block.paymentCurrency = "AUD";
-    block.paymentAmountCents = 2500;
-    block.paymentLabel = "Order payment";
-  } else if (type === "ai_clarify") {
-    block.aiMaxProbes = 1;
-  } else if (type === "file") {
-    block.maxFiles = 3;
-    block.maxFileMb = 10;
-  } else if (type === "checkbox") {
-    block.consentText = "I agree to be contacted regarding this request.";
-  }
-
-  return block;
+function optionLetter(idx: number): string {
+  return String.fromCharCode(65 + (idx % 26));
 }
 
 interface RecallOption {
@@ -264,15 +178,20 @@ interface RecallPickerProps {
 
 function RecallPicker({ options, onPick, onClose }: RecallPickerProps) {
   const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter((o) => o.label.toLowerCase().includes(q) || o.token.toLowerCase().includes(q));
   }, [options, query]);
 
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query]);
+
   return (
     <div
-      className="mt-1.5 rounded-lg border border-line-strong bg-elevated p-2 shadow-lg"
+      className="mt-1.5 rounded-xl border border-line-strong bg-surface p-2 shadow-lg"
       role="listbox"
       aria-label="Insert recall token"
     >
@@ -280,16 +199,22 @@ function RecallPicker({ options, onPick, onClose }: RecallPickerProps) {
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter recall fields, hidden params, or vars..."
+          placeholder="Recall an earlier answer, hidden field, or variable..."
           className="h-7 text-xs"
           autoFocus
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault();
               onClose();
-            } else if (e.key === "Enter" && filtered[0]) {
+            } else if (e.key === "ArrowDown") {
               e.preventDefault();
-              onPick(filtered[0].token);
+              if (filtered.length) setActiveIdx((i) => (i + 1) % filtered.length);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (filtered.length) setActiveIdx((i) => (i - 1 + filtered.length) % filtered.length);
+            } else if (e.key === "Enter" && filtered[activeIdx]) {
+              e.preventDefault();
+              onPick(filtered[activeIdx].token);
             }
           }}
         />
@@ -300,13 +225,17 @@ function RecallPicker({ options, onPick, onClose }: RecallPickerProps) {
       {filtered.length === 0 ? (
         <p className="px-2 py-2 text-xs text-muted">No matching recall tokens.</p>
       ) : (
-        <div className="max-h-44 space-y-1 overflow-y-auto">
-          {filtered.map((opt) => (
+        <div className="max-h-44 space-y-0.5 overflow-y-auto">
+          {filtered.map((opt, idx) => (
             <button
               key={opt.token}
               type="button"
+              onMouseEnter={() => setActiveIdx(idx)}
               onClick={() => onPick(opt.token)}
-              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-hover"
+              className={cn(
+                "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                idx === activeIdx ? "bg-brand-soft/60 text-fg" : "hover:bg-hover",
+              )}
             >
               <span className="min-w-0 truncate font-medium text-fg">{opt.label}</span>
               <code className="shrink-0 rounded bg-fill px-1.5 py-0.5 text-[11px] text-brand-hover">{opt.token}</code>
@@ -318,53 +247,116 @@ function RecallPicker({ options, onPick, onClose }: RecallPickerProps) {
   );
 }
 
-interface SortableBlockCardProps {
+interface SortableBlockRowProps {
   block: FormBlockV2;
+  nextBlock?: FormBlockV2;
+  prevBlock?: FormBlockV2;
   index: number;
+  questionNumber: number | null;
   total: number;
   definition: FormDefinitionV2;
   onUpdate: (patch: Partial<FormBlockV2>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
   onMove: (delta: -1 | 1) => void;
+  onInsertBelow: () => void;
+  onTogglePairWithNext: () => void;
 }
 
-function SortableBlockCard({
+function SortableBlockRow({
   block,
+  nextBlock,
+  prevBlock,
   index,
+  questionNumber,
   total,
   definition,
   onUpdate,
   onDelete,
   onDuplicate,
   onMove,
-}: SortableBlockCardProps) {
+  onInsertBelow,
+  onTogglePairWithNext,
+}: SortableBlockRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.id });
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [recallTarget, setRecallTarget] = useState<"label" | "description" | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [showScoringPricing, setShowScoringPricing] = useState(
+    () => (block.options ?? []).some((o) => o.score !== undefined || o.priceCents !== undefined),
+  );
+  const [recallTarget, setRecallTarget] = useState<{
+    field: "label" | "description";
+    caret: number;
+    replaceAt: boolean;
+  } | null>(null);
+
+  const labelInputRef = useRef<HTMLInputElement>(null);
+  const descInputRef = useRef<HTMLInputElement>(null);
+  const optionInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [pendingFocusOptIdx, setPendingFocusOptIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (pendingFocusOptIdx !== null) {
+      const el = optionInputRefs.current[pendingFocusOptIdx];
+      if (el) el.focus();
+      setPendingFocusOptIdx(null);
+    }
+  }, [pendingFocusOptIdx, block.options?.length]);
 
   const recallOptions = useMemo(() => buildRecallOptions(definition, block.id), [definition, block.id]);
   const meta = BLOCK_CATALOG_MAP[block.type];
   const isInput = isInputBlock(block.type);
+  const accentColor = definition.theme.accentColor || "#2563eb";
+  const isPairedWithNext = Boolean(block.columnGroupId && nextBlock?.columnGroupId === block.columnGroupId);
+  const isPairedWithPrev = Boolean(block.columnGroupId && prevBlock?.columnGroupId === block.columnGroupId);
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
   };
 
-  const handleTextWithRecallTrigger = (field: "label" | "description", value: string) => {
+  const handleTextChange = (
+    field: "label" | "description",
+    value: string,
+    caretPos: number | null,
+  ) => {
     onUpdate({ [field]: value });
-    if (value.endsWith("@")) {
-      setRecallTarget(field);
+    const pos = caretPos ?? value.length;
+    if (pos > 0 && value[pos - 1] === "@") {
+      // Trigger caret-aware recall anywhere in the string (not only at the end).
+      const prevChar = pos > 1 ? value[pos - 2] : " ";
+      if (/\s|[([{,;]/.test(prevChar) || pos === 1) {
+        setRecallTarget({ field, caret: pos, replaceAt: true });
+      }
     }
+  };
+
+  const openRecallFromButton = () => {
+    if (recallTarget) {
+      setRecallTarget(null);
+      return;
+    }
+    const input = labelInputRef.current;
+    const caret = input?.selectionStart ?? block.label.length;
+    setRecallTarget({ field: "label", caret, replaceAt: false });
   };
 
   const insertRecallToken = (token: string) => {
     if (!recallTarget) return;
-    const current = (recallTarget === "label" ? block.label : block.description) ?? "";
-    const next = current.endsWith("@") ? `${current.slice(0, -1)}${token}` : `${current}${current && !current.endsWith(" ") ? " " : ""}${token}`;
-    onUpdate({ [recallTarget]: next });
+    const current = (recallTarget.field === "label" ? block.label : block.description) ?? "";
+    const pos = Math.max(0, Math.min(current.length, recallTarget.caret));
+    const start = recallTarget.replaceAt && pos > 0 && current[pos - 1] === "@" ? pos - 1 : pos;
+    const before = current.slice(0, start);
+    const after = current.slice(pos);
+    const needsSpaceBefore = !recallTarget.replaceAt && before.length > 0 && !/\s$/.test(before);
+    const next = `${before}${needsSpaceBefore ? " " : ""}${token}${after}`;
+    onUpdate({ [recallTarget.field]: next });
+    const nextCaret = before.length + (needsSpaceBefore ? 1 : 0) + token.length;
+    const fieldRef = recallTarget.field === "label" ? labelInputRef : descInputRef;
     setRecallTarget(null);
+    requestAnimationFrame(() => {
+      fieldRef.current?.focus();
+      fieldRef.current?.setSelectionRange(nextCaret, nextCaret);
+    });
   };
 
   const updateOption = (optIdx: number, patch: Partial<ChoiceOption>) => {
@@ -374,6 +366,16 @@ function SortableBlockCard({
     });
   };
 
+  const insertOptionAt = (afterIdx: number) => {
+    const opts = block.options ?? [];
+    const seen = new Set(opts.map((o) => o.id));
+    const optId = nextUniqueId(`${block.id}_opt_${opts.length + 1}`, seen);
+    const next = [...opts];
+    next.splice(afterIdx + 1, 0, { id: optId, label: "", value: optId });
+    onUpdate({ options: next });
+    setPendingFocusOptIdx(afterIdx + 1);
+  };
+
   const addOption = () => {
     const opts = block.options ?? [];
     const seen = new Set(opts.map((o) => o.id));
@@ -381,17 +383,23 @@ function SortableBlockCard({
     onUpdate({
       options: [...opts, { id: optId, label: `Option ${opts.length + 1}`, value: optId }],
     });
+    setPendingFocusOptIdx(opts.length);
   };
 
   const removeOption = (optIdx: number) => {
     const opts = block.options ?? [];
     onUpdate({ options: opts.filter((_, i) => i !== optIdx) });
+    if (optIdx > 0) setPendingFocusOptIdx(optIdx - 1);
   };
 
   const updateMatrixList = (key: "matrixRows" | "matrixCols", idx: number, label: string) => {
     const list = block[key] ?? [];
     onUpdate({
-      [key]: list.map((item, i) => (i === idx ? { ...item, label, value: label.toLowerCase().replace(/[^a-z0-9]+/g, "_") || item.id } : item)),
+      [key]: list.map((item, i) =>
+        i === idx
+          ? { ...item, label, value: label.toLowerCase().replace(/[^a-z0-9]+/g, "_") || item.id }
+          : item,
+      ),
     });
   };
 
@@ -415,271 +423,650 @@ function SortableBlockCard({
     [definition.blocks, block.id],
   );
 
+  const labelSizeClass =
+    block.type === "welcome_screen" || block.type === "end_screen"
+      ? "text-xl font-bold tracking-tight"
+      : block.type === "heading"
+        ? block.headingLevel === 1
+          ? "text-2xl font-bold tracking-tight"
+          : block.headingLevel === 3
+            ? "text-base font-semibold"
+            : "text-lg font-bold tracking-tight"
+        : block.type === "paragraph"
+          ? "text-[14.5px] font-normal text-muted"
+          : "text-[15.5px] font-semibold";
+
   return (
     <div
       ref={setNodeRef}
       style={style}
       data-testid={`doc-block-${block.id}`}
       className={cn(
-        "group rounded-xl border border-line bg-surface p-3.5 transition-shadow",
-        isDragging && "z-20 border-brand shadow-lg opacity-90",
+        "group relative -mx-2 rounded-xl px-2 py-2.5 transition-colors hover:bg-hover/30 focus-within:bg-hover/25",
+        isDragging && "z-20 bg-surface shadow-lg ring-1 ring-brand/40 opacity-95",
+        (isPairedWithNext || isPairedWithPrev) && "border-l-2 border-brand/35 pl-3",
       )}
     >
-      <div className="flex items-start gap-2.5">
+      {/* Left Hover Gutter: [+] insert below & [drag] handle */}
+      <div className="mb-1 flex items-center gap-0.5 sm:absolute sm:left-0 sm:top-2.5 sm:mb-0 sm:-ml-11 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
           type="button"
-          className="mt-1.5 inline-flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg active:cursor-grabbing"
+          onClick={onInsertBelow}
+          title="Insert block below"
+          aria-label={`Insert block below ${block.label || meta.label}`}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg"
+          data-testid={`block-insert-below-${block.id}`}
+        >
+          <IconPlus className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          className="inline-flex h-6 w-6 cursor-grab items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg active:cursor-grabbing"
           aria-label={`Reorder ${block.label || meta.label}`}
           {...attributes}
           {...listeners}
         >
-          <IconGrip className="h-4 w-4" />
+          <IconGrip className="h-3.5 w-3.5" />
         </button>
+      </div>
 
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium tabular-nums text-subtle">{index + 1}.</span>
-            <Badge tone="neutral">{meta.label}</Badge>
-            {block.required && isInput && <Badge tone="brand">Required</Badge>}
-            {block.ref && <code className="text-[11px] text-subtle">@{block.ref}</code>}
+      {/* Right Hover Floating Controls */}
+      <div className="mb-1 flex items-center justify-end gap-0.5 sm:absolute sm:right-2 sm:top-2 sm:z-10 sm:mb-0 sm:rounded-lg sm:border sm:border-line/70 sm:bg-surface/95 sm:px-1 sm:py-0.5 sm:shadow-xs sm:opacity-0 sm:backdrop-blur sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        {block.type !== "divider" && (
+          <button
+            type="button"
+            onClick={openRecallFromButton}
+            className={cn(
+              "inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg",
+              recallTarget && "bg-brand-soft text-brand-hover",
+            )}
+            title="Insert @ recall token"
+            aria-label="Insert recall token"
+          >
+            <IconMention className="h-3.5 w-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setInspectorOpen((v) => !v)}
+          className={cn(
+            "inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg",
+            inspectorOpen && "bg-fill text-fg",
+          )}
+          title="Block settings"
+          aria-label="Block settings"
+          aria-expanded={inspectorOpen}
+        >
+          <IconSettings className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onDuplicate}
+          className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg"
+          title="Duplicate block"
+          aria-label="Duplicate block"
+        >
+          <IconCopy className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-hover hover:text-bad"
+          title="Delete block"
+          aria-label="Delete block"
+        >
+          <IconTrash className="h-3.5 w-3.5" />
+        </button>
+      </div>
 
-            <div className="ml-auto flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setRecallTarget(recallTarget === "label" ? null : "label")}
-                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-hover hover:text-fg"
-                title="Insert @ recall token"
-              >
-                <IconMention className="h-3.5 w-3.5" />
-                <span>Recall</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen((v) => !v)}
-                className={cn(
-                  "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs hover:bg-hover",
-                  settingsOpen ? "bg-fill text-fg font-medium" : "text-muted hover:text-fg",
-                )}
-                aria-expanded={settingsOpen}
-              >
-                <IconSettings className="h-3.5 w-3.5" />
-                <span>Settings</span>
-                {settingsOpen ? <IconChevronDown className="h-3 w-3" /> : <IconChevronRight className="h-3 w-3" />}
-              </button>
-              <button
-                type="button"
-                disabled={index === 0}
-                onClick={() => onMove(-1)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg disabled:opacity-30"
-                aria-label="Move block up"
-              >
-                <IconArrowUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={index === total - 1}
-                onClick={() => onMove(1)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg disabled:opacity-30"
-                aria-label="Move block down"
-              >
-                <IconArrowDown className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onDuplicate}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-fg"
-                aria-label="Duplicate block"
-              >
-                <IconCopy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onDelete}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-bad"
-                aria-label="Delete block"
-              >
-                <IconTrash className="h-3.5 w-3.5" />
-              </button>
-            </div>
+      {/* Block Body: Borderless Editorial WYSIWYG */}
+      <div className="min-w-0 space-y-2">
+        {/* Divider & Page Break special visual blocks */}
+        {block.type === "divider" ? (
+          <div className="py-3">
+            <div className="h-px w-full bg-line-strong" />
           </div>
+        ) : block.type === "page" ? (
+          <div className="flex items-center gap-3 py-2">
+            <span className="h-px flex-1 border-t border-dashed border-line-strong" />
+            <input
+              ref={labelInputRef}
+              type="text"
+              value={block.label}
+              onChange={(e) => handleTextChange("label", e.target.value, e.target.selectionStart)}
+              aria-label={`Block ${index + 1} label`}
+              className="w-40 rounded-full border border-line bg-elevated px-3 py-0.5 text-center text-xs font-medium text-muted focus:border-brand focus:bg-surface focus:text-fg focus:outline-none"
+            />
+            <span className="h-px flex-1 border-t border-dashed border-line-strong" />
+          </div>
+        ) : (
+          <div className="space-y-0.5 pr-2 sm:pr-24">
+            {/* Subtle metadata tag only for non-obvious structural blocks or 2-col indicator */}
+            {(block.type === "welcome_screen" ||
+              block.type === "end_screen" ||
+              block.type === "statement" ||
+              block.type === "partial_submit_point" ||
+              block.type === "question_group" ||
+              block.type === "hidden" ||
+              block.type === "calculated" ||
+              block.type === "ai_clarify" ||
+              block.type === "ai_faq" ||
+              isPairedWithNext) && (
+              <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-subtle">
+                <span className="rounded-md bg-fill/80 px-1.5 py-0.5 text-muted">{meta.label}</span>
+                {isPairedWithNext && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-brand-soft/60 px-1.5 py-0.5 text-brand-hover">
+                    <IconColumns className="h-3 w-3" />
+                    2-col paired
+                  </span>
+                )}
+              </div>
+            )}
 
-          {block.type !== "divider" && (
-            <div className="space-y-1.5">
+            {/* Question / Heading Editable Title */}
+            <div className="flex items-baseline gap-1.5">
+              {questionNumber !== null && (
+                <span className="shrink-0 text-xs font-semibold tabular-nums text-subtle">
+                  {questionNumber}.
+                </span>
+              )}
               <input
+                ref={labelInputRef}
                 type="text"
                 value={block.label}
-                onChange={(e) => handleTextWithRecallTrigger("label", e.target.value)}
-                placeholder="Type your question or heading (type @ to insert recall)..."
+                onChange={(e) => handleTextChange("label", e.target.value, e.target.selectionStart)}
+                placeholder={
+                  block.type === "heading"
+                    ? "Section heading..."
+                    : block.type === "paragraph"
+                      ? "Write instructions or context (type @ for recall)..."
+                      : "Type your question (type @ for recall)..."
+                }
                 aria-label={`Block ${index + 1} label`}
-                className="w-full rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[15px] font-medium text-fg placeholder:text-subtle hover:border-line focus:border-brand focus:bg-surface focus:outline-none"
+                className={cn(
+                  "w-full border-0 bg-transparent px-0 py-0.5 text-fg placeholder:text-subtle/75 focus:outline-none",
+                  labelSizeClass,
+                )}
               />
-              <input
-                type="text"
-                value={block.description ?? ""}
-                onChange={(e) => handleTextWithRecallTrigger("description", e.target.value)}
-                placeholder="Optional description or helper text (type @ for recall)..."
-                aria-label={`Block ${index + 1} description`}
-                className="w-full rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[13px] text-muted placeholder:text-subtle/70 hover:border-line focus:border-brand focus:bg-surface focus:outline-none"
-              />
+              {block.required && isInput && (
+                <span className="shrink-0 text-sm font-bold text-brand" title="Required">
+                  *
+                </span>
+              )}
             </div>
-          )}
 
-          {recallTarget && (
-            <RecallPicker
-              options={recallOptions}
-              onPick={insertRecallToken}
-              onClose={() => setRecallTarget(null)}
+            {/* Quiet Description Input */}
+            <input
+              ref={descInputRef}
+              type="text"
+              value={block.description ?? ""}
+              onChange={(e) => handleTextChange("description", e.target.value, e.target.selectionStart)}
+              placeholder="Add description (optional)..."
+              aria-label={`Block ${index + 1} description`}
+              className={cn(
+                "w-full border-0 bg-transparent px-0 py-0.5 text-[13px] text-muted placeholder:text-subtle/50 focus:outline-none",
+                !block.description && "opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100",
+              )}
             />
-          )}
+          </div>
+        )}
 
-          {/* Structured Choice Option Rows: commas NEVER split options */}
-          {OPTION_BLOCK_TYPES.has(block.type) && (
-            <div className="space-y-1.5 rounded-lg bg-elevated/60 p-2.5">
-              <div className="flex items-center justify-between text-[11.5px] font-medium text-muted">
-                <span>Options (commas stay inside each option)</span>
-                <span className="hidden sm:inline">Score / Price (cents)</span>
-              </div>
-              {(block.options ?? []).map((opt, optIdx) => (
-                <div
-                  key={opt.id}
-                  className="grid grid-cols-[1fr_76px_96px_auto] items-center gap-1.5"
-                  data-testid={`option-row-${block.id}-${optIdx}`}
-                >
-                  <Input
+        {recallTarget && (
+          <RecallPicker
+            options={recallOptions}
+            onPick={insertRecallToken}
+            onClose={() => setRecallTarget(null)}
+          />
+        )}
+
+        {/* Inline WYSIWYG Field Preview & Direct Editing */}
+        {(block.type === "text" ||
+          block.type === "email" ||
+          block.type === "phone" ||
+          block.type === "url" ||
+          block.type === "number" ||
+          block.type === "currency" ||
+          block.type === "date" ||
+          block.type === "time" ||
+          block.type === "datetime" ||
+          block.type === "country") && (
+          <div className="max-w-md pt-0.5">
+            <div className="flex items-center gap-2 border-b border-line pb-1.5 text-[13.5px] text-subtle/80">
+              {block.type === "currency" && (
+                <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] font-medium text-muted">
+                  {block.currency || "AUD"}
+                </span>
+              )}
+              <span className="truncate">
+                {block.placeholder ||
+                  (block.type === "email"
+                    ? "name@example.com"
+                    : block.type === "phone"
+                      ? "+61 412 555 019"
+                      : block.type === "url"
+                        ? "https://"
+                        : block.type === "date"
+                          ? "YYYY-MM-DD"
+                          : block.type === "time"
+                            ? "HH:MM"
+                            : block.type === "datetime"
+                              ? "YYYY-MM-DD HH:MM"
+                              : block.type === "country"
+                                ? "Select a country..."
+                                : block.type === "number"
+                                  ? "0"
+                                  : "Type your answer...")}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {block.type === "textarea" && (
+          <div className="max-w-lg rounded-lg border border-line/80 bg-elevated/35 px-3 py-2.5 text-[13px] text-subtle/80">
+            {block.placeholder || "Long answer text..."}
+          </div>
+        )}
+
+        {block.type === "address" && (
+          <div className="max-w-md space-y-1.5 pt-0.5 text-xs text-subtle">
+            <div className="rounded-lg border border-line/80 bg-elevated/30 px-3 py-2">Street address</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="rounded-lg border border-line/80 bg-elevated/30 px-3 py-2">City</div>
+              <div className="rounded-lg border border-line/80 bg-elevated/30 px-3 py-2">Postal code</div>
+            </div>
+          </div>
+        )}
+
+        {/* Choices: Inline Editable [A] / [B] Rows (Enter adds next, Backspace on empty removes) */}
+        {OPTION_BLOCK_TYPES.has(block.type) && (
+          <div className="max-w-lg space-y-1.5 pt-1">
+            {(block.options ?? []).map((opt, optIdx) => (
+              <div
+                key={opt.id}
+                data-testid={`option-row-${block.id}-${optIdx}`}
+                className="space-y-1"
+              >
+                <div className="flex items-center gap-2 rounded-lg border border-line/80 bg-surface px-2.5 py-1.5 transition-colors focus-within:border-brand">
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-line bg-fill text-[10.5px] font-semibold text-muted">
+                    {block.type === "ranking" ? optIdx + 1 : optionLetter(optIdx)}
+                  </span>
+                  <input
+                    ref={(el) => {
+                      optionInputRefs.current[optIdx] = el;
+                    }}
+                    type="text"
                     aria-label={`Option ${optIdx + 1} label`}
                     value={opt.label}
                     onChange={(e) => updateOption(optIdx, { label: e.target.value, value: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        insertOptionAt(optIdx);
+                      } else if (e.key === "Backspace" && opt.label === "" && (block.options?.length ?? 0) > 1) {
+                        e.preventDefault();
+                        removeOption(optIdx);
+                      }
+                    }}
                     placeholder={`Option ${optIdx + 1}`}
-                    className="h-8 text-xs"
+                    className="min-w-0 flex-1 border-0 bg-transparent text-[13.5px] text-fg placeholder:text-subtle/70 focus:outline-none"
                   />
-                  <Input
-                    aria-label={`Option ${optIdx + 1} score`}
-                    type="number"
-                    value={opt.score ?? ""}
-                    onChange={(e) =>
-                      updateOption(optIdx, {
-                        score: e.target.value === "" ? undefined : Number(e.target.value),
-                      })
-                    }
-                    placeholder="Score"
-                    className="h-8 text-xs tabular-nums"
-                  />
-                  <Input
-                    aria-label={`Option ${optIdx + 1} price cents`}
-                    type="number"
-                    min={0}
-                    value={opt.priceCents ?? ""}
-                    onChange={(e) =>
-                      updateOption(optIdx, {
-                        priceCents: e.target.value === "" ? undefined : Math.max(0, Math.round(Number(e.target.value))),
-                      })
-                    }
-                    placeholder="Cents"
-                    className="h-8 text-xs tabular-nums"
-                  />
+                  {showScoringPricing && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        aria-label={`Option ${optIdx + 1} score`}
+                        type="number"
+                        value={opt.score ?? ""}
+                        onChange={(e) =>
+                          updateOption(optIdx, {
+                            score: e.target.value === "" ? undefined : Number(e.target.value),
+                          })
+                        }
+                        placeholder="Score"
+                        className="h-6 w-16 rounded border border-line bg-elevated px-1.5 text-[11px] tabular-nums text-fg focus:border-brand focus:outline-none"
+                      />
+                      <input
+                        aria-label={`Option ${optIdx + 1} price cents`}
+                        type="number"
+                        min={0}
+                        value={opt.priceCents ?? ""}
+                        onChange={(e) =>
+                          updateOption(optIdx, {
+                            priceCents:
+                              e.target.value === "" ? undefined : Math.max(0, Math.round(Number(e.target.value))),
+                          })
+                        }
+                        placeholder="Cents"
+                        className="h-6 w-20 rounded border border-line bg-elevated px-1.5 text-[11px] tabular-nums text-fg focus:border-brand focus:outline-none"
+                      />
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => removeOption(optIdx)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-bad"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-subtle opacity-60 hover:bg-hover hover:text-bad hover:opacity-100"
                     aria-label={`Remove option ${optIdx + 1}`}
+                  >
+                    <IconClose className="h-3 w-3" />
+                  </button>
+                </div>
+
+                {block.type === "picture_choice" && (
+                  <Input
+                    aria-label={`Option ${optIdx + 1} image URL`}
+                    value={opt.imageUrl ?? ""}
+                    onChange={(e) => updateOption(optIdx, { imageUrl: e.target.value || undefined })}
+                    placeholder="https://... image URL for this option"
+                    className="h-7 text-xs"
+                  />
+                )}
+              </div>
+            ))}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+              <button
+                type="button"
+                onClick={addOption}
+                className="inline-flex items-center gap-1 font-medium text-muted hover:text-fg"
+              >
+                <IconPlus className="h-3.5 w-3.5" />
+                <span>Add option</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowScoringPricing((v) => !v)}
+                className={cn(
+                  "text-xs transition-colors",
+                  showScoringPricing ? "font-medium text-brand-hover" : "text-subtle hover:text-fg",
+                )}
+              >
+                {showScoringPricing ? "Hide scoring & pricing" : "Scoring & pricing"}
+              </button>
+              <label className="inline-flex items-center gap-1.5 text-subtle hover:text-fg">
+                <input
+                  type="checkbox"
+                  checked={!!block.allowOther}
+                  onChange={(e) => onUpdate({ allowOther: e.target.checked })}
+                />
+                Allow "Other"
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-subtle hover:text-fg">
+                <input
+                  type="checkbox"
+                  checked={!!block.randomizeOptions}
+                  onChange={(e) => onUpdate({ randomizeOptions: e.target.checked })}
+                />
+                Randomize
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Yes / No inline preview */}
+        {block.type === "yes_no" && (
+          <div className="flex items-center gap-2 pt-1">
+            {[
+              { key: "Y", label: "Yes" },
+              { key: "N", label: "No" },
+            ].map((item) => (
+              <div
+                key={item.key}
+                className="inline-flex items-center gap-2 rounded-lg border border-line bg-elevated/35 px-3.5 py-2 text-xs font-medium text-fg"
+              >
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line bg-surface text-[10px] font-semibold text-muted">
+                  {item.key}
+                </span>
+                <span>{item.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Checkbox inline consent editor */}
+        {block.type === "checkbox" && (
+          <div className="flex items-center gap-2.5 pt-1">
+            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border border-line-strong bg-surface" />
+            <input
+              type="text"
+              value={block.consentText ?? ""}
+              onChange={(e) => onUpdate({ consentText: e.target.value })}
+              placeholder="I agree to be contacted regarding this request."
+              aria-label="Consent text"
+              className="w-full border-0 bg-transparent text-[13.5px] text-muted placeholder:text-subtle/70 focus:outline-none"
+            />
+          </div>
+        )}
+
+        {/* Rating stars/hearts preview */}
+        {block.type === "rating" && (
+          <div className="flex items-center gap-1.5 pt-1">
+            {Array.from({ length: Math.min(10, Math.max(2, block.max ?? 5)) }, (_, i) => (
+              <span
+                key={i}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-elevated/30 text-subtle"
+              >
+                {block.ratingIcon === "heart" ? (
+                  <IconHeart className="h-4 w-4" />
+                ) : (
+                  <IconStar className="h-4 w-4" />
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* NPS 0 to 10 strip */}
+        {block.type === "nps" && (
+          <div className="max-w-lg space-y-1 pt-1">
+            <div className="grid grid-cols-11 gap-1">
+              {Array.from({ length: 11 }, (_, n) => (
+                <span
+                  key={n}
+                  className="inline-flex h-8 items-center justify-center rounded-md border border-line bg-elevated/35 text-xs font-medium tabular-nums text-muted"
+                >
+                  {n}
+                </span>
+              ))}
+            </div>
+            <div className="flex justify-between text-[11px] text-subtle">
+              <span>{block.scaleLowLabel || "Not likely"}</span>
+              <span>{block.scaleHighLabel || "Very likely"}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Opinion scale strip */}
+        {block.type === "opinion_scale" && (
+          <div className="max-w-lg space-y-1 pt-1">
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from(
+                { length: Math.min(11, Math.max(2, (block.max ?? 7) - (block.min ?? 1) + 1)) },
+                (_, idx) => (block.min ?? 1) + idx,
+              ).map((n) => (
+                <span
+                  key={n}
+                  className="inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-line bg-elevated/35 px-2 text-xs font-medium tabular-nums text-muted"
+                >
+                  {n}
+                </span>
+              ))}
+            </div>
+            <div className="flex justify-between text-[11px] text-subtle">
+              <span>{block.scaleLowLabel || "Disagree"}</span>
+              <span>{block.scaleHighLabel || "Agree"}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Matrix inline editor */}
+        {block.type === "matrix" && (
+          <div className="grid gap-3 rounded-xl border border-line/70 bg-elevated/35 p-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">Rows</div>
+              {(block.matrixRows ?? []).map((row, rIdx) => (
+                <div key={row.id} className="flex items-center gap-1.5">
+                  <Input
+                    value={row.label}
+                    onChange={(e) => updateMatrixList("matrixRows", rIdx, e.target.value)}
+                    className="h-7 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeMatrixItem("matrixRows", rIdx)}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-subtle hover:text-bad"
+                    aria-label="Remove matrix row"
                   >
                     <IconTrash className="h-3.5 w-3.5" />
                   </button>
-                  {block.type === "picture_choice" && (
-                    <Input
-                      aria-label={`Option ${optIdx + 1} image URL`}
-                      value={opt.imageUrl ?? ""}
-                      onChange={(e) => updateOption(optIdx, { imageUrl: e.target.value || undefined })}
-                      placeholder="https://... image URL"
-                      className="col-span-4 h-7 text-xs"
-                    />
-                  )}
                 </div>
               ))}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button size="sm" variant="ghost" onClick={addOption} className="h-7 px-2 text-xs">
-                  <IconPlus className="h-3.5 w-3.5" />
-                  Add option
-                </Button>
-                <label className="inline-flex items-center gap-1.5 text-xs text-muted">
-                  <input
-                    type="checkbox"
-                    checked={!!block.allowOther}
-                    onChange={(e) => onUpdate({ allowOther: e.target.checked })}
+              <button
+                type="button"
+                onClick={() => addMatrixItem("matrixRows")}
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-fg"
+              >
+                <IconPlus className="h-3.5 w-3.5" /> Add row
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">Columns</div>
+              {(block.matrixCols ?? []).map((col, cIdx) => (
+                <div key={col.id} className="flex items-center gap-1.5">
+                  <Input
+                    value={col.label}
+                    onChange={(e) => updateMatrixList("matrixCols", cIdx, e.target.value)}
+                    className="h-7 text-xs"
                   />
-                  Allow "Other"
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-xs text-muted">
-                  <input
-                    type="checkbox"
-                    checked={!!block.randomizeOptions}
-                    onChange={(e) => onUpdate({ randomizeOptions: e.target.checked })}
-                  />
-                  Randomize order
-                </label>
+                  <button
+                    type="button"
+                    onClick={() => removeMatrixItem("matrixCols", cIdx)}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-subtle hover:text-bad"
+                    aria-label="Remove matrix column"
+                  >
+                    <IconTrash className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => addMatrixItem("matrixCols")}
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-fg"
+              >
+                <IconPlus className="h-3.5 w-3.5" /> Add column
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* File upload / Signature / Payment / Scheduler / Media / AI / Screen previews */}
+        {block.type === "file" && (
+          <div className="flex max-w-md items-center gap-2.5 rounded-lg border border-dashed border-line-strong bg-elevated/30 px-3.5 py-3 text-xs text-muted">
+            <IconFileUp className="h-4 w-4 text-subtle" />
+            <span>
+              Upload up to {block.maxFiles ?? 3} files (max {block.maxFileMb ?? 10} MB each)
+            </span>
+          </div>
+        )}
+
+        {block.type === "signature" && (
+          <div className="flex h-16 max-w-md items-end justify-between rounded-lg border border-line bg-elevated/30 px-3.5 py-2 text-xs text-subtle">
+            <span className="inline-flex items-center gap-1.5">
+              <IconPenLine className="h-3.5 w-3.5" /> Sign here
+            </span>
+            <span>Draw with mouse or touch</span>
+          </div>
+        )}
+
+        {block.type === "payment" && (
+          <div className="flex max-w-md items-center justify-between rounded-lg border border-line bg-elevated/35 px-3.5 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-2 font-medium text-fg">
+              <IconCreditCard className="h-4 w-4 text-brand" />
+              {block.paymentLabel || "Stripe Checkout"}
+            </span>
+            <span className="font-semibold tabular-nums text-fg">
+              {block.paymentAmountVariable
+                ? `Dynamic (${block.paymentAmountVariable})`
+                : `${block.paymentCurrency || "AUD"} ${((block.paymentAmountCents ?? 0) / 100).toFixed(2)}`}
+            </span>
+          </div>
+        )}
+
+        {block.type === "scheduler" && (
+          <div className="flex max-w-md items-center gap-2 rounded-lg border border-line bg-elevated/35 px-3.5 py-2.5 text-xs text-muted">
+            <IconCalendarClock className="h-4 w-4 text-brand" />
+            <span>
+              {block.bookingSlug ? `Booking page: /book/${block.bookingSlug}` : "Connect a booking page slug in settings"}
+            </span>
+          </div>
+        )}
+
+        {(block.type === "welcome_screen" || block.type === "end_screen" || block.type === "statement") && (
+          <div className="pt-1">
+            <span
+              className="inline-flex items-center rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+              style={{
+                backgroundColor: accentColor,
+                color: definition.theme.accentTextColor || "#ffffff",
+              }}
+            >
+              {block.buttonLabel || (block.type === "welcome_screen" ? "Start" : block.type === "end_screen" ? "Done" : "Continue")}
+            </span>
+          </div>
+        )}
+
+        {(block.type === "image" || block.type === "embed_media") && (
+          <div className="flex max-w-md items-center gap-2 rounded-lg border border-dashed border-line bg-elevated/30 px-3.5 py-3 text-xs text-muted">
+            {block.type === "embed_media" ? <IconVideo className="h-4 w-4" /> : <IconImage className="h-4 w-4" />}
+            <span className="truncate">{block.mediaUrl || "Paste media URL in block settings"}</span>
+          </div>
+        )}
+
+        {(block.type === "hidden" || block.type === "calculated") && (
+          <div className="inline-flex items-center gap-2 rounded-lg border border-dashed border-line bg-elevated/40 px-2.5 py-1 font-mono text-[11px] text-muted">
+            {block.type === "hidden"
+              ? `?${block.hiddenKey || block.ref || block.id}=...`
+              : `${block.variableName || "score"} = ${block.formula || "score"}`}
+          </div>
+        )}
+
+        {(block.type === "ai_clarify" || block.type === "ai_faq") && (
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-brand/25 bg-brand-soft/30 px-2.5 py-1 text-xs text-brand-hover">
+            <IconSparkle className="h-3.5 w-3.5" />
+            <span>
+              {block.type === "ai_clarify"
+                ? `Up to ${block.aiMaxProbes ?? 1} smart follow-up probe`
+                : "Grounded respondent FAQ helper"}
+            </span>
+          </div>
+        )}
+
+        {/* Collapsible Block Inspector */}
+        {inspectorOpen && (
+          <div className="mt-2 space-y-3 rounded-xl border border-line bg-elevated/60 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-2">
+              <span className="font-semibold text-fg">{meta.label} settings</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  onClick={() => onMove(-1)}
+                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
+                >
+                  <IconArrowUp className="h-3 w-3" /> Up
+                </button>
+                <button
+                  type="button"
+                  disabled={index === total - 1}
+                  onClick={() => onMove(1)}
+                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted hover:bg-hover hover:text-fg disabled:opacity-30"
+                >
+                  <IconArrowDown className="h-3 w-3" /> Down
+                </button>
               </div>
             </div>
-          )}
 
-          {/* Matrix Rows & Columns */}
-          {block.type === "matrix" && (
-            <div className="grid gap-3 rounded-lg bg-elevated/60 p-2.5 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <div className="text-[11.5px] font-medium text-muted">Rows</div>
-                {(block.matrixRows ?? []).map((row, rIdx) => (
-                  <div key={row.id} className="flex items-center gap-1.5">
-                    <Input
-                      value={row.label}
-                      onChange={(e) => updateMatrixList("matrixRows", rIdx, e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeMatrixItem("matrixRows", rIdx)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:text-bad"
-                      aria-label="Remove matrix row"
-                    >
-                      <IconTrash className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-                <Button size="sm" variant="ghost" onClick={() => addMatrixItem("matrixRows")} className="h-7 px-2 text-xs">
-                  <IconPlus className="h-3.5 w-3.5" />
-                  Add row
-                </Button>
-              </div>
-              <div className="space-y-1.5">
-                <div className="text-[11.5px] font-medium text-muted">Columns</div>
-                {(block.matrixCols ?? []).map((col, cIdx) => (
-                  <div key={col.id} className="flex items-center gap-1.5">
-                    <Input
-                      value={col.label}
-                      onChange={(e) => updateMatrixList("matrixCols", cIdx, e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeMatrixItem("matrixCols", cIdx)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:text-bad"
-                      aria-label="Remove matrix column"
-                    >
-                      <IconTrash className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-                <Button size="sm" variant="ghost" onClick={() => addMatrixItem("matrixCols")} className="h-7 px-2 text-xs">
-                  <IconPlus className="h-3.5 w-3.5" />
-                  Add column
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Expandable Per-Block Settings */}
-          {settingsOpen && (
-            <div className="grid gap-3 rounded-lg border border-line bg-elevated/50 p-3 text-xs sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1">
-                <span className="font-medium text-muted">Block reference (recall key)</span>
+                <span className="font-medium text-muted">Recall key</span>
                 <Input
                   value={block.ref ?? ""}
                   onChange={(e) =>
@@ -703,6 +1090,22 @@ function SortableBlockCard({
                 </div>
               )}
 
+              {index < total - 1 && (
+                <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 sm:col-span-2">
+                  <div>
+                    <div className="font-medium text-fg">Place side by side with next block</div>
+                    <div className="text-[11px] text-muted">
+                      Creates a Tally 2-column row on desktop screens
+                    </div>
+                  </div>
+                  <Switch
+                    checked={isPairedWithNext}
+                    onChange={onTogglePairWithNext}
+                    label="Place side by side with next block"
+                  />
+                </div>
+              )}
+
               {isInput && block.type !== "checkbox" && block.type !== "yes_no" && (
                 <label className="space-y-1">
                   <span className="font-medium text-muted">Placeholder</span>
@@ -712,6 +1115,21 @@ function SortableBlockCard({
                     placeholder="Type placeholder text..."
                     className="h-8 text-xs"
                   />
+                </label>
+              )}
+
+              {block.type === "heading" && (
+                <label className="space-y-1">
+                  <span className="font-medium text-muted">Heading size</span>
+                  <Select
+                    value={String(block.headingLevel ?? 2)}
+                    onChange={(e) => onUpdate({ headingLevel: Number(e.target.value) as 1 | 2 | 3 })}
+                    className="h-8 text-xs"
+                  >
+                    <option value="1">H1 (Large)</option>
+                    <option value="2">H2 (Medium)</option>
+                    <option value="3">H3 (Small)</option>
+                  </Select>
                 </label>
               )}
 
@@ -730,36 +1148,25 @@ function SortableBlockCard({
               )}
 
               {block.type === "checkbox" && (
-                <>
-                  <label className="space-y-1">
-                    <span className="font-medium text-muted">Consent channel</span>
-                    <Select
-                      value={block.consentChannel ?? ""}
-                      onChange={(e) =>
-                        onUpdate({
-                          consentChannel: (e.target.value || undefined) as FormBlockV2["consentChannel"],
-                        })
-                      }
-                      className="h-8 text-xs"
-                    >
-                      <option value="">None (regular checkbox)</option>
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="sms">SMS</option>
-                      <option value="email">Email</option>
-                      <option value="call">Phone call</option>
-                      <option value="all">All channels</option>
-                    </Select>
-                  </label>
-                  <label className="space-y-1 sm:col-span-2">
-                    <span className="font-medium text-muted">Consent statement text</span>
-                    <Input
-                      value={block.consentText ?? ""}
-                      onChange={(e) => onUpdate({ consentText: e.target.value || undefined })}
-                      placeholder="I agree to receive updates..."
-                      className="h-8 text-xs"
-                    />
-                  </label>
-                </>
+                <label className="space-y-1">
+                  <span className="font-medium text-muted">Consent channel</span>
+                  <Select
+                    value={block.consentChannel ?? ""}
+                    onChange={(e) =>
+                      onUpdate({
+                        consentChannel: (e.target.value || undefined) as FormBlockV2["consentChannel"],
+                      })
+                    }
+                    className="h-8 text-xs"
+                  >
+                    <option value="">None (regular checkbox)</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="sms">SMS</option>
+                    <option value="email">Email</option>
+                    <option value="call">Phone call</option>
+                    <option value="all">All channels</option>
+                  </Select>
+                </label>
               )}
 
               {block.type === "scheduler" && (
@@ -900,6 +1307,16 @@ function SortableBlockCard({
                       className="h-8 text-xs tabular-nums"
                     />
                   </label>
+                  {block.type === "currency" && (
+                    <label className="space-y-1">
+                      <span className="font-medium text-muted">Currency code</span>
+                      <Input
+                        value={block.currency ?? "AUD"}
+                        onChange={(e) => onUpdate({ currency: e.target.value.toUpperCase().slice(0, 6) })}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </label>
+                  )}
                   {block.type === "rating" && (
                     <label className="space-y-1">
                       <span className="font-medium text-muted">Icon</span>
@@ -1020,6 +1437,103 @@ function SortableBlockCard({
                 </>
               )}
 
+              {(block.type === "text" || block.type === "textarea") && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-medium text-muted">Min characters</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={block.minLength ?? ""}
+                      onChange={(e) =>
+                        onUpdate({
+                          minLength: e.target.value === "" ? undefined : Math.max(0, Math.trunc(Number(e.target.value))),
+                        })
+                      }
+                      placeholder="None"
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-muted">Max characters</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={20000}
+                      value={block.maxLength ?? ""}
+                      onChange={(e) =>
+                        onUpdate({
+                          maxLength: e.target.value === "" ? undefined : Math.max(1, Math.trunc(Number(e.target.value))),
+                        })
+                      }
+                      placeholder="None"
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </label>
+                </>
+              )}
+
+              {block.type === "multiselect" && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-medium text-muted">Min selections</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={block.minSelections ?? ""}
+                      onChange={(e) =>
+                        onUpdate({
+                          minSelections: e.target.value === "" ? undefined : Math.max(0, Math.trunc(Number(e.target.value))),
+                        })
+                      }
+                      placeholder="None"
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-muted">Max selections</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={block.maxSelections ?? ""}
+                      onChange={(e) =>
+                        onUpdate({
+                          maxSelections: e.target.value === "" ? undefined : Math.max(1, Math.trunc(Number(e.target.value))),
+                        })
+                      }
+                      placeholder="None"
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </label>
+                </>
+              )}
+
+              {block.type === "date" && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-medium text-muted">Earliest date</span>
+                    <Input
+                      type="date"
+                      value={block.minDate ?? ""}
+                      onChange={(e) => onUpdate({ minDate: e.target.value || undefined })}
+                      className="h-8 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-muted">Latest date</span>
+                    <Input
+                      type="date"
+                      value={block.maxDate ?? ""}
+                      onChange={(e) => onUpdate({ maxDate: e.target.value || undefined })}
+                      className="h-8 text-xs"
+                    />
+                  </label>
+                </>
+              )}
+
               {block.type === "file" && (
                 <>
                   <label className="space-y-1">
@@ -1039,16 +1553,28 @@ function SortableBlockCard({
                       type="number"
                       min={1}
                       max={50}
-                      value={block.maxFileMb ?? 10}
-                      onChange={(e) => onUpdate({ maxFileMb: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })}
+                      value={block.maxFileSizeMb ?? block.maxFileMb ?? 10}
+                      onChange={(e) => {
+                        const mb = Math.max(1, Math.min(50, Number(e.target.value) || 1));
+                        onUpdate({ maxFileMb: mb, maxFileSizeMb: mb });
+                      }}
                       className="h-8 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="font-medium text-muted">Allowed file types (optional)</span>
+                    <Input
+                      value={block.acceptedFileTypes ?? ""}
+                      onChange={(e) => onUpdate({ acceptedFileTypes: e.target.value || undefined })}
+                      placeholder=".pdf,.png,.jpg,image/*"
+                      className="h-8 font-mono text-xs"
                     />
                   </label>
                 </>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1062,9 +1588,12 @@ export function DocModeEditor({
   onChange: (next: FormDefinitionV2) => void;
 }) {
   const [composerText, setComposerText] = useState("");
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteSearch, setPaletteSearch] = useState("");
-  const [activePaletteIdx, setActivePaletteIdx] = useState(0);
+  const [bottomPaletteOpen, setBottomPaletteOpen] = useState(false);
+  const [insertAfterIndex, setInsertAfterIndex] = useState<number | null>(null);
+  const [coverPopoverOpen, setCoverPopoverOpen] = useState(false);
+  const [logoPopoverOpen, setLogoPopoverOpen] = useState(false);
+  const [coverUrlDraft, setCoverUrlDraft] = useState("");
+  const [logoUrlDraft, setLogoUrlDraft] = useState("");
   const composerInputRef = useRef<HTMLInputElement>(null);
 
   const sensors = useSensors(
@@ -1072,32 +1601,22 @@ export function DocModeEditor({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const filteredCatalog = useMemo(() => {
-    const q = paletteSearch.trim().toLowerCase();
-    if (!q) return BLOCK_CATALOG;
-    return BLOCK_CATALOG.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.type.toLowerCase().includes(q) ||
-        item.hint.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q),
-    );
-  }, [paletteSearch]);
-
-  useEffect(() => {
-    setActivePaletteIdx(0);
-  }, [paletteSearch, paletteOpen]);
-
-  const insertBlock = (type: FormBlockType, seedLabel?: string) => {
+  const insertBlockAt = (type: FormBlockType, afterIndex: number | null, seedLabel?: string) => {
     const seen = new Set(definition.blocks.map((b) => b.id));
     const block = createDefaultBlock(type, seen, seedLabel);
+    const nextBlocks = [...definition.blocks];
+    if (afterIndex !== null && afterIndex >= 0 && afterIndex < nextBlocks.length) {
+      nextBlocks.splice(afterIndex + 1, 0, block);
+    } else {
+      nextBlocks.push(block);
+    }
     onChange({
       ...definition,
-      blocks: [...definition.blocks, block],
+      blocks: nextBlocks,
     });
     setComposerText("");
-    setPaletteSearch("");
-    setPaletteOpen(false);
+    setBottomPaletteOpen(false);
+    setInsertAfterIndex(null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -1133,6 +1652,7 @@ export function DocModeEditor({
       ...block,
       id: copyId,
       ref: copyId,
+      columnGroupId: undefined,
       options: block.options?.map((o, idx) => ({ ...o, id: `${copyId}_opt_${idx + 1}` })),
     };
     const idx = definition.blocks.findIndex((b) => b.id === block.id);
@@ -1150,198 +1670,401 @@ export function DocModeEditor({
     });
   };
 
+  const togglePairWithNext = (index: number) => {
+    const curr = definition.blocks[index];
+    const next = definition.blocks[index + 1];
+    if (!curr || !next) return;
+    const alreadyPaired = Boolean(curr.columnGroupId && curr.columnGroupId === next.columnGroupId);
+    const groupId = alreadyPaired ? undefined : `col_${Date.now().toString(36)}`;
+    onChange({
+      ...definition,
+      blocks: definition.blocks.map((b, i) =>
+        i === index || i === index + 1
+          ? { ...b, columnGroupId: groupId, columnSpan: groupId ? 1 : undefined }
+          : b,
+      ),
+    });
+  };
+
   const handleComposerChange = (value: string) => {
     setComposerText(value);
     if (value.startsWith("/")) {
-      setPaletteOpen(true);
-      setPaletteSearch(value.slice(1));
-    } else if (paletteOpen && !value.startsWith("/")) {
-      setPaletteOpen(false);
-      setPaletteSearch("");
+      setBottomPaletteOpen(true);
+    } else if (bottomPaletteOpen && !value.startsWith("/")) {
+      setBottomPaletteOpen(false);
     }
   };
 
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (paletteOpen) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setActivePaletteIdx((i) => (filteredCatalog.length ? (i + 1) % filteredCatalog.length : 0));
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setActivePaletteIdx((i) => (filteredCatalog.length ? (i - 1 + filteredCatalog.length) % filteredCatalog.length : 0));
-        return;
-      }
-      if (e.key === "Enter" && filteredCatalog[activePaletteIdx]) {
-        e.preventDefault();
-        insertBlock(filteredCatalog[activePaletteIdx].type);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setPaletteOpen(false);
-        setPaletteSearch("");
-        return;
-      }
-    } else if (e.key === "Enter" && composerText.trim()) {
+    if (!bottomPaletteOpen && e.key === "Enter" && composerText.trim()) {
       e.preventDefault();
-      insertBlock("text", composerText.trim());
+      insertBlockAt("text", null, composerText.trim());
+    } else if (bottomPaletteOpen && e.key === "Escape") {
+      e.preventDefault();
+      setBottomPaletteOpen(false);
+      setComposerText("");
     }
   };
 
+  const toggleLayout = () => {
+    const nextLayout = definition.settings.layout === "one_at_a_time" ? "page" : "one_at_a_time";
+    onChange({
+      ...definition,
+      settings: {
+        ...definition.settings,
+        layout: nextLayout,
+        autoAdvance: nextLayout === "one_at_a_time",
+      },
+    });
+  };
+
+  // Compute human question numbers for input blocks
+  const questionNumbers = useMemo(() => {
+    let q = 0;
+    return definition.blocks.map((b) => (isInputBlock(b.type) && b.type !== "hidden" ? ++q : null));
+  }, [definition.blocks]);
+
+  const coverHeight = definition.theme.coverHeightPx ?? 180;
+  const slashQuery = composerText.startsWith("/") ? composerText.slice(1) : "";
+
   return (
-    <div className="mx-auto max-w-3xl space-y-4" data-testid="doc-mode-editor">
-      {/* Document Header */}
-      <div className="rounded-xl border border-line bg-surface p-5">
-        <input
-          type="text"
-          value={definition.title}
-          onChange={(e) => onChange({ ...definition, title: e.target.value })}
-          placeholder="Untitled form"
-          aria-label="Form title"
-          className="w-full border-0 bg-transparent text-2xl font-semibold tracking-tight text-fg placeholder:text-subtle focus:outline-none"
-        />
-        <Textarea
-          rows={2}
-          value={definition.description ?? ""}
-          onChange={(e) => onChange({ ...definition, description: e.target.value })}
-          placeholder="Add a short introduction for respondents..."
-          aria-label="Form description"
-          className="mt-2 border-transparent bg-transparent px-0 py-1 text-sm text-muted focus:border-line focus:bg-surface focus:px-2"
-        />
-      </div>
-
-      {/* Sortable Blocks */}
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={definition.blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-          <div className="space-y-2.5">
-            {definition.blocks.map((block, idx) => (
-              <SortableBlockCard
-                key={block.id}
-                block={block}
-                index={idx}
-                total={definition.blocks.length}
-                definition={definition}
-                onUpdate={(patch) => updateBlock(block.id, patch)}
-                onDelete={() => deleteBlock(block.id)}
-                onDuplicate={() => duplicateBlock(block)}
-                onMove={(delta) => moveBlock(idx, delta)}
-              />
-            ))}
-          </div>
-        </SortableContext>
-      </DndContext>
-
-      {/* Slash-Command New Block Composer & Palette */}
-      <div className="rounded-xl border border-dashed border-line-strong bg-surface p-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            ref={composerInputRef}
-            value={composerText}
-            onChange={(e) => handleComposerChange(e.target.value)}
-            onKeyDown={handleComposerKeyDown}
-            placeholder="Type a question and press Enter, or type / to open all 41 blocks..."
-            aria-label="Add new block or slash command"
-            className="min-w-[220px] flex-1"
-            data-testid="doc-slash-input"
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setPaletteOpen((v) => !v);
-              setPaletteSearch("");
-            }}
-            data-testid="doc-add-block-btn"
-          >
-            <IconPlus className="h-4 w-4" />
-            Add block
-          </Button>
-        </div>
-
-        {paletteOpen && (
+    <div className="pb-12" data-testid="doc-mode-editor">
+      {/* Pure Editorial Document Sheet */}
+      <div
+        className="mx-auto max-w-[680px] overflow-visible rounded-2xl border border-line/60 bg-surface shadow-sm"
+        style={{
+          borderTopWidth: definition.theme.coverImageUrl ? undefined : "3px",
+          borderTopColor: definition.theme.coverImageUrl
+            ? undefined
+            : definition.theme.accentColor || "#2563eb",
+        }}
+      >
+        {/* Live Cover Image Banner (when set) */}
+        {definition.theme.coverImageUrl && (
           <div
-            className="mt-3 rounded-xl border border-line-strong bg-elevated p-3 shadow-lg"
-            role="dialog"
-            aria-label="Block palette"
-            data-testid="block-palette"
+            className="group/cover relative w-full overflow-hidden rounded-t-2xl transition-all"
+            style={{
+              height: `${coverHeight}px`,
+              ...coverBackgroundStyle(definition.theme.coverImageUrl),
+            }}
           >
-            <div className="relative mb-3">
-              <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-              <Input
-                value={paletteSearch}
-                onChange={(e) => setPaletteSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setActivePaletteIdx((i) => (filteredCatalog.length ? (i + 1) % filteredCatalog.length : 0));
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setActivePaletteIdx((i) =>
-                      filteredCatalog.length ? (i - 1 + filteredCatalog.length) % filteredCatalog.length : 0,
-                    );
-                  } else if (e.key === "Enter" && filteredCatalog[activePaletteIdx]) {
-                    e.preventDefault();
-                    insertBlock(filteredCatalog[activePaletteIdx].type);
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    setPaletteOpen(false);
-                  }
+            <div className="absolute right-3 top-3 flex items-center gap-1 rounded-lg bg-black/55 p-1 text-[11px] text-white opacity-0 backdrop-blur-xs transition-opacity group-hover/cover:opacity-100 focus-within:opacity-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setCoverUrlDraft(definition.theme.coverImageUrl ?? "");
+                  setCoverPopoverOpen((v) => !v);
                 }}
-                placeholder="Search blocks (email, nps, payment, scheduler, ai_clarify...)"
-                aria-label="Search block types"
-                className="h-8 pl-8 text-xs"
+                className="rounded px-2 py-1 hover:bg-white/15"
+              >
+                Replace
+              </button>
+              {COVER_HEIGHTS.map((h) => (
+                <button
+                  key={h.px}
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...definition, theme: { ...definition.theme, coverHeightPx: h.px } })
+                  }
+                  className={cn(
+                    "rounded px-1.5 py-1 hover:bg-white/15",
+                    coverHeight === h.px && "bg-white/25 font-semibold",
+                  )}
+                >
+                  {h.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...definition,
+                    theme: { ...definition.theme, coverImageUrl: undefined },
+                  })
+                }
+                className="rounded px-2 py-1 hover:bg-red-500/60"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="px-6 py-9 sm:px-14">
+          {/* Live Logo Badge (when set) */}
+          {definition.theme.logoUrl && (
+            <div
+              className={cn(
+                "group/logo relative mb-4 inline-flex items-center gap-2",
+                definition.theme.coverImageUrl && "-mt-16 rounded-2xl border-4 border-surface bg-surface p-1 shadow-sm",
+              )}
+            >
+              <img
+                src={definition.theme.logoUrl}
+                alt="Form logo"
+                className="h-14 w-14 rounded-xl object-contain"
               />
+              <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover/logo:opacity-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogoUrlDraft(definition.theme.logoUrl ?? "");
+                    setLogoPopoverOpen(true);
+                  }}
+                  className="rounded-md bg-fill px-2 py-1 text-[11px] font-medium text-fg hover:bg-hover"
+                >
+                  Change
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...definition, theme: { ...definition.theme, logoUrl: undefined } })
+                  }
+                  className="rounded-md bg-fill px-2 py-1 text-[11px] font-medium text-muted hover:text-bad"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Hover-Revealed Cover / Logo / Layout Header Bar */}
+          <div className="group/header mb-6">
+            <div className="mb-2 flex flex-wrap items-center gap-1 text-xs text-subtle transition-opacity sm:opacity-75 sm:group-hover/header:opacity-100 sm:focus-within/header:opacity-100">
+              {!definition.theme.logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogoPopoverOpen((v) => !v);
+                    setCoverPopoverOpen(false);
+                    setLogoUrlDraft("");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
+                >
+                  <IconPlus className="h-3 w-3" />
+                  <span>Add logo</span>
+                </button>
+              )}
+              {!definition.theme.coverImageUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCoverPopoverOpen((v) => !v);
+                    setLogoPopoverOpen(false);
+                    setCoverUrlDraft("");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
+                >
+                  <IconImage className="h-3 w-3" />
+                  <span>Add cover</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleLayout}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-hover hover:text-fg"
+                title="Switch between One-at-a-time and Page layout"
+              >
+                <IconLayers className="h-3 w-3" />
+                <span>
+                  {definition.settings.layout === "one_at_a_time" ? "One-at-a-time" : "Page"}
+                </span>
+              </button>
             </div>
 
-            {filteredCatalog.length === 0 ? (
-              <p className="py-4 text-center text-xs text-muted">No blocks match "{paletteSearch}".</p>
-            ) : (
-              <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
-                {CATEGORIES.map((category) => {
-                  const items = filteredCatalog.filter((c) => c.category === category);
-                  if (!items.length) return null;
-                  return (
-                    <div key={category}>
-                      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-subtle">
-                        {category} ({items.length})
-                      </div>
-                      <div className="grid gap-1.5 sm:grid-cols-2">
-                        {items.map((item) => {
-                          const flatIndex = filteredCatalog.indexOf(item);
-                          const active = flatIndex === activePaletteIdx;
-                          return (
-                            <button
-                              key={item.type}
-                              type="button"
-                              onClick={() => insertBlock(item.type)}
-                              onMouseEnter={() => setActivePaletteIdx(flatIndex)}
-                              className={cn(
-                                "flex flex-col rounded-lg border px-2.5 py-2 text-left transition-colors",
-                                active
-                                  ? "border-brand bg-brand-soft/60 text-fg"
-                                  : "border-line bg-surface hover:bg-hover",
-                              )}
-                              data-testid={`palette-item-${item.type}`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-medium text-fg">{item.label}</span>
-                                <code className="text-[10px] text-subtle">{item.type}</code>
-                              </div>
-                              <span className="mt-0.5 text-[11px] text-muted">{item.hint}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
+            {/* Cover Picker Popover */}
+            {coverPopoverOpen && (
+              <div className="mb-4 space-y-3 rounded-xl border border-line-strong bg-elevated/80 p-3.5 text-xs shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-fg">Choose a cover</span>
+                  <button
+                    type="button"
+                    onClick={() => setCoverPopoverOpen(false)}
+                    className="text-subtle hover:text-fg"
+                    aria-label="Close cover picker"
+                  >
+                    <IconClose className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {COVER_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        onChange({
+                          ...definition,
+                          theme: { ...definition.theme, coverImageUrl: p.value },
+                        });
+                        setCoverPopoverOpen(false);
+                      }}
+                      className="group/p overflow-hidden rounded-lg border border-line text-left transition-all hover:border-brand"
+                    >
+                      <div className="h-11 w-full" style={{ backgroundImage: p.value }} />
+                      <div className="bg-surface px-2 py-1 text-[11px] font-medium text-fg">{p.label}</div>
+                    </button>
+                  ))}
+                </div>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!coverUrlDraft.trim()) return;
+                    onChange({
+                      ...definition,
+                      theme: { ...definition.theme, coverImageUrl: coverUrlDraft.trim() },
+                    });
+                    setCoverPopoverOpen(false);
+                  }}
+                >
+                  <Input
+                    value={coverUrlDraft}
+                    onChange={(e) => setCoverUrlDraft(e.target.value)}
+                    placeholder="Or paste cover image URL (https://...)"
+                    className="h-8 flex-1 text-xs"
+                  />
+                  <Button type="submit" size="sm" variant="secondary">
+                    <IconCheck className="h-3.5 w-3.5" /> Apply
+                  </Button>
+                </form>
+              </div>
+            )}
+
+            {/* Logo Picker Popover */}
+            {logoPopoverOpen && (
+              <div className="mb-4 space-y-2 rounded-xl border border-line-strong bg-elevated/80 p-3.5 text-xs shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-fg">Form logo URL</span>
+                  <button
+                    type="button"
+                    onClick={() => setLogoPopoverOpen(false)}
+                    className="text-subtle hover:text-fg"
+                    aria-label="Close logo picker"
+                  >
+                    <IconClose className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!logoUrlDraft.trim()) return;
+                    onChange({
+                      ...definition,
+                      theme: { ...definition.theme, logoUrl: logoUrlDraft.trim() },
+                    });
+                    setLogoPopoverOpen(false);
+                  }}
+                >
+                  <Input
+                    value={logoUrlDraft}
+                    onChange={(e) => setLogoUrlDraft(e.target.value)}
+                    placeholder="https://your-brand.com/logo.png"
+                    className="h-8 flex-1 text-xs"
+                    autoFocus
+                  />
+                  <Button type="submit" size="sm" variant="secondary">
+                    Apply
+                  </Button>
+                </form>
+              </div>
+            )}
+
+            {/* Form Title & Description */}
+            <input
+              type="text"
+              value={definition.title}
+              onChange={(e) => onChange({ ...definition, title: e.target.value })}
+              placeholder="Form title"
+              aria-label="Form title"
+              className="w-full border-0 bg-transparent text-3xl font-extrabold tracking-tight text-fg placeholder:text-subtle/60 focus:outline-none sm:text-[36px] sm:leading-[1.15]"
+            />
+            <Textarea
+              rows={2}
+              value={definition.description ?? ""}
+              onChange={(e) => onChange({ ...definition, description: e.target.value })}
+              placeholder="Add an introduction or note for respondents..."
+              aria-label="Form description"
+              className="mt-2 min-h-0 resize-none border-0 bg-transparent px-0 py-1 text-[15px] leading-relaxed text-muted shadow-none placeholder:text-subtle/60 focus:ring-0"
+            />
+          </div>
+
+          {/* Sortable Borderless WYSIWYG Block List */}
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={definition.blocks.map((b) => b.id)} strategy={verticalListSortingStrategy}>
+              <div className="space-y-1">
+                {definition.blocks.map((block, idx) => (
+                  <SortableBlockRow
+                    key={block.id}
+                    block={block}
+                    prevBlock={definition.blocks[idx - 1]}
+                    nextBlock={definition.blocks[idx + 1]}
+                    index={idx}
+                    questionNumber={questionNumbers[idx]}
+                    total={definition.blocks.length}
+                    definition={definition}
+                    onUpdate={(patch) => updateBlock(block.id, patch)}
+                    onDelete={() => deleteBlock(block.id)}
+                    onDuplicate={() => duplicateBlock(block)}
+                    onMove={(delta) => moveBlock(idx, delta)}
+                    onInsertBelow={() => setInsertAfterIndex(idx)}
+                    onTogglePairWithNext={() => togglePairWithNext(idx)}
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+
+          {/* Bottom Quick-Add Slash Bar */}
+          <div className="mt-6 border-t border-line/60 pt-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                ref={composerInputRef}
+                value={composerText}
+                onChange={(e) => handleComposerChange(e.target.value)}
+                onKeyDown={handleComposerKeyDown}
+                placeholder="Type a question and press Enter, or type / to insert any block..."
+                aria-label="Add new block or slash command"
+                className="min-w-[200px] flex-1 border-transparent bg-fill/45 text-[13.5px] focus:border-brand focus:bg-surface"
+                data-testid="doc-slash-input"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setBottomPaletteOpen((v) => !v);
+                  if (composerText.startsWith("/")) setComposerText("");
+                }}
+                data-testid="doc-add-block-btn"
+              >
+                <IconPlus className="h-4 w-4" />
+                Add block
+              </Button>
+            </div>
+
+            {bottomPaletteOpen && (
+              <div className="mt-3">
+                <BlockPickerPopover
+                  initialQuery={slashQuery}
+                  autoFocusSearch={!composerText.startsWith("/")}
+                  onSelect={(type) => insertBlockAt(type, null)}
+                  onClose={() => {
+                    setBottomPaletteOpen(false);
+                    setComposerText("");
+                  }}
+                />
               </div>
             )}
           </div>
-        )}
+        </div>
       </div>
+
+      {/* Modal Block Picker when clicking [+] in a block's left gutter */}
+      <BlockPickerModal
+        open={insertAfterIndex !== null}
+        onSelect={(type) => insertBlockAt(type, insertAfterIndex)}
+        onClose={() => setInsertAfterIndex(null)}
+      />
     </div>
   );
 }

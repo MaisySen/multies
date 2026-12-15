@@ -187,7 +187,7 @@ export async function queueFormNotificationsV2(
     const action = includePdf && input.pdfUrl
       ? { label: "Download PDF copy", url: input.pdfUrl }
       : node.type === "notify_owner"
-        ? { label: "View submission", url: `${deps.config.appUrl}/app/forms/${input.formId}` }
+        ? { label: "View submission", url: `${deps.config.appUrl}/app/forms/${input.formId}/edit?tab=results` }
         : undefined;
 
     for (const to of uniqueRecipients) {

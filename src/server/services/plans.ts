@@ -122,10 +122,11 @@ export async function usage(db: DB, orgId: string, now = new Date()) {
     s: sql<number>`(select count(*) from ${members} where ${members.organizationId} = ${orgId} and ${members.kind} = 'human')`,
     st: sql<number>`(select coalesce(sum(${mailboxes.usedBytes}), 0) from ${mailboxes} where ${mailboxes.orgId} = ${orgId})`,
     am: sql<number>`(select ${usageCounters.count} from ${usageCounters} where ${usageCounters.orgId} = ${orgId} and ${usageCounters.period} = ${period} and ${usageCounters.metric} = 'agent_messages')`,
+    fs: sql<number>`(select ${usageCounters.count} from ${usageCounters} where ${usageCounters.orgId} = ${orgId} and ${usageCounters.period} = ${period} and ${usageCounters.metric} = 'form_submissions')`,
   }).from(sql`(select 1)`).get();
   return {
     domains: Number(row?.d ?? 0), mailboxes: Number(row?.m ?? 0), agentInboxes: Number(row?.ag ?? 0), aliases: Number(row?.a ?? 0), seats: Number(row?.s ?? 0),
-    storageMb: Math.ceil(Number(row?.st ?? 0) / (1024 * 1024)), agentMessages: Number(row?.am ?? 0),
+    storageMb: Math.ceil(Number(row?.st ?? 0) / (1024 * 1024)), agentMessages: Number(row?.am ?? 0), formSubmissions: Number(row?.fs ?? 0),
   };
 }
 

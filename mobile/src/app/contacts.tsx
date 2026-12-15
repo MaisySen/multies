@@ -28,6 +28,7 @@ import { contactKeys, noAccess, useContacts } from "@/lib/contacts-queries";
 import { contactName, contactSearchTerm, contactSub, telUrl, type ContactView } from "@/lib/contacts";
 import { useSession } from "@/lib/session";
 import { flagOn, useWebConfig } from "@/lib/web-config";
+import { humanLeadSource } from "@/lib/lead-format";
 import { timeAgo } from "@/lib/format";
 import { isApiError } from "@/api/transport";
 import { colors, font, radius, space, TOUCH } from "@/theme";
@@ -648,7 +649,7 @@ export default function Contacts() {
               const name = leadDisplayName(c);
               const subParts = [leadSub(c)];
               if (c.lastViewedContentAt) subParts.push(`Viewed ${timeAgo(c.lastViewedContentAt)}`);
-              else if (c.leadSource) subParts.push(c.leadSource);
+              else if (c.leadSource) subParts.push(humanLeadSource(c.leadSource));
               return (
                 <GroupRow
                   key={c.id}

@@ -110,6 +110,7 @@ function createEmbed(rawOpts) {
     frame.className = "if";
     frame.src = src;
     frame.title = label;
+    if (mode === "standard" || (!opts.open && mode !== "fullpage")) frame.loading = "lazy";
     frame.setAttribute("allow", "clipboard-write");
     if (transparentBg) frame.setAttribute("allowtransparency", "true");
     if (mode === "standard") frame.style.height = initHeight + "px";
@@ -231,6 +232,13 @@ window.MultiesForms = {
   version: 2,
   embed: createEmbed,
   openPopup: function (slug, opts) { return createEmbed(Object.assign({}, opts || {}, { slug: slug, mode: "popup", open: true, trigger: false })); },
+  closePopup: function () {
+    var nodes = document.querySelectorAll(".mf-overlay");
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.parentNode) n.parentNode.removeChild(n);
+    }
+  },
   openSlider: function (slug, opts) { return createEmbed(Object.assign({}, opts || {}, { slug: slug, mode: "slider", open: true, trigger: false })); },
   scan: scan,
 };

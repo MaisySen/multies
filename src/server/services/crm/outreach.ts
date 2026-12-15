@@ -4,7 +4,7 @@
  * channels, guards WA-2 bridge sends as strictly human-initiated, and supports crash-safe
  * power dialer resume from `currentIndex`.
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import type { ConsentChannel } from "@/shared/lead-contracts";
 import type { Deps } from "../../context";
 import {
@@ -12,9 +12,12 @@ import {
   crmDialerSessions,
   crmMessageTemplates,
   crmOutboundRequests,
+  msgChannels,
 } from "../../db/schema";
 import { newId } from "../../lib/crypto";
 import { HttpError, badRequest, notFound } from "../../lib/errors";
+import { inIds } from "../../lib/sql-chunks";
+import { adapterFor, credentialsOf } from "../channels/registry";
 import { requireChannelConsent } from "./consent";
 import { appendContactTimelineEvent } from "./timeline";
 import { createTrackedLink } from "./tracked-content";
@@ -48,7 +51,13 @@ const CALL_OUTCOMES: ReadonlySet<string> = new Set([
 
 const MAX_DIALER_LEADS = 50;
 
+export type OutreachDeliveryMode = "api" | "handoff";
+
 export interface SmsProviderAdapter {
+  send(input: { to: string; body: string }): Promise<{ providerRef: string }>;
+}
+
+export interface WhatsAppProviderAdapter {
   send(input: { to: string; body: string }): Promise<{ providerRef: string }>;
 }
 
@@ -123,14 +132,18 @@ export async function sendOmnichannelOutreach(
     assetId?: string;
     humanInitiated?: boolean;
     smsAdapter?: SmsProviderAdapter;
+    whatsappAdapter?: WhatsAppProviderAdapter;
   },
 ): Promise<{
   duplicate: boolean;
   outboundId: string;
   status: string;
+  deliveryMode: OutreachDeliveryMode;
   renderedBody: string;
   handoffUrl: string | null;
   trackedLinkUrl: string | null;
+  providerRef: string | null;
+  error: string | null;
 }> {
   const requestId = input.requestId?.trim();
   if (!requestId) {
@@ -154,9 +167,12 @@ export async function sendOmnichannelOutreach(
       duplicate: true,
       outboundId: existing.id,
       status: existing.status,
+      deliveryMode: existing.handoffUrl ? "handoff" : "api",
       renderedBody: existing.renderedBody,
       handoffUrl: existing.handoffUrl ?? null,
       trackedLinkUrl: extractTrackedLinkUrl(existing.renderedBody),
+      providerRef: existing.providerRef ?? null,
+      error: existing.error ?? null,
     };
   }
 
@@ -228,9 +244,12 @@ export async function sendOmnichannelOutreach(
   const now = deps.now();
 
   let status: "sent" | "handoff" | "queued" | "failed" = "sent";
+  let deliveryMode: OutreachDeliveryMode = "handoff";
   let recipient = "";
   let handoffUrl: string | null = null;
   let providerRef: string | null = null;
+  let errorMessage: string | null = null;
+  let whatsappHandoffFallback = false;
 
   if (input.channel === "whatsapp_link" || input.channel === "whatsapp_bridge") {
     const digits = phoneDigits(contact.whatsappId || contact.phoneE164 || contact.phone);
@@ -240,15 +259,72 @@ export async function sendOmnichannelOutreach(
     recipient = digits;
     handoffUrl = `https://wa.me/${digits}?text=${encodeURIComponent(renderedBody)}`;
     status = "handoff";
+    deliveryMode = "handoff";
   } else if (input.channel === "whatsapp") {
     const digits = phoneDigits(contact.whatsappId || contact.phoneE164 || contact.phone);
     if (!digits) {
       throw badRequest("Contact has no phone number or WhatsApp ID.");
     }
     recipient = digits;
-    status = "sent";
-    providerRef = newId("wa_msg");
-    handoffUrl = null;
+
+    if (input.whatsappAdapter) {
+      deliveryMode = "api";
+      try {
+        const res = await input.whatsappAdapter.send({ to: digits, body: renderedBody });
+        status = "sent";
+        providerRef = res.providerRef;
+        handoffUrl = null;
+      } catch (err) {
+        status = "failed";
+        providerRef = null;
+        handoffUrl = null;
+        errorMessage = err instanceof Error ? err.message : String(err);
+      }
+    } else {
+      const [activeChannel] = await deps.db
+        .select()
+        .from(msgChannels)
+        .where(
+          and(
+            eq(msgChannels.orgId, input.orgId),
+            eq(msgChannels.status, "active"),
+            inIds(msgChannels.provider, ["whatsapp", "mock"]),
+          ),
+        )
+        .orderBy(asc(msgChannels.createdAt))
+        .limit(1);
+
+      if (activeChannel) {
+        deliveryMode = "api";
+        try {
+          if (activeChannel.bridgeMode === "linked_device") {
+            const { sendViaBridge } = await import("../channels/bridge");
+            const res = await sendViaBridge(deps, activeChannel, digits, renderedBody);
+            providerRef = res.externalId;
+          } else {
+            const adapter = adapterFor(deps, activeChannel.provider);
+            const creds = await credentialsOf(deps, activeChannel);
+            const res = await adapter.sendText(creds, digits, renderedBody);
+            providerRef = res.externalId;
+          }
+          status = "sent";
+          handoffUrl = null;
+        } catch (err) {
+          status = "failed";
+          providerRef = null;
+          handoffUrl = null;
+          errorMessage = err instanceof Error ? err.message : String(err);
+        }
+      } else {
+        // Honest fallback when no WhatsApp Business API channel is connected:
+        // never fabricate a fake API message ID; prepare a real wa.me handoff link instead.
+        deliveryMode = "handoff";
+        status = "sent";
+        providerRef = null;
+        handoffUrl = `https://wa.me/${digits}?text=${encodeURIComponent(renderedBody)}`;
+        whatsappHandoffFallback = true;
+      }
+    }
   } else if (input.channel === "sms") {
     const phone = (contact.phoneE164 ?? contact.phone ?? "").trim();
     if (!phone) {
@@ -256,11 +332,20 @@ export async function sendOmnichannelOutreach(
     }
     recipient = phone;
     if (input.smsAdapter) {
-      const res = await input.smsAdapter.send({ to: phone, body: renderedBody });
-      status = "sent";
-      providerRef = res.providerRef;
-      handoffUrl = null;
+      deliveryMode = "api";
+      try {
+        const res = await input.smsAdapter.send({ to: phone, body: renderedBody });
+        status = "sent";
+        providerRef = res.providerRef;
+        handoffUrl = null;
+      } catch (err) {
+        status = "failed";
+        providerRef = null;
+        handoffUrl = null;
+        errorMessage = err instanceof Error ? err.message : String(err);
+      }
     } else {
+      deliveryMode = "handoff";
       status = "handoff";
       handoffUrl = `sms:${phone}?body=${encodeURIComponent(renderedBody)}`;
     }
@@ -270,6 +355,7 @@ export async function sendOmnichannelOutreach(
       throw badRequest("Contact has no phone number.");
     }
     recipient = phone;
+    deliveryMode = "handoff";
     status = "handoff";
     handoffUrl = `tel:${phone}`;
   } else if (input.channel === "email") {
@@ -278,6 +364,7 @@ export async function sendOmnichannelOutreach(
       throw badRequest("Contact has no email address.");
     }
     recipient = email;
+    deliveryMode = "api";
     const mailRes = await deps.outbound.send({
       from: {
         address: deps.config.systemFrom.address,
@@ -305,43 +392,63 @@ export async function sendOmnichannelOutreach(
     renderedBody,
     handoffUrl,
     providerRef,
-    error: null,
+    error: errorMessage,
     sentBy: input.senderUserId,
     createdAt: now,
   });
 
-  const contactUpdates: Partial<typeof contacts.$inferInsert> = {
-    lastContactAt: now,
-    updatedAt: now,
-  };
-  if (contact.firstResponseAt == null) {
-    contactUpdates.firstResponseAt = now;
-  }
-  if (contact.firstContactAt == null) {
-    contactUpdates.firstContactAt = now;
-  }
-  if (contact.leadState === "ASSIGNED" || contact.leadState === "DEDUPED_NEW") {
-    contactUpdates.leadState = "CONTACTED";
+  if (status !== "failed") {
+    const contactUpdates: Partial<typeof contacts.$inferInsert> = {
+      lastContactAt: now,
+      updatedAt: now,
+    };
+    if (contact.firstResponseAt == null) {
+      contactUpdates.firstResponseAt = now;
+    }
+    if (contact.firstContactAt == null) {
+      contactUpdates.firstContactAt = now;
+    }
+    if (contact.leadState === "ASSIGNED" || contact.leadState === "DEDUPED_NEW") {
+      contactUpdates.leadState = "CONTACTED";
+    }
+
+    await deps.db
+      .update(contacts)
+      .set(contactUpdates)
+      .where(and(eq(contacts.orgId, input.orgId), eq(contacts.id, contact.id)));
   }
 
-  await deps.db
-    .update(contacts)
-    .set(contactUpdates)
-    .where(and(eq(contacts.orgId, input.orgId), eq(contacts.id, contact.id)));
+  const timelineTitle =
+    status === "failed"
+      ? `Outreach failed via ${input.channel}`
+      : whatsappHandoffFallback
+        ? "WhatsApp link prepared"
+        : `Outreach via ${input.channel}`;
+  const timelineSummary =
+    status === "failed"
+      ? (errorMessage ?? "Message delivery failed.").slice(0, 240)
+      : whatsappHandoffFallback
+        ? renderedBody
+          ? `${renderedBody.slice(0, 190)} (WhatsApp link handoff)`
+          : "WhatsApp link prepared (connect WhatsApp Business API in Channels for direct API send)"
+        : renderedBody.slice(0, 240);
 
   await appendContactTimelineEvent(deps, {
     orgId: input.orgId,
     contactId: contact.id,
-    kind: "outreach.sent",
-    title: `Outreach via ${input.channel}`,
-    summary: renderedBody.slice(0, 240),
+    kind: status === "failed" ? "outreach.failed" : "outreach.sent",
+    title: timelineTitle,
+    summary: timelineSummary,
     metadata: {
       outboundId,
       requestId,
       channel: input.channel,
       status,
+      deliveryMode,
       recipient,
       handoffUrl,
+      providerRef,
+      error: errorMessage,
       trackedLinkUrl,
       assetId: input.assetId?.trim() || null,
     },
@@ -353,9 +460,12 @@ export async function sendOmnichannelOutreach(
     duplicate: false,
     outboundId,
     status,
+    deliveryMode,
     renderedBody,
     handoffUrl,
     trackedLinkUrl,
+    providerRef,
+    error: errorMessage,
   };
 }
 

@@ -177,17 +177,18 @@ describe("R53 whats-new list", () => {
     expect(WHATS_NEW.some((e) => e.id === "2026-11-02-meeting-tasks")).toBe(false);
     // PAR1: phone parity joined at the top; "2026-11-02-mentions" (the oldest after What's new itself) moved to the public earlier list.
     expect(WHATS_NEW.some((e) => e.id === "2026-11-02-mentions")).toBe(false);
-    expect(WHATS_NEW.map((e) => e.id).slice(10)).toEqual(["2026-11-03-nepali-hindi", "2026-11-03-phone-parity", "2026-11-03-translate-read-aloud", "2026-10-28-whats-new"]); // 2026-12-05 rotated 1 entry
-    expect(WHATS_NEW[9].id).toBe("2026-11-03-languages-polish"); // POL4
-    expect(WHATS_NEW[8].id).toBe("2026-11-04-languages-wave-2"); // R104B
-    expect(WHATS_NEW[7].id).toBe("2026-12-01-mail-privacy-and-enterprise");
-    expect(WHATS_NEW[6].id).toBe("2026-12-01-databases-and-knowledge");
-    expect(WHATS_NEW[5].id).toBe("2026-12-01-workspaces-roles-and-billing");
-    expect(WHATS_NEW[4].id).toBe("2026-12-01-workspace-agent");
-    expect(WHATS_NEW[3].id).toBe("2026-12-02-web-ai-video-and-security");
-    expect(WHATS_NEW[2].id).toBe("2026-12-02-mobile-overhaul-and-parity");
-    expect(WHATS_NEW[1].id).toBe("2026-12-03-domain-connect-calls-ai-feedback");
-    expect(WHATS_NEW[0].id).toBe("2026-12-05-ios-app-store-live");
+    expect(WHATS_NEW.map((e) => e.id).slice(10)).toEqual(["2026-12-01-mail-privacy-and-enterprise", "2026-11-04-languages-wave-2", "2026-11-03-nepali-hindi", "2026-10-28-whats-new"]); // 2026-12-15 rotated 3 entries
+    expect(WHATS_NEW[9].id).toBe("2026-12-01-databases-and-knowledge");
+    expect(WHATS_NEW[8].id).toBe("2026-12-01-workspaces-roles-and-billing");
+    expect(WHATS_NEW[7].id).toBe("2026-12-01-workspace-agent");
+    expect(WHATS_NEW[6].id).toBe("2026-12-02-web-ai-video-and-security");
+    expect(WHATS_NEW[5].id).toBe("2026-12-02-mobile-overhaul-and-parity");
+    expect(WHATS_NEW[4].id).toBe("2026-12-03-domain-connect-calls-ai-feedback");
+    expect(WHATS_NEW[3].id).toBe("2026-12-05-ios-app-store-live");
+    expect(WHATS_NEW[2].id).toBe("2026-12-15-revenue-center-and-growth-packs");
+    expect(WHATS_NEW[1].id).toBe("2026-12-15-lead-crm-and-power-dialer");
+    expect(WHATS_NEW[0].id).toBe("2026-12-15-forms-studio-v2");
+    expect(WHATS_NEW.some((e) => e.id === "2026-11-03-languages-polish" || e.id === "2026-11-03-phone-parity" || e.id === "2026-11-03-translate-read-aloud")).toBe(false);
     expect(WHATS_NEW.some((e) => e.id === "2026-11-03-polish-phone-themes" || e.id === "2026-11-03-video-recording" || e.id === "2026-11-03-polish-devices" || e.id === "2026-11-03-video-recording-plus")).toBe(false);
     // TD4: bill time joined at the top; "2026-11-01-sites" (the oldest after What's new itself) moved to the public earlier list.
     expect(WHATS_NEW.some((e) => e.id === "2026-11-01-sites")).toBe(false);

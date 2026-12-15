@@ -16,6 +16,7 @@ import {
   IconPenLine,
   IconSparkle,
 } from "@/web/components/ui/icon";
+import { td7Access } from "../../forms-td7/public-td7";
 import type { FormBlockV2 } from "@/shared/form-engine-v2";
 
 export interface HeavyBlockCommonProps {
@@ -25,6 +26,7 @@ export interface HeavyBlockCommonProps {
   onChange: (next: unknown) => void;
   onBlur?: () => void;
   onFocus?: () => void;
+  onUploadingChange?: (busy: boolean) => void;
   disabled?: boolean;
   required?: boolean;
   error?: string;
@@ -64,12 +66,66 @@ function drawTypedSignature(canvas: HTMLCanvasElement, name: string) {
   ctx.fillText(name, w / 2, h / 2);
 }
 
+function canvasToPngBlob(canvas: HTMLCanvasElement, fallbackDataUrl: string): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob === "function") {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+          return;
+        }
+        resolve(dataUrlToBlob(fallbackDataUrl));
+      }, "image/png");
+      return;
+    }
+    resolve(dataUrlToBlob(fallbackDataUrl));
+  });
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const parts = dataUrl.split(",");
+    if (parts.length !== 2) return null;
+    const bin = atob(parts[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: "image/png" });
+  } catch {
+    return null;
+  }
+}
+
+async function uploadSignaturePng(slug: string, blockId: string, blob: Blob): Promise<string | null> {
+  if (typeof fetch === "undefined") return null;
+  const headers: Record<string, string> = {
+    "x-multies-upload": "1",
+    "x-file-name": encodeURIComponent("signature.png"),
+    "content-type": "application/octet-stream",
+  };
+  const access = td7Access(slug);
+  if (access) headers["x-form-access"] = access;
+
+  const res = await fetch(
+    `/api/public/forms/${encodeURIComponent(slug)}/uploads?field=${encodeURIComponent(blockId)}`,
+    {
+      method: "POST",
+      headers,
+      body: blob,
+    },
+  );
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => null)) as { id?: string } | null;
+  return typeof body?.id === "string" && body.id ? body.id : null;
+}
+
 export function SignatureBlock({
+  slug,
   block,
   value,
   onChange,
   onBlur,
   onFocus,
+  onUploadingChange,
   disabled,
   required,
   error,
@@ -77,6 +133,7 @@ export function SignatureBlock({
   describedBy,
   accentColor,
   accentTextColor,
+  previewMode,
 }: HeavyBlockCommonProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -85,12 +142,23 @@ export function SignatureBlock({
   const [mode, setMode] = useState<"draw" | "type">("draw");
   const [inked, setInked] = useState(false);
   const [typedName, setTypedName] = useState("");
-  const savedDataUrl = typeof value === "string" && value.startsWith("data:image/") ? value : "";
+  const [uploading, setUploading] = useState(false);
+  const [previewDataUrl, setPreviewDataUrl] = useState<string>("");
+
+  const strValue = typeof value === "string" ? value.trim() : "";
+  const isSaved = Boolean(strValue);
+  const displayPreviewUrl = strValue.startsWith("data:image/") ? strValue : previewDataUrl;
+
+  useEffect(() => {
+    return () => {
+      onUploadingChange?.(false);
+    };
+  }, [onUploadingChange]);
 
   useEffect(() => {
     const c = canvasRef.current;
     const box = wrapRef.current;
-    if (!c || !box) return;
+    if (!c || !box || isSaved) return;
     const resize = () => {
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(240, box.clientWidth);
@@ -109,12 +177,12 @@ export function SignatureBlock({
     const ro =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            if (!drawingRef.current && !savedDataUrl) resize();
+            if (!drawingRef.current && !isSaved) resize();
           })
         : null;
     ro?.observe(box);
     return () => ro?.disconnect();
-  }, [mode, savedDataUrl]);
+  }, [mode, isSaved]);
 
   const toPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const c = canvasRef.current!;
@@ -126,7 +194,7 @@ export function SignatureBlock({
   };
 
   const handleDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (disabled) return;
+    if (disabled || uploading) return;
     e.preventDefault();
     onFocus?.();
     canvasRef.current?.setPointerCapture(e.pointerId);
@@ -165,22 +233,45 @@ export function SignatureBlock({
     }
     setInked(false);
     setTypedName("");
+    setPreviewDataUrl("");
     onChange("");
   };
 
-  const handleApply = () => {
+  const handleApply = async () => {
     const c = canvasRef.current;
-    if (!c) return;
+    if (!c || uploading) return;
     if (mode === "type") {
       if (!typedName.trim()) return;
       drawTypedSignature(c, typedName.trim());
     }
+    let dataUrl: string;
     try {
-      const dataUrl = c.toDataURL("image/png");
-      onChange(dataUrl);
-      onBlur?.();
+      dataUrl = c.toDataURL("image/png");
     } catch {
       onChange(typedName.trim() ? `typed:${typedName.trim()}` : "");
+      return;
+    }
+
+    setPreviewDataUrl(dataUrl);
+    const isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+    if (previewMode || !isOnline) {
+      onChange(dataUrl);
+      onBlur?.();
+      return;
+    }
+
+    setUploading(true);
+    onUploadingChange?.(true);
+    try {
+      const blob = await canvasToPngBlob(c, dataUrl);
+      const uploadedId = blob ? await uploadSignaturePng(slug, block.id, blob) : null;
+      onChange(uploadedId || dataUrl);
+    } catch {
+      onChange(dataUrl);
+    } finally {
+      setUploading(false);
+      onUploadingChange?.(false);
+      onBlur?.();
     }
   };
 
@@ -188,19 +279,21 @@ export function SignatureBlock({
 
   return (
     <div className="space-y-2.5" data-testid={`v2-signature-${block.id}`}>
-      {savedDataUrl ? (
+      {isSaved ? (
         <div className="rounded-lg border border-line bg-surface p-3">
-          <img
-            src={savedDataUrl}
-            alt="Captured signature"
-            className="mx-auto max-h-36 rounded border border-line bg-white object-contain"
-          />
-          <div className="mt-2 flex items-center justify-between gap-2 text-[12.5px] text-ok">
+          {displayPreviewUrl && (
+            <img
+              src={displayPreviewUrl}
+              alt="Captured signature"
+              className="mx-auto max-h-36 rounded border border-line bg-white object-contain"
+            />
+          )}
+          <div className={`${displayPreviewUrl ? "mt-2" : ""} flex items-center justify-between gap-2 text-[12.5px] text-ok`}>
             <span className="inline-flex items-center gap-1.5 font-medium">
               <IconCheckCircle className="h-4 w-4" aria-hidden="true" />
               Signature saved
             </span>
-            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={handleClear}>
+            <Button type="button" size="sm" variant="ghost" disabled={disabled || uploading} onClick={handleClear}>
               Replace signature
             </Button>
           </div>
@@ -221,7 +314,7 @@ export function SignatureBlock({
               aria-invalid={error ? true : undefined}
               aria-label="Signature canvas. Draw with a mouse, touch, or pen, or switch to Type signature."
               className="block touch-none select-none"
-              style={{ cursor: disabled ? "not-allowed" : "crosshair" }}
+              style={{ cursor: disabled || uploading ? "not-allowed" : "crosshair" }}
               onPointerDown={handleDown}
               onPointerMove={handleMove}
               onPointerUp={handleUp}
@@ -239,7 +332,7 @@ export function SignatureBlock({
                 aria-invalid={error ? true : undefined}
                 value={typedName}
                 maxLength={80}
-                disabled={disabled}
+                disabled={disabled || uploading}
                 autoComplete="name"
                 placeholder="Type your full name"
                 onFocus={onFocus}
@@ -249,7 +342,7 @@ export function SignatureBlock({
                   if (e.key === "Enter" && !e.shiftKey && ready) {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleApply();
+                    void handleApply();
                   }
                 }}
               />
@@ -266,23 +359,23 @@ export function SignatureBlock({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleApply}
-              disabled={disabled || !ready}
+              onClick={() => void handleApply()}
+              disabled={disabled || uploading || !ready}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-medium transition-opacity disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               style={{ backgroundColor: accentColor, color: accentTextColor }}
               data-testid={`v2-signature-save-${block.id}`}
             >
               <IconPenLine className="h-4 w-4" aria-hidden="true" />
-              Save signature
+              {uploading ? "Saving signature..." : "Save signature"}
             </button>
-            <Button type="button" size="sm" variant="ghost" onClick={handleClear} disabled={disabled}>
+            <Button type="button" size="sm" variant="ghost" onClick={handleClear} disabled={disabled || uploading}>
               Clear
             </Button>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              disabled={disabled}
+              disabled={disabled || uploading}
               aria-pressed={mode === "type"}
               onClick={() => {
                 setMode((m) => (m === "draw" ? "type" : "draw"));
@@ -874,19 +967,47 @@ interface AiClarifyResponse {
   source: "ai" | "heuristic" | "skipped";
 }
 
+interface ClarifyProbeItem {
+  question: string;
+  response: string;
+}
+
 interface ClarifyStoredValue {
   answer: string;
   probeQuestion?: string;
   clarification?: string;
+  probes?: ClarifyProbeItem[];
+}
+
+function formatSourceAnswer(val: unknown): string {
+  if (val === undefined || val === null) return "";
+  if (typeof val === "string") return val.trim();
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) return val.map(String).join(", ").trim();
+  if (typeof val === "object") {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.answer === "string") return obj.answer.trim();
+    return Object.values(obj)
+      .filter((x) => typeof x === "string" && x.trim())
+      .join(", ")
+      .trim();
+  }
+  return "";
 }
 
 function parseClarifyValue(value: unknown): ClarifyStoredValue {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const v = value as Partial<ClarifyStoredValue>;
+    const rawProbes = Array.isArray(v.probes)
+      ? v.probes
+          .filter((p): p is ClarifyProbeItem => Boolean(p && typeof p.question === "string"))
+          .map((p) => ({ question: String(p.question), response: String(p.response ?? "") }))
+      : undefined;
     return {
       answer: String(v.answer ?? ""),
       probeQuestion: v.probeQuestion ? String(v.probeQuestion) : undefined,
       clarification: v.clarification ? String(v.clarification) : undefined,
+      probes: rawProbes,
     };
   }
   return { answer: typeof value === "string" ? value : "" };
@@ -904,43 +1025,68 @@ export function AiClarifyBlock({
   error,
   labelId,
   describedBy,
+  answers,
   previewMode,
 }: HeavyBlockCommonProps) {
   const parsed = parseClarifyValue(value);
-  const [probing, setProbing] = useState(false);
-  const [probeQuestion, setProbeQuestion] = useState<string | null>(parsed.probeQuestion ?? null);
-  const probedOnceRef = useRef(Boolean(parsed.probeQuestion));
+  const maxProbes = Math.max(0, Math.min(3, Math.round(block.aiMaxProbes ?? 1)));
+  const sourceBlockId = block.aiSourceBlockId?.trim() || "";
+  const sourceAnswerText = sourceBlockId ? formatSourceAnswer(answers?.[sourceBlockId]) : "";
 
-  const updateAnswer = (nextAnswer: string) => {
-    if (probeQuestion || parsed.clarification) {
+  const [probing, setProbing] = useState(false);
+  const [probes, setProbes] = useState<ClarifyProbeItem[]>(() => {
+    if (parsed.probes && parsed.probes.length > 0) return parsed.probes;
+    if (parsed.probeQuestion) {
+      return [{ question: parsed.probeQuestion, response: parsed.clarification ?? "" }];
+    }
+    return [];
+  });
+  const lastProbedSourceRef = useRef<string>("");
+
+  const emitCombined = (nextAnswer: string, nextProbes: ClarifyProbeItem[]) => {
+    if (nextProbes.length > 0) {
+      const first = nextProbes[0];
+      const joinedClarifications = nextProbes
+        .map((p) => p.response.trim())
+        .filter(Boolean)
+        .join(" / ");
       onChange({
         answer: nextAnswer,
-        probeQuestion: probeQuestion ?? undefined,
-        clarification: parsed.clarification ?? "",
+        probeQuestion: first.question,
+        clarification: joinedClarifications,
+        probes: nextProbes,
       } satisfies ClarifyStoredValue);
     } else {
       onChange(nextAnswer);
     }
   };
 
-  const updateClarification = (nextClarification: string) => {
-    onChange({
-      answer: parsed.answer,
-      probeQuestion: probeQuestion ?? undefined,
-      clarification: nextClarification,
-    } satisfies ClarifyStoredValue);
+  const updateAnswer = (nextAnswer: string) => {
+    emitCombined(nextAnswer, probes);
   };
 
-  const handlePrimaryBlur = async () => {
-    onBlur?.();
-    const trimmed = parsed.answer.trim();
-    if (probedOnceRef.current || !trimmed || disabled) return;
-    probedOnceRef.current = true;
+  const updateProbeResponse = (index: number, nextResponse: string) => {
+    const nextProbes = probes.map((p, i) => (i === index ? { ...p, response: nextResponse } : p));
+    setProbes(nextProbes);
+    emitCombined(sourceBlockId ? sourceAnswerText || parsed.answer : parsed.answer, nextProbes);
+  };
+
+  const runProbe = async (candidateAnswer: string, priorCount: number) => {
+    const trimmed = candidateAnswer.trim();
+    if (maxProbes === 0 || priorCount >= maxProbes || !trimmed || disabled || probing) return;
 
     if (previewMode) {
-      if (trimmed.length < 40) {
-        const q = `Could you share a bit more detail about "${block.label || "your answer"}"?`;
-        setProbeQuestion(q);
+      if (trimmed.length < 40 && priorCount < maxProbes) {
+        const q =
+          priorCount === 0
+            ? `Could you share a bit more detail about "${block.label || "your answer"}"?`
+            : "Is there any additional context you would like to add?";
+        setProbes((prev) => {
+          if (prev.length >= maxProbes) return prev;
+          const next = [...prev, { question: q, response: "" }];
+          emitCombined(sourceBlockId ? sourceAnswerText || parsed.answer : parsed.answer, next);
+          return next;
+        });
       }
       return;
     }
@@ -949,11 +1095,16 @@ export function AiClarifyBlock({
     try {
       const res = await api.post<AiClarifyResponse>(
         `/public/forms/${encodeURIComponent(slug)}/v2/ai/clarify`,
-        { blockId: block.id, answer: trimmed, priorProbes: 0 },
+        { blockId: block.id, answer: trimmed, priorProbes: priorCount },
         { background: true },
       );
       if (res.needsClarification && res.question) {
-        setProbeQuestion(res.question);
+        setProbes((prev) => {
+          if (prev.length >= maxProbes) return prev;
+          const next = [...prev, { question: res.question!, response: "" }];
+          emitCombined(sourceBlockId ? sourceAnswerText || parsed.answer : parsed.answer, next);
+          return next;
+        });
       }
     } catch {
       // Optional follow-up probe silently skips on network or flag failure.
@@ -962,22 +1113,71 @@ export function AiClarifyBlock({
     }
   };
 
+  // When linked to an upstream source block, automatically probe based on that block's answer.
+  useEffect(() => {
+    if (!sourceBlockId || maxProbes === 0 || !sourceAnswerText) return;
+    if (lastProbedSourceRef.current === sourceAnswerText) return;
+    if (probes.length > 0) return;
+    lastProbedSourceRef.current = sourceAnswerText;
+    void runProbe(sourceAnswerText, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceBlockId, sourceAnswerText, maxProbes]);
+
+  const handlePrimaryBlur = async () => {
+    onBlur?.();
+    if (maxProbes === 0 || probes.length > 0) return;
+    const candidate = sourceBlockId ? sourceAnswerText || parsed.answer : parsed.answer;
+    await runProbe(candidate, 0);
+  };
+
+  const handleProbeBlur = async (index: number) => {
+    onBlur?.();
+    if (index !== probes.length - 1 || probes.length >= maxProbes) return;
+    const lastResp = probes[index]?.response?.trim() ?? "";
+    if (!lastResp) return;
+    const combined = [sourceBlockId ? sourceAnswerText : parsed.answer, ...probes.map((p) => p.response)]
+      .filter((s) => s.trim())
+      .join("\n");
+    await runProbe(combined, probes.length);
+  };
+
   return (
     <div className="space-y-3" data-testid={`v2-ai-clarify-${block.id}`}>
-      <Textarea
-        id={`field-${block.id}`}
-        value={parsed.answer}
-        disabled={disabled}
-        placeholder={block.placeholder || "Share your answer..."}
-        aria-labelledby={labelId}
-        aria-describedby={describedBy}
-        aria-required={required || undefined}
-        aria-invalid={error ? true : undefined}
-        className="min-h-24"
-        onFocus={onFocus}
-        onBlur={() => void handlePrimaryBlur()}
-        onChange={(e) => updateAnswer(e.target.value)}
-      />
+      {!sourceBlockId ? (
+        <Textarea
+          id={`field-${block.id}`}
+          value={parsed.answer}
+          disabled={disabled}
+          placeholder={block.placeholder || "Share your answer..."}
+          aria-labelledby={labelId}
+          aria-describedby={describedBy}
+          aria-required={required || undefined}
+          aria-invalid={error ? true : undefined}
+          className="min-h-24"
+          onFocus={onFocus}
+          onBlur={() => void handlePrimaryBlur()}
+          onChange={(e) => updateAnswer(e.target.value)}
+        />
+      ) : sourceAnswerText ? (
+        <div className="rounded-lg border border-line bg-surface/60 px-3.5 py-2.5 text-[13px] text-muted">
+          Based on your answer: <span className="font-medium text-fg">{sourceAnswerText}</span>
+        </div>
+      ) : (
+        <Textarea
+          id={`field-${block.id}`}
+          value={parsed.answer}
+          disabled={disabled}
+          placeholder={block.placeholder || "Share any additional context..."}
+          aria-labelledby={labelId}
+          aria-describedby={describedBy}
+          aria-required={required || undefined}
+          aria-invalid={error ? true : undefined}
+          className="min-h-24"
+          onFocus={onFocus}
+          onBlur={() => void handlePrimaryBlur()}
+          onChange={(e) => updateAnswer(e.target.value)}
+        />
+      )}
 
       {probing && (
         <p className="flex items-center gap-1.5 text-[12.5px] text-muted" role="status">
@@ -986,24 +1186,28 @@ export function AiClarifyBlock({
         </p>
       )}
 
-      {probeQuestion && (
+      {probes.map((probe, idx) => (
         <div
+          key={`${idx}-${probe.question.slice(0, 24)}`}
           className="space-y-2 rounded-lg border border-line bg-surface p-3 animate-fade-in motion-reduce:animate-none"
-          data-testid={`v2-ai-clarify-probe-${block.id}`}
+          data-testid={idx === 0 ? `v2-ai-clarify-probe-${block.id}` : `v2-ai-clarify-probe-${block.id}-${idx}`}
         >
           <div className="flex items-start gap-2 text-[13px] font-medium">
             <IconSparkle className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-            <span>{probeQuestion}</span>
+            <span>{probe.question}</span>
           </div>
           <Input
-            value={parsed.clarification ?? ""}
+            id={sourceBlockId && idx === 0 ? `field-${block.id}` : undefined}
+            value={probe.response}
             disabled={disabled}
             placeholder="Optional extra detail"
-            aria-label={probeQuestion}
-            onChange={(e) => updateClarification(e.target.value)}
+            aria-label={probe.question}
+            onFocus={onFocus}
+            onBlur={() => void handleProbeBlur(idx)}
+            onChange={(e) => updateProbeResponse(idx, e.target.value)}
           />
         </div>
-      )}
+      ))}
     </div>
   );
 }

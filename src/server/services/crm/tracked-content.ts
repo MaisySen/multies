@@ -7,15 +7,97 @@ import {
   crmTrackedAssets,
   crmTrackedLinks,
   crmTrackedViews,
+  msgChannels,
+  organizations,
+  users,
 } from "../../db/schema";
 import { hmacSha256Hex, newId, randomToken } from "../../lib/crypto";
-import { badRequest, conflict, notFound } from "../../lib/errors";
+import { HttpError, badRequest, conflict, notFound } from "../../lib/errors";
+import { inIds } from "../../lib/sql-chunks";
+import { blobsFor } from "../suite/drive-r101";
+import { notify } from "../suite/notify";
 import { appendContactTimelineEvent } from "./timeline";
 
 export const BOT_UA_RE =
   /(WhatsApp|facebookexternalhit|Facebot|Slackbot|LinkedInBot|Twitterbot|Discordbot|TelegramBot|Googlebot|bingbot|Applebot|curl\/|Wget\/|python-requests|HeadlessChrome|PhantomJS|Preview|LinkPreview|Barracuda|Mimecast|Proofpoint)/i;
 
 const MAX_BEACON_DELTA_MS = 300_000;
+const MAX_ASSET_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const ALLOWED_ASSET_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+
+const MIME_TO_EXT: Record<string, string> = {
+  "application/pdf": ".pdf",
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+};
+
+function sniffSafeAssetMime(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  ) {
+    return "application/pdf";
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+function sanitizeAssetFileName(raw: string | null | undefined, mimeType: string): string {
+  const ext = MIME_TO_EXT[mimeType] ?? "";
+  const base = (raw ?? "document")
+    .replace(/[/\\]/g, "_")
+    .replace(/[\r\n\t"<>|:*?]/g, "")
+    .trim()
+    .slice(0, 180);
+  const clean = base || `asset${ext}`;
+  if (ext && !clean.toLowerCase().endsWith(ext)) {
+    return clean.includes(".") ? clean : `${clean}${ext}`;
+  }
+  return clean;
+}
+
+export interface TrackedRepCard {
+  name: string;
+  email: string | null;
+  workspaceName: string;
+  phone: string | null;
+  avatarUrl: string | null;
+}
 
 export type MessageTemplateChannel = "whatsapp" | "email" | "sms" | "call";
 export type TrackedAssetKind = "pdf" | "page" | "link";
@@ -145,6 +227,81 @@ export async function listContentFolders(
     .orderBy(asc(crmContentFolders.name));
 }
 
+export async function updateContentFolder(
+  deps: Deps,
+  orgId: string,
+  folderId: string,
+  patch: { name?: string; kind?: string },
+): Promise<typeof crmContentFolders.$inferSelect> {
+  const [existing] = await deps.db
+    .select()
+    .from(crmContentFolders)
+    .where(and(eq(crmContentFolders.orgId, orgId), eq(crmContentFolders.id, folderId)))
+    .limit(1);
+
+  if (!existing) {
+    throw notFound("Content folder");
+  }
+
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+  if (!nextName) {
+    throw badRequest("Folder name is required.");
+  }
+
+  if (nextName !== existing.name) {
+    const [dup] = await deps.db
+      .select({ id: crmContentFolders.id })
+      .from(crmContentFolders)
+      .where(and(eq(crmContentFolders.orgId, orgId), eq(crmContentFolders.name, nextName)))
+      .limit(1);
+    if (dup && dup.id !== folderId) {
+      throw conflict("A content folder with that name already exists.");
+    }
+  }
+
+  const nextKind = patch.kind !== undefined ? patch.kind.trim() || "all" : existing.kind;
+  await deps.db
+    .update(crmContentFolders)
+    .set({ name: nextName, kind: nextKind })
+    .where(and(eq(crmContentFolders.orgId, orgId), eq(crmContentFolders.id, folderId)));
+
+  return { ...existing, name: nextName, kind: nextKind };
+}
+
+export async function deleteContentFolder(
+  deps: Deps,
+  orgId: string,
+  folderId: string,
+): Promise<{ ok: true }> {
+  const [existing] = await deps.db
+    .select({ id: crmContentFolders.id })
+    .from(crmContentFolders)
+    .where(and(eq(crmContentFolders.orgId, orgId), eq(crmContentFolders.id, folderId)))
+    .limit(1);
+
+  if (!existing) {
+    throw notFound("Content folder");
+  }
+
+  // Detach items from the folder before deleting it.
+  await Promise.all([
+    deps.db
+      .update(crmMessageTemplates)
+      .set({ folderId: null })
+      .where(and(eq(crmMessageTemplates.orgId, orgId), eq(crmMessageTemplates.folderId, folderId))),
+    deps.db
+      .update(crmTrackedAssets)
+      .set({ folderId: null })
+      .where(and(eq(crmTrackedAssets.orgId, orgId), eq(crmTrackedAssets.folderId, folderId))),
+  ]);
+
+  await deps.db
+    .delete(crmContentFolders)
+    .where(and(eq(crmContentFolders.orgId, orgId), eq(crmContentFolders.id, folderId)));
+
+  return { ok: true };
+}
+
 export async function createMessageTemplate(
   deps: Deps,
   input: {
@@ -203,6 +360,51 @@ export async function listMessageTemplates(
       ),
     )
     .orderBy(desc(crmMessageTemplates.updatedAt));
+}
+
+export async function updateMessageTemplate(
+  deps: Deps,
+  orgId: string,
+  templateId: string,
+  patch: {
+    folderId?: string | null;
+    title?: string;
+    channel?: MessageTemplateChannel;
+    subject?: string;
+    body?: string;
+  },
+): Promise<typeof crmMessageTemplates.$inferSelect> {
+  const [existing] = await deps.db
+    .select()
+    .from(crmMessageTemplates)
+    .where(and(eq(crmMessageTemplates.orgId, orgId), eq(crmMessageTemplates.id, templateId)))
+    .limit(1);
+
+  if (!existing) {
+    throw notFound("Message template");
+  }
+
+  const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+  if (!nextTitle) {
+    throw badRequest("Template title is required.");
+  }
+
+  const now = deps.now();
+  const updates = {
+    title: nextTitle,
+    folderId: patch.folderId !== undefined ? patch.folderId : existing.folderId,
+    channel: patch.channel ?? existing.channel,
+    subject: patch.subject !== undefined ? patch.subject : existing.subject,
+    body: patch.body !== undefined ? patch.body : existing.body,
+    updatedAt: now,
+  };
+
+  await deps.db
+    .update(crmMessageTemplates)
+    .set(updates)
+    .where(and(eq(crmMessageTemplates.orgId, orgId), eq(crmMessageTemplates.id, templateId)));
+
+  return { ...existing, ...updates };
 }
 
 export async function deleteMessageTemplate(
@@ -291,6 +493,304 @@ export async function listTrackedAssets(
       ),
     )
     .orderBy(desc(crmTrackedAssets.createdAt));
+}
+
+export async function updateTrackedAsset(
+  deps: Deps,
+  orgId: string,
+  assetId: string,
+  patch: {
+    folderId?: string | null;
+    title?: string;
+    description?: string;
+    fileKey?: string | null;
+    fileName?: string | null;
+    mimeType?: string | null;
+    pageCount?: number | null;
+    pageBlocks?: Array<Record<string, unknown>> | null;
+    externalUrl?: string | null;
+  },
+): Promise<typeof crmTrackedAssets.$inferSelect> {
+  const [existing] = await deps.db
+    .select()
+    .from(crmTrackedAssets)
+    .where(and(eq(crmTrackedAssets.orgId, orgId), eq(crmTrackedAssets.id, assetId)))
+    .limit(1);
+
+  if (!existing) {
+    throw notFound("Tracked asset");
+  }
+
+  const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+  if (!nextTitle) {
+    throw badRequest("Asset title is required.");
+  }
+
+  const now = deps.now();
+  const updates = {
+    title: nextTitle,
+    description: patch.description !== undefined ? patch.description : existing.description,
+    folderId: patch.folderId !== undefined ? patch.folderId : existing.folderId,
+    fileKey: patch.fileKey !== undefined ? patch.fileKey : existing.fileKey,
+    fileName: patch.fileName !== undefined ? patch.fileName : existing.fileName,
+    mimeType: patch.mimeType !== undefined ? patch.mimeType : existing.mimeType,
+    pageCount:
+      patch.pageCount !== undefined
+        ? typeof patch.pageCount === "number" && Number.isFinite(patch.pageCount)
+          ? Math.max(1, Math.floor(patch.pageCount))
+          : null
+        : existing.pageCount,
+    pageBlocksJson:
+      patch.pageBlocks !== undefined
+        ? patch.pageBlocks
+          ? JSON.stringify(patch.pageBlocks)
+          : null
+        : existing.pageBlocksJson,
+    externalUrl: patch.externalUrl !== undefined ? patch.externalUrl : existing.externalUrl,
+    updatedAt: now,
+  };
+
+  await deps.db
+    .update(crmTrackedAssets)
+    .set(updates)
+    .where(and(eq(crmTrackedAssets.orgId, orgId), eq(crmTrackedAssets.id, assetId)));
+
+  return { ...existing, ...updates };
+}
+
+export async function uploadTrackedAssetFile(
+  deps: Deps,
+  input: {
+    orgId: string;
+    fileName?: string | null;
+    mimeType?: string | null;
+    bytes: Uint8Array;
+  },
+): Promise<{
+  fileKey: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+}> {
+  if (!input.bytes.byteLength) {
+    throw new HttpError(422, "file_empty", "Uploaded file is empty.");
+  }
+  if (input.bytes.byteLength > MAX_ASSET_UPLOAD_BYTES) {
+    throw new HttpError(413, "file_too_large", "File exceeds the 15 MB maximum upload limit.");
+  }
+
+  const declaredMime = (input.mimeType ?? "").split(";")[0]?.trim().toLowerCase() || "";
+  const sniffedMime = sniffSafeAssetMime(input.bytes);
+  const resolvedMime =
+    sniffedMime && ALLOWED_ASSET_MIME_TYPES.has(sniffedMime)
+      ? sniffedMime
+      : ALLOWED_ASSET_MIME_TYPES.has(declaredMime)
+        ? declaredMime
+        : null;
+
+  if (!resolvedMime) {
+    throw new HttpError(
+      422,
+      "unsupported_media_type",
+      "Only PDF, PNG, JPEG, and WebP files are supported.",
+    );
+  }
+
+  const fileName = sanitizeAssetFileName(input.fileName, resolvedMime);
+  const storageKey = `crm-assets/${input.orgId}/${newId("cau")}`;
+  const parts = await blobsFor(deps).put(storageKey, input.bytes, resolvedMime);
+  const fileKey = `${storageKey}|${parts}|${input.bytes.byteLength}`;
+
+  return {
+    fileKey,
+    fileName,
+    mimeType: resolvedMime,
+    size: input.bytes.byteLength,
+  };
+}
+
+export async function openTrackedLinkFile(
+  deps: Deps,
+  token: string,
+): Promise<{
+  stream: ReadableStream<Uint8Array>;
+  mimeType: string;
+  fileName: string;
+  size: number | null;
+}> {
+  const [link] = await deps.db
+    .select()
+    .from(crmTrackedLinks)
+    .where(eq(crmTrackedLinks.token, token))
+    .limit(1);
+
+  if (!link) {
+    throw notFound("Tracked link");
+  }
+
+  const [asset] = await deps.db
+    .select()
+    .from(crmTrackedAssets)
+    .where(and(eq(crmTrackedAssets.orgId, link.orgId), eq(crmTrackedAssets.id, link.assetId)))
+    .limit(1);
+
+  if (!asset || !asset.fileKey) {
+    throw notFound("File");
+  }
+
+  const [storageKey, partsRaw, sizeRaw] = asset.fileKey.split("|");
+  if (!storageKey) {
+    throw notFound("File");
+  }
+
+  const parts = Math.max(1, Number(partsRaw) || 1);
+  const parsedSize = Number(sizeRaw);
+  const size = Number.isFinite(parsedSize) && parsedSize > 0 ? Math.floor(parsedSize) : 0;
+  const safeMime =
+    asset.mimeType && ALLOWED_ASSET_MIME_TYPES.has(asset.mimeType.toLowerCase())
+      ? asset.mimeType.toLowerCase()
+      : "application/octet-stream";
+  const fileName = sanitizeAssetFileName(asset.fileName || asset.title, safeMime);
+
+  const blobs = blobsFor(deps);
+  if (size > 0) {
+    return {
+      stream: blobs.read(storageKey, parts, size),
+      mimeType: safeMime,
+      fileName,
+      size,
+    };
+  }
+
+  const rawBytes = await blobs.readAll(storageKey, parts, 0);
+  return {
+    stream: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(rawBytes);
+        controller.close();
+      },
+    }),
+    mimeType: safeMime,
+    fileName,
+    size: rawBytes.byteLength,
+  };
+}
+
+export async function getTrackedAssetAnalytics(
+  deps: Deps,
+  orgId: string,
+  assetId: string,
+): Promise<{
+  assetId: string;
+  title: string;
+  kind: TrackedAssetKind;
+  linkCount: number;
+  totalViews: number;
+  uniqueViewers: number;
+  totalDwellMs: number;
+  avgDwellMs: number;
+  pageDwellMs: Record<string, number>;
+  recentViewers: Array<{
+    contactId: string;
+    contactName: string;
+    contactPhone: string | null;
+    contactEmail: string | null;
+    linkId: string;
+    viewCount: number;
+    totalDwellMs: number;
+    lastViewedAt: string | null;
+  }>;
+}> {
+  const [asset] = await deps.db
+    .select()
+    .from(crmTrackedAssets)
+    .where(and(eq(crmTrackedAssets.orgId, orgId), eq(crmTrackedAssets.id, assetId)))
+    .limit(1);
+
+  if (!asset) {
+    throw notFound("Tracked asset");
+  }
+
+  const [linkRows, viewRows] = await Promise.all([
+    deps.db
+      .select({
+        link: crmTrackedLinks,
+        contactName: contacts.name,
+        contactPhone: contacts.phone,
+        contactPhoneE164: contacts.phoneE164,
+        contactEmail: contacts.email,
+      })
+      .from(crmTrackedLinks)
+      .leftJoin(
+        contacts,
+        and(eq(crmTrackedLinks.contactId, contacts.id), eq(crmTrackedLinks.orgId, contacts.orgId)),
+      )
+      .where(and(eq(crmTrackedLinks.orgId, orgId), eq(crmTrackedLinks.assetId, assetId)))
+      .orderBy(desc(crmTrackedLinks.lastViewedAt), desc(crmTrackedLinks.createdAt)),
+    deps.db
+      .select()
+      .from(crmTrackedViews)
+      .where(
+        and(
+          eq(crmTrackedViews.orgId, orgId),
+          eq(crmTrackedViews.assetId, assetId),
+          eq(crmTrackedViews.isBot, false),
+        ),
+      ),
+  ]);
+
+  let totalViews = 0;
+  let linkDwellMs = 0;
+  const uniqueContactIds = new Set<string>();
+  for (const row of linkRows) {
+    totalViews += row.link.viewCount;
+    linkDwellMs += row.link.totalDwellMs;
+    if (row.link.viewCount > 0) {
+      uniqueContactIds.add(row.link.contactId);
+    }
+  }
+
+  const pageDwellMs: Record<string, number> = {};
+  let viewDwellMs = 0;
+  for (const view of viewRows) {
+    viewDwellMs += view.totalDwellMs;
+    const perPage = parsePageDwellMap(view.pageDwellJson);
+    for (const [page, ms] of Object.entries(perPage)) {
+      pageDwellMs[page] = (pageDwellMs[page] ?? 0) + ms;
+    }
+  }
+
+  const totalDwellMs = viewRows.length > 0 ? viewDwellMs : linkDwellMs;
+  const effectiveViewCount = Math.max(totalViews, viewRows.length);
+  const avgDwellMs =
+    effectiveViewCount > 0 ? Math.round(totalDwellMs / effectiveViewCount) : 0;
+
+  const recentViewers = linkRows
+    .filter((row) => row.link.viewCount > 0 || row.link.lastViewedAt !== null)
+    .slice(0, 25)
+    .map((row) => ({
+      contactId: row.link.contactId,
+      contactName: row.contactName ?? "",
+      contactPhone: row.contactPhoneE164 ?? row.contactPhone ?? null,
+      contactEmail: row.contactEmail ?? null,
+      linkId: row.link.id,
+      viewCount: row.link.viewCount,
+      totalDwellMs: row.link.totalDwellMs,
+      lastViewedAt: row.link.lastViewedAt ? row.link.lastViewedAt.toISOString() : null,
+    }));
+
+  return {
+    assetId: asset.id,
+    title: asset.title,
+    kind: asset.kind,
+    linkCount: linkRows.length,
+    totalViews,
+    uniqueViewers: uniqueContactIds.size,
+    totalDwellMs,
+    avgDwellMs,
+    pageDwellMs,
+    recentViewers,
+  };
 }
 
 export async function deleteTrackedAsset(
@@ -404,11 +904,13 @@ export async function openTrackedLink(
   fileKey: string | null;
   fileName: string | null;
   mimeType: string | null;
+  fileUrl: string | null;
   pageCount: number | null;
   pageBlocks: Array<Record<string, unknown>>;
   externalUrl: string | null;
   contactName: string;
   viewCount: number;
+  repCard: TrackedRepCard;
 }> {
   const [link] = await deps.db
     .select()
@@ -445,6 +947,58 @@ export async function openTrackedLink(
     throw notFound("Contact");
   }
 
+  const repUserId = link.createdBy || contact.ownerUserId || asset.createdBy || null;
+  const [repUserRow, orgRow, waChannelRow] = await Promise.all([
+    repUserId
+      ? deps.db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            image: users.image,
+          })
+          .from(users)
+          .where(eq(users.id, repUserId))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+    deps.db
+      .select({
+        id: organizations.id,
+        name: organizations.name,
+        logo: organizations.logo,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, link.orgId))
+      .limit(1)
+      .then((r) => r[0] ?? null),
+    deps.db
+      .select({ handle: msgChannels.handle })
+      .from(msgChannels)
+      .where(
+        and(
+          eq(msgChannels.orgId, link.orgId),
+          eq(msgChannels.status, "active"),
+          inIds(msgChannels.provider, ["whatsapp", "mock"]),
+        ),
+      )
+      .orderBy(asc(msgChannels.createdAt))
+      .limit(1)
+      .then((r) => r[0] ?? null),
+  ]);
+
+  const repCard: TrackedRepCard = {
+    name: repUserRow?.name?.trim() || orgRow?.name?.trim() || "Sales Representative",
+    email: repUserRow?.email ?? null,
+    workspaceName: orgRow?.name ?? "",
+    phone: waChannelRow?.handle ?? null,
+    avatarUrl: repUserRow?.image ?? orgRow?.logo ?? null,
+  };
+
+  const fileUrl = asset.fileKey
+    ? `/api/public/t/${encodeURIComponent(input.token)}/file`
+    : (asset.externalUrl ?? null);
+
   const placeholderValues: ContactPlaceholderValues = {
     name: (contact.name ?? "").trim(),
     email: (contact.email ?? "").trim(),
@@ -478,11 +1032,13 @@ export async function openTrackedLink(
       fileKey: asset.fileKey,
       fileName: asset.fileName,
       mimeType: asset.mimeType,
+      fileUrl,
       pageCount: asset.pageCount,
       pageBlocks: renderedBlocks,
       externalUrl: asset.externalUrl,
       contactName: contact.name,
       viewCount: link.viewCount,
+      repCard,
     };
   }
 
@@ -536,6 +1092,30 @@ export async function openTrackedLink(
     occurredAt: now,
   });
 
+  const alertRecipientId = contact.ownerUserId || link.createdBy;
+  if (alertRecipientId) {
+    try {
+      const [recipientRow] = await deps.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, alertRecipientId))
+        .limit(1);
+      if (recipientRow) {
+        const viewerLabel =
+          contact.name?.trim() || contact.email || contact.phoneE164 || contact.phone || "A lead";
+        await notify(deps, link.orgId, alertRecipientId, {
+          type: "lead.content_viewed",
+          entityType: "lead",
+          entityId: contact.id,
+          title: `${viewerLabel} is viewing ${asset.title}`,
+          actorName: viewerLabel,
+        });
+      }
+    } catch {
+      // Non-blocking alert.
+    }
+  }
+
   return {
     linkId: link.id,
     assetId: asset.id,
@@ -548,11 +1128,13 @@ export async function openTrackedLink(
     fileKey: asset.fileKey,
     fileName: asset.fileName,
     mimeType: asset.mimeType,
+    fileUrl,
     pageCount: asset.pageCount,
     pageBlocks: renderedBlocks,
     externalUrl: asset.externalUrl,
     contactName: contact.name,
     viewCount: link.viewCount + 1,
+    repCard,
   };
 }
 

@@ -304,6 +304,59 @@ describe("Forms Engine v2: evaluateFormGraph", () => {
     expect(morning.hiddenBlockIds).toContain("after_hours");
     expect(morning.errors).toEqual({});
   });
+
+  it("enforces minLength, maxLength, minSelections, maxSelections, minDate, maxDate, and maxFiles", () => {
+    const def = makeDef({
+      blocks: [
+        { id: "bio", type: "textarea", label: "Bio", minLength: 5, maxLength: 12 },
+        {
+          id: "tags",
+          type: "multiselect",
+          label: "Tags",
+          minSelections: 2,
+          maxSelections: 3,
+          options: [
+            { id: "a", label: "A" },
+            { id: "b", label: "B" },
+            { id: "c", label: "C" },
+            { id: "d", label: "D" },
+          ],
+        },
+        { id: "start_date", type: "date", label: "Start", minDate: "2026-01-10", maxDate: "2026-12-20" },
+        { id: "files", type: "file", label: "Files", maxFiles: 2 },
+      ],
+    });
+
+    const badLow = evaluateFormGraph(
+      def,
+      { bio: "hi", tags: ["a"], start_date: "2025-12-31", files: ["f1", "f2", "f3"] },
+      {},
+      { validateRequired: true },
+    );
+    expect(badLow.errors.bio).toContain("at least 5");
+    expect(badLow.errors.tags).toContain("at least 2");
+    expect(badLow.errors.start_date).toContain("2026-01-10");
+    expect(badLow.errors.files).toContain("at most 2");
+
+    const badHigh = evaluateFormGraph(
+      def,
+      { bio: "way too long answer", tags: ["a", "b", "c", "d"], start_date: "2027-01-01", files: ["f1"] },
+      {},
+      { validateRequired: true },
+    );
+    expect(badHigh.errors.bio).toContain("under 12");
+    expect(badHigh.errors.tags).toContain("at most 3");
+    expect(badHigh.errors.start_date).toContain("2026-12-20");
+    expect(badHigh.errors.files).toBeUndefined();
+
+    const valid = evaluateFormGraph(
+      def,
+      { bio: "hello world", tags: ["a", "b"], start_date: "2026-06-15", files: ["f1", "f2"] },
+      {},
+      { validateRequired: true },
+    );
+    expect(valid.errors).toEqual({});
+  });
 });
 
 describe("Forms Engine v2: WCAG 2.2 AA contrast", () => {

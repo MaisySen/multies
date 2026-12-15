@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
 import {
   isWithinWorkingHours,
   type WorkingHoursWindow,
@@ -8,11 +8,13 @@ import {
   contacts,
   crmSequenceEnrollments,
   crmSequences,
+  users,
 } from "../../db/schema";
 import { newId } from "../../lib/crypto";
 import { badRequest, conflict, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { enqueue, registerJob } from "../jobs";
+import { notify } from "../suite/notify";
 import { appendContactTimelineEvent } from "./timeline";
 
 export type SequenceStepKind =
@@ -398,6 +400,223 @@ export async function listSequences(
   }
 
   return rows;
+}
+
+export async function updateSequence(
+  deps: Deps,
+  orgId: string,
+  sequenceId: string,
+  patch: {
+    name?: string;
+    description?: string;
+    stopOnReply?: boolean;
+    timezone?: string;
+    businessHours?: WorkingHoursWindow | null;
+    steps?: SequenceStep[];
+    status?: "active" | "paused" | "archived";
+  },
+): Promise<typeof crmSequences.$inferSelect> {
+  const [existing] = await deps.db
+    .select()
+    .from(crmSequences)
+    .where(and(eq(crmSequences.orgId, orgId), eq(crmSequences.id, sequenceId)))
+    .limit(1);
+
+  if (!existing) {
+    throw notFound("Sequence");
+  }
+
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+  if (!nextName) {
+    throw badRequest("Sequence name is required.");
+  }
+
+  const now = deps.now();
+  const updates = {
+    name: nextName,
+    description: patch.description !== undefined ? patch.description.trim() : existing.description,
+    stopOnReply: patch.stopOnReply !== undefined ? patch.stopOnReply : existing.stopOnReply,
+    timezone: patch.timezone !== undefined ? patch.timezone.trim() || "UTC" : existing.timezone,
+    businessHoursJson:
+      patch.businessHours !== undefined
+        ? patch.businessHours
+          ? JSON.stringify(patch.businessHours)
+          : null
+        : existing.businessHoursJson,
+    stepsJson:
+      patch.steps !== undefined
+        ? JSON.stringify(normalizeStepsInput(patch.steps))
+        : existing.stepsJson,
+    status: patch.status ?? existing.status,
+    updatedAt: now,
+  };
+
+  await deps.db
+    .update(crmSequences)
+    .set(updates)
+    .where(and(eq(crmSequences.orgId, orgId), eq(crmSequences.id, sequenceId)));
+
+  return { ...existing, ...updates };
+}
+
+export async function deleteSequence(
+  deps: Deps,
+  orgId: string,
+  sequenceId: string,
+): Promise<{ ok: true; id: string }> {
+  const deleted = await deps.db
+    .delete(crmSequences)
+    .where(and(eq(crmSequences.orgId, orgId), eq(crmSequences.id, sequenceId)))
+    .returning({ id: crmSequences.id });
+
+  if (deleted.length === 0) {
+    throw notFound("Sequence");
+  }
+
+  return { ok: true, id: sequenceId };
+}
+
+export type EnrollmentDisplayStatus =
+  | "ACTIVE"
+  | "PAUSED"
+  | "COMPLETED"
+  | "STOPPED_REPLY"
+  | "REMOVED";
+
+function resolveEnrollmentDisplayStatus(
+  status: string,
+  stopReason: string | null | undefined,
+): EnrollmentDisplayStatus {
+  if (status === "active") return "ACTIVE";
+  if (status === "paused") return "PAUSED";
+  if (status === "completed") return "COMPLETED";
+  if (status === "stopped" && stopReason?.startsWith("reply:")) return "STOPPED_REPLY";
+  return "REMOVED";
+}
+
+export async function listSequenceEnrollments(
+  deps: Deps,
+  orgId: string,
+  sequenceId: string,
+): Promise<{
+  sequenceId: string;
+  enrollments: Array<{
+    id: string;
+    sequenceId: string;
+    contactId: string;
+    contactName: string;
+    contactPhone: string | null;
+    contactEmail: string | null;
+    contactLeadStatus: string;
+    contactLeadState: string;
+    ownerUserId: string | null;
+    status: "active" | "paused" | "completed" | "stopped";
+    displayStatus: EnrollmentDisplayStatus;
+    currentStepIndex: number;
+    totalSteps: number;
+    currentStepTitle: string | null;
+    nextDueAt: string | null;
+    pausedAt: string | null;
+    remainingMsAtPause: number | null;
+    stopReason: string | null;
+    enrolledBy: string | null;
+    enrolledAt: string;
+    completedAt: string | null;
+  }>;
+  counts: {
+    ACTIVE: number;
+    PAUSED: number;
+    COMPLETED: number;
+    STOPPED_REPLY: number;
+    REMOVED: number;
+    total: number;
+  };
+}> {
+  const [sequence] = await deps.db
+    .select()
+    .from(crmSequences)
+    .where(and(eq(crmSequences.orgId, orgId), eq(crmSequences.id, sequenceId)))
+    .limit(1);
+
+  if (!sequence) {
+    throw notFound("Sequence");
+  }
+
+  const steps = parseSteps(sequence.stepsJson);
+  const rows = await deps.db
+    .select({
+      enrollment: crmSequenceEnrollments,
+      contactName: contacts.name,
+      contactPhone: contacts.phone,
+      contactPhoneE164: contacts.phoneE164,
+      contactEmail: contacts.email,
+      contactLeadStatus: contacts.leadStatus,
+      contactLeadState: contacts.leadState,
+      ownerUserId: contacts.ownerUserId,
+    })
+    .from(crmSequenceEnrollments)
+    .leftJoin(
+      contacts,
+      and(
+        eq(crmSequenceEnrollments.contactId, contacts.id),
+        eq(crmSequenceEnrollments.orgId, contacts.orgId),
+      ),
+    )
+    .where(
+      and(
+        eq(crmSequenceEnrollments.orgId, orgId),
+        eq(crmSequenceEnrollments.sequenceId, sequenceId),
+      ),
+    )
+    .orderBy(desc(crmSequenceEnrollments.enrolledAt));
+
+  const counts = {
+    ACTIVE: 0,
+    PAUSED: 0,
+    COMPLETED: 0,
+    STOPPED_REPLY: 0,
+    REMOVED: 0,
+    total: rows.length,
+  };
+
+  const enrollments = rows.map((row) => {
+    const displayStatus = resolveEnrollmentDisplayStatus(
+      row.enrollment.status,
+      row.enrollment.stopReason,
+    );
+    counts[displayStatus]++;
+    const currentStep = steps[row.enrollment.currentStepIndex] ?? null;
+
+    return {
+      id: row.enrollment.id,
+      sequenceId: row.enrollment.sequenceId,
+      contactId: row.enrollment.contactId,
+      contactName: row.contactName ?? "",
+      contactPhone: row.contactPhoneE164 ?? row.contactPhone ?? null,
+      contactEmail: row.contactEmail ?? null,
+      contactLeadStatus: row.contactLeadStatus ?? "new",
+      contactLeadState: row.contactLeadState ?? "ASSIGNED",
+      ownerUserId: row.ownerUserId ?? null,
+      status: row.enrollment.status,
+      displayStatus,
+      currentStepIndex: row.enrollment.currentStepIndex,
+      totalSteps: steps.length,
+      currentStepTitle: currentStep?.title ?? null,
+      nextDueAt: row.enrollment.nextDueAt ? row.enrollment.nextDueAt.toISOString() : null,
+      pausedAt: row.enrollment.pausedAt ? row.enrollment.pausedAt.toISOString() : null,
+      remainingMsAtPause: row.enrollment.remainingMsAtPause ?? null,
+      stopReason: row.enrollment.stopReason ?? null,
+      enrolledBy: row.enrollment.enrolledBy ?? null,
+      enrolledAt: row.enrollment.enrolledAt.toISOString(),
+      completedAt: row.enrollment.completedAt ? row.enrollment.completedAt.toISOString() : null,
+    };
+  });
+
+  return {
+    sequenceId: sequence.id,
+    enrollments,
+    counts,
+  };
 }
 
 /**
@@ -1285,5 +1504,48 @@ export function registerSequenceStepJob(): void {
       actorId: null,
       occurredAt: now,
     });
+
+    try {
+      const [contactRow] = await deps.db
+        .select({
+          name: contacts.name,
+          phone: contacts.phone,
+          phoneE164: contacts.phoneE164,
+          email: contacts.email,
+          ownerUserId: contacts.ownerUserId,
+        })
+        .from(contacts)
+        .where(
+          and(
+            eq(contacts.orgId, payload.orgId),
+            eq(contacts.id, enrollment.contactId),
+          ),
+        )
+        .limit(1);
+      const recipientId = contactRow?.ownerUserId || enrollment.enrolledBy;
+      if (recipientId) {
+        const [recipientRow] = await deps.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, recipientId))
+          .limit(1);
+        if (recipientRow) {
+          const leadLabel =
+            contactRow?.name?.trim() ||
+            contactRow?.phoneE164 ||
+            contactRow?.phone ||
+            contactRow?.email ||
+            "Lead";
+          await notify(deps, payload.orgId, recipientId, {
+            type: "sequence.step_due",
+            entityType: "lead",
+            entityId: enrollment.contactId,
+            title: `Follow-up due for ${leadLabel}: ${step.title}`,
+          });
+        }
+      }
+    } catch {
+      // Non-blocking alert.
+    }
   });
 }

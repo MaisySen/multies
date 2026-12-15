@@ -3,7 +3,7 @@
  * OG meta renderer XSS escaping, custom domain host lookup, and lightweight public OG loader.
  */
 import { gzipSync } from "node:zlib";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
 import { FORMS_EMBED_HEADERS, FORMS_EMBED_JS } from "@/server/routes/forms-embed-script";
@@ -33,6 +33,7 @@ describe("FORMS_EMBED_JS SDK v2", () => {
     }
     expect(FORMS_EMBED_JS).toContain("data-multies-mode");
     expect(FORMS_EMBED_JS).toContain("window.MultiesForms");
+    expect(FORMS_EMBED_JS).toContain("closePopup");
     expect(FORMS_EMBED_JS).toContain("openPopup");
     expect(FORMS_EMBED_JS).toContain("openSlider");
     expect(FORMS_EMBED_JS).toContain("hideHeaders");
@@ -101,22 +102,27 @@ describe("OG metadata rendering and XSS escaping", () => {
 });
 
 describe("findFormSlugByHost and loadPublicFormOg", () => {
-  async function setupDb() {
-    const ctx = await makeTestApp({ APP_URL: "http://localhost", FORMS_V2: "true" });
-    const owner = new Client(ctx.app);
+  let ctx: Awaited<ReturnType<typeof makeTestApp>>;
+  let owner: Client;
+
+  beforeAll(async () => {
+    ctx = await makeTestApp({ APP_URL: "http://localhost", FORMS_V2: "true", FORMS_PLUS_R93: "false" });
+    owner = new Client(ctx.app);
     await owner.signup("owner@acme.io", "Ada Owner", "Acme");
+  }, 45_000);
+
+  async function createBasicForm() {
     const created = await owner.post("/api/forms", {
       name: "Client Intake",
       description: "Tell us about your project.",
       fields: [{ id: "q1", label: "Name", type: "text", required: true }],
     });
     expect(created.status).toBe(201);
-    const form = created.body.form as { id: string; slug: string };
-    return { ctx, owner, form };
+    return created.body.form as { id: string; slug: string };
   }
 
   it("resolves custom domain normalized lowercase without port, ignoring disabled or deleted forms", async () => {
-    const { ctx, form } = await setupDb();
+    const form = await createBasicForm();
     await ctx.deps.db
       .update(forms)
       .set({ customDomain: "forms.acme.example" })
@@ -140,7 +146,7 @@ describe("findFormSlugByHost and loadPublicFormOg", () => {
   });
 
   it("loads lightweight public OG data from base columns and v2 definition", async () => {
-    const { ctx, form } = await setupDb();
+    const form = await createBasicForm();
 
     // Base form before definitionV2.
     const baseOg = await loadPublicFormOg(ctx.deps, form.slug.toUpperCase());
@@ -198,5 +204,70 @@ describe("findFormSlugByHost and loadPublicFormOg", () => {
     await ctx.deps.db.update(forms).set({ enabled: false }).where(eq(forms.id, form.id));
     expect(await loadPublicFormOg(ctx.deps, form.slug)).toBeNull();
     expect(await loadPublicFormOg(ctx.deps, "does-not-exist")).toBeNull();
+  });
+
+  it("enforces server-side password gate on GET/unlock/submit and aggregates device/language telemetry", async () => {
+    const created = await owner.post("/api/forms/v2", {
+      name: "VIP Briefing",
+      target: "task",
+      publish: true,
+      definition: {
+        schemaVersion: 2,
+        title: "VIP Briefing",
+        blocks: [
+          { id: "full_name", type: "text", label: "Full name", required: true, minLength: 2 },
+        ],
+        logic: [],
+        outcomes: [],
+        variables: {},
+        theme: DEFAULT_THEME_V2,
+        settings: { ...DEFAULT_SETTINGS_V2, password: "secret-vip-2026", submitButtonText: "Request access" },
+        actions: [],
+      },
+    });
+    expect(created.status).toBe(201);
+    const formId = created.body.form.id as string;
+    const slug = created.body.form.slug as string;
+
+    const visitor = new Client(ctx.app);
+    // 1. Public GET hides blocks and never exposes password
+    const lockedGet = await visitor.get(`/api/public/forms/${slug}/v2`);
+    expect(lockedGet.status).toBe(200);
+    expect(lockedGet.body.hasPassword).toBe(true);
+    expect(lockedGet.body.locked).toBe(true);
+    expect(lockedGet.body.definition.blocks).toEqual([]);
+    expect(lockedGet.body.definition.settings.password).toBeUndefined();
+
+    // 2. Wrong password returns 401
+    const badUnlock = await visitor.post(`/api/public/forms/${slug}/v2/unlock`, { password: "wrong" });
+    expect(badUnlock.status).toBe(401);
+
+    // 3. Correct password returns unlocked blocks
+    const goodUnlock = await visitor.post(`/api/public/forms/${slug}/v2/unlock`, { password: "secret-vip-2026" });
+    expect(goodUnlock.status).toBe(200);
+    expect(goodUnlock.body.locked).toBe(false);
+    expect(goodUnlock.body.definition.blocks).toHaveLength(1);
+    expect(goodUnlock.body.definition.settings.password).toBeUndefined();
+
+    // 4. Direct submit without password is rejected with 401
+    const noPwSubmit = await visitor.post(`/api/public/forms/${slug}`, {
+      answers: { full_name: "Alex" },
+      elapsedMs: 4000,
+    });
+    expect(noPwSubmit.status).toBe(401);
+
+    // 5. Direct submit with correct password succeeds and records _device & _locale dimensions
+    const okSubmit = await visitor.post(`/api/public/forms/${slug}`, {
+      answers: { full_name: "Alex VIP" },
+      hidden: { _device: "mobile", _locale: "es" },
+      password: "secret-vip-2026",
+      elapsedMs: 4000,
+    });
+    expect(okSubmit.status).toBe(200);
+
+    const tel = await owner.get(`/api/forms/${formId}/v2/telemetry`);
+    expect(tel.status).toBe(200);
+    expect(tel.body.dimensions.byDevice).toEqual([{ label: "mobile", count: 1 }]);
+    expect(tel.body.dimensions.byLanguage).toEqual([{ label: "es", count: 1 }]);
   });
 });

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
 import { IconMinus, IconPlus } from "@/web/components/ui/icon";
 import { PlanCards } from "@/web/components/plan-cards";
-import { ADDON_ORDER, ADDONS, PLANS, YEARLY_MONTHS_CHARGED, chargeFor, effectiveLimits, formatPlanPrice, yearlyOnly, type AddonId, type AddonQuantities, type BillingInterval } from "@/shared/plans";
+import { ADDON_ORDER, ADDONS, GROWTH_PRESET_ADDONS, PLANS, YEARLY_MONTHS_CHARGED, chargeFor, effectiveLimits, formatPlanPrice, yearlyOnly, type AddonId, type AddonQuantities, type BillingInterval } from "@/shared/plans";
 import { Button } from "@/web/components/ui/button";
 import { CostSavingsCalculator } from "@/web/components/marketing/cost-calculator";
 import { LOCALE } from "@/shared/locale";
@@ -60,7 +60,21 @@ function Calculator() {
   const shortOfSeats = limits.seats < people;
   return (
     <section className="mt-20 rounded-2xl border border-line bg-surface p-6 sm:p-8" aria-labelledby="calc">
-      <h2 id="calc" className="text-xl font-semibold tracking-tight">Work out your price</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="calc" className="text-xl font-semibold tracking-tight">Work out your price</h2>
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="pricing-apply-growth-preset"
+          onClick={() => {
+            setPeople(8);
+            setAddons({ ...GROWTH_PRESET_ADDONS });
+            setInterval("month");
+          }}
+        >
+          Apply Team Growth Preset (A$15/mo)
+        </Button>
+      </div>
       <div className="mt-6 grid gap-8 lg:grid-cols-[1.2fr_1fr]">
         <div>
           <label className="flex items-center justify-between gap-4 text-sm">
@@ -105,7 +119,7 @@ function Calculator() {
             )}
             {charge.amount > 0 && <LocalPrice aud={charge.amount} />}
             <p className="mt-3 text-sm text-muted">
-              {limits.domains} domain{limits.domains === 1 ? "" : "s"}, {limits.mailboxes} mailboxes, {limits.seats} people, {(limits.storageMb / 1024).toLocaleString(LOCALE)} GB and {limits.agentInboxes} agent inboxes. AI is yours to bring, free.
+              {limits.domains} domain{limits.domains === 1 ? "" : "s"}, {limits.mailboxes} mailboxes, {limits.seats} people, {(limits.storageMb / 1024).toLocaleString(LOCALE)} GB, {limits.formSubmissionsMonthly.toLocaleString(LOCALE)} form submissions/mo, and {limits.agentInboxes} agent inboxes. AI is yours to bring, free.
             </p>
             {shortOfSeats && <p className="mt-2 text-sm text-warn">That's room for {limits.seats} people. Add a mailbox pack for every five more.</p>}
           </div>

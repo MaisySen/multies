@@ -17,9 +17,9 @@ A workspace key has **Full access**, **Read only**, or scopes per area that you 
 | Mail | `mail:read` | `mail:send` | `mail:delete` |
 | Tasks and projects | `tasks:read` | `tasks:write` | |
 | Chat | `chat:read` | `chat:write` | `chat:moderate` |
-| Docs and forms | `docs:read` | `docs:write` | `share:public` |
+| Docs and forms | `docs:read`, `forms:read` | `docs:write`, `forms:write` | `share:public` |
 | Calendar and meetings | `calendar:read` | `calendar:write` | `meetings:transcripts`, `calendar:host` |
-| Contacts and deals | `contacts:read` | `contacts:write` | |
+| Contacts, leads and deals | `contacts:read`, `leads:read` | `contacts:write`, `leads:write`, `sequences:write` | |
 | Workspace admin | `admin:read` | `admin:write` | `admin:export` |
 | Document tools | `tools:read` | `tools:run` | |
 
@@ -1509,3 +1509,23 @@ The audit log (Activity, Audit log in the app; `GET /api/v1/agents/{id}/audit`; 
   - `POST /api/integrations/xero/test` and `POST /api/integrations/xero/tenant`: Admins test live Xero tenant connectivity and switch between stored authorized Xero organizations (`tenantId`).
 - **AI & Automation Control Center (`/api/ai-control`)**:
   - Supports toggling and bulk-pausing `ai_routine` schedules and `work_sync` connections alongside agents, API keys, OAuth grants, flows, mail rules, triggers, webhooks, and incoming hooks.
+
+## Forms Engine v2 and Phone-First Lead CRM (`/api/v1/forms/*`, `/api/v1/leads/*`)
+
+- **Date-pinned compatibility (`X-Multies-Version: YYYY-MM-DD`)**: Send `X-Multies-Version` on `/api/v1/forms/*` and `/api/v1/leads/*` requests; responses echo the active `X-Multies-Version` header and uniform `{ items, page, limit, total, hasMore }` pagination with `404` anti-enumeration for cross-org IDs.
+- **Forms Engine v2 (`/api/v1/forms`)**:
+  - `GET /api/v1/forms/{id}/definition`: Read canonical v2 draft and published definitions, version numbers, and 36-block schema (`forms:read`).
+  - `PATCH /api/v1/forms/{id}/blocks`: Optimistic version-guarded block write requiring `expectedVersion` (prevents silent block deletion; returns `409 version_conflict` on mismatch) and stays in draft until published (`forms:write`).
+  - `POST /api/v1/forms/{id}/publish`, `GET /api/v1/forms/{id}/versions`, `POST /api/v1/forms/{id}/versions/{versionId}/restore`: Versioned publish lifecycle and 1-click rollback (`forms:write`).
+  - `PATCH /api/v1/forms/{id}/settings`, `PUT /api/v1/forms/{id}/webhook`, `GET /api/v1/forms/{id}/webhook-events`, `POST /api/v1/forms/{id}/webhook-events/{eventId}/replay`: Live settings and HMAC-signed webhooks (signing ON by default, 5-step retry ladder `5m / 30m / 1h / 6h / 1d`, delivery event feed and manual replay).
+  - `POST /api/v1/forms/import`: 1-click importer for Typeform JSON, Tally JSON, Markdown, and CSV into a reviewable v2 draft (`forms:write`).
+- **Phone-First Lead CRM & Engagement (`/api/v1/leads`)**:
+  - `POST /api/v1/leads/intake`: Idempotent lead capture on `(orgId, source, externalEventId)` supporting phone-only leads (`email` nullable, E.164 normalization), deterministic exact-phone auto-merge, email-only `DEDUPE_REVIEW`, priority/round-robin/duty routing, and optional initial consent (`leads:write`).
+  - `GET /api/v1/leads/dedupe/review` and `POST /api/v1/leads/dedupe/review/{id}/resolve`: Inspect and resolve pending duplicate reviews (`merge` or `keep_separate`).
+  - `GET|PUT /api/v1/leads/duty`, `GET|POST /api/v1/leads/rules`: Manage rep on/off-duty status, working hours, and assignment rules.
+  - `GET|POST /api/v1/leads/contacts/{id}/consents`: Immutable append-only consent ledger per channel (`whatsapp`, `sms`, `email`, `call`, `all`) requiring `method` and `supersedesConsentId` on re-grant after `DENIED` (`PUT`/`PATCH`/`DELETE` refused with `405`).
+  - `GET /api/v1/leads/contacts/{id}/timeline`: Canonical append-only omnichannel timeline (`leads:read`).
+  - `GET|POST /api/v1/leads/sequences`, `POST /api/v1/leads/sequences/{id}/enroll`, `POST /api/v1/leads/sequences/{id}/pause|resume`: Multi-channel follow-up sequences with pinned pause/resume arithmetic and automatic stop-on-reply (`sequences:write`).
+  - `POST /api/v1/leads/tracked-links`, `GET /api/v1/leads/contacts/{id}/tracked-views`: Per-recipient `/t/:token` tracked PDFs (per-page dwell heatmaps) and personalized micro-pages with link-preview bot filtering.
+  - `POST /api/v1/leads/outreach/send`: Idempotent (`requestId`) omnichannel outreach with `@clientName` merge and consent enforcement.
+  - `GET /api/v1/leads/analytics/overview`, `/funnel`, `/reps`: Speed-to-Lead SLAs, source-to-revenue funnel, and rep leaderboard.

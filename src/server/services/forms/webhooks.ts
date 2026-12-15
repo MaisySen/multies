@@ -166,14 +166,22 @@ export async function updateFormWebhookConfig(
 
 export async function enqueueFormWebhookV2(
   deps: Deps,
-  input: { orgId: string; formId: string; submissionId: string; payload: Record<string, unknown> },
+  input: {
+    orgId: string;
+    formId: string;
+    submissionId: string;
+    payload: Record<string, unknown>;
+    url?: string;
+    headers?: Record<string, string>;
+  },
 ): Promise<{ eventId: string } | null> {
   const form = await deps.db
     .select()
     .from(forms)
     .where(and(eq(forms.id, input.formId), eq(forms.orgId, input.orgId), isNull(forms.deletedAt)))
     .get();
-  if (!form || !form.webhookUrl) return null;
+  const targetUrl = input.url ? assertPublicWebhookUrl(input.url) : form?.webhookUrl ?? null;
+  if (!form || !targetUrl) return null;
 
   const now = deps.now();
   const eventId = sortableId("fwe", now.getTime());
@@ -186,7 +194,7 @@ export async function enqueueFormWebhookV2(
     orgId: input.orgId,
     formId: input.formId,
     submissionId: input.submissionId,
-    url: form.webhookUrl,
+    url: targetUrl,
     status: "pending",
     attempt: 0,
     maxAttempts,
@@ -196,10 +204,16 @@ export async function enqueueFormWebhookV2(
     updatedAt: now,
   });
 
+  const overrideHeaders = input.headers ? sanitizeHeaders(input.headers) : undefined;
   await enqueue(
     deps,
     "form.webhook_deliver",
-    { eventId, payload: input.payload },
+    {
+      eventId,
+      payload: input.payload,
+      ...(input.url ? { overrideUrl: targetUrl } : {}),
+      ...(overrideHeaders ? { overrideHeaders } : {}),
+    },
     { orgId: input.orgId, maxAttempts: 1 },
   );
 
@@ -237,7 +251,7 @@ async function notifyWebhookFailureOnce(
       template: "form-webhook-failed",
       subject: `Form webhook failed: ${form.name}`,
       text: `Deliveries to ${url} for form "${form.name}" failed after all retries (last response: ${reason}). Check your endpoint and replay failed events from your form settings.`,
-      action: { label: "Inspect webhook deliveries", url: `${deps.config.appUrl}/app/forms/${form.id}` },
+      action: { label: "Inspect webhook deliveries", url: `${deps.config.appUrl}/app/forms/${form.id}/edit?tab=results` },
     }).catch(() => undefined);
   }
 }
@@ -246,6 +260,7 @@ export async function deliverFormWebhookEvent(
   deps: Deps,
   eventId: string,
   payload: Record<string, unknown>,
+  opts: { overrideUrl?: string; overrideHeaders?: Record<string, string> } = {},
 ): Promise<{ delivered: boolean; status: string; attempt: number; httpStatus: number | null; nextRetryAt: Date | null }> {
   const event = await deps.db
     .select()
@@ -259,7 +274,8 @@ export async function deliverFormWebhookEvent(
     .from(forms)
     .where(and(eq(forms.id, event.formId), eq(forms.orgId, event.orgId)))
     .get();
-  if (!form || !form.webhookUrl) {
+  const targetUrl = opts.overrideUrl ?? form?.webhookUrl ?? null;
+  if (!form || !targetUrl) {
     const now = deps.now();
     await deps.db
       .update(formWebhookEvents)
@@ -279,13 +295,16 @@ export async function deliverFormWebhookEvent(
   let responseSnippet: string | null;
 
   try {
-    const safeUrl = assertPublicWebhookUrl(form.webhookUrl);
+    const safeUrl = assertPublicWebhookUrl(targetUrl);
     const parsedUrl = new URL(safeUrl);
     if (deps.config.mode !== "development") {
       await assertPublicHost(deps.fetch, parsedUrl.hostname.toLowerCase());
     }
 
-    const customHeaders = sanitizeHeaders(parseHeaders(form.webhookHeadersJson));
+    const customHeaders = sanitizeHeaders({
+      ...parseHeaders(form.webhookHeadersJson),
+      ...(opts.overrideHeaders ?? {}),
+    });
     const headers: Record<string, string> = {
       ...customHeaders,
       "Content-Type": "application/json",
@@ -344,7 +363,7 @@ export async function deliverFormWebhookEvent(
       })
       .where(eq(formWebhookEvents.id, event.id));
 
-    if ((form.webhookFailures ?? 0) > 0 || form.webhookFailureNotifiedAt) {
+    if (!opts.overrideUrl && ((form.webhookFailures ?? 0) > 0 || form.webhookFailureNotifiedAt)) {
       await deps.db
         .update(forms)
         .set({ webhookFailures: 0, webhookFailureNotifiedAt: null, updatedAt: now })
@@ -373,7 +392,12 @@ export async function deliverFormWebhookEvent(
     await enqueue(
       deps,
       "form.webhook_deliver",
-      { eventId: event.id, payload },
+      {
+        eventId: event.id,
+        payload,
+        ...(opts.overrideUrl ? { overrideUrl: opts.overrideUrl } : {}),
+        ...(opts.overrideHeaders ? { overrideHeaders: opts.overrideHeaders } : {}),
+      },
       { orgId: event.orgId, delayMs, maxAttempts: 1 },
     );
 
@@ -394,14 +418,141 @@ export async function deliverFormWebhookEvent(
     })
     .where(eq(formWebhookEvents.id, event.id));
 
-  await deps.db
-    .update(forms)
-    .set({ webhookFailures: sql`${forms.webhookFailures} + 1`, updatedAt: now })
-    .where(eq(forms.id, form.id));
+  if (!opts.overrideUrl) {
+    await deps.db
+      .update(forms)
+      .set({ webhookFailures: sql`${forms.webhookFailures} + 1`, updatedAt: now })
+      .where(eq(forms.id, form.id));
 
-  await notifyWebhookFailureOnce(deps, form, form.webhookUrl, httpStatus, responseSnippet);
+    await notifyWebhookFailureOnce(deps, form, targetUrl, httpStatus, responseSnippet);
+  }
 
   return { delivered: false, status: "failed", attempt: nextAttempt, httpStatus, nextRetryAt: null };
+}
+
+/** Dispatches a single non-retried test ping to the form's configured webhook URL and logs the event. */
+export async function sendTestFormWebhook(
+  deps: Deps,
+  actor: SuiteActor,
+  formId: string,
+): Promise<{
+  ok: boolean;
+  eventId: string;
+  status: "delivered" | "failed";
+  httpStatus: number | null;
+  durationMs: number;
+  responseSnippet: string | null;
+}> {
+  assertWritable(actor);
+  const form = await deps.db
+    .select()
+    .from(forms)
+    .where(and(eq(forms.id, formId), eq(forms.orgId, actor.orgId), isNull(forms.deletedAt)))
+    .get();
+  if (!form) throw notFound("Form");
+  if (!canManageForm(actor, form.createdById)) {
+    throw forbidden("Only workspace admins and the person who made this form can test webhooks.");
+  }
+  if (!form.webhookUrl) {
+    throw new HttpError(422, "validation_failed", "Configure a webhook URL before sending a test ping.");
+  }
+
+  const safeUrl = assertPublicWebhookUrl(form.webhookUrl);
+  const now = deps.now();
+  const eventId = sortableId("fwe", now.getTime());
+  const requestId = sortableId("req", now.getTime());
+  const payload: Record<string, unknown> = {
+    event: "form.webhook_test",
+    test: true,
+    form: { id: form.id, name: form.name, slug: form.slug },
+    timestamp: now.toISOString(),
+  };
+
+  await deps.db.insert(formWebhookEvents).values({
+    id: eventId,
+    orgId: actor.orgId,
+    formId: form.id,
+    submissionId: "test",
+    url: safeUrl,
+    status: "pending",
+    attempt: 0,
+    maxAttempts: 1,
+    requestId,
+    nextRetryAt: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const startedMs = Date.now();
+  const body = JSON.stringify(payload);
+  const ts = Math.floor(now.getTime() / 1000);
+  let delivered = false;
+  let httpStatus: number | null = null;
+  let responseSnippet: string | null;
+
+  try {
+    const parsedUrl = new URL(safeUrl);
+    if (deps.config.mode !== "development") {
+      await assertPublicHost(deps.fetch, parsedUrl.hostname.toLowerCase());
+    }
+    const customHeaders = sanitizeHeaders(parseHeaders(form.webhookHeadersJson));
+    const headers: Record<string, string> = {
+      ...customHeaders,
+      "Content-Type": "application/json",
+      "User-Agent": "Multies-Forms/2.0",
+      "X-Multies-Timestamp": String(ts),
+      "X-Multies-Event-Id": eventId,
+    };
+    const signingEnabled = form.webhookSigningEnabled !== false;
+    if (signingEnabled && form.webhookSecret) {
+      const secret = await decryptSecret(deps.config.appSecret, form.webhookSecret);
+      headers["X-Multies-Signature"] = `sha256=${await hmacSha256Hex(secret, `${ts}.${body}`)}`;
+    }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), WEBHOOK_TIMEOUT_MS);
+    try {
+      const res = await deps.fetch(safeUrl, {
+        method: "POST",
+        redirect: "manual",
+        signal: ctl.signal,
+        headers,
+        body,
+      });
+      httpStatus = res.status;
+      responseSnippet = await readSnippet(res, 500);
+      delivered = res.status >= 200 && res.status < 300;
+      if (!delivered && !responseSnippet) {
+        responseSnippet = res.status >= 300 && res.status < 400
+          ? "Endpoint answered with a redirect."
+          : `Endpoint answered HTTP ${res.status}.`;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    responseSnippet = (err instanceof Error && err.name === "AbortError"
+      ? "Timed out after 10 seconds."
+      : msg).slice(0, 500);
+  }
+
+  const durationMs = Math.max(0, Date.now() - startedMs);
+  const status: "delivered" | "failed" = delivered ? "delivered" : "failed";
+
+  await deps.db
+    .update(formWebhookEvents)
+    .set({
+      status,
+      attempt: 1,
+      httpStatus,
+      durationMs,
+      responseSnippet,
+      nextRetryAt: null,
+      updatedAt: deps.now(),
+    })
+    .where(eq(formWebhookEvents.id, eventId));
+
+  return { ok: delivered, eventId, status, httpStatus, durationMs, responseSnippet };
 }
 
 export async function listFormWebhookEvents(
@@ -515,9 +666,17 @@ export async function replayFormWebhookEvent(
 
 export function registerFormWebhookJob(): void {
   registerJob("form.webhook_deliver", async (deps, rawPayload) => {
-    const p = rawPayload as { eventId?: string; payload?: Record<string, unknown> };
+    const p = rawPayload as {
+      eventId?: string;
+      payload?: Record<string, unknown>;
+      overrideUrl?: string;
+      overrideHeaders?: Record<string, string>;
+    };
     if (!p?.eventId) return;
-    await deliverFormWebhookEvent(deps, p.eventId, p.payload ?? {});
+    await deliverFormWebhookEvent(deps, p.eventId, p.payload ?? {}, {
+      overrideUrl: p.overrideUrl,
+      overrideHeaders: p.overrideHeaders,
+    });
   });
 }
 

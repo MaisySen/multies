@@ -603,6 +603,31 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
     const moved = movedPath(url.pathname);
     if (moved) return new Response(null, { status: 302, headers: { location: `${moved}${url.search}`, "cache-control": "no-store" } });
   }
+  // Forms v2: custom form domains route root / or /embed to /f/<slug> on the same host (zero D1 reads on default hosts).
+  if (formsV2EnvOn && (request.method === "GET" || request.method === "HEAD") && (url.pathname === "/" || url.pathname === "/embed")) {
+    let appHost: string;
+    try { appHost = new URL(appUrl).hostname.toLowerCase(); } catch { appHost = ""; }
+    const reqHost = url.hostname.toLowerCase();
+    const isDefaultHost =
+      !reqHost ||
+      reqHost === appHost ||
+      reqHost === "localhost" ||
+      reqHost === "127.0.0.1" ||
+      reqHost === "multies.si" ||
+      reqHost.endsWith(".multies.si") ||
+      reqHost.endsWith(".workers.dev");
+    if (!isDefaultHost) {
+      try {
+        const { deps } = await getReady(env);
+        const { findFormSlugByHost } = await import("../server/services/forms/og-meta");
+        const customSlug = await findFormSlugByHost(deps, reqHost);
+        if (customSlug) {
+          const destPath = url.pathname === "/embed" ? `/f/${customSlug}/embed` : `/f/${customSlug}`;
+          return new Response(null, { status: 302, headers: { location: `${destPath}${url.search}`, "cache-control": "no-store" } });
+        }
+      } catch { /* fall through to SPA shell */ }
+    }
+  }
   // Every app route renders the app shell, which routes client-side.
   const shell = typeof __MYMAIL_SHELL_HTML__ === "string"
     ? new Response(withOriginHints((AUTH_CARD_PATH.test(url.pathname) && typeof __MYMAIL_LOGIN_PRERENDER__ === "object" ? loginHtmlFor(url.pathname, url.search, __MYMAIL_LOGIN_PRERENDER__, loginCardFor(env)) : null) ?? shellFor(url.pathname, __MYMAIL_SHELL_HTML__, typeof __MYMAIL_LANDING_HTML__ === "string" ? __MYMAIL_LANDING_HTML__ : null, typeof __MYMAIL_AUTH_HTML__ === "string" ? __MYMAIL_AUTH_HTML__ : null, typeof __MYMAIL_PUBLIC_HTML__ === "object" ? __MYMAIL_PUBLIC_HTML__ : null), ""), { headers: { "content-type": "text/html; charset=utf-8" } })
@@ -759,6 +784,8 @@ export function scheduledSteps(deps: Deps): CronStep[] {
   }
   // R97: due notification digests (50 a run, only rows whose digest time has come).
   if (featurePassOn(deps, "notificationCentre")) steps.push(lazy("notify.digest_pass", "notify.digest_pass", () => import("../server/services/suite/notify-centre-r97").then((m) => m.runNotificationDigests(deps))));
+  // Forms v2: retention policy soft-deletes, 90-day trash purge, and orphaned upload cleanup.
+  if (featurePassOn(deps, "formsV2")) steps.push(lazy("forms.retention_sweep", "forms.retention_sweep", () => import("../server/services/forms/versions").then((m) => m.sweepFormRetention(deps))));
   // Keep free-tier hosted WhatsApp linked-device bridge warm across periodic Worker cron ticks.
   if (deps.config.channels.managedBridge?.url) {
     const bridgeHealth = `${deps.config.channels.managedBridge.url}/health`;

@@ -87,6 +87,20 @@ function parseInput(
       bare.startsWith("/sign/");
     if (!isWebPrefixed) {
       if (bare === "/mail") return { kind: "passthrough", route: `/inbox${search}${hash}` };
+      if (bare === "/create-lead" || bare === "/create-client") {
+        return { kind: "passthrough", route: `/leads?quickAdd=1` };
+      }
+      if (bare === "/clients") return { kind: "passthrough", route: `/leads${search}${hash}` };
+      if (bare === "/next-steps") return { kind: "passthrough", route: `/leads-actions${search}${hash}` };
+      if (bare === "/content" || bare === "/files" || bare === "/templates") {
+        return { kind: "passthrough", route: `/leads-content${search}${hash}` };
+      }
+      if (bare === "/campaigns" || bare === "/whatsapp-campaigns") {
+        return { kind: "passthrough", route: `/leads?dialer=1` };
+      }
+      if (bare === "/lead-sources" || bare === "/integrations") {
+        return { kind: "passthrough", route: `/leads-team${search}${hash}` };
+      }
       return { kind: "passthrough", route: `${pathname}${search}${hash}` };
     }
     return { kind: "inspect", pathname, search, hash };
@@ -143,6 +157,7 @@ function resolveAppPath(pathname: string, search: string): string {
     [/^\/app\/meetings\/([^/]+)$/, (id) => `/meeting-notes/${id}`],
     [/^\/app\/approvals\/([^/]+)$/, (id) => `/approval/${id}`],
     [/^\/app\/contacts\/([^/]+)$/, (id) => `/contact/${id}`],
+    [/^\/app\/leads\/([^/]+)$/, (id) => `/contact/${id}`],
     [/^\/app\/deals\/([^/]+)$/, (id) => `/deal/${id}`],
     [/^\/app\/expenses\/([^/]+)$/, (id) => `/expense/${id}`],
     [/^\/app\/forms\/([^/]+)$/, (id) => `/form/${id}`],

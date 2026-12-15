@@ -1,14 +1,16 @@
 /**
- * Contact & Lead Detail screen.
- * Preserves contact info, click-to-call, email, notes, and Maps directions while adding
- * AI SDR Co-Pilot 1-tap approval, 1-tap Omnichannel Composer with @clientName live merge
- * and consent status, Post-Call Quick-Log, Tracked File Share & Page-Dwell summary,
- * and merged Canonical Timeline.
+ * Contact & Lead Detail Cockpit (Privyr-style):
+ * Preserves all existing contact info, click-to-call, email, notes, and Maps directions
+ * while adding an Uncontacted banner, top 1-tap Quick Response (Template & Tracked Content Picker)
+ * and channel action bar (WhatsApp, Call, SMS, Email), 1-tap Quick Follow-Up chip bar,
+ * inline Lead Stage picker, Groups/Tags chips, Editable Notes, Quick Log Activity,
+ * AI SDR Co-Pilot, Omnichannel Composer, Tracked Content & Dwell, and Canonical Timeline.
  */
 import { useMemo, useState } from "react";
 import {
   Alert,
   Linking,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -20,11 +22,23 @@ import {
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Avatar, Badge, Button, Card, Chip, EmptyState, Loading } from "@/components/ui";
+import { Avatar, Badge, Banner, Button, Card, Chip, EmptyState, Icon, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { LoadError, NoAccess } from "@/components/m1-work";
-import { noAccess, notFoundErr, useContact, usePlace } from "@/lib/contacts-queries";
+import { contactKeys, noAccess, notFoundErr, useContact, usePlace } from "@/lib/contacts-queries";
 import { contactName, directionsUrl, mapsAppFor, MAPS_APP_NAME, telUrl, type ContactView } from "@/lib/contacts";
+import {
+  buildSmsUrl,
+  buildWhatsAppUrl,
+  followUpPresets,
+  formatFollowUpLabel,
+  humanLeadSource,
+  humanLeadState,
+  humanTimelineKind,
+  isLeadUncontacted,
+  leadStateTone,
+  renderClientMerge,
+} from "@/lib/lead-format";
 import { useSession } from "@/lib/session";
 import { flagOn, useWebConfig } from "@/lib/web-config";
 import { timeAgo } from "@/lib/format";
@@ -32,7 +46,9 @@ import { isApiError } from "@/api/transport";
 import { colors, font, radius, space, TOUCH } from "@/theme";
 
 type OutreachChannel = "whatsapp_link" | "whatsapp" | "call" | "sms" | "email";
+type QuickResponseChannel = "whatsapp_link" | "sms" | "email";
 type CallOutcome = "connected" | "no_answer" | "voicemail" | "busy" | "wrong_number";
+type ActivityKind = "note" | "call" | "whatsapp" | "meeting";
 
 interface LeadContactDetail extends ContactView {
   phoneE164?: string | null;
@@ -40,6 +56,30 @@ interface LeadContactDetail extends ContactView {
   leadState?: string | null;
   leadStatus?: string | null;
   leadSource?: string | null;
+  firstResponseAt?: string | null;
+  followUpAt?: string | null;
+}
+
+interface LeadStageRow {
+  id: string;
+  key: string;
+  label: string;
+  color?: string | null;
+  position?: number;
+}
+
+interface CrmGroupRow {
+  id: string;
+  name: string;
+  color?: string | null;
+}
+
+interface MessageTemplateRow {
+  id: string;
+  title: string;
+  channel: "whatsapp" | "email" | "sms" | "call";
+  subject?: string | null;
+  body: string;
 }
 
 interface AiDraftRow {
@@ -82,6 +122,33 @@ interface TrackedAssetRow {
   id: string;
   kind: "pdf" | "page" | "link";
   title: string;
+  description?: string | null;
+  pageCount?: number | null;
+}
+
+interface RawLeadEventRow {
+  id: string;
+  source: string;
+  externalEventId: string | null;
+  sourceRef: string | null;
+  status: string;
+  payload: Record<string, unknown>;
+  receivedAt: string;
+}
+
+interface SharedContentRow {
+  id: string;
+  assetId: string;
+  title: string;
+  kind: "pdf" | "page" | "link";
+  pageCount: number | null;
+  token: string;
+  url: string;
+  viewCount: number;
+  totalDwellMs: number;
+  pageDwell: Record<string, number>;
+  lastViewedAt: string | null;
+  createdAt: string;
 }
 
 interface CanonicalTimelineEvent {
@@ -108,6 +175,12 @@ const OUTREACH_CHANNELS: { id: OutreachChannel; label: string }[] = [
   { id: "email", label: "Email" },
 ];
 
+const QUICK_RESPONSE_CHANNELS: { id: QuickResponseChannel; label: string }[] = [
+  { id: "whatsapp_link", label: "WhatsApp" },
+  { id: "sms", label: "SMS" },
+  { id: "email", label: "Email" },
+];
+
 const CALL_OUTCOMES: { id: CallOutcome; label: string }[] = [
   { id: "connected", label: "Connected" },
   { id: "no_answer", label: "No answer" },
@@ -116,18 +189,24 @@ const CALL_OUTCOMES: { id: CallOutcome; label: string }[] = [
   { id: "wrong_number", label: "Wrong number" },
 ];
 
+const ACTIVITY_KINDS: { id: ActivityKind; label: string }[] = [
+  { id: "note", label: "Note" },
+  { id: "call", label: "Call" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "meeting", label: "Meeting" },
+];
+
+const DEFAULT_STAGES: LeadStageRow[] = [
+  { id: "new", key: "new", label: "New Lead" },
+  { id: "contacted", key: "contacted", label: "Contacted" },
+  { id: "qualified", key: "qualified", label: "Qualified" },
+  { id: "proposal", key: "proposal", label: "Proposal" },
+  { id: "won", key: "won", label: "Won" },
+  { id: "lost", key: "lost", label: "Lost" },
+];
+
 function makeRequestId(contactId: string, channel: string): string {
   return `mob_${contactId}_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function renderClientMerge(template: string, name: string, email?: string | null, phone?: string | null): string {
-  const who = name.trim() || "there";
-  return template
-    .replace(/(?<![A-Za-z0-9._%+-])@clientName\b/g, who)
-    .replace(/\{\{\s*clientName\s*\}\}/g, who)
-    .replace(/\{\{\s*contact\.name\s*\}\}/g, who)
-    .replace(/\{\{\s*contact\.email\s*\}\}/g, (email ?? "").trim())
-    .replace(/\{\{\s*contact\.phone\s*\}\}/g, (phone ?? "").trim());
 }
 
 function formatDwellSec(ms: number): string {
@@ -184,6 +263,28 @@ export default function ContactScreen() {
   const signedIn = status === "signedIn";
   const contactId = q.data?.contact.id ?? id ?? "";
 
+  // Local optimistic cockpit state
+  const [contactedLocally, setContactedLocally] = useState(false);
+  const [localFollowUpAt, setLocalFollowUpAt] = useState<string | null | undefined>(undefined);
+  const [localLeadStatus, setLocalLeadStatus] = useState<string | null>(null);
+
+  // Quick Response picker modal state
+  const [quickModalOpen, setQuickModalOpen] = useState(false);
+  const [quickTab, setQuickTab] = useState<"templates" | "content">("templates");
+  const [quickChannel, setQuickChannel] = useState<QuickResponseChannel>("whatsapp_link");
+  const [quickBody, setQuickBody] = useState("Hi @clientName, thanks for getting in touch. Happy to help.");
+  const [quickSubject, setQuickSubject] = useState("Quick follow-up");
+  const [quickAssetId, setQuickAssetId] = useState<string | null>(null);
+
+  // Editable Notes state
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState("");
+  const [savedNotesOverride, setSavedNotesOverride] = useState<string | null>(null);
+
+  // Quick Log Activity state
+  const [activityKind, setActivityKind] = useState<ActivityKind>("note");
+  const [activitySummary, setActivitySummary] = useState("");
+
   // Omnichannel Composer state
   const [channel, setChannel] = useState<OutreachChannel>("whatsapp_link");
   const [composerSubject, setComposerSubject] = useState("Quick follow-up");
@@ -196,6 +297,7 @@ export default function ContactScreen() {
   // Post-call quick log state
   const [callOutcome, setCallOutcome] = useState<CallOutcome>("connected");
   const [callNotes, setCallNotes] = useState("");
+  const [rawInfoExpanded, setRawInfoExpanded] = useState(false);
 
   // CRM v2 queries (gracefully skipped on 404 when flag is off or in sample mode)
   const draftsQuery = useQuery({
@@ -239,6 +341,41 @@ export default function ContactScreen() {
     queryFn: () => transport.request<{ assets: TrackedAssetRow[] }>("GET", "/crm/engage/assets"),
   });
 
+  const templatesQuery = useQuery({
+    queryKey: ["crm-engage-templates"],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: () => transport.request<{ templates: MessageTemplateRow[] }>("GET", "/crm/engage/templates"),
+  });
+
+  const stagesQuery = useQuery({
+    queryKey: ["crm-lead-stages"],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: () => transport.request<{ stages: LeadStageRow[] }>("GET", "/crm/leads/stages"),
+  });
+
+  const allGroupsQuery = useQuery({
+    queryKey: ["crm-lead-groups"],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: () => transport.request<{ groups: CrmGroupRow[] }>("GET", "/crm/leads/groups"),
+  });
+
+  const contactGroupsQuery = useQuery({
+    queryKey: ["crm-contact-groups", contactId],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    queryFn: () =>
+      transport.request<{ groups: CrmGroupRow[] }>(
+        "GET",
+        `/crm/leads/contacts/${encodeURIComponent(contactId)}/groups`,
+      ),
+  });
+
   const timelineQuery = useQuery({
     queryKey: ["crm-lead-timeline", contactId],
     enabled: signedIn && !!contactId,
@@ -250,6 +387,198 @@ export default function ContactScreen() {
       ),
   });
 
+  const sharedContentQuery = useQuery({
+    queryKey: ["crm-lead-shared-content", contactId],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    queryFn: () =>
+      transport.request<{ items: SharedContentRow[] }>(
+        "GET",
+        `/crm/leads/contacts/${encodeURIComponent(contactId)}/shared-content`,
+      ),
+  });
+
+  const rawEventsQuery = useQuery({
+    queryKey: ["crm-lead-raw-events", contactId],
+    enabled: signedIn && !!contactId,
+    retry: false,
+    queryFn: () =>
+      transport.request<{ events: RawLeadEventRow[] }>(
+        "GET",
+        `/crm/leads/contacts/${encodeURIComponent(contactId)}/raw-events`,
+      ),
+  });
+
+  const followUpMutation = useMutation({
+    mutationFn: (iso: string | null) =>
+      transport.request("PUT", `/crm/leads/contacts/${encodeURIComponent(contactId)}/follow-up`, {
+        followUpAt: iso,
+      }),
+    onMutate: (iso) => setLocalFollowUpAt(iso),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+    },
+    onError: (err) => {
+      setLocalFollowUpAt(undefined);
+      Alert.alert("Could not update follow-up", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const stageMutation = useMutation({
+    mutationFn: (leadStatus: string) =>
+      transport.request("PUT", `/crm/leads/contacts/${encodeURIComponent(contactId)}/status`, {
+        leadStatus,
+      }),
+    onMutate: (leadStatus) => setLocalLeadStatus(leadStatus),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+    },
+    onError: (err) => {
+      setLocalLeadStatus(null);
+      Alert.alert("Could not update lead stage", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const toggleGroupMutation = useMutation({
+    mutationFn: ({ groupId, assigned }: { groupId: string; assigned: boolean }) =>
+      transport.request(
+        assigned ? "DELETE" : "POST",
+        `/crm/leads/contacts/${encodeURIComponent(contactId)}/groups/${encodeURIComponent(groupId)}`,
+        assigned ? undefined : {},
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["crm-contact-groups", contactId] });
+      qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+    },
+    onError: (err) => {
+      Alert.alert("Could not update group", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const saveNotesMutation = useMutation({
+    mutationFn: async (nextNotes: string) => {
+      try {
+        await transport.request("PATCH", `/contacts/${encodeURIComponent(contactId)}`, {
+          notes: nextNotes,
+        });
+      } catch (err) {
+        if (isApiError(err) && (err.status === 404 || err.status === 405)) {
+          await transport.request("POST", `/crm/leads/contacts/${encodeURIComponent(contactId)}/activity`, {
+            kind: "note",
+            summary: nextNotes.trim() || "Cleared notes",
+          });
+        } else {
+          throw err;
+        }
+      }
+      return nextNotes;
+    },
+    onSuccess: (nextNotes) => {
+      setSavedNotesOverride(nextNotes);
+      setEditingNotes(false);
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+    },
+    onError: (err) => {
+      Alert.alert("Could not save notes", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const logActivityMutation = useMutation({
+    mutationFn: () =>
+      transport.request("POST", `/crm/leads/contacts/${encodeURIComponent(contactId)}/activity`, {
+        kind: activityKind,
+        summary: activitySummary.trim(),
+      }),
+    onSuccess: () => {
+      setActivitySummary("");
+      if (activityKind === "call" || activityKind === "whatsapp") {
+        setContactedLocally(true);
+      }
+      qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      Alert.alert("Activity logged", "Saved to the lead timeline.");
+    },
+    onError: (err) => {
+      Alert.alert("Could not log activity", isApiError(err) ? err.message : "Please try again.");
+    },
+  });
+
+  const quickResponseSendMutation = useMutation({
+    mutationFn: async (contact: LeadContactDetail) => {
+      const display = contactName(contact) || contact.phone || contact.phoneE164 || "there";
+      const phone = contact.whatsappId || contact.phoneE164 || contact.phone;
+      let bodyText = quickBody.trim();
+
+      if (quickAssetId) {
+        try {
+          const link = await transport.request<{ url: string }>("POST", "/crm/engage/tracked-links", {
+            assetId: quickAssetId,
+            contactId: contact.id,
+          });
+          if (link.url && !bodyText.includes(link.url)) {
+            bodyText = bodyText ? `${bodyText}\n${link.url}` : link.url;
+          }
+        } catch {
+          // Proceed with assetId on send
+        }
+      }
+
+      try {
+        const res = await transport.request<{
+          outboundId: string;
+          renderedBody: string;
+          handoffUrl: string | null;
+        }>("POST", "/crm/engage/outreach/send", {
+          requestId: makeRequestId(contact.id, quickChannel),
+          contactId: contact.id,
+          channel: quickChannel,
+          body: bodyText,
+          subject: quickChannel === "email" ? quickSubject : undefined,
+          assetId: quickAssetId ?? undefined,
+          senderName: me?.user?.name || undefined,
+          humanInitiated: true,
+        });
+        return { handoffUrl: res.handoffUrl, channel: quickChannel, contact };
+      } catch (err) {
+        if (isApiError(err) && err.status === 404) {
+          const merged = renderClientMerge(bodyText, display, contact.email, phone);
+          const handoffUrl =
+            quickChannel === "whatsapp_link"
+              ? buildWhatsAppUrl(phone, merged)
+              : quickChannel === "sms"
+                ? buildSmsUrl(contact.phoneE164 || contact.phone, merged)
+                : null;
+          return { handoffUrl, channel: quickChannel, contact };
+        }
+        throw err;
+      }
+    },
+    onSuccess: (res) => {
+      setQuickModalOpen(false);
+      setQuickAssetId(null);
+      setContactedLocally(true);
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: ["crm-tracked-views", contactId] });
+      qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+      if (res.handoffUrl) {
+        openUrl(res.handoffUrl, res.channel === "sms" ? "Messages" : "WhatsApp");
+      } else if (res.channel === "email" && res.contact.email) {
+        router.push({ pathname: "/compose", params: { to: res.contact.email } });
+      } else {
+        Alert.alert("Quick response sent", "Logged on this lead's timeline.");
+      }
+    },
+    onError: (err) => {
+      Alert.alert("Could not send response", err instanceof Error ? err.message : "Please try again.");
+    },
+  });
+
   const approveDraftMutation = useMutation({
     mutationFn: ({ draftId, editedBody }: { draftId: string; editedBody?: string }) =>
       transport.request<{ ok: true; outboundId: string; handoffUrl: string | null }>(
@@ -258,8 +587,10 @@ export default function ContactScreen() {
         { editedBody, approverName: me?.user?.name || undefined },
       ),
     onSuccess: (res) => {
+      setContactedLocally(true);
       qc.invalidateQueries({ queryKey: ["crm-ai-drafts", contactId] });
       qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
       if (res.handoffUrl) {
         openUrl(res.handoffUrl, "messaging app");
       } else {
@@ -395,8 +726,11 @@ export default function ContactScreen() {
       }
     },
     onSuccess: (res) => {
+      setContactedLocally(true);
       setOutreachReqId(makeRequestId(contactId, channel));
       qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+      qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
       if (res.handoffUrl) {
         openUrl(res.handoffUrl, channel === "call" ? "the phone app" : channel === "sms" ? "Messages" : "WhatsApp");
       } else if (res.outboundId !== "local") {
@@ -417,7 +751,9 @@ export default function ContactScreen() {
       }),
     onSuccess: () => {
       setCallNotes("");
+      setContactedLocally(true);
       qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
+      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
       Alert.alert("Call logged", "Outcome saved to the contact timeline.");
     },
     onError: (err) => {
@@ -433,10 +769,13 @@ export default function ContactScreen() {
   const mergedTimeline = useMemo<MergedTimelineItem[]>(() => {
     const out: MergedTimelineItem[] = [];
     for (const ev of timelineQuery.data?.events ?? []) {
+      const cleanTitle = ev.title && !/^[a-z0-9_.-]+$/.test(ev.title.trim())
+        ? ev.title
+        : humanTimelineKind(ev.kind);
       out.push({
         id: `cev_${ev.id}`,
         kind: ev.kind,
-        title: ev.title,
+        title: cleanTitle,
         summary: ev.summary,
         occurredAt: ev.occurredAt,
       });
@@ -446,7 +785,7 @@ export default function ContactScreen() {
         out.push({
           id: `thr_${th.threadId}`,
           kind: "email.thread",
-          title: th.subject || "Email thread",
+          title: th.subject || "Email conversation",
           summary: typeof th.snippet === "string" ? th.snippet : "",
           occurredAt: th.lastAt,
         });
@@ -494,10 +833,37 @@ export default function ContactScreen() {
   const pendingDrafts = draftsQuery.data?.drafts ?? [];
   const consents = consentsQuery.data?.consents ?? [];
   const activeConsent = latestConsentFor(consents, channel);
-  const trackedViews = trackedViewsQuery.data?.views ?? [];
+  const trackedViews: TrackedViewSummary[] =
+    (trackedViewsQuery.data?.views?.length ?? 0) > 0
+      ? (trackedViewsQuery.data?.views ?? [])
+      : (sharedContentQuery.data?.items ?? []).map((item) => ({
+          linkId: item.id,
+          token: item.token,
+          path: item.url,
+          assetId: item.assetId,
+          assetTitle: item.title,
+          assetKind: item.kind,
+          pageCount: item.pageCount,
+          viewCount: item.viewCount,
+          totalDwellMs: item.totalDwellMs,
+          lastViewedAt: item.lastViewedAt,
+          pageDwellMs: item.pageDwell,
+        }));
+  const rawLeadEvents = rawEventsQuery.data?.events ?? [];
   const assets = assetsQuery.data?.assets ?? [];
+  const templates = templatesQuery.data?.templates ?? [];
+  const stages = (stagesQuery.data?.stages?.length ? stagesQuery.data.stages : DEFAULT_STAGES);
+  const allGroups = allGroupsQuery.data?.groups ?? [];
+  const assignedGroups = contactGroupsQuery.data?.groups ?? [];
+  const assignedGroupIds = new Set(assignedGroups.map((g) => g.id));
   const crmV2Ready = !draftsQuery.isError && !timelineQuery.isError;
   const livePreview = renderClientMerge(composerBody, display, c.email, c.phone || c.phoneE164);
+  const quickLivePreview = renderClientMerge(quickBody, display, c.email, c.phone || c.phoneE164);
+  const showUncontactedBanner = !contactedLocally && isLeadUncontacted(c);
+  const effectiveFollowUpAt = localFollowUpAt !== undefined ? localFollowUpAt : (c.followUpAt ?? null);
+  const effectiveStage = localLeadStatus ?? c.leadStatus ?? c.leadState ?? "";
+  const effectiveNotes = savedNotesOverride !== null ? savedNotesOverride : (c.notes ?? "");
+  const presets = followUpPresets();
 
   const onRefresh = () => {
     q.refetch();
@@ -505,7 +871,55 @@ export default function ContactScreen() {
     draftsQuery.refetch();
     consentsQuery.refetch();
     trackedViewsQuery.refetch();
+    sharedContentQuery.refetch();
+    rawEventsQuery.refetch();
     timelineQuery.refetch();
+    stagesQuery.refetch();
+    contactGroupsQuery.refetch();
+  };
+
+  const handleTopWhatsApp = () => {
+    const url = buildWhatsAppUrl(
+      c.whatsappId || c.phoneE164 || c.phone,
+      `Hi ${display}, following up on your inquiry.`,
+    );
+    if (!url) {
+      Alert.alert("No phone number", "Save a phone number on this contact to open WhatsApp.");
+      return;
+    }
+    setContactedLocally(true);
+    openUrl(url, "WhatsApp");
+  };
+
+  const handleTopCall = () => {
+    if (!tel) {
+      Alert.alert("No phone number", "Save a phone number on this contact to place a call.");
+      return;
+    }
+    setContactedLocally(true);
+    openUrl(tel, "the phone app");
+  };
+
+  const handleTopSms = () => {
+    const url = buildSmsUrl(
+      c.phoneE164 || c.phone,
+      `Hi ${display}, following up on your inquiry.`,
+    );
+    if (!url) {
+      Alert.alert("No phone number", "Save a phone number on this contact to send an SMS.");
+      return;
+    }
+    setContactedLocally(true);
+    openUrl(url, "Messages");
+  };
+
+  const handleTopEmail = () => {
+    if (!c.email) {
+      Alert.alert("No email saved", "Save an email address on this contact to send an email.");
+      return;
+    }
+    setContactedLocally(true);
+    router.push({ pathname: "/compose", params: { to: c.email } });
   };
 
   return (
@@ -517,7 +931,19 @@ export default function ContactScreen() {
       testID="contact-detail"
     >
       {header}
-      <View style={{ alignItems: "center", gap: space.xs, paddingTop: space.xl, paddingHorizontal: space.lg }}>
+
+      {/* Uncontacted Banner (auto-clears after outreach) */}
+      {showUncontactedBanner ? (
+        <View style={{ marginHorizontal: space.lg, marginTop: space.md }} testID="contact-uncontacted-banner">
+          <Banner
+            tone="warn"
+            icon="zap"
+            text={`Uncontacted lead via ${humanLeadSource(c.leadSource ?? c.source)}. Send a quick response to start the conversation.`}
+          />
+        </View>
+      ) : null}
+
+      <View style={{ alignItems: "center", gap: space.xs, paddingTop: showUncontactedBanner ? space.sm : space.xl, paddingHorizontal: space.lg }}>
         <Avatar name={display} size={72} />
         <Text style={[font.heading, { textAlign: "center" }]} accessibilityRole="header" testID="contact-name">
           {display}
@@ -527,15 +953,175 @@ export default function ContactScreen() {
             {[c.title, c.company?.name].filter(Boolean).join(", ")}
           </Text>
         ) : null}
-        {c.leadState || c.leadSource ? (
-          <View style={{ flexDirection: "row", gap: space.xs, marginTop: 4 }}>
-            {c.leadState ? (
+        {c.leadState || c.leadStatus || c.leadSource ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.xs, marginTop: 4 }}>
+            {c.leadState || c.leadStatus ? (
               <Badge
-                label={c.leadState}
-                tone={c.leadState === "ENGAGED" ? "ok" : c.leadState === "CONTACTED" ? "brand" : "warn"}
+                label={humanLeadState(effectiveStage || c.leadState)}
+                tone={leadStateTone(effectiveStage || c.leadState)}
               />
             ) : null}
-            {c.leadSource ? <Badge label={c.leadSource} tone="neutral" icon="tag" /> : null}
+            {c.leadSource ? (
+              <Badge label={humanLeadSource(c.leadSource)} tone="neutral" icon="tag" />
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {/* Top 1-Tap Action Bar: Quick Response + WhatsApp / Call / SMS / Email */}
+      <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-action-bar">
+        <Button
+          label="Quick Response"
+          icon="sparkle"
+          variant="primary"
+          onPress={() => setQuickModalOpen(true)}
+          testID="contact-quick-response"
+        />
+        <View style={{ flexDirection: "row", gap: space.xs }}>
+          <Pressable
+            onPress={handleTopWhatsApp}
+            accessibilityRole="button"
+            accessibilityLabel="WhatsApp"
+            testID="action-pill-whatsapp"
+            style={({ pressed }) => ({
+              flex: 1,
+              minHeight: TOUCH,
+              borderRadius: radius.md,
+              backgroundColor: pressed ? colors.hover : colors.okSoft,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              paddingVertical: 6,
+            })}
+          >
+            <Icon name="message-circle" size={18} color={colors.ok} />
+            <Text style={{ color: colors.ok, fontSize: 12, fontWeight: "600" }}>WhatsApp</Text>
+          </Pressable>
+          <Pressable
+            onPress={handleTopCall}
+            accessibilityRole="button"
+            accessibilityLabel="Call"
+            testID="action-pill-call"
+            style={({ pressed }) => ({
+              flex: 1,
+              minHeight: TOUCH,
+              borderRadius: radius.md,
+              backgroundColor: pressed ? colors.hover : colors.brandSoft,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              paddingVertical: 6,
+            })}
+          >
+            <Icon name="smartphone" size={18} color={colors.brand} />
+            <Text style={{ color: colors.brand, fontSize: 12, fontWeight: "600" }}>Call</Text>
+          </Pressable>
+          <Pressable
+            onPress={handleTopSms}
+            accessibilityRole="button"
+            accessibilityLabel="SMS"
+            testID="action-pill-sms"
+            style={({ pressed }) => ({
+              flex: 1,
+              minHeight: TOUCH,
+              borderRadius: radius.md,
+              backgroundColor: pressed ? colors.hover : colors.elevated,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              paddingVertical: 6,
+            })}
+          >
+            <Icon name="message-square" size={18} color={colors.fg} />
+            <Text style={{ color: colors.fg, fontSize: 12, fontWeight: "600" }}>SMS</Text>
+          </Pressable>
+          <Pressable
+            onPress={handleTopEmail}
+            accessibilityRole="button"
+            accessibilityLabel="Email"
+            testID="action-pill-email"
+            style={({ pressed }) => ({
+              flex: 1,
+              minHeight: TOUCH,
+              borderRadius: radius.md,
+              backgroundColor: pressed ? colors.hover : colors.elevated,
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              paddingVertical: 6,
+            })}
+          >
+            <Icon name="mail" size={18} color={colors.fg} />
+            <Text style={{ color: colors.fg, fontSize: 12, fontWeight: "600" }}>Email</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* 1-Tap Quick Follow-Up Chip Bar */}
+      <View style={{ marginHorizontal: space.lg, gap: space.xs }} testID="contact-follow-up-bar">
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
+            Follow-Up
+          </Text>
+          <Badge
+            label={formatFollowUpLabel(effectiveFollowUpAt)}
+            tone={effectiveFollowUpAt ? "brand" : "neutral"}
+            icon="calendar"
+          />
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+          {presets.map((preset) => (
+            <Chip
+              key={preset.id}
+              label={preset.label}
+              selected={preset.id === "clear" ? !effectiveFollowUpAt : false}
+              onPress={() => followUpMutation.mutate(preset.iso)}
+            />
+          ))}
+        </ScrollView>
+      </View>
+
+      {/* Inline Lead Stage Picker & Groups/Tags Chips */}
+      <View style={{ marginHorizontal: space.lg, gap: space.md }}>
+        <View style={{ gap: space.xs }} testID="contact-stage-picker">
+          <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
+            Lead Stage
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+            {stages.map((st) => {
+              const selected =
+                effectiveStage.toLowerCase() === st.key.toLowerCase() ||
+                effectiveStage.toLowerCase() === st.label.toLowerCase();
+              return (
+                <Chip
+                  key={st.id || st.key}
+                  label={st.label}
+                  selected={selected}
+                  onPress={() => stageMutation.mutate(st.key)}
+                />
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {allGroups.length > 0 || assignedGroups.length > 0 ? (
+          <View style={{ gap: space.xs }} testID="contact-groups-picker">
+            <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
+              Groups & Tags
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+              {(allGroups.length > 0 ? allGroups : assignedGroups).map((grp) => {
+                const isAssigned = assignedGroupIds.has(grp.id);
+                return (
+                  <Chip
+                    key={grp.id}
+                    label={grp.name}
+                    selected={isAssigned}
+                    onPress={() => toggleGroupMutation.mutate({ groupId: grp.id, assigned: isAssigned })}
+                  />
+                );
+              })}
+            </View>
           </View>
         ) : null}
       </View>
@@ -573,6 +1159,119 @@ export default function ContactScreen() {
         ) : null}
       </InsetGroup>
 
+      {/* Editable Notes */}
+      <InsetGroup header="Notes">
+        {editingNotes ? (
+          <View style={{ padding: space.md, gap: space.sm }}>
+            <TextInput
+              value={notesDraft}
+              onChangeText={setNotesDraft}
+              multiline
+              placeholder="Write notes about this lead..."
+              placeholderTextColor={colors.subtle}
+              style={{
+                minHeight: 88,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: colors.lineStrong,
+                backgroundColor: colors.bg,
+                color: colors.fg,
+                padding: space.sm,
+                fontSize: 15,
+                textAlignVertical: "top",
+              }}
+              testID="contact-notes-input"
+            />
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Button
+                label="Save Notes"
+                icon="check"
+                loading={saveNotesMutation.isPending}
+                onPress={() => saveNotesMutation.mutate(notesDraft)}
+                style={{ flex: 1 }}
+                testID="contact-notes-save"
+              />
+              <Button
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setEditingNotes(false)}
+                testID="contact-notes-cancel"
+              />
+            </View>
+          </View>
+        ) : (
+          <Pressable
+            onPress={() => {
+              setNotesDraft(effectiveNotes);
+              setEditingNotes(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Edit notes"
+            style={{ padding: space.lg, gap: space.xs }}
+            testID="contact-notes-edit-trigger"
+          >
+            {effectiveNotes ? (
+              <Text style={{ color: colors.fg, fontSize: 16, lineHeight: 22 }} selectable testID="contact-notes">
+                {effectiveNotes}
+              </Text>
+            ) : (
+              <Text style={font.small}>Tap to add notes about this lead.</Text>
+            )}
+            <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>
+              {effectiveNotes ? "Tap to edit" : "Add note"}
+            </Text>
+          </Pressable>
+        )}
+      </InsetGroup>
+
+      {/* Quick Log Activity */}
+      <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-quick-log-activity">
+        <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
+          Quick Log Activity
+        </Text>
+        <Card style={{ gap: space.sm }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+            {ACTIVITY_KINDS.map((k) => (
+              <Chip
+                key={k.id}
+                label={k.label}
+                selected={activityKind === k.id}
+                onPress={() => setActivityKind(k.id)}
+              />
+            ))}
+          </ScrollView>
+          <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+            <TextInput
+              value={activitySummary}
+              onChangeText={setActivitySummary}
+              placeholder={`Log a ${activityKind} summary...`}
+              placeholderTextColor={colors.subtle}
+              style={{
+                flex: 1,
+                minHeight: TOUCH,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: colors.lineStrong,
+                backgroundColor: colors.bg,
+                color: colors.fg,
+                paddingHorizontal: space.md,
+                fontSize: 14.5,
+              }}
+              testID="activity-log-input"
+            />
+            <Button
+              label="Log"
+              icon="check"
+              variant="secondary"
+              disabled={!activitySummary.trim()}
+              loading={logActivityMutation.isPending}
+              onPress={() => logActivityMutation.mutate()}
+              testID="activity-log-submit"
+            />
+          </View>
+        </Card>
+      </View>
+
       {/* AI SDR Co-Pilot 1-Tap Approval Card */}
       {pendingDrafts.length > 0 || crmV2Ready ? (
         <View style={{ marginHorizontal: space.lg, gap: space.sm }} testID="contact-ai-copilot">
@@ -597,56 +1296,56 @@ export default function ContactScreen() {
             return (
               <View key={draft.id} testID={`ai-draft-${draft.id}`}>
                 <Card style={{ gap: space.sm }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs }}>
-                  <View style={{ flexDirection: "row", gap: space.xs }}>
-                    <Badge label={draft.channel.toUpperCase()} tone="brand" icon="sparkle" />
-                    <Badge label={draft.source === "ai" ? "AI Draft" : "Suggested"} tone="neutral" />
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs }}>
+                    <View style={{ flexDirection: "row", gap: space.xs }}>
+                      <Badge label={draft.channel.toUpperCase()} tone="brand" icon="sparkle" />
+                      <Badge label={draft.source === "ai" ? "AI Draft" : "Suggested"} tone="neutral" />
+                    </View>
+                    <Text style={font.tiny}>{timeAgo(draft.createdAt)}</Text>
                   </View>
-                  <Text style={font.tiny}>{timeAgo(draft.createdAt)}</Text>
-                </View>
-                <TextInput
-                  value={edited}
-                  onChangeText={(val) => setDraftEdits((prev) => ({ ...prev, [draft.id]: val }))}
-                  multiline
-                  accessibilityLabel="AI draft message"
-                  style={{
-                    minHeight: 76,
-                    borderRadius: radius.md,
-                    borderWidth: 1,
-                    borderColor: colors.lineStrong,
-                    backgroundColor: colors.bg,
-                    color: colors.fg,
-                    padding: space.sm,
-                    fontSize: 14.5,
-                    textAlignVertical: "top",
-                  }}
-                />
-                {slots.length > 0 ? (
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-                    {slots.map((slot) => (
-                      <Badge key={slot} label={slot} tone="neutral" icon="clock" />
-                    ))}
+                  <TextInput
+                    value={edited}
+                    onChangeText={(val) => setDraftEdits((prev) => ({ ...prev, [draft.id]: val }))}
+                    multiline
+                    accessibilityLabel="AI draft message"
+                    style={{
+                      minHeight: 76,
+                      borderRadius: radius.md,
+                      borderWidth: 1,
+                      borderColor: colors.lineStrong,
+                      backgroundColor: colors.bg,
+                      color: colors.fg,
+                      padding: space.sm,
+                      fontSize: 14.5,
+                      textAlignVertical: "top",
+                    }}
+                  />
+                  {slots.length > 0 ? (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+                      {slots.map((slot) => (
+                        <Badge key={slot} label={slot} tone="neutral" icon="clock" />
+                      ))}
+                    </View>
+                  ) : null}
+                  <View style={{ flexDirection: "row", gap: space.sm }}>
+                    <Button
+                      label="Approve & Send"
+                      icon="check"
+                      variant="primary"
+                      loading={approveDraftMutation.isPending}
+                      onPress={() => approveDraftMutation.mutate({ draftId: draft.id, editedBody: edited })}
+                      style={{ flex: 1 }}
+                      testID={`ai-draft-approve-${draft.id}`}
+                    />
+                    <Button
+                      label="Dismiss"
+                      icon="x"
+                      variant="secondary"
+                      loading={dismissDraftMutation.isPending}
+                      onPress={() => dismissDraftMutation.mutate(draft.id)}
+                      testID={`ai-draft-dismiss-${draft.id}`}
+                    />
                   </View>
-                ) : null}
-                <View style={{ flexDirection: "row", gap: space.sm }}>
-                  <Button
-                    label="Approve & Send"
-                    icon="check"
-                    variant="primary"
-                    loading={approveDraftMutation.isPending}
-                    onPress={() => approveDraftMutation.mutate({ draftId: draft.id, editedBody: edited })}
-                    style={{ flex: 1 }}
-                    testID={`ai-draft-approve-${draft.id}`}
-                  />
-                  <Button
-                    label="Dismiss"
-                    icon="x"
-                    variant="secondary"
-                    loading={dismissDraftMutation.isPending}
-                    onPress={() => dismissDraftMutation.mutate(draft.id)}
-                    testID={`ai-draft-dismiss-${draft.id}`}
-                  />
-                </View>
                 </Card>
               </View>
             );
@@ -874,32 +1573,32 @@ export default function ContactScreen() {
             return (
               <View key={v.linkId} testID={`tracked-view-${v.linkId}`}>
                 <Card style={{ gap: space.sm }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={1}>{v.assetTitle}</Text>
-                    <Text style={font.tiny}>
-                      {v.viewCount} {v.viewCount === 1 ? "view" : "views"} · {formatDwellSec(v.totalDwellMs)} total
-                      {v.lastViewedAt ? ` · ${timeAgo(v.lastViewedAt)}` : ""}
-                    </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[font.body, { fontWeight: "600" }]} numberOfLines={1}>{v.assetTitle}</Text>
+                      <Text style={font.tiny}>
+                        {v.viewCount} {v.viewCount === 1 ? "view" : "views"} · {formatDwellSec(v.totalDwellMs)} total
+                        {v.lastViewedAt ? ` · ${timeAgo(v.lastViewedAt)}` : ""}
+                      </Text>
+                    </View>
+                    <Badge label={v.assetKind.toUpperCase()} tone={v.viewCount > 0 ? "ok" : "neutral"} icon="eye" />
                   </View>
-                  <Badge label={v.assetKind.toUpperCase()} tone={v.viewCount > 0 ? "ok" : "neutral"} icon="eye" />
-                </View>
-                {pageEntries.length > 0 ? (
-                  <View style={{ gap: 6 }}>
-                    {pageEntries.map(([pageNum, ms]) => {
-                      const pct = Math.max(8, Math.round((ms / maxPageMs) * 100));
-                      return (
-                        <View key={pageNum} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                          <Text style={[font.tiny, { width: 42 }]}>Page {pageNum}</Text>
-                          <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.elevated, overflow: "hidden" }}>
-                            <View style={{ width: `${pct}%`, height: "100%", backgroundColor: colors.brand }} />
+                  {pageEntries.length > 0 ? (
+                    <View style={{ gap: 6 }}>
+                      {pageEntries.map(([pageNum, ms]) => {
+                        const pct = Math.max(8, Math.round((ms / maxPageMs) * 100));
+                        return (
+                          <View key={pageNum} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                            <Text style={[font.tiny, { width: 42 }]}>Page {pageNum}</Text>
+                            <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.elevated, overflow: "hidden" }}>
+                              <View style={{ width: `${pct}%`, height: "100%", backgroundColor: colors.brand }} />
+                            </View>
+                            <Text style={[font.tiny, { width: 46, textAlign: "right" }]}>{formatDwellSec(ms)}</Text>
                           </View>
-                          <Text style={[font.tiny, { width: 46, textAlign: "right" }]}>{formatDwellSec(ms)}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-                ) : null}
+                        );
+                      })}
+                    </View>
+                  ) : null}
                 </Card>
               </View>
             );
@@ -935,13 +1634,50 @@ export default function ContactScreen() {
         </InsetGroup>
       ) : null}
 
-      {/* Notes */}
-      {c.notes ? (
-        <InsetGroup header="Notes">
-          <Text style={{ color: colors.fg, fontSize: 16, lineHeight: 22, padding: space.lg }} selectable testID="contact-notes">
-            {c.notes}
-          </Text>
-        </InsetGroup>
+      {/* Collapsible Raw Lead Payload & Attribution */}
+      {rawLeadEvents.length > 0 ? (
+        <View style={{ marginHorizontal: space.lg, gap: space.xs }} testID="contact-raw-lead-info">
+          <Pressable
+            onPress={() => setRawInfoExpanded((prev) => !prev)}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle raw lead payload"
+            testID="contact-raw-lead-toggle"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingVertical: space.xs,
+            }}
+          >
+            <Text style={{ color: colors.subtle, fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7 }}>
+              Raw Lead Info ({rawLeadEvents.length})
+            </Text>
+            <Icon name={rawInfoExpanded ? "chevron-up" : "chevron-down"} size={16} color={colors.subtle} />
+          </Pressable>
+          {rawInfoExpanded ? (
+            <Card style={{ gap: space.sm }}>
+              {rawLeadEvents.slice(0, 3).map((ev) => {
+                const flatEntries = Object.entries(ev.payload ?? {})
+                  .filter(([, val]) => val !== null && val !== undefined && typeof val !== "object")
+                  .slice(0, 10);
+                return (
+                  <View key={ev.id} style={{ gap: 4, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                      <Badge label={humanLeadSource(ev.source)} tone="neutral" />
+                      <Text style={font.tiny}>{timeAgo(ev.receivedAt)}</Text>
+                    </View>
+                    {ev.sourceRef ? <Text style={font.tiny}>Ref: {ev.sourceRef}</Text> : null}
+                    {flatEntries.map(([k, val]) => (
+                      <Text key={k} style={font.small} selectable>
+                        {k}: {String(val)}
+                      </Text>
+                    ))}
+                  </View>
+                );
+              })}
+            </Card>
+          ) : null}
+        </View>
       ) : null}
 
       {/* Canonical Timeline */}
@@ -977,6 +1713,195 @@ export default function ContactScreen() {
           ))}
         </InsetGroup>
       ) : null}
+
+      {/* Quick Response Modal (Template & Tracked Content Picker) */}
+      <Modal
+        visible={quickModalOpen}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setQuickModalOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top || space.lg }} testID="quick-response-modal">
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: space.lg,
+              paddingBottom: space.md,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.line,
+            }}
+          >
+            <View>
+              <Text style={font.heading}>Quick Response</Text>
+              <Text style={font.tiny}>Auto-merged for {display}</Text>
+            </View>
+            <Pressable
+              onPress={() => setQuickModalOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close Quick Response"
+              style={{ minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" }}
+              testID="quick-response-close"
+            >
+              <Icon name="x" size={22} color={colors.fg} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
+          >
+            <View style={{ flexDirection: "row", gap: space.xs }}>
+              <Chip
+                label="Message Templates"
+                selected={quickTab === "templates"}
+                count={templates.length}
+                onPress={() => setQuickTab("templates")}
+              />
+              <Chip
+                label="Tracked Content"
+                selected={quickTab === "content"}
+                count={assets.length}
+                onPress={() => setQuickTab("content")}
+              />
+            </View>
+
+            {quickTab === "templates" ? (
+              templates.length === 0 ? (
+                <Text style={font.small}>No saved templates yet. Edit the message below to send right away.</Text>
+              ) : (
+                <View style={{ gap: space.xs }}>
+                  {templates.map((tpl) => (
+                    <Pressable
+                      key={tpl.id}
+                      onPress={() => {
+                        setQuickBody(tpl.body);
+                        if (tpl.subject) setQuickSubject(tpl.subject);
+                        if (tpl.channel === "email") setQuickChannel("email");
+                        else if (tpl.channel === "sms") setQuickChannel("sms");
+                        else setQuickChannel("whatsapp_link");
+                      }}
+                      style={({ pressed }) => ({
+                        backgroundColor: pressed ? colors.hover : colors.surface,
+                        borderRadius: radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.line,
+                        padding: space.md,
+                        gap: 4,
+                      })}
+                      testID={`qr-template-${tpl.id}`}
+                    >
+                      <Text style={[font.body, { fontWeight: "700" }]}>{tpl.title}</Text>
+                      <Text style={font.small} numberOfLines={2}>
+                        {renderClientMerge(tpl.body, display, c.email, c.phone || c.phoneE164)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )
+            ) : assets.length === 0 ? (
+              <Text style={font.small}>No tracked files or pages yet.</Text>
+            ) : (
+              <View style={{ gap: space.xs }}>
+                {assets.map((asset) => {
+                  const active = quickAssetId === asset.id;
+                  return (
+                    <Pressable
+                      key={asset.id}
+                      onPress={() => {
+                        setQuickAssetId(active ? null : asset.id);
+                        if (!active) {
+                          setQuickBody(`Hi @clientName, sharing "${asset.title}" for your review.`);
+                        }
+                      }}
+                      style={{
+                        backgroundColor: active ? colors.brandSoft : colors.surface,
+                        borderRadius: radius.md,
+                        borderWidth: 1,
+                        borderColor: active ? colors.brand : colors.line,
+                        padding: space.md,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: space.sm,
+                      }}
+                      testID={`qr-asset-${asset.id}`}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={[font.body, { fontWeight: "700" }]}>{asset.title}</Text>
+                        <Text style={font.tiny}>
+                          {asset.kind === "pdf"
+                            ? asset.pageCount
+                              ? `PDF · ${asset.pageCount} pages`
+                              : "Tracked PDF"
+                            : asset.kind === "page"
+                              ? "Tracked Page"
+                              : "Tracked Link"}
+                        </Text>
+                      </View>
+                      <Badge label={active ? "Attached" : "Attach"} tone={active ? "brand" : "neutral"} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            <View style={{ gap: 6 }}>
+              <Text style={{ color: colors.muted, fontSize: 13.5, fontWeight: "600" }}>Send via</Text>
+              <View style={{ flexDirection: "row", gap: space.xs }}>
+                {QUICK_RESPONSE_CHANNELS.map((ch) => (
+                  <Chip
+                    key={ch.id}
+                    label={ch.label}
+                    selected={quickChannel === ch.id}
+                    onPress={() => setQuickChannel(ch.id)}
+                  />
+                ))}
+              </View>
+            </View>
+
+            <TextInput
+              value={quickBody}
+              onChangeText={setQuickBody}
+              multiline
+              placeholder="Write your quick response with @clientName..."
+              placeholderTextColor={colors.subtle}
+              style={{
+                minHeight: 84,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: colors.lineStrong,
+                backgroundColor: colors.surface,
+                color: colors.fg,
+                padding: space.sm,
+                fontSize: 15,
+                textAlignVertical: "top",
+              }}
+              testID="quick-response-body"
+            />
+
+            <View style={{ backgroundColor: colors.elevated, borderRadius: radius.md, padding: space.sm, gap: 2 }}>
+              <Text style={[font.tiny, { fontWeight: "600" }]}>Live @clientName preview</Text>
+              <Text style={font.small} testID="quick-response-preview">{quickLivePreview}</Text>
+            </View>
+
+            <Button
+              label={
+                quickChannel === "whatsapp_link"
+                  ? "Send via WhatsApp"
+                  : quickChannel === "sms"
+                    ? "Send via SMS"
+                    : "Send via Email"
+              }
+              icon="send"
+              loading={quickResponseSendMutation.isPending}
+              onPress={() => quickResponseSendMutation.mutate(c)}
+              testID="quick-response-send"
+            />
+          </ScrollView>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

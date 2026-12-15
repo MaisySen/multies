@@ -67,6 +67,9 @@ function hexToRgbTuple(hex: string | null | undefined): [number, number, number]
 
 function formatAnswerValue(val: unknown, block?: FormBlockV2): string {
   if (val === undefined || val === null || val === "") return "";
+  if (typeof val === "string" && val.trim().startsWith("data:image/")) {
+    return block?.type === "signature" ? "Signed" : "[Image]";
+  }
   if (Array.isArray(val)) {
     return val
       .map((item) => {
@@ -283,6 +286,25 @@ export async function generateSubmissionPdf(
     y -= 8;
   };
 
+  const drawSignatureBytes = async (label: string, sigBytes: Uint8Array) => {
+    ensureSpace(120);
+    page.drawText(latin1(label || "Signature"), { x: marginX, y, size: 10, font: bold, color: muted });
+    y -= 16;
+    try {
+      const png = await pdf.embedPng(sigBytes);
+      const maxW = 220;
+      const maxH = 80;
+      const scale = Math.min(maxW / Math.max(1, png.width), maxH / Math.max(1, png.height), 1);
+      const drawW = png.width * scale;
+      const drawH = png.height * scale;
+      page.drawRectangle({ x: marginX, y: y - drawH - 8, width: drawW + 12, height: drawH + 12, borderColor: divider, borderWidth: 1 });
+      page.drawImage(png, { x: marginX + 6, y: y - drawH - 2, width: drawW, height: drawH });
+      y -= drawH + 22;
+    } catch {
+      drawEntry(label || "Signature", "Signed");
+    }
+  };
+
   for (const block of def.blocks) {
     if (!isInputBlock(block.type) || block.type === "hidden") continue;
     const rawVal = answers[block.id];
@@ -291,24 +313,28 @@ export async function generateSubmissionPdf(
     handledKeys.add(block.id);
 
     if (sigUpload) {
-      ensureSpace(120);
-      page.drawText(latin1(block.label || "Signature"), { x: marginX, y, size: 10, font: bold, color: muted });
-      y -= 16;
       try {
         const sigBytes = await blobsFor(deps).readAll(`fu/${sigUpload.orgId}/${sigUpload.id}`, Number(sigUpload.parts), sigUpload.size);
-        const png = await pdf.embedPng(sigBytes);
-        const maxW = 220;
-        const maxH = 80;
-        const scale = Math.min(maxW / Math.max(1, png.width), maxH / Math.max(1, png.height), 1);
-        const drawW = png.width * scale;
-        const drawH = png.height * scale;
-        page.drawRectangle({ x: marginX, y: y - drawH - 8, width: drawW + 12, height: drawH + 12, borderColor: divider, borderWidth: 1 });
-        page.drawImage(png, { x: marginX + 6, y: y - drawH - 2, width: drawW, height: drawH });
-        y -= drawH + 22;
+        await drawSignatureBytes(block.label || "Signature", sigBytes);
       } catch {
         drawEntry(block.label || "Signature", "Signed");
       }
       continue;
+    }
+
+    if (block.type === "signature" && typeof rawVal === "string") {
+      const trimmed = rawVal.trim();
+      const prefix = "data:image/png;base64,";
+      if (trimmed.toLowerCase().startsWith(prefix)) {
+        const b64 = trimmed.slice(prefix.length);
+        const sigBytes = tryFromB64(b64);
+        if (sigBytes && sigBytes.length > 0) {
+          await drawSignatureBytes(block.label || "Signature", sigBytes);
+        } else {
+          drawEntry(block.label || "Signature", "Signed");
+        }
+        continue;
+      }
     }
 
     const formatted = formatAnswerValue(rawVal, block);

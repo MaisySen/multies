@@ -68,6 +68,30 @@ async function maxStoredVersion(deps: Deps, formId: string): Promise<number> {
   return Number(row?.maxVer ?? 0);
 }
 
+async function loadVersionDefinition(
+  deps: Deps,
+  orgId: string,
+  formId: string,
+  version: number,
+): Promise<FormDefinitionV2 | null> {
+  if (!Number.isInteger(version) || version <= 0) return null;
+  const row = await deps.db
+    .select({ definitionJson: formVersions.definitionJson })
+    .from(formVersions)
+    .where(and(eq(formVersions.formId, formId), eq(formVersions.orgId, orgId), eq(formVersions.version, version)))
+    .get();
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.definitionJson) as FormDefinitionV2;
+    if (parsed && parsed.schemaVersion === 2 && Array.isArray(parsed.blocks)) {
+      return parsed;
+    }
+  } catch {
+    // Fallback to form definition below.
+  }
+  return null;
+}
+
 export async function getFormDefinitionV2(
   deps: Deps,
   orgId: string,
@@ -83,22 +107,23 @@ export async function getFormDefinitionV2(
   const draftVersion = form.draftVersion ?? 1;
   const publishedVersion = form.publishedVersion ?? 0;
 
-  if (which === "published" && publishedVersion > 0) {
-    const pubRow = await deps.db
-      .select()
-      .from(formVersions)
-      .where(and(eq(formVersions.formId, form.id), eq(formVersions.orgId, orgId), eq(formVersions.version, publishedVersion)))
-      .get();
-    if (pubRow) {
-      try {
-        const parsed = JSON.parse(pubRow.definitionJson) as FormDefinitionV2;
-        if (parsed && parsed.schemaVersion === 2) {
-          return { form, definition: parsed, draftVersion, publishedVersion };
-        }
-      } catch {
-        // Fallback to form definition below.
-      }
+  if (which === "published") {
+    if (publishedVersion > 0) {
+      const pubDef = await loadVersionDefinition(deps, orgId, form.id, publishedVersion);
+      if (pubDef) return { form, definition: pubDef, draftVersion, publishedVersion };
     }
+    return {
+      form,
+      definition: parseDefinitionFromForm(form),
+      draftVersion,
+      publishedVersion,
+    };
+  }
+
+  // Default / "draft": prefer the latest draft snapshot row before falling back to form.definitionV2.
+  const draftDef = await loadVersionDefinition(deps, orgId, form.id, draftVersion);
+  if (draftDef) {
+    return { form, definition: draftDef, draftVersion, publishedVersion };
   }
 
   return {
@@ -133,25 +158,31 @@ export async function saveFormDraftV2(
   const now = deps.now();
   const highest = await maxStoredVersion(deps, form.id);
   const nextDraftVersion = Math.max(currentDraftVersion, highest) + 1;
-  const legacyFields = definitionV2ToLegacyFields(definition);
   const defJson = JSON.stringify(definition);
-  const actionsJson = JSON.stringify(definition.actions ?? []);
-  const nextName = definition.title?.trim() ? definition.title.trim().slice(0, 120) : form.name;
-  const nextDesc = definition.description !== undefined ? definition.description.slice(0, 2000) : form.description;
+  const hasPublished = (form.publishedVersion ?? 0) > 0;
+
+  const formPatch: Partial<typeof forms.$inferInsert> = hasPublished
+    ? {
+        // Keep live published definitionV2, fields, actionsJson, name, and description untouched until publishFormV2.
+        draftVersion: nextDraftVersion,
+        updatedAt: now,
+        version: form.version + 1,
+      }
+    : {
+        name: definition.title?.trim() ? definition.title.trim().slice(0, 120) : form.name,
+        description: definition.description !== undefined ? definition.description.slice(0, 2000) : form.description,
+        definitionV2: defJson,
+        fields: JSON.stringify(definitionV2ToLegacyFields(definition)),
+        draftVersion: nextDraftVersion,
+        actionsJson: JSON.stringify(definition.actions ?? []),
+        webmcpEnabled: Boolean(definition.settings?.enableWebMcp),
+        updatedAt: now,
+        version: form.version + 1,
+      };
 
   const updated = await deps.db
     .update(forms)
-    .set({
-      name: nextName,
-      description: nextDesc,
-      definitionV2: defJson,
-      fields: JSON.stringify(legacyFields),
-      draftVersion: nextDraftVersion,
-      actionsJson,
-      webmcpEnabled: Boolean(definition.settings?.enableWebMcp),
-      updatedAt: now,
-      version: form.version + 1,
-    })
+    .set(formPatch)
     .where(and(eq(forms.id, form.id), eq(forms.draftVersion, currentDraftVersion)))
     .returning({ id: forms.id });
 
@@ -188,22 +219,23 @@ export async function publishFormV2(
   formId: string,
 ): Promise<{ publishedVersion: number; versionId: string }> {
   assertWritable(actor);
-  const form = await loadActiveForm(deps, actor.orgId, formId);
+  const { form, definition, draftVersion } = await getFormDefinitionV2(deps, actor.orgId, formId, "draft");
   if (!canManageForm(actor, form.createdById)) {
     throw forbidden("Only workspace admins and the person who made this form can publish it.");
   }
 
-  const definition = parseDefinitionFromForm(form);
   const issues = validateDefinitionV2(definition, { forPublish: true });
   if (issues.length > 0) {
     throw badRequest(issues[0].message, { issues });
   }
 
   const now = deps.now();
-  const targetVersion = form.draftVersion ?? 1;
+  const targetVersion = draftVersion;
   const defJson = JSON.stringify(definition);
   const legacyFields = definitionV2ToLegacyFields(definition);
   const actionsJson = JSON.stringify(definition.actions ?? []);
+  const nextName = definition.title?.trim() ? definition.title.trim().slice(0, 120) : form.name;
+  const nextDesc = definition.description !== undefined ? definition.description.slice(0, 2000) : form.description;
 
   // Mark any previously published snapshots as archived.
   await deps.db
@@ -241,6 +273,8 @@ export async function publishFormV2(
   await deps.db
     .update(forms)
     .set({
+      name: nextName,
+      description: nextDesc,
       publishedVersion: targetVersion,
       definitionV2: defJson,
       fields: JSON.stringify(legacyFields),
@@ -322,19 +356,28 @@ export async function restoreFormVersion(
     createdAt: now,
   });
 
+  const hasPublished = (form.publishedVersion ?? 0) > 0;
   await deps.db
     .update(forms)
-    .set({
-      name: definition.title?.trim() ? definition.title.trim().slice(0, 120) : form.name,
-      description: definition.description !== undefined ? definition.description.slice(0, 2000) : form.description,
-      definitionV2: snap.definitionJson,
-      fields: JSON.stringify(legacyFields),
-      draftVersion: nextDraftVersion,
-      actionsJson: JSON.stringify(definition.actions ?? []),
-      webmcpEnabled: Boolean(definition.settings?.enableWebMcp),
-      updatedAt: now,
-      version: form.version + 1,
-    })
+    .set(
+      hasPublished
+        ? {
+            draftVersion: nextDraftVersion,
+            updatedAt: now,
+            version: form.version + 1,
+          }
+        : {
+            name: definition.title?.trim() ? definition.title.trim().slice(0, 120) : form.name,
+            description: definition.description !== undefined ? definition.description.slice(0, 2000) : form.description,
+            definitionV2: snap.definitionJson,
+            fields: JSON.stringify(legacyFields),
+            draftVersion: nextDraftVersion,
+            actionsJson: JSON.stringify(definition.actions ?? []),
+            webmcpEnabled: Boolean(definition.settings?.enableWebMcp),
+            updatedAt: now,
+            version: form.version + 1,
+          },
+    )
     .where(eq(forms.id, form.id));
 
   await recordWrite(deps, actor, {

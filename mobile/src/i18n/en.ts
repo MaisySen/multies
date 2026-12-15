@@ -127,6 +127,7 @@ export const en: Bundle = {
   "m.billing.renews_monthly_on": "Renews monthly on {date}",
   "m.billing.renews_yearly_on": "Renews yearly on {date}",
   "m.billing.sent_today": "Sent today",
+  "m.billing.form_submissions": "Form submissions",
   "m.billing.storage": "Storage",
   "m.billing.title": "Plan and usage",
   "m.billing.trial_until": "Trial until {date}",

@@ -157,6 +157,10 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="doc/share/[id]" options={{ presentation: "modal", title: "Share" }} />
         <Stack.Screen name="contacts" options={{ headerLargeTitle: false, title: "Contacts" }} />
         <Stack.Screen name="contact/[id]" options={{ headerLargeTitle: false, title: "Contact" }} />
+        <Stack.Screen name="leads" options={{ headerLargeTitle: false, title: "Leads" }} />
+        <Stack.Screen name="leads-actions" options={{ headerLargeTitle: false, title: "Actions" }} />
+        <Stack.Screen name="leads-content" options={{ headerLargeTitle: false, title: "Content Library" }} />
+        <Stack.Screen name="leads-team" options={{ headerLargeTitle: false, title: "Team Speed-to-Lead" }} />
         <Stack.Screen name="visits" options={{ headerLargeTitle: false, title: "Visits" }} />
         <Stack.Screen name="mail-merge" options={{ headerLargeTitle: false, title: "Mail merge" }} />
         <Stack.Screen name="newsletter/[id]" options={{ headerLargeTitle: false, title: "Newsletter" }} />

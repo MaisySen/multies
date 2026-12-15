@@ -8,6 +8,9 @@
  * and backward-compatible conversion from legacy FormField[] forms.
  */
 import type { FormField } from "./form-logic";
+import { evaluateFormula, type FormulaContext } from "./form-formula";
+
+export { evaluateFormula, type FormulaContext };
 
 export const FORM_V2_BLOCK_TYPES = [
   // Screens & Flow (6)
@@ -106,6 +109,9 @@ export interface FormBlockV2 {
   required?: boolean;
   /** Group parent id for question_group children. */
   groupId?: string;
+  /** Optional multi-column document layout grouping and span. */
+  columnGroupId?: string;
+  columnSpan?: 1 | 2;
   /** Options for select, multiselect, picture_choice, ranking. */
   options?: ChoiceOption[];
   allowOther?: boolean;
@@ -117,6 +123,15 @@ export interface FormBlockV2 {
   min?: number;
   max?: number;
   step?: number;
+  /** Text / textarea character limits. */
+  minLength?: number;
+  maxLength?: number;
+  /** Multiselect selection count limits. */
+  minSelections?: number;
+  maxSelections?: number;
+  /** Date range bounds (YYYY-MM-DD). */
+  minDate?: string;
+  maxDate?: string;
   currency?: string;
   scaleLowLabel?: string;
   scaleMidLabel?: string;
@@ -130,7 +145,9 @@ export interface FormBlockV2 {
   /** File upload constraints. */
   maxFiles?: number;
   maxFileMb?: number;
+  maxFileSizeMb?: number;
   acceptMime?: string[];
+  acceptedFileTypes?: string;
   /** Media / heading / welcome / end settings. */
   headingLevel?: 1 | 2 | 3;
   mediaUrl?: string;
@@ -225,6 +242,11 @@ export interface ThemeV2 {
   fontFamily?: string;
   borderRadiusPx?: number;
   backdropImageUrl?: string;
+  coverImageUrl?: string;
+  coverHeightPx?: number;
+  logoUrl?: string;
+  buttonStyle?: "solid" | "pill" | "outline";
+  buttonAlign?: "start" | "center" | "full";
   customCss?: string;
 }
 
@@ -271,6 +293,17 @@ export interface FormSettingsV2 {
   showMultiesBranding: boolean;
   defaultCurrency: string;
   emailFromName?: string;
+  allowIndexing?: boolean;
+  preventDuplicates?: boolean;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
+  faviconUrl?: string;
+  password?: string | null;
+  closeAt?: string | null;
+  maxSubmissions?: number | null;
+  closedMessage?: string;
+  submitButtonText?: string;
 }
 
 export const DEFAULT_SETTINGS_V2: FormSettingsV2 = {
@@ -722,6 +755,17 @@ export function evaluateFormGraph(
     else visibleBlockIds.push(b.id);
   }
 
+  // Evaluate visible calculated blocks via the safe arithmetic formula engine
+  const visibleCalcSet = new Set(visibleBlockIds);
+  for (const b of def.blocks) {
+    if (b.type !== "calculated" || !visibleCalcSet.has(b.id) || !b.formula?.trim()) continue;
+    const computed = evaluateFormula(b.formula, { variables, answers, blocks: def.blocks });
+    if (computed !== null) {
+      const targetVar = b.variableName?.trim() || b.id;
+      variables[targetVar] = computed;
+    }
+  }
+
   // Resolve outcome (explicit rule wins, else score band)
   let outcome: OutcomeRuleV2 | null = null;
   if (outcomeId) {
@@ -766,6 +810,32 @@ export function evaluateFormGraph(
           errors[b.id] = "Enter a valid email address.";
         } else if (b.type === "url" && !/^https?:\/\/[^\s]+$/i.test(String(val).trim())) {
           errors[b.id] = "Enter a valid http(s) URL.";
+        } else if (b.type === "text" || b.type === "textarea") {
+          const len = String(val).trim().length;
+          if (typeof b.minLength === "number" && b.minLength > 0 && len < b.minLength) {
+            errors[b.id] = `Enter at least ${b.minLength} characters.`;
+          } else if (typeof b.maxLength === "number" && b.maxLength > 0 && len > b.maxLength) {
+            errors[b.id] = `Keep your answer under ${b.maxLength} characters.`;
+          }
+        } else if (b.type === "multiselect") {
+          const count = Array.isArray(val) ? val.filter((x) => String(x).trim() !== "").length : 1;
+          if (typeof b.minSelections === "number" && b.minSelections > 0 && count < b.minSelections) {
+            errors[b.id] = `Select at least ${b.minSelections} options.`;
+          } else if (typeof b.maxSelections === "number" && b.maxSelections > 0 && count > b.maxSelections) {
+            errors[b.id] = `Select at most ${b.maxSelections} options.`;
+          }
+        } else if (b.type === "date") {
+          const dateStr = String(val).trim().slice(0, 10);
+          if (b.minDate && /^\d{4}-\d{2}-\d{2}$/.test(b.minDate) && dateStr < b.minDate) {
+            errors[b.id] = `Date must be on or after ${b.minDate}.`;
+          } else if (b.maxDate && /^\d{4}-\d{2}-\d{2}$/.test(b.maxDate) && dateStr > b.maxDate) {
+            errors[b.id] = `Date must be on or before ${b.maxDate}.`;
+          }
+        } else if (b.type === "file") {
+          const fileCount = Array.isArray(val) ? val.length : String(val).split(",").filter(Boolean).length;
+          if (typeof b.maxFiles === "number" && b.maxFiles > 0 && fileCount > b.maxFiles) {
+            errors[b.id] = `Upload at most ${b.maxFiles} ${b.maxFiles === 1 ? "file" : "files"}.`;
+          }
         } else if ((b.type === "number" || b.type === "currency") && toNum(val) === null) {
           errors[b.id] = "Enter a valid number.";
         } else if ((b.type === "number" || b.type === "currency") && toNum(val) !== null) {

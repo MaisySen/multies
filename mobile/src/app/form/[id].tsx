@@ -10,6 +10,8 @@ import { ListHeader, Problem, ScreenHeader } from "@/components/m3-ui";
 import { useFormResponses } from "@/lib/m3-queries";
 import { responsePreview } from "@/lib/m3";
 import { shareContent } from "@/lib/quick-actions";
+import { openInApp } from "@/lib/web-open";
+import { API_BASE } from "@/config";
 import { timeAgo } from "@/lib/format";
 import { colors, font, radius, space } from "@/theme";
 
@@ -28,7 +30,18 @@ export default function FormResponsesScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="form-screen">{header}
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.md }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); }} tintColor={colors.muted} />}>
-        <View style={{ paddingTop: space.md }}>{share}</View>
+        <View style={{ paddingTop: space.md, gap: space.sm }}>
+          {share}
+          {id ? (
+            <Button
+              label="Edit in Forms Studio"
+              icon="external-link"
+              variant="ghost"
+              onPress={() => { void openInApp(`${API_BASE}/app/forms/${encodeURIComponent(id)}/edit`); }}
+              testID="form-edit-studio"
+            />
+          ) : null}
+        </View>
         {!d.responses.length ? <EmptyState icon="inbox" title="No responses yet" body="Responses show here as soon as someone sends the form." /> : (
           <>
             <ListHeader title="Responses" right={`${d.total}`} />

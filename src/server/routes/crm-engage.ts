@@ -3,6 +3,9 @@
  *   Authenticated, mounted at /api/crm/engage:
  *     GET    /sequences
  *     POST   /sequences
+ *     PATCH  /sequences/:id
+ *     DELETE /sequences/:id
+ *     GET    /sequences/:id/enrollments
  *     POST   /sequences/:id/pause
  *     POST   /sequences/:id/resume
  *     POST   /sequences/:id/enroll
@@ -13,12 +16,18 @@
  *     GET    /actions
  *     GET    /folders
  *     POST   /folders
+ *     PATCH  /folders/:id
+ *     DELETE /folders/:id
  *     GET    /templates
  *     POST   /templates
+ *     PATCH  /templates/:id
  *     DELETE /templates/:id
  *     GET    /assets
  *     POST   /assets
+ *     POST   /assets/upload
+ *     PATCH  /assets/:id
  *     DELETE /assets/:id
+ *     GET    /assets/:id/analytics
  *     POST   /tracked-links
  *     GET    /contacts/:contactId/tracked-views
  *     POST   /outreach/send
@@ -34,6 +43,7 @@
  *   Public tracked content viewer & dwell beacon, mounted at /api/public/t:
  *     GET    /:token
  *     HEAD   /:token
+ *     GET    /:token/file
  *     POST   /:token/beacon
  */
 import { Hono } from "hono";
@@ -58,28 +68,38 @@ import {
 import {
   completeEnrollmentStep,
   createSequence,
+  deleteSequence,
   enrollContactInSequence,
   listDueActions,
+  listSequenceEnrollments,
   listSequences,
   pauseEnrollment,
   pauseSequence,
   resumeEnrollment,
   resumeSequence,
   stopSequencesOnReply,
+  updateSequence,
 } from "../services/crm/sequences";
 import {
   createContentFolder,
   createMessageTemplate,
   createTrackedAsset,
   createTrackedLink,
+  deleteContentFolder,
   deleteMessageTemplate,
   deleteTrackedAsset,
   getContactTrackedViewsSummary,
+  getTrackedAssetAnalytics,
   listContentFolders,
   listMessageTemplates,
   listTrackedAssets,
   openTrackedLink,
+  openTrackedLinkFile,
   recordPageDwellBeacon,
+  updateContentFolder,
+  updateMessageTemplate,
+  updateTrackedAsset,
+  uploadTrackedAssetFile,
   type MessageTemplateChannel,
   type TrackedAssetKind,
 } from "../services/crm/tracked-content";
@@ -119,6 +139,16 @@ const CreateSequenceBody = z.object({
   steps: z.array(SequenceStepSchema).max(50).default([]),
 });
 
+const UpdateSequenceBody = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
+  description: z.string().max(1000).optional(),
+  stopOnReply: z.boolean().optional(),
+  timezone: z.string().trim().min(1).max(80).optional(),
+  businessHours: WorkingHoursSchema.nullable().optional(),
+  steps: z.array(SequenceStepSchema).max(50).optional(),
+  status: z.enum(["active", "paused", "archived"]).optional(),
+});
+
 const EnrollBody = z.object({
   contactId: z.string().trim().min(1).max(80),
 });
@@ -132,6 +162,11 @@ const FolderBody = z.object({
   kind: z.string().trim().max(40).optional(),
 });
 
+const UpdateFolderBody = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  kind: z.string().trim().max(40).optional(),
+});
+
 const TemplateBody = z.object({
   folderId: z.string().max(80).nullable().optional(),
   title: z.string().trim().min(1).max(160),
@@ -140,10 +175,30 @@ const TemplateBody = z.object({
   body: z.string().max(20_000).default(""),
 });
 
+const UpdateTemplateBody = z.object({
+  folderId: z.string().max(80).nullable().optional(),
+  title: z.string().trim().min(1).max(160).optional(),
+  channel: z.enum(["whatsapp", "email", "sms", "call"]).optional(),
+  subject: z.string().max(300).optional(),
+  body: z.string().max(20_000).optional(),
+});
+
 const AssetBody = z.object({
   folderId: z.string().max(80).nullable().optional(),
   kind: z.enum(["pdf", "page", "link"]),
   title: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).optional(),
+  fileKey: z.string().max(500).nullable().optional(),
+  fileName: z.string().max(260).nullable().optional(),
+  mimeType: z.string().max(120).nullable().optional(),
+  pageCount: z.number().int().min(1).max(5000).nullable().optional(),
+  pageBlocks: z.array(z.record(z.string(), z.unknown())).max(200).nullable().optional(),
+  externalUrl: z.string().max(2000).nullable().optional(),
+});
+
+const UpdateAssetBody = z.object({
+  folderId: z.string().max(80).nullable().optional(),
+  title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(2000).optional(),
   fileKey: z.string().max(500).nullable().optional(),
   fileName: z.string().max(260).nullable().optional(),
@@ -225,327 +280,449 @@ const TEMPLATE_CHANNELS = new Set<MessageTemplateChannel>([
 
 const ASSET_KINDS = new Set<TrackedAssetKind>(["pdf", "page", "link"]);
 
-export function crmEngageRoutes() {
-  return new Hono<AppEnv>()
-    .use("*", requireAuth)
-    .use("*", async (c, next) => {
-      if (!flagOnNow(c, "crmLeadsV2")) throw notFound("Page");
-      await next();
-    })
-    // Sequences
-    .get("/sequences", async (c) => {
-      const sequences = await listSequences(c.var.deps, c.var.auth.orgId);
-      return c.json({ sequences });
-    })
-    .post("/sequences", async (c) => {
-      const body = await parseBody(c, CreateSequenceBody);
-      const created = await createSequence(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        createdBy: c.var.auth.userId,
-        ...body,
-      });
-      return c.json(created, 201);
-    })
-    .post("/sequences/:id/pause", async (c) => {
-      const res = await pauseSequence(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
-    })
-    .post("/sequences/:id/resume", async (c) => {
-      const res = await resumeSequence(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
-    })
-    .post("/sequences/:id/enroll", async (c) => {
-      const body = await parseBody(c, EnrollBody);
-      const res = await enrollContactInSequence(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        sequenceId: c.req.param("id"),
-        contactId: body.contactId,
-        enrolledBy: c.var.auth.userId,
-      });
-      return c.json(res, 201);
-    })
-    .post("/enrollments/:id/pause", async (c) => {
-      const res = await pauseEnrollment(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
-    })
-    .post("/enrollments/:id/resume", async (c) => {
-      const res = await resumeEnrollment(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
-    })
-    .post("/enrollments/:id/complete", async (c) => {
-      const res = await completeEnrollmentStep(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-        c.var.auth.userId,
-      );
-      return c.json(res);
-    })
-    .post("/contacts/:contactId/reply-stop", async (c) => {
-      const body = await parseBody(c, ReplyStopBody);
-      const res = await stopSequencesOnReply(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("contactId"),
-        body.channel,
-      );
-      return c.json(res);
-    })
-    .get("/actions", async (c) => {
-      const mine = c.req.query("mine") === "1" || c.req.query("mine") === "true";
-      const explicitUserId = c.req.query("userId")?.trim() || undefined;
-      const userId = mine ? c.var.auth.userId : explicitUserId;
-      const actions = await listDueActions(c.var.deps, c.var.auth.orgId, {
-        userId,
-      });
-      return c.json(actions);
-    })
-    // Content Library
-    .get("/folders", async (c) => {
-      const folders = await listContentFolders(c.var.deps, c.var.auth.orgId);
-      return c.json({ folders });
-    })
-    .post("/folders", async (c) => {
-      const body = await parseBody(c, FolderBody);
-      const created = await createContentFolder(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        ...body,
-      });
-      return c.json(created, 201);
-    })
-    .get("/templates", async (c) => {
-      const rawChannel = c.req.query("channel");
-      const channel =
-        rawChannel && TEMPLATE_CHANNELS.has(rawChannel as MessageTemplateChannel)
-          ? (rawChannel as MessageTemplateChannel)
-          : undefined;
-      const folderId = c.req.query("folderId")?.trim() || undefined;
-      const templates = await listMessageTemplates(c.var.deps, c.var.auth.orgId, {
-        channel,
-        folderId,
-      });
-      return c.json({ templates });
-    })
-    .post("/templates", async (c) => {
-      const body = await parseBody(c, TemplateBody);
-      const created = await createMessageTemplate(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        createdBy: c.var.auth.userId,
-        ...body,
-      });
-      return c.json(created, 201);
-    })
-    .delete("/templates/:id", async (c) => {
-      const res = await deleteMessageTemplate(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
-    })
-    .get("/assets", async (c) => {
-      const rawKind = c.req.query("kind");
-      const kind =
-        rawKind && ASSET_KINDS.has(rawKind as TrackedAssetKind)
-          ? (rawKind as TrackedAssetKind)
-          : undefined;
-      const assets = await listTrackedAssets(c.var.deps, c.var.auth.orgId, kind);
-      return c.json({ assets });
-    })
-    .post("/assets", async (c) => {
-      const body = await parseBody(c, AssetBody);
-      const created = await createTrackedAsset(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        createdBy: c.var.auth.userId,
-        ...body,
-      });
-      return c.json(created, 201);
-    })
-    .delete("/assets/:id", async (c) => {
-      const res = await deleteTrackedAsset(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
-    })
-    .post("/tracked-links", async (c) => {
-      const body = await parseBody(c, TrackedLinkBody);
-      const link = await createTrackedLink(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        assetId: body.assetId,
-        contactId: body.contactId,
-        createdBy: c.var.auth.userId,
-      });
-      const baseUrl = (c.var.deps.config.appUrl || "http://localhost").replace(
-        /\/$/,
-        "",
-      );
-      return c.json({ ...link, url: `${baseUrl}${link.path}` }, 201);
-    })
-    .get("/contacts/:contactId/tracked-views", async (c) => {
-      const views = await getContactTrackedViewsSummary(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("contactId"),
-      );
-      return c.json({ views });
-    })
-    // Outreach & Dialer
-    .post("/outreach/send", async (c) => {
-      const body = await parseBody(c, OutreachSendBody);
-      const result = await sendOmnichannelOutreach(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        requestId: body.requestId,
-        contactId: body.contactId,
-        channel: body.channel,
-        body: body.body,
-        subject: body.subject,
-        senderUserId: c.var.auth.userId,
-        senderName: body.senderName ?? c.var.auth.name,
-        assetId: body.assetId,
-        humanInitiated: body.humanInitiated,
-      });
-      return c.json(result, result.duplicate ? 200 : 201);
-    })
-    .post("/outreach/call-log", async (c) => {
-      const body = await parseBody(c, CallLogBody);
-      const followUpAt =
-        body.followUpAt === undefined
-          ? undefined
-          : body.followUpAt === null
-            ? null
-            : new Date(body.followUpAt);
-      const result = await logCallOutcome(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        contactId: body.contactId,
-        userId: c.var.auth.userId,
-        outcome: body.outcome,
-        durationSec: body.durationSec,
-        notes: body.notes,
-        followUpAt,
-      });
-      return c.json(result, 201);
-    })
-    .post("/dialer/sessions", async (c) => {
-      const body = await parseBody(c, CreateDialerBody);
-      const view = await createDialerSession(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        userId: c.var.auth.userId,
-        name: body.name,
-        channel: body.channel,
-        templateId: body.templateId,
-        contactIds: body.contactIds,
-      });
-      return c.json(view, 201);
-    })
-    .get("/dialer/sessions/:id", async (c) => {
-      const view = await getDialerSession(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(view);
-    })
-    .post("/dialer/sessions/:id/advance", async (c) => {
-      const body = await parseBody(c, AdvanceDialerBody);
-      const view = await advanceDialerSession(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        sessionId: c.req.param("id"),
-        userId: c.var.auth.userId,
-        contactId: body.contactId,
-        outcome: body.outcome,
-        notes: body.notes,
-      });
-      return c.json(view);
-    })
-    // AI SDR Co-Pilot
-    .post("/ai-drafts/generate", async (c) => {
-      const body = await parseBody(c, GenerateAiDraftBody);
-      const draft = await generateLeadAiDraft(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        contactId: body.contactId,
-        channel: body.channel,
-        context: body.context,
-        suggestedAssetId: body.suggestedAssetId,
-        suggestedSlots: body.suggestedSlots,
-      });
-      return c.json({ draft }, 201);
-    })
-    .get("/ai-drafts", async (c) => {
-      const contactId = c.req.query("contactId")?.trim() || undefined;
-      const drafts = await listPendingAiDrafts(
-        c.var.deps,
-        c.var.auth.orgId,
-        contactId,
-      );
-      return c.json({ drafts });
-    })
-    .post("/ai-drafts/:id/approve", async (c) => {
-      const body = await parseBody(c, ApproveAiDraftBody);
-      const res = await approveAndSendAiDraft(c.var.deps, {
-        orgId: c.var.auth.orgId,
-        draftId: c.req.param("id"),
-        approverUserId: c.var.auth.userId,
-        approverName: body.approverName ?? c.var.auth.name,
-        editedBody: body.editedBody,
-      });
-      return c.json(res);
-    })
-    .post("/ai-drafts/:id/dismiss", async (c) => {
-      const res = await dismissAiDraft(
-        c.var.deps,
-        c.var.auth.orgId,
-        c.req.param("id"),
-      );
-      return c.json(res);
+export function crmEngageRoutes(): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  app.use("*", requireAuth);
+  app.use("*", async (c, next) => {
+    if (!flagOnNow(c, "crmLeadsV2")) throw notFound("Page");
+    await next();
+  });
+
+  // Sequences
+  app.get("/sequences", async (c) => {
+    const sequences = await listSequences(c.var.deps, c.var.auth.orgId);
+    return c.json({ sequences });
+  });
+  app.post("/sequences", async (c) => {
+    const body = await parseBody(c, CreateSequenceBody);
+    const created = await createSequence(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      createdBy: c.var.auth.userId,
+      ...body,
     });
+    return c.json(created, 201);
+  });
+  app.patch("/sequences/:id", async (c) => {
+    const body = await parseBody(c, UpdateSequenceBody);
+    const sequence = await updateSequence(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      body,
+    );
+    return c.json({ sequence });
+  });
+  app.delete("/sequences/:id", async (c) => {
+    const res = await deleteSequence(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.get("/sequences/:id/enrollments", async (c) => {
+    const res = await listSequenceEnrollments(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/sequences/:id/pause", async (c) => {
+    const res = await pauseSequence(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/sequences/:id/resume", async (c) => {
+    const res = await resumeSequence(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/sequences/:id/enroll", async (c) => {
+    const body = await parseBody(c, EnrollBody);
+    const res = await enrollContactInSequence(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      sequenceId: c.req.param("id"),
+      contactId: body.contactId,
+      enrolledBy: c.var.auth.userId,
+    });
+    return c.json(res, 201);
+  });
+  app.post("/enrollments/:id/pause", async (c) => {
+    const res = await pauseEnrollment(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/enrollments/:id/resume", async (c) => {
+    const res = await resumeEnrollment(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/enrollments/:id/complete", async (c) => {
+    const res = await completeEnrollmentStep(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      c.var.auth.userId,
+    );
+    return c.json(res);
+  });
+  app.post("/contacts/:contactId/reply-stop", async (c) => {
+    const body = await parseBody(c, ReplyStopBody);
+    const res = await stopSequencesOnReply(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("contactId"),
+      body.channel,
+    );
+    return c.json(res);
+  });
+  app.get("/actions", async (c) => {
+    const mine = c.req.query("mine") === "1" || c.req.query("mine") === "true";
+    const explicitUserId = c.req.query("userId")?.trim() || undefined;
+    const userId = mine ? c.var.auth.userId : explicitUserId;
+    const actions = await listDueActions(c.var.deps, c.var.auth.orgId, {
+      userId,
+    });
+    return c.json(actions);
+  });
+
+  // Content Library
+  app.get("/folders", async (c) => {
+    const folders = await listContentFolders(c.var.deps, c.var.auth.orgId);
+    return c.json({ folders });
+  });
+  app.post("/folders", async (c) => {
+    const body = await parseBody(c, FolderBody);
+    const created = await createContentFolder(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      ...body,
+    });
+    return c.json(created, 201);
+  });
+  app.patch("/folders/:id", async (c) => {
+    const body = await parseBody(c, UpdateFolderBody);
+    const folder = await updateContentFolder(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      body,
+    );
+    return c.json({ folder });
+  });
+  app.delete("/folders/:id", async (c) => {
+    const res = await deleteContentFolder(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.get("/templates", async (c) => {
+    const rawChannel = c.req.query("channel");
+    const channel =
+      rawChannel && TEMPLATE_CHANNELS.has(rawChannel as MessageTemplateChannel)
+        ? (rawChannel as MessageTemplateChannel)
+        : undefined;
+    const folderId = c.req.query("folderId")?.trim() || undefined;
+    const templates = await listMessageTemplates(c.var.deps, c.var.auth.orgId, {
+      channel,
+      folderId,
+    });
+    return c.json({ templates });
+  });
+  app.post("/templates", async (c) => {
+    const body = await parseBody(c, TemplateBody);
+    const created = await createMessageTemplate(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      createdBy: c.var.auth.userId,
+      ...body,
+    });
+    return c.json(created, 201);
+  });
+  app.patch("/templates/:id", async (c) => {
+    const body = await parseBody(c, UpdateTemplateBody);
+    const template = await updateMessageTemplate(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      body,
+    );
+    return c.json({ template });
+  });
+  app.delete("/templates/:id", async (c) => {
+    const res = await deleteMessageTemplate(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.get("/assets", async (c) => {
+    const rawKind = c.req.query("kind");
+    const kind =
+      rawKind && ASSET_KINDS.has(rawKind as TrackedAssetKind)
+        ? (rawKind as TrackedAssetKind)
+        : undefined;
+    const assets = await listTrackedAssets(c.var.deps, c.var.auth.orgId, kind);
+    return c.json({ assets });
+  });
+  app.post("/assets/upload", async (c) => {
+    const contentType = (c.req.header("content-type") ?? "").toLowerCase();
+    let bytes: Uint8Array;
+    let fileName = c.req.header("x-file-name") ?? "document";
+    let mimeType: string | null = c.req.header("content-type") ?? null;
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await c.req.formData();
+      const fileEntry = formData.get("file");
+      if (!fileEntry || typeof fileEntry === "string") {
+        return c.json(
+          { error: { code: "bad_request", message: "A file field is required." } },
+          400,
+        );
+      }
+      bytes = new Uint8Array(await fileEntry.arrayBuffer());
+      fileName = fileEntry.name || fileName;
+      mimeType = fileEntry.type || null;
+    } else {
+      bytes = new Uint8Array(await c.req.arrayBuffer());
+    }
+
+    const uploaded = await uploadTrackedAssetFile(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      fileName,
+      mimeType,
+      bytes,
+    });
+    return c.json(uploaded, 201);
+  });
+  app.post("/assets", async (c) => {
+    const body = await parseBody(c, AssetBody);
+    const created = await createTrackedAsset(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      createdBy: c.var.auth.userId,
+      ...body,
+    });
+    return c.json(created, 201);
+  });
+  app.patch("/assets/:id", async (c) => {
+    const body = await parseBody(c, UpdateAssetBody);
+    const asset = await updateTrackedAsset(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+      body,
+    );
+    return c.json({ asset });
+  });
+  app.get("/assets/:id/analytics", async (c) => {
+    const analytics = await getTrackedAssetAnalytics(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(analytics);
+  });
+  app.delete("/assets/:id", async (c) => {
+    const res = await deleteTrackedAsset(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+  app.post("/tracked-links", async (c) => {
+    const body = await parseBody(c, TrackedLinkBody);
+    const link = await createTrackedLink(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      assetId: body.assetId,
+      contactId: body.contactId,
+      createdBy: c.var.auth.userId,
+    });
+    const baseUrl = (c.var.deps.config.appUrl || "http://localhost").replace(
+      /\/$/,
+      "",
+    );
+    return c.json({ ...link, url: `${baseUrl}${link.path}` }, 201);
+  });
+  app.get("/contacts/:contactId/tracked-views", async (c) => {
+    const views = await getContactTrackedViewsSummary(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("contactId"),
+    );
+    return c.json({ views });
+  });
+
+  // Outreach & Dialer
+  app.post("/outreach/send", async (c) => {
+    const body = await parseBody(c, OutreachSendBody);
+    const result = await sendOmnichannelOutreach(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      requestId: body.requestId,
+      contactId: body.contactId,
+      channel: body.channel,
+      body: body.body,
+      subject: body.subject,
+      senderUserId: c.var.auth.userId,
+      senderName: body.senderName ?? c.var.auth.name,
+      assetId: body.assetId,
+      humanInitiated: body.humanInitiated,
+    });
+    return c.json(result, result.duplicate ? 200 : 201);
+  });
+  app.post("/outreach/call-log", async (c) => {
+    const body = await parseBody(c, CallLogBody);
+    const followUpAt =
+      body.followUpAt === undefined
+        ? undefined
+        : body.followUpAt === null
+          ? null
+          : new Date(body.followUpAt);
+    const result = await logCallOutcome(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      contactId: body.contactId,
+      userId: c.var.auth.userId,
+      outcome: body.outcome,
+      durationSec: body.durationSec,
+      notes: body.notes,
+      followUpAt,
+    });
+    return c.json(result, 201);
+  });
+  app.post("/dialer/sessions", async (c) => {
+    const body = await parseBody(c, CreateDialerBody);
+    const view = await createDialerSession(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      userId: c.var.auth.userId,
+      name: body.name,
+      channel: body.channel,
+      templateId: body.templateId,
+      contactIds: body.contactIds,
+    });
+    return c.json(view, 201);
+  });
+  app.get("/dialer/sessions/:id", async (c) => {
+    const view = await getDialerSession(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(view);
+  });
+  app.post("/dialer/sessions/:id/advance", async (c) => {
+    const body = await parseBody(c, AdvanceDialerBody);
+    const view = await advanceDialerSession(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      sessionId: c.req.param("id"),
+      userId: c.var.auth.userId,
+      contactId: body.contactId,
+      outcome: body.outcome,
+      notes: body.notes,
+    });
+    return c.json(view);
+  });
+
+  // AI SDR Co-Pilot
+  app.post("/ai-drafts/generate", async (c) => {
+    const body = await parseBody(c, GenerateAiDraftBody);
+    const draft = await generateLeadAiDraft(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      contactId: body.contactId,
+      channel: body.channel,
+      context: body.context,
+      suggestedAssetId: body.suggestedAssetId,
+      suggestedSlots: body.suggestedSlots,
+    });
+    return c.json({ draft }, 201);
+  });
+  app.get("/ai-drafts", async (c) => {
+    const contactId = c.req.query("contactId")?.trim() || undefined;
+    const drafts = await listPendingAiDrafts(
+      c.var.deps,
+      c.var.auth.orgId,
+      contactId,
+    );
+    return c.json({ drafts });
+  });
+  app.post("/ai-drafts/:id/approve", async (c) => {
+    const body = await parseBody(c, ApproveAiDraftBody);
+    const res = await approveAndSendAiDraft(c.var.deps, {
+      orgId: c.var.auth.orgId,
+      draftId: c.req.param("id"),
+      approverUserId: c.var.auth.userId,
+      approverName: body.approverName ?? c.var.auth.name,
+      editedBody: body.editedBody,
+    });
+    return c.json(res);
+  });
+  app.post("/ai-drafts/:id/dismiss", async (c) => {
+    const res = await dismissAiDraft(
+      c.var.deps,
+      c.var.auth.orgId,
+      c.req.param("id"),
+    );
+    return c.json(res);
+  });
+
+  return app;
 }
 
-export function crmTrackedPublicRoutes() {
-  return new Hono<AppEnv>()
-    .on(["GET", "HEAD"], "/:token", async (c) => {
-      const token = c.req.param("token");
-      const userAgent = c.req.header("user-agent") ?? undefined;
-      const sessionId = c.req.query("sessionId")?.trim() || undefined;
-      const result = await openTrackedLink(c.var.deps, {
-        token,
-        userAgent,
-        method: c.req.method,
-        sessionId,
-      });
-      if (c.req.method === "HEAD") {
-        return c.body(null, 200);
-      }
-      return c.json(result);
-    })
-    .post("/:token/beacon", async (c) => {
-      const token = c.req.param("token");
-      const body = await parseBody(c, BeaconBody);
-      const userAgent = c.req.header("user-agent") ?? undefined;
-      const result = await recordPageDwellBeacon(c.var.deps, {
-        token,
-        sessionId: body.sessionId,
-        page: body.page,
-        deltaMs: body.deltaMs,
-        userAgent,
-      });
-      return c.json(result);
+export function crmTrackedPublicRoutes(): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  app.on(["GET", "HEAD"], "/:token", async (c) => {
+    const token = c.req.param("token");
+    const userAgent = c.req.header("user-agent") ?? undefined;
+    const sessionId = c.req.query("sessionId")?.trim() || undefined;
+    const result = await openTrackedLink(c.var.deps, {
+      token,
+      userAgent,
+      method: c.req.method,
+      sessionId,
     });
+    if (c.req.method === "HEAD") {
+      return c.body(null, 200);
+    }
+    return c.json(result);
+  });
+  app.get("/:token/file", async (c) => {
+    const file = await openTrackedLinkFile(c.var.deps, c.req.param("token"));
+    const headers: Record<string, string> = {
+      "content-type": file.mimeType,
+      "content-disposition": `inline; filename="${file.fileName}"`,
+      "cache-control": "private, max-age=300",
+      "x-content-type-options": "nosniff",
+    };
+    if (file.size !== null) {
+      headers["content-length"] = String(file.size);
+    }
+    return new Response(file.stream, { status: 200, headers });
+  });
+  app.post("/:token/beacon", async (c) => {
+    const token = c.req.param("token");
+    const body = await parseBody(c, BeaconBody);
+    const userAgent = c.req.header("user-agent") ?? undefined;
+    const result = await recordPageDwellBeacon(c.var.deps, {
+      token,
+      sessionId: body.sessionId,
+      page: body.page,
+      deltaMs: body.deltaMs,
+      userAgent,
+    });
+    return c.json(result);
+  });
+  return app;
 }

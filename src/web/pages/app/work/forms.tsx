@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { useShield } from "@/web/lib/use-shield";
 import { FORM_TEMPLATES, pickHidden } from "@/shared/forms-plus";
@@ -9,7 +9,8 @@ import { FormPlusDialog } from "./forms-plus/settings-dialog";
 import { ReportsTab, useReportAccess } from "./reports-r112/reports-tab"; // R112
 import { ChatForm, RatingInput, type PublicFormData } from "./forms-plus/chat-form";
 import { replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowDown, IconArrowUp, IconClipboardList, IconExternalLink, IconPlus, IconSparkle, IconTrash } from "@/web/components/ui/icon";
+import { toast } from "sonner";
+import { IconArrowDown, IconArrowUp, IconClipboardList, IconCopy, IconExternalLink, IconPlus, IconRefresh, IconSearch, IconSparkle, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
@@ -32,6 +33,7 @@ import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { Td7Shell, Td7SaveResume, td7Access, td7Body } from "./forms-td7/public-td7"; // TD7
 import { Td7FormDialog, Td7Starter } from "./forms-td7/owner-td7"; // TD7
 import { UnifiedFormRenderer, type FormTranslationsMap } from "./forms/unified-renderer";
+import { FormTemplateGalleryModal } from "./forms/template-gallery";
 import type { FormDefinitionV2 } from "@/shared/form-engine-v2";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-work";
@@ -114,8 +116,22 @@ export function FormsPage() {
   );
 }
 
+const PINNED_FORMS_KEY = "multies.forms.pinned.v1";
+
+function loadPinnedFormIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PINNED_FORMS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "forms" | "calls" }) {
   useLang();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
   const role = me.data?.organization?.role;
@@ -123,6 +139,13 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const canManagePlus = (f: Form) => isAdmin || (!!f.createdById && f.createdById === me.data?.user.id);
   const q = useQuery({ queryKey: ["forms"], queryFn: () => api.get<{ forms: Form[]; turnstile: boolean }>("/forms") });
   const [editing, setEditing] = useState<Partial<Form> | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [viewMode, setViewMode] = useState<"active" | "trash">("active");
+  const [pinnedIds, setPinnedIds] = useState<string[]>(loadPinnedFormIds);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [trashingId, setTrashingId] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   // TD5: a mention links to /app/forms?form=<id>; open that form once the list is in.
   const [formParams] = useSearchParams();
   const linkedForm = formParams.get("form");
@@ -135,63 +158,246 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const v2On = !!cfg?.formsV2;
   const [entriesFor, setEntriesFor] = useState<Form | null>(null);
   const calls = kind === "calls";
-  const list = (q.data?.forms ?? []).filter((f) => (calls ? f.target === "review" : f.target !== "review"));
+  const trashQ = useQuery({
+    queryKey: ["forms-trash"],
+    enabled: v2On && !calls && viewMode === "trash",
+    queryFn: () => api.get<{ items: Array<{ id: string; name: string; deletedAt: string }> }>("/forms/trash"),
+  });
+  const pinnedSet = new Set(pinnedIds);
+  const togglePin = (id: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      try {
+        window.localStorage.setItem(PINNED_FORMS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+  const baseList = (q.data?.forms ?? []).filter((f) => (calls ? f.target === "review" : f.target !== "review"));
+  const cleanSearch = searchTerm.trim().toLowerCase();
+  const filteredBase = cleanSearch
+    ? baseList.filter((f) => f.name.toLowerCase().includes(cleanSearch) || (f.description ?? "").toLowerCase().includes(cleanSearch))
+    : baseList;
+  const list = [...filteredBase].sort((a, b) => Number(pinnedSet.has(b.id)) - Number(pinnedSet.has(a.id)));
+  const trashedItems = (trashQ.data?.items ?? []).filter((item) =>
+    !cleanSearch || item.name.toLowerCase().includes(cleanSearch),
+  );
   const newCall = () => setEditing({ name: "Call for submissions", target: "review", fields: DEFAULT_CALL_FIELDS as FormField[], successMessage: "Thanks, your entry is in. We'll be in touch." });
   const fromTemplate = (kindT: string) => {
     const t = FORM_TEMPLATES.find((x) => x.kind === kindT);
     setEditing(t ? { name: t.name, description: t.description, target: "task", fields: t.fields as FormField[], successMessage: t.successMessage } : { name: "", target: "task" });
   };
-  const refresh = () => qc.invalidateQueries({ queryKey: ["forms"] });
-  const toggle = async (f: Form) => { if (!isAdmin) return; try { await api.patch(`/forms/${f.id}`, { enabled: !f.enabled }); await refresh(); } catch (e) { showError(e as Error); } };
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["forms"] });
+    void qc.invalidateQueries({ queryKey: ["forms-trash"] });
+  };
+  const toggle = async (f: Form) => { if (!isAdmin) return; try { await api.patch(`/forms/${f.id}`, { enabled: !f.enabled }); refresh(); } catch (e) { showError(e as Error); } };
+  const duplicateForm = async (f: Form) => {
+    setDuplicatingId(f.id);
+    try {
+      await api.post(`/forms/${encodeURIComponent(f.id)}/v2/duplicate`, {});
+      toast.success(`Duplicated "${f.name}"`);
+      refresh();
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+  const trashForm = async (f: Form) => {
+    setTrashingId(f.id);
+    try {
+      await api.post(`/forms/${encodeURIComponent(f.id)}/v2/trash`, {});
+      toast.success(`Moved "${f.name}" to Trash`);
+      refresh();
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setTrashingId(null);
+    }
+  };
+  const restoreForm = async (id: string, name: string) => {
+    setRestoringId(id);
+    try {
+      await api.post(`/forms/${encodeURIComponent(id)}/v2/restore`, {});
+      toast.success(`Restored "${name}"`);
+      refresh();
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setRestoringId(null);
+    }
+  };
+  const openNewForm = () => {
+    if (v2On && !calls) setGalleryOpen(true);
+    else setEditing({ name: "", target: "task" });
+  };
   return (
     <div>
       {!plus ? (
         <PageHeader title={tr("forms.title")} description={tr("forms.description")}
-          actions={isAdmin ? <Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button> : undefined} />
+          actions={isAdmin ? <Button onClick={openNewForm} data-testid="new-form-btn"><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button> : undefined} />
       ) : isAdmin ? (
         <div className="mb-3 flex flex-wrap justify-end gap-2">
           {calls ? <Button onClick={newCall} data-testid="new-call"><IconPlus className="h-4 w-4" />{tr("forms.new_call")}</Button> : (
             <>
-              <Select aria-label={tr("forms.template_placeholder")} value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
-                <option value="">{tr("forms.template_placeholder")}</option>
-                {FORM_TEMPLATES.map((t) => <option key={t.kind} value={t.kind}>{t.name}</option>)}
-              </Select>
-              <Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button>
+              {!v2On && (
+                <Select aria-label={tr("forms.template_placeholder")} value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
+                  <option value="">{tr("forms.template_placeholder")}</option>
+                  {FORM_TEMPLATES.map((t) => <option key={t.kind} value={t.kind}>{t.name}</option>)}
+                </Select>
+              )}
+              <Button onClick={openNewForm} data-testid="new-form-btn"><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button>
             </>
           )}
         </div>
       ) : null}
-      {q.isPending ? <Skeleton className="h-40" /> : q.isError ? (
+      {!calls && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="relative min-w-[220px] flex-1 max-w-sm">
+            <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search forms..."
+              aria-label="Search forms"
+              className="h-8 pl-8 text-xs"
+              data-testid="forms-search-input"
+            />
+          </div>
+          {v2On && (
+            <div className="inline-flex rounded-lg bg-fill/75 p-0.5 text-xs" role="tablist" aria-label="Forms directory view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "active"}
+                onClick={() => setViewMode("active")}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${viewMode === "active" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg"}`}
+                data-testid="forms-view-active"
+              >
+                Active
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "trash"}
+                onClick={() => setViewMode("trash")}
+                className={`rounded-md px-3 py-1 font-medium transition-colors ${viewMode === "trash" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg"}`}
+                data-testid="forms-view-trash"
+              >
+                Trash
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {v2On && !calls && viewMode === "trash" ? (
+        trashQ.isPending ? <Skeleton className="h-32" /> : trashQ.isError ? (
+          <Card><LoadError onRetry={() => trashQ.refetch()} compact /></Card>
+        ) : trashedItems.length === 0 ? (
+          <Card><EmptyState icon={<IconTrash />} title="Trash is empty" body="Forms moved to Trash can be restored here for 90 days." /></Card>
+        ) : (
+          <Card className="divide-y divide-line overflow-hidden" data-testid="forms-trash-list">
+            {trashedItems.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <div className="text-[14.5px] font-semibold text-fg">{item.name}</div>
+                  <div className="mt-0.5 text-[12.5px] text-muted">Deleted {timeAgo(item.deletedAt)}</div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={restoringId === item.id}
+                  onClick={() => void restoreForm(item.id, item.name)}
+                  data-testid={`restore-form-${item.id}`}
+                >
+                  <IconRefresh className="h-3.5 w-3.5" />
+                  Restore
+                </Button>
+              </div>
+            ))}
+          </Card>
+        )
+      ) : q.isPending ? <Skeleton className="h-40" /> : q.isError ? (
         <Card><LoadError onRetry={() => q.refetch()} compact /></Card>
       ) : !list.length ? (
-        calls
+        cleanSearch ? (
+          <Card><EmptyState icon={<IconSearch />} title="No matching forms" body={`No forms matched "${searchTerm.trim()}".`} /></Card>
+        ) : calls
           ? <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_calls_title")} body={tr("forms.empty_calls_body")} action={isAdmin ? <Button onClick={newCall}>{tr("forms.start_call")}</Button> : undefined} /></Card>
-          : <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_forms_title")} body={tr("forms.empty_forms_body")} action={isAdmin ? <Button onClick={() => setEditing({ name: "Website enquiry", target: "task" })}>{tr("forms.make_enquiry")}</Button> : undefined} /></Card>
+          : <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_forms_title")} body={tr("forms.empty_forms_body")} action={isAdmin ? <Button onClick={openNewForm}>{tr("forms.make_enquiry")}</Button> : undefined} /></Card>
       ) : (
-        <Card className="divide-y divide-line">
+        <Card className="divide-y divide-line overflow-hidden">
           {list.map((f) => {
+            const isPinned = pinnedSet.has(f.id);
             const summary = (
               <>
-                <div className="text-[14px] font-medium">{f.name}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[14.5px] font-semibold text-fg">{f.name}</span>
+                  {isPinned && <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-medium text-brand-hover">Pinned</span>}
+                  {!f.enabled && <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] font-medium text-muted">Paused</span>}
+                </div>
                 <div className="mt-0.5 text-[12.5px] text-muted">Makes a {f.target} · {f.fields.length} fields · {f.submitCount} {f.submitCount === 1 ? "answer" : "answers"}{f.lastSubmitAt && `, last ${timeAgo(f.lastSubmitAt)}`}</div>
               </>
             );
+            const openRow = () => {
+              if (v2On && !calls && canManagePlus(f)) {
+                navigate(`/app/forms/${f.id}/edit`);
+              } else if (isAdmin) {
+                setEditing(f);
+              }
+            };
             return (
-              <div key={f.id} className="flex flex-wrap items-center gap-3 p-4" data-testid="form-row">
+              <div key={f.id} className="flex flex-wrap items-center gap-3 p-4 transition-colors hover:bg-hover/35" data-testid="form-row">
                 <Switch checked={f.enabled} disabled={!isAdmin} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
-                {isAdmin
-                  ? <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(f)}>{summary}</button>
+                {isAdmin || (v2On && !calls && canManagePlus(f))
+                  ? <button type="button" className="min-w-0 flex-1 text-left" onClick={openRow}>{summary}</button>
                   : <div className="min-w-0 flex-1 text-left">{summary}</div>}
                 <div className="ds-actions flex flex-wrap items-center gap-2">
                   {v2On && !calls && canManagePlus(f) && (
-                    <Link
-                      to={`/app/forms/${f.id}/edit`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                      data-testid="open-studio"
-                    >
-                      <IconSparkle className="h-3.5 w-3.5 text-brand" />
-                      Studio
-                    </Link>
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => togglePin(f.id)}
+                        title={isPinned ? "Unpin form" : "Pin form to top"}
+                        data-testid={`pin-form-${f.id}`}
+                      >
+                        {isPinned ? "Unpin" : "Pin"}
+                      </Button>
+                      <Link
+                        to={`/app/forms/${f.id}/edit`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-medium text-brand-fg hover:bg-brand-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        data-testid="open-studio"
+                      >
+                        <IconSparkle className="h-3.5 w-3.5" />
+                        Edit in Studio
+                      </Link>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={duplicatingId === f.id}
+                        onClick={() => void duplicateForm(f)}
+                        title="Duplicate form"
+                        data-testid={`duplicate-form-${f.id}`}
+                      >
+                        <IconCopy className="h-3.5 w-3.5" />
+                        Duplicate
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={trashingId === f.id}
+                        onClick={() => void trashForm(f)}
+                        title="Move form to Trash"
+                        className="text-muted hover:text-bad"
+                        data-testid={`trash-form-${f.id}`}
+                      >
+                        <IconTrash className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
                   )}
                   <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated"><IconExternalLink className="h-3.5 w-3.5" />{tr("forms.open")}</a>
                   <CopyButton value={f.url} label={tr("forms.copy_link")} />
@@ -205,6 +411,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         </Card>
       )}
       {q.data && <p className="mt-3 text-[12px] text-subtle">{q.data.turnstile ? tr("forms.spam_turnstile") : tr("forms.spam_default")}</p>}
+      <FormTemplateGalleryModal open={galleryOpen} onClose={() => setGalleryOpen(false)} />
       {plusFor && <FormPlusDialog form={plusFor} onClose={() => setPlusFor(null)} />}
       {proFor && <Td7FormDialog form={proFor} onClose={() => setProFor(null)} />}
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}
@@ -354,6 +561,9 @@ interface PublicFormV2Payload {
   slug: string;
   name: string;
   locale?: string;
+  submitCount?: number;
+  hasPassword?: boolean;
+  locked?: boolean;
   publishedVersion?: number;
   estimatedSeconds?: number;
   definition?: FormDefinitionV2;
@@ -391,6 +601,9 @@ export function PublicFormPage() {
         definition={v2Q.data.definition}
         locale={v2Q.data.locale}
         translations={v2Q.data.translations}
+        submitCount={v2Q.data.submitCount}
+        hasPassword={v2Q.data.hasPassword}
+        locked={v2Q.data.locked}
         embed={embed}
         shieldEnabled={q.data ? !!q.data.plus : true}
         workspaceName={q.data?.workspace}

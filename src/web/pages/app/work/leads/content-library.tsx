@@ -5,13 +5,16 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
+import { QrCode } from "@/web/components/qr";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { ScrollRow } from "@/web/components/ui/scroll-row";
 import {
+  IconChart,
   IconCheck,
+  IconEdit,
   IconExternalLink,
   IconFilePdf,
   IconFolder,
@@ -23,14 +26,18 @@ import {
   IconPlus,
   IconRepeat,
   IconSearch,
+  IconShare,
   IconTemplate,
   IconTrash,
+  IconUpload,
 } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
 import { renderLeadTokens } from "./outreach-composer";
+import { formatDwellDuration } from "./lead-format";
 
 type LibraryTab = "sequences" | "templates" | "files" | "pages";
 type TemplateChannel = "whatsapp" | "email" | "sms" | "call";
+type MicroPageBlockType = "heading" | "paragraph" | "image" | "youtube" | "map" | "button";
 
 interface ContentFolder {
   id: string;
@@ -76,6 +83,28 @@ interface TrackedAssetRow {
   createdAt?: string;
 }
 
+interface AssetAnalyticsResponse {
+  assetId: string;
+  title: string;
+  kind: "pdf" | "page" | "link";
+  linkCount: number;
+  totalViews: number;
+  uniqueViewers: number;
+  totalDwellMs: number;
+  avgDwellMs: number;
+  pageDwellMs: Record<string, number>;
+  recentViewers: Array<{
+    contactId: string;
+    contactName: string;
+    contactPhone: string | null;
+    contactEmail: string | null;
+    linkId: string;
+    viewCount: number;
+    totalDwellMs: number;
+    lastViewedAt: string | null;
+  }>;
+}
+
 interface ContactOption {
   id: string;
   name: string;
@@ -85,7 +114,7 @@ interface ContactOption {
 
 interface MicroPageDraftBlock {
   localId: string;
-  type: "heading" | "paragraph" | "cta" | "image";
+  type: MicroPageBlockType;
   text: string;
   url: string;
 }
@@ -118,6 +147,36 @@ function countSequenceSteps(seq: SequenceRow): number {
   }
 }
 
+function parseDraftBlocks(raw: string | null): MicroPageDraftBlock[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item, idx) => {
+      const rec = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+      const rawType = typeof rec.type === "string" ? rec.type : "paragraph";
+      const type: MicroPageBlockType =
+        rawType === "cta" || rawType === "button"
+          ? "button"
+          : rawType === "heading" ||
+              rawType === "paragraph" ||
+              rawType === "image" ||
+              rawType === "youtube" ||
+              rawType === "map"
+            ? rawType
+            : "paragraph";
+      return {
+        localId: `blk-edit-${idx}-${Date.now()}`,
+        type,
+        text: typeof rec.text === "string" ? rec.text : "",
+        url: typeof rec.url === "string" ? rec.url : "",
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 function countPageBlocks(raw: string | null): number {
   if (!raw) return 0;
   try {
@@ -128,39 +187,8 @@ function countPageBlocks(raw: string | null): number {
   }
 }
 
-export function ContentLibraryPage() {
-  const qc = useQueryClient();
-  const [tab, setTab] = useState<LibraryTab>("templates");
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [newFolderName, setNewFolderName] = useState("");
-  const [addingFolder, setAddingFolder] = useState(false);
-
-  // Create template modal
-  const [templateModalOpen, setTemplateModalOpen] = useState(false);
-  const [tplTitle, setTplTitle] = useState("");
-  const [tplChannel, setTplChannel] = useState<TemplateChannel>("whatsapp");
-  const [tplFolderId, setTplFolderId] = useState("");
-  const [tplSubject, setTplSubject] = useState("");
-  const [tplBody, setTplBody] = useState("Hi @clientName, thanks for reaching out. Here is the overview: {{link}}");
-  const tplBodyRef = useRef<HTMLTextAreaElement>(null);
-
-  // Create PDF / Link modal
-  const [fileModalOpen, setFileModalOpen] = useState(false);
-  const [fileKind, setFileKind] = useState<"pdf" | "link">("pdf");
-  const [fileTitle, setFileTitle] = useState("");
-  const [fileDesc, setFileDesc] = useState("");
-  const [fileFolderId, setFileFolderId] = useState("");
-  const [fileExternalUrl, setFileExternalUrl] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [filePageCount, setFilePageCount] = useState("5");
-
-  // Create Dynamic Micro-Page modal
-  const [pageModalOpen, setPageModalOpen] = useState(false);
-  const [pageTitle, setPageTitle] = useState("Proposal for @clientName");
-  const [pageDesc, setPageDesc] = useState("Personalized summary and next steps.");
-  const [pageFolderId, setPageFolderId] = useState("");
-  const [pageBlocks, setPageBlocks] = useState<MicroPageDraftBlock[]>([
+function defaultMicroPageBlocks(): MicroPageDraftBlock[] {
+  return [
     {
       localId: "blk-1",
       type: "heading",
@@ -175,16 +203,66 @@ export function ContentLibraryPage() {
     },
     {
       localId: "blk-3",
-      type: "cta",
+      type: "button",
       text: "Book a 15-minute call",
       url: "https://multies.si",
     },
-  ]);
+  ];
+}
 
-  // Share / Generate Tracked Link modal
+export function ContentLibraryPage() {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<LibraryTab>("templates");
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [newFolderName, setNewFolderName] = useState("");
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [editingFolderName, setEditingFolderName] = useState("");
+
+  // Create / Edit template modal
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [tplTitle, setTplTitle] = useState("");
+  const [tplChannel, setTplChannel] = useState<TemplateChannel>("whatsapp");
+  const [tplFolderId, setTplFolderId] = useState("");
+  const [tplSubject, setTplSubject] = useState("");
+  const [tplBody, setTplBody] = useState(
+    "Hi @clientName, thanks for reaching out. Here is the overview: {{link}}",
+  );
+  const tplBodyRef = useRef<HTMLTextAreaElement>(null);
+
+  // Create / Edit PDF / Link modal (+ real file upload)
+  const [fileModalOpen, setFileModalOpen] = useState(false);
+  const [editingFileId, setEditingFileId] = useState<string | null>(null);
+  const [fileKind, setFileKind] = useState<"pdf" | "link">("pdf");
+  const [fileTitle, setFileTitle] = useState("");
+  const [fileDesc, setFileDesc] = useState("");
+  const [fileFolderId, setFileFolderId] = useState("");
+  const [fileExternalUrl, setFileExternalUrl] = useState("");
+  const [fileKey, setFileKey] = useState<string | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [fileMimeType, setFileMimeType] = useState<string | null>(null);
+  const [filePageCount, setFilePageCount] = useState("5");
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  // Create / Edit Dynamic Micro-Page modal
+  const [pageModalOpen, setPageModalOpen] = useState(false);
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [pageTitle, setPageTitle] = useState("Proposal for @clientName");
+  const [pageDesc, setPageDesc] = useState("Personalized summary and next steps.");
+  const [pageFolderId, setPageFolderId] = useState("");
+  const [pageBlocks, setPageBlocks] = useState<MicroPageDraftBlock[]>(defaultMicroPageBlocks);
+
+  // Share / Generate Tracked Link & QR modal
   const [shareAsset, setShareAsset] = useState<TrackedAssetRow | null>(null);
+  const [shareShowQr, setShareShowQr] = useState(false);
   const [shareContactId, setShareContactId] = useState("");
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
+
+  // Analytics modal
+  const [analyticsAsset, setAnalyticsAsset] = useState<TrackedAssetRow | null>(null);
 
   const foldersQuery = useQuery({
     queryKey: ["crm-engage-folders"],
@@ -216,6 +294,15 @@ export function ContentLibraryPage() {
     staleTime: 60_000,
   });
 
+  const analyticsQuery = useQuery({
+    queryKey: ["crm-asset-analytics", analyticsAsset?.id],
+    queryFn: () =>
+      api.get<AssetAnalyticsResponse>(
+        `/crm/engage/assets/${encodeURIComponent(analyticsAsset!.id)}/analytics`,
+      ),
+    enabled: Boolean(analyticsAsset),
+  });
+
   const createFolderMutation = useMutation({
     mutationFn: () =>
       api.post<{ id: string }>("/crm/engage/folders", {
@@ -231,17 +318,53 @@ export function ContentLibraryPage() {
     onError: (err) => showError(err as Error),
   });
 
-  const createTemplateMutation = useMutation({
-    mutationFn: () =>
-      api.post<{ id: string }>("/crm/engage/templates", {
-        folderId: tplFolderId || selectedFolderId || null,
+  const updateFolderMutation = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      api.patch(`/crm/engage/folders/${encodeURIComponent(id)}`, { name }),
+    onSuccess: () => {
+      setEditingFolderId(null);
+      setEditingFolderName("");
+      toast.success("Folder renamed.");
+      void qc.invalidateQueries({ queryKey: ["crm-engage-folders"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const deleteFolderMutation = useMutation({
+    mutationFn: (id: string) => api.del(`/crm/engage/folders/${encodeURIComponent(id)}`),
+    onSuccess: (_d, id) => {
+      if (selectedFolderId === id) setSelectedFolderId(null);
+      toast.success("Folder deleted.");
+      void qc.invalidateQueries({ queryKey: ["crm-engage-folders"] });
+      void qc.invalidateQueries({ queryKey: ["crm-engage-templates"] });
+      void qc.invalidateQueries({ queryKey: ["crm-engage-assets"] });
+    },
+    onError: (err) => showError(err as Error),
+  });
+
+  const saveTemplateMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        folderId: tplFolderId || null,
         title: tplTitle.trim(),
         channel: tplChannel,
         subject: tplChannel === "email" ? tplSubject.trim() : "",
         body: tplBody,
-      }),
+      };
+      if (editingTemplateId) {
+        return api.patch(
+          `/crm/engage/templates/${encodeURIComponent(editingTemplateId)}`,
+          payload,
+        );
+      }
+      return api.post<{ id: string }>("/crm/engage/templates", {
+        ...payload,
+        folderId: tplFolderId || selectedFolderId || null,
+      });
+    },
     onSuccess: () => {
-      toast.success("Message template saved.");
+      toast.success(editingTemplateId ? "Template updated." : "Message template saved.");
+      setEditingTemplateId(null);
       setTplTitle("");
       setTplSubject("");
       setTemplateModalOpen(false);
@@ -259,35 +382,88 @@ export function ContentLibraryPage() {
     onError: (err) => showError(err as Error),
   });
 
-  const createFileAssetMutation = useMutation({
-    mutationFn: () =>
-      api.post<{ id: string }>("/crm/engage/assets", {
-        folderId: fileFolderId || selectedFolderId || null,
-        kind: fileKind,
+  const handleUploadAssetFile = async (file: File | null) => {
+    if (!file) return;
+    setUploadingFile(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/crm/engage/assets/upload", {
+        method: "POST",
+        credentials: "same-origin",
+        body: formData,
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { fileKey?: string; fileName?: string; mimeType?: string; error?: { message?: string } }
+        | null;
+      if (!res.ok || !data?.fileKey) {
+        throw new Error(data?.error?.message || "Failed to upload file.");
+      }
+      setFileKey(data.fileKey);
+      setFileName(data.fileName || file.name);
+      setFileMimeType(data.mimeType || file.type || "application/pdf");
+      if (!fileTitle.trim()) {
+        setFileTitle(file.name.replace(/\.[^.]+$/, ""));
+      }
+      setFileKind("pdf");
+      toast.success(`Uploaded ${data.fileName || file.name}`);
+    } catch (err) {
+      showError(err instanceof Error ? err : new Error("Upload failed"));
+    } finally {
+      setUploadingFile(false);
+      if (uploadInputRef.current) uploadInputRef.current.value = "";
+    }
+  };
+
+  const saveFileAssetMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        folderId: fileFolderId || null,
         title: fileTitle.trim(),
         description: fileDesc.trim(),
-        fileName: fileKind === "pdf" ? fileName.trim() || `${fileTitle.trim()}.pdf` : null,
-        mimeType: fileKind === "pdf" ? "application/pdf" : null,
+        fileKey: fileKey || null,
+        fileName:
+          fileKind === "pdf"
+            ? fileName.trim() || `${fileTitle.trim()}.pdf`
+            : null,
+        mimeType: fileKind === "pdf" ? fileMimeType || "application/pdf" : null,
         pageCount: fileKind === "pdf" ? Math.max(1, Number(filePageCount) || 1) : null,
         externalUrl: fileExternalUrl.trim() || null,
-      }),
+      };
+      if (editingFileId) {
+        return api.patch(`/crm/engage/assets/${encodeURIComponent(editingFileId)}`, payload);
+      }
+      return api.post<{ id: string }>("/crm/engage/assets", {
+        ...payload,
+        folderId: fileFolderId || selectedFolderId || null,
+        kind: fileKind,
+      });
+    },
     onSuccess: () => {
-      toast.success(fileKind === "pdf" ? "Tracked PDF added." : "Tracked link added.");
+      toast.success(
+        editingFileId
+          ? "Tracked asset updated."
+          : fileKind === "pdf"
+            ? "Tracked PDF added."
+            : "Tracked link added.",
+      );
+      setEditingFileId(null);
       setFileTitle("");
       setFileDesc("");
       setFileExternalUrl("");
+      setFileKey(null);
       setFileName("");
+      setFileMimeType(null);
       setFileModalOpen(false);
       void qc.invalidateQueries({ queryKey: ["crm-engage-assets"] });
     },
     onError: (err) => showError(err as Error),
   });
 
-  const createMicroPageMutation = useMutation({
-    mutationFn: () =>
-      api.post<{ id: string }>("/crm/engage/assets", {
-        folderId: pageFolderId || selectedFolderId || null,
-        kind: "page",
+  const saveMicroPageMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        folderId: pageFolderId || null,
         title: pageTitle.trim(),
         description: pageDesc.trim(),
         pageBlocks: pageBlocks.map((b) => ({
@@ -295,9 +471,19 @@ export function ContentLibraryPage() {
           text: b.text,
           ...(b.url.trim() ? { url: b.url.trim() } : {}),
         })),
-      }),
+      };
+      if (editingPageId) {
+        return api.patch(`/crm/engage/assets/${encodeURIComponent(editingPageId)}`, payload);
+      }
+      return api.post<{ id: string }>("/crm/engage/assets", {
+        ...payload,
+        folderId: pageFolderId || selectedFolderId || null,
+        kind: "page",
+      });
+    },
     onSuccess: () => {
-      toast.success("Dynamic micro-page created.");
+      toast.success(editingPageId ? "Micro-page updated." : "Dynamic micro-page created.");
+      setEditingPageId(null);
       setPageModalOpen(false);
       void qc.invalidateQueries({ queryKey: ["crm-engage-assets"] });
     },
@@ -315,10 +501,13 @@ export function ContentLibraryPage() {
 
   const generateLinkMutation = useMutation({
     mutationFn: () =>
-      api.post<{ id: string; token: string; path: string; url: string }>("/crm/engage/tracked-links", {
-        assetId: shareAsset!.id,
-        contactId: shareContactId,
-      }),
+      api.post<{ id: string; token: string; path: string; url: string }>(
+        "/crm/engage/tracked-links",
+        {
+          assetId: shareAsset!.id,
+          contactId: shareContactId,
+        },
+      ),
     onSuccess: (res) => {
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       setGeneratedLink(res.url || `${origin}${res.path}`);
@@ -400,21 +589,99 @@ export function ContentLibraryPage() {
     });
   };
 
-  const openPrimaryCreate = () => {
-    if (tab === "templates") setTemplateModalOpen(true);
-    else if (tab === "files") setFileModalOpen(true);
-    else if (tab === "pages") setPageModalOpen(true);
+  const openCreateTemplate = () => {
+    setEditingTemplateId(null);
+    setTplTitle("");
+    setTplChannel("whatsapp");
+    setTplFolderId(selectedFolderId || "");
+    setTplSubject("");
+    setTplBody("Hi @clientName, thanks for reaching out. Here is the overview: {{link}}");
+    setTemplateModalOpen(true);
   };
+
+  const openEditTemplate = (tpl: MessageTemplateRow) => {
+    setEditingTemplateId(tpl.id);
+    setTplTitle(tpl.title);
+    setTplChannel(tpl.channel);
+    setTplFolderId(tpl.folderId || "");
+    setTplSubject(tpl.subject || "");
+    setTplBody(tpl.body);
+    setTemplateModalOpen(true);
+  };
+
+  const openCreateFile = () => {
+    setEditingFileId(null);
+    setFileKind("pdf");
+    setFileTitle("");
+    setFileDesc("");
+    setFileFolderId(selectedFolderId || "");
+    setFileExternalUrl("");
+    setFileKey(null);
+    setFileName("");
+    setFileMimeType(null);
+    setFilePageCount("5");
+    setFileModalOpen(true);
+  };
+
+  const openEditFile = (asset: TrackedAssetRow) => {
+    setEditingFileId(asset.id);
+    setFileKind(asset.kind === "link" ? "link" : "pdf");
+    setFileTitle(asset.title);
+    setFileDesc(asset.description || "");
+    setFileFolderId(asset.folderId || "");
+    setFileExternalUrl(asset.externalUrl || "");
+    setFileKey(asset.fileKey || null);
+    setFileName(asset.fileName || "");
+    setFileMimeType(asset.mimeType || null);
+    setFilePageCount(String(asset.pageCount ?? 5));
+    setFileModalOpen(true);
+  };
+
+  const openCreatePage = () => {
+    setEditingPageId(null);
+    setPageTitle("Proposal for @clientName");
+    setPageDesc("Personalized summary and next steps.");
+    setPageFolderId(selectedFolderId || "");
+    setPageBlocks(defaultMicroPageBlocks());
+    setPageModalOpen(true);
+  };
+
+  const openEditPage = (page: TrackedAssetRow) => {
+    setEditingPageId(page.id);
+    setPageTitle(page.title);
+    setPageDesc(page.description || "");
+    setPageFolderId(page.folderId || "");
+    const parsed = parseDraftBlocks(page.pageBlocksJson);
+    setPageBlocks(parsed.length > 0 ? parsed : defaultMicroPageBlocks());
+    setPageModalOpen(true);
+  };
+
+  const openShareModal = (asset: TrackedAssetRow, showQr = false) => {
+    setShareAsset(asset);
+    setShareShowQr(showQr);
+    setGeneratedLink(null);
+    setShareContactId("");
+  };
+
+  const openPrimaryCreate = () => {
+    if (tab === "templates") openCreateTemplate();
+    else if (tab === "files") openCreateFile();
+    else if (tab === "pages") openCreatePage();
+  };
+
+  const canSaveFileAsset = Boolean(
+    fileTitle.trim() && (fileKey || fileExternalUrl.trim()),
+  );
 
   return (
     <div data-testid="content-library-page">
       <PageHeader
         title="Content Library"
-        description="Reusable follow-up sequences, personalized message templates, tracked PDFs, and dynamic micro-pages."
+        description="Reusable follow-up sequences, personalized message templates, uploaded tracked PDFs, and dynamic micro-pages."
         actions={
           tab === "sequences" ? (
             <Link
-              to="/app/leads/actions"
+              to="/app/leads/sequences"
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press"
             >
               <IconRepeat className="h-4 w-4" />
@@ -433,8 +700,8 @@ export function ContentLibraryPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[220px_1fr]">
-        {/* Folder sidebar */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[240px_1fr]">
+        {/* Folder sidebar with Rename & Delete */}
         <aside aria-label="Content folders" className="space-y-2" data-testid="content-folder-sidebar">
           <Card className="p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -490,22 +757,78 @@ export function ContentLibraryPage() {
                 <IconFolder className="h-4 w-4 shrink-0" />
                 <span className="truncate">All folders</span>
               </button>
-              {folders.map((folder) => (
-                <button
-                  key={folder.id}
-                  type="button"
-                  onClick={() => setSelectedFolderId(folder.id)}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors",
-                    selectedFolderId === folder.id
-                      ? "bg-brand-soft font-medium text-brand-hover"
-                      : "text-muted hover:bg-hover hover:text-fg",
-                  )}
-                >
-                  <IconFolder className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{folder.name}</span>
-                </button>
-              ))}
+              {folders.map((folder) =>
+                editingFolderId === folder.id ? (
+                  <form
+                    key={folder.id}
+                    className="flex items-center gap-1 py-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (editingFolderName.trim()) {
+                        updateFolderMutation.mutate({
+                          id: folder.id,
+                          name: editingFolderName.trim(),
+                        });
+                      }
+                    }}
+                  >
+                    <Input
+                      aria-label="Rename folder"
+                      value={editingFolderName}
+                      onChange={(e) => setEditingFolderName(e.target.value)}
+                      className="h-7 text-xs"
+                    />
+                    <Button
+                      size="sm"
+                      type="submit"
+                      loading={updateFolderMutation.isPending}
+                      className="h-7 px-2 text-xs"
+                    >
+                      Save
+                    </Button>
+                  </form>
+                ) : (
+                  <div
+                    key={folder.id}
+                    className={cn(
+                      "group flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-[13px] transition-colors",
+                      selectedFolderId === folder.id
+                        ? "bg-brand-soft font-medium text-brand-hover"
+                        : "text-muted hover:bg-hover hover:text-fg",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFolderId(folder.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <IconFolder className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{folder.name}</span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFolderId(folder.id);
+                          setEditingFolderName(folder.name);
+                        }}
+                        aria-label={`Rename folder ${folder.name}`}
+                        className="rounded p-1 text-subtle hover:text-fg"
+                      >
+                        <IconEdit className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteFolderMutation.mutate(folder.id)}
+                        aria-label={`Delete folder ${folder.name}`}
+                        className="rounded p-1 text-subtle hover:text-bad"
+                      >
+                        <IconTrash className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ),
+              )}
             </nav>
           </Card>
         </aside>
@@ -560,8 +883,8 @@ export function ContentLibraryPage() {
           </div>
 
           {/* Tab 1: Sequences */}
-          {tab === "sequences" && (
-            sequencesQuery.isPending ? (
+          {tab === "sequences" &&
+            (sequencesQuery.isPending ? (
               <Skeleton className="h-40" />
             ) : filteredSequences.length === 0 ? (
               <Card>
@@ -610,12 +933,11 @@ export function ContentLibraryPage() {
                   );
                 })}
               </div>
-            )
-          )}
+            ))}
 
           {/* Tab 2: Message Templates */}
-          {tab === "templates" && (
-            templatesQuery.isPending ? (
+          {tab === "templates" &&
+            (templatesQuery.isPending ? (
               <Skeleton className="h-40" />
             ) : filteredTemplates.length === 0 ? (
               <Card>
@@ -624,7 +946,7 @@ export function ContentLibraryPage() {
                   title="No message templates yet"
                   body="Save WhatsApp, email, SMS, and call scripts with @clientName merge tokens for 1-tap outreach."
                   action={
-                    <Button onClick={() => setTemplateModalOpen(true)}>
+                    <Button onClick={openCreateTemplate}>
                       <IconPlus className="h-4 w-4" />
                       Create template
                     </Button>
@@ -634,13 +956,19 @@ export function ContentLibraryPage() {
             ) : (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {filteredTemplates.map((tpl) => (
-                  <Card key={tpl.id} className="flex flex-col justify-between p-4" data-testid={`template-card-${tpl.id}`}>
+                  <Card
+                    key={tpl.id}
+                    className="flex flex-col justify-between p-4"
+                    data-testid={`template-card-${tpl.id}`}
+                  >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <h3 className="truncate text-sm font-semibold text-fg">{tpl.title}</h3>
                           {tpl.subject && (
-                            <p className="mt-0.5 truncate text-xs text-muted">Subject: {tpl.subject}</p>
+                            <p className="mt-0.5 truncate text-xs text-muted">
+                              Subject: {tpl.subject}
+                            </p>
                           )}
                         </div>
                         <Badge tone="brand">{tpl.channel}</Badge>
@@ -653,8 +981,16 @@ export function ContentLibraryPage() {
                       <span className="text-subtle">
                         Used {tpl.useCount} {tpl.useCount === 1 ? "time" : "times"}
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <CopyButton value={tpl.body} label="Copy" toastText="Template copied" />
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Edit template ${tpl.title}`}
+                          onClick={() => openEditTemplate(tpl)}
+                        >
+                          <IconEdit className="h-3.5 w-3.5" />
+                        </Button>
                         <Button
                           size="icon"
                           variant="ghost"
@@ -668,21 +1004,20 @@ export function ContentLibraryPage() {
                   </Card>
                 ))}
               </div>
-            )
-          )}
+            ))}
 
           {/* Tab 3: Tracked PDFs & Files */}
-          {tab === "files" && (
-            assetsQuery.isPending ? (
+          {tab === "files" &&
+            (assetsQuery.isPending ? (
               <Skeleton className="h-40" />
             ) : filteredFiles.length === 0 ? (
               <Card>
                 <EmptyState
                   icon={<IconFilePdf />}
                   title="No tracked PDFs or links yet"
-                  body="Add brochures, proposals, or external links to generate per-lead /t/:token URLs with page-by-page dwell heatmaps."
+                  body="Upload brochures, proposals, or add external links to generate per-lead /t/:token URLs with page-by-page dwell heatmaps."
                   action={
-                    <Button onClick={() => setFileModalOpen(true)}>
+                    <Button onClick={openCreateFile}>
                       <IconPlus className="h-4 w-4" />
                       Add tracked PDF or link
                     </Button>
@@ -692,7 +1027,11 @@ export function ContentLibraryPage() {
             ) : (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {filteredFiles.map((asset) => (
-                  <Card key={asset.id} className="flex flex-col justify-between p-4" data-testid={`asset-card-${asset.id}`}>
+                  <Card
+                    key={asset.id}
+                    className="flex flex-col justify-between p-4"
+                    data-testid={`asset-card-${asset.id}`}
+                  >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -703,7 +1042,10 @@ export function ContentLibraryPage() {
                           )}
                           <h3 className="text-sm font-semibold text-fg">{asset.title}</h3>
                         </div>
-                        <Badge tone="neutral">{asset.kind.toUpperCase()}</Badge>
+                        <div className="flex items-center gap-1">
+                          {asset.fileKey && <Badge tone="ok">Uploaded</Badge>}
+                          <Badge tone="neutral">{asset.kind.toUpperCase()}</Badge>
+                        </div>
                       </div>
                       {asset.description && (
                         <p className="mt-1.5 text-xs text-muted">{asset.description}</p>
@@ -714,33 +1056,58 @@ export function ContentLibraryPage() {
                         {asset.createdAt && <span>Added {timeAgo(asset.createdAt)}</span>}
                       </div>
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setShareAsset(asset);
-                          setGeneratedLink(null);
-                          setShareContactId("");
-                        }}
-                      >
-                        <IconExternalLink className="h-3.5 w-3.5" />
-                        Create tracked link
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Delete ${asset.title}`}
-                        onClick={() => deleteAssetMutation.mutate(asset.id)}
-                      >
-                        <IconTrash className="h-3.5 w-3.5" />
-                      </Button>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-line pt-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openShareModal(asset, false)}
+                        >
+                          <IconExternalLink className="h-3.5 w-3.5" />
+                          Share link
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openShareModal(asset, true)}
+                          data-testid={`asset-qr-${asset.id}`}
+                        >
+                          <IconShare className="h-3.5 w-3.5" />
+                          Show QR
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setAnalyticsAsset(asset)}
+                          data-testid={`asset-analytics-${asset.id}`}
+                        >
+                          <IconChart className="h-3.5 w-3.5" />
+                          Stats
+                        </Button>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Edit ${asset.title}`}
+                          onClick={() => openEditFile(asset)}
+                        >
+                          <IconEdit className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Delete ${asset.title}`}
+                          onClick={() => deleteAssetMutation.mutate(asset.id)}
+                        >
+                          <IconTrash className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </div>
                   </Card>
                 ))}
               </div>
-            )
-          )}
+            ))}
 
           {/* Tab 4: Dynamic Micro-Pages + Live Token Guide */}
           {tab === "pages" && (
@@ -773,9 +1140,9 @@ export function ContentLibraryPage() {
                   <EmptyState
                     icon={<IconGlobe />}
                     title="No dynamic micro-pages yet"
-                    body="Build lightweight personalized proposal or onboarding pages that greet every lead by name and track dwell time."
+                    body="Build lightweight personalized proposal or property pages with images, YouTube videos, map pins, and CTA buttons."
                     action={
-                      <Button onClick={() => setPageModalOpen(true)}>
+                      <Button onClick={openCreatePage}>
                         <IconPlus className="h-4 w-4" />
                         Create micro-page
                       </Button>
@@ -785,7 +1152,11 @@ export function ContentLibraryPage() {
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {filteredPages.map((page) => (
-                    <Card key={page.id} className="flex flex-col justify-between p-4" data-testid={`micropage-card-${page.id}`}>
+                    <Card
+                      key={page.id}
+                      className="flex flex-col justify-between p-4"
+                      data-testid={`micropage-card-${page.id}`}
+                    >
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-sm font-semibold text-fg">{page.title}</h3>
@@ -797,27 +1168,51 @@ export function ContentLibraryPage() {
                           <p className="mt-1 text-xs text-muted">{page.description}</p>
                         )}
                       </div>
-                      <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setShareAsset(page);
-                            setGeneratedLink(null);
-                            setShareContactId("");
-                          }}
-                        >
-                          <IconExternalLink className="h-3.5 w-3.5" />
-                          Generate lead link
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={`Delete micro-page ${page.title}`}
-                          onClick={() => deleteAssetMutation.mutate(page.id)}
-                        >
-                          <IconTrash className="h-3.5 w-3.5" />
-                        </Button>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-line pt-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => openShareModal(page, false)}
+                          >
+                            <IconExternalLink className="h-3.5 w-3.5" />
+                            Generate lead link
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openShareModal(page, true)}
+                          >
+                            <IconShare className="h-3.5 w-3.5" />
+                            Show QR
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setAnalyticsAsset(page)}
+                          >
+                            <IconChart className="h-3.5 w-3.5" />
+                            Stats
+                          </Button>
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Edit micro-page ${page.title}`}
+                            onClick={() => openEditPage(page)}
+                          >
+                            <IconEdit className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Delete micro-page ${page.title}`}
+                            onClick={() => deleteAssetMutation.mutate(page.id)}
+                          >
+                            <IconTrash className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
                     </Card>
                   ))}
@@ -828,11 +1223,11 @@ export function ContentLibraryPage() {
         </div>
       </div>
 
-      {/* Create Message Template Modal */}
+      {/* Create / Edit Message Template Modal */}
       <Dialog
         open={templateModalOpen}
         onClose={() => setTemplateModalOpen(false)}
-        title="New message template"
+        title={editingTemplateId ? "Edit message template" : "New message template"}
         className="max-w-xl"
         footer={
           <>
@@ -841,12 +1236,12 @@ export function ContentLibraryPage() {
             </Button>
             <Button
               disabled={!tplTitle.trim() || !tplBody.trim()}
-              loading={createTemplateMutation.isPending}
-              onClick={() => createTemplateMutation.mutate()}
+              loading={saveTemplateMutation.isPending}
+              onClick={() => saveTemplateMutation.mutate()}
               data-testid="save-template-btn"
             >
               <IconCheck className="h-4 w-4" />
-              Save template
+              {editingTemplateId ? "Update template" : "Save template"}
             </Button>
           </>
         }
@@ -918,17 +1313,19 @@ export function ContentLibraryPage() {
                 Message body
               </label>
               <div className="flex flex-wrap gap-1">
-                {["@clientName", "{{contact.email}}", "{{contact.phone}}", "{{link}}"].map((tok) => (
-                  <button
-                    key={tok}
-                    type="button"
-                    onClick={() => insertTokenIntoTemplate(tok)}
-                    className="rounded border border-line bg-fill px-1.5 py-0.5 font-mono text-[11px] text-muted hover:border-brand/40 hover:text-fg"
-                    data-testid={`insert-token-${tok}`}
-                  >
-                    + {tok}
-                  </button>
-                ))}
+                {["@clientName", "{{contact.email}}", "{{contact.phone}}", "{{link}}"].map(
+                  (tok) => (
+                    <button
+                      key={tok}
+                      type="button"
+                      onClick={() => insertTokenIntoTemplate(tok)}
+                      className="rounded border border-line bg-fill px-1.5 py-0.5 font-mono text-[11px] text-muted hover:border-brand/40 hover:text-fg"
+                      data-testid={`insert-token-${tok}`}
+                    >
+                      + {tok}
+                    </button>
+                  ),
+                )}
               </div>
             </div>
             <Textarea
@@ -949,38 +1346,70 @@ export function ContentLibraryPage() {
         </div>
       </Dialog>
 
-      {/* Create Tracked PDF / File Modal */}
+      {/* Create / Edit Tracked PDF / File Modal (+ Direct R2 Upload) */}
       <Dialog
         open={fileModalOpen}
         onClose={() => setFileModalOpen(false)}
-        title="Add tracked PDF or link"
+        title={editingFileId ? "Edit tracked PDF or link" : "Add tracked PDF or link"}
         footer={
           <>
             <Button variant="secondary" onClick={() => setFileModalOpen(false)}>
               Cancel
             </Button>
             <Button
-              disabled={!fileTitle.trim() || !fileExternalUrl.trim()}
-              loading={createFileAssetMutation.isPending}
-              onClick={() => createFileAssetMutation.mutate()}
+              disabled={!canSaveFileAsset || uploadingFile}
+              loading={saveFileAssetMutation.isPending}
+              onClick={() => saveFileAssetMutation.mutate()}
               data-testid="save-file-asset-btn"
             >
               <IconCheck className="h-4 w-4" />
-              Save tracked asset
+              {editingFileId ? "Update asset" : "Save tracked asset"}
             </Button>
           </>
         }
       >
         <div className="space-y-3">
+          {/* Direct PDF / Image File Upload Zone */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-brand/40 bg-brand-soft/15 p-3.5">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-fg">
+                {fileKey ? `Uploaded: ${fileName}` : "Upload PDF or Image (max 15 MB)"}
+              </p>
+              <p className="text-[11.5px] text-muted">
+                Supports PDF, PNG, JPEG, and WebP hosted directly for tracked viewing.
+              </p>
+            </div>
+            <div>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept="application/pdf,image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => void handleUploadAssetFile(e.target.files?.[0] ?? null)}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={uploadingFile}
+                onClick={() => uploadInputRef.current?.click()}
+                data-testid="upload-asset-file-btn"
+              >
+                <IconUpload className="h-3.5 w-3.5" />
+                {fileKey ? "Replace file" : "Upload file"}
+              </Button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Asset type">
               {(props) => (
                 <Select
                   {...props}
                   value={fileKind}
+                  disabled={Boolean(editingFileId)}
                   onChange={(e) => setFileKind(e.target.value as "pdf" | "link")}
                 >
-                  <option value="pdf">Tracked PDF</option>
+                  <option value="pdf">Tracked PDF / File</option>
                   <option value="link">Tracked External Link</option>
                 </Select>
               )}
@@ -1015,7 +1444,15 @@ export function ContentLibraryPage() {
             )}
           </Field>
 
-          <Field label={fileKind === "pdf" ? "PDF source URL" : "Destination URL"}>
+          <Field
+            label={
+              fileKind === "pdf"
+                ? fileKey
+                  ? "External URL (optional since file is uploaded)"
+                  : "PDF source URL (or upload a file above)"
+                : "Destination URL"
+            }
+          >
             {(props) => (
               <Input
                 {...props}
@@ -1067,11 +1504,11 @@ export function ContentLibraryPage() {
         </div>
       </Dialog>
 
-      {/* Create Dynamic Micro-Page Modal */}
+      {/* Create / Edit Dynamic Micro-Page Modal (with rich block types) */}
       <Dialog
         open={pageModalOpen}
         onClose={() => setPageModalOpen(false)}
-        title="New dynamic micro-page"
+        title={editingPageId ? "Edit dynamic micro-page" : "New dynamic micro-page"}
         description="Use @clientName, {{contact.name}}, {{contact.email}}, or {{contact.phone}} in any block."
         className="max-w-2xl"
         footer={
@@ -1081,17 +1518,17 @@ export function ContentLibraryPage() {
             </Button>
             <Button
               disabled={!pageTitle.trim() || pageBlocks.length === 0}
-              loading={createMicroPageMutation.isPending}
-              onClick={() => createMicroPageMutation.mutate()}
+              loading={saveMicroPageMutation.isPending}
+              onClick={() => saveMicroPageMutation.mutate()}
               data-testid="save-micropage-btn"
             >
               <IconCheck className="h-4 w-4" />
-              Create micro-page
+              {editingPageId ? "Update micro-page" : "Create micro-page"}
             </Button>
           </>
         }
       >
-        <div className="space-y-3">
+        <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Page title">
               {(props) => (
@@ -1152,7 +1589,10 @@ export function ContentLibraryPage() {
             </div>
 
             {pageBlocks.map((block, index) => (
-              <div key={block.localId} className="space-y-2 rounded-lg border border-line bg-fill/30 p-3">
+              <div
+                key={block.localId}
+                className="space-y-2 rounded-lg border border-line bg-fill/30 p-3"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <Select
                     aria-label={`Block ${index + 1} type`}
@@ -1161,17 +1601,19 @@ export function ContentLibraryPage() {
                       setPageBlocks((prev) =>
                         prev.map((b) =>
                           b.localId === block.localId
-                            ? { ...b, type: e.target.value as MicroPageDraftBlock["type"] }
+                            ? { ...b, type: e.target.value as MicroPageBlockType }
                             : b,
                         ),
                       )
                     }
-                    className="h-8 w-40 text-xs"
+                    className="h-8 w-44 text-xs"
                   >
                     <option value="heading">Heading</option>
                     <option value="paragraph">Paragraph</option>
-                    <option value="cta">CTA button</option>
                     <option value="image">Image</option>
+                    <option value="youtube">YouTube Video</option>
+                    <option value="map">Map Location</option>
+                    <option value="button">CTA Button</option>
                   </Select>
                   {pageBlocks.length > 1 && (
                     <Button
@@ -1179,7 +1621,9 @@ export function ContentLibraryPage() {
                       variant="ghost"
                       aria-label={`Remove block ${index + 1}`}
                       onClick={() =>
-                        setPageBlocks((prev) => prev.filter((b) => b.localId !== block.localId))
+                        setPageBlocks((prev) =>
+                          prev.filter((b) => b.localId !== block.localId),
+                        )
                       }
                     >
                       <IconTrash className="h-3.5 w-3.5" />
@@ -1189,7 +1633,17 @@ export function ContentLibraryPage() {
                 <Textarea
                   aria-label={`Block ${index + 1} content`}
                   rows={2}
-                  placeholder={block.type === "image" ? "Image alt caption" : "Text with @clientName tokens..."}
+                  placeholder={
+                    block.type === "image"
+                      ? "Image caption or alt text"
+                      : block.type === "youtube"
+                        ? "Video title or caption"
+                        : block.type === "map"
+                          ? "Street address, e.g. 42 Harbour St, Sydney NSW"
+                          : block.type === "button"
+                            ? "Button label, e.g. Book a consultation"
+                            : "Text with @clientName tokens..."
+                  }
                   value={block.text}
                   onChange={(e) =>
                     setPageBlocks((prev) =>
@@ -1199,11 +1653,20 @@ export function ContentLibraryPage() {
                     )
                   }
                 />
-                {(block.type === "cta" || block.type === "image") && (
+                {(block.type === "button" ||
+                  block.type === "image" ||
+                  block.type === "youtube" ||
+                  block.type === "map") && (
                   <Input
                     aria-label={`Block ${index + 1} URL`}
                     type="url"
-                    placeholder="https://..."
+                    placeholder={
+                      block.type === "youtube"
+                        ? "https://www.youtube.com/watch?v=..."
+                        : block.type === "map"
+                          ? "Optional Google Maps URL (auto-generated from address if blank)"
+                          : "https://..."
+                    }
                     value={block.url}
                     onChange={(e) =>
                       setPageBlocks((prev) =>
@@ -1220,11 +1683,15 @@ export function ContentLibraryPage() {
         </div>
       </Dialog>
 
-      {/* Generate Per-Lead Tracked Link Modal */}
+      {/* Generate Per-Lead Tracked Link + QR Code Modal */}
       <Dialog
         open={Boolean(shareAsset)}
         onClose={() => setShareAsset(null)}
-        title={`Create tracked link: ${shareAsset?.title ?? ""}`}
+        title={
+          shareShowQr
+            ? `QR Code & Link: ${shareAsset?.title ?? ""}`
+            : `Create tracked link: ${shareAsset?.title ?? ""}`
+        }
         description="Every lead receives a unique /t/:token link so page-by-page dwell time is attributed cleanly."
         footer={
           <Button variant="secondary" onClick={() => setShareAsset(null)}>
@@ -1260,23 +1727,126 @@ export function ContentLibraryPage() {
             onClick={() => generateLinkMutation.mutate()}
           >
             <IconLink className="h-4 w-4" />
-            Generate tracked link
+            Generate tracked link{shareShowQr ? " and QR" : ""}
           </Button>
 
           {generatedLink && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-ok/30 bg-ok-soft p-3 text-xs">
-              <a
-                href={generatedLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="truncate font-mono text-fg underline"
-              >
-                {generatedLink}
-              </a>
-              <CopyButton value={generatedLink} label="Copy" toastText="Tracked link copied" />
+            <div className="space-y-3 rounded-xl border border-ok/30 bg-ok-soft/40 p-4">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <a
+                  href={generatedLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="truncate font-mono text-fg underline"
+                >
+                  {generatedLink}
+                </a>
+                <CopyButton value={generatedLink} label="Copy" toastText="Tracked link copied" />
+              </div>
+              <div className="flex flex-col items-center gap-2 pt-2">
+                <div className="rounded-xl border border-line bg-white p-3 shadow-sm">
+                  <QrCode value={generatedLink} size={184} label={`QR code for ${shareAsset?.title ?? "tracked asset"}`} />
+                </div>
+                <p className="text-[11.5px] text-muted">
+                  Scan on a phone camera to open this personalized tracked link in person.
+                </p>
+              </div>
             </div>
           )}
         </div>
+      </Dialog>
+
+      {/* Tracked Asset Analytics Modal */}
+      <Dialog
+        open={Boolean(analyticsAsset)}
+        onClose={() => setAnalyticsAsset(null)}
+        title={`Engagement Analytics: ${analyticsAsset?.title ?? ""}`}
+        className="max-w-xl"
+        footer={
+          <Button variant="secondary" onClick={() => setAnalyticsAsset(null)}>
+            Close
+          </Button>
+        }
+      >
+        {analyticsQuery.isPending ? (
+          <Skeleton className="h-40" />
+        ) : !analyticsQuery.data ? (
+          <p className="text-sm text-muted">No analytics data available yet.</p>
+        ) : (
+          <div className="space-y-4" data-testid="asset-analytics-modal">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-lg border border-line bg-fill/35 p-3">
+                <p className="text-[11px] text-muted">Shared Links</p>
+                <p className="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {analyticsQuery.data.linkCount}
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-fill/35 p-3">
+                <p className="text-[11px] text-muted">Total Views</p>
+                <p className="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {analyticsQuery.data.totalViews}
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-fill/35 p-3">
+                <p className="text-[11px] text-muted">Unique Leads</p>
+                <p className="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {analyticsQuery.data.uniqueViewers}
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-fill/35 p-3">
+                <p className="text-[11px] text-muted">Avg Dwell</p>
+                <p className="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {formatDwellDuration(analyticsQuery.data.avgDwellMs)}
+                </p>
+              </div>
+            </div>
+
+            {Object.keys(analyticsQuery.data.pageDwellMs).length > 0 && (
+              <div className="space-y-1.5 rounded-lg border border-line p-3">
+                <p className="text-xs font-semibold text-fg">Per-page total dwell</p>
+                {Object.entries(analyticsQuery.data.pageDwellMs)
+                  .sort((a, b) => Number(a[0]) - Number(b[0]))
+                  .map(([page, ms]) => (
+                    <div key={page} className="flex items-center justify-between text-xs">
+                      <span className="text-muted">Page {page}</span>
+                      <span className="font-mono text-fg">{formatDwellDuration(ms)}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-fg">Recent viewers</p>
+              {analyticsQuery.data.recentViewers.length === 0 ? (
+                <p className="text-xs text-muted">No leads have opened this asset yet.</p>
+              ) : (
+                <div className="divide-y divide-line rounded-lg border border-line">
+                  {analyticsQuery.data.recentViewers.map((v) => (
+                    <div
+                      key={v.linkId}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-fg">
+                          {v.contactName || v.contactPhone || v.contactEmail || "Lead"}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {v.viewCount} {v.viewCount === 1 ? "view" : "views"} ·{" "}
+                          {formatDwellDuration(v.totalDwellMs)}
+                        </p>
+                      </div>
+                      {v.lastViewedAt && (
+                        <span className="shrink-0 text-[11px] text-subtle">
+                          {timeAgo(v.lastViewedAt)}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );

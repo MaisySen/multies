@@ -11,6 +11,7 @@ import { newId } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
 import { aiAllowed } from "../ai-trust-td1";
 import { featureOn } from "../console/flags";
+import { getCrmAutomationSettings, type CrmAutomationSettings } from "./metadata";
 import { sendOmnichannelOutreach } from "./outreach";
 
 export type AiDraftChannel = "whatsapp" | "email" | "sms";
@@ -62,6 +63,7 @@ function buildDeterministicDraft(params: {
   assetTitle: string | null;
   hasAsset: boolean;
   slots: string[];
+  qualifier?: CrmAutomationSettings["aiQualifier"];
 }): { subject: string; body: string } {
   const displayName = params.contactName.trim() || "there";
   const sourcePhrase = params.leadSource?.trim()
@@ -75,9 +77,18 @@ function buildDeterministicDraft(params: {
       ? ` I have included "${params.assetTitle}" here: {{link}}.`
       : " Here are the details to review: {{link}}."
     : "";
+  const qualifierOn = Boolean(params.qualifier?.enabled);
+  const opener =
+    qualifierOn && params.qualifier?.welcomeMessage.trim()
+      ? params.qualifier.welcomeMessage.trim().replace(/@clientName/gi, displayName)
+      : `Hi ${displayName}, thanks for reaching out${sourcePhrase}.`;
+  const firstQuestion =
+    qualifierOn && params.qualifier?.questions[0]?.trim()
+      ? ` Quick question: ${params.qualifier.questions[0].trim()}`
+      : "";
   const slotLine = ` Would ${params.slots[0]} or ${params.slots[1]} work for a quick chat?`;
 
-  const body = `Hi ${displayName}, thanks for reaching out${sourcePhrase}.${contextLine}${assetLine}${slotLine}`;
+  const body = `${opener}${contextLine}${assetLine}${firstQuestion}${slotLine}`;
   const subject =
     params.channel === "email"
       ? `Quick follow-up for ${displayName === "there" ? "your inquiry" : displayName}`
@@ -137,6 +148,9 @@ export async function generateLeadAiDraft(
     assetTitle = asset?.title ?? null;
   }
 
+  const automationSettings = await getCrmAutomationSettings(deps, input.orgId);
+  const qualifier = automationSettings.aiQualifier;
+
   const fallback = buildDeterministicDraft({
     contactName: contact.name,
     leadSource: contact.leadSource ?? null,
@@ -145,6 +159,7 @@ export async function generateLeadAiDraft(
     assetTitle,
     hasAsset: Boolean(suggestedAssetId),
     slots,
+    qualifier,
   });
 
   let subject = fallback.subject;
@@ -172,6 +187,20 @@ export async function generateLeadAiDraft(
             200,
           ),
         );
+      }
+      if (qualifier.enabled) {
+        if (qualifier.welcomeMessage) {
+          userParts.push(fenceTag("qualifier_welcome", qualifier.welcomeMessage, 400));
+        }
+        if (qualifier.questions.length > 0) {
+          userParts.push(fenceTag("qualifier_questions", qualifier.questions.join(" | "), 600));
+        }
+        if (qualifier.instructions) {
+          userParts.push(fenceTag("qualifier_instructions", qualifier.instructions, 1000));
+        }
+        if (qualifier.handoverRule) {
+          userParts.push(fenceTag("qualifier_handover_rule", qualifier.handoverRule, 400));
+        }
       }
 
       const res = await askWorkspaceAi(deps, input.orgId, {

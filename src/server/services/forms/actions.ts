@@ -26,6 +26,10 @@ import { generateContract } from "../tools/contracts-r108";
 import { sendFromTemplate } from "../tools/esign-v2";
 import { addPerson, createPortal } from "../portal/client-portal";
 import { createRows } from "../tables-r125";
+import { featureOn } from "../console/flags";
+import { ingestFromFormSubmission } from "../crm/adapters/index";
+import { enqueueFormWebhookV2 } from "./webhooks";
+import type { ConsentChannel } from "@/shared/lead-contracts";
 
 export interface ActionExecutionResult {
   nodeId: string;
@@ -260,10 +264,21 @@ async function resolveActors(deps: Deps, orgId: string, formId: string): Promise
   return { suiteActor, authCtx };
 }
 
+function detectConsentChannel(def: FormDefinitionV2, answers: Record<string, unknown>): ConsentChannel | undefined {
+  for (const b of def.blocks) {
+    if (b.type !== "checkbox" || !b.consentChannel) continue;
+    const v = answers[b.id];
+    const truthy = v === true || v === "true" || v === "yes" || v === "on" || v === "1" || v === 1;
+    if (truthy) return b.consentChannel;
+  }
+  return undefined;
+}
+
 async function runLeadUpsert(
   deps: Deps,
   suiteActor: SuiteActor,
   node: ActionGraphNode,
+  input: PostSubmitActionInput,
   resolver: ReturnType<typeof buildResolver>,
   state: ActionState,
   appBase: string,
@@ -273,15 +288,47 @@ async function runLeadUpsert(
     resolver.valueFromConfig(cfg.email ?? cfg.emailField) ||
     resolver.firstAnswerByType("email")
   ).toLowerCase();
-
-  if (!email || !email.includes("@")) {
-    return { nodeId: node.id, type: node.type, status: "skipped" };
-  }
-
   const name = resolver.valueFromConfig(cfg.name ?? cfg.nameField) || resolver.guessName();
   const phone = resolver.valueFromConfig(cfg.phone ?? cfg.phoneField) || resolver.firstAnswerByType("phone");
   const title = resolver.valueFromConfig(cfg.title ?? cfg.titleField);
   const notes = resolver.text(cfg.notes ?? cfg.notesTemplate);
+
+  if (featureOn(deps, "crmLeadsV2", input.orgId)) {
+    const validEmail = email && email.includes("@") ? email : null;
+    const cleanPhone = phone || null;
+    if (!validEmail && !cleanPhone) {
+      return { nodeId: node.id, type: node.type, status: "skipped" };
+    }
+    const consentChannel = detectConsentChannel(input.definition, input.answers);
+    const ingested = await ingestFromFormSubmission(deps, {
+      orgId: input.orgId,
+      formId: input.formId,
+      submissionId: `form:${input.submissionId}`,
+      answers: {
+        ...input.answers,
+        ...(notes ? { notes } : {}),
+      },
+      ...(name ? { name } : {}),
+      email: validEmail,
+      phone: cleanPhone,
+      ...(consentChannel ? { consentChannel } : {}),
+    });
+    const contactId = ingested.canonicalContactId || ingested.contactId;
+    state.contactId = contactId;
+    state.contactEmail = validEmail ?? undefined;
+    state.contactName = name || undefined;
+    return {
+      nodeId: node.id,
+      type: node.type,
+      status: "ok",
+      entityId: contactId,
+      url: `${appBase}/app/contacts/${contactId}`,
+    };
+  }
+
+  if (!email || !email.includes("@")) {
+    return { nodeId: node.id, type: node.type, status: "skipped" };
+  }
 
   const contact = await upsertContact(deps, suiteActor, {
     email,
@@ -301,6 +348,57 @@ async function runLeadUpsert(
     status: "ok",
     entityId: contact.id,
     url: `${appBase}/app/contacts/${contact.id}`,
+  };
+}
+
+async function runWebhookAction(
+  deps: Deps,
+  node: ActionGraphNode,
+  input: PostSubmitActionInput,
+  resolver: ReturnType<typeof buildResolver>,
+): Promise<ActionExecutionResult> {
+  const cfg = node.config ?? {};
+  const url = resolver.text(cfg.url);
+  if (!url) {
+    return { nodeId: node.id, type: node.type, status: "skipped" };
+  }
+
+  let headers: Record<string, string> | undefined;
+  if (cfg.headers && typeof cfg.headers === "object" && !Array.isArray(cfg.headers)) {
+    headers = {};
+    for (const [k, v] of Object.entries(cfg.headers as Record<string, unknown>)) {
+      if (typeof v === "string") headers[k] = resolver.text(v);
+    }
+  }
+
+  const queued = await enqueueFormWebhookV2(deps, {
+    orgId: input.orgId,
+    formId: input.formId,
+    submissionId: input.submissionId,
+    url,
+    ...(headers ? { headers } : {}),
+    payload: {
+      event: "form.submitted",
+      actionNodeId: node.id,
+      formId: input.formId,
+      submissionId: input.submissionId,
+      answers: input.answers,
+      hidden: input.hidden ?? {},
+      variables: input.evaluated.variables,
+      outcomeId: input.evaluated.outcome?.id ?? null,
+    },
+  });
+
+  if (!queued) {
+    return { nodeId: node.id, type: node.type, status: "skipped" };
+  }
+
+  return {
+    nodeId: node.id,
+    type: node.type,
+    status: "ok",
+    entityId: queued.eventId,
+    url,
   };
 }
 
@@ -756,7 +854,7 @@ export async function executePostSubmitActions(
       let res: ActionExecutionResult;
       switch (node.type) {
         case "lead_upsert":
-          res = await runLeadUpsert(deps, suiteActor, node, resolver, state, appBase);
+          res = await runLeadUpsert(deps, suiteActor, node, input, resolver, state, appBase);
           break;
         case "booking_confirm":
           res = await runBookingConfirm(deps, node, input, resolver, state);
@@ -773,9 +871,11 @@ export async function executePostSubmitActions(
         case "table_sync":
           res = await runTableSync(deps, suiteActor, node, input, resolver, appBase);
           break;
+        case "webhook":
+          res = await runWebhookAction(deps, node, input, resolver);
+          break;
         case "notify_owner":
         case "notify_respondent":
-        case "webhook":
           res = { nodeId: node.id, type: node.type, status: "skipped" };
           break;
       }

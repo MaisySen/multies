@@ -43,41 +43,53 @@ function asObj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-function parseSpeedToLeadKpis(raw: unknown): SpeedToLeadKpis | null {
+export function parseSpeedToLeadKpis(raw: unknown): SpeedToLeadKpis | null {
   const root = asObj(raw);
   if (!root) return null;
-  const stl = asObj(root.speedToLead) ?? asObj(root.summary) ?? asObj(root.overview) ?? asObj(root.kpis) ?? root;
+  const stl = asObj(root.overview) ?? asObj(root.speedToLead) ?? asObj(root.summary) ?? asObj(root.kpis) ?? root;
 
+  const msDirect =
+    asNumber(stl.medianSpeedToLeadMs) ??
+    asNumber(stl.avgSpeedToLeadMs) ??
+    asNumber(stl.averageSpeedToLeadMs) ??
+    asNumber(stl.medianResponseMs) ??
+    asNumber(stl.medianMs) ??
+    asNumber(root.medianSpeedToLeadMs) ??
+    asNumber(root.avgSpeedToLeadMs) ??
+    asNumber(root.averageSpeedToLeadMs) ??
+    asNumber(root.medianResponseMs);
   const secDirect =
     asNumber(stl.medianResponseSec) ??
     asNumber(stl.medianResponseSeconds) ??
     asNumber(stl.medianSeconds) ??
     asNumber(root.medianResponseSec) ??
     asNumber(root.medianResponseSeconds);
-  const msDirect =
-    asNumber(stl.medianResponseMs) ??
-    asNumber(stl.medianMs) ??
-    asNumber(root.medianResponseMs);
-  const medianSec = secDirect !== null ? secDirect : msDirect !== null ? Math.round(msDirect / 1000) : null;
+  const medianSec = msDirect !== null ? Math.round(msDirect / 1000) : secDirect !== null ? secDirect : null;
 
   const slaPct =
+    asNumber(stl.slaUnder15mPct) ??
+    asNumber(stl.slaUnder5mPct) ??
     asNumber(stl.slaMetPct) ??
     asNumber(stl.withinSlaPct) ??
     asNumber(stl.within5MinPct) ??
     asNumber(stl.contactRatePct) ??
+    asNumber(root.slaUnder15mPct) ??
+    asNumber(root.slaUnder5mPct) ??
     asNumber(root.slaMetPct) ??
     asNumber(root.withinSlaPct) ??
     asNumber(root.contactRatePct);
 
   const uncontacted =
-    asNumber(stl.uncontactedCount) ??
     asNumber(stl.uncontactedLeads) ??
-    asNumber(root.uncontactedCount) ??
-    asNumber(root.uncontactedLeads);
+    asNumber(stl.uncontactedCount) ??
+    asNumber(root.uncontactedLeads) ??
+    asNumber(root.uncontactedCount);
 
   const totalLeads =
+    asNumber(stl.totalAssignedLeads) ??
     asNumber(stl.totalLeads) ??
     asNumber(stl.leadCount) ??
+    asNumber(root.totalAssignedLeads) ??
     asNumber(root.totalLeads) ??
     asNumber(root.leadCount);
 

@@ -127,6 +127,7 @@ export const hi: Bundle = {
   "m.billing.renews_monthly_on": "{date} को मासिक नवीनीकरण",
   "m.billing.renews_yearly_on": "{date} को वार्षिक नवीनीकरण",
   "m.billing.sent_today": "आज भेजे गए",
+  "m.billing.form_submissions": "फ़ॉर्म सबमिशन",
   "m.billing.storage": "स्टोरेज",
   "m.billing.title": "प्लान और इस्तेमाल",
   "m.billing.trial_until": "{date} तक ट्रायल",

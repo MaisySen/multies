@@ -71,17 +71,22 @@ function flattenCandidateFields(payload: Record<string, unknown>): Map<string, s
             asString(rec.field_name) ??
             asString(rec.column_id) ??
             asString(rec.column_name) ??
+            asString(rec.questionId) ??
+            asString(rec.question_id) ??
             asString(rec.key) ??
             asString(rec.label) ??
             asString(asRecord(rec.field)?.ref) ??
             asString(asRecord(rec.field)?.id);
+          const answerDetails = asRecord(rec.answerDetails);
+          const liTextAnswer = asRecord(answerDetails?.textQuestionAnswer)?.answer;
           const fieldVal =
             rec.values ??
             rec.string_value ??
             rec.value ??
             rec.text ??
             rec.email ??
-            rec.phone_number;
+            rec.phone_number ??
+            liTextAnswer;
           if (fieldKey && fieldVal !== undefined) {
             put(fieldKey, fieldVal);
           }
@@ -294,14 +299,14 @@ export async function ingestMetaLeadgenWebhook(
 }
 
 // ---------------------------------------------------------------------------
-// 3. Google Ads & TikTok Leads Adapter
+// 3. Google Ads, TikTok & LinkedIn Lead Gen Adapter
 // ---------------------------------------------------------------------------
 
 export async function ingestExternalAdLead(
   deps: Deps,
   input: {
     orgId: string;
-    source: "google_ads" | "tiktok_leads";
+    source: "google_ads" | "tiktok_leads" | "linkedin_lead_gen";
     payload: Record<string, unknown>;
     defaultCountryCode?: string;
   },
@@ -309,12 +314,15 @@ export async function ingestExternalAdLead(
   const fields = flattenCandidateFields(input.payload);
   const externalEventId =
     asString(input.payload.lead_id) ??
+    asString(input.payload.leadGenFormResponse) ??
     asString(input.payload.id) ??
     asString(input.payload.event_id) ??
     `${input.source}_${(await sha256Hex(JSON.stringify(input.payload))).slice(0, 24)}`;
   const sourceRef =
     asString(input.payload.form_id) ??
+    asString(input.payload.formId) ??
     asString(input.payload.campaign_id) ??
+    asString(input.payload.campaignId) ??
     asString(input.payload.ad_id) ??
     null;
 

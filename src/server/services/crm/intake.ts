@@ -8,15 +8,21 @@ import {
 import type { Deps } from "../../context";
 import {
   contacts,
+  crmSequenceEnrollments,
+  crmSequences,
   leadAssignments,
   leadDedupeOutcomes,
   leadEvents,
+  users,
 } from "../../db/schema";
 import { newId } from "../../lib/crypto";
 import { HttpError } from "../../lib/errors";
+import { inIds } from "../../lib/sql-chunks";
+import { notify } from "../suite/notify";
 import { assignLead } from "./assignment";
 import { recordConsent } from "./consent";
 import { runDeterministicDedupe } from "./dedupe";
+import { stopSequencesOnReply } from "./sequences";
 import { appendContactTimelineEvent } from "./timeline";
 
 export interface LeadIntakeResult {
@@ -146,7 +152,14 @@ export async function ingestLead(
   const receivedAt = input.receivedAt ?? now;
   const contactId = newId("con");
   const leadEventId = newId("lev");
-  const contactSource: "manual" | "import" = source === "manual" ? "manual" : "import";
+  const contactSource: "mail" | "manual" | "import" | "agent" =
+    source === "csv_import" || source === "vcard_import" || source === "import"
+      ? "import"
+      : source === "email_parser"
+        ? "mail"
+        : source === "manual"
+          ? "manual"
+          : "agent";
 
   // Insert with canonicalContactId = "__pending__" so unique indexes on canonical
   // email / phoneE164 do not collide before runDeterministicDedupe resolves identity.
@@ -227,6 +240,7 @@ export async function ingestLead(
   let leadState: LeadState;
   let assignedUserId: string | null;
   let skippedOffDuty: string[] = [];
+  let newlyAssigned = false;
 
   if (dedupe.outcome === "NEW") {
     leadState = "DEDUPED_NEW";
@@ -241,6 +255,7 @@ export async function ingestLead(
     skippedOffDuty = assigned.skippedOffDuty;
     if (assignedUserId) {
       leadState = "ASSIGNED";
+      newlyAssigned = true;
     }
   } else if (dedupe.outcome === "REVIEW") {
     leadState = "DEDUPE_REVIEW";
@@ -268,6 +283,33 @@ export async function ingestLead(
       });
       assignedUserId = assigned.assignedUserId;
       skippedOffDuty = assigned.skippedOffDuty;
+      if (assignedUserId) {
+        newlyAssigned = true;
+      }
+    }
+
+    // Inbound WhatsApp reply from an existing contact stops active stop-on-reply sequences.
+    if (source === "whatsapp_inbound") {
+      try {
+        const activeStoppable = await deps.db
+          .select({ id: crmSequenceEnrollments.id })
+          .from(crmSequenceEnrollments)
+          .innerJoin(crmSequences, eq(crmSequenceEnrollments.sequenceId, crmSequences.id))
+          .where(
+            and(
+              eq(crmSequenceEnrollments.orgId, orgId),
+              eq(crmSequenceEnrollments.contactId, dedupe.canonicalContactId),
+              inIds(crmSequenceEnrollments.status, ["active", "paused"]),
+              eq(crmSequences.stopOnReply, true),
+            ),
+          )
+          .limit(1);
+        if (activeStoppable.length > 0) {
+          await stopSequencesOnReply(deps, orgId, dedupe.canonicalContactId, "whatsapp");
+        }
+      } catch {
+        // Non-blocking: reply-stop failure must not block lead ingestion.
+      }
     }
   }
 
@@ -279,6 +321,66 @@ export async function ingestLead(
       status: leadState.toLowerCase(),
     })
     .where(eq(leadEvents.id, leadEventId));
+
+  if (newlyAssigned && assignedUserId) {
+    try {
+      const [ownerRow] = await deps.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, assignedUserId))
+        .limit(1);
+      if (ownerRow) {
+        const leadLabel =
+          input.name?.trim() || phoneE164 || email || "New lead";
+        await notify(deps, orgId, assignedUserId, {
+          type: "lead.assigned",
+          entityType: "lead",
+          entityId: dedupe.canonicalContactId,
+          title: `New lead: ${leadLabel}`,
+          actorName: source,
+        });
+      }
+    } catch {
+      // Non-blocking alert.
+    }
+  }
+
+  // Non-blocking Inbound Auto-Responder hook for newly created canonical leads.
+  if (dedupe.outcome === "NEW") {
+    try {
+      const { getCrmAutomationSettings } = await import("./metadata");
+      const autoCfg = await getCrmAutomationSettings(deps, orgId);
+      if (autoCfg.autoResponder.enabled) {
+        if (autoCfg.autoResponder.sequenceId) {
+          try {
+            const { enrollContactInSequence } = await import("./sequences");
+            await enrollContactInSequence(deps, {
+              orgId,
+              sequenceId: autoCfg.autoResponder.sequenceId,
+              contactId: dedupe.canonicalContactId,
+              enrolledBy: assignedUserId ?? "system",
+            });
+          } catch {
+            // Ignore missing sequence or duplicate enrollment.
+          }
+        }
+        const { generateLeadAiDraft } = await import("./ai-copilot");
+        const draftChannel =
+          autoCfg.autoResponder.channel === "email"
+            ? "email"
+            : "whatsapp";
+        await generateLeadAiDraft(deps, {
+          orgId,
+          contactId: dedupe.canonicalContactId,
+          channel: draftChannel,
+          suggestedAssetId: autoCfg.autoResponder.assetId,
+          context: input.notes ?? undefined,
+        });
+      }
+    } catch {
+      // Non-blocking: auto-responder failure must never block lead intake.
+    }
+  }
 
   return {
     duplicate: false,

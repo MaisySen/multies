@@ -19,6 +19,8 @@ export const GENERIC_TOOL_CATEGORIES: readonly ToolCategoryItem[] = [
   { id: "crm", label: "CRM", perSeatMonthlyAud: 30 },
   { id: "docs_tables", label: "Docs & tables", perSeatMonthlyAud: 15 },
   { id: "scheduling_notes", label: "Scheduling & notes", perSeatMonthlyAud: 18 },
+  { id: "forms_surveys", label: "Forms & surveys", perSeatMonthlyAud: 22 },
+  { id: "lead_engagement", label: "Lead capture & sequences", perSeatMonthlyAud: 25 },
   { id: "ai_assistant", label: "AI assistant", perSeatMonthlyAud: 28 },
 ];
 
@@ -41,7 +43,7 @@ export function estimateTeamSavings(
   const items = GENERIC_TOOL_CATEGORIES.filter((c) => selected.has(c.id));
   const perSeatSeparate = items.reduce((sum, item) => sum + item.perSeatMonthlyAud, 0);
   const separateMonthlyAud = Math.round(seats * perSeatSeparate);
-  // Up to 3 seats on Free (A$0/mo); each additional 5 seats adds one A$2.50/mo mailbox pack.
+  // Up to 3 seats on Free (A$0/mo); each additional 5 seats adds one mailbox pack (A$3/mo monthly, A$2.50/mo effective yearly at 10 months for 12).
   const packsNeeded = seats <= 3 ? 0 : Math.ceil((seats - 3) / 5);
   const multiesMonthlyAud = Number((packsNeeded * 2.5).toFixed(2));
   const monthlySavingsAud = Math.max(0, Math.round(separateMonthlyAud - multiesMonthlyAud));

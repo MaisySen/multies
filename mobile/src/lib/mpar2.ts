@@ -42,8 +42,8 @@ export interface BillingView {
   interval: "month" | "year" | null;
   subscription: { status: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
   dunning: { pastDueSince: string; graceEndsAt: string | null; sendingPaused: boolean } | null;
-  usage: { domains: number; mailboxes: number; seats: number; sendsToday: number; storageMb: number };
-  limits: { domains: number; mailboxes: number; seats: number; dailySends: number; storageMb: number };
+  usage: { domains: number; mailboxes: number; seats: number; sendsToday: number; storageMb: number; formSubmissions?: number };
+  limits: { domains: number; mailboxes: number; seats: number; dailySends: number; storageMb: number; formSubmissionsMonthly?: number };
 }
 export interface UsageRow { id: string; label: string; used: number; max: number; text: string; ratio: number }
 
@@ -58,6 +58,9 @@ export function usageRows(b: Pick<BillingView, "usage" | "limits">): UsageRow[] 
     { id: "seats", label: tr("m.billing.people"), used: b.usage.seats, max: b.limits.seats },
     { id: "storage", label: tr("m.billing.storage"), used: b.usage.storageMb, max: b.limits.storageMb, show: gb },
     { id: "sends", label: tr("m.billing.sent_today"), used: b.usage.sendsToday, max: b.limits.dailySends },
+    ...(typeof b.limits.formSubmissionsMonthly === "number"
+      ? [{ id: "forms", label: tr("m.billing.form_submissions"), used: b.usage.formSubmissions ?? 0, max: b.limits.formSubmissionsMonthly }]
+      : []),
   ];
   return rows.filter((r) => Number.isFinite(r.used) && Number.isFinite(r.max) && r.max > 0).map((r) => {
     const show = r.show ?? num;

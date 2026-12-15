@@ -238,7 +238,12 @@ async function companyMap(deps: Deps, ids: (string | null)[]) {
 export interface ContactSegmentFilters { source?: "mail" | "manual" | "import" | "agent"; noCompany?: boolean; lastWithinDays?: number; lastOlderThanDays?: number; hasOpenDeal?: boolean }
 export async function listContacts(deps: Deps, orgId: string, q: { q?: string; companyId?: string; limit?: number; offset?: number } & ContactSegmentFilters = {}) {
   await backfillContacts(deps, orgId);
-  const conds = [eq(contacts.orgId, orgId), isNull(contacts.deletedAt)];
+  const conds = [
+    eq(contacts.orgId, orgId),
+    isNull(contacts.deletedAt),
+    sql`coalesce(${contacts.leadState}, '') <> 'DEDUPED_MERGED'`,
+    sql`(${contacts.canonicalContactId} is null or ${contacts.canonicalContactId} not in ('__review__', '__pending__'))`,
+  ];
   if (q.companyId) conds.push(eq(contacts.companyId, q.companyId));
   if (q.source) conds.push(eq(contacts.source, q.source));
   if (q.noCompany) conds.push(isNull(contacts.companyId));
@@ -246,7 +251,7 @@ export async function listContacts(deps: Deps, orgId: string, q: { q?: string; c
   if (q.lastWithinDays) conds.push(sql`${contacts.lastContactAt} >= ${deps.now().getTime() - q.lastWithinDays * day}`);
   if (q.lastOlderThanDays) conds.push(sql`(${contacts.lastContactAt} is null or ${contacts.lastContactAt} < ${deps.now().getTime() - q.lastOlderThanDays * day})`);
   if (q.hasOpenDeal) conds.push(sql`exists (select 1 from ${deals} where ${deals.contactId} = ${contacts.id} and ${deals.deletedAt} is null and ${deals.stage} not in ('won','lost'))`);
-  if (q.q) conds.push(containsAny([contacts.name, contacts.email], q.q));
+  if (q.q) conds.push(containsAny([contacts.name, contacts.email, contacts.phone, contacts.phoneE164], q.q));
   const limit = Math.max(1, Math.min(q.limit !== undefined && Number.isFinite(q.limit) ? Math.trunc(q.limit) : 100, 500));
   const offset = Math.max(0, q.offset !== undefined && Number.isFinite(q.offset) ? Math.trunc(q.offset) : 0);
   // One round trip for the page with its companies, and the count beside it.

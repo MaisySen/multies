@@ -982,4 +982,223 @@ describe("CRM Leads v2 vertical slice (Privyr T1-T6, T10, T12, T13)", () => {
     );
     expect(gatedWebhook.status).toBe(404);
   });
+
+  it("T14: quick follow-up scheduling and quick activity logging update state and canonical timeline", async () => {
+    const t = await setup();
+
+    const intake = await t.leadsClient.post("/api/crm/leads/intake", {
+      source: "website_form",
+      externalEventId: "fu_evt_1",
+      name: "Samira FollowUp",
+      phone: "+61433111222",
+    });
+    expect(intake.status).toBe(201);
+    const contactId = intake.body.canonicalContactId as string;
+
+    const tomorrow = new Date(t.deps.now().getTime() + 86_400_000).toISOString();
+    const setFu = await t.leadsClient.put(`/api/crm/leads/contacts/${contactId}/follow-up`, {
+      followUpAt: tomorrow,
+      note: "Check proposal feedback",
+    });
+    expect(setFu.status).toBe(200);
+    expect(setFu.body.followUpAt).toBe(tomorrow);
+
+    // Logging a note preserves uncontacted state; logging a WhatsApp touch transitions to CONTACTED.
+    const noteRes = await t.leadsClient.post(`/api/crm/leads/contacts/${contactId}/activity`, {
+      kind: "note",
+      summary: "Reviewed enquiry notes",
+    });
+    expect(noteRes.status).toBe(201);
+    expect(noteRes.body.firstResponseAt).toBeNull();
+
+    t.advance(5_000);
+    const waRes = await t.leadsClient.post(`/api/crm/leads/contacts/${contactId}/activity`, {
+      kind: "whatsapp",
+      summary: "Sent intro greeting on WhatsApp",
+    });
+    expect(waRes.status).toBe(201);
+    expect(waRes.body.leadState).toBe("CONTACTED");
+    expect(waRes.body.firstResponseAt).toBeTruthy();
+
+    const clearFu = await t.leadsClient.put(`/api/crm/leads/contacts/${contactId}/follow-up`, {
+      followUpAt: null,
+    });
+    expect(clearFu.status).toBe(200);
+    expect(clearFu.body.followUpAt).toBeNull();
+
+    const tl = await t.leadsClient.get(`/api/crm/leads/contacts/${contactId}/timeline?limit=10`);
+    expect(tl.status).toBe(200);
+    const kinds = (tl.body.events as Array<{ kind: string }>).map((e) => e.kind);
+    expect(kinds).toContain("follow_up_set");
+    expect(kinds).toContain("activity_note");
+    expect(kinds).toContain("activity_whatsapp");
+    expect(kinds).toContain("follow_up_cleared");
+  });
+
+  it("T15: bulk lead actions, raw events, shared content, source stats, LinkedIn webhook, and automation/AI qualifier settings", async () => {
+    const t = await setup();
+
+    // 1. LinkedIn Lead Gen authenticated & public webhooks
+    const liAuth = await t.leadsClient.post("/api/crm/leads/webhooks/linkedin", {
+      leadGenFormResponse: "li_resp_1",
+      formId: "li_form_enterprise",
+      answers: [
+        { questionId: "first_name", answerDetails: { textQuestionAnswer: { answer: "Maya" } } },
+        { questionId: "last_name", answerDetails: { textQuestionAnswer: { answer: "Lin" } } },
+        { questionId: "email", answerDetails: { textQuestionAnswer: { answer: "maya.lin@example.com" } } },
+        { questionId: "phone_number", answerDetails: { textQuestionAnswer: { answer: "+61455111222" } } },
+      ],
+    });
+    expect(liAuth.status).toBe(201);
+    const mayaId = liAuth.body.canonicalContactId as string;
+
+    const liPub = await t.leadsClient.post(`/api/webhooks/leads/linkedin/${t.orgId}`, {
+      leadGenFormResponse: "li_resp_2",
+      formId: "li_form_enterprise",
+      full_name: "Noah LinkedIn",
+      phone: "+61455222333",
+    });
+    expect(liPub.status).toBe(201);
+    const noahId = liPub.body.canonicalContactId as string;
+
+    // 2. Raw lead events endpoint returns original LinkedIn payload
+    const rawEv = await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}/raw-events`);
+    expect(rawEv.status).toBe(200);
+    expect(rawEv.body.events).toHaveLength(1);
+    expect(rawEv.body.events[0].source).toBe("linkedin_lead_gen");
+    expect(rawEv.body.events[0].payload.formId).toBe("li_form_enterprise");
+
+    // 3. Shared content per lead (create tracked asset + link + view + dwell)
+    const { createTrackedAsset, createTrackedLink, openTrackedLink, recordPageDwellBeacon } =
+      await import("@/server/services/crm/tracked-content");
+    const asset = await createTrackedAsset(t.deps, {
+      orgId: t.orgId,
+      kind: "page",
+      title: "Enterprise Proposal for @clientName",
+      pageCount: 2,
+      createdBy: t.ownerId,
+    });
+    const link = await createTrackedLink(t.deps, {
+      orgId: t.orgId,
+      assetId: asset.id,
+      contactId: mayaId,
+      createdBy: t.ownerId,
+    });
+    const opened = await openTrackedLink(t.deps, {
+      token: link.token,
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+      method: "GET",
+    });
+    await recordPageDwellBeacon(t.deps, {
+      token: link.token,
+      sessionId: opened.sessionId,
+      page: 1,
+      deltaMs: 18_000,
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+    });
+
+    const shared = await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}/shared-content`);
+    expect(shared.status).toBe(200);
+    expect(shared.body.items).toHaveLength(1);
+    expect(shared.body.items[0].title).toBe("Enterprise Proposal for @clientName");
+    expect(shared.body.items[0].viewCount).toBe(1);
+    expect(shared.body.items[0].totalDwellMs).toBe(18_000);
+    expect(shared.body.items[0].pageDwell["1"]).toBe(18_000);
+
+    // 4. Bulk actions: add_group, mark_contacted, mark_uncontacted, round_robin_reassign, archive
+    const grpRes = await t.leadsClient.post("/api/crm/leads/groups", { name: "LinkedIn VIP" });
+    expect(grpRes.status).toBe(201);
+    const groupId = grpRes.body.group.id as string;
+
+    const bulkGrp = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [mayaId, noahId],
+      action: "add_group",
+      groupId,
+    });
+    expect(bulkGrp.status).toBe(200);
+    expect(bulkGrp.body.updated).toBe(2);
+
+    const bulkContacted = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [mayaId],
+      action: "mark_contacted",
+    });
+    expect(bulkContacted.status).toBe(200);
+    expect(bulkContacted.body.updated).toBe(1);
+
+    const bulkRr = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [mayaId, noahId],
+      action: "round_robin_reassign",
+    });
+    expect(bulkRr.status).toBe(200);
+    expect(bulkRr.body.updated).toBe(2);
+
+    // 5. Stats by source + Daily Report Card
+    const statsRes = await t.leadsClient.get("/api/crm/leads/stats/by-source");
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body.reportCard.totalLeads).toBeGreaterThanOrEqual(2);
+    expect(statsRes.body.reportCard.hotViews24h).toBeGreaterThanOrEqual(1);
+    const liBucket = (statsRes.body.sources as Array<{ source: string; total: number; contacted: number }>).find(
+      (s) => s.source === "linkedin_lead_gen",
+    );
+    expect(liBucket?.total).toBe(2);
+    expect(liBucket?.contacted).toBe(1);
+
+    // 6. Bulk mark_uncontacted & archive
+    const bulkUn = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [mayaId],
+      action: "mark_uncontacted",
+    });
+    expect(bulkUn.status).toBe(200);
+    expect(bulkUn.body.updated).toBe(1);
+
+    const bulkArch = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [noahId],
+      action: "archive",
+    });
+    expect(bulkArch.status).toBe(200);
+    expect(bulkArch.body.updated).toBe(1);
+
+    // 7. Automation settings + AI Lead Qualifier weaving + Inbound Auto-Responder hook
+    const putAuto = await t.leadsClient.put("/api/crm/leads/automation-settings", {
+      autoUnmarkOnSend: true,
+      autoNextStepDays: 3,
+      sequenceBreakCriteria: { onReply: true, onStageChange: true, onDealWon: true },
+      autoResponder: {
+        enabled: true,
+        channel: "ai_draft",
+        assetId: asset.id,
+      },
+      aiQualifier: {
+        enabled: true,
+        welcomeMessage: "Hey @clientName, welcome to Multies Sales!",
+        questions: ["What timeline are you targeting for launch?"],
+        instructions: "Keep it friendly and concise.",
+        handoverRule: "Hand over immediately if budget exceeds $10k.",
+      },
+    });
+    expect(putAuto.status).toBe(200);
+    expect(putAuto.body.settings.aiQualifier.enabled).toBe(true);
+    expect(putAuto.body.settings.autoNextStepDays).toBe(3);
+
+    const getAuto = await t.leadsClient.get("/api/crm/leads/automation-settings");
+    expect(getAuto.status).toBe(200);
+    expect(getAuto.body.settings.autoResponder.enabled).toBe(true);
+
+    // Ingesting a brand-new lead while autoResponder is enabled queues a 1-tap AI draft using aiQualifier
+    const freshLead = await t.leadsClient.post("/api/crm/leads/intake", {
+      source: "website_form",
+      externalEventId: "auto_resp_1",
+      name: "Clara Auto",
+      phone: "+61455999888",
+    });
+    expect(freshLead.status).toBe(201);
+    const claraId = freshLead.body.canonicalContactId as string;
+
+    const { listPendingAiDrafts } = await import("@/server/services/crm/ai-copilot");
+    const drafts = await listPendingAiDrafts(t.deps, t.orgId, claraId);
+    expect(drafts.length).toBeGreaterThanOrEqual(1);
+    expect(drafts[0].body).toContain("Hey Clara Auto, welcome to Multies Sales!");
+    expect(drafts[0].body).toContain("What timeline are you targeting for launch?");
+    expect(drafts[0].suggestedAssetId).toBe(asset.id);
+  });
 });

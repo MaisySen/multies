@@ -13,7 +13,7 @@ export type IconKey =
   | "people" | "deals" // R121
   | "oneInbox"; // TD6
 
-export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi";
+export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi" | "crmLeadsV2";
 export interface NavPage { to: string; label: string; icon: IconKey; end?: boolean; flag?: NavFlagKey }
 export interface Section { id: SectionId; label: string; icon: IconKey; to: string; pages: NavPage[] }
 export type NavFlagSet = Partial<Record<NavFlagKey, boolean>>;
@@ -70,6 +70,10 @@ export const SECTIONS_P1: Section[] = [
     { to: "/app/meetings", label: "Meetings", icon: "meetings" },
     { to: "/app/scheduling", label: "Booking page", icon: "booking", flag: "scheduling" },
     { to: "/app/contacts", label: "Contacts", icon: "contacts" },
+    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2" },
+    { to: "/app/leads/sequences", label: "Follow-Ups", icon: "automations", flag: "crmLeadsV2" },
+    { to: "/app/contacts/content", label: "Sales Content", icon: "library", flag: "crmLeadsV2" },
+    { to: "/app/leads/team", label: "Revenue KPI", icon: "analytics", flag: "crmLeadsV2" },
   ] },
   { id: "dashboards", label: "Dashboards", icon: "dashboards", to: "/app/dashboards", pages: [
     { to: "/app/dashboards", label: "Dashboards", icon: "dashboards" },
@@ -129,7 +133,11 @@ export const SECTIONS_P2: Section[] = [
   // Contacts out of Chat; Deals gets a home (it had no menu entry).
   { id: "contacts", label: "Contacts", icon: "contacts", to: "/app/contacts", pages: [
     { to: "/app/contacts", label: "People", icon: "people" },
+    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2" },
+    { to: "/app/leads/sequences", label: "Follow-Ups", icon: "automations", flag: "crmLeadsV2" },
+    { to: "/app/contacts/content", label: "Sales Content", icon: "library", flag: "crmLeadsV2" },
     { to: "/app/deals", label: "Deals", icon: "deals" },
+    { to: "/app/leads/team", label: "Revenue KPI", icon: "analytics", flag: "crmLeadsV2" },
   ] },
   { id: "tools", label: "Tools", icon: "tools", to: "/app/tools", pages: [
     { to: "/app/tools", label: "Tools", icon: "tools", flag: "tools" },

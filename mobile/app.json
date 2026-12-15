@@ -148,6 +148,8 @@
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/docs" },
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/calendar" },
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/crm" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/leads" },
+            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/contacts" },
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/people" },
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/projects" },
             { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/spaces" },

@@ -127,6 +127,7 @@ export const ne: Bundle = {
   "m.billing.renews_monthly_on": "{date} मा मासिक नवीकरण हुन्छ",
   "m.billing.renews_yearly_on": "{date} मा वार्षिक नवीकरण हुन्छ",
   "m.billing.sent_today": "आज पठाइएका",
+  "m.billing.form_submissions": "फारम जवाफहरू",
   "m.billing.storage": "भण्डारण",
   "m.billing.title": "योजना र प्रयोग",
   "m.billing.trial_until": "{date} सम्म परीक्षण",

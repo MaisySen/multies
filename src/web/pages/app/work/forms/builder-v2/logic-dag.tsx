@@ -670,12 +670,21 @@ export function LogicDagSimulator({
                   <div className="space-y-1.5">
                     {rule.conditions.map((cond, cIdx) => {
                       const valueless = cond.op === "is_empty" || cond.op === "is_not_empty";
+                      const sourceBlock = definition.blocks.find((b) => b.id === cond.source || b.ref === cond.source);
+                      const choiceOptions = sourceBlock?.options ?? [];
+                      const isYesNo = sourceBlock?.type === "yes_no";
+                      const currentValStr = Array.isArray(cond.value) ? cond.value.join(", ") : String(cond.value ?? "");
+                      const currentInList = Array.isArray(cond.value)
+                        ? cond.value.map(String)
+                        : currentValStr
+                          ? currentValStr.split(",").map((s) => s.trim()).filter(Boolean)
+                          : [];
                       return (
                         <div key={cIdx} className="grid grid-cols-[1fr_140px_1fr_auto] items-center gap-1.5">
                           <Select
                             aria-label="Condition source"
                             value={cond.source}
-                            onChange={(e) => updateCondition(rule, cIdx, { source: e.target.value })}
+                            onChange={(e) => updateCondition(rule, cIdx, { source: e.target.value, value: "" })}
                             className="h-8 text-xs"
                           >
                             {sourceOptions.map((s) => (
@@ -698,10 +707,60 @@ export function LogicDagSimulator({
                           </Select>
                           {valueless ? (
                             <span className="text-xs text-subtle">No value needed</span>
+                          ) : isYesNo ? (
+                            <Select
+                              aria-label="Condition value"
+                              value={currentValStr}
+                              onChange={(e) => updateCondition(rule, cIdx, { value: e.target.value })}
+                              className="h-8 text-xs"
+                            >
+                              <option value="">Choose...</option>
+                              <option value="true">Yes</option>
+                              <option value="false">No</option>
+                            </Select>
+                          ) : choiceOptions.length > 0 && cond.op === "in" ? (
+                            <div className="flex flex-wrap gap-1.5 rounded-md border border-line bg-surface px-2 py-1">
+                              {choiceOptions.map((opt) => {
+                                const optVal = opt.value || opt.id;
+                                const checked = currentInList.includes(optVal) || currentInList.includes(opt.label);
+                                return (
+                                  <label key={opt.id} className="inline-flex items-center gap-1 text-[11px] text-fg">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => {
+                                        const next = e.target.checked
+                                          ? [...new Set([...currentInList, optVal])]
+                                          : currentInList.filter((v) => v !== optVal && v !== opt.label);
+                                        updateCondition(rule, cIdx, { value: next });
+                                      }}
+                                    />
+                                    <span>{opt.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          ) : choiceOptions.length > 0 ? (
+                            <Select
+                              aria-label="Condition value"
+                              value={currentValStr}
+                              onChange={(e) => updateCondition(rule, cIdx, { value: e.target.value })}
+                              className="h-8 text-xs"
+                            >
+                              <option value="">Select option...</option>
+                              {choiceOptions.map((opt) => {
+                                const optVal = opt.value || opt.id;
+                                return (
+                                  <option key={opt.id} value={optVal}>
+                                    {opt.label}
+                                  </option>
+                                );
+                              })}
+                            </Select>
                           ) : (
                             <Input
                               aria-label="Condition value"
-                              value={Array.isArray(cond.value) ? cond.value.join(", ") : String(cond.value ?? "")}
+                              value={currentValStr}
                               onChange={(e) =>
                                 updateCondition(rule, cIdx, {
                                   value:
@@ -805,38 +864,57 @@ export function LogicDagSimulator({
                           </Select>
                         )}
 
-                        {act.type === "hide_choices" && (
-                          <>
-                            <Select
-                              aria-label="Choice block"
-                              value={act.blockId}
-                              onChange={(e) =>
-                                updateAction(rule, aIdx, { type: "hide_choices", blockId: e.target.value, optionIds: [] })
-                              }
-                              className="h-8 w-44 text-xs"
-                            >
-                              {definition.blocks
-                                .filter((b) => (b.options?.length ?? 0) > 0)
-                                .map((b) => (
-                                  <option key={b.id} value={b.id}>
-                                    {b.label || b.id}
-                                  </option>
-                                ))}
-                            </Select>
-                            <Input
-                              aria-label="Option IDs to hide"
-                              value={act.optionIds.join(", ")}
-                              onChange={(e) =>
-                                updateAction(rule, aIdx, {
-                                  ...act,
-                                  optionIds: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
-                                })
-                              }
-                              placeholder="option_id_1, option_id_2"
-                              className="h-8 min-w-[140px] flex-1 font-mono text-xs"
-                            />
-                          </>
-                        )}
+                        {act.type === "hide_choices" && (() => {
+                          const targetChoiceBlock = definition.blocks.find((b) => b.id === act.blockId);
+                          const blockOpts = targetChoiceBlock?.options ?? [];
+                          return (
+                            <>
+                              <Select
+                                aria-label="Choice block"
+                                value={act.blockId}
+                                onChange={(e) =>
+                                  updateAction(rule, aIdx, { type: "hide_choices", blockId: e.target.value, optionIds: [] })
+                                }
+                                className="h-8 w-44 text-xs"
+                              >
+                                {definition.blocks
+                                  .filter((b) => (b.options?.length ?? 0) > 0)
+                                  .map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      {b.label || b.id}
+                                    </option>
+                                  ))}
+                              </Select>
+                              {blockOpts.length > 0 ? (
+                                <div className="flex min-w-[160px] flex-1 flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-1.5">
+                                  {blockOpts.map((opt) => {
+                                    const checked = act.optionIds.includes(opt.id);
+                                    return (
+                                      <label
+                                        key={opt.id}
+                                        className="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-fg"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={(e) => {
+                                            const nextIds = e.target.checked
+                                              ? [...new Set([...act.optionIds, opt.id])]
+                                              : act.optionIds.filter((id) => id !== opt.id);
+                                            updateAction(rule, aIdx, { ...act, optionIds: nextIds });
+                                          }}
+                                        />
+                                        <span>{opt.label || opt.id}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-subtle">No options on selected block</span>
+                              )}
+                            </>
+                          );
+                        })()}
 
                         {act.type === "calculate" && (
                           <>
@@ -969,6 +1047,13 @@ export function LogicDagSimulator({
                       <IconTrash className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                  <Input
+                    aria-label="Outcome description"
+                    value={o.description ?? ""}
+                    onChange={(e) => updateOutcome(o.id, { description: e.target.value || undefined })}
+                    placeholder="Outcome summary shown to respondent"
+                    className="h-7 text-xs"
+                  />
                   <div className="grid grid-cols-2 gap-1.5">
                     <Input
                       type="number"
@@ -987,6 +1072,37 @@ export function LogicDagSimulator({
                       }
                       placeholder="Max score"
                       className="h-7 text-xs tabular-nums"
+                    />
+                  </div>
+                  <Select
+                    aria-label="Outcome end screen block"
+                    value={o.endScreenBlockId ?? ""}
+                    onChange={(e) => updateOutcome(o.id, { endScreenBlockId: e.target.value || undefined })}
+                    className="h-7 text-xs"
+                  >
+                    <option value="">Default thank-you screen</option>
+                    {definition.blocks
+                      .filter((b) => b.type === "end_screen")
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          End screen: {b.label || b.id}
+                        </option>
+                      ))}
+                  </Select>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      aria-label="Outcome CTA label"
+                      value={o.ctaLabel ?? ""}
+                      onChange={(e) => updateOutcome(o.id, { ctaLabel: e.target.value || undefined })}
+                      placeholder="CTA button label"
+                      className="h-7 text-xs"
+                    />
+                    <Input
+                      aria-label="Outcome CTA URL"
+                      value={o.ctaUrl ?? ""}
+                      onChange={(e) => updateOutcome(o.id, { ctaUrl: e.target.value || undefined })}
+                      placeholder="https://... CTA URL"
+                      className="h-7 text-xs"
                     />
                   </div>
                   <Input

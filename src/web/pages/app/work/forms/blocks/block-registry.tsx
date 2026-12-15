@@ -3,7 +3,7 @@
  * with WCAG 2.2 AA attributes, keyboard letter badges, email OTP verification,
  * responsive matrix/ranking/picture choices, and lazyPage heavy blocks.
  */
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "@/web/lib/api";
 import { lazyPage } from "@/web/components/lazy-page";
 import { Button } from "@/web/components/ui/button";
@@ -21,11 +21,13 @@ import {
   IconHeart,
   IconImage,
   IconMailCheck,
+  IconRefresh,
   IconShieldCheck,
   IconStar,
 } from "@/web/components/ui/icon";
 import { td7Access } from "../../forms-td7/public-td7";
 import {
+  evaluateFormula,
   fillRecall,
   type ChoiceOption,
   type FormBlockV2,
@@ -106,6 +108,13 @@ export interface FormBlockFieldProps {
   accentTextColor: string;
   defaultCurrency?: string;
   estimatedSeconds?: number;
+  submitCount?: number;
+  stageVariant?: "typeform" | "document";
+  questionNumber?: number;
+  autoFocus?: boolean;
+  buttonStyle?: "solid" | "pill" | "outline";
+  shuffleSeed?: string;
+  verifiedEmail?: string | null;
   disabled?: boolean;
   previewMode?: boolean;
   onChange: (value: unknown) => void;
@@ -113,6 +122,85 @@ export interface FormBlockFieldProps {
   onActionContinue?: () => void;
   onFocusField?: (fieldId: string) => void;
   onBlurField?: (fieldId: string) => void;
+  onUploadingChange?: (blockId: string, busy: boolean) => void;
+  onEmailVerified?: (blockId: string, proof: { email: string; token: string }) => void;
+}
+
+/** Deterministic per-session Fisher-Yates shuffle keyed by seed string. */
+export function deterministicShuffle<T>(items: readonly T[], seedStr: string): T[] {
+  const out = [...items];
+  if (out.length <= 1) return out;
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  let state = h || 0x9e3779b9;
+  const nextRand = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+}
+
+function formatEstimateLabel(estimatedSeconds?: number): string {
+  const sec = estimatedSeconds ? Math.max(5, Math.round(estimatedSeconds)) : 60;
+  if (sec < 60) {
+    return `Takes ${sec} sec`;
+  }
+  const minutes = Math.max(1, Math.round(sec / 60));
+  return `Takes about ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
+function formatCentsAmount(cents: number, currency: string): string {
+  const code = (currency || "AUD").trim().toUpperCase();
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+    }).format(cents / 100);
+  } catch {
+    return `${code} ${(cents / 100).toFixed(2)}`;
+  }
+}
+
+function formatNumericDisplay(n: number): string {
+  try {
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(n);
+  } catch {
+    return String(n);
+  }
+}
+
+function ctaButtonAppearance(
+  buttonStyle: "solid" | "pill" | "outline" | undefined,
+  accentColor: string,
+  accentTextColor: string,
+): { radiusClass: string; style: React.CSSProperties } {
+  if (buttonStyle === "outline") {
+    return {
+      radiusClass: "rounded-[8px] border-2 bg-transparent",
+      style: { borderColor: accentColor, color: accentColor },
+    };
+  }
+  if (buttonStyle === "pill") {
+    return {
+      radiusClass: "rounded-full",
+      style: { backgroundColor: accentColor, color: accentTextColor },
+    };
+  }
+  return {
+    radiusClass: "rounded-[8px]",
+    style: { backgroundColor: accentColor, color: accentTextColor },
+  };
 }
 
 function letterBadge(index: number): string {
@@ -182,6 +270,8 @@ function EmailOtpControls({
   previewMode,
   accentColor,
   accentTextColor,
+  initialVerifiedEmail,
+  onVerified,
 }: {
   slug: string;
   email: string;
@@ -189,13 +279,21 @@ function EmailOtpControls({
   previewMode?: boolean;
   accentColor: string;
   accentTextColor: string;
+  initialVerifiedEmail?: string | null;
+  onVerified?: (proof: { email: string; token: string }) => void;
 }) {
   const [token, setToken] = useState<string | null>(null);
   const [code, setCode] = useState("");
-  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(initialVerifiedEmail ?? null);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [otpErr, setOtpErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialVerifiedEmail) {
+      setVerifiedEmail(initialVerifiedEmail);
+    }
+  }, [initialVerifiedEmail]);
 
   const normalized = email.trim().toLowerCase();
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
@@ -232,6 +330,7 @@ function EmailOtpControls({
       if (code.trim() === "123456") {
         setVerifiedEmail(normalized);
         setStatusMsg("Email verified.");
+        onVerified?.({ email: normalized, token });
       } else {
         setOtpErr("In preview mode, enter 123456.");
       }
@@ -246,6 +345,7 @@ function EmailOtpControls({
       if (res.verified) {
         setVerifiedEmail(normalized);
         setStatusMsg("Email verified.");
+        onVerified?.({ email: normalized, token });
       } else {
         setOtpErr("That code did not match. Check the digits and try again.");
       }
@@ -324,6 +424,7 @@ interface UploadedFileEntry {
   size: number;
   pct: number;
   error?: string;
+  file?: File;
 }
 
 function uploadBlob(
@@ -369,6 +470,7 @@ function FileBlockInput({
   onChange,
   onFocus,
   onBlur,
+  onUploadingChange,
   disabled,
   required,
   error,
@@ -382,6 +484,7 @@ function FileBlockInput({
   onChange: (next: unknown) => void;
   onFocus?: () => void;
   onBlur?: () => void;
+  onUploadingChange?: (blockId: string, busy: boolean) => void;
   disabled?: boolean;
   required?: boolean;
   error?: string;
@@ -391,9 +494,18 @@ function FileBlockInput({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const maxFiles = Math.max(1, block.maxFiles ?? 3);
-  const maxFileMb = Math.max(1, block.maxFileMb ?? 10);
+  const maxFileMb = Math.max(1, block.maxFileSizeMb ?? block.maxFileMb ?? 10);
   const maxBytes = maxFileMb * 1024 * 1024;
-  const accept = block.acceptMime?.length ? block.acceptMime.join(",") : undefined;
+  const acceptedTypesList = (block.acceptedFileTypes ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const accept =
+    acceptedTypesList.length > 0
+      ? acceptedTypesList.join(",")
+      : block.acceptMime?.length
+        ? block.acceptMime.join(",")
+        : undefined;
 
   const [items, setItems] = useState<UploadedFileEntry[]>(() => {
     const existing = Array.isArray(value) ? value : typeof value === "string" && value ? [value] : [];
@@ -406,9 +518,52 @@ function FileBlockInput({
     }));
   });
 
+  const isUploading = items.some((it) => !it.id && !it.error);
+  useEffect(() => {
+    onUploadingChange?.(block.id, isUploading);
+  }, [block.id, isUploading, onUploadingChange]);
+
+  useEffect(() => {
+    return () => {
+      onUploadingChange?.(block.id, false);
+    };
+  }, [block.id, onUploadingChange]);
+
   const syncValue = (nextItems: UploadedFileEntry[]) => {
     const ids = nextItems.filter((x) => x.id && !x.error).map((x) => x.id!);
     onChange(ids.length === 0 ? "" : maxFiles === 1 ? ids[0] : ids);
+  };
+
+  const startUpload = (key: string, file: File) => {
+    uploadBlob(
+      `/api/public/forms/${encodeURIComponent(slug)}/uploads?field=${encodeURIComponent(block.id)}`,
+      file,
+      (pct) => {
+        setItems((prev) => prev.map((it) => (it.key === key ? { ...it, pct } : it)));
+      },
+      td7Access(slug),
+    )
+      .then((res) => {
+        setItems((prev) => {
+          const next = prev.map((it) =>
+            it.key === key ? { ...it, id: res.id, name: res.name, pct: 100, error: undefined, file: undefined } : it,
+          );
+          syncValue(next);
+          return next;
+        });
+        onBlur?.();
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error && err.message ? err.message : "Upload failed. Check your connection and try again.";
+        setItems((prev) => {
+          const next = prev.map((it) =>
+            it.key === key ? { ...it, id: undefined, pct: 0, error: msg, file } : it,
+          );
+          syncValue(next);
+          return next;
+        });
+        onBlur?.();
+      });
   };
 
   const handleFiles = (fileList: FileList | null) => {
@@ -416,10 +571,39 @@ function FileBlockInput({
     onFocus?.();
     const activeCount = items.filter((x) => !x.error).length;
     const room = Math.max(0, maxFiles - activeCount);
-    const picked = Array.from(fileList).slice(0, room);
+    const rawFiles = Array.from(fileList);
+    if (rawFiles.length > room) {
+      setItems((prev) => [
+        ...prev,
+        {
+          key: `limit-${Date.now()}`,
+          name: `Selection (${rawFiles.length} files)`,
+          size: 0,
+          pct: 0,
+          error: `You can upload at most ${maxFiles} ${maxFiles === 1 ? "file" : "files"}.`,
+        },
+      ]);
+    }
+    const picked = rawFiles.slice(0, room);
 
     for (const file of picked) {
-      const key = `${Date.now()}-${file.name}-${file.size}`;
+      const key = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${file.name}-${file.size}`;
+      if (acceptedTypesList.length > 0) {
+        const lowerName = file.name.toLowerCase();
+        const lowerMime = (file.type || "").toLowerCase();
+        const allowed = acceptedTypesList.some((rule) => {
+          if (rule.startsWith(".")) return lowerName.endsWith(rule);
+          if (rule.endsWith("/*")) return lowerMime.startsWith(rule.slice(0, -1));
+          return lowerMime === rule;
+        });
+        if (!allowed) {
+          setItems((prev) => [
+            ...prev,
+            { key, name: file.name, size: file.size, pct: 0, error: `File type not allowed. Accepted: ${acceptedTypesList.join(", ")}.` },
+          ]);
+          continue;
+        }
+      }
       if (file.size > maxBytes) {
         setItems((prev) => [
           ...prev,
@@ -435,38 +619,18 @@ function FileBlockInput({
         });
         continue;
       }
-      setItems((prev) => [...prev, { key, name: file.name, size: file.size, pct: 0 }]);
-      uploadBlob(
-        `/api/public/forms/${encodeURIComponent(slug)}/uploads?field=${encodeURIComponent(block.id)}`,
-        file,
-        (pct) => {
-          setItems((prev) => prev.map((it) => (it.key === key ? { ...it, pct } : it)));
-        },
-        td7Access(slug),
-      )
-        .then((res) => {
-          setItems((prev) => {
-            const next = prev.map((it) =>
-              it.key === key ? { ...it, id: res.id, name: res.name, pct: 100 } : it,
-            );
-            syncValue(next);
-            return next;
-          });
-          onBlur?.();
-        })
-        .catch(() => {
-          // Graceful fallback when TD2 upload route is disabled on this workspace
-          setItems((prev) => {
-            const next = prev.map((it) =>
-              it.key === key ? { ...it, id: `file:${file.name}`, pct: 100 } : it,
-            );
-            syncValue(next);
-            return next;
-          });
-          onBlur?.();
-        });
+      setItems((prev) => [...prev, { key, name: file.name, size: file.size, pct: 0, file }]);
+      startUpload(key, file);
     }
     if (inputRef.current) inputRef.current.value = "";
+  };
+
+  const retryItem = (it: UploadedFileEntry) => {
+    if (!it.file || disabled) return;
+    setItems((prev) =>
+      prev.map((entry) => (entry.key === it.key ? { ...entry, error: undefined, pct: 0 } : entry)),
+    );
+    startUpload(it.key, it.file);
   };
 
   const removeItem = (key: string) => {
@@ -548,9 +712,21 @@ function FileBlockInput({
                 </button>
               </div>
               {it.error ? (
-                <p role="alert" className="mt-1 text-[12px] text-bad">
-                  {it.error}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <p role="alert" className="text-[12px] text-bad">
+                    {it.error}
+                  </p>
+                  {it.file && !disabled && (
+                    <button
+                      type="button"
+                      onClick={() => retryItem(it)}
+                      className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[11.5px] font-medium hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      <IconRefresh className="h-3 w-3" aria-hidden="true" />
+                      Retry
+                    </button>
+                  )}
+                </div>
               ) : !it.id ? (
                 <div
                   className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-fill"
@@ -598,6 +774,13 @@ export function FormBlockField({
   accentTextColor,
   defaultCurrency = "AUD",
   estimatedSeconds,
+  submitCount,
+  stageVariant = "document",
+  questionNumber,
+  autoFocus = false,
+  buttonStyle,
+  shuffleSeed,
+  verifiedEmail,
   disabled,
   previewMode,
   onChange,
@@ -605,7 +788,10 @@ export function FormBlockField({
   onActionContinue,
   onFocusField,
   onBlurField,
+  onUploadingChange,
+  onEmailVerified,
 }: FormBlockFieldProps) {
+  const isTypeform = stageVariant === "typeform";
   const recallCtx = useMemo(
     () => ({ answers, hidden, variables, blocks: allBlocks }),
     [answers, hidden, variables, allBlocks],
@@ -621,15 +807,47 @@ export function FormBlockField({
   const errId = error ? `err-${block.id}` : undefined;
   const describedBy = [descId, errId].filter(Boolean).join(" ") || undefined;
 
+  const [fallbackSeed] = useState(() => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
+  const effectiveSeed = shuffleSeed ?? fallbackSeed;
+
   const hiddenOptSet = useMemo(() => new Set(hiddenOptionIds), [hiddenOptionIds]);
-  const visibleOptions = useMemo(
-    () => (block.options ?? []).filter((o) => !hiddenOptSet.has(o.id)),
-    [block.options, hiddenOptSet],
-  );
+  const visibleOptions = useMemo(() => {
+    const filtered = (block.options ?? []).filter((o) => !hiddenOptSet.has(o.id));
+    if (
+      block.randomizeOptions &&
+      (block.type === "select" || block.type === "multiselect" || block.type === "picture_choice")
+    ) {
+      return deterministicShuffle(filtered, `${effectiveSeed}:${block.id}`);
+    }
+    return filtered;
+  }, [block.id, block.options, block.randomizeOptions, block.type, effectiveSeed, hiddenOptSet]);
 
   const [otherText, setOtherText] = useState("");
-  const onFocus = () => onFocusField?.(block.id);
-  const onBlur = () => onBlurField?.(block.id);
+  const [inputFocused, setInputFocused] = useState(false);
+  const focusableRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!autoFocus || !isTypeform || disabled) return;
+    const el = focusableRef.current;
+    if (!el) return;
+    const id = window.requestAnimationFrame(() => {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus();
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [autoFocus, block.id, disabled, isTypeform]);
+
+  const onFocus = () => {
+    setInputFocused(true);
+    onFocusField?.(block.id);
+  };
+  const onBlur = () => {
+    setInputFocused(false);
+    onBlurField?.(block.id);
+  };
 
   // Hidden block renders an invisible input only.
   if (block.type === "hidden") {
@@ -665,9 +883,21 @@ export function FormBlockField({
 
   if (block.type === "question_group") {
     return (
-      <div className="pt-2" data-testid={`v2-block-${block.id}`}>
-        <h3 className="text-base font-semibold tracking-tight">{label}</h3>
-        {description && <p className="mt-1 text-[13.5px] opacity-75">{description}</p>}
+      <div className={isTypeform ? "pb-1" : "pt-2"} data-testid={`v2-block-${block.id}`}>
+        <h3
+          className={
+            isTypeform
+              ? "text-[1.45rem] font-medium leading-[1.3] tracking-[-0.015em] sm:text-[1.75rem]"
+              : "text-lg font-semibold tracking-tight"
+          }
+        >
+          {label}
+        </h3>
+        {description && (
+          <p className={isTypeform ? "mt-2 text-[15.5px] leading-relaxed opacity-70" : "mt-1 text-[13.5px] opacity-75"}>
+            {description}
+          </p>
+        )}
       </div>
     );
   }
@@ -700,29 +930,39 @@ export function FormBlockField({
 
   if (block.type === "welcome_screen") {
     const imgSrc = safeHttpUrl(block.mediaUrl);
-    const minutes = estimatedSeconds ? Math.max(1, Math.round(estimatedSeconds / 60)) : 1;
+    const timeLabel = formatEstimateLabel(estimatedSeconds);
+    const hasSocialProofCount = Boolean(block.showSocialProof && typeof submitCount === "number" && submitCount > 0);
+    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor);
     return (
-      <div className="space-y-4 py-4 text-center" data-testid={`v2-welcome-${block.id}`}>
+      <div className="space-y-5 py-6 text-center" data-testid={`v2-welcome-${block.id}`}>
         {imgSrc && (
           <img
             src={imgSrc}
             alt={block.mediaAlt || label || "Welcome visual"}
-            className="mx-auto max-h-56 w-auto rounded-xl object-cover"
+            className="mx-auto max-h-60 w-auto rounded-xl object-cover"
           />
         )}
-        <h1 className="text-3xl font-semibold tracking-tight">{label || "Welcome"}</h1>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{label || "Welcome"}</h1>
         {description && (
-          <p className="mx-auto max-w-prose whitespace-pre-wrap text-[15px] opacity-80">{description}</p>
+          <p className="mx-auto max-w-prose whitespace-pre-wrap text-[16px] leading-relaxed opacity-75">
+            {description}
+          </p>
         )}
-        {(block.showTimeEstimate || block.showSocialProof) && (
-          <div className="flex flex-wrap items-center justify-center gap-3 text-[12.5px] opacity-70">
+        {(block.showTimeEstimate || hasSocialProofCount) && (
+          <div className="flex flex-wrap items-center justify-center gap-4 text-[13px] opacity-70">
             {block.showTimeEstimate && (
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5">
                 <IconClock className="h-3.5 w-3.5" aria-hidden="true" />
-                Takes about {minutes} {minutes === 1 ? "minute" : "minutes"}
+                {timeLabel}
               </span>
             )}
-            {block.showSocialProof && <span>Private and encrypted submission</span>}
+            {hasSocialProofCount && (
+              <span>
+                {submitCount === 1
+                  ? "1 person has completed this"
+                  : `${submitCount!.toLocaleString()} people have completed this`}
+              </span>
+            )}
           </div>
         )}
         {onActionContinue && (
@@ -730,8 +970,8 @@ export function FormBlockField({
             <button
               type="button"
               onClick={onActionContinue}
-              className="inline-flex min-h-11 items-center justify-center rounded-xl px-6 text-[15px] font-semibold shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              style={{ backgroundColor: accentColor, color: accentTextColor }}
+              className={`inline-flex min-h-12 items-center justify-center px-7 text-[15.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
+              style={cta.style}
               data-testid="v2-welcome-start"
             >
               {block.buttonLabel || "Start"}
@@ -744,23 +984,42 @@ export function FormBlockField({
 
   if (block.type === "statement") {
     const imgSrc = safeHttpUrl(block.mediaUrl);
+    const cta = ctaButtonAppearance(buttonStyle, accentColor, accentTextColor);
     return (
-      <div className="space-y-3 py-2" data-testid={`v2-statement-${block.id}`}>
+      <div className="space-y-4 py-2" data-testid={`v2-statement-${block.id}`}>
         {imgSrc && (
           <img
             src={imgSrc}
             alt={block.mediaAlt || label || "Illustration"}
-            className="max-h-56 w-auto rounded-xl object-cover"
+            className="max-h-60 w-auto rounded-xl object-cover"
           />
         )}
-        <h2 className="text-xl font-semibold tracking-tight">{label}</h2>
-        {description && <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed opacity-80">{description}</p>}
-        {onActionContinue && (
+        <h2
+          className={
+            isTypeform
+              ? "text-[1.5rem] font-medium leading-[1.3] tracking-[-0.015em] sm:text-[1.85rem]"
+              : "text-xl font-semibold tracking-tight"
+          }
+        >
+          {label}
+        </h2>
+        {description && (
+          <p
+            className={
+              isTypeform
+                ? "whitespace-pre-wrap text-[16px] leading-relaxed opacity-75"
+                : "whitespace-pre-wrap text-[14.5px] leading-relaxed opacity-80"
+            }
+          >
+            {description}
+          </p>
+        )}
+        {onActionContinue && !isTypeform && (
           <button
             type="button"
             onClick={onActionContinue}
-            className="inline-flex min-h-10 items-center rounded-lg px-4 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            style={{ backgroundColor: accentColor, color: accentTextColor }}
+            className={`inline-flex min-h-10 items-center px-5 text-[14px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cta.radiusClass}`}
+            style={cta.style}
           >
             {block.buttonLabel || "Continue"}
           </button>
@@ -849,11 +1108,31 @@ export function FormBlockField({
   }
 
   if (block.type === "calculated") {
-    const varVal = block.variableName ? variables[block.variableName] : undefined;
-    const formulaText = block.formula ? pipe(block.formula) : "";
-    const computedDisplay =
-      formulaText ||
-      (varVal !== undefined ? String(varVal) : String(variables.score ?? 0));
+    const calcCurrency = (block.currency || defaultCurrency || "AUD").toUpperCase();
+    const isPriceCentsFormula =
+      block.variableName === "price_cents" ||
+      (typeof block.formula === "string" && /\bprice_cents\b/i.test(block.formula));
+    const formulaNum = block.formula
+      ? evaluateFormula(block.formula, { answers, variables, blocks: allBlocks })
+      : null;
+
+    let computedDisplay: string;
+    if (formulaNum !== null && Number.isFinite(formulaNum)) {
+      computedDisplay = isPriceCentsFormula
+        ? formatCentsAmount(formulaNum, calcCurrency)
+        : formatNumericDisplay(formulaNum);
+    } else if (block.formula && block.formula.trim()) {
+      computedDisplay = pipe(block.formula);
+    } else if (block.variableName && variables[block.variableName] !== undefined) {
+      const v = variables[block.variableName];
+      computedDisplay =
+        block.variableName === "price_cents"
+          ? formatCentsAmount(v, calcCurrency)
+          : formatNumericDisplay(v);
+    } else {
+      computedDisplay = formatNumericDisplay(variables.score ?? 0);
+    }
+
     return (
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3"
@@ -906,6 +1185,7 @@ export function FormBlockField({
     onChange,
     onFocus,
     onBlur,
+    onUploadingChange: onUploadingChange ? (busy) => onUploadingChange(block.id, busy) : undefined,
     disabled,
     required,
     error,
@@ -922,9 +1202,66 @@ export function FormBlockField({
 
   const strVal = typeof value === "string" || typeof value === "number" ? String(value) : "";
 
+  const typeformInputClass =
+    "w-full bg-transparent border-0 border-b-2 px-0 pb-2.5 pt-1 text-[22px] sm:text-[26px] font-normal leading-snug placeholder:opacity-35 focus:outline-none transition-colors disabled:opacity-50";
+  const typeformUnderlineStyle: React.CSSProperties = {
+    borderBottomColor: inputFocused
+      ? accentColor
+      : error
+        ? "#b42318"
+        : "color-mix(in srgb, currentColor 24%, transparent)",
+  };
+  const choiceTileStyle = (checked: boolean): React.CSSProperties =>
+    checked
+      ? {
+          borderColor: accentColor,
+          backgroundColor: `color-mix(in srgb, ${accentColor} 16%, transparent)`,
+          boxShadow: `inset 0 0 0 1px ${accentColor}`,
+        }
+      : {
+          borderColor: `color-mix(in srgb, ${accentColor} 28%, transparent)`,
+          backgroundColor: `color-mix(in srgb, ${accentColor} 6%, transparent)`,
+        };
+  const keycapStyle = (checked: boolean): React.CSSProperties =>
+    checked
+      ? {
+          backgroundColor: accentColor,
+          borderColor: accentColor,
+          color: accentTextColor,
+        }
+      : {
+          borderColor: `color-mix(in srgb, ${accentColor} 38%, transparent)`,
+          backgroundColor: "color-mix(in srgb, currentColor 4%, transparent)",
+        };
+
   const renderControl = () => {
     switch (block.type) {
       case "text":
+        if (isTypeform) {
+          return (
+            <input
+              ref={(el) => {
+                focusableRef.current = el;
+              }}
+              id={`field-${block.id}`}
+              name={block.id}
+              type="text"
+              value={strVal}
+              disabled={disabled}
+              placeholder={placeholder || "Type your answer here..."}
+              aria-labelledby={labelId}
+              aria-describedby={describedBy}
+              aria-required={required || undefined}
+              aria-invalid={error ? true : undefined}
+              autoComplete={/name/i.test(label) ? "name" : undefined}
+              className={typeformInputClass}
+              style={typeformUnderlineStyle}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          );
+        }
         return (
           <Input
             id={`field-${block.id}`}
@@ -945,6 +1282,29 @@ export function FormBlockField({
         );
 
       case "textarea":
+        if (isTypeform) {
+          return (
+            <textarea
+              ref={(el) => {
+                focusableRef.current = el;
+              }}
+              id={`field-${block.id}`}
+              name={block.id}
+              value={strVal}
+              disabled={disabled}
+              placeholder={placeholder || "Type your answer here..."}
+              aria-labelledby={labelId}
+              aria-describedby={describedBy}
+              aria-required={required || undefined}
+              aria-invalid={error ? true : undefined}
+              className="min-h-[88px] w-full resize-y border-0 border-b-2 bg-transparent px-0 pb-2.5 pt-1 text-lg font-normal leading-relaxed placeholder:opacity-35 transition-colors focus:outline-none disabled:opacity-50 sm:text-xl"
+              style={typeformUnderlineStyle}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          );
+        }
         return (
           <Textarea
             id={`field-${block.id}`}
@@ -966,22 +1326,46 @@ export function FormBlockField({
       case "email":
         return (
           <div>
-            <Input
-              id={`field-${block.id}`}
-              name={block.id}
-              type="email"
-              value={strVal}
-              disabled={disabled}
-              placeholder={placeholder || "name@example.com"}
-              autoComplete="email"
-              aria-labelledby={labelId}
-              aria-describedby={describedBy}
-              aria-required={required || undefined}
-              aria-invalid={error ? true : undefined}
-              onFocus={onFocus}
-              onBlur={onBlur}
-              onChange={(e) => onChange(e.target.value)}
-            />
+            {isTypeform ? (
+              <input
+                ref={(el) => {
+                  focusableRef.current = el;
+                }}
+                id={`field-${block.id}`}
+                name={block.id}
+                type="email"
+                value={strVal}
+                disabled={disabled}
+                placeholder={placeholder || "name@example.com"}
+                autoComplete="email"
+                aria-labelledby={labelId}
+                aria-describedby={describedBy}
+                aria-required={required || undefined}
+                aria-invalid={error ? true : undefined}
+                className={typeformInputClass}
+                style={typeformUnderlineStyle}
+                onFocus={onFocus}
+                onBlur={onBlur}
+                onChange={(e) => onChange(e.target.value)}
+              />
+            ) : (
+              <Input
+                id={`field-${block.id}`}
+                name={block.id}
+                type="email"
+                value={strVal}
+                disabled={disabled}
+                placeholder={placeholder || "name@example.com"}
+                autoComplete="email"
+                aria-labelledby={labelId}
+                aria-describedby={describedBy}
+                aria-required={required || undefined}
+                aria-invalid={error ? true : undefined}
+                onFocus={onFocus}
+                onBlur={onBlur}
+                onChange={(e) => onChange(e.target.value)}
+              />
+            )}
             {block.verifyOtp && (
               <EmailOtpControls
                 slug={slug}
@@ -990,12 +1374,39 @@ export function FormBlockField({
                 previewMode={previewMode}
                 accentColor={accentColor}
                 accentTextColor={accentTextColor}
+                initialVerifiedEmail={verifiedEmail}
+                onVerified={onEmailVerified ? (proof) => onEmailVerified(block.id, proof) : undefined}
               />
             )}
           </div>
         );
 
       case "phone":
+        if (isTypeform) {
+          return (
+            <input
+              ref={(el) => {
+                focusableRef.current = el;
+              }}
+              id={`field-${block.id}`}
+              name={block.id}
+              type="tel"
+              value={strVal}
+              disabled={disabled}
+              placeholder={placeholder || "+1 555 010 9999"}
+              autoComplete="tel"
+              aria-labelledby={labelId}
+              aria-describedby={describedBy}
+              aria-required={required || undefined}
+              aria-invalid={error ? true : undefined}
+              className={typeformInputClass}
+              style={typeformUnderlineStyle}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          );
+        }
         return (
           <Input
             id={`field-${block.id}`}
@@ -1016,6 +1427,30 @@ export function FormBlockField({
         );
 
       case "url":
+        if (isTypeform) {
+          return (
+            <input
+              ref={(el) => {
+                focusableRef.current = el;
+              }}
+              id={`field-${block.id}`}
+              name={block.id}
+              type="url"
+              value={strVal}
+              disabled={disabled}
+              placeholder={placeholder || "https://example.com"}
+              aria-labelledby={labelId}
+              aria-describedby={describedBy}
+              aria-required={required || undefined}
+              aria-invalid={error ? true : undefined}
+              className={typeformInputClass}
+              style={typeformUnderlineStyle}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          );
+        }
         return (
           <Input
             id={`field-${block.id}`}
@@ -1035,6 +1470,34 @@ export function FormBlockField({
         );
 
       case "number":
+        if (isTypeform) {
+          return (
+            <input
+              ref={(el) => {
+                focusableRef.current = el;
+              }}
+              id={`field-${block.id}`}
+              name={block.id}
+              type="number"
+              inputMode="decimal"
+              min={block.min}
+              max={block.max}
+              step={block.step ?? "any"}
+              value={strVal}
+              disabled={disabled}
+              placeholder={placeholder || "0"}
+              aria-labelledby={labelId}
+              aria-describedby={describedBy}
+              aria-required={required || undefined}
+              aria-invalid={error ? true : undefined}
+              className={typeformInputClass}
+              style={typeformUnderlineStyle}
+              onFocus={onFocus}
+              onBlur={onBlur}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          );
+        }
         return (
           <Input
             id={`field-${block.id}`}
@@ -1059,6 +1522,39 @@ export function FormBlockField({
 
       case "currency": {
         const cur = (block.currency || defaultCurrency || "AUD").toUpperCase();
+        if (isTypeform) {
+          return (
+            <div
+              className="flex items-baseline gap-2.5 border-b-2 transition-colors"
+              style={typeformUnderlineStyle}
+            >
+              <span className="pb-2.5 pt-1 text-[20px] font-medium opacity-55 sm:text-[22px]">{cur}</span>
+              <input
+                ref={(el) => {
+                  focusableRef.current = el;
+                }}
+                id={`field-${block.id}`}
+                name={block.id}
+                type="number"
+                inputMode="decimal"
+                min={block.min ?? 0}
+                max={block.max}
+                step={block.step ?? 0.01}
+                value={strVal}
+                disabled={disabled}
+                placeholder={placeholder || "0.00"}
+                aria-labelledby={labelId}
+                aria-describedby={describedBy}
+                aria-required={required || undefined}
+                aria-invalid={error ? true : undefined}
+                className="w-full border-0 bg-transparent px-0 pb-2.5 pt-1 text-[22px] font-normal leading-snug placeholder:opacity-35 focus:outline-none disabled:opacity-50 sm:text-[26px]"
+                onFocus={onFocus}
+                onBlur={onBlur}
+                onChange={(e) => onChange(e.target.value)}
+              />
+            </div>
+          );
+        }
         return (
           <div className="flex items-stretch">
             <span className="inline-flex items-center rounded-s-lg border border-e-0 border-line bg-bg px-3 text-[13px] font-medium text-muted">
@@ -1195,27 +1691,12 @@ export function FormBlockField({
                     onBlur();
                     onAutoAdvance?.();
                   }}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-start text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  style={
-                    checked
-                      ? {
-                          borderColor: accentColor,
-                          backgroundColor: `${accentColor}14`,
-                        }
-                      : undefined
-                  }
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-[6px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  style={choiceTileStyle(checked)}
                 >
                   <span
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[11.5px] font-semibold"
-                    style={
-                      checked
-                        ? {
-                            backgroundColor: accentColor,
-                            borderColor: accentColor,
-                            color: accentTextColor,
-                          }
-                        : undefined
-                    }
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                    style={keycapStyle(checked)}
                   >
                     {letterBadge(idx)}
                   </span>
@@ -1225,21 +1706,20 @@ export function FormBlockField({
               );
             })}
             {block.allowOther && (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <button
                   type="button"
                   role="radio"
                   aria-checked={isOtherSelected}
                   disabled={disabled}
                   onClick={() => onChange(otherText.trim() || "Other")}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-start text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  style={
-                    isOtherSelected
-                      ? { borderColor: accentColor, backgroundColor: `${accentColor}14` }
-                      : undefined
-                  }
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-[6px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  style={choiceTileStyle(isOtherSelected)}
                 >
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[11.5px] font-semibold">
+                  <span
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                    style={keycapStyle(isOtherSelected)}
+                  >
                     {letterBadge(visibleOptions.length)}
                   </span>
                   <span>Other</span>
@@ -1291,20 +1771,12 @@ export function FormBlockField({
                   aria-checked={checked}
                   disabled={disabled}
                   onClick={() => toggle(val)}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-start text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  style={
-                    checked
-                      ? { borderColor: accentColor, backgroundColor: `${accentColor}14` }
-                      : undefined
-                  }
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-[6px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  style={choiceTileStyle(checked)}
                 >
                   <span
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[11.5px] font-semibold"
-                    style={
-                      checked
-                        ? { backgroundColor: accentColor, borderColor: accentColor, color: accentTextColor }
-                        : undefined
-                    }
+                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                    style={keycapStyle(checked)}
                   >
                     {letterBadge(idx)}
                   </span>
@@ -1346,7 +1818,7 @@ export function FormBlockField({
             aria-describedby={describedBy}
             aria-required={required || undefined}
             aria-invalid={error ? true : undefined}
-            className="grid grid-cols-2 gap-3"
+            className={isTypeform ? "grid max-w-md grid-cols-2 gap-3" : "grid grid-cols-2 gap-3"}
             data-testid={`v2-yesno-${block.id}`}
           >
             {items.map((it) => {
@@ -1364,27 +1836,19 @@ export function FormBlockField({
                     onBlur();
                     onAutoAdvance?.();
                   }}
-                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border px-4 py-3 text-[14.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  style={
-                    checked
-                      ? { borderColor: accentColor, backgroundColor: `${accentColor}14` }
-                      : undefined
-                  }
+                  className="flex min-h-[48px] items-center justify-between gap-2 rounded-[6px] border px-3.5 py-2.5 text-[15.5px] font-medium transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  style={choiceTileStyle(checked)}
                 >
                   <span className="flex items-center gap-2.5">
                     <span
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md border text-[11.5px] font-semibold"
-                      style={
-                        checked
-                          ? { backgroundColor: accentColor, borderColor: accentColor, color: accentTextColor }
-                          : undefined
-                      }
+                      className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold"
+                      style={keycapStyle(checked)}
                     >
                       {it.keyHint}
                     </span>
                     {it.label}
                   </span>
-                  {checked && <IconCheck className="h-4 w-4" style={{ color: accentColor }} aria-hidden="true" />}
+                  {checked && <IconCheck className="h-4 w-4 shrink-0" style={{ color: accentColor }} aria-hidden="true" />}
                 </button>
               );
             })}
@@ -1419,8 +1883,16 @@ export function FormBlockField({
             <span className="min-w-0 flex-1 space-y-1">
               <span className="block leading-snug">{consentCopy}</span>
               {block.consentChannel && (
-                <span className="inline-block rounded-full bg-bg px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-muted">
-                  Channel: {block.consentChannel}
+                <span className="inline-block rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                  {block.consentChannel === "whatsapp"
+                    ? "WhatsApp consent"
+                    : block.consentChannel === "sms"
+                      ? "SMS consent"
+                      : block.consentChannel === "email"
+                        ? "Email consent"
+                        : block.consentChannel === "call"
+                          ? "Phone consent"
+                          : "Communication consent"}
                 </span>
               )}
             </span>
@@ -1816,6 +2288,7 @@ export function FormBlockField({
             onChange={onChange}
             onFocus={onFocus}
             onBlur={onBlur}
+            onUploadingChange={onUploadingChange}
             disabled={disabled}
             required={required}
             error={error}
@@ -1881,13 +2354,30 @@ export function FormBlockField({
   };
 
   return (
-    <div className="space-y-2" data-testid={`v2-field-${block.id}`} data-block-type={block.type}>
+    <div
+      className={isTypeform ? "relative space-y-2" : "space-y-2.5"}
+      data-testid={`v2-field-${block.id}`}
+      data-block-type={block.type}
+    >
       {block.type !== "checkbox" && (
-        <div className="space-y-1">
+        <div className="relative">
+          {isTypeform && questionNumber !== undefined && (
+            <span
+              className="mb-2 inline-flex h-[22px] w-[22px] items-center justify-center rounded-[4px] text-[11px] font-bold tabular-nums sm:absolute sm:-start-9 sm:top-1.5 sm:mb-0"
+              style={{ backgroundColor: accentColor, color: accentTextColor }}
+              aria-hidden="true"
+            >
+              {questionNumber}
+            </span>
+          )}
           <label
             id={labelId}
             htmlFor={`field-${block.id}`}
-            className="block text-[15px] font-medium leading-snug"
+            className={
+              isTypeform
+                ? "block text-[1.45rem] font-medium leading-[1.3] tracking-[-0.015em] sm:text-[1.75rem]"
+                : "block text-[15px] font-semibold leading-snug tracking-[-0.005em]"
+            }
           >
             {label}
             {required && (
@@ -1897,25 +2387,34 @@ export function FormBlockField({
             )}
           </label>
           {description && (
-            <p id={descId} className="whitespace-pre-wrap text-[13.5px] opacity-75">
+            <p
+              id={descId}
+              className={
+                isTypeform
+                  ? "mt-2 whitespace-pre-wrap text-[15.5px] leading-relaxed opacity-70"
+                  : "mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed opacity-70"
+              }
+            >
               {description}
             </p>
           )}
         </div>
       )}
 
-      {renderControl()}
+      <div className={isTypeform ? "pt-4" : ""}>{renderControl()}</div>
 
       {error && (
-        <p
-          id={errId}
-          role="alert"
-          className="flex items-center gap-1.5 text-[12.5px] font-medium text-bad"
-          data-testid={`v2-error-${block.id}`}
-        >
-          <IconAlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
+        <div className="pt-1">
+          <p
+            id={errId}
+            role="alert"
+            className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#fdeceb] px-2.5 py-1 text-[13px] font-medium text-[#b42318]"
+            data-testid={`v2-error-${block.id}`}
+          >
+            <IconAlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        </div>
       )}
     </div>
   );

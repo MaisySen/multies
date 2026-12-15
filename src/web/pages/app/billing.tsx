@@ -41,7 +41,7 @@ interface BillingInfo {
   subscription: { status: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
   hasCustomer: boolean;
   dunning: { pastDueSince: string; graceEndsAt: string | null; sendingPaused: boolean } | null;
-  usage: { domains: number; mailboxes: number; agentInboxes: number; aliases: number; seats: number; sendsToday: number; storageMb: number; agentMessages: number };
+  usage: { domains: number; mailboxes: number; agentInboxes: number; aliases: number; seats: number; sendsToday: number; storageMb: number; agentMessages: number; formSubmissions?: number };
   limits: Plan["limits"];
 }
 interface AddonPreview { dueNow: number; credit: number; currency: string; charge: BillingInfo["charge"]; dropsDiscount?: boolean }
@@ -140,6 +140,7 @@ export function BillingSettings() {
     { label: tr("billing3.meter.sent_today"), used: b.usage.sendsToday, max: b.limits.dailySends },
     { label: tr("billing3.meter.agent_inboxes"), used: b.usage.agentInboxes, max: b.limits.agentInboxes },
     { label: tr("billing3.meter.agent_messages"), used: b.usage.agentMessages, max: b.limits.agentMessagesMonthly },
+    { label: "Form submissions", used: b.usage.formSubmissions ?? 0, max: b.limits.formSubmissionsMonthly },
     { label: tr("billing3.meter.aliases"), used: b.usage.aliases, max: b.limits.aliases },
   ];
 
