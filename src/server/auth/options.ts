@@ -413,6 +413,7 @@ export function authOptions(deps: Deps) {
           if (bannedId && !(ctx.context.returned instanceof Error)) {
             await endAppGrants(deps, bannedId);
             await (await import("../realtime/publish")).closeUserSockets(deps, bannedId); // PRIV1b (CB2): live chat stops too
+            await (await import("../services/mnet-control")).endMnetEnrollments(deps, { userId: bannedId }, "user_banned"); // Mnet: never throws
           }
           return;
         }

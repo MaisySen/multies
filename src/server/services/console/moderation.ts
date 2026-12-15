@@ -380,6 +380,8 @@ export async function suspendWorkspace(deps: Deps, orgId: string, reason: string
   const org = await getOrg(deps.db, orgId);
   const now = deps.now();
   await deps.db.update(organizations).set({ suspendedAt: now, suspendedReason: reason }).where(eq(organizations.id, org.id));
+  // Mnet: the workspace's devices leave its network now (never throws).
+  await (await import("../mnet-control")).endMnetEnrollments(deps, { workspaceId: org.id }, "workspace_suspended");
   return { orgId: org.id, before: state(org), after: state({ suspendedAt: now, suspendedReason: reason }) };
 }
 

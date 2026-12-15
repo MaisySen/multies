@@ -318,6 +318,8 @@ export async function banUser(deps: Deps, userId: string, input: { reason: strin
   const ended = await deps.db.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
   await endAppsAndSockets(deps, userId);
   await endViewAs(deps, userId, { actor });
+  // Mnet: their devices leave every workspace network now (never throws).
+  await (await import("../mnet-control")).endMnetEnrollments(deps, { userId }, "user_banned", { actorUserId: actor?.userId ?? null });
   return { before, after: await readBan(deps, userId), sessionsEnded: ended.length };
 }
 

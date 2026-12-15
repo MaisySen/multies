@@ -315,6 +315,8 @@ export async function scimCreateUser(deps: Deps, orgId: string, body: ScimUserPa
         disabledAt: active ? null : now,
       })
       .where(eq(members.id, member.id));
+    // Mnet: a disabled member's devices leave the workspace network now (never throws).
+    if (!active) await (await import("./mnet-control")).endMnetEnrollments(deps, { userId: user.id, workspaceId: orgId }, "member_disabled");
   }
 
   const extId = body.externalId?.trim() || user.id;
@@ -396,6 +398,7 @@ export async function scimPatchUser(
   if (active === false) {
     await deps.db.delete(sessions).where(and(eq(sessions.userId, userId), eq(sessions.activeOrganizationId, orgId), isNull(sessions.impersonatedBy)));
     await closeUserSockets(deps, userId, [orgId]).catch(() => undefined);
+    await (await import("./mnet-control")).endMnetEnrollments(deps, { userId, workspaceId: orgId }, "member_disabled");
     await deps.db
       .update(orgScimMappings)
       .set({ active: false, syncedAt: now.getTime() })
@@ -438,6 +441,7 @@ export async function scimDeleteUser(deps: Deps, orgId: string, userId: string, 
     .where(and(eq(orgScimMappings.orgId, orgId), eq(orgScimMappings.resourceType, "user"), eq(orgScimMappings.internalId, userId)));
   await closeUserSockets(deps, userId, [orgId]).catch(() => undefined);
   await (await import("./suite/calls")).disconnectFromCalls(deps, orgId, `member-${userId}`).catch((err: unknown) => deps.reportError?.(err, { where: "scim_delete.calls" }));
+  await (await import("./mnet-control")).endMnetEnrollments(deps, { userId, workspaceId: orgId }, "member_removed");
 
   await audit(deps.db, {
     orgId,

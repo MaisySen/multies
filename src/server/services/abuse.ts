@@ -112,6 +112,8 @@ export async function maybeAutoSuspend(deps: Deps, orgId: string, workspaceAgeDa
   if ((held?.n ?? 0) < 3) return false;
   await deps.db.update(organizations).set({ suspendedAt: deps.now(), suspendedReason: "Automatic: repeated messages held by the spam filter. An operator will review it." })
     .where(and(eq(organizations.id, orgId), isNull(organizations.suspendedAt)));
+  // Mnet: the workspace's devices leave its network now (never throws).
+  await (await import("./mnet-control")).endMnetEnrollments(deps, { workspaceId: orgId }, "workspace_suspended");
   await recordAbuse(deps, orgId, "auto_suspended", held?.n ?? 0, "Three or more held messages within 24 hours on a workspace under 7 days old.");
   deps.log?.warn("abuse.auto_suspended", { org: orgId });
   return true;
