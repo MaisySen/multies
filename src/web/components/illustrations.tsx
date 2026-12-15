@@ -199,3 +199,19 @@ export function GlobeArt() {
     </Frame>
   );
 }
+
+/** Mnet for Multies: a laptop and a phone joined by a dotted line, for a workspace with no devices yet. */
+export function DevicesArt() {
+  return (
+    <Frame label="A laptop and a phone joined together">
+      <rect x="14" y="24" width="56" height="38" rx="6" fill={B} opacity="0.12" />
+      <rect x="14" y="24" width="56" height="38" rx="6" fill="none" stroke={B} strokeWidth="3" />
+      <path d="M6 70h72" fill="none" stroke={B} strokeWidth="3.5" strokeLinecap="round" />
+      <rect x="84" y="20" width="26" height="48" rx="6" fill={B} />
+      <rect x="93" y="25" width="8" height="2.5" rx="1.25" fill="var(--color-surface, #fff)" />
+      <path d="M72 44h9" fill="none" stroke={B} strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 6" />
+      <circle cx="97" cy="46" r="7" fill="var(--color-surface, #fff)" />
+      <path d="M93.5 46l2.5 2.5 4.5-5" fill="none" stroke={B} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </Frame>
+  );
+}
