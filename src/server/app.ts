@@ -381,6 +381,8 @@ export function createApp(deps: Deps) {
     if (p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || p.startsWith("/api/book/") || p.startsWith("/api/widget/") || p.startsWith("/api/check/")) return next();
     // R112: an anonymous report never meets the address based limiter (the case number has its own lock, the page a daily cap).
     if (p.startsWith("/api/pub/report/")) return next();
+    // Mnet control calls these from one address with the service secret; routes/mnet.ts limits them after checking it.
+    if (p.startsWith("/api/mnet/service/")) return next();
     return appLimiter(c, next);
   });
   app.use("/api/scim/*", rateLimit("api", ipKey));
