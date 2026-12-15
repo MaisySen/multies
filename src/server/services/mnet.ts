@@ -8,33 +8,55 @@ import { authHeaders } from "../lib/host-cookie";
 import { authFor } from "../auth";
 import { audit } from "./audit";
 import { ssoBlocks } from "../auth/session";
+import { MNET_ANDROID_REDIRECT, mnetDeviceNameOk, type MnetDecision, type MnetLaunchInfo, type MnetPrepared } from "@/shared/mnet";
 
-const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/).refine((s) => {
+export const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/).refine((s) => {
   try { const b = Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "="), (c) => c.charCodeAt(0)); return b.length === 32 && toB64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") === s; } catch { return false; }
 });
-export const mnetLaunch = z.object({
-  redirectUri: z.string().max(120).refine((s) => {
-    // Literal IPv4 loopback only. No arbitrary hosts, credentials, fragments,
-    // alternate numeric forms, redirects or caller-chosen callback paths.
-    if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}\/mnet\/callback$/.test(s)) return false;
-    const u = new URL(s);
-    return Number(u.port) >= 1024 && Number(u.port) <= 65535 && u.href === s;
-  }),
+// Literal IPv4 loopback only. No arbitrary hosts, credentials, fragments,
+// alternate numeric forms, redirects or caller-chosen callback paths.
+const desktopRedirect = (s: string) => {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}\/mnet\/callback$/.test(s)) return false;
+  const u = new URL(s);
+  return Number(u.port) >= 1024 && Number(u.port) <= 65535 && u.href === s;
+};
+/**
+ * Platform, return address and capability bind together. Android returns only to the app's own fixed address and
+ * only to join the workspace network (the phone never holds a Multies credential); desktop keeps the loopback rule.
+ */
+export const redirectFits = (r: { platform: string; redirectUri: string; capability?: string }) =>
+  r.platform === "android" ? r.redirectUri === MNET_ANDROID_REDIRECT && r.capability === "enroll" : desktopRedirect(r.redirectUri);
+export const mnetWorkspaceId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
+export const mnetVerifier = z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/);
+export const mnetPlatform = z.enum(["linux", "windows", "macos", "android"]);
+/** 1 to 40 characters after trimming, no control or direction override characters. */
+export const mnetDeviceName = z.string().max(400).transform((s) => s.normalize("NFC").trim()).refine(mnetDeviceNameOk);
+const launchFields = {
+  redirectUri: z.string().max(120),
   deviceKey: digest, challenge: digest, state: digest,
+  platform: mnetPlatform,
+  capability: z.enum(["list", "enroll"]).default("list"),
+  deviceName: mnetDeviceName.optional(),
+};
+export const mnetLaunch = z.object(launchFields).strict().refine(redirectFits);
+export const mnetRequest = z.object({ ...launchFields, workspaceId: mnetWorkspaceId }).strict().refine(redirectFits);
+// The desktop list credential exchange keeps exactly its original fields and platforms.
+export const mnetProof = z.object({
+  code: digest, verifier: mnetVerifier, workspaceId: mnetWorkspaceId,
+  redirectUri: z.string().max(120).refine(desktopRedirect), deviceKey: digest, challenge: digest, state: digest,
   platform: z.enum(["linux", "windows", "macos"]),
 }).strict();
-export const mnetRequest = mnetLaunch.extend({
-  workspaceId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/),
-}).strict();
-export const mnetProof = z.object({ code: digest, verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/), ...mnetRequest.shape }).strict();
-export const mnetCheck = z.object({ workspaceId: mnetRequest.shape.workspaceId, capability: z.literal("list"), deviceKey: digest.optional() }).strict().refine((r) => r.deviceKey === undefined);
+export const mnetCheck = z.object({ workspaceId: mnetWorkspaceId, capability: z.literal("list"), deviceKey: digest.optional() }).strict().refine((r) => r.deviceKey === undefined);
 export const hash = async (s: string) => toB64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const denied = () => new HttpError(403, "mnet_denied", "Mnet access is unavailable.");
+export const denied = () => new HttpError(403, "mnet_denied", "Mnet access is unavailable.");
 const now = (d: Deps) => d.now();
+/** Adding devices needs the bridge and the service secret Mnet control uses to finish the join. */
+export const mnetEnrollOn = (d: Deps) => !!(d.config.mnetDeviceBridge && d.config.mnet?.serviceSecret);
+export const enrollOff = () => new HttpError(404, "not_found", "Adding devices with Multies is not available right now.");
 
 // Correlated check in the same statement as a grant transition or device read.
 // A prior SELECT alone would leave a revocation race between checking and use.
-function liveEligibility(
+export function liveEligibility(
   d: Deps,
   userId: string | SQLWrapper,
   workspaceId: string | SQLWrapper,
@@ -54,6 +76,18 @@ function liveEligibility(
       AND (COALESCE(o.require_sso, 0) = 0 OR m.role = 'owner' OR s.login_method IN ('auth0', 'google')))`;
 }
 
+// The same account, workspace and membership predicates for records that outlive a browser session (enrollments,
+// add codes). There is no session, so no session expiry, impersonation or sign in method; those were checked when
+// the person approved or made the code. The exact membership row is required: a NULL id never matches.
+export function memberEligibility(userId: string | SQLWrapper, workspaceId: string | SQLWrapper, membershipId: string | SQLWrapper | null) {
+  return sql`EXISTS (SELECT 1 FROM users u
+    JOIN members m ON m.user_id = u.id AND m.organization_id = ${workspaceId}
+    JOIN organizations o ON o.id = m.organization_id
+    WHERE u.id = ${userId} AND COALESCE(u.banned, 0) = 0 AND u.email_verified = 1
+      AND COALESCE(o.is_demo, 0) = 0 AND o.suspended_at IS NULL
+      AND m.kind = 'human' AND m.disabled_at IS NULL AND m.id = ${membershipId})`;
+}
+
 // No resolveAuth/requireAuth: those may bootstrap a workspace. Resolve only an
 // existing person's session, then explicitly check the requested membership.
 export async function mnetPerson(d: Deps, headers: Headers) {
@@ -63,7 +97,7 @@ export async function mnetPerson(d: Deps, headers: Headers) {
   if (!row || row.impersonatedBy) throw denied();
   return row;
 }
-async function eligible(d: Deps, userId: string, workspaceId: string, sessionId: string) {
+export async function eligible(d: Deps, userId: string, workspaceId: string, sessionId: string) {
   const row = await d.db.select({ user: users, org: organizations, member: members, session: sessions }).from(users)
     .innerJoin(members, and(eq(members.userId, users.id), eq(members.organizationId, workspaceId)))
     .innerJoin(organizations, eq(organizations.id, members.organizationId))
@@ -72,14 +106,22 @@ async function eligible(d: Deps, userId: string, workspaceId: string, sessionId:
   if (!row || row.user.banned || !row.user.emailVerified || row.org.isDemo || row.org.suspendedAt || row.member.kind !== "human" || row.member.disabledAt || row.session.impersonatedBy || row.session.expiresAt <= now(d) || ssoBlocks(row.org.requireSso, row.member.role, row.session.loginMethod)) throw denied();
   return row;
 }
-export async function mnetLaunchInfo(d: Deps, headers: Headers, request: z.infer<typeof mnetLaunch>) {
+export async function mnetLaunchInfo(d: Deps, headers: Headers, request: z.infer<typeof mnetLaunch>): Promise<MnetLaunchInfo> {
+  if (request.capability === "enroll" && !mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
+  // The session's current workspace first (the last one used), then by name.
   const rows = await d.db.select({ id: organizations.id, name: organizations.name }).from(organizations)
-    .where(liveEligibility(d, s.userId, organizations.id, s.id)).limit(101);
-  const user = await d.db.select({ email: users.email }).from(users).where(eq(users.id, s.userId)).get();
-  return { request, email: user!.email, workspaces: rows.slice(0, 100), truncated: rows.length > 100, capabilities: ["list"], inputAuthorized: false };
+    .where(liveEligibility(d, s.userId, organizations.id, s.id))
+    .orderBy(sql`CASE WHEN ${organizations.id} = ${s.activeOrganizationId ?? ""} THEN 0 ELSE 1 END`, organizations.name, organizations.id).limit(101);
+  const user = await d.db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, s.userId)).get();
+  return {
+    request, email: user!.email, name: user!.name, workspaces: rows.slice(0, 100), truncated: rows.length > 100,
+    capabilities: [request.capability], deviceName: request.deviceName ?? null, inputAuthorized: false,
+  };
 }
-export async function prepareMnet(d: Deps, headers: Headers, request: z.infer<typeof mnetRequest>) {
+export async function prepareMnet(d: Deps, headers: Headers, input: Omit<z.infer<typeof mnetRequest>, "capability"> & { capability?: "list" | "enroll" }): Promise<MnetPrepared> {
+  const request = { ...input, capability: input.capability ?? "list" };
+  if (request.capability === "enroll" && !mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
   const { member } = await eligible(d, s.userId, request.workspaceId, s.id);
   const id = randomToken();
@@ -88,17 +130,17 @@ export async function prepareMnet(d: Deps, headers: Headers, request: z.infer<ty
   // immutable audit rows remain separate. Cap current handoffs atomically.
   await d.db.run(sql`DELETE FROM mnet_devices WHERE user_id = ${s.userId} AND COALESCE(credential_expires_at, expires_at) < ${at - 86_400_000}`);
   await d.db.run(sql`INSERT INTO mnet_devices
-    (id, user_id, session_id, workspace_id, membership_id, device_key, challenge, state, platform, redirect_uri, status, expires_at)
-    SELECT ${id}, ${s.userId}, ${s.id}, ${request.workspaceId}, ${member.id}, ${request.deviceKey}, ${request.challenge}, ${request.state}, ${request.platform}, ${request.redirectUri}, 'pending', ${at + 120_000}
+    (id, user_id, session_id, workspace_id, membership_id, device_key, challenge, state, platform, redirect_uri, status, expires_at, capability, device_name)
+    SELECT ${id}, ${s.userId}, ${s.id}, ${request.workspaceId}, ${member.id}, ${request.deviceKey}, ${request.challenge}, ${request.state}, ${request.platform}, ${request.redirectUri}, 'pending', ${at + 120_000}, ${request.capability}, ${request.deviceName ?? null}
     WHERE (SELECT COUNT(*) FROM mnet_devices WHERE user_id = ${s.userId}
       AND membership_id IS NOT NULL
       AND status IN ('pending', 'approved', 'active') AND COALESCE(credential_expires_at, expires_at) > ${at}) < 20
       AND ${liveEligibility(d, s.userId, request.workspaceId, s.id, member.id)}`);
   const inserted = await d.db.select({ id: mnetDevices.id }).from(mnetDevices).where(eq(mnetDevices.id, id)).get();
   if (!inserted) throw new HttpError(429, "mnet_capacity", "Too many current Mnet sign in requests. Wait for an existing request to expire or revoke a device approval.");
-  return { id, audience: "mnet", request, capabilities: ["list"], inputAuthorized: false, expiresIn: 120 };
+  return { id, audience: "mnet", request, capabilities: [request.capability], deviceName: request.deviceName ?? null, inputAuthorized: false, expiresIn: 120 };
 }
-export async function decideMnet(d: Deps, headers: Headers, id: string, allow: boolean) {
+export async function decideMnet(d: Deps, headers: Headers, id: string, allow: boolean): Promise<MnetDecision> {
   const s = await mnetPerson(d, headers);
   const row = await d.db.select().from(mnetDevices).where(and(eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId))).get();
   if (!row) throw denied();
@@ -121,12 +163,13 @@ export async function decideMnet(d: Deps, headers: Headers, id: string, allow: b
 export async function exchangeMnet(d: Deps, proof: z.infer<typeof mnetProof>) {
   const codeHash = await hash(proof.code);
   const row = await d.db.select().from(mnetDevices).where(eq(mnetDevices.codeHash, codeHash)).get();
-  if (!row || row.status !== "approved" || row.workspaceId !== proof.workspaceId || row.deviceKey !== proof.deviceKey || row.platform !== proof.platform || row.redirectUri !== proof.redirectUri || row.state !== proof.state || row.challenge !== proof.challenge || row.challenge !== await hash(proof.verifier)) throw denied();
+  // An enroll approval is consumed only by Mnet control (service/exchange), never as a device-list credential here.
+  if (!row || row.status !== "approved" || row.capability !== "list" || row.workspaceId !== proof.workspaceId || row.deviceKey !== proof.deviceKey || row.platform !== proof.platform || row.redirectUri !== proof.redirectUri || row.state !== proof.state || row.challenge !== proof.challenge || row.challenge !== await hash(proof.verifier)) throw denied();
   await eligible(d, row.userId, row.workspaceId, row.sessionId);
   const credential = randomToken();
   const expires = new Date(now(d).getTime() + 600_000);
   const won = await d.db.update(mnetDevices).set({ status: "active", credentialHash: await hash(credential), credentialExpiresAt: expires, codeHash: null }).where(and(
-    eq(mnetDevices.id, row.id), eq(mnetDevices.codeHash, codeHash), eq(mnetDevices.status, "approved"),
+    eq(mnetDevices.id, row.id), eq(mnetDevices.codeHash, codeHash), eq(mnetDevices.status, "approved"), eq(mnetDevices.capability, "list"),
     isNull(mnetDevices.credentialHash), gt(mnetDevices.expiresAt, now(d)),
     liveEligibility(d, row.userId, row.workspaceId, row.sessionId, row.membershipId),
   )).returning({ id: mnetDevices.id }).get();
