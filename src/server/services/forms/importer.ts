@@ -588,16 +588,54 @@ interface TallyRawBlock {
   payload: UnknownRecord;
 }
 
+function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 0x10ffff ? String.fromCodePoint(n) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) && n > 0 && n < 0x10ffff ? String.fromCodePoint(n) : "";
+    });
+}
+
 function stripHtmlTags(s: string): string {
-  return s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return decodeHtmlEntities(s.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Extracts visible text from Tally's Notion-like `safeHTMLSchema` nested arrays,
+ * e.g. `[["First Name"]]` or `[["Australian ", [["b"]]], ["Migration &amp; Education"]]`.
+ */
+function extractSafeHtmlSchemaText(schema: unknown): string {
+  if (typeof schema === "string") return stripHtmlTags(schema);
+  if (!Array.isArray(schema)) return "";
+  const parts: string[] = [];
+  for (const entry of schema) {
+    if (typeof entry === "string") {
+      parts.push(entry);
+    } else if (Array.isArray(entry) && typeof entry[0] === "string") {
+      // Tuple form: [text, optionalFormattingMarks]
+      parts.push(entry[0]);
+    }
+  }
+  return stripHtmlTags(parts.join(""));
 }
 
 function extractTallyText(payload: UnknownRecord): string {
+  const fromSchema = extractSafeHtmlSchemaText(payload.safeHTMLSchema);
   const raw =
     asString(payload.text) ||
     asString(payload.title) ||
     asString(payload.label) ||
-    asString(payload.safeHTMLSchema) ||
+    fromSchema ||
     asString(payload.html);
   return raw ? stripHtmlTags(raw) : "";
 }
@@ -706,6 +744,10 @@ export function importTallyJson(raw: unknown): ImportFormResult {
     if (b.type === "FORM_TITLE") {
       const t = extractTallyText(p);
       if (t) def.title = t;
+      const logo = asString(p.logo);
+      if (/^https?:\/\//i.test(logo)) def.theme.logoUrl = logo;
+      const cover = asString(p.cover);
+      if (/^https?:\/\//i.test(cover)) def.theme.coverUrl = cover;
       continue;
     }
 
@@ -805,13 +847,23 @@ export function importTallyJson(raw: unknown): ImportFormResult {
           type: blockType,
           label,
           required: Boolean(p.isRequired ?? p.required),
+          ...(p.hasOtherOption ? { allowOther: true } : {}),
+          ...(p.randomize ? { randomizeOptions: true } : {}),
           options: [],
         };
         groupBlocks.set(grpKey, parent);
         uuidToBlockId.set(grpKey, blockId);
         def.blocks.push(parent);
-      } else if (p.isRequired || p.required) {
-        parent.required = true;
+      } else {
+        if (p.isRequired || p.required) parent.required = true;
+        if (p.hasOtherOption) parent.allowOther = true;
+        if (p.randomize) parent.randomizeOptions = true;
+      }
+
+      if (p.isOtherOption === true) {
+        parent.allowOther = true;
+        uuidToBlockId.set(b.uuid, parent.id);
+        continue;
       }
 
       const optLabel = extractTallyText(p) || `Option ${(parent.options?.length ?? 0) + 1}`;
@@ -953,12 +1005,13 @@ export function importTallyJson(raw: unknown): ImportFormResult {
       }
       case "TEXT":
       case "PARAGRAPH":
+        if (!explicitLabel) break;
         flushPendingTitle();
         def.blocks.push({
           id: blockId,
           ref: blockId,
           type: "paragraph",
-          label: explicitLabel || "",
+          label: explicitLabel,
         });
         break;
       case "DIVIDER":
@@ -977,7 +1030,17 @@ export function importTallyJson(raw: unknown): ImportFormResult {
         break;
       case "PAGE_BREAK":
         flushPendingTitle();
-        def.blocks.push({ id: blockId, ref: blockId, type: "page", label: explicitLabel || "Next Page" });
+        if (b.groupUuid) uuidToBlockId.set(b.groupUuid, blockId);
+        if (p.isQualifiedForThankYouPage === true) {
+          def.blocks.push({
+            id: blockId,
+            ref: blockId,
+            type: "end_screen",
+            label: explicitLabel || "Thank you",
+          });
+        } else {
+          def.blocks.push({ id: blockId, ref: blockId, type: "page", label: explicitLabel || "Next Page" });
+        }
         break;
       case "THANK_YOU_PAGE":
         flushPendingTitle();
@@ -1011,11 +1074,29 @@ export function importTallyJson(raw: unknown): ImportFormResult {
 
     for (const rc of rawConds) {
       if (!isRecord(rc)) continue;
-      const srcUuid = asString(rc.fieldUuid ?? rc.blockUuid ?? rc.groupUuid ?? rc.source);
+      const cPayload = isRecord(rc.payload) ? rc.payload : rc;
+      const fieldObj = isRecord(cPayload.field) ? cPayload.field : null;
+      const srcUuid = asString(
+        fieldObj?.blockGroupUuid ??
+          fieldObj?.uuid ??
+          cPayload.fieldUuid ??
+          cPayload.blockUuid ??
+          cPayload.groupUuid ??
+          cPayload.source ??
+          rc.fieldUuid ??
+          rc.blockUuid ??
+          rc.groupUuid ??
+          rc.source,
+      );
       const source = uuidToBlockId.get(srcUuid) ?? srcUuid;
       if (!source) continue;
-      const op = mapTallyConditionOp(asString(rc.comparison ?? rc.operator ?? rc.op));
-      let val = rc.value;
+      const op = mapTallyConditionOp(
+        asString(cPayload.comparison ?? cPayload.operator ?? cPayload.op ?? rc.comparison ?? rc.operator ?? rc.op),
+      );
+      let val: unknown = cPayload.value !== undefined ? cPayload.value : rc.value;
+      if (Array.isArray(val) && val.length > 0) {
+        val = val[0];
+      }
       if (typeof val === "string" && optionUuidToLabel.has(val)) {
         val = optionUuidToLabel.get(val);
       }
@@ -1031,11 +1112,33 @@ export function importTallyJson(raw: unknown): ImportFormResult {
     for (const ra of rawActs) {
       if (!isRecord(ra)) continue;
       const actType = asString(ra.type).toUpperCase();
-      const targetUuids: string[] = Array.isArray(ra.blockUuids)
-        ? ra.blockUuids.map(asString).filter(Boolean)
-        : asString(ra.targetBlockUuid ?? ra.blockUuid ?? ra.target)
-          ? [asString(ra.targetBlockUuid ?? ra.blockUuid ?? ra.target)]
-          : [];
+      const aPayload = isRecord(ra.payload) ? ra.payload : ra;
+      const rawTargetList = Array.isArray(aPayload.showBlocks)
+        ? aPayload.showBlocks
+        : Array.isArray(aPayload.hideBlocks)
+          ? aPayload.hideBlocks
+          : Array.isArray(aPayload.requireAnswer)
+            ? aPayload.requireAnswer
+            : Array.isArray(aPayload.blockUuids)
+              ? aPayload.blockUuids
+              : Array.isArray(ra.blockUuids)
+                ? ra.blockUuids
+                : [];
+      const singleTarget = asString(
+        aPayload.jumpToPage ??
+          aPayload.targetBlockUuid ??
+          aPayload.blockUuid ??
+          aPayload.target ??
+          ra.targetBlockUuid ??
+          ra.blockUuid ??
+          ra.target,
+      );
+      const targetUuids: string[] =
+        rawTargetList.length > 0
+          ? rawTargetList.map(asString).filter(Boolean)
+          : singleTarget
+            ? [singleTarget]
+            : [];
 
       if (actType === "SHOW_BLOCKS" || actType === "SHOW_BLOCK") {
         for (const u of targetUuids) {
@@ -1056,18 +1159,18 @@ export function importTallyJson(raw: unknown): ImportFormResult {
         const tid = targetUuids[0] ? uuidToBlockId.get(targetUuids[0]) : undefined;
         if (tid) actions.push({ type: "jump_to", targetBlockId: tid });
       } else if (actType === "REDIRECT_ON_COMPLETION" || actType === "REDIRECT") {
-        const url = asString(ra.url ?? ra.value);
+        const url = asString(aPayload.redirectUrl ?? aPayload.url ?? aPayload.value ?? ra.url ?? ra.value);
         if (url) actions.push({ type: "redirect", url });
       } else if (actType === "CALCULATE") {
-        const variable = asString(ra.variable ?? ra.fieldName) || "score";
-        const opRaw = asString(ra.op ?? ra.operator).toLowerCase();
+        const variable = asString(aPayload.variable ?? aPayload.fieldName ?? ra.variable ?? ra.fieldName) || "score";
+        const opRaw = asString(aPayload.op ?? aPayload.operator ?? ra.op ?? ra.operator).toLowerCase();
         const op = (["set", "add", "subtract", "multiply", "divide"].includes(opRaw) ? opRaw : "add") as
           | "set"
           | "add"
           | "subtract"
           | "multiply"
           | "divide";
-        actions.push({ type: "calculate", variable, op, value: asNumber(ra.value) ?? 0 });
+        actions.push({ type: "calculate", variable, op, value: asNumber(aPayload.value ?? ra.value) ?? 0 });
       }
     }
 

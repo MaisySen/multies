@@ -250,4 +250,142 @@ describe("Forms v2 Live URL Importer", () => {
     expect(res.definition.blocks[2]?.options?.map((o) => o.label)).toEqual(["1 to 10", "11 to 50"]);
     expect(res.reviewNotice).toBe("Imported draft, review before publishing");
   });
+
+  it("extracts real Tally safeHTMLSchema arrays, logo/cover, options, and nested CONDITIONAL_LOGIC rules", async () => {
+    const nextData = {
+      props: {
+        pageProps: {
+          name: "Australian Migration & Education Assessment",
+          blocks: [
+            {
+              uuid: "ft1",
+              type: "FORM_TITLE",
+              groupUuid: "ft1",
+              groupType: "FORM_TITLE",
+              payload: {
+                safeHTMLSchema: [["Australian Migration &amp; Education Assessment"]],
+                logo: "https://storage.tally.so/logo.jpg",
+                cover: "https://storage.tally.so/cover.jpg",
+              },
+            },
+            { uuid: "sp1", type: "TEXT", groupUuid: "sp1", groupType: "TEXT", payload: { safeHTMLSchema: [] } },
+            {
+              uuid: "intro1",
+              type: "TEXT",
+              groupUuid: "intro1",
+              groupType: "TEXT",
+              payload: { safeHTMLSchema: [["Welcome! ", [["b"]]], ["Let&#39;s get started."]] },
+            },
+            {
+              uuid: "pb1",
+              type: "PAGE_BREAK",
+              groupUuid: "pb_grp_1",
+              groupType: "PAGE_BREAK",
+              payload: { index: 0, isQualifiedForThankYouPage: false },
+            },
+            {
+              uuid: "t1",
+              type: "TITLE",
+              groupUuid: "q_fname",
+              groupType: "QUESTION",
+              payload: { safeHTMLSchema: [["First Name"]] },
+            },
+            {
+              uuid: "i1",
+              type: "INPUT_TEXT",
+              groupUuid: "q_fname_in",
+              groupType: "INPUT_TEXT",
+              payload: { isRequired: true },
+            },
+            {
+              uuid: "t2",
+              type: "TITLE",
+              groupUuid: "q_visa",
+              groupType: "QUESTION",
+              payload: { safeHTMLSchema: [["Current visa held"]] },
+            },
+            {
+              uuid: "opt1",
+              type: "MULTIPLE_CHOICE_OPTION",
+              groupUuid: "grp_visa",
+              groupType: "MULTIPLE_CHOICE",
+              payload: { isRequired: true, hasOtherOption: true, randomize: true, text: "Student Visa" },
+            },
+            {
+              uuid: "opt2",
+              type: "MULTIPLE_CHOICE_OPTION",
+              groupUuid: "grp_visa",
+              groupType: "MULTIPLE_CHOICE",
+              payload: { isRequired: true, isOtherOption: true, text: "Other" },
+            },
+            {
+              uuid: "pb2",
+              type: "PAGE_BREAK",
+              groupUuid: "pb_grp_2",
+              groupType: "PAGE_BREAK",
+              payload: { index: 1, isQualifiedForThankYouPage: true },
+            },
+            {
+              uuid: "cl1",
+              type: "CONDITIONAL_LOGIC",
+              groupUuid: "cl1",
+              groupType: "CONDITIONAL_LOGIC",
+              payload: {
+                logicalOperator: "OR",
+                conditionals: [
+                  {
+                    uuid: "c1",
+                    type: "SINGLE",
+                    payload: {
+                      field: { uuid: "grp_visa", blockGroupUuid: "grp_visa", title: "Current visa held" },
+                      comparison: "IS",
+                      value: "opt1",
+                    },
+                  },
+                ],
+                actions: [
+                  {
+                    uuid: "a1",
+                    type: "JUMP_TO_PAGE",
+                    payload: { jumpToPage: "pb_grp_2" },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    };
+    const html = `<!doctype html><html><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script></body></html>`;
+
+    const res = await importFormFromUrl({
+      url: "https://tally.so/r/KYZGdg",
+      fetcher: async () => htmlResponse(html),
+    });
+
+    expect(res.sourceFormat).toBe("tally_url");
+    expect(res.definition.title).toBe("Australian Migration & Education Assessment");
+    expect(res.definition.theme.logoUrl).toBe("https://storage.tally.so/logo.jpg");
+    expect(res.definition.theme.coverUrl).toBe("https://storage.tally.so/cover.jpg");
+    // Empty spacer TEXT block skipped; intro paragraph decoded
+    const para = res.definition.blocks.find((b) => b.type === "paragraph");
+    expect(para?.label).toBe("Welcome! Let's get started.");
+    // Real question labels preserved
+    const fname = res.definition.blocks.find((b) => b.type === "text");
+    expect(fname?.label).toBe("First Name");
+    const visa = res.definition.blocks.find((b) => b.type === "select");
+    expect(visa?.label).toBe("Current visa held");
+    expect(visa?.allowOther).toBe(true);
+    expect(visa?.randomizeOptions).toBe(true);
+    expect(visa?.options?.map((o) => o.label)).toEqual(["Student Visa"]);
+    // Thank-you page break mapped to end_screen
+    expect(res.definition.blocks.some((b) => b.type === "end_screen")).toBe(true);
+    // Nested Tally conditional logic resolved cleanly
+    expect(res.definition.logic).toHaveLength(1);
+    expect(res.definition.logic[0]).toMatchObject({
+      match: "any",
+      conditions: [{ op: "equals", value: "Student Visa" }],
+      actions: [{ type: "jump_to" }],
+    });
+  });
 });
