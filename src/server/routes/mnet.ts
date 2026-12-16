@@ -1,9 +1,9 @@
 import { Hono, type Context } from "hono";
 import { parseMnetObject } from "../services/mnet-json";
 import { z } from "zod";
-import type { AppEnv } from "../context";
+import type { AppEnv, Deps } from "../context";
 import { HttpError } from "../lib/errors";
-import { checkRateLimit, rateLimit } from "../lib/rate-limit";
+import { RATE_LIMITS, RateLimiter, rateLimit } from "../lib/rate-limit";
 import { verifySessionCookieToken } from "../lib/crypto";
 import { decideMnet, exchangeMnet, listMnet, mnetRequest, mnetProof, prepareMnet, revokeMnet, mnetLaunch, mnetLaunchInfo, ownMnetDevices, mnetCheck, checkMnet, mnetWorkspaceId } from "../services/mnet";
 import {
@@ -81,6 +81,14 @@ async function body<T>(c: { req: { raw: Request } }, schema: z.ZodType<T>, limit
 }
 
 const SERVICE_PATH = /^\/api\/mnet\/service\//;
+const JOIN_PATH = /^\/api\/mnet\/service\/(exchange|redeem)$/;
+/** Per address counts of service calls without the right secret, kept in memory for this isolate (one Deps each). */
+const refused = new WeakMap<Deps, RateLimiter>();
+const refusedFor = (d: Deps) => {
+  let limiter = refused.get(d);
+  if (!limiter) { limiter = new RateLimiter(RATE_LIMITS.handoff, 60_000); refused.set(d, limiter); }
+  return limiter;
+};
 // Browser calls made with a Multies session (the Allow page steps, approved devices, the Devices page): limited per
 // person when a signed session cookie is present, so many people behind one office address can each join; without one
 // they fall back to the address. Native and service calls keep their own keys.
@@ -109,8 +117,11 @@ export function mnetRoutes() {
     if (!c.var.deps.config.mnetDeviceBridge) return c.json({ error: { code: "not_found", message: "Not found." } }, 404);
     await next();
   });
-  // Mnet control makes every service call from one address. It authenticates first and then has its own generous
-  // budget; only calls without the right secret meet the per-address handoff limiter.
+  // Mnet control makes every service call from one address and authenticates first. Then two budgets (Addendum 3,
+  // item 9): joins (exchange, redeem) can be started by anyone who reaches control, even with a made-up code, so they
+  // share 300 a minute that can never use up the 600 a minute of check, left and the stored state. Both ride existing
+  // scopes under their own keys ("app" is 300 a minute, "api" 600), so production counts them in its edge bindings.
+  const joinLimiter = rateLimit("app", () => "mnet-service-join");
   const serviceLimiter = rateLimit("api", () => "mnet-service");
   const handoffLimiter = rateLimit("handoff", async (c) => {
     const person = PERSON_PATH.test(c.req.path) ? await verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret) : null;
@@ -122,13 +133,16 @@ export function mnetRoutes() {
     if (!secret) return c.json({ error: { code: "not_found", message: "Not found." } }, 404);
     const given = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
     if (!given || !(await sameSecret(given, secret))) {
-      const limited = await checkRateLimit(c, "handoff", `mnet:${c.var.ip}`, { countReads: true });
-      if (limited) return limited;
+      // Counted in this isolate only: a call without the secret never writes to the database (Addendum 3, item 11).
+      if (!refusedFor(c.var.deps).take(`mnet:${c.var.ip}`)) {
+        c.header("retry-after", "60");
+        return c.json({ error: { code: "rate_limited", message: "Too many requests. Slow down and try again shortly." } }, 429);
+      }
       throw new HttpError(401, "mnet_service_denied", "Not allowed.");
     }
     // Server to server only: a browser's cookies or Origin never reach these routes.
     if (c.req.header("cookie") || c.req.header("origin")) throw new HttpError(403, "mnet_denied", "Mnet access is unavailable.");
-    return serviceLimiter(c, next);
+    return (JOIN_PATH.test(c.req.path) ? joinLimiter : serviceLimiter)(c, next);
   });
   r.get("/authorize", async (c) => {
     const parsed = mnetLaunch.safeParse(c.req.query());
