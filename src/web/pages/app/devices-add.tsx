@@ -5,7 +5,7 @@ import { Button } from "@/web/components/ui/button";
 import { QrCode } from "@/web/components/qr";
 import { IconRefresh, IconSmartphone } from "@/web/components/ui/icon";
 import { ApiError, isTransientError } from "@/web/lib/api";
-import { mnetAddLink, mnetApi, MNET_PLAY_URL } from "@/web/lib/mnet";
+import { mnetAddHref, mnetApi, MNET_PLAY_URL } from "@/web/lib/mnet";
 import { cn } from "@/web/lib/cn";
 import { clockWords, codeClock } from "./devices-model";
 
@@ -131,7 +131,7 @@ export function AddDeviceBody({ status, error, code, now, busy, onNewCode, newCo
       </div>
       <p className="sr-only" role="status">{clock?.expired ? "This code has expired." : ""}</p>
       {status === "ready" && code && clock && !clock.expired && (
-        <a href={mnetAddLink(code.code)} className={cn("mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-hover underline underline-offset-4 sm:hidden")}>
+        <a href={mnetAddHref(code.code)} className={cn("mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-hover underline underline-offset-4 sm:hidden")}>
           <IconSmartphone className="h-4 w-4" aria-hidden />Using this phone? Open in Mnet
         </a>
       )}

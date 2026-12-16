@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, buttonClass } from "@/web/components/ui/button";
 import { Input, Select } from "@/web/components/ui/input";
 import { ApiError } from "@/web/lib/api";
-import { declineLink, deviceNameProblem, isMnetReturn, mnetApi, returnToMnet } from "@/web/lib/mnet";
+import { declineLink, deviceNameProblem, isMnetReturn, mnetApi, mnetHref, returnToMnet } from "@/web/lib/mnet";
 import type { MnetLaunchInfo } from "@/web/lib/types";
 import { NotFound } from "@/web/pages/not-found";
 import { cn } from "@/web/lib/cn";
@@ -51,7 +51,7 @@ export function ListApproval({ info: d }: { info: LaunchInfo }) {
       const prepared = await mnetApi.prepare({ ...d.request, workspaceId });
       return mnetApi.decide(prepared.id, "allow");
     },
-    onSuccess: (r) => { window.location.assign(r.redirectTo); },
+    onSuccess: (r) => { window.location.assign(mnetHref(r.redirectTo)); },
   });
   if (cancelled) return card(<><h1 className="text-xl font-semibold">Device not approved</h1><p className="mt-3 text-sm text-muted">You can close this tab. Mnet has no access from this request.</p></>);
   const platform = { linux: "Linux", windows: "Windows", macos: "macOS", android: "Android" }[d.request.platform] ?? d.request.platform;
@@ -85,7 +85,7 @@ export function ListApproval({ info: d }: { info: LaunchInfo }) {
       <div className="mt-5 grid grid-cols-2 gap-3">
         <Button variant="secondary" disabled={allow.isPending || allow.isSuccess} onClick={() => {
           setCancelled(true);
-          window.location.assign(declineLink(d.request.redirectUri, d.request.state));
+          window.location.assign(mnetHref(declineLink(d.request.redirectUri, d.request.state)));
         }}>Cancel</Button>
         <Button type="submit" disabled={!workspaceId || !keyMatches || allow.isSuccess} loading={allow.isPending}>Approve device</Button>
       </div>
@@ -141,7 +141,7 @@ export function EnrollApproval({ info: d, initialStay = false }: { info: LaunchI
     <h1 className="text-2xl font-semibold tracking-tight">Allow Mnet</h1>
     <SignedInAs info={d} />
     <p role="alert" className="mt-5 text-[15px] text-fg">This account isn't in a workspace that can use Mnet.</p>
-    <a href={declineLink(d.request.redirectUri, d.request.state)} className={buttonClass("secondary", "lg", "mt-5 w-full")}>Return to Mnet</a>
+    <a href={mnetHref(declineLink(d.request.redirectUri, d.request.state))} className={buttonClass("secondary", "lg", "mt-5 w-full")}>Return to Mnet</a>
   </>);
   return card(<>
     <h1 className="text-2xl font-semibold tracking-tight">Allow Mnet</h1>
@@ -177,7 +177,7 @@ export function EnrollApproval({ info: d, initialStay = false }: { info: LaunchI
       </p>
       {allow.error && <p role="alert" className="text-sm text-bad">{enrollErrorText(allow.error)}</p>}
       <div className="grid grid-cols-2 gap-3">
-        <a href={declineLink(d.request.redirectUri, d.request.state)}
+        <a href={mnetHref(declineLink(d.request.redirectUri, d.request.state))}
           onClick={(e) => { e.preventDefault(); if (!allow.isPending) leave({ kind: "declined", href: declineLink(d.request.redirectUri, d.request.state) }); }}
           aria-disabled={allow.isPending || undefined}
           className={buttonClass("secondary", "lg", cn("w-full", allow.isPending && "pointer-events-none opacity-40"))}>Decline</a>
@@ -205,7 +205,7 @@ export function EnrollFinished({ finished, stayed }: { finished: Finished; staye
     <h1 className="text-2xl font-semibold tracking-tight">{allowed ? "Allowed" : "Nothing was added"}</h1>
     <p role="status" className="mt-2 text-[15px] text-muted">{allowed ? "Returning to Mnet…" : "You can close this tab."}</p>
     {stayed && isMnetReturn(finished.href) && (
-      <a href={finished.href} className={buttonClass(allowed ? "primary" : "secondary", "lg", "mt-6 w-full")} data-testid="mnet-return">Return to Mnet</a>
+      <a href={mnetHref(finished.href)} className={buttonClass(allowed ? "primary" : "secondary", "lg", "mt-6 w-full")} data-testid="mnet-return">Return to Mnet</a>
     )}
   </>;
 }

@@ -5,8 +5,10 @@
 
 /** The only return address an Android Mnet app may use. */
 export const MNET_ANDROID_REDIRECT = "mnet://multies/callback";
+/** The Mnet Android app's package. On Android, links into the app name it so no other app can catch them. */
+export const MNET_ANDROID_PACKAGE = "au.fintex.mnet";
 /** Where the "Add a device" page sends someone who does not have Mnet yet. */
-export const MNET_PLAY_URL = "https://play.google.com/store/apps/details?id=au.fintex.mnet";
+export const MNET_PLAY_URL = `https://play.google.com/store/apps/details?id=${MNET_ANDROID_PACKAGE}`;
 /** The app link an add code opens: `mnet://multies/add?c=<code>`. */
 export const MNET_APP_ADD_URL = "mnet://multies/add";
 /** How long an add code lasts, in seconds. */
