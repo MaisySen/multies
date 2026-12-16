@@ -477,6 +477,7 @@ function tryExtractGoogleFormsFromHtml(html: string): ImportFormResult | null {
     logic: [],
     outcomes: [],
     variables: {},
+    actions: [],
     theme: { ...DEFAULT_THEME_V2 },
     settings: { ...DEFAULT_SETTINGS_V2 },
   };
@@ -608,6 +609,7 @@ function extractFallbackWebForm(html: string, finalUrl: string): ImportFormResul
       logic: [],
       outcomes: [],
       variables: {},
+      actions: [],
       theme: { ...DEFAULT_THEME_V2 },
       settings: { ...DEFAULT_SETTINGS_V2 },
     },

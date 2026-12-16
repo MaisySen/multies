@@ -747,7 +747,7 @@ export function importTallyJson(raw: unknown): ImportFormResult {
       const logo = asString(p.logo);
       if (/^https?:\/\//i.test(logo)) def.theme.logoUrl = logo;
       const cover = asString(p.cover);
-      if (/^https?:\/\//i.test(cover)) def.theme.coverUrl = cover;
+      if (/^https?:\/\//i.test(cover)) def.theme.coverImageUrl = cover;
       continue;
     }
 

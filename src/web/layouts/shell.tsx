@@ -203,7 +203,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
             const Icon = NAV_ICONS[p.icon];
             const on = here?.page.to === p.to && !(p.to === "/app/tasks" && openProject);
             return (
-              <NavLink key={p.to} to={p.to} end={p.end} data-tour={navTourId(p.to)} aria-current={on ? "page" : undefined}
+              <NavLink key={p.to} to={p.to} end={p.end || p.to === "/app/contacts"} data-tour={navTourId(p.to)} aria-current={on ? "page" : undefined}
                 className={cn(row, on ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
                 <Icon filled={on} className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{tl("nav", p.label)}</span>

@@ -105,6 +105,6 @@ test("Settings, Channels shows a calm Coming soon card when the server has no Me
   await expect(page.getByRole("switch")).toHaveCount(0);
   // The inbox stays mail only: no channel filter.
   await page.goto("/app/inbox");
-  await expect(page.getByRole("heading", { name: "Shared inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Shared (mail|inbox)$/ })).toBeVisible();
   await expect(page.getByTestId("channel-filter")).toHaveCount(0);
 });

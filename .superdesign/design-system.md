@@ -2,7 +2,7 @@
 
 ## 1. Product Context & JTBD
 Multies is an all-in-one business workspace combining Mail, Chat, Tasks, Docs, Forms (Typeform + Tally parity), and Phone-First Lead CRM (Privyr parity).
-- **Form Studio (`/app/forms/:id/edit`)**: Creators build, style, branch, connect, and publish high-converting conversational & document forms. It must feel as effortless and calm as **Tally + Notion** in Document mode and as tactile and publish-ready as **Typeform + Linear** in Slide/Stage mode.
+- **Form Studio (`/app/forms/:id/edit`)**: Creators build, style, branch, connect, and publish high-converting conversational & document forms. It must feel as direct and calm as **Tally + Notion** in Document mode and as tactile and publish-ready as **Typeform + Linear** in Slide/Stage mode.
 - **Lead CRM (`/app/leads`, `Follow-Ups`, `Sales Content`, `Revenue KPI`)**: Sales reps respond to inbound leads in seconds via WhatsApp/Call/Email, run follow-up sequences, share tracked brochures, and monitor speed-to-lead SLAs without dashboard bloat.
 
 ## 2. Visual Direction  -  Warm Editorial Craft (Synthesizing `impeccable`, `design-craft-systems`, `design-motion-references`, `ui-ux-pro-max`, `motion-ui-libraries`)

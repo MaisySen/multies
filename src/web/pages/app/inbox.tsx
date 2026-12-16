@@ -84,8 +84,8 @@ export function TeamInboxPage() {
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             <div role="tablist" aria-label="Mail view" className="inline-flex rounded-lg bg-fill p-0.5" data-testid="mail-scope-tabs">
-              <Link to="/app/mail" role="tab" aria-selected={false} className="rounded-md px-3 py-1 text-[12.5px] font-medium text-muted hover:text-fg">Personal</Link>
-              <span role="tab" aria-selected className="rounded-md bg-surface px-3 py-1 text-[12.5px] font-medium text-fg shadow-card">Shared</span>
+              <Link to="/app/mail" role="tab" aria-selected={false} className="inline-flex items-center justify-center rounded-md px-3 py-1 text-[12.5px] font-medium text-muted hover:text-fg max-sm:min-h-11">Personal</Link>
+              <span role="tab" aria-selected className="inline-flex items-center justify-center rounded-md bg-surface px-3 py-1 text-[12.5px] font-medium text-fg shadow-card max-sm:min-h-11">Shared</span>
             </div>
             {chatOn && (
               <ButtonLink to="/app/chat?tab=customers" variant="outline" size="sm" data-testid="shared-customer-chats-link">

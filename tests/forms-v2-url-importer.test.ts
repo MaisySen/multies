@@ -366,7 +366,7 @@ describe("Forms v2 Live URL Importer", () => {
     expect(res.sourceFormat).toBe("tally_url");
     expect(res.definition.title).toBe("Australian Migration & Education Assessment");
     expect(res.definition.theme.logoUrl).toBe("https://storage.tally.so/logo.jpg");
-    expect(res.definition.theme.coverUrl).toBe("https://storage.tally.so/cover.jpg");
+    expect(res.definition.theme.coverImageUrl).toBe("https://storage.tally.so/cover.jpg");
     // Empty spacer TEXT block skipped; intro paragraph decoded
     const para = res.definition.blocks.find((b) => b.type === "paragraph");
     expect(para?.label).toBe("Welcome! Let's get started.");

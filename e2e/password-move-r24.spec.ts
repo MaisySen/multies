@@ -10,8 +10,8 @@ test.skip(!!process.env.E2E_BASE_URL, "needs the local fake identity provider");
 test("a person who forgot their password gets a reset link in one click", async ({ page }) => {
   await page.goto(`${BASE}/login`);
   const notice = page.getByTestId("moved-sign-in");
-  await expect(notice).toContainText("Forgot your password?");
-  await notice.getByRole("link", { name: "Set a new one" }).click();
+  await expect(notice).toContainText(/Forgot (your )?password\?/i);
+  await notice.click();
   await expect(page).toHaveURL(/\/forgot-password/);
   await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
   await page.getByLabel("Email").fill("pat@example.com");

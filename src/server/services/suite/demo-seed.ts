@@ -230,93 +230,7 @@ async function seedRound7(deps: Deps, actor: SuiteActor, client: { id: string },
   }
   if (!hasForm) {
     const { createForm } = await import("./forms");
-    work.push((async () => {
-      const created = await createForm(deps, actor, { name: "Website enquiry", description: "Tell us what you need and we'll reply within one business day.", target: "task", projectId: client.id });
-      const { saveFormDraftV2, publishFormV2 } = await import("../forms/versions");
-      const { DEFAULT_SETTINGS_V2, DEFAULT_THEME_V2 } = await import("@/shared/form-engine-v2");
-      const defV2 = {
-        schemaVersion: 2 as const,
-        title: "Website enquiry",
-        description: "Tell us what you need and we'll reply within one business day.",
-        blocks: [
-          { id: "welcome_1", type: "welcome_screen" as const, label: "Start your project enquiry", description: "Takes under 60 seconds. We reply within one business day.", buttonLabel: "Start" },
-          { id: "name", type: "text" as const, label: "Your name", required: true, placeholder: "Priya Raman" },
-          { id: "email", type: "email" as const, label: "Work email", required: true, placeholder: "priya@harbourbuild.com.au" },
-          { id: "phone", type: "phone" as const, label: "Mobile or phone", required: false, placeholder: "+61 412 555 018" },
-          {
-            id: "scope",
-            type: "select" as const,
-            label: "What can we help with?",
-            required: true,
-            options: [
-              { id: "opt_mail", label: "Domain email and workspace move", value: "workspace_move", score: 10, priceCents: 1500 },
-              { id: "opt_crm", label: "Lead capture and sales CRM", value: "lead_crm", score: 15, priceCents: 2500 },
-              { id: "opt_other", label: "Something else", value: "other", score: 5, priceCents: 0 },
-            ],
-          },
-          { id: "urgency", type: "rating" as const, label: "How urgent is your timeline?", required: false, max: 5 },
-          { id: "consent", type: "checkbox" as const, label: "Follow up permission", consentChannel: "whatsapp" as const, consentText: "You may contact me by email or WhatsApp about this enquiry.", required: false },
-          { id: "end_1", type: "end_screen" as const, label: "Thanks for reaching out", description: "We received your enquiry and will respond within one business day." },
-        ],
-        logic: [
-          {
-            id: "rule_crm_priority",
-            match: "all" as const,
-            conditions: [{ source: "scope", op: "equals" as const, value: "lead_crm" }],
-            actions: [{ type: "calculate" as const, variable: "score", op: "add" as const, value: 10 }],
-          },
-        ],
-        outcomes: [],
-        variables: {},
-        theme: {
-          ...DEFAULT_THEME_V2,
-          preset: "swiss_sans" as const,
-          surface: "minimal_doc" as const,
-          motion: "kinetic" as const,
-          backgroundColor: "#fafaf9",
-          cardColor: "#ffffff",
-          textColor: "#1c1917",
-          accentColor: "#2563eb",
-          accentTextColor: "#ffffff",
-          borderRadiusPx: 10,
-        },
-        settings: {
-          ...DEFAULT_SETTINGS_V2,
-          layout: "one_at_a_time" as const,
-          autoAdvance: true,
-          showProgressBar: true,
-          enableWebMcp: true,
-        },
-        actions: [],
-      };
-      await saveFormDraftV2(deps, actor, created.id, defV2);
-      await publishFormV2(deps, actor, created.id);
-      const subAt1 = new Date(now - 2 * 3_600_000);
-      const subAt2 = new Date(now - 35 * 60_000);
-      await runBatch(deps.db, [
-        deps.db.insert(formSubmissions).values({
-          id: sortableId("fsub", now - 2 * 3_600_000),
-          orgId,
-          formId: created.id,
-          data: JSON.stringify({ name: "Priya Raman", email: "priya@harbourbuild.com.au", phone: "+61 412 555 018", scope: "workspace_move", urgency: "5", consent: true }),
-          score: 5,
-          version: 2,
-          durationMs: 38_400,
-          createdAt: subAt1,
-        }),
-        deps.db.insert(formSubmissions).values({
-          id: sortableId("fsub", now - 35 * 60_000),
-          orgId,
-          formId: created.id,
-          data: JSON.stringify({ name: "Liam Patel", email: "liam@coastalstudio.au", phone: "+61 428 555 091", scope: "lead_crm", urgency: "4", consent: true }),
-          score: 4,
-          version: 2,
-          durationMs: 26_100,
-          createdAt: subAt2,
-        }),
-        deps.db.update(forms).set({ submitCount: 2, lastSubmitAt: subAt2 }).where(eq(forms.id, created.id)),
-      ]);
-    })());
+    work.push(createForm(deps, actor, { name: "Website enquiry", description: "Tell us what you need and we'll reply within one business day.", target: "task", projectId: client.id }));
   }
   if (!hasMeeting) {
     const { createMeeting } = await import("./meetings");
@@ -495,4 +409,95 @@ async function seedDemoShowcaseV2(deps: Deps, actor: SuiteActor, now: number) {
     suggestedAssetId: asset.id,
     context: "Requested pricing for a 10-person sales team.",
   });
+
+  // Showcase Forms v2 interactive discovery form alongside the classic Website enquiry form.
+  const { createForm } = await import("./forms");
+  const { saveFormDraftV2, publishFormV2 } = await import("../forms/versions");
+  const { DEFAULT_SETTINGS_V2, DEFAULT_THEME_V2 } = await import("@/shared/form-engine-v2");
+  const showcaseForm = await createForm(deps, actor, {
+    name: "Client Discovery Intake",
+    description: "Interactive qualification form with scoring, consent, and CRM lead intake.",
+    target: "contact",
+  });
+  await saveFormDraftV2(deps, actor, showcaseForm.id, {
+    schemaVersion: 2,
+    title: "Client Discovery Intake",
+    description: "Interactive qualification form with scoring, consent, and CRM lead intake.",
+    blocks: [
+      { id: "welcome_1", type: "welcome_screen", label: "Start your project enquiry", description: "Takes under 60 seconds. We reply within one business day.", buttonLabel: "Start" },
+      { id: "name", type: "text", label: "Your name", required: true, placeholder: "Priya Raman" },
+      { id: "email", type: "email", label: "Work email", required: true, placeholder: "priya@harbourbuild.com.au" },
+      { id: "phone", type: "phone", label: "Mobile or phone", required: false, placeholder: "+61 412 555 018" },
+      {
+        id: "scope",
+        type: "select",
+        label: "What can we help with?",
+        required: true,
+        options: [
+          { id: "opt_mail", label: "Domain email and workspace move", value: "workspace_move", score: 10, priceCents: 1500 },
+          { id: "opt_crm", label: "Lead capture and sales CRM", value: "lead_crm", score: 15, priceCents: 2500 },
+          { id: "opt_other", label: "Something else", value: "other", score: 5, priceCents: 0 },
+        ],
+      },
+      { id: "urgency", type: "rating", label: "How urgent is your timeline?", required: false, max: 5 },
+      { id: "consent", type: "checkbox", label: "Follow up permission", consentChannel: "whatsapp", consentText: "You may contact me by email or WhatsApp about this enquiry.", required: false },
+      { id: "end_1", type: "end_screen", label: "Thanks for reaching out", description: "We received your enquiry and will respond within one business day." },
+    ],
+    logic: [
+      {
+        id: "rule_crm_priority",
+        match: "all",
+        conditions: [{ source: "scope", op: "equals", value: "lead_crm" }],
+        actions: [{ type: "calculate", variable: "score", op: "add", value: 10 }],
+      },
+    ],
+    outcomes: [],
+    variables: {},
+    theme: {
+      ...DEFAULT_THEME_V2,
+      preset: "swiss_sans",
+      surface: "minimal_doc",
+      motion: "kinetic",
+      backgroundColor: "#fafaf9",
+      cardColor: "#ffffff",
+      textColor: "#1c1917",
+      accentColor: "#2563eb",
+      accentTextColor: "#ffffff",
+      borderRadiusPx: 10,
+    },
+    settings: {
+      ...DEFAULT_SETTINGS_V2,
+      layout: "one_at_a_time",
+      autoAdvance: true,
+      showProgressBar: true,
+      enableWebMcp: true,
+    },
+    actions: [],
+  });
+  await publishFormV2(deps, actor, showcaseForm.id);
+  const subAt1 = new Date(now - 2 * 3_600_000);
+  const subAt2 = new Date(now - 35 * 60_000);
+  await runBatch(deps.db, [
+    deps.db.insert(formSubmissions).values({
+      id: sortableId("fsub", now - 2 * 3_600_000),
+      orgId,
+      formId: showcaseForm.id,
+      data: JSON.stringify({ name: "Priya Raman", email: "priya@harbourbuild.com.au", phone: "+61 412 555 018", scope: "workspace_move", urgency: "5", consent: true }),
+      score: 5,
+      version: 2,
+      durationMs: 38_400,
+      createdAt: subAt1,
+    }),
+    deps.db.insert(formSubmissions).values({
+      id: sortableId("fsub", now - 35 * 60_000),
+      orgId,
+      formId: showcaseForm.id,
+      data: JSON.stringify({ name: "Liam Patel", email: "liam@coastalstudio.au", phone: "+61 428 555 091", scope: "lead_crm", urgency: "4", consent: true }),
+      score: 4,
+      version: 2,
+      durationMs: 26_100,
+      createdAt: subAt2,
+    }),
+    deps.db.update(forms).set({ submitCount: 2, lastSubmitAt: subAt2 }).where(eq(forms.id, showcaseForm.id)),
+  ]);
 }

@@ -262,7 +262,7 @@ function OneInbox() {
                           <button onClick={() => open(it)} className="min-w-0 flex-1 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
                             <span className={cn("block truncate text-[14px] leading-snug", !it.read && "font-semibold")}>{it.title}</span>
                             <span className="text-[12px] text-subtle">
-                              {it.who ? `${it.who} · ` : ""}{INBOX_SOURCE_LABELS[it.source]} · {timeAgo(it.at)}
+                              {it.who ? `${it.who} · ` : ""}{INBOX_SOURCE_LABELS[it.source]} · {it.reason} · {timeAgo(it.at)}
                               {it.snoozedUntil ? ` · back ${timeAgo(it.snoozedUntil).replace(/ ago$/, "")}` : ""}
                             </span>
                           </button>

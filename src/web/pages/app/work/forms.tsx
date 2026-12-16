@@ -366,7 +366,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         </MenuItem>
       )}
       {td7 && !calls && isAdmin && (
-        <MenuItem icon={<IconSettings />} onSelect={() => setProFor(f)}>
+        <MenuItem icon={<IconSettings />} onSelect={() => setProFor(f)} data-testid="td7-more">
           {tr("forms.settings")}
         </MenuItem>
       )}
@@ -734,7 +734,14 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         </Card>
       )}
       {q.data && <p className="mt-3 text-[12px] text-subtle">{q.data.turnstile ? tr("forms.spam_turnstile") : tr("forms.spam_default")}</p>}
-      <FormTemplateGalleryModal open={galleryOpen} onClose={() => setGalleryOpen(false)} />
+      <FormTemplateGalleryModal
+        open={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        onOpenClassic={() => {
+          setGalleryOpen(false);
+          setEditing({ name: "", target: "task" });
+        }}
+      />
       {plusFor && <FormPlusDialog form={plusFor} onClose={() => setPlusFor(null)} />}
       {proFor && <Td7FormDialog form={proFor} onClose={() => setProFor(null)} />}
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}

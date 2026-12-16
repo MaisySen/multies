@@ -973,9 +973,11 @@ function makeBlankDefinition(layout: "page" | "one_at_a_time"): FormDefinitionV2
 export function FormTemplateGalleryModal({
   open,
   onClose,
+  onOpenClassic,
 }: {
   open: boolean;
   onClose: () => void;
+  onOpenClassic?: () => void;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -1029,9 +1031,16 @@ export function FormTemplateGalleryModal({
         title="Create a new form"
         description="Start from a blank canvas, pick a ready template, or import an existing form."
         footer={
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
+          <div className="flex w-full items-center justify-between gap-2">
+            {onOpenClassic ? (
+              <Button variant="ghost" size="sm" onClick={onOpenClassic} data-testid="open-classic-form-dialog">
+                Classic form
+              </Button>
+            ) : <span />}
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+          </div>
         }
       >
         <div className="max-h-[65vh] space-y-6 overflow-y-auto pr-1" data-testid="form-template-gallery">

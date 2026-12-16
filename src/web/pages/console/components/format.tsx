@@ -180,6 +180,7 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   "form.webhook_deliver": "Form webhook delivery",
   "form.notify_email": "Form notification email",
   "form.retention_sweep": "Form retention cleanup",
+  "form.partial_reminder_sweep": "Abandoned form reminder sweep",
   "crm.lead_ingest_async": "Async lead intake",
   "crm.sequence_step": "Sequence step run",
   "crm.escalation_check": "Lead escalation check",

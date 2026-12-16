@@ -902,19 +902,6 @@ function FileBlockInput({
 
 /* ---------- Captcha sub-component ---------- */
 
-interface TurnstileApiLike {
-  render: (
-    container: HTMLElement,
-    params: {
-      sitekey: string;
-      callback: (token: string) => void;
-      "expired-callback"?: () => void;
-      "error-callback"?: () => void;
-    },
-  ) => string;
-  remove?: (widgetId: string) => void;
-}
-
 function deterministicMathPair(seed: string, nonce: number): { a: number; b: number } {
   let h = 2166136261 >>> 0;
   const full = `${seed}:${nonce}`;
@@ -941,7 +928,6 @@ function CaptchaBlock({
   describedBy,
   accentColor,
   accentTextColor,
-  previewMode,
 }: {
   slug: string;
   block: FormBlockV2;
@@ -958,88 +944,14 @@ function CaptchaBlock({
   accentTextColor: string;
   previewMode?: boolean;
 }) {
-  const siteKey = useMemo(() => {
-    const envKey = (import.meta.env?.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim();
-    if (envKey) return envKey;
-    if (typeof window !== "undefined") {
-      const winKey = (window as Window & { __TURNSTILE_SITE_KEY__?: string }).__TURNSTILE_SITE_KEY__?.trim();
-      if (winKey) return winKey;
-    }
-    return "";
-  }, []);
-
-  const [useTurnstileFallback, setUseTurnstileFallback] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [guess, setGuess] = useState("");
   const [checkErr, setCheckErr] = useState<string | null>(null);
-  const turnstileBoxRef = useRef<HTMLDivElement>(null);
 
   const pair = useMemo(() => deterministicMathPair(`${slug}:${block.id}`, nonce), [block.id, nonce, slug]);
   const expected = pair.a + pair.b;
   const strValue = typeof value === "string" ? value.trim() : "";
   const verified = Boolean(strValue);
-
-  const shouldUseTurnstile = Boolean(siteKey) && !previewMode && !useTurnstileFallback;
-
-  useEffect(() => {
-    if (!shouldUseTurnstile || typeof window === "undefined" || typeof document === "undefined") return;
-    let cancelled = false;
-    let widgetId: string | null = null;
-    const win = window as Window & { turnstile?: TurnstileApiLike };
-
-    const mountWidget = () => {
-      if (cancelled || !turnstileBoxRef.current || !win.turnstile) return;
-      try {
-        widgetId = win.turnstile.render(turnstileBoxRef.current, {
-          sitekey: siteKey,
-          callback: (token) => {
-            if (!cancelled) onChange(token);
-          },
-          "expired-callback": () => {
-            if (!cancelled) onChange("");
-          },
-          "error-callback": () => {
-            if (!cancelled) setUseTurnstileFallback(true);
-          },
-        });
-      } catch {
-        if (!cancelled) setUseTurnstileFallback(true);
-      }
-    };
-
-    if (win.turnstile) {
-      mountWidget();
-    } else {
-      const existingScript = document.querySelector<HTMLScriptElement>(
-        'script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]',
-      );
-      if (existingScript) {
-        existingScript.addEventListener("load", mountWidget);
-        existingScript.addEventListener("error", () => setUseTurnstileFallback(true));
-      } else {
-        const script = document.createElement("script");
-        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-        script.async = true;
-        script.defer = true;
-        script.onload = mountWidget;
-        script.onerror = () => {
-          if (!cancelled) setUseTurnstileFallback(true);
-        };
-        document.head.appendChild(script);
-      }
-    }
-
-    return () => {
-      cancelled = true;
-      if (widgetId && win.turnstile?.remove) {
-        try {
-          win.turnstile.remove(widgetId);
-        } catch {
-          // Ignore cleanup errors.
-        }
-      }
-    };
-  }, [onChange, shouldUseTurnstile, siteKey]);
 
   const verifyGuess = (raw: string) => {
     const cleaned = raw.trim();
@@ -1055,20 +967,6 @@ function CaptchaBlock({
       setCheckErr("That answer did not match. Try again.");
     }
   };
-
-  if (shouldUseTurnstile) {
-    return (
-      <div
-        id={`field-${block.id}`}
-        aria-labelledby={labelId}
-        aria-describedby={describedBy}
-        className="rounded-xl border border-line bg-surface p-4"
-        data-testid={`v2-captcha-${block.id}`}
-      >
-        <div ref={turnstileBoxRef} />
-      </div>
-    );
-  }
 
   return (
     <div
