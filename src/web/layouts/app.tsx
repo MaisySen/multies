@@ -454,6 +454,7 @@ export function AppLayout() {
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
   const isFormStudio = /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
+  const maisySurfaceHidden = isFormStudio || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
   const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
 
   const signOut = async (redirectTo = "/login") => {
@@ -688,7 +689,7 @@ export function AppLayout() {
         {!isFormStudio && <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />}
         <PaletteHost onSignOut={() => void signOut()} />
         <AiSidecarHost key={heldOwnerKey} enabled={!!config.data?.askR110}
-          companion={maisyAllowed && maisy.enabled ? { prefs: maisy, unread: unreadNotes.data, approvals: approvals.data?.length } : undefined} />
+          companion={hostsReady && maisyAllowed && maisy.enabled && !maisySurfaceHidden ? { prefs: maisy, unread: unreadNotes.data, approvals: approvals.data?.length } : undefined} />
         {maisyAllowed && heldOwnerKey && maisySettingsFor === heldOwnerKey && (
           <Suspense fallback={null}><MaisySettings prefs={maisy} update={updateMaisy} onClose={() => setMaisySettingsFor("")} /></Suspense>
         )}

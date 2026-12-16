@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("Maisy is opt-in, persists on this device, and opens the existing sidecar without asking a question", async ({ browser }, info) => {
+test("Maisy is enabled by default, persists opt-out on this device, and opens the existing sidecar without asking a question", async ({ browser }, info) => {
   test.setTimeout(45_000);
   const baseURL = info.project.use.baseURL!;
   const context = await browser.newContext({
@@ -48,8 +48,6 @@ test("Maisy is opt-in, persists on this device, and opens the existing sidecar w
       await expect(dialog).toBeHidden();
     }
 
-    await expect(launcher).toHaveCount(0);
-    await setEnabled(true);
     const button = launcher.getByRole("button");
     await expect(button).toBeVisible({ timeout: 15_000 });
     await page.reload();
@@ -65,7 +63,12 @@ test("Maisy is opt-in, persists on this device, and opens the existing sidecar w
 
     await setEnabled(false);
     await expect(launcher).toHaveCount(0);
-    await expect(page.getByTestId("topbar-ai-sidecar")).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("topbar-ai-sidecar")).toBeVisible({ timeout: 20_000 });
+    await expect(launcher).toHaveCount(0);
+
+    await setEnabled(true);
+    await expect(button).toBeVisible({ timeout: 15_000 });
   } finally {
     await context.close();
   }

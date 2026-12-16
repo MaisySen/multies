@@ -173,7 +173,7 @@ function motion(t, gaze, rest, state, event, age, happy) {
 export function mountMaisy(host, options={}) {
   const ac=new AbortController()
   const {signal}=ac
-  const listen=(el,type,fn)=>el.addEventListener(type,fn,{signal})
+  const listen=(el,type,fn,opts)=>el.addEventListener(type,fn,{signal,...opts})
   const make=(tag,style,parent)=>{
     const el=document.createElement(tag)
     Object.assign(el.style,style)
@@ -211,6 +211,7 @@ export function mountMaisy(host, options={}) {
   let quiet=!!options.quiet, sound=!!options.sound, state='idle', event='', notice='', timer
   let currentAudio=null, gfx=null, model, visible=true, raf, last=0, started=performance.now()
   let lastEvent=-1e6, lastPat=-1e6, resting=quiet?1:0, drag, suppress=false
+  let activeUntil=started+2000, scrollUntil=0, wakeTimer=0
   const offset={x:0,y:0}, target={x:0,y:0}, gaze={x:0,y:0}
   function layoutText(){
     const text=quiet || decorative?'':notice||statusText[state]
@@ -235,9 +236,18 @@ export function mountMaisy(host, options={}) {
     audio.volume=.50
     audio.play().catch(()=>{}) // Browsers may require a user gesture.
   }
+  function wake(ms=2400){
+    activeUntil=Math.max(activeUntil, performance.now()+ms)
+    if (!raf && gfx && visible && !document.hidden && !reduced.matches) refresh()
+  }
   function frame(now){
     raf=0
     if (signal.aborted || !gfx || !visible || document.hidden || reduced.matches) return
+    if (now < scrollUntil) {
+      clearTimeout(wakeTimer)
+      wakeTimer=setTimeout(refresh, Math.max(32, scrollUntil-now+16))
+      return
+    }
     const period=quiet && resting>.999 ? 125 : 1000/30
     if (now-last>=period-1) {
       const dt=Math.min(.15,(now-last)/1000)
@@ -250,10 +260,14 @@ export function mountMaisy(host, options={}) {
       canvas.style.visibility='visible'
       poster.style.visibility='hidden'
     }
-    raf=requestAnimationFrame(frame)
+    if (state!=='idle' || !!drag || now<activeUntil || (now-lastEvent<3500) || (now-lastPat<1400)) {
+      raf=requestAnimationFrame(frame)
+    }
   }
   function refresh(){
     cancelAnimationFrame(raf)
+    clearTimeout(wakeTimer)
+    raf=0
     if (!gfx || reduced.matches) {
       canvas.style.visibility='hidden'
       poster.style.visibility='visible'
@@ -265,9 +279,10 @@ export function mountMaisy(host, options={}) {
   function resize(){
     const r=btn.getBoundingClientRect()
     if (!r.width) return
-    const n=bound(Math.round(Math.max(r.width,r.height)*Math.min(window.devicePixelRatio||1,3)),96,576)
+    const n=bound(Math.round(Math.max(r.width,r.height)*Math.min(window.devicePixelRatio||1,2)),96,256)
     if (canvas.width!==n || canvas.height!==n) canvas.width=canvas.height=n
     moveTo(offset.x,offset.y)
+    wake(600)
   }
   function moveTo(x,y){
     if (decorative || !host.getClientRects().length) return
@@ -279,16 +294,23 @@ export function mountMaisy(host, options={}) {
   }
   function center(){ target.x=target.y=0 }
   if (!decorative) {
+    listen(document,'scroll',()=>{ scrollUntil=performance.now()+350 },{capture:true,passive:true})
+    listen(btn,'pointerenter',()=>wake(3000))
+    listen(btn,'focus',()=>wake(3000))
     listen(window,'pointermove',e=>{
       if (quiet || reduced.matches || !visible || e.pointerType==='touch' || drag) return
       const r=btn.getBoundingClientRect()
-      target.x=bound((e.clientX-r.left-r.width*.44)/Math.max(160,innerWidth*.47))
-      target.y=bound((e.clientY-r.top-r.height*.45)/Math.max(145,innerHeight*.55))
+      const cx=r.left+r.width*.44, cy=r.top+r.height*.45
+      if (Math.hypot(e.clientX-cx,e.clientY-cy)>320) return
+      target.x=bound((e.clientX-cx)/Math.max(160,innerWidth*.47))
+      target.y=bound((e.clientY-cy)/Math.max(145,innerHeight*.55))
+      wake(1600)
     })
     listen(window,'blur',center)
     listen(document,'pointerleave',center)
     listen(btn,'pointerdown',e=>{
       if (!e.isPrimary || e.button!==0) return
+      wake(3000)
       suppress=false
       const r=btn.getBoundingClientRect()
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:offset.x,oy:offset.y,
@@ -348,6 +370,7 @@ export function mountMaisy(host, options={}) {
       }
       if (signal.aborted || gl.isContextLost()) return
       gfx=renderer(gl,model)
+      wake(2000)
       refresh()
     } catch {
       // A missing asset or unsupported GPU leaves the assistant button usable.
@@ -363,6 +386,7 @@ export function mountMaisy(host, options={}) {
       if (signal.aborted || !Object.hasOwn(statusText,next)) return
       state=next
       layoutText()
+      wake(2400)
     },
     notify(kind, text){
       if (signal.aborted || quiet || !visible || document.hidden || !Object.hasOwn(work,kind)) return
@@ -371,6 +395,7 @@ export function mountMaisy(host, options={}) {
       notice=String(text||work[kind]).trim().slice(0,96)
       layoutText()
       cue(kind)
+      wake(3600)
       clearTimeout(timer)
       timer=setTimeout(()=>{notice='';layoutText()},3400)
     },
@@ -382,12 +407,14 @@ export function mountMaisy(host, options={}) {
       notice=event=''
       center()
       layoutText()
+      wake(1200)
     },
     setSound(value){ sound=!!value;if(!sound)silence() },
     destroy(){
       if (signal.aborted) return
       ac.abort()
       clearTimeout(timer)
+      clearTimeout(wakeTimer)
       cancelAnimationFrame(raf)
       ro?.disconnect()
       io?.disconnect()
