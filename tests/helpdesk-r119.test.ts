@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { makeTestApp, Client } from "./helpers";
+import { changes, contacts } from "@/server/db/schema";
+import { addToContacts, createTicket } from "@/server/services/helpdesk";
 import {
   addBusinessMinutes, bestAnswer, businessMinutesBetween, changePriority, cleanVisitorText, defaultSettings, isOpenAt, localToUtc,
   newClock, nextOpening, normalizeDomain, onCustomerMessage, onTeamReply, originAllowed, planMacro, readSettings, slaLabel, slaView,
@@ -161,5 +165,48 @@ describe("website chat guard", () => {
     expect(s.hours.timezone).toBe("Europe/London");
     expect(s.widget.on).toBe(true);
     expect(readSettings("not json").chats).toBe(false);
+  });
+});
+
+describe("helpdesk addToContacts", () => {
+  it("creates a con_-prefixed contact with createdById and emits contact.created", async () => {
+    const delivered: { type: string; data?: Record<string, unknown> }[] = [];
+    const fetchMock = (async (_url: string | URL, init?: RequestInit) => {
+      try { delivered.push(JSON.parse(String(init?.body ?? "{}"))); } catch { /* ignore */ }
+      return new Response("ok", { status: 200 });
+    }) as typeof fetch;
+    const t = await makeTestApp({}, { fetch: fetchMock });
+    const owner = new Client(t.app);
+    await owner.signup("support-owner@acme.io", "Support Owner");
+    const me = (await owner.get("/api/account/me")).body;
+    const orgId = me.organization.id as string;
+    const userId = me.user.id as string;
+
+    await owner.post("/api/connectors", { connector: "custom", url: "https://hooks.example.com/crm", events: ["contact.created"] });
+
+    const ticket = await createTicket(t.deps, orgId, cfg, {
+      kind: "web",
+      subject: "Need a quote",
+      snippet: "Can we get pricing?",
+      requesterName: "Alex Rivera",
+      requesterEmail: "alex@rivera.co",
+      at: Date.now(),
+    });
+
+    const res = await addToContacts(t.deps, {
+      orgId, userId, email: "support-owner@acme.io", name: "Support Owner", role: "owner", sessionId: "sess_test",
+    }, ticket.id);
+
+    expect(res.contactId).toMatch(/^con_/);
+    const row = await t.db.select().from(contacts).where(eq(contacts.id, res.contactId)).get();
+    expect(row).toBeTruthy();
+    expect(row!.createdById).toBe(userId);
+    expect(row!.createdByType).toBe("member");
+    expect(row!.name).toBe("Alex Rivera");
+    expect(row!.email).toBe("alex@rivera.co");
+
+    const changeRows = await t.db.select().from(changes).where(eq(changes.entityId, res.contactId)).all();
+    expect(changeRows.some((r) => r.entityType === "contact" && r.op === "create")).toBe(true);
+    expect(delivered.some((e) => e.type === "contact.created" && e.data?.id === res.contactId)).toBe(true);
   });
 });

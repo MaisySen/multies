@@ -255,16 +255,17 @@ export const COMMENT_MAX = 4000;
 
 export type InboxLane = "important" | "noise";
 export type InboxView = "inbox" | "later" | "done";
-export type InboxSource = "mail" | "chat" | "mention" | "task" | "assistant" | "other";
+export type InboxSource = "mail" | "chat" | "social" | "mention" | "task" | "assistant" | "other";
 export interface OneItem {
-  kind: "note" | "mail" | "run" | "ref"; id: string; source: InboxSource; lane: InboxLane; reason: string; remembered: boolean;
+  kind: "note" | "mail" | "run" | "ref" | "chat" | "social"; id: string; source: InboxSource; lane: InboxLane; reason: string; remembered: boolean;
   title: string; who: string | null; at: string; read: boolean; view: InboxView; snoozedUntil: string | null; link: string;
+  provider?: string | null;
 }
 export interface OnePage { items: OneItem[]; counts: { important: number; noise: number; importantUnread: number; noiseUnread: number }; lane: InboxLane; view: InboxView }
 export const oneKey = (i: Pick<OneItem, "kind" | "id">) => `${i.kind}:${i.id}`;
 export const oneRefs = (list: Pick<OneItem, "kind" | "id">[]) => list.map((i) => ({ kind: i.kind, id: i.id }));
 export const SOURCE_ICON: Record<InboxSource, "mail" | "chat" | "at-sign" | "check-square" | "zap" | "bell"> = {
-  mail: "mail", chat: "chat", mention: "at-sign", task: "check-square", assistant: "zap", other: "bell",
+  mail: "mail", chat: "chat", social: "at-sign", mention: "at-sign", task: "check-square", assistant: "zap", other: "bell",
 };
 
 /* ---------- Dates on the calendar screens ---------- */

@@ -23,6 +23,7 @@ import { addComment } from "./mail/thread-comments";
 import { addNote as addChatNote, patchConversation } from "./channels/service";
 import { sendMessage as sendMail } from "./mail/send";
 import { getBrand } from "../routes/branding";
+import { contactIdFor as findContactId, createContact, updateContact } from "./suite/contacts";
 
 type TicketRow = typeof hdTickets.$inferSelect;
 type SettingsRow = typeof hdSettings.$inferSelect;
@@ -145,12 +146,6 @@ async function nextNumber(deps: Deps, orgId: string): Promise<number> {
   return r[0]?.n ?? 1001;
 }
 
-async function contactIdFor(deps: Deps, orgId: string, email: string | null | undefined) {
-  if (!email) return null;
-  const c = await deps.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.orgId, orgId), eq(contacts.email, email.toLowerCase()))).get();
-  return c?.id ?? null;
-}
-
 interface NewTicket {
   kind: TicketKind; refId?: string; mailboxId?: string | null; subject: string; snippet: string; requesterName: string; requesterEmail?: string | null;
   at: number; offline?: boolean; pageUrl?: string | null; visitorTokenHash?: string | null; unread?: number;
@@ -161,7 +156,7 @@ export async function createTicket(deps: Deps, orgId: string, cfg: SlaConfig, n:
   const row: TicketRow = {
     id, orgId, number: await nextNumber(deps, orgId), kind: n.kind, refId: n.refId ?? id, mailboxId: n.mailboxId ?? null,
     subject: n.subject.slice(0, 300), snippet: n.snippet.slice(0, 200), requesterName: n.requesterName.slice(0, 120), requesterEmail: n.requesterEmail?.toLowerCase() ?? null,
-    contactId: await contactIdFor(deps, orgId, n.requesterEmail), assigneeUserId: null, createdAt: n.at, lastMessageAt: n.at, unread: n.unread ?? 1,
+    contactId: n.requesterEmail ? await findContactId(deps, orgId, n.requesterEmail) : null, assigneeUserId: null, createdAt: n.at, lastMessageAt: n.at, unread: n.unread ?? 1,
     csatTokenHash: null, csatRating: null, csatComment: null, csatAt: null, visitorTokenHash: n.visitorTokenHash ?? null, visitorTypingAt: null, agentTypingAt: null,
     visitorSeenAt: n.kind === "web" ? n.at : null, offline: !!n.offline, pageUrl: n.pageUrl ?? null, windowStart: n.at, windowCount: 1, updatedAt: n.at,
     ...clockCols(clock),
@@ -425,12 +420,24 @@ export async function markTicketRead(deps: Deps, a: AuthContext, id: string) {
 export async function addToContacts(deps: Deps, a: AuthContext, id: string) {
   const t = await openTicket(deps, a, id);
   if (!t.requesterEmail) throw badRequest("This customer has not left an email yet.");
-  let cid = await contactIdFor(deps, a.orgId, t.requesterEmail);
+  const name = t.requesterName === t.requesterEmail ? "" : t.requesterName;
+  let cid = await findContactId(deps, a.orgId, t.requesterEmail);
   if (!cid) {
-    cid = newId("ct");
-    const now = deps.now();
-    await deps.db.insert(contacts).values({ id: cid, orgId: a.orgId, name: t.requesterName === t.requesterEmail ? "" : t.requesterName, email: t.requesterEmail, source: "manual", firstContactAt: new Date(t.createdAt), lastContactAt: new Date(t.lastMessageAt), createdBy: a.userId, createdAt: now, updatedAt: now } as typeof contacts.$inferInsert).onConflictDoNothing();
-    cid = (await contactIdFor(deps, a.orgId, t.requesterEmail)) ?? cid;
+    try {
+      const created = await createContact(deps, a, { email: t.requesterEmail, name: name || undefined });
+      cid = created.id;
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 409) {
+        cid = await findContactId(deps, a.orgId, t.requesterEmail);
+      } else {
+        throw err;
+      }
+    }
+    if (!cid) throw new HttpError(500, "contact_create_failed", "Could not save contact.");
+    await deps.db.update(contacts).set({ firstContactAt: new Date(t.createdAt), lastContactAt: new Date(t.lastMessageAt) }).where(and(eq(contacts.id, cid), eq(contacts.orgId, a.orgId)));
+  } else if (name) {
+    const existing = await deps.db.select({ name: contacts.name }).from(contacts).where(and(eq(contacts.id, cid), eq(contacts.orgId, a.orgId))).get();
+    if (existing && !existing.name) await updateContact(deps, a, cid, { name });
   }
   await deps.db.update(hdTickets).set({ contactId: cid }).where(and(eq(hdTickets.orgId, a.orgId), eq(hdTickets.requesterEmail, t.requesterEmail)));
   return { contactId: cid };
@@ -700,7 +707,7 @@ export async function visitorEmail(deps: Deps, w: WidgetCtx, token: string | und
   const e = email.trim().toLowerCase();
   if (!emailOk(e)) throw badRequest("That email does not look right.");
   const n = cleanVisitorText(name ?? "", WIDGET_NAME_MAX);
-  await deps.db.update(hdTickets).set({ requesterEmail: e, requesterName: n || (t.requesterName === "Website visitor" ? e : t.requesterName), contactId: await contactIdFor(deps, w.row.orgId, e) }).where(eq(hdTickets.id, t.id));
+  await deps.db.update(hdTickets).set({ requesterEmail: e, requesterName: n || (t.requesterName === "Website visitor" ? e : t.requesterName), contactId: await findContactId(deps, w.row.orgId, e) }).where(eq(hdTickets.id, t.id));
   return { ok: true };
 }
 

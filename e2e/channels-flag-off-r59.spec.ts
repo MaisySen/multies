@@ -37,6 +37,6 @@ test("chat channels switched off: no pane, no menu entry, no chat rows, routes 4
 
   // The shared inbox is mail only.
   await page.goto("/app/inbox");
-  await expect(page.getByRole("heading", { name: "Shared inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Shared (mail|inbox)$/ })).toBeVisible();
   await expect(page.getByText("Mail and customer chats in one place", { exact: false })).toHaveCount(0);
 });

@@ -23,7 +23,7 @@ export const nativeBlur = () => load("expo-blur", () => require("expo-blur") as 
 export const nativeLocalAuth = () => load("expo-local-authentication", () => require("expo-local-authentication") as typeof import("expo-local-authentication"));
 export const nativeQuickActions = () => load("expo-quick-actions", () => require("expo-quick-actions") as typeof import("expo-quick-actions"));
 export const nativeStoreReview = () => load("expo-store-review", () => require("expo-store-review") as typeof import("expo-store-review"));
-export const nativeGestureHandler = () => load("react-native-gesture-handler", () => require("react-native-gesture-handler") as typeof import("react-native-gesture-handler"));
+export const nativeGestureHandler = (): null => null;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /** For tests: forget what was loaded. */

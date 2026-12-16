@@ -4,7 +4,7 @@
  * progress bar did `fraction * 100`. These tests feed BigInt the way the phone does.
  */
 const uploads: { opts: any }[] = [];
-jest.mock("../node_modules/expo/node_modules/expo-file-system", () => {
+jest.mock("expo-file-system", () => {
   class File {
     uri: string; exists = false; size: bigint = BigInt(5_000_000);
     constructor(...parts: any[]) { this.uri = parts.map((p) => (typeof p === "string" ? p : p?.uri ?? "cache")).join("/"); }
@@ -30,7 +30,7 @@ import { asPicked, uploadJob } from "@/lib/tools-files";
 import { byteFraction, toNumber } from "@/lib/native-number";
 import { bytes } from "@/lib/format";
 import { savedLine, sizeLabel } from "@/lib/tool-directory";
-import { File } from "../node_modules/expo/node_modules/expo-file-system";
+import { File } from "expo-file-system";
 
 const auth = { base: "https://multies.si", headers: () => ({ authorization: "Bearer t" }), refresh: jest.fn(async () => undefined) } as any;
 

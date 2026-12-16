@@ -46,6 +46,7 @@ jest.mock("@/lib/mail-queries", () => ({
 jest.mock("@/lib/queries", () => ({
   useOverview: () => ({ data: [{ id: "mb1", address: "team@example.com", kind: "team", folders: null, connectionId: null }] }),
   useAgents: () => ({ data: [] }),
+  useSharedThreads: () => ({ data: [], isPending: false }),
   useNotificationCount: () => ({ data: 0 }),
   useThread: () => ({ data: { message: { id: "m1", threadId: "t1", subject: "Hello", from: "a@b.au", to: ["c@d.au"], text: "Body" }, thread: [] }, isPending: false, error: null, refetch: jest.fn() }),
   useMessageAction: () => ({ mutate: jest.fn(), isPending: false }),

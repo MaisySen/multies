@@ -9,10 +9,10 @@
 import { and, desc, eq, inArray, isNull, lt, max, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Deps } from "../context";
-import { companies, contacts, crmEntries, crmScanTd10, crmSuggestionsTd10, deals, messages, savedAnalysesTd10, userPrefsTd10 } from "../db/schema";
+import { contacts, crmEntries, crmScanTd10, crmSuggestionsTd10, deals, messages, savedAnalysesTd10, userPrefsTd10 } from "../db/schema";
 import { HttpError, badRequest, forbidden, notFound } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
-import { assertWritable, sortableId, type SuiteActor } from "./suite/common";
+import { assertWritable, isWorkspaceAdmin, sortableId, type SuiteActor } from "./suite/common";
 import { readableMailboxes, zoneOffset } from "./suite/dashboards";
 import { ANALYSIS_PERIODS, TEMPLATE_INFO, digitsOf, findNextStep, nextStepTitle, parseSignature, type AnalysisFilters, type AnalysisTemplate, ANALYSIS_TEMPLATES } from "../../shared/crm-td10";
 
@@ -21,7 +21,6 @@ const DAY = 86_400_000;
 export const SCAN_DAYS = 14;
 export const SCAN_MAX = 150;
 export const SCAN_EVERY_MS = 60_000;
-const isAdmin = (a: Actor) => a.role === "owner" || a.role === "admin";
 
 const hash = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const ymd = (d: Date) => new Date(d).toISOString().slice(0, 10);
@@ -153,7 +152,7 @@ export async function scanMail(deps: Deps, a: Actor): Promise<{ added: number; s
   const found = suggestFromMail({
     zone,
     messages: rows.map((r) => ({ ...r, date: new Date(r.date), text: r.text ?? "" })),
-    contacts: people,
+    contacts: people.filter((p): p is typeof p & { email: string } => typeof p.email === "string" && p.email.length > 0),
     deals: openDeals.filter((d) => d.contactId).map((d) => ({ id: d.id, contactId: d.contactId!, createdAt: new Date(d.createdAt), lastActivity: lastBy.get(d.id) ?? null })),
     isOutside: (e) => verdict.get(e) === true,
   });
@@ -199,7 +198,7 @@ export async function listSuggestions(deps: Deps, a: Actor): Promise<{ items: Su
     if (r.targetType === "contact") {
       const c = r.targetId ? cMap.get(r.targetId) : undefined;
       if (!c) continue;
-      label = c.name || c.email;
+      label = c.name || c.email || c.phone || c.id;
       if (r.kind === "contact_details") current = { name: c.name || null, title: c.title, phone: c.phone };
     } else if (r.targetType === "deal") {
       const d = r.targetId ? dMap.get(r.targetId) : undefined;
@@ -207,7 +206,7 @@ export async function listSuggestions(deps: Deps, a: Actor): Promise<{ items: Su
       seenDeal.add(d.id);
       label = d.title;
       const c = fields.contactId ? cMap.get(fields.contactId) : undefined;
-      fields.contactName = c ? c.name || c.email : "";
+      fields.contactName = c ? c.name || c.email || c.phone || "" : "";
     } else {
       if (fields.email && knownEmails.has(fields.email)) continue;
       label = fields.name || fields.email || "";
@@ -242,14 +241,14 @@ export const AcceptEdits = z.object({
 
 async function linkCompany(deps: Deps, a: Actor, name: string, email: string) {
   const { createCompany, normaliseDomain } = await import("./suite/crm-r94");
-  const { isFreeMail } = await import("./suite/contacts");
+  const { ensureCompany } = await import("./suite/contacts");
   const domainRaw = email.split("@")[1] ?? "";
-  const domain = domainRaw && !isFreeMail(domainRaw) ? normaliseDomain(domainRaw) : null;
+  const domain = domainRaw ? normaliseDomain(domainRaw) : null;
   if (domain) {
-    const had = await deps.db.select({ id: companies.id, deletedAt: companies.deletedAt }).from(companies).where(and(eq(companies.orgId, a.orgId), eq(companies.domain, domain))).get();
-    if (had && !had.deletedAt) return had.id;
+    const viaDomain = await ensureCompany(deps, a, domain, { name });
+    if (viaDomain) return viaDomain;
   }
-  return (await createCompany(deps, a, { name, domain })).id;
+  return (await createCompany(deps, a, { name, domain: null })).id;
 }
 
 /** Applies one suggestion, with the person's edits, through the existing CRM writes. Only this path writes. */
@@ -270,7 +269,7 @@ export async function acceptSuggestion(deps: Deps, a: Actor, id: string, edits: 
       if (f.name) patch.name = f.name;
       if (f.title) patch.title = f.title;
       if (f.phone) patch.phone = f.phone;
-      if (f.company && !c.companyId) patch.companyId = await linkCompany(deps, a, f.company, c.email);
+      if (f.company && !c.companyId) patch.companyId = await linkCompany(deps, a, f.company, c.email ?? "");
       if (!Object.keys(patch).length) throw badRequest("Nothing left to change.");
       await contactsSvc.updateContact(deps, a, c.id, patch);
       return { ok: true, kind: r.kind, contactId: c.id };
@@ -320,7 +319,7 @@ export async function discardSuggestion(deps: Deps, a: Actor, id: string) {
 export async function undoDiscard(deps: Deps, a: Actor, id: string) {
   const r = await viewerRow(deps, a, id);
   if (r.status !== "discarded") throw new HttpError(409, "not_discarded", "Only a discarded suggestion can come back.");
-  if (r.decidedBy !== a.userId && !isAdmin(a)) throw forbidden("Only the person who discarded it or an admin can bring it back.");
+  if (r.decidedBy !== a.userId && !isWorkspaceAdmin(a)) throw forbidden("Only the person who discarded it or an admin can bring it back.");
   if (!r.decidedAt || deps.now().getTime() - new Date(r.decidedAt).getTime() > DAY) throw new HttpError(409, "too_late", "That was discarded more than a day ago.");
   await deps.db.update(crmSuggestionsTd10).set({ status: "open", decidedBy: null, decidedAt: null }).where(and(eq(crmSuggestionsTd10.id, id), eq(crmSuggestionsTd10.status, "discarded")));
   return { ok: true };
@@ -403,7 +402,7 @@ export async function runAnalysis(deps: Deps, a: Actor, t: AnalysisTemplate, raw
 
 const present = (r: typeof savedAnalysesTd10.$inferSelect, a: Actor) => ({
   id: r.id, name: r.name, template: r.template as AnalysisTemplate, filters: parseJson<AnalysisFilters>(r.filtersJson, {}), shared: r.shared,
-  mine: r.ownerUserId === a.userId, canEdit: r.ownerUserId === a.userId || isAdmin(a), updatedAt: new Date(r.updatedAt).toISOString(),
+  mine: r.ownerUserId === a.userId, canEdit: r.ownerUserId === a.userId || isWorkspaceAdmin(a), updatedAt: new Date(r.updatedAt).toISOString(),
 });
 
 export async function listAnalyses(deps: Deps, a: Actor) {
@@ -436,7 +435,7 @@ async function visibleAnalysis(deps: Deps, a: Actor, id: string) {
 export async function updateAnalysis(deps: Deps, a: Actor, id: string, p: z.infer<typeof AnalysisPatch>) {
   assertWritable(a);
   const r = await visibleAnalysis(deps, a, id);
-  if (r.ownerUserId !== a.userId && !isAdmin(a)) throw forbidden("Only the person who saved it or an admin can change it.");
+  if (r.ownerUserId !== a.userId && !isWorkspaceAdmin(a)) throw forbidden("Only the person who saved it or an admin can change it.");
   const t = r.template as AnalysisTemplate;
   await deps.db.update(savedAnalysesTd10).set({
     ...(p.name !== undefined ? { name: p.name } : {}), ...(p.shared !== undefined ? { shared: p.shared } : {}),
@@ -448,7 +447,7 @@ export async function updateAnalysis(deps: Deps, a: Actor, id: string, p: z.infe
 export async function deleteAnalysis(deps: Deps, a: Actor, id: string) {
   assertWritable(a);
   const r = await visibleAnalysis(deps, a, id);
-  if (r.ownerUserId !== a.userId && !isAdmin(a)) throw forbidden("Only the person who saved it or an admin can delete it.");
+  if (r.ownerUserId !== a.userId && !isWorkspaceAdmin(a)) throw forbidden("Only the person who saved it or an admin can delete it.");
   await deps.db.update(savedAnalysesTd10).set({ deletedAt: deps.now() }).where(eq(savedAnalysesTd10.id, r.id));
   return { ok: true };
 }

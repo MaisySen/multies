@@ -106,7 +106,7 @@ const NATIVE: Record<string, string> = {
   "/app/automations/runs": "/runs", "/app/activity": "/notifications", "/app/settings": "/settings",
   // M3 (1.10.11): new app screens, and web pages an existing app screen already covers.
   "/app/people": "/people", "/app/goals": "/goals", "/app/forms": "/forms", "/app/time": "/time", "/app/automations": "/automations",
-  "/app/triage": "/notifications", "/app/inbox": "/inbox", "/app/tools/convert": "/tools",
+  "/app/triage": "/notifications", "/app/inbox": "/inbox?scope=shared", "/app/tools/convert": "/tools",
   "/app/social/inbox": "/social?tab=inbox", "/app/social/posts": "/social?tab=posts", "/app/social/new": "/social?tab=new", "/app/social/accounts": "/social?tab=accounts",
   "/app/mailboxes": "/email-setup",
   "/app/settings/mail": "/mail-settings", "/app/settings/mailboxes": "/email-setup",
@@ -137,6 +137,11 @@ const NATIVE: Record<string, string> = {
   "/app/settings/delegations": "/admin-console?tab=delegations",
   "/app/settings/sso": "/admin-console?tab=sso",
   "/app/settings/security": "/security-devices", "/app/settings/account": "/security-devices",
+  // Lead CRM native screens
+  "/app/leads": "/leads",
+  "/app/leads/sequences": "/leads-actions",
+  "/app/contacts/content": "/leads-content",
+  "/app/leads/team": "/leads-team",
 };
 /** The app screen for a web page, or null when it opens on the web. Tasks needs the app's tasks switch. */
 export function nativeRoute(to: string, opts: { tasks: boolean } = { tasks: true }): string | null {
@@ -238,7 +243,7 @@ export function sectionExtras(sectionId: string, flags: Record<string, unknown> 
     out.push({ to: "/app/templates", label: "Templates", icon: "templates" });
   }
   if (sectionId === "mail") {
-    if (on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "One inbox", icon: "inbox" });
+    if (on("inboxTd6")) out.push({ to: "/app/one-inbox", label: "Inbox", icon: "inbox" });
     if (on("helpdesk")) out.push({ to: "/app/inbox/helpdesk", label: "Helpdesk", icon: "help" });
   }
   if (sectionId === "dashboards") {

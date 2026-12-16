@@ -4,7 +4,7 @@
  * streams Workspace AI (/api/ask/stream with POST /api/ask fallback), and lets users apply
  * audited Action Proposals without leaving the active page.
  */
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -22,6 +22,11 @@ import {
 import type {
   LiveToolStep, WorkspaceActionProposal, WorkspaceAskMessage, WorkspaceAskState, WorkspaceSource, WorkspaceThreadDetail,
 } from "@/web/pages/app/workspace-ai/types";
+import type { MaisyPrefs } from "@/web/maisy/preferences";
+import { lazyPage } from "@/web/components/lazy-page";
+import { responseState } from "@/web/maisy/signals";
+
+const MaisyAvatar = lazyPage(() => import("@/web/maisy/companion"), "MaisyAvatar", { quiet: true });
 
 interface DetectedContext {
   about: string;
@@ -274,12 +279,14 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function AiSidecar({
+  maisy,
   open,
   onOpenChange,
   launch,
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
+  maisy?: MaisyPrefs;
   launch: { seq: number; detail?: AiSidecarOpenDetail } | null;
 }) {
   const loc = useLocation();
@@ -563,9 +570,15 @@ export function AiSidecar({
       >
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-hover">
-              <IconSparkle className="h-4 w-4" aria-hidden />
-            </span>
+            {maisy ? (
+              <Suspense fallback={<IconSparkle className="h-4 w-4" aria-hidden />}>
+                <MaisyAvatar manual={maisy.quiet} state={responseState(streaming, !!streamText, !!streamError)} />
+              </Suspense>
+            ) : (
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-hover">
+                <IconSparkle className="h-4 w-4" aria-hidden />
+              </span>
+            )}
             <div className="min-w-0">
               <h2 className="truncate text-[14px] font-semibold text-fg">Workspace AI</h2>
               <p className="truncate text-[11.5px] text-subtle">

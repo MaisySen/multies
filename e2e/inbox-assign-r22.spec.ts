@@ -17,7 +17,7 @@ test("assign a shared inbox thread to me, see it in Mine and My Work, mark it do
   await expect(page).toHaveURL(/\/app/, { timeout: 20_000 });
 
   await page.goto("/app/inbox");
-  await expect(page.getByRole("heading", { name: "Shared inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Shared (mail|inbox)$/ })).toBeVisible();
   const views = page.getByTestId("inbox-views");
   await expect(views.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
 

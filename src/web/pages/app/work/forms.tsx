@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { useShield } from "@/web/lib/use-shield";
 import { FORM_TEMPLATES, pickHidden } from "@/shared/forms-plus";
@@ -9,15 +9,19 @@ import { FormPlusDialog } from "./forms-plus/settings-dialog";
 import { ReportsTab, useReportAccess } from "./reports-r112/reports-tab"; // R112
 import { ChatForm, RatingInput, type PublicFormData } from "./forms-plus/chat-form";
 import { replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowDown, IconArrowUp, IconClipboardList, IconExternalLink, IconPlus, IconTrash } from "@/web/components/ui/icon";
+import { toast } from "sonner";
+import { IconArrowDown, IconArrowUp, IconClipboardList, IconCopy, IconEdit, IconExternalLink, IconGrid, IconList, IconMore, IconPin, IconPinOff, IconPlus, IconRefresh, IconSearch, IconSettings, IconSliders, IconSparkle, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
+import { cn } from "@/web/lib/cn";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { Dialog } from "@/web/components/ui/dialog";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
+import { ListShell, VisualFormThumbnail } from "@/web/components/ui/studio-primitives";
 import { Logo } from "@/web/components/logo";
 import { timeAgo } from "@/web/lib/format";
 import { useAssignees, useProjects, isAgentLike } from "./data";
@@ -31,12 +35,46 @@ import { ScrollRow } from "@/web/components/ui/scroll-row"; // F13b
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
 import { Td7Shell, Td7SaveResume, td7Access, td7Body } from "./forms-td7/public-td7"; // TD7
 import { Td7FormDialog, Td7Starter } from "./forms-td7/owner-td7"; // TD7
+import { UnifiedFormRenderer, type FormTranslationsMap } from "./forms/unified-renderer";
+import { FormTemplateGalleryModal } from "./forms/template-gallery";
+import type { FormDefinitionV2 } from "@/shared/form-engine-v2";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-work";
 
 type FieldType = FormFieldType;
 type FormField = BuilderField;
-interface Form { id: string; name: string; description: string; slug: string; url: string; target: "task" | "contact" | "review"; projectId: string | null; assigneeId: string | null; fields: FormField[]; successMessage: string; enabled: boolean; triage?: boolean; routing?: FormRoute[]; submitCount: number; lastSubmitAt: string | null; createdById?: string | null; /** TD2 */ td2?: Td2Settings }
+interface Form {
+  id: string;
+  name: string;
+  description: string;
+  slug: string;
+  url: string;
+  target: "task" | "contact" | "review";
+  projectId: string | null;
+  assigneeId: string | null;
+  fields: FormField[];
+  successMessage: string;
+  enabled: boolean;
+  triage?: boolean;
+  routing?: FormRoute[];
+  submitCount: number;
+  lastSubmitAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  createdById?: string | null;
+  mode?: "classic" | "chat";
+  /** TD2 */
+  td2?: Td2Settings;
+  /** Optional V2 theme preview metadata if returned by API */
+  v2Theme?: {
+    accentColor?: string;
+    backgroundColor?: string;
+    cardColor?: string;
+    textColor?: string;
+    coverImageUrl?: string | null;
+  };
+  v2Layout?: "page" | "one_at_a_time" | "chat";
+}
 
 const BASE_TYPES = { text: "Short text", email: "Email", textarea: "Long text", phone: "Phone", select: "Choice", multiselect: "Several choices", number: "Number", date: "Date", rating: "Rating" } as const;
 /** TD2: with FORMS_TD2 on the type list also offers the new answer types (layout blocks come from Add block). */
@@ -112,8 +150,22 @@ export function FormsPage() {
   );
 }
 
+const PINNED_FORMS_KEY = "multies.forms.pinned.v1";
+
+function loadPinnedFormIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(PINNED_FORMS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "forms" | "calls" }) {
   useLang();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
   const role = me.data?.organization?.role;
@@ -121,6 +173,15 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const canManagePlus = (f: Form) => isAdmin || (!!f.createdById && f.createdById === me.data?.user.id);
   const q = useQuery({ queryKey: ["forms"], queryFn: () => api.get<{ forms: Form[]; turnstile: boolean }>("/forms") });
   const [editing, setEditing] = useState<Partial<Form> | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [viewMode, setViewMode] = useState<"active" | "trash">("active");
+  const [displayOverride, setDisplayOverride] = useState<"grid" | "list" | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(loadPinnedFormIds);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [trashingId, setTrashingId] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   // TD5: a mention links to /app/forms?form=<id>; open that form once the list is in.
   const [formParams] = useSearchParams();
   const linkedForm = formParams.get("form");
@@ -128,62 +189,544 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   const [viewing, setViewing] = useState<string | null>(null);
   const [plusFor, setPlusFor] = useState<Form | null>(null);
   const [proFor, setProFor] = useState<Form | null>(null); // TD7
-  const td7 = !!useConfig().data?.formsTd7; // TD7
+  const cfg = useConfig().data;
+  const td7 = !!cfg?.formsTd7; // TD7
+  const v2On = !!cfg?.formsV2;
   const [entriesFor, setEntriesFor] = useState<Form | null>(null);
   const calls = kind === "calls";
-  const list = (q.data?.forms ?? []).filter((f) => (calls ? f.target === "review" : f.target !== "review"));
+  const displayMode: "grid" | "list" = calls ? "list" : (displayOverride ?? (v2On ? "grid" : "list"));
+  const trashQ = useQuery({
+    queryKey: ["forms-trash"],
+    enabled: v2On && !calls && viewMode === "trash",
+    queryFn: () => api.get<{ items: Array<{ id: string; name: string; deletedAt: string }> }>("/forms/trash"),
+  });
+  const pinnedSet = new Set(pinnedIds);
+  const togglePin = (id: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      try {
+        window.localStorage.setItem(PINNED_FORMS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+  const baseList = (q.data?.forms ?? []).filter((f) => (calls ? f.target === "review" : f.target !== "review"));
+  const cleanSearch = searchTerm.trim().toLowerCase();
+  const filteredBase = cleanSearch
+    ? baseList.filter((f) => f.name.toLowerCase().includes(cleanSearch) || (f.description ?? "").toLowerCase().includes(cleanSearch))
+    : baseList;
+  const list = [...filteredBase].sort((a, b) => Number(pinnedSet.has(b.id)) - Number(pinnedSet.has(a.id)));
+  const trashedItems = (trashQ.data?.items ?? []).filter((item) =>
+    !cleanSearch || item.name.toLowerCase().includes(cleanSearch),
+  );
   const newCall = () => setEditing({ name: "Call for submissions", target: "review", fields: DEFAULT_CALL_FIELDS as FormField[], successMessage: "Thanks, your entry is in. We'll be in touch." });
   const fromTemplate = (kindT: string) => {
     const t = FORM_TEMPLATES.find((x) => x.kind === kindT);
     setEditing(t ? { name: t.name, description: t.description, target: "task", fields: t.fields as FormField[], successMessage: t.successMessage } : { name: "", target: "task" });
   };
-  const refresh = () => qc.invalidateQueries({ queryKey: ["forms"] });
-  const toggle = async (f: Form) => { if (!isAdmin) return; try { await api.patch(`/forms/${f.id}`, { enabled: !f.enabled }); await refresh(); } catch (e) { showError(e as Error); } };
-  return (
-    <div>
-      {!plus ? (
-        <PageHeader title={tr("forms.title")} description={tr("forms.description")}
-          actions={isAdmin ? <Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button> : undefined} />
-      ) : isAdmin ? (
-        <div className="mb-3 flex flex-wrap justify-end gap-2">
-          {calls ? <Button onClick={newCall} data-testid="new-call"><IconPlus className="h-4 w-4" />{tr("forms.new_call")}</Button> : (
-            <>
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["forms"] });
+    void qc.invalidateQueries({ queryKey: ["forms-trash"] });
+  };
+  const toggle = async (f: Form) => { if (!isAdmin) return; try { await api.patch(`/forms/${f.id}`, { enabled: !f.enabled }); refresh(); } catch (e) { showError(e as Error); } };
+  const duplicateForm = async (f: Form) => {
+    setDuplicatingId(f.id);
+    try {
+      await api.post(`/forms/${encodeURIComponent(f.id)}/v2/duplicate`, {});
+      toast.success(`Duplicated "${f.name}"`);
+      refresh();
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+  const trashForm = async (f: Form) => {
+    setTrashingId(f.id);
+    try {
+      await api.post(`/forms/${encodeURIComponent(f.id)}/v2/trash`, {});
+      toast.success(`Moved "${f.name}" to Trash`);
+      refresh();
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setTrashingId(null);
+    }
+  };
+  const restoreForm = async (id: string, name: string) => {
+    setRestoringId(id);
+    try {
+      await api.post(`/forms/${encodeURIComponent(id)}/v2/restore`, {});
+      toast.success(`Restored "${name}"`);
+      refresh();
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setRestoringId(null);
+    }
+  };
+  const openNewForm = () => {
+    if (v2On && !calls) setGalleryOpen(true);
+    else setEditing({ name: "", target: "task" });
+  };
+
+  const formatTimestampMeta = (f: Form) => {
+    if (f.lastSubmitAt) return `Last ${timeAgo(f.lastSubmitAt)}`;
+    if (f.updatedAt) return `Updated ${timeAgo(f.updatedAt)}`;
+    return `${f.fields.length} ${f.fields.length === 1 ? "field" : "fields"}`;
+  };
+
+  const formatCardMeta = (f: Form) => {
+    const answers = `${f.submitCount} ${f.submitCount === 1 ? "answer" : "answers"}`;
+    return `${answers} · ${formatTimestampMeta(f)}`;
+  };
+
+  const thumbnailProps = (f: Form) => ({
+    title: f.name,
+    accentColor: f.v2Theme?.accentColor ?? "var(--color-brand)",
+    backgroundColor: f.v2Theme?.backgroundColor ?? "var(--color-bg)",
+    cardColor: f.v2Theme?.cardColor ?? "var(--color-surface)",
+    textColor: f.v2Theme?.textColor ?? "var(--color-fg)",
+    coverImageUrl: f.v2Theme?.coverImageUrl ?? null,
+    layout:
+      f.v2Layout ??
+      (f.mode === "chat"
+        ? ("chat" as const)
+        : f.td2?.oneAtATime
+          ? ("one_at_a_time" as const)
+          : ("page" as const)),
+    ctaLabel: f.mode === "chat" ? "Start" : "Submit",
+  });
+
+  const renderFormMenu = (f: Form, isPinned: boolean) => (
+    <Menu
+      sheet
+      align="end"
+      label={`Actions for ${f.name}`}
+      onOpenChange={(isOpen) => setOpenMenuId((prev) => (isOpen ? f.id : prev === f.id ? null : prev))}
+      trigger={
+        <button
+          type="button"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          aria-label={`Actions for ${f.name}`}
+          data-testid={`form-menu-${f.id}`}
+        >
+          <IconMore className="h-4 w-4" />
+        </button>
+      }
+    >
+      {v2On && !calls && canManagePlus(f) && (
+        <MenuItem icon={<IconSparkle />} onSelect={() => navigate(`/app/forms/${f.id}/edit`)}>
+          Edit in Studio
+        </MenuItem>
+      )}
+      <MenuItem
+        icon={<IconExternalLink />}
+        onSelect={() => {
+          window.open(f.url, "_blank", "noopener,noreferrer");
+        }}
+      >
+        Open live form
+      </MenuItem>
+      {calls ? (
+        canManagePlus(f) && (
+          <MenuItem icon={<IconClipboardList />} onSelect={() => setEntriesFor(f)}>
+            {tr("forms.entries")}
+          </MenuItem>
+        )
+      ) : (
+        <MenuItem icon={<IconClipboardList />} onSelect={() => setViewing(f.id)}>
+          {tr("forms.responses")}
+        </MenuItem>
+      )}
+      {v2On && !calls && canManagePlus(f) && (
+        <>
+          <MenuItem
+            icon={<IconCopy />}
+            disabled={duplicatingId === f.id}
+            onSelect={() => void duplicateForm(f)}
+            data-testid={`duplicate-form-${f.id}`}
+          >
+            {duplicatingId === f.id ? "Duplicating..." : "Duplicate"}
+          </MenuItem>
+          <MenuItem
+            icon={isPinned ? <IconPinOff /> : <IconPin />}
+            onSelect={() => togglePin(f.id)}
+            data-testid={`pin-form-${f.id}`}
+          >
+            {isPinned ? "Unpin" : "Pin to top"}
+          </MenuItem>
+        </>
+      )}
+      {plus && !calls && canManagePlus(f) && (
+        <MenuItem icon={<IconSliders />} onSelect={() => setPlusFor(f)}>
+          Embed and score
+        </MenuItem>
+      )}
+      {td7 && !calls && isAdmin && (
+        <MenuItem icon={<IconSettings />} onSelect={() => setProFor(f)} data-testid="td7-more">
+          {tr("forms.settings")}
+        </MenuItem>
+      )}
+      {isAdmin && (
+        <MenuItem icon={<IconEdit />} onSelect={() => setEditing(f)}>
+          {v2On && !calls ? "Legacy settings" : "Edit form"}
+        </MenuItem>
+      )}
+      {v2On && !calls && canManagePlus(f) && (
+        <>
+          <div className="my-1 border-t border-line" role="separator" />
+          <MenuItem
+            danger
+            icon={<IconTrash />}
+            disabled={trashingId === f.id}
+            onSelect={() => void trashForm(f)}
+            data-testid={`trash-form-${f.id}`}
+          >
+            {trashingId === f.id ? "Moving..." : "Move to Trash"}
+          </MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+
+  const toolbar = calls ? (
+    plus && isAdmin ? (
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button onClick={newCall} data-testid="new-call">
+          <IconPlus className="h-4 w-4" />
+          {tr("forms.new_call")}
+        </Button>
+      </div>
+    ) : null
+  ) : (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2.5 max-sm:w-full">
+        <div className="relative w-64 max-sm:w-full">
+          <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+          <Input
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search forms..."
+            aria-label="Search forms"
+            className="h-9 pl-8 text-[13px]"
+            data-testid="forms-search-input"
+          />
+        </div>
+        {v2On && (
+          <div className="inline-flex rounded-lg bg-fill/75 p-0.5 text-[12.5px]" role="tablist" aria-label="Forms directory view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "active"}
+              onClick={() => setViewMode("active")}
+              className={cn(
+                "rounded-md px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                viewMode === "active" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-view-active"
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "trash"}
+              onClick={() => setViewMode("trash")}
+              className={cn(
+                "rounded-md px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                viewMode === "trash" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-view-trash"
+            >
+              Trash
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {viewMode === "active" && (
+          <div className="inline-flex rounded-lg bg-fill/75 p-0.5" role="group" aria-label="Layout view">
+            <button
+              type="button"
+              aria-pressed={displayMode === "grid"}
+              aria-label="Grid view"
+              onClick={() => setDisplayOverride("grid")}
+              className={cn(
+                "grid h-7 w-7 place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                displayMode === "grid" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-layout-grid"
+            >
+              <IconGrid className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={displayMode === "list"}
+              aria-label="List view"
+              onClick={() => setDisplayOverride("list")}
+              className={cn(
+                "grid h-7 w-7 place-items-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                displayMode === "list" ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
+              data-testid="forms-layout-list"
+            >
+              <IconList className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        {plus && isAdmin && (
+          <>
+            {!v2On && (
               <Select aria-label={tr("forms.template_placeholder")} value="" onChange={(e) => fromTemplate(e.target.value)} className="h-9 w-56 text-[13px]" data-testid="form-template">
                 <option value="">{tr("forms.template_placeholder")}</option>
                 {FORM_TEMPLATES.map((t) => <option key={t.kind} value={t.kind}>{t.name}</option>)}
               </Select>
-              <Button onClick={() => setEditing({ name: "", target: "task" })}><IconPlus className="h-4 w-4" />{tr("forms.new_form")}</Button>
-            </>
-          )}
-        </div>
-      ) : null}
-      {q.isPending ? <Skeleton className="h-40" /> : q.isError ? (
+            )}
+            <Button onClick={openNewForm} data-testid="new-form-btn">
+              <IconPlus className="h-4 w-4" />
+              {tr("forms.new_form")}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  const body = (
+    <>
+      {v2On && !calls && viewMode === "trash" ? (
+        trashQ.isPending ? <Skeleton className="h-32" /> : trashQ.isError ? (
+          <Card><LoadError onRetry={() => trashQ.refetch()} compact /></Card>
+        ) : trashedItems.length === 0 ? (
+          <Card><EmptyState icon={<IconTrash />} title="Trash is empty" body="Forms moved to Trash can be restored here for 90 days." /></Card>
+        ) : (
+          <Card className="divide-y divide-line overflow-hidden" data-testid="forms-trash-list">
+            {trashedItems.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <div className="truncate text-[14.5px] font-semibold text-fg">{item.name}</div>
+                  <div className="mt-0.5 text-[12.5px] text-muted">Deleted {timeAgo(item.deletedAt)}</div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={restoringId === item.id}
+                  onClick={() => void restoreForm(item.id, item.name)}
+                  data-testid={`restore-form-${item.id}`}
+                >
+                  <IconRefresh className="h-3.5 w-3.5" />
+                  Restore
+                </Button>
+              </div>
+            ))}
+          </Card>
+        )
+      ) : q.isPending ? <Skeleton className="h-40" /> : q.isError ? (
         <Card><LoadError onRetry={() => q.refetch()} compact /></Card>
       ) : !list.length ? (
-        calls
+        cleanSearch ? (
+          <Card><EmptyState icon={<IconSearch />} title="No matching forms" body={`No forms matched "${searchTerm.trim()}".`} /></Card>
+        ) : calls
           ? <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_calls_title")} body={tr("forms.empty_calls_body")} action={isAdmin ? <Button onClick={newCall}>{tr("forms.start_call")}</Button> : undefined} /></Card>
-          : <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_forms_title")} body={tr("forms.empty_forms_body")} action={isAdmin ? <Button onClick={() => setEditing({ name: "Website enquiry", target: "task" })}>{tr("forms.make_enquiry")}</Button> : undefined} /></Card>
-      ) : (
-        <Card className="divide-y divide-line">
+          : <Card><EmptyState icon={<IconClipboardList />} title={tr("forms.empty_forms_title")} body={tr("forms.empty_forms_body")} action={isAdmin ? <Button onClick={openNewForm}>{tr("forms.make_enquiry")}</Button> : undefined} /></Card>
+      ) : displayMode === "grid" ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="forms-grid">
           {list.map((f) => {
-            const summary = (
+            const isPinned = pinnedSet.has(f.id);
+            const canOpenStudio = v2On && !calls && canManagePlus(f);
+            const cardBody = (
               <>
-                <div className="text-[14px] font-medium">{f.name}</div>
-                <div className="mt-0.5 text-[12.5px] text-muted">Makes a {f.target} · {f.fields.length} fields · {f.submitCount} {f.submitCount === 1 ? "answer" : "answers"}{f.lastSubmitAt && `, last ${timeAgo(f.lastSubmitAt)}`}</div>
+                <div className="overflow-hidden rounded-t-[13px] border-b border-line/70">
+                  <VisualFormThumbnail {...thumbnailProps(f)} />
+                </div>
+                <div className="p-4">
+                  <div className="truncate text-[15px] font-semibold tracking-tight text-fg transition-colors group-hover:text-brand-hover">
+                    {f.name}
+                  </div>
+                  <div className="mt-1 truncate text-[12.5px] tabular-nums text-muted">
+                    {formatCardMeta(f)}
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2 text-[12px]">
+                    <span className={cn("inline-flex items-center gap-1.5 font-medium", f.enabled ? "text-fg/80" : "text-muted")}>
+                      <span className={cn("h-1.5 w-1.5 rounded-full", f.enabled ? "bg-ok" : "bg-subtle")} aria-hidden />
+                      {f.enabled ? "Live" : "Paused"}
+                    </span>
+                    {isPinned && (
+                      <span className="inline-flex items-center gap-1 text-muted">
+                        <span aria-hidden>·</span>
+                        <IconPin className="h-3 w-3" />
+                        Pinned
+                      </span>
+                    )}
+                  </div>
+                </div>
               </>
             );
             return (
-              <div key={f.id} className="flex flex-wrap items-center gap-3 p-4" data-testid="form-row">
+              <article
+                key={f.id}
+                className={cn(
+                  "flex flex-col rounded-[14px] border border-line bg-surface transition-colors hover:border-line-strong",
+                  openMenuId === f.id && "relative z-30",
+                )}
+                data-testid="form-row"
+              >
+                {canOpenStudio ? (
+                  <Link
+                    to={`/app/forms/${f.id}/edit`}
+                    className="group block flex-1 rounded-t-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                    data-testid="open-studio"
+                  >
+                    {cardBody}
+                  </Link>
+                ) : isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditing(f)}
+                    className="group block w-full flex-1 rounded-t-[13px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                  >
+                    {cardBody}
+                  </button>
+                ) : (
+                  <div className="block flex-1">{cardBody}</div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Switch checked={f.enabled} disabled={!isAdmin} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
+                    <CopyButton
+                      value={f.url}
+                      label={tr("forms.copy_link")}
+                      className="h-7 bg-transparent px-2 text-[12px] text-muted hover:bg-hover hover:text-fg"
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {plus && !calls && canManagePlus(f) && (
+                      <button
+                        type="button"
+                        onClick={() => setPlusFor(f)}
+                        data-testid="form-more"
+                        aria-label={tr("forms.more")}
+                        title="Embed and score"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      >
+                        <IconSliders className="h-4 w-4" />
+                      </button>
+                    )}
+                    {renderFormMenu(f, isPinned)}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <Card className="divide-y divide-line" data-testid="forms-list">
+          {list.map((f) => {
+            const isPinned = pinnedSet.has(f.id);
+            const canOpenStudio = v2On && !calls && canManagePlus(f);
+            const titleBlock = (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[14.5px] font-semibold tracking-tight text-fg transition-colors group-hover:text-brand-hover">
+                    {f.name}
+                  </span>
+                  {isPinned && (
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-muted">
+                      <IconPin className="h-3 w-3" />
+                      Pinned
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={cn("h-1.5 w-1.5 rounded-full", f.enabled ? "bg-ok" : "bg-subtle")} aria-hidden />
+                    {f.enabled ? "Live" : "Paused"}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span className="tabular-nums">
+                    {v2On && !calls ? formatTimestampMeta(f) : formatCardMeta(f)}
+                  </span>
+                </div>
+              </>
+            );
+            return (
+              <div
+                key={f.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-3 px-4 py-3.5 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-hover/35",
+                  openMenuId === f.id && "relative z-30",
+                )}
+                data-testid="form-row"
+              >
                 <Switch checked={f.enabled} disabled={!isAdmin} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
-                {isAdmin
-                  ? <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(f)}>{summary}</button>
-                  : <div className="min-w-0 flex-1 text-left">{summary}</div>}
-                <div className="ds-actions flex items-center gap-2">
-                  <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-elevated"><IconExternalLink className="h-3.5 w-3.5" />{tr("forms.open")}</a>
-                  <CopyButton value={f.url} label={tr("forms.copy_link")} />
-                  {calls ? (canManagePlus(f) && <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">{tr("forms.entries")}</Button>) : <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>{tr("forms.responses")}</Button>}
-                  {plus && !calls && canManagePlus(f) && <Button size="sm" variant="ghost" onClick={() => setPlusFor(f)} data-testid="form-more">{tr("forms.more")}</Button>}
-                  {td7 && !calls && isAdmin && <Button size="sm" variant="ghost" onClick={() => setProFor(f)} data-testid="td7-more">{tr("forms.settings")}</Button>}
+                {canOpenStudio ? (
+                  <Link
+                    to={`/app/forms/${f.id}/edit`}
+                    className="group min-w-0 flex-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    data-testid="open-studio"
+                  >
+                    {titleBlock}
+                  </Link>
+                ) : isAdmin ? (
+                  <button
+                    type="button"
+                    className="group min-w-0 flex-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    onClick={() => setEditing(f)}
+                  >
+                    {titleBlock}
+                  </button>
+                ) : (
+                  <div className="min-w-0 flex-1">{titleBlock}</div>
+                )}
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {calls ? (
+                    canManagePlus(f) && (
+                      <Button size="sm" variant="ghost" onClick={() => setEntriesFor(f)} data-testid="entries">
+                        {tr("forms.entries")}
+                      </Button>
+                    )
+                  ) : v2On ? (
+                    <button
+                      type="button"
+                      onClick={() => setViewing(f.id)}
+                      className="rounded-lg px-2 py-1 text-[12.5px] font-medium tabular-nums text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      {f.submitCount} {f.submitCount === 1 ? "answer" : "answers"}
+                    </button>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="ghost" onClick={() => setViewing(f.id)}>
+                        {tr("forms.responses")}
+                      </Button>
+                      {td7 && isAdmin && (
+                        <Button size="sm" variant="ghost" onClick={() => setProFor(f)} data-testid="td7-more">
+                          {tr("forms.settings")}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                  <CopyButton
+                    value={f.url}
+                    label={tr("forms.copy_link")}
+                    className="h-7 bg-transparent px-2 text-[12px] text-muted hover:bg-hover hover:text-fg"
+                  />
+                  {plus && !calls && canManagePlus(f) && (
+                    <button
+                      type="button"
+                      onClick={() => setPlusFor(f)}
+                      data-testid="form-more"
+                      aria-label={tr("forms.more")}
+                      title="Embed and score"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      <IconSliders className="h-4 w-4" />
+                    </button>
+                  )}
+                  {renderFormMenu(f, isPinned)}
                 </div>
               </div>
             );
@@ -191,11 +734,46 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         </Card>
       )}
       {q.data && <p className="mt-3 text-[12px] text-subtle">{q.data.turnstile ? tr("forms.spam_turnstile") : tr("forms.spam_default")}</p>}
+      <FormTemplateGalleryModal
+        open={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        onOpenClassic={() => {
+          setGalleryOpen(false);
+          setEditing({ name: "", target: "task" });
+        }}
+      />
       {plusFor && <FormPlusDialog form={plusFor} onClose={() => setPlusFor(null)} />}
       {proFor && <Td7FormDialog form={proFor} onClose={() => setProFor(null)} />}
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}
       {editing && <FormEditor plus={plus} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
       {viewing && <FormResults id={viewing} name={q.data?.forms.find((x) => x.id === viewing)?.name ?? "form"} onClose={() => setViewing(null)} />}
+    </>
+  );
+
+  if (!plus) {
+    return (
+      <ListShell
+        title={tr("forms.title")}
+        description={tr("forms.description")}
+        primaryAction={
+          isAdmin ? (
+            <Button onClick={openNewForm} data-testid="new-form-btn">
+              <IconPlus className="h-4 w-4" />
+              {tr("forms.new_form")}
+            </Button>
+          ) : undefined
+        }
+        toolbar={toolbar}
+      >
+        {body}
+      </ListShell>
+    );
+  }
+
+  return (
+    <div>
+      {toolbar && <div className="mb-4">{toolbar}</div>}
+      {body}
     </div>
   );
 }
@@ -207,13 +785,15 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
   const isAdmin = role === "owner" || role === "admin";
   const { confirm, dialogs } = useDialogs();
   const types = fieldTypes();
-  const td2 = !!useConfig().data?.formsTd2; // TD2
+  const cfg = useConfig().data;
+  const td2 = !!cfg?.formsTd2; // TD2
+  const v2On = !!cfg?.formsV2;
   const projects = useProjects();
   const people = useAssignees();
   const [f, setF] = useState<Partial<Form>>({ ...initial, fields: withIds(initial.fields ?? [{ label: "Your name", type: "text", required: true }, { label: "Email", type: "email", required: true }, { label: "What do you need?", type: "text", required: true }, { label: "Details", type: "textarea" }]) });
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const td7 = !!useConfig().data?.formsTd7; // TD7: import and AI draft for new forms
+  const td7 = !!cfg?.formsTd7; // TD7: import and AI draft for new forms
   const fields = f.fields ?? [];
   const setField = (i: number, patch: Partial<FormField>) => setF({ ...f, fields: fields.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   const move = (i: number, d: number) => { const next = [...fields]; const [x] = next.splice(i, 1); next.splice(i + d, 0, x); setF({ ...f, fields: next }); };
@@ -237,6 +817,20 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
     <Dialog open onClose={onClose} title={f.id ? (isAdmin ? tr("forms.edit_form") : (f.name?.trim() || tr("forms.edit_form"))) : tr("forms.new_form")} className="max-w-2xl"
       footer={<>{isAdmin && f.id && <Button variant="ghost" className="mr-auto text-bad" loading={deleting} disabled={busy || deleting} onClick={() => void remove()}>{tr("forms.delete")}</Button>}<Button variant="ghost" onClick={onClose} disabled={busy || deleting}>{isAdmin ? tr("forms.cancel") : "Close"}</Button>{isAdmin && <Button onClick={() => void save()} loading={busy} disabled={!f.name?.trim() || !!problem || deleting}>{tr("forms.save")}</Button>}</>}>
       {dialogs}
+      {v2On && isAdmin && f.id && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-[13px]">
+          <span className="text-muted">Design blocks, logic flows, and themes in the visual editor.</span>
+          <Link
+            to={`/app/forms/${f.id}/edit`}
+            onClick={onClose}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[12.5px] font-medium text-brand-fg hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            data-testid="editor-open-studio"
+          >
+            <IconSparkle className="h-3.5 w-3.5" />
+            Open Studio
+          </Link>
+        </div>
+      )}
       <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-3 border-0 p-0">
         <Field label={tr("forms.name_label")}>{(fp) => (<Input {...fp} value={f.name ?? ""} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr("forms.name_placeholder")} />)}</Field>
         <Field label={tr("forms.intro_label")} hint={tr("forms.intro_hint")}>{(fp) => (<Textarea {...fp} value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} className="min-h-16" />)}</Field>
@@ -319,13 +913,62 @@ const td7ClosedOf = (d: unknown) => !!(d as { td7?: { closed?: boolean } } | und
 const keepOpenForm = (prev: unknown, next: unknown) => (prev && !td7ClosedOf(prev) && td7ClosedOf(next) ? prev : replaceEqualDeep(prev, next));
 const usePublicForm = (slug: string | undefined) => useQuery({ queryKey: ["public-form", slug], retry: false, structuralSharing: keepOpenForm, queryFn: async () => { const access = td7Access(slug); return (await api.get<{ form: PublicFormRow }>(`/public/forms/${slug}`, access ? { headers: { "x-form-access": access } } : undefined)).form; } }); // TD7: an opened password form stays open on refresh
 
+interface PublicFormV2Payload {
+  id: string;
+  slug: string;
+  name: string;
+  locale?: string;
+  submitCount?: number;
+  hasPassword?: boolean;
+  locked?: boolean;
+  publishedVersion?: number;
+  estimatedSeconds?: number;
+  definition?: FormDefinitionV2;
+  translations?: FormTranslationsMap;
+}
+
 /** The public form at /f/<slug> (and /f/<slug>/embed inside the website bubble). R93: chat style when the form asks for it. */
 export function PublicFormPage() {
   const { slug } = useParams();
   const embed = useLocation().pathname.replace(/\/+$/, "").endsWith("/embed");
   const q = usePublicForm(slug);
-  const td2On = !!useConfig().data?.formsTd2;
-  useEffect(() => { if (q.data) document.title = `${q.data.name} | Multies`; }, [q.data]);
+  const cfg = useConfig().data;
+  const td2On = !!cfg?.formsTd2;
+  const v2On = !!cfg?.formsV2;
+  const v2Q = useQuery({
+    queryKey: ["public-form-v2", slug],
+    enabled: Boolean(slug && v2On),
+    retry: false,
+    queryFn: async () => {
+      try {
+        const res = await api.get<PublicFormV2Payload & { hasV2?: boolean }>(`/public/forms/${slug}/v2`, { background: true });
+        return res?.hasV2 && res?.definition?.schemaVersion === 2 ? res : null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  const titleName = v2Q.data?.definition?.title || v2Q.data?.name || q.data?.name;
+  useEffect(() => { if (titleName) document.title = `${titleName} | Multies`; }, [titleName]);
+
+  if (v2On && v2Q.data?.definition && slug) {
+    const v2Inner = (
+      <UnifiedFormRenderer
+        slug={slug}
+        definition={v2Q.data.definition}
+        locale={v2Q.data.locale}
+        translations={v2Q.data.translations}
+        submitCount={v2Q.data.submitCount}
+        hasPassword={v2Q.data.hasPassword}
+        locked={v2Q.data.locked}
+        embed={embed}
+        shieldEnabled={q.data ? !!q.data.plus : true}
+        workspaceName={q.data?.workspace}
+      />
+    );
+    return q.data ? <Td7Shell slug={slug} form={q.data}>{v2Inner}</Td7Shell> : v2Inner;
+  }
+
   // TD2: a form with the new pieces always uses the Forms pro page (chat style becomes one question at a time).
   const td2 = q.data?.td2;
   const pro = !!td2 && !!q.data?.fields.some((x) => TD2_ANSWER_TYPES.includes(x.type) || isLayout(x.type) || !!x.requireWhen || !!x.disableWhen || !!x.logic?.groups?.length || x.logic?.action === "hide" || x.display === "stars");

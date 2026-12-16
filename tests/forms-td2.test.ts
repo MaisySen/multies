@@ -313,4 +313,40 @@ describe("TD2 with TD7 on one form", () => {
     const withAccess = await raw(t, "POST", `/api/public/forms/${form.slug}/uploads?field=docs`, PDF as BodyInit, { "x-multies-upload": "1", "x-file-name": "d.pdf", "content-type": "application/octet-stream", "cf-connecting-ip": "10.1.1.1", origin: "http://localhost", "x-form-access": ok.body.access });
     expect(withAccess.status).toBe(201);
   });
+
+  it("DSAR deletion removes form_uploads rows and stored blobs before deleting form_submissions", async () => {
+    const t = await setup({ FORMS_TD2: "on", FILES_PLUS_R101: "on", REPORTING_R112: "on", APP_URL: "http://localhost" });
+    const form = await makeForm(t, [
+      { id: "name", label: "Your name", type: "text", required: true },
+      { id: "email", label: "Email", type: "email", required: true },
+      { id: "docs", label: "Documents", type: "file", fileTypes: ["pdf"], maxSizeMb: 1, maxFiles: 1 },
+    ]);
+    const up = await upload(t, form.slug, "docs", PDF, "dsar-file.pdf");
+    expect(up.status).toBe(201);
+    const sent = await submit(t, form.slug, { name: "Jane Citizen", email: "jane@example.com", docs: [up.body.id] });
+    expect(sent.status).toBe(200);
+
+    const { eq, sql } = await import("drizzle-orm");
+    const { formUploads } = await import("@/server/db/schema");
+    const { blobsFor } = await import("@/server/services/suite/drive-r101");
+    const { deleteData } = await import("@/server/services/suite/data-requests-r112");
+
+    const rowBefore = await t.deps.db.select().from(formUploads).where(eq(formUploads.id, up.body.id)).get();
+    expect(rowBefore).toBeTruthy();
+    expect(rowBefore!.submissionId).toBeTruthy();
+    const orgId = rowBefore!.orgId;
+    const blobBefore = await blobsFor(t.deps).readAll(`fu/${orgId}/${up.body.id}`, Number(rowBefore!.parts), rowBefore!.size);
+    expect(blobBefore.length).toBe(PDF.length);
+
+    // Create a verified delete data request and run DSAR erasure.
+    const reqId = "drq_test_cascade_1";
+    const nowMs = t.deps.now().getTime();
+    await t.deps.db.run(sql`insert into data_requests (id, org_id, email, type, status, source, verified_at, due_at, created_at, updated_at) values (${reqId}, ${orgId}, 'jane@example.com', 'delete', 'verified', 'admin', ${nowMs}, ${nowMs + 86400000}, ${nowMs}, ${nowMs})`);
+    const me = (await t.owner.get("/api/account/me")).body;
+    await deleteData(t.deps, { orgId, userId: me.user.id, email: me.user.email, name: me.user.name, role: "owner" }, reqId, { confirm: "DELETE", kinds: ["forms"] });
+
+    // Both form_uploads row and blob bytes must be gone.
+    expect(await t.deps.db.select().from(formUploads).where(eq(formUploads.id, up.body.id)).get()).toBeUndefined();
+    await expect(blobsFor(t.deps).readAll(`fu/${orgId}/${up.body.id}`, Number(rowBefore!.parts), rowBefore!.size)).rejects.toThrow();
+  });
 });

@@ -27,6 +27,10 @@ test("a question shown only for one answer, inline errors, and the Responses vie
   const { ctx, page } = await signUp(browser);
   await page.goto("/app/forms");
   await page.getByRole("button", { name: "New form" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  if (await page.getByTestId("open-classic-form-dialog").count()) {
+    await page.getByTestId("open-classic-form-dialog").click();
+  }
   const dlg = page.getByRole("dialog");
   await dlg.getByLabel("Name").fill("Support request");
   // Field 3 becomes a Yes / No choice; field 4 (Details) shows only when it is Yes, and is required then.
@@ -77,7 +81,13 @@ test("a question shown only for one answer, inline errors, and the Responses vie
   await expect.poll(async () => ((await (await page.request.get("/api/forms")).json()).forms as { name: string; submitCount: number }[]).find((x) => x.name === "Support request")?.submitCount, { timeout: 10_000 }).toBe(1);
   await page.reload();
 
-  await page.getByTestId("form-row").filter({ hasText: "Support request" }).getByRole("button", { name: "Responses" }).click();
+  const supportRow = page.getByTestId("form-row").filter({ hasText: "Support request" });
+  if (await supportRow.getByRole("button", { name: "Responses" }).count()) {
+    await supportRow.getByRole("button", { name: "Responses" }).click();
+  } else {
+    await supportRow.locator('[data-testid^="form-menu-"]').click();
+    await page.getByRole("menuitem", { name: "Responses" }).click();
+  }
   const results = page.getByTestId("form-results");
   await expect(results.getByTestId("response-row")).toHaveCount(1);
   await expect(results.getByTestId("response-row")).toContainText("Friday 5pm");

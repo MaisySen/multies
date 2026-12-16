@@ -334,7 +334,7 @@ function ItemsTab({ canManage: _c }: { canManage: boolean }) {
         </div>
         <Button className="sm:ml-auto" onClick={() => setEdit("new")}><IconPlus className="h-4 w-4" />New item</Button>
       </div>
-      {list.isPending ? <ListSkeleton /> : empty ? <EmptyState icon={<IconReceipt className="h-6 w-6" />} title="No items yet" body="Save the things you sell often with their price, then add them to an invoice or quote in one tap." action={<Button onClick={() => setEdit("new")}><IconPlus className="h-4 w-4" />New item</Button>} />
+      {list.isPending ? <ListSkeleton /> : empty ? <EmptyState icon={<IconReceipt className="h-6 w-6" />} title="No items yet" body="Save the things you sell often with their price, then add them to an invoice or quote in one tap." action={<Button variant="secondary" onClick={() => setEdit("new")}><IconPlus className="h-4 w-4" />New item</Button>} />
         : !list.data?.items.length ? <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">No items match.</p> : (
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {list.data.items.map((i) => (

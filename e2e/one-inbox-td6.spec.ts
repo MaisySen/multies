@@ -63,7 +63,7 @@ test("assigned work lands in Important with its reason; nav and badge; keyboard 
   const page = owner.page;
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto("/app/one-inbox");
-  await expect(page.getByRole("heading", { name: "One inbox" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: /^(One )?Inbox$/i })).toBeVisible({ timeout: 20_000 });
   await expect(rows(page)).toHaveCount(2, { timeout: 20_000 });
   await expect(rows(page).first()).toContainText("Assigned to you");
   await expect(page.getByTestId("one-lane-count-important")).toHaveText("2");

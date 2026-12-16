@@ -191,7 +191,7 @@ function VerifyEmailNotice() {
         <Button type="submit" variant="secondary" className="w-full" size="lg" loading={resend.isPending} data-testid="resend-verification">{resend.isPending ? "Sending" : "Resend link"}</Button>
       </form>
       <div className="mt-6 border-t border-line pt-4 text-center">
-        <Link to="/login" replace className="inline-flex min-h-10 items-center text-sm font-medium text-brand-hover hover:underline">{tr("auth.i_ve_confirmed_it_sign_in")}</Link>
+        <Link to="/login" replace className="inline-flex min-h-11 items-center text-sm font-medium text-brand-hover hover:underline">{tr("auth.i_ve_confirmed_it_sign_in")}</Link>
       </div>
     </div>
   );
@@ -250,7 +250,7 @@ export function LoginPage() {
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="login-password" className="text-[13px] font-medium text-fg">{tr("common.password")}</label>
-          <Link to="/forgot-password" className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{tr("auth.forgot_password")}</Link>
+          <Link to="/forgot-password" className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{tr("auth.forgot_password")}</Link>
         </div>
         <PasswordInput id="login-password" name="password" autoComplete="current-password" aria-invalid={!!fields.password || undefined} required autoFocus={!idp && !!params.get("email")} />
         {fields.password && <p className="text-xs text-bad" role="alert">{fields.password}</p>}
@@ -283,13 +283,13 @@ export function LoginPage() {
               </div>
             )}
             <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted">
-              <button type="button" onClick={() => setSsoOpen((v) => !v)} className="font-medium hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="sso-discover-toggle">
+              <button type="button" onClick={() => setSsoOpen((v) => !v)} className="font-medium hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="sso-discover-toggle">
                 Use company SSO
               </button>
               {!password && (
                 <>
                   <span aria-hidden className="text-line-strong">·</span>
-                  <Link to="/forgot-password" className="font-medium hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="moved-sign-in">
+                  <Link to="/forgot-password" className="font-medium hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="moved-sign-in">
                     {tr("auth.forgot_password")}
                   </Link>
                 </>
@@ -298,7 +298,7 @@ export function LoginPage() {
             {ssoOpen && <EnterpriseSsoForm onClose={() => setSsoOpen(false)} />}
             {password && (
               <details className="group mt-4 rounded-xl border border-line bg-elevated/40 px-3.5 py-2.5" data-testid="local-password-fallback">
-                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-8 max-sm:min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
                   {tr("auth.sign_in_with_email_password")}
                   <IconChevronDown className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
                 </summary>
@@ -307,7 +307,7 @@ export function LoginPage() {
             )}
             <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
               {tr("auth.new_to_multies")}{" "}
-              <button type="button" onClick={() => void goSignup()} disabled={signupBusy} className="font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="idp-secondary">
+              <button type="button" onClick={() => void goSignup()} disabled={signupBusy} className="font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="idp-secondary">
                 {tr("auth.create_account")}
               </button>
             </div>
@@ -322,14 +322,14 @@ export function LoginPage() {
               </div>
             )}
             <div className="mt-3 text-center">
-              <button type="button" onClick={() => setSsoOpen((v) => !v)} className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center" data-testid="sso-discover-toggle">
+              <button type="button" onClick={() => setSsoOpen((v) => !v)} className="text-xs font-medium text-muted hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="sso-discover-toggle">
                 Use company SSO
               </button>
             </div>
             {ssoOpen && <EnterpriseSsoForm onClose={() => setSsoOpen(false)} />}
             <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
               {tr("auth.new_to_multies")}{" "}
-              <Link to={`/signup${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline">{tr("auth.create_an_account")}</Link>
+              <Link to={`/signup${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{tr("auth.create_an_account")}</Link>
             </div>
           </>
         )}
@@ -512,7 +512,7 @@ function ManagedAtSignIn({ title, body }: { title: string; body: string }) {
       <p className="mt-1 text-sm text-muted">{body}</p>
       <IdentityPrimaryButton mode="signin" />
       <div className="mt-6 border-t border-line pt-4 text-center">
-        <Link to="/login" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-fg hover:underline">{tr("auth.back_to_sign_in")}</Link>
+        <Link to="/login" className="inline-flex min-h-11 items-center text-sm text-muted hover:text-fg hover:underline">{tr("auth.back_to_sign_in")}</Link>
       </div>
     </div>
   );
@@ -630,7 +630,7 @@ export function SignupPage() {
           <IdentityPrimaryButton mode="signup" />
           {activeSocials.length > 0 && (
             <details className="group mt-4" data-testid="other-signup">
-              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-10 max-sm:min-h-11 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
                 {tr("auth.other_ways_to_sign_up")}<IconChevronDown className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
               </summary>
               <div className="space-y-2.5 pt-2.5">
@@ -638,12 +638,12 @@ export function SignupPage() {
               </div>
             </details>
           )}
-          <p className="mt-4 text-center text-xs text-subtle">
-            By creating an account you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
+          <p className="mt-4 min-h-8 text-center text-xs leading-4 text-subtle">
+            By signing up you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
           </p>
           <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
             {tr("auth.already_have_an_account")}{" "}
-            <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline">{tr("common.sign_in")}</Link>
+            <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">{tr("common.sign_in")}</Link>
           </div>
         </div>
         <DemoLink />
@@ -687,7 +687,7 @@ function LocalSignup({ idp }: { idp: boolean }) {
             <IdentityPrimaryButton mode="signup" />
             {activeSocials.length > 0 && (
               <details className="group mt-3" data-testid="other-signup">
-                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-10 max-sm:min-h-11 cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
                   {tr("auth.other_ways_to_sign_up")}<IconChevronDown className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
                 </summary>
                 <div className="space-y-2.5 pt-2">
@@ -705,13 +705,13 @@ function LocalSignup({ idp }: { idp: boolean }) {
           <Field label={tr("common.password")} error={fields.password} hint={tr("auth.at_least_10_characters")}>{(p) => <PasswordInput {...p} name="password" autoComplete="new-password" required minLength={10} />}</Field>
           {!params.get("invited") && <Field label={tr("auth.company")} hint={tr("auth.optional_names_your_workspace")} error={fields.organization}>{(p) => <Input {...p} name="organization" autoComplete="organization" placeholder="Analytical Engines Ltd." />}</Field>}
           <Button type="submit" className="w-full" size="lg" loading={loading}>{tr("auth.create_account")}</Button>
-          <p className="text-center text-xs text-subtle">
-            By creating an account you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
+          <p className="min-h-8 text-center text-xs leading-4 text-subtle">
+            By signing up you agree to the <Link to="/terms" className="underline hover:text-fg">{tr("auth.terms")}</Link>, <Link to="/acceptable-use" className="underline hover:text-fg">{tr("auth.acceptable_use_policy")}</Link> and <Link to="/privacy" className="underline hover:text-fg">{tr("auth.privacy_policy")}</Link>.
           </p>
         </form>
         <div className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
           {tr("auth.already_have_an_account")}{" "}
-          <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline">{tr("common.sign_in")}</Link>
+          <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(params.get("next")!)}` : ""}`} className="font-medium text-brand-hover hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">{tr("common.sign_in")}</Link>
         </div>
       </div>
       <DemoLink />

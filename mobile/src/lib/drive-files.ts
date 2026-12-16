@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 // expo-file-system is inside the store builds already (see lib/tools-files.ts for why it is imported this way).
-import { Directory, File, Paths, UploadType } from "../../node_modules/expo/node_modules/expo-file-system";
+import { Directory, File, Paths, UploadType } from "expo-file-system";
 import type { FileAuth, Transport } from "@/api/transport";
 import { toApiError } from "@/api/errors";
 import { byteFraction, toNumber } from "@/lib/native-number";

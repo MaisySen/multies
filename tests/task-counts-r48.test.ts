@@ -141,4 +141,84 @@ describe("task row counts and project status counts (R48)", () => {
     expect(r.prepare("select comment_count, checklist_total, subtask_total, subtask_done from tasks where id = ?").all(a.id)[0]).toEqual({ comment_count: 1, checklist_total: 1, subtask_total: 1, subtask_done: 1 });
     expect(p.id).toBeTruthy();
   });
+
+  it("moves descendant subtasks with their parent on single and bulk project move, and deletes projects cleanly", async () => {
+    const { db, c, p, q, task } = await seed();
+    const parent = await task({ title: "Bug parent" });
+    const sub1 = await task({ title: "Sub 1", parentId: parent.id });
+    const sub2 = await task({ title: "Sub 2", parentId: parent.id });
+    const grand = await task({ title: "Grandchild", parentId: sub1.id });
+
+    // Single task move must bring every descendant along so the old project drops to 0.
+    const moved = await c.patch(`/api/tasks/${parent.id}`, { projectId: q.id });
+    expect(moved.status).toBe(200);
+    expectConsistent(db);
+    const afterSingle = (await c.get("/api/projects")).body.projects as { id: string; counts: Record<string, number> }[];
+    expect(afterSingle.find((x) => x.id === p.id)?.counts).toEqual({ todo: 0, doing: 0, done: 0 });
+    expect(afterSingle.find((x) => x.id === q.id)?.counts).toEqual({ todo: 4, doing: 0, done: 0 });
+    expect((await c.get(`/api/tasks/${grand.id}`)).body.task.projectId).toBe(q.id);
+
+    // Bulk move back to p must also bring all descendants along.
+    const bulkMoved = await c.post("/api/tasks/bulk", { ids: [parent.id], patch: { projectId: p.id } });
+    expect(bulkMoved.status).toBe(200);
+    expectConsistent(db);
+    const afterBulk = (await c.get("/api/projects")).body.projects as { id: string; counts: Record<string, number> }[];
+    expect(afterBulk.find((x) => x.id === q.id)?.counts).toEqual({ todo: 0, doing: 0, done: 0 });
+    expect(afterBulk.find((x) => x.id === p.id)?.counts).toEqual({ todo: 4, doing: 0, done: 0 });
+
+    // Simulate historical orphaned subtask left in q, then replay migration 0209 statements to verify repair.
+    const r = raw(db);
+    r.prepare("update tasks set project_id = ? where id = ?").run(q.id, sub2.id);
+    const fix0209 = MIGRATIONS.filter((m) => /^0209_/.test(m.name)).flatMap((m) => m.statements);
+    expect(fix0209.length).toBeGreaterThanOrEqual(5);
+    for (const st of fix0209) r.prepare(st).run();
+    expectConsistent(db);
+    expect((r.prepare("select project_id from tasks where id = ?").all(sub2.id)[0] as { project_id: string }).project_id).toBe(p.id);
+
+    // Deleting the empty project q succeeds and removes it from the project list.
+    const delRes = await c.del(`/api/projects/${q.id}`);
+    expect(delRes.status).toBe(200);
+    const remaining = (await c.get("/api/projects")).body.projects as { id: string }[];
+    expect(remaining.some((x) => x.id === q.id)).toBe(false);
+    expectConsistent(db);
+  });
+
+  it("migration 0209 re-homes orphaned subtasks with colliding (project_id, number) and advances project_counters", async () => {
+    const { db, c, p, q } = await seed();
+    // Create tasks #1 and #2 in both projects p and q so their numbers collide.
+    const p1 = (await c.post("/api/tasks", { projectId: p.id, title: "P task 1" })).body.task as { id: string; number: number };
+    const p2 = (await c.post("/api/tasks", { projectId: p.id, title: "P task 2" })).body.task as { id: string; number: number };
+    const q1 = (await c.post("/api/tasks", { projectId: q.id, title: "Q parent 1" })).body.task as { id: string; number: number };
+    const q2 = (await c.post("/api/tasks", { projectId: q.id, title: "Q task 2" })).body.task as { id: string; number: number };
+    expect(p1.number).toBe(1);
+    expect(p2.number).toBe(2);
+    expect(q1.number).toBe(1);
+    expect(q2.number).toBe(2);
+
+    // Force p1 (#1 in p) and p2 (#2 in p) to be orphaned subtasks whose parent is q1 (in q).
+    const r = raw(db);
+    r.prepare("update tasks set parent_id = ? where id in (?, ?)").run(q1.id, p1.id, p2.id);
+
+    // Replaying 0209 must not fail UNIQUE(project_id, number); it reassigns fresh numbers in q and syncs project_counters.
+    const fix0209 = MIGRATIONS.filter((m) => /^0209_/.test(m.name)).flatMap((m) => m.statements);
+    for (const st of fix0209) r.prepare(st).run();
+    expectConsistent(db);
+
+    const movedP1 = r.prepare("select project_id, number from tasks where id = ?").all(p1.id)[0] as { project_id: string; number: number };
+    const movedP2 = r.prepare("select project_id, number from tasks where id = ?").all(p2.id)[0] as { project_id: string; number: number };
+    expect(movedP1.project_id).toBe(q.id);
+    expect(movedP2.project_id).toBe(q.id);
+    expect(movedP1.number).toBeGreaterThan(2);
+    expect(movedP2.number).toBeGreaterThan(2);
+    expect(movedP1.number).not.toBe(movedP2.number);
+
+    // Creating a new task in q must allocate the next sequential number without colliding.
+    const qNext = await c.post("/api/tasks", { projectId: q.id, title: "Q task after 0209" });
+    expect(qNext.status).toBe(201);
+    expect((qNext.body.task as { number: number }).number).toBe(Math.max(movedP1.number, movedP2.number) + 1);
+
+    // Emptied project p must now report 0 tasks in project_status_counts.
+    const countsP = r.prepare("select coalesce(sum(n), 0) as total from project_status_counts where project_id = ?").all(p.id)[0] as { total: number };
+    expect(countsP.total).toBe(0);
+  });
 });

@@ -11,8 +11,8 @@ uses the same REST API as the web app (cookie session kept by the app) and the s
 | --- | --- |
 | Display name | Multies (iOS display name and Android label) |
 | iOS bundle id and Android package | `au.fintex.multies` (chosen 24 Oct 2026, before any store upload; the old `au.mymail.app` was never uploaded). |
-| Current release | 1.8.1, Android versionCode 10, iOS build 10: store publishing prep for Fintex and the new app id. Earlier: 1.8.0 (build 9) a People screen with AI agents (badge, title, bio). Earlier: 1.7.0 (build 8) sign in on the Multies sign in page and multies.si as the default server; 1.6.0 (build 7) the Multies name, the A3 icon and files in chat |
-| Next release | 1.9.0, versionCode 11 |
+| Current release | 1.13.0, iOS build 33, Android release: Flagship sign-in, Lead Inbox (All / Uncontacted / Follow Ups / Hot Views / Dedupe Review), On/Off Duty toggle, phone-first Quick Add Lead, 50-lead sequential Power Dialer, Omnichannel Outreach Composer with `@clientName` merge and immutable Consent logging, Tracked PDF & Micro-Page dwell summaries, AI SDR Co-Pilot 1-tap approval, Deals Speed-to-Lead KPI banner, Forms Studio web handoff, and Billing Form Submissions usage meter. |
+| OTA updates | Expo Updates enabled (`policy: fingerprint`, `https://u.expo.dev/83c874f8-cc92-4440-8ccd-5b99c2d8ec1f`, `production` and `preview` channels). |
 
 ## Build
 

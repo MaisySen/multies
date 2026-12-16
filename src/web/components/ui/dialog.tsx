@@ -6,9 +6,23 @@ import { WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-ban
 
 const FIRST_FIELD = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly]), select:not([disabled])';
 
+export type DialogSize = "sm" | "md" | "lg" | "xl" | "2xl" | "4xl" | "5xl" | "full";
+
+const DIALOG_SIZE_CLASS: Record<DialogSize, string> = {
+  sm: "max-w-sm",
+  md: "max-w-lg",
+  lg: "max-w-xl",
+  xl: "max-w-2xl",
+  "2xl": "max-w-3xl",
+  "4xl": "max-w-4xl",
+  "5xl": "max-w-5xl",
+  full: "max-w-[min(1200px,calc(100vw-2rem))]",
+};
+
 /** Modal built on the native <dialog>: focus trapping, Esc and inert background come for free. */
-export function Dialog({ open, onClose, title, description, children, footer, className, returnFocus }: {
+export function Dialog({ open, onClose, title, description, children, footer, className, size = "md", returnFocus }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; children?: ReactNode; footer?: ReactNode; className?: string;
+  size?: DialogSize;
   /** F13: where focus goes on close when the opener is gone (a menu item that closed with its menu). */
   returnFocus?: () => HTMLElement | null;
 }) {
@@ -63,7 +77,8 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
       aria-describedby={open && description ? descriptionId : undefined}
       className={cn(
         // Centred card on larger screens; a bottom sheet on phones, the way iOS presents a form.
-        "ds-dialog m-auto w-[calc(100%-2rem)] max-w-lg rounded-[var(--radius-r20)] border border-line bg-elevated p-0 text-fg elev-3 backdrop:bg-black/40 backdrop:backdrop-blur-[2px] open:animate-pop-in open:backdrop:animate-fade-in max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] max-sm:open:animate-sheet-up",
+        "ds-dialog m-auto w-[calc(100%-2rem)] rounded-[var(--radius-r20)] border border-line bg-elevated p-0 text-fg elev-3 backdrop:bg-black/40 backdrop:backdrop-blur-[2px] open:animate-pop-in open:backdrop:animate-fade-in max-sm:mb-0 max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] max-sm:open:animate-sheet-up",
+        DIALOG_SIZE_CLASS[size],
         className,
       )}
     >

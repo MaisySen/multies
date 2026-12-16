@@ -41,7 +41,7 @@ not_found_handling = "none"
 # robots.txt goes through the Worker so a NOINDEX host (the preview) can answer Disallow: /.
 # Tools P2: /d/* (share link pages) and /sign/* (signing pages) are answered by the Worker. Staging inherits this.
 # R87: /l/* (short links) and /bio/* (link in bio pages) too. R119: /csat/* (survey) and /widget.js (website chat). R120: /p/* (client portal pages).
-run_worker_first = ["/api/*", "/auth/mobile/*", "/.well-known/*", "/apple-app-site-association", "/robots.txt", "/_spec/*", "/route-chunks.json", "/cal/*", "/dav", "/dav/*", "/s/*", "/r/*", "/d/*", "/u/*", "/x/*", "/l/*", "/bio/*", "/p/*", "/sign/*", "/site/*", "/book/*", "/f/*", "/health", "/healthz", "/delete-account", "/csat/*", "/widget.js", "/help/*"]
+run_worker_first = ["/api/*", "/auth/mobile/*", "/.well-known/*", "/apple-app-site-association", "/robots.txt", "/_spec/*", "/route-chunks.json", "/cal/*", "/dav", "/dav/*", "/s/*", "/r/*", "/d/*", "/u/*", "/x/*", "/l/*", "/bio/*", "/p/*", "/sign/*", "/site/*", "/book/*", "/f/*", "/forms-embed.js", "/t/*", "/health", "/healthz", "/delete-account", "/csat/*", "/widget.js", "/help/*"]
 
 # Workers AI (Tools P2): document features (ask, translate, invoice reading) use the workspace's own
 # AI key first and otherwise this binding, only inside the account's free daily allocation: the AI meter
@@ -198,7 +198,7 @@ DESIGN_DES1 = "on" # DES1: web app design pass (production after verifier v38 PA
 PASSKEY_DES1 = "on" # DES1: passkey sign in, rpId is the APP_URL host (production after verifier v38 PASS on staging 756f9f01b3fe)
 SOCIAL_MULTI_SOC1 = "on" # SOC1: several Facebook Pages and LinkedIn accounts per workspace (production after verifier v39 PASS on staging 22e49127a4ef)
 # VID2, VID1, POL1, R115, R116 switches live in FEATURES: the Worker allows at most 128 text bindings (vars plus secrets).
-FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE,VIDEO_REC_VID1,POLISH_POL1,MAPS_R115" # VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 phone recording, MPLAT-61 dedicated sites host, Mnet bridge, WhatsApp and Channels Inbox, VID1, POL1, R115
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE,VIDEO_REC_VID1,POLISH_POL1,MAPS_R115,FORMS_V2,CRM_LEADS_V2" # VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 phone recording, MPLAT-61 dedicated sites host, Mnet bridge, WhatsApp and Channels Inbox, VID1, POL1, R115
 INVOICES_ENABLED = "true" # R105: on in production after verifier v15 PASS WITH BUGS 11:47 UTC
 EXPENSES_R106 = "on" # R106: expenses and receipts (verifier v18 PASS 16:28 UTC Nov 1)
 TABLES_R125 = "on" # R125: tables in Docs, verifier v19 PASS WITH BUGS 17:03 UTC Nov 1
@@ -427,7 +427,7 @@ TOOLS_FEATURES = "all"
 CLIENT_PORTAL = "on" # R120: client portals (prod after the verifier passes)
 PORTAL_TD9 = "on" # TD9: portal access per area, live project view, private comments (staging only until verifier PASS)
 # R104: staging switches in one FEATURES list too (keeps total text bindings within the 128 cap): VID2, R116 translate and read aloud, R104 Nepali and Hindi, VID3 recording on phone browsers, MNET_DEVICE_BRIDGE, CHAT_CHANNELS, WHATSAPP_BRIDGE, VID1, POL1, and R115.
-FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE,VIDEO_REC_VID1,POLISH_POL1,MAPS_R115"
+FEATURES = "VIDEO_REC_VID2,TRANSLATE_R116,LANG_R104,VIDEO_PHONE_VID3,USER_CONTENT_ORIGIN,MNET_DEVICE_BRIDGE,CHAT_CHANNELS,WHATSAPP_BRIDGE,VIDEO_REC_VID1,POLISH_POL1,MAPS_R115,FORMS_V2,CRM_LEADS_V2"
 MAIL_ARCHIVE_R111 = "on" # R111: mail archive and retention (prod after the verifier passes; even on, nothing deletes until a workspace admin turns a policy on)
 DOC_ENGINE_URL = "https://doctool.multies.si"
 DOC_ENGINE_KEY_ID = "stg-1"

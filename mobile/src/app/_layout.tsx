@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { shouldRetry } from "@/lib/retry";
-import { Appearance, Platform, View } from "react-native";
+import { Appearance, Linking, Platform, View } from "react-native";
 import { Stack, router, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -15,15 +15,19 @@ import { SAMPLE_ONLY } from "@/config";
 import { tr } from "@/i18n";
 import { colors, scheme, mode as themeMode } from "@/theme";
 import { useReduceMotion } from "@/lib/motion";
-import { LaunchCurtain } from "@/components/motion";
+import { LaunchCurtain } from "@/components/launch-curtain";
 import { HeldSendBar } from "@/components/held-send-bar";
 import { OtaProvider, recordOtaScreen } from "@/lib/ota/provider";
 import { AppErrorBoundary } from "@/components/error-boundary";
-import { nativeGestureHandler } from "@/lib/native-modules";
 import { LockScreen, PrivacyCover } from "@/components/lock-screen";
 import { LockOffer } from "@/components/lock-offer";
 import { useAppLock } from "@/lib/app-lock";
 import { QuickActionsHost, QuickToastHost } from "@/components/quick-actions";
+import { shouldClearQueryCache, type SessionCacheSnapshot } from "@/lib/session-cache";
+import { routeForSharedLeadUrl } from "@/lib/share-intent-capture";
+
+export { shouldClearQueryCache, type SessionCacheSnapshot };
+export const unstable_settings = { initialRouteName: "(tabs)" };
 
 // MPAR2: a fixed Light or Dark choice also sets the phone's own controls (keyboard, alerts) for this app. Fails soft.
 if (themeMode !== "system") { try { Appearance.setColorScheme?.(scheme); } catch { /* older runtime */ } }
@@ -35,11 +39,8 @@ export default function RootLayout() {
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: shouldRetry, staleTime: 15_000 } },
   }));
-  // R37: gesture handler root on 1.10.0 builds (a plain View where the module is missing).
-  const GH = nativeGestureHandler();
-  const Root = GH ? GH.GestureHandlerRootView : View;
   return (
-    <Root style={{ flex: 1 }}>
+    <View style={{ flex: 1 }}>
     <SafeAreaProvider>
       <QueryClientProvider client={client}>
         <SessionProvider initialMode={SAMPLE_ONLY && process.env.EXPO_PUBLIC_AUTO_SAMPLE === "1" ? "sample" : undefined}>
@@ -52,14 +53,14 @@ export default function RootLayout() {
         </SessionProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
-    </Root>
+    </View>
   );
 }
 
 const useSafePathname = typeof usePathname === "function" ? usePathname : () => "";
 
 function Navigator({ client }: { client: QueryClient }) {
-  const { status, mode } = useSession();
+  const { status, mode, me } = useSession();
   const pathname = useSafePathname();
   const reduceMotion = useReduceMotion();
   // M4: Lock Multies (Face ID, fingerprint or PIN), set in Settings > Security.
@@ -74,9 +75,18 @@ function Navigator({ client }: { client: QueryClient }) {
     }
   }, [status, pathname]);
   useEffect(() => { if (pathname) recordOtaScreen(pathname); }, [pathname]);
-  useEffect(() => { SplashScreen.hideAsync().catch(() => {}); }, []);
-  // Never show one account's mail to another session.
-  useEffect(() => { client.clear(); }, [mode, status === "signedOut", client]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (status !== "loading") SplashScreen.hideAsync().catch(() => {}); }, [status]);
+  // Never show one account's data to another session, without destroying initial hydration queries.
+  const orgId = me?.organization?.id ?? null;
+  const prevCacheRef = useRef<SessionCacheSnapshot>({ status, mode, orgId });
+  useEffect(() => {
+    const prev = prevCacheRef.current;
+    const next: SessionCacheSnapshot = { status, mode, orgId };
+    prevCacheRef.current = next;
+    const action = shouldClearQueryCache(prev, next);
+    if (action === "clear") client.clear();
+    else if (action === "reset") void client.resetQueries();
+  }, [status, mode, orgId, client]);
 
   // Tapping a notification opens the screen it is about: a local one carries its url, a server
   // push carries { type, id }. A tap that launched the app is read once sign in is restored.
@@ -94,6 +104,18 @@ function Navigator({ client }: { client: QueryClient }) {
     return () => sub.remove();
   }, [status]);
 
+  // Route incoming OS Share Sheet & tel:/vCard deep links directly into Quick Add & Send.
+  useEffect(() => {
+    if (Platform.OS === "web" || status !== "signedIn") return;
+    const handleShareUrl = (url: string | null | undefined) => {
+      const target = routeForSharedLeadUrl(url);
+      if (target) router.push(target as never);
+    };
+    Linking.getInitialURL().then(handleShareUrl).catch(() => {});
+    const sub = Linking.addEventListener("url", (event) => handleShareUrl(event.url));
+    return () => sub.remove();
+  }, [status]);
+
   const signedIn = status === "signedIn";
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -102,7 +124,7 @@ function Navigator({ client }: { client: QueryClient }) {
     <Stack screenOptions={{
       headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.fg, headerTitleStyle: { color: colors.fg },
       contentStyle: { backgroundColor: colors.bg }, headerShadowVisible: false, headerBackButtonDisplayMode: "minimal",
-      animation: reduceMotion ? "none" : "ios_from_right",
+      animation: reduceMotion ? "none" : Platform.OS === "ios" ? "default" : "ios_from_right",
     }}>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
@@ -157,6 +179,11 @@ function Navigator({ client }: { client: QueryClient }) {
         <Stack.Screen name="doc/share/[id]" options={{ presentation: "modal", title: "Share" }} />
         <Stack.Screen name="contacts" options={{ headerLargeTitle: false, title: "Contacts" }} />
         <Stack.Screen name="contact/[id]" options={{ headerLargeTitle: false, title: "Contact" }} />
+        <Stack.Screen name="leads" options={{ headerLargeTitle: false, title: "Leads" }} />
+        <Stack.Screen name="share" options={{ headerShown: false }} />
+        <Stack.Screen name="leads-actions" options={{ headerLargeTitle: false, title: "Actions" }} />
+        <Stack.Screen name="leads-content" options={{ headerLargeTitle: false, title: "Content Library" }} />
+        <Stack.Screen name="leads-team" options={{ headerLargeTitle: false, title: "Team Speed-to-Lead" }} />
         <Stack.Screen name="visits" options={{ headerLargeTitle: false, title: "Visits" }} />
         <Stack.Screen name="mail-merge" options={{ headerLargeTitle: false, title: "Mail merge" }} />
         <Stack.Screen name="newsletter/[id]" options={{ headerLargeTitle: false, title: "Newsletter" }} />

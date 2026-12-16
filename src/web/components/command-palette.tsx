@@ -210,7 +210,7 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
     <Command.Group heading={heading} className={groupClass} data-testid={testId}>
       {items.map(({ id, label, hint, icon: Icon, run, keywords, current, keys, sequence }) => (
         <Command.Item key={id} value={`${label}|${id}`} keywords={keywords} onSelect={run}
-          className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-[13.5px] text-muted transition-colors duration-150 data-[selected=true]:bg-hover data-[selected=true]:text-fg motion-reduce:transition-none">
+          className="flex cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13.5px] text-muted transition-colors duration-150 data-[selected=true]:bg-hover data-[selected=true]:text-fg motion-reduce:transition-none">
           <Icon className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {hint && <span className="text-xs text-subtle">{hint}</span>}

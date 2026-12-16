@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { Alert, Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NotificationBell } from "@/components/notification-bell";
 import { AmbientAurora } from "@/components/aurora";
 import { TabSwipeHost } from "@/components/tab-swipe";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Banner, EmptyState, Icon, IconButton, Loading, Button, LargeTitle } from "@/components/ui";
-import { IconFrame, MotionSheet, ScrollMorphFab, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
+import { AnimatedSegmented, IconFrame, MotionSheet, ScrollMorphFab, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
+import { BrandTile } from "@/components/brand-icons";
 import { ScreenErrorBoundary } from "@/components/error-boundary";
 import { MessageRow } from "@/components/message-row";
 import { SwipeHint, SwipeRow } from "@/components/swipe-row";
@@ -16,7 +16,7 @@ import { useMailRowActions } from "@/components/mail-actions";
 import { useUndoQueue } from "@/lib/undo-queue";
 import { usePrefs } from "@/lib/prefs";
 import { openCommandSheet } from "@/lib/command-sheet-store";
-import { useAgents, useOverview } from "@/lib/queries";
+import { useAgents, useOverview, useSharedThreads, type SharedThreadItem } from "@/lib/queries";
 import { useInboxTabs, useMailMutations, useMessageList, useSnoozed } from "@/lib/mail-queries";
 import { activeTab, backLabel, countLabel, tabA11yLabel, tabName, type InboxTab } from "@/lib/mail-rules";
 import { kv } from "@/lib/kv";
@@ -30,6 +30,7 @@ import { tr } from "@/i18n";
 import { BulkBar, FolderSheet, SelectableRow } from "@/components/mail-bulk";
 import { BULK_MAX, allPickedOf, toggleId, type BulkAction } from "@/lib/mpar3";
 import { UNDO_WINDOW_MS } from "@/lib/swipe";
+import { ago } from "@/lib/social";
 import { displayName } from "@/lib/format";
 
 type View_ = ListFolder | "snoozed";
@@ -59,7 +60,12 @@ export default function Inbox() {
 }
 
 function InboxBody() {
+  const params = useLocalSearchParams<{ scope?: string }>();
   const insets = useSafeAreaInsets();
+  const [scopeChoice, setScopeChoice] = useState<{ param?: string; value: "personal" | "shared" } | null>(null);
+  const paramScope: "personal" | "shared" = params.scope === "shared" ? "shared" : "personal";
+  const scope: "personal" | "shared" = scopeChoice && scopeChoice.param === params.scope ? scopeChoice.value : paramScope;
+  const setScope = (v: "personal" | "shared") => setScopeChoice({ param: params.scope, value: v });
   const [folder, setFolderRaw] = useState<View_>("inbox");
   const [mailboxId, setMailboxId] = useState<string | undefined>();
   const [label, setLabel] = useState<string | null>(null);
@@ -90,7 +96,8 @@ function InboxBody() {
   const tabsOn = folder === "inbox" && !label && !remote && tabs.length > 0;
   const current = tabsOn ? activeTab(tabs, tab, tabsQ.data?.defaultTab) : "";
   const tabsSettled = folder !== "inbox" || !!label || !tabsQ.isPending;
-  const list = useMessageList(listFolder, remote?.mailboxId ?? mailboxId, { split: remote ? undefined : current || undefined, label: label ?? undefined, remote: remote?.key }, folder !== "snoozed" && tabsSettled);
+  const list = useMessageList(listFolder, remote?.mailboxId ?? mailboxId, { split: remote ? undefined : current || undefined, label: label ?? undefined, remote: remote?.key }, scope === "personal" && folder !== "snoozed" && tabsSettled);
+  const sharedQ = useSharedThreads(scope === "shared");
   const snoozed = useSnoozed("snoozed", mailboxId);
   const returned = useSnoozed("returned", mailboxId, folder === "inbox");
   const backIds = useMemo(() => new Set((returned.data ?? []).map((i) => i.threadId).filter((id): id is string => typeof id === "string")), [returned.data]);
@@ -116,6 +123,30 @@ function InboxBody() {
   const connected = people.filter((m) => !!m.connectionId);
   const unread = (id?: string) => (overview.data ?? []).filter((m) => m && (!id || m.id === id)).reduce((n, m) => n + (m.folders?.inbox?.unread ?? 0), 0);
   const open = (m: MessageSummary) => router.push({ pathname: "/thread/[id]", params: { id: m.id } });
+  const openingSharedRef = useRef(false);
+  const openShared = async (t: SharedThreadItem) => {
+    if (openingSharedRef.current) return;
+    tick();
+    if (t.latestMessageId) {
+      router.push({ pathname: "/thread/[id]", params: { id: t.latestMessageId } });
+      return;
+    }
+    openingSharedRef.current = true;
+    try {
+      const res = await transport.request<{ messages?: { id: string }[] }>(
+        "GET",
+        `/agents/threads/${encodeURIComponent(t.id)}`,
+      );
+      const mid = res?.messages?.[res.messages.length - 1]?.id;
+      if (!mid) throw new Error("This thread has no messages yet.");
+      router.push({ pathname: "/thread/[id]", params: { id: mid } });
+    } catch (e) {
+      warning();
+      Alert.alert("Couldn't open thread", e instanceof Error ? e.message : "Try again.");
+    } finally {
+      openingSharedRef.current = false;
+    }
+  };
   const backNow = (scheduleId: string) => undo.push(scheduleId, tr("m.inbox.back_in_inbox"), () => mm.unsnooze.mutate(scheduleId, { onError: () => { warning(); } }));
   const currentTabTitle = tabs.find((t) => t.id === current)?.name ?? "";
   const allPicked = allPickedOf(picked.length, rows.length);
@@ -169,12 +200,28 @@ function InboxBody() {
           collapsed={collapse.collapsed}
           scrollY={collapse.scrollY}
           selecting={selecting}
-          canSelect={folder !== "snoozed"}
+          canSelect={scope === "personal" && folder !== "snoozed"}
           onSelect={() => { tick(); if (selecting) endSelect(); else { setSelecting(true); setPicked([]); } }}
         />
         {offline ? <Banner text={tr("m.inbox.you_re_offline_showing_mail_saved_on_this_phone")} /> : null}
         {mode === "sample" ? <Banner tone="brand" icon="compass" text={tr("m.inbox.sample_workspace_nothing_here_is_real_mail")} /> : null}
 
+        {!selecting ? (
+          <View testID="mail-scope-tabs" style={{ paddingHorizontal: space.lg, paddingTop: 2, paddingBottom: space.xs }}>
+            <AnimatedSegmented
+              label="Mail view"
+              value={scope}
+              onChange={(v) => { tick(); setScope(v); }}
+              options={[
+                { id: "personal", label: "Personal" },
+                { id: "shared", label: "Shared" },
+              ]}
+            />
+          </View>
+        ) : null}
+
+        {scope === "personal" ? (
+          <>
         {/* Single clean scope bar instead of overflowing horizontal pill rows */}
         <View style={ib.scopeBar}>
           <SpringPressable
@@ -246,9 +293,50 @@ function InboxBody() {
             </SpringPressable>
           </View>
         ) : null}
+          </>
+        ) : null}
       </TabSwipeHost>
 
-      {folder === "snoozed" ? (
+      {scope === "shared" ? (
+        sharedQ.isPending ? (
+          <Loading label="Loading shared mail" />
+        ) : sharedQ.error && !(sharedQ.data?.length) ? (
+          <EmptyState icon="alert-circle" title="Couldn't load shared mail" body={sharedQ.error.message} action={<Button label={tr("m.inbox.try_again")} variant="secondary" onPress={() => { void sharedQ.refetch(); }} />} />
+        ) : (
+          <Animated.FlatList
+            data={sharedQ.data ?? []}
+            {...(collapse.scrollProps as Record<string, unknown>)}
+            keyExtractor={(t) => t.id}
+            renderItem={({ item: t }) => (
+              <SpringPressable
+                onPress={() => { void openShared(t); }}
+                scaleTo={0.985}
+                accessibilityRole="button"
+                accessibilityLabel={t.subject || t.from?.name || t.from?.address || "Shared thread"}
+                testID={`shared-thread-${t.id}`}
+                style={({ pressed }) => [ib.sharedRow, pressed && { backgroundColor: colors.hover }]}
+              >
+                <BrandTile brand="mail" size={34} rounded="full" />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.sm }}>
+                    <Text style={{ flex: 1, color: colors.fg, fontSize: 15, fontWeight: t.unreadCount ? "700" : "500" }} numberOfLines={1}>
+                      {t.from?.name || t.from?.address || "Unknown"}
+                    </Text>
+                    <Text style={[font.tiny, { fontVariant: ["tabular-nums"] }]}>{ago(t.lastMessageAt) ?? ""}</Text>
+                  </View>
+                  <Text style={{ color: t.unreadCount ? colors.fg : colors.muted, fontSize: 13.5 }} numberOfLines={1}>
+                    {t.subject || "(no subject)"}
+                  </Text>
+                </View>
+                {t.unreadCount > 0 ? <View style={ib.unreadDot} /> : null}
+              </SpringPressable>
+            )}
+            refreshControl={<RefreshControl refreshing={sharedQ.isRefetching} onRefresh={() => { void sharedQ.refetch(); }} tintColor={colors.brand} colors={[colors.brand]} />}
+            ListEmptyComponent={<EmptyState icon="inbox" title="No shared mail" body="Team mailbox threads appear here." />}
+            contentContainerStyle={{ paddingBottom: listBottom }}
+          />
+        )
+      ) : folder === "snoozed" ? (
         snoozed.isPending ? <Loading label={tr("m.inbox.loading_snoozed_mail")} /> : snoozed.error && !snoozedRows.length ? (
           <EmptyState icon="alert-circle" title={tr("m.inbox.couldn_t_load_snoozed_mail")} body={tr("m.inbox.check_your_connection_and_try_again")} action={<Button label={tr("m.inbox.try_again")} variant="secondary" onPress={() => snoozed.refetch()} />} />
         ) : (
@@ -387,7 +475,7 @@ function InboxBody() {
                     accessibilityState={{ selected }}
                     style={[ib.sheetRow, selected && { backgroundColor: colors.brandSoft, borderColor: colors.brandLine }]}
                   >
-                    <IconFrame icon="mail" tone={selected ? "brand" : "neutral"} size={30} />
+                    <BrandTile brand={/gmail\.com$/i.test(m.address) ? "gmail" : /(outlook|hotmail|live)\./i.test(m.address) ? "outlook" : "mail"} size={30} />
                     <Text style={[font.body, { flex: 1, fontWeight: selected ? "600" : "500", color: selected ? colors.brand : colors.fg }]}>{name}</Text>
                     {selected ? <Icon name="check" size={16} color={colors.brand} /> : null}
                   </SpringPressable>
@@ -426,7 +514,7 @@ function InboxBody() {
 }
 
 function Header({ onSearch, collapsed, scrollY, selecting, canSelect, onSelect }: {
-  onSearch: () => void; collapsed?: boolean; scrollY?: import("react-native-reanimated").SharedValue<number>; selecting?: boolean; canSelect?: boolean; onSelect?: () => void;
+  onSearch: () => void; collapsed?: boolean; scrollY?: Animated.Value; selecting?: boolean; canSelect?: boolean; onSelect?: () => void;
 }) {
   const { me } = useSession();
   const insets = useSafeAreaInsets();
@@ -450,18 +538,25 @@ export function TabBar({ tabs, current, onPick }: { tabs: InboxTab[]; current: s
   const idx = Math.max(0, tabs.findIndex((t) => t.id === current));
   const innerW = Math.max(0, barW - space.sm * 2);
   const tabW = tabs.length > 0 ? innerW / tabs.length : 0;
-  const tx = useSharedValue(idx * tabW);
+  const [tx] = useState(() => new Animated.Value(idx * tabW));
 
   useEffect(() => {
     if (!tabW) return;
-    if (skip) tx.value = idx * tabW;
-    else tx.value = withSpring(idx * tabW, SPRINGS.snappy);
+    if (skip) {
+      tx.setValue(idx * tabW);
+      return;
+    }
+    const anim = Animated.spring(tx, { toValue: idx * tabW, ...SPRINGS.snappy, useNativeDriver: true });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [idx, tabW, skip, tx]);
 
-  const indicatorStyle = useAnimatedStyle(() => ({
+  const indicatorStyle = {
     width: Math.max(0, tabW - 20),
-    transform: [{ translateX: tx.value + space.sm + 10 }],
-  }));
+    transform: [{ translateX: Animated.add(tx, space.sm + 10) }],
+  };
 
   return (
     <View
@@ -579,6 +674,17 @@ const ib = StyleSheet.create({
   },
   askBtnText: { color: colors.brand, fontSize: 12.5, fontWeight: "700" },
   sheetSecLabel: { ...font.tiny, fontWeight: "700", color: colors.subtle, letterSpacing: 0.7 },
+  sharedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: 64,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.brand },
   sheetRow: {
     flexDirection: "row",
     alignItems: "center",

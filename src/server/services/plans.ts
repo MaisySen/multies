@@ -1,7 +1,7 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import type { DB } from "../db";
 import { aliases, domains, mailboxes, members, orgAddons, organizations, usageCounters } from "../db/schema";
-import { ADDONS, ADDON_ORDER, PLANS, effectiveLimits, isAddonId, isPlanId, type AddonId, type AddonQuantities, type Plan, type PlanId } from "@/shared/plans";
+import { ADDONS, ADDON_ORDER, FORM_BURST_BUFFER_RATIO, PLANS, effectiveLimits, isAddonId, isPlanId, type AddonId, type AddonQuantities, type Plan, type PlanId, type PlanLimits } from "@/shared/plans";
 import { planHasFeature, requiredPlanForFeature, type PlanFeature } from "@/shared/plan-features";
 import { HttpError, notFound, planLimit } from "../lib/errors";
 
@@ -122,10 +122,11 @@ export async function usage(db: DB, orgId: string, now = new Date()) {
     s: sql<number>`(select count(*) from ${members} where ${members.organizationId} = ${orgId} and ${members.kind} = 'human')`,
     st: sql<number>`(select coalesce(sum(${mailboxes.usedBytes}), 0) from ${mailboxes} where ${mailboxes.orgId} = ${orgId})`,
     am: sql<number>`(select ${usageCounters.count} from ${usageCounters} where ${usageCounters.orgId} = ${orgId} and ${usageCounters.period} = ${period} and ${usageCounters.metric} = 'agent_messages')`,
+    fs: sql<number>`(select ${usageCounters.count} from ${usageCounters} where ${usageCounters.orgId} = ${orgId} and ${usageCounters.period} = ${period} and ${usageCounters.metric} = 'form_submissions')`,
   }).from(sql`(select 1)`).get();
   return {
     domains: Number(row?.d ?? 0), mailboxes: Number(row?.m ?? 0), agentInboxes: Number(row?.ag ?? 0), aliases: Number(row?.a ?? 0), seats: Number(row?.s ?? 0),
-    storageMb: Math.ceil(Number(row?.st ?? 0) / (1024 * 1024)), agentMessages: Number(row?.am ?? 0),
+    storageMb: Math.ceil(Number(row?.st ?? 0) / (1024 * 1024)), agentMessages: Number(row?.am ?? 0), formSubmissions: Number(row?.fs ?? 0),
   };
 }
 
@@ -133,6 +134,8 @@ export async function usage(db: DB, orgId: string, now = new Date()) {
 export const ADDON_FOR: Partial<Record<string, AddonId>> = {
   domains: "domain", mailboxes: "mailboxes", seats: "mailboxes", aliases: "mailboxes", storageMb: "storage",
   dailySends: "send_boost", agentInboxes: "agent_inbox", agentMessagesMonthly: "agent_inbox",
+  formSubmissionsMonthly: "leads_pack", automationRunsMonthly: "leads_pack", chatDailySoftCap: "leads_pack", leadsScale: "leads_pack",
+  formMaxUploadMb: "storage", removeBranding: "brand_pack", crmSequences: "brand_pack", crmTemplates: "brand_pack", crmTrackedAssets: "brand_pack",
 };
 
 /** "Add an extra domain for A$1 a month." */
@@ -173,4 +176,99 @@ export function overLimits(used: Awaited<ReturnType<typeof usage>>, limits: Plan
     ["aliases", "aliases", "aliases"], ["seats", "seats", "people"], ["storageMb", "storageMb", "stored mail"],
   ];
   return pairs.filter(([u, l]) => used[u] > limits[l]).map(([, , label]) => label);
+}
+
+/** C8 single source of truth for workspace plan limits, CRM/Forms entitlements, and soft burst metering. */
+export interface WorkspaceEntitlementContext {
+  plan: PlanId;
+  limits: PlanLimits;
+  addons: AddonQuantities;
+  features: {
+    removeBranding: boolean;
+    leadsScale: boolean;
+    multiLeadEngagement: boolean;
+    sequencesBeyondMostRecent: boolean;
+    emailAlerts: boolean;
+    partialSubmissions: boolean;
+    dropOffAnalytics: boolean;
+    pdfPageHeatmaps: boolean;
+    customFormDomains: boolean;
+    leadAdsConnectors: boolean;
+    escalationTimers: boolean;
+    powerDialerBulk50: boolean;
+    teamSpeedToLeadDashboard: boolean;
+  };
+  usage: {
+    formSubmissionsThisMonth: number;
+    formSubmissionSoftCap: number;
+    formSubmissionHardCap: number;
+    formSubmissionPct: number;
+    inBurstGrace: boolean;
+  };
+}
+
+export type FormSubmissionQuotaStatus = "ok" | "warn_80" | "grace_100" | "over_burst";
+
+export interface FormSubmissionQuota {
+  allowed: boolean;
+  status: FormSubmissionQuotaStatus;
+  used: number;
+  softCap: number;
+  hardCap: number;
+}
+
+type EntitlementDeps = { db: DB; now?: () => Date };
+
+function evaluateFormSubmissionQuota(used: number, softCap: number): FormSubmissionQuota {
+  const hardCap = Math.ceil(softCap * (1 + FORM_BURST_BUFFER_RATIO));
+  const status: FormSubmissionQuotaStatus =
+    used >= hardCap ? "over_burst"
+    : used >= softCap ? "grace_100"
+    : softCap > 0 && used >= softCap * 0.8 ? "warn_80"
+    : "ok";
+  return { allowed: used < hardCap, status, used, softCap, hardCap };
+}
+
+/** Checks monthly form_submissions usage against the soft cap and 25% burst buffer; never hard-blocks below burst. */
+export async function checkFormSubmissionQuota(deps: EntitlementDeps, orgId: string, now?: Date): Promise<FormSubmissionQuota> {
+  const at = now ?? deps.now?.() ?? new Date();
+  const [plan, used] = await Promise.all([getPlan(deps.db, orgId), readCounter(deps.db, orgId, "form_submissions", at)]);
+  return evaluateFormSubmissionQuota(used, plan.limits.formSubmissionsMonthly);
+}
+
+/** Returns the unified C8 entitlement context (plan, effective limits, feature flags, and form submission usage). */
+export async function getEntitlementContext(deps: EntitlementDeps, orgId: string, now?: Date): Promise<WorkspaceEntitlementContext> {
+  const at = now ?? deps.now?.() ?? new Date();
+  const [plan, used] = await Promise.all([getPlan(deps.db, orgId), readCounter(deps.db, orgId, "form_submissions", at)]);
+  const removeBranding = plan.limits.removeBranding >= 1;
+  const leadsScale = plan.limits.leadsScale >= 1;
+  const quota = evaluateFormSubmissionQuota(used, plan.limits.formSubmissionsMonthly);
+  const formSubmissionPct = quota.softCap > 0 ? Math.round((quota.used / quota.softCap) * 1000) / 10 : 0;
+  return {
+    plan: plan.id,
+    limits: plan.limits,
+    addons: plan.addons,
+    features: {
+      removeBranding,
+      leadsScale,
+      multiLeadEngagement: true,
+      sequencesBeyondMostRecent: true,
+      emailAlerts: true,
+      partialSubmissions: removeBranding,
+      dropOffAnalytics: removeBranding,
+      pdfPageHeatmaps: removeBranding,
+      customFormDomains: removeBranding,
+      leadAdsConnectors: leadsScale,
+      escalationTimers: leadsScale,
+      powerDialerBulk50: leadsScale,
+      teamSpeedToLeadDashboard: leadsScale,
+    },
+    usage: {
+      formSubmissionsThisMonth: quota.used,
+      formSubmissionSoftCap: quota.softCap,
+      formSubmissionHardCap: quota.hardCap,
+      formSubmissionPct,
+      inBurstGrace: quota.status === "grace_100",
+    },
+  };
 }

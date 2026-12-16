@@ -37,6 +37,7 @@ import { extractMultiesJoinLinks, LinkedText } from "@/web/components/linked-tex
 import { rewriteTaskRefsOutsideUrls } from "@/shared/linkify";
 import { getCallSession } from "@/web/lib/call-session-meet";
 import { CallButton, CallCard, ChatSearch, JumpToUnread, ReactionPicker, Reactions, flashMessage, parseCallCard, useFirstUnread, type ChatSearchResult, type Reaction } from "./chat-r20";
+import { CustomerMainPane, CustomerSidebar, useCustomerThreads, type CustomerProviderFilter } from "./customer-chat-pane";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-chat"; // R104B
 
@@ -357,6 +358,11 @@ export function ChatPage() {
   const [params, setParams] = useSearchParams();
   const loc = useLocation();
   const threadId = params.get("thread");
+  const selectedConv = params.get("conv");
+  const selectedSocial = params.get("social");
+  const chatTab: "team" | "customers" = params.get("tab") === "customers" || !!selectedConv || !!selectedSocial ? "customers" : "team";
+  const [customerFilter, setCustomerFilter] = useState<CustomerProviderFilter>("all");
+  const customerThreads = useCustomerThreads();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
@@ -377,7 +383,7 @@ export function ChatPage() {
   const current = list.find((c) => c.id === channelId) ?? (channelId ? undefined : list.find((c) => c.name === "general") ?? list[0]);
   // R49: on a phone, Back lands on the channel list (?list=1) instead of bouncing straight into a channel.
   const listParam = params.get("list");
-  useEffect(() => { if (!annView && current && shouldOpenDefaultChannel({ channelId, hasDefault: true, listParam, phone: isPhoneWidth() })) navigate(`/app/chat/${current.id}`, { replace: true }); }, [channelId, current, navigate, listParam, annView]);
+  useEffect(() => { if (chatTab === "team" && !annView && current && shouldOpenDefaultChannel({ channelId, hasDefault: true, listParam, phone: isPhoneWidth() })) navigate(`/app/chat/${current.id}`, { replace: true }); }, [chatTab, channelId, current, navigate, listParam, annView]);
   const visible = typeof document === "undefined" || document.visibilityState === "visible";
   const messages = useQuery({
     queryKey: ["chat", "messages", current?.id], enabled: !!current, refetchInterval: visible ? chatPollMs(live.live, 4000) : false,
@@ -501,23 +507,74 @@ export function ChatPage() {
     </li>
   );
 
+  const showCustomersList = chatTab === "customers" && !selectedConv && !selectedSocial;
+  const showTeamList = chatTab === "team" && !(current && channelId) && !annView;
+  const showMobileMain = chatTab === "customers" ? !!(selectedConv || selectedSocial) : !!(channelId || annView);
+
   return (
     <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden max-md:h-[calc(100dvh-3rem-env(safe-area-inset-top)-var(--tabbar-h,0px))]" data-testid="chat-page">
       {dialogs}
       {moderation.sheet}
       <h1 className="sr-only">{tr("nav.chat")}</h1>
-      <nav aria-label={tr("chat.channels")} className={cn("w-full shrink-0 overflow-y-auto border-r border-line p-3 sm:w-60", (current && channelId) || annView ? "hidden sm:block" : "block")}>
-        {plus.on && <AnnouncementsNav active={annView} onOpen={() => navigate("/app/chat?view=announcements")} />}
-        <div className="mb-1 flex items-center justify-between px-2"><h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("chat.channels")}</h2>
-          <Button variant="ghost" size="icon" aria-label={tr("chat.new_channel")} onClick={() => setCreating("channel")}><IconPlus className="h-4 w-4" /></Button></div>
-        {channels.isError && !channels.data ? <LoadError compact onRetry={() => channels.refetch()} /> : channels.isPending ? <Skeleton className="h-24" /> : <ul className="space-y-0.5">{chans.map((c) => navItem(c, c.private ? <IconLock className="h-3.5 w-3.5" aria-hidden /> : <IconHash className="h-3.5 w-3.5" aria-hidden />))}</ul>}
-        <div className="mb-1 mt-4 flex items-center justify-between px-2"><h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("notifcat.direct_messages")}</h2>
-          <Button variant="ghost" size="icon" aria-label={tr("chat.new_direct_message")} onClick={() => setCreating("dm")}><IconPlus className="h-4 w-4" /></Button></div>
-        <ul className="space-y-0.5">{dms.map((c) => navItem(c, <IconTeam className="h-3.5 w-3.5" aria-hidden />))}</ul>
-        {!dms.length && <p className="px-2 text-[12.5px] text-subtle">{tr("chat.no_direct_messages_yet")}</p>}
+      <nav aria-label={tr("chat.channels")} className={cn("w-full shrink-0 overflow-y-auto border-r border-line p-3 sm:w-64", (showCustomersList || showTeamList) ? "block" : "hidden sm:block")}>
+        <div role="tablist" aria-label="Chat mode" className="mb-3 grid grid-cols-2 rounded-lg bg-fill p-0.5" data-testid="chat-mode-tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chatTab === "team"}
+            data-testid="chat-mode-team"
+            onClick={() => navigate("/app/chat")}
+            className={cn("rounded-md py-1.5 text-[12.5px] font-medium transition-colors", chatTab === "team" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}
+          >
+            Team
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={chatTab === "customers"}
+            data-testid="chat-mode-customers"
+            onClick={() => navigate("/app/chat?tab=customers")}
+            className={cn("inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[12.5px] font-medium transition-colors", chatTab === "customers" ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}
+          >
+            <span>Customers</span>
+            {customerThreads.unreadCount > 0 && (
+              <span className="grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                {customerThreads.unreadCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {chatTab === "customers" ? (
+          <CustomerSidebar
+            filter={customerFilter}
+            onFilter={setCustomerFilter}
+            selectedConv={selectedConv}
+            selectedSocial={selectedSocial}
+            onSelectConv={(id) => navigate(`/app/chat?tab=customers&conv=${encodeURIComponent(id)}`)}
+            onSelectSocial={(id) => navigate(`/app/chat?tab=customers&social=${encodeURIComponent(id)}`)}
+          />
+        ) : (
+          <>
+            {plus.on && <AnnouncementsNav active={annView} onOpen={() => navigate("/app/chat?view=announcements")} />}
+            <div className="mb-1 flex items-center justify-between px-2"><h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("chat.channels")}</h2>
+              <Button variant="ghost" size="icon" aria-label={tr("chat.new_channel")} onClick={() => setCreating("channel")}><IconPlus className="h-4 w-4" /></Button></div>
+            {channels.isError && !channels.data ? <LoadError compact onRetry={() => channels.refetch()} /> : channels.isPending ? <Skeleton className="h-24" /> : <ul className="space-y-0.5">{chans.map((c) => navItem(c, c.private ? <IconLock className="h-3.5 w-3.5" aria-hidden /> : <IconHash className="h-3.5 w-3.5" aria-hidden />))}</ul>}
+            <div className="mb-1 mt-4 flex items-center justify-between px-2"><h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("notifcat.direct_messages")}</h2>
+              <Button variant="ghost" size="icon" aria-label={tr("chat.new_direct_message")} onClick={() => setCreating("dm")}><IconPlus className="h-4 w-4" /></Button></div>
+            <ul className="space-y-0.5">{dms.map((c) => navItem(c, <IconTeam className="h-3.5 w-3.5" aria-hidden />))}</ul>
+            {!dms.length && <p className="px-2 text-[12.5px] text-subtle">{tr("chat.no_direct_messages_yet")}</p>}
+          </>
+        )}
       </nav>
-      <section aria-label={current ? tr("chat.messages_in_name", { name: current.name }) : tr("mail.messages")} className={cn("flex min-w-0 flex-1 flex-col", !channelId && !annView && "hidden sm:flex", threadId && "hidden lg:flex")}>
-        {annView ? (
+      <section aria-label={chatTab === "customers" ? "Customer chat" : current ? tr("chat.messages_in_name", { name: current.name }) : tr("mail.messages")} className={cn("flex min-w-0 flex-1 flex-col", !showMobileMain && "hidden sm:flex", chatTab === "team" && threadId && "hidden lg:flex")}>
+        {chatTab === "customers" ? (
+          <CustomerMainPane
+            selectedConv={selectedConv}
+            selectedSocial={selectedSocial}
+            onBack={() => navigate("/app/chat?tab=customers")}
+          />
+        ) : annView ? (
           <>
             <header className="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2.5 max-sm:px-2">
               <Link to="/app/chat?list=1" className="inline-flex min-h-11 items-center gap-0.5 rounded-lg pl-1 pr-2 text-[15px] text-brand-hover hover:bg-hover sm:hidden"><IconBack className="h-4 w-4" aria-hidden />{tr("nav.chat")}</Link>

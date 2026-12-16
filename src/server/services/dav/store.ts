@@ -106,7 +106,7 @@ export async function entries(deps: Deps, p: DavPrincipal, col: CollectionId): P
     .where(and(eq(contacts.orgId, p.orgId), isNull(contacts.deletedAt))).orderBy(desc(contacts.updatedAt)).limit(CONTACTS_MAX);
   return rows.map(({ c, company }) => ({
     name: nameFor(c.id, ".vcf"), etag: `"c${c.version}-${c.updatedAt.getTime()}"`, entityId: c.id, contentType: "text/vcard; charset=utf-8", canWrite: true,
-    render: () => buildVCard({ id: c.id, uid: names.byEntity.get(c.id)?.uid, name: c.name, email: c.email, phone: c.phone, title: c.title, notes: c.notes, company, updatedAt: c.updatedAt }),
+    render: () => buildVCard({ id: c.id, uid: names.byEntity.get(c.id)?.uid, name: c.name, email: c.email ?? "", phone: c.phone, title: c.title, notes: c.notes, company, updatedAt: c.updatedAt }),
   }));
 }
 

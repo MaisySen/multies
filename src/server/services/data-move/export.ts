@@ -52,7 +52,7 @@ export const EXPORT_TABLES: { name: string; table: AnyTable; omit?: string[]; by
   { name: "companies", table: companies as AnyTable },
   { name: "contacts", table: contacts as AnyTable },
   { name: "deals", table: deals as AnyTable },
-  { name: "forms", table: forms as AnyTable, omit: ["token", "publicToken"] },
+  { name: "forms", table: forms as AnyTable, omit: ["token", "publicToken", "webhookSecret"] },
   { name: "form_submissions", table: formSubmissions as AnyTable },
   { name: "chat_channels", table: chatChannels as AnyTable },
   { name: "chat_members", table: chatMembers as AnyTable },

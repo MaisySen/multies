@@ -50,7 +50,7 @@ jest.mock("react-native-gesture-handler", () => {
   const React = require("react");
   const chain = () => {
     const g = {};
-    for (const m of ["onBegin", "onStart", "onUpdate", "onEnd", "onFinalize", "onTouchesDown", "onTouchesMove", "onTouchesUp", "activeOffsetX", "activeOffsetY", "failOffsetX", "failOffsetY", "enabled", "hitSlop", "minDistance", "minDuration", "maxPointers", "shouldCancelWhenOutside", "simultaneousWithExternalGesture"]) {
+    for (const m of ["onBegin", "onStart", "onUpdate", "onEnd", "onFinalize", "onTouchesDown", "onTouchesMove", "onTouchesUp", "activeOffsetX", "activeOffsetY", "failOffsetX", "failOffsetY", "enabled", "hitSlop", "minDistance", "minDuration", "maxPointers", "shouldCancelWhenOutside", "simultaneousWithExternalGesture", "runOnJS"]) {
       g[m] = () => g;
     }
     return g;
@@ -85,12 +85,16 @@ jest.mock("react-native-reanimated", () => {
     default: Animated,
     ...Animated,
     useSharedValue: (init) => {
-      const box = {
-        value: init,
-        get() { return box.value; },
-        set(v) { box.value = typeof v === "function" ? v(box.value) : v; },
-      };
-      return box;
+      const ref = React.useRef(null);
+      if (!ref.current) {
+        const box = {
+          value: init,
+          get() { return box.value; },
+          set(v) { box.value = typeof v === "function" ? v(box.value) : v; },
+        };
+        ref.current = box;
+      }
+      return ref.current;
     },
     useAnimatedStyle: (fn) => { try { return fn(); } catch { return {}; } },
     useAnimatedReaction: () => {},

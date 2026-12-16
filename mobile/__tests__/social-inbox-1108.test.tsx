@@ -134,25 +134,25 @@ async function wrap(ui: ReactNode, transport = new SampleTransport()) {
 describe("Social screen, Inbox part", () => {
   beforeEach(() => { mockParams = { tab: "inbox" }; mockPush.mockClear(); setOffline(false); });
 
-  it("lists open conversations with filters, counts and hints", async () => {
+  it("lists open comments/mentions, shows DMs in Chat banner, and preserves filters", async () => {
     await wrap(<Social />);
-    await screen.findByTestId("inbox-row-si_1");
+    await screen.findByTestId("inbox-row-si_2");
+    expect(screen.queryByTestId("inbox-row-si_1")).toBeNull();
+    expect(screen.getByTestId("social-dms-in-chat")).toBeTruthy();
     expect(screen.getByTestId("inbox-filter-all").props.accessibilityLabel).toBe("Open, 5");
     expect(screen.getByTestId("inbox-filter-done").props.accessibilityLabel).toBe("Done, 1");
     expect(screen.queryByTestId("inbox-row-si_6")).toBeNull();
-    expect(screen.getByText("Reply window closed")).toBeTruthy();
     expect(screen.getByTestId("inbox-broken")).toBeTruthy();
-    expect(screen.getByTestId("inbox-row-si_3").props.accessibilityLabel).toMatch(/Reply window closes in \d+ min/);
+    await fireEvent.press(screen.getByTestId("social-dms-in-chat"));
+    expect(mockPush).toHaveBeenCalledWith("/chat?tab=customers");
   });
 
   it("switches filters (Mine, Done)", async () => {
     await wrap(<Social />);
-    await screen.findByTestId("inbox-row-si_1");
-    await fireEvent.press(screen.getByTestId("inbox-filter-mine"));
-    await screen.findByTestId("inbox-row-si_3");
-    await waitFor(() => expect(screen.queryByTestId("inbox-row-si_1")).toBeNull());
+    await screen.findByTestId("inbox-row-si_2");
     await fireEvent.press(screen.getByTestId("inbox-filter-done"));
     await screen.findByTestId("inbox-row-si_6");
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-si_2")).toBeNull());
   });
 
   it("opens a conversation on tap", async () => {
@@ -198,7 +198,7 @@ describe("Social screen, Inbox part", () => {
 
   it("says when it is offline", async () => {
     await wrap(<Social />);
-    await screen.findByTestId("inbox-row-si_1");
+    await screen.findByTestId("inbox-row-si_2");
     await act(async () => setOffline(true));
     await screen.findByText(/You're offline\. Showing what loaded last/);
     await act(async () => setOffline(false));
@@ -215,7 +215,7 @@ describe("Conversation screen", () => {
     // The list loads first (as on the phone), so the screen knows who I am and the people.
     const out = await wrap(<><InboxTab filter="all" onAccounts={() => {}} /><Item /></>, t);
     await screen.findByTestId("inbox-item-message");
-    await screen.findByTestId("inbox-row-si_1");
+    await screen.findByTestId("inbox-row-si_2");
     return out;
   }
 

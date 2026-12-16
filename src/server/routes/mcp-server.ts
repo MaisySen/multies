@@ -23,6 +23,7 @@ import type { TaskType } from "../services/suite/task-types";
 import { addComment, createTask, createTaskFromThread, listProjects, listTasks, nextTaskFor, parseAssignee, taskDetail, updateTask } from "../services/suite/tasks";
 import { appendToDoc, createDoc, getDoc, listDocs } from "../services/suite/docs";
 import { contactDetail, listContacts, upsertContact } from "../services/suite/contacts";
+import { timelinePage } from "../services/suite/crm-r94";
 import { addEntry, startTimer, stopTimer, timesheet } from "../services/suite/time";
 import { addDependency, removeDependency } from "../services/suite/tasks";
 import { createForm, listForms } from "../services/suite/forms";
@@ -61,6 +62,7 @@ import { registerCountsR34Tools } from "./counts-r34"; // R34
 import { registerTriageR31Tools } from "./mcp-r31-triage"; // R31: notification triage and catch-up
 import { registerTriageR32Tools } from "./mcp-r32-triage"; // R32: task triage list and actions
 import { registerFormsR31Tools } from "./mcp-r31-forms"; // R31: form_logic_set, form_results
+import { registerFormsCrmV2McpTools } from "./mcp-crm"; // Forms v2 + CRM Leads/Engage/Consent 28 MCP tools
 import { registerScheduleR37Tools } from "./mcp-r37-schedule"; // R37: check_task_schedule, reschedule_task
 import { registerDataMoveTools } from "./mcp-r38-move"; // R38: export_workspace, list_data_moves, import_file, undo_import
 import { registerDocVersionR39Tools } from "./mcp-r39-doc-versions"; // R39: page history
@@ -330,6 +332,7 @@ export function buildMcpServer(deps: Deps, actor: Scoped, origin: string, call?:
   registerCountsR34Tools(server, deps, actor, tool); // R34: get_counts
   registerTriageR32Tools(server, deps, actor, writable, tool); // R32: task triage list and actions
   registerFormsR31Tools(server, deps, actor, writable, tool); // R31: form logic and results
+  registerFormsCrmV2McpTools(server, deps, actor, writable, tool); // Forms v2 + CRM Leads v2 (28 tools, Tally publish asymmetry + 2-step confirmation)
   registerScheduleR37Tools(server, deps, actor, writable, tool); // R37: dates along dependencies
   registerDataMoveTools(server, deps, actor, writable, tool); // R38: move your data
   registerDocVersionR39Tools(server, deps, actor, writable, tool); // R39: page history
@@ -500,9 +503,26 @@ function registerSuiteTools(server: McpServer, deps: Deps, actor: Scoped, writab
 
   server.registerTool("contact_timeline", {
     title: "Contact timeline", annotations: ro,
-    description: "Everything with one person (by contact id or email): threads, tasks and deals, newest first.",
-    inputSchema: { id: z.string().describe("Contact id or email address.") },
-  }, tool(async (x: { id: string }) => contactDetail(deps, a, x.id)));
+    description: "Everything with one person (by contact id or email): emails, notes, calls, meetings, forms, bookings, tasks and deals, newest first.",
+    inputSchema: {
+      id: z.string().describe("Contact id or email address."),
+      cursor: z.string().optional().describe("Pagination cursor from a previous contact_timeline call."),
+      limit: z.number().int().min(5).max(50).optional().describe("Items per page (5 to 50, default 30)."),
+    },
+  }, tool(async (x: { id: string; cursor?: string; limit?: number }) => {
+    const detail = await contactDetail(deps, a, x.id);
+    const page = await timelinePage(deps, a, { type: "contact", id: detail.contact.id, cursor: x.cursor, limit: x.limit });
+    return {
+      contact: detail.contact,
+      threads: detail.threads,
+      tasks: detail.tasks,
+      deals: detail.deals,
+      timeline: page.items,
+      nextCursor: page.nextCursor,
+      nextStep: page.nextStep ?? null,
+      activity: detail.activity,
+    };
+  }));
 
   server.registerTool("upsert_contact", {
     title: "Save a contact", annotations: rw,

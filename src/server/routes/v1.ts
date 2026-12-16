@@ -34,6 +34,7 @@ import { deprovisionMailbox } from "../services/mailserver";
 import { mailboxScope } from "../services/team";
 import { registerAgentRoutes } from "./v1-agents";
 import { registerMcpRoute } from "./mcp";
+import { v1FormsCrmRoutes } from "./v1-forms-crm"; // Forms v2 + CRM Leads v2 date-pinned REST API v1
 import { registerSuiteRoutes } from "./v1-suite";
 import { registerSuiteR7Routes } from "./v1-suite-r7";
 import { registerFormsR31Routes } from "./forms-r31";
@@ -354,6 +355,7 @@ export function v1Routes() {
   api.use("/agent-triggers/*", apiKeyAuth); // R28 (DF-3 slice 3): agent run triggers ("/x/*" also matches "/x")
   api.use("/notifications/*", apiKeyAuth, workspaceKeyOnly); // R31: notification triage (a person's inbox)
   api.use("/catchup/*", apiKeyAuth, workspaceKeyOnly); // R31: catch-up
+  api.use("/v2/*", apiKeyAuth); // Forms v2 & CRM Leads v2 date-pinned endpoints
   for (const r of ["agents", "approvals", "integrations", "incoming-hooks"]) api.use(`/${r}/*`, memberKeyReadOnly);
   // Safe retries: an Idempotency-Key header makes POST, PATCH and DELETE replay-safe.
   api.use("*", idempotency((c) => {
@@ -635,5 +637,6 @@ export function v1Routes() {
   registerDashboardRoutes(api); // R24.3: dashboards
   registerFormulaRoutes(api); // R24.1: formula and rollup fields
   registerMcpRoute(api);
+  api.route("/", v1FormsCrmRoutes());
   return api;
 }

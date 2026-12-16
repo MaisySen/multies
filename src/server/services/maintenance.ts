@@ -103,6 +103,11 @@ export async function runMaintenance(deps: Deps, opts: { rotate?: boolean; probe
   if (inSlot(1) && hasSocialPlatform && featurePassOn(deps, "socialP2")) await step("social_evergreen", async () => (await import("./integrations/social-p2")).runEvergreen(deps));
   // R118: the Social inbox and results, for workspaces that use them (a bounded read when none is due).
   if (inSlot(2) && featureOn(deps, "socialP2b")) await step("social_inbox", async () => (await import("./integrations/social-p2b")).runSocialP2bPass(deps));
+  // Forms & CRM v3 (0213): due partial-form completion reminders and scheduled WABA broadcast campaigns (1 indexed read each when idle).
+  if (inSlot(2)) {
+    await step("form_partial_reminders", async () => (await import("./forms/notifications")).processDuePartialFormReminders(deps));
+    await step("crm_whatsapp_campaigns", async () => (await import("./crm/campaigns")).processDueWhatsappCampaigns(deps));
+  }
   // Work Sync: scheduled ClickUp/Notion syncs for workspaces that configure an interval.
   if (has.workSync) await step("work_sync", async () => (await import("./work-sync")).runDueWorkSyncs(deps));
   // R35 (Apple 1.2): mails the operator about open reports at most once per 15 minutes. One read when none are open.

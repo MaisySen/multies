@@ -26,7 +26,7 @@ export const PUBLIC_META: Record<string, PageMeta> = {
   "/mousy": { title: "Mousy: hands-free pointing for Mac | Multies", description: "Mousy is a Multies feature for hands-free pointing on macOS 15 or later, using head-tracking headphones. Download the early build and read the setup steps.", image: `${SITE_URL}/og/features.jpg` },
   "/download": { title: "Download Multies for iPhone, Mac and Web | Multies", description: "Get the Multies app for iPhone on the App Store (free, no in-app purchases), Mousy for macOS, or sign in from any browser.", image: `${SITE_URL}/og/home.jpg` },
   "/mobile": { title: "Download Multies for iPhone, Mac and Web | Multies", description: "Get the Multies app for iPhone on the App Store (free, no in-app purchases), Mousy for macOS, or sign in from any browser.", canonical: "/download", noindex: true },
-  "/pricing": { title: "Pricing | Multies", description: "Free for one domain and three mailboxes. Add-ons cost A$1 to A$3 a month for the whole business, never per person. Prices in AUD. Try it with the live demo or a free test address, no client mailbox needed.", image: `${SITE_URL}/og/home.jpg` },
+  "/pricing": { title: "Pricing | Multies", description: "Free for one domain and three mailboxes. Add-ons cost A$1 to A$5 a month for the whole business, never per person. Prices in AUD. Try it with the live demo or a free test address, no client mailbox needed.", image: `${SITE_URL}/og/home.jpg` },
   "/agents": { title: "Email inboxes for AI agents | Multies", description: "Give each AI agent its own address with one API call. Mail arrives as clean JSON, replies stay in the thread, and a person approves what agents send.", image: `${SITE_URL}/og/agents.jpg` },
   // R76: /developers/mcp shipped in R36 without an entry here, so its title, link previews and search results read
   // "Page not found" and it carried noindex. A unit test now checks every page in known-routes.ts has an entry.
@@ -82,6 +82,7 @@ export function metaFor(path: string): PageMeta {
   if (PUBLIC_META[clean]) return PUBLIC_META[clean];
   // R93: public forms and feedback boards are real pages with their own titles, so shared links preview well.
   if (clean.startsWith("/f/")) return { title: "Form | Multies", description: "Answer a short form shared with you on Multies. It takes a minute.", noindex: true };
+  if (clean.startsWith("/t/")) return { title: "Shared document | Multies", description: "View a shared file or page on Multies.", noindex: true };
   // R112: the anonymous report and data request pages: a plain title that names no person and no case.
   if (clean.startsWith("/report/")) return { title: "Make a report | Multies", description: "Report a concern safely and anonymously. You get a case number to follow up.", noindex: true };
   if (clean.startsWith("/data-request/")) return { title: "Data request | Multies", description: "Ask for a copy of your data, or for it to be deleted.", noindex: true };

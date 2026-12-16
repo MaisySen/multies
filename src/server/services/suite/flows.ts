@@ -14,7 +14,7 @@ import { HttpError } from "../../lib/errors";
 import {
   ACTION_LABEL, KIND_LABEL, MAX_FLOWS, MAX_WATCHES, TASK_ONLY_ACTIONS, TRIGGER_FIELDS, WATCH_EVERY, evaluateCondition, fillPlaceholders, logJson, nextNode,
   nodeById, redact, stepBackoff, triggerNode, validateGraph, waitUntil,
-  type Branch, type ConditionConfig, type FlowAction, type FlowGraph, type FlowNode, type FlowTrigger,
+  type Branch, type ConditionConfig, type CrmFlowTrigger, type FlowAction, type FlowGraph, type FlowNode, type FlowTrigger,
 } from "@/shared/flows";
 import type { SuiteActor } from "./common";
 import { featureOn, flagOrgCond, passWorkspaces } from "../console/flags"; // OPS1 feature flags
@@ -357,7 +357,7 @@ async function runAction(deps: Deps, f: FlowRow, runId: string, node: FlowNode, 
       let to: string[];
       if (!c.to || c.to === "admins") to = await admins(deps, f.orgId);
       else if (c.to === "assignee") {
-        const a = vars.trigger.assigneeId;
+        const a = vars.trigger.assigneeId ?? vars.trigger.ownerUserId;
         if (typeof a !== "string" || !a) throw new StepError("The task has no one assigned.");
         to = [a];
       } else to = [String(c.to)];
@@ -367,7 +367,7 @@ async function runAction(deps: Deps, f: FlowRow, runId: string, node: FlowNode, 
     case "post_to_channel": {
       const ch = await deps.db.select({ id: chatChannels.id, name: chatChannels.name }).from(chatChannels).where(and(eq(chatChannels.id, String(c.channelId ?? "")), eq(chatChannels.orgId, f.orgId), eq(chatChannels.isPrivate, false))).get();
       if (!ch) throw new StepError("The channel is gone or private now.");
-      const untrusted = f.triggerKind === "form_submitted" || f.triggerKind === "page_changed" || f.triggerKind === "feed_item";
+      const untrusted = f.triggerKind === "form_submitted" || f.triggerKind === "page_changed" || f.triggerKind === "feed_item" || f.triggerKind === "lead_received";
       const rawBody = fill(c.message, "{trigger.title}").slice(0, 4000) || f.name;
       const body = f.triggerKind === "form_submitted" && !rawBody.startsWith("[External form submission]")
         ? `[External form submission] ${rawBody}`.slice(0, 4000)
@@ -583,6 +583,9 @@ export async function fireFlows(deps: Deps, orgId: string, trigger: FlowTrigger,
       const t = triggerNode(parseGraph(f.graph));
       if (trigger === "form_submitted" && t?.config.formId && t.config.formId !== data.formId) continue;
       if (trigger === "status_changed" && t?.config.category && t.config.category !== data.category) continue;
+      if (trigger === "lead_received" && t?.config.source && t.config.source !== data.source) continue;
+      if (trigger === "content_viewed" && t?.config.assetId && t.config.assetId !== data.assetId) continue;
+      if (trigger === "sequence_completed" && t?.config.sequenceId && t.config.sequenceId !== data.sequenceId) continue;
       if (await startRun(deps, f, data, `${trigger}:${dedupe}`)) started++;
     }
     return started;
@@ -590,6 +593,17 @@ export async function fireFlows(deps: Deps, orgId: string, trigger: FlowTrigger,
     deps.reportError?.(err, { where: "fireFlows", trigger });
     return 0;
   }
+}
+
+/** Fires CRM/Leads v2 flow triggers cleanly with dedupe protection. */
+export async function fireCrmFlow(
+  deps: Deps,
+  orgId: string,
+  trigger: CrmFlowTrigger,
+  data: Record<string, unknown>,
+  dedupe: string,
+) {
+  return fireFlows(deps, orgId, trigger, data, dedupe);
 }
 
 /** Resumes waits whose time has come and runs left over from a full pass. At most `limit` per call. */

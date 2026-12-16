@@ -12,7 +12,7 @@ const gb = (mb: number) => `${n(Math.round((mb / 1024) * 10) / 10)} GB`;
 
 export interface FreeLimit {
   /** Stable key for tests and React. */
-  key: "domains" | "mailboxes" | "seats" | "dailySends" | "storage" | "agentInboxes" | "automation";
+  key: "domains" | "mailboxes" | "seats" | "dailySends" | "storage" | "agentInboxes" | "automation" | "formSubmissions" | "crmLeads";
   /** The ceiling, in words ("3 people"). */
   value: string;
   /** What it means. */
@@ -27,6 +27,7 @@ const price = (a: Addon) => `${formatPlanPrice(a.priceMonthly)} a month`;
 export function freeLimits(plan: Plan = PLANS.starter, addons: Record<string, Addon> = ADDONS): FreeLimit[] {
   const l = plan.limits;
   const box = addons.mailboxes, dom = addons.domain, send = addons.send_boost, store = addons.storage, agent = addons.agent_inbox;
+  const brand = addons.brand_pack, leads = addons.leads_pack;
   return [
     { key: "domains", value: plural(l.domains, "domain"), label: "The domain you own, for your team's mail", more: `Add another domain for ${price(dom)}` },
     { key: "mailboxes", value: plural(l.mailboxes, "mailbox", "mailboxes"), label: `Real addresses on your domain, plus ${n(l.aliases)} aliases`, more: `Add ${box.unit} for ${price(box)}` },
@@ -34,7 +35,9 @@ export function freeLimits(plan: Plan = PLANS.starter, addons: Record<string, Ad
     { key: "dailySends", value: `${n(l.dailySends)} a day`, label: "Recipients outside Multies you can send to each day", more: `Add ${send.unit} for ${price(send)}` },
     { key: "storage", value: gb(l.storageMb), label: "Storage shared by every mailbox", more: `Add ${store.unit} for ${price(store)}` },
     { key: "agentInboxes", value: plural(l.agentInboxes, "agent inbox", "agent inboxes"), label: `For AI agents through the API and MCP, ${n(l.agentMessagesMonthly)} agent messages a month`, more: `Add another for ${price(agent)}` },
-    { key: "automation", value: `${n(l.automationRunsMonthly)} a month`, label: "Automation runs: mail rules, status rules and reminders", more: null },
+    { key: "automation", value: `${n(l.automationRunsMonthly)} a month`, label: "Automation runs: mail rules, status rules and reminders", more: `Add ${leads.unit} for ${price(leads)}` },
+    { key: "formSubmissions", value: `${n(l.formSubmissionsMonthly)} a month`, label: `Form submissions a month, up to ${n(l.formMaxUploadMb)} MB per upload`, more: `Add ${leads.unit} for ${price(leads)}` },
+    { key: "crmLeads", value: plural(l.crmSequences, "sequence"), label: `Unlimited CRM leads, ${plural(l.crmTemplates, "template")} and ${plural(l.crmTrackedAssets, "tracked asset")}`, more: `Add ${brand.unit} for ${price(brand)}` },
   ];
 }
 

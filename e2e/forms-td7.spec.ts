@@ -46,11 +46,26 @@ async function makeForm(page: Page, name: string) {
 const pro = (page: Page, id: string, body: unknown) => page.request.put(`/api/forms/${id}/pro`, { data: body });
 async function td7On(page: Page) { return !!(await (await page.request.get("/api/config")).json()).formsTd7; }
 
+async function openTd7More(page: Page, formName: string) {
+  const row = page.getByTestId("form-row").filter({ hasText: formName });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  if (await row.getByTestId("td7-more").count()) {
+    await row.getByTestId("td7-more").click();
+  } else {
+    await row.locator('[data-testid^="form-menu-"]').click();
+    await page.getByTestId("td7-more").click();
+  }
+}
+
 test("start from pasted questions, brand with a live preview, save part on a phone and finish from the link", async ({ page, browser }) => {
   await demo(page);
   test.skip(!(await td7On(page)), "FORMS_TD7 is off");
   await page.goto("/app/forms");
   await page.getByRole("button", { name: "New form" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  if (await page.getByTestId("open-classic-form-dialog").count()) {
+    await page.getByTestId("open-classic-form-dialog").click();
+  }
   await page.getByTestId("td7-import").click();
   await page.getByTestId("td7-starter-text").fill("Your name *\nEmail address *\nTeam size: Small | Medium | Large\nAnything else?");
   await expect(page.getByText("4 questions found")).toBeVisible();
@@ -58,9 +73,7 @@ test("start from pasted questions, brand with a live preview, save part on a pho
   await page.getByPlaceholder("Website enquiry").fill("Volunteer signup");
   await axe(page, "new form with starter");
   await page.getByRole("dialog").getByRole("button", { name: /^(Save|Create)/ }).last().click();
-  const row = page.getByTestId("form-row").filter({ hasText: "Volunteer signup" });
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  await row.getByTestId("td7-more").click();
+  await openTd7More(page, "Volunteer signup");
   await page.getByTestId("td7-accent").selectOption("forest");
   await expect(page.getByTestId("td7-preview")).toHaveAttribute("data-brand-accent", "forest");
   await page.getByTestId("td7-save-look").click();
@@ -103,7 +116,7 @@ test("start from pasted questions, brand with a live preview, save part on a pho
   await v.ctx.close(); await v2.ctx.close();
 
   await page.goto("/app/forms");
-  await page.getByTestId("form-row").filter({ hasText: "Volunteer signup" }).getByTestId("td7-more").click();
+  await openTd7More(page, "Volunteer signup");
   await page.getByTestId("td7-tab-analytics").click();
   await expect(page.getByTestId("td7-analytics")).toContainText("Completed");
   await expect(page.getByTestId("td7-analytics")).toContainText("Drop off per question");
@@ -159,7 +172,7 @@ test("settings show loading, error with Retry and offline, at 1280 and 390, ligh
   let fail = true;
   await page.route(`**/api/forms/${f.id}/analytics`, (r) => (fail ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "Something went wrong." } }) }) : r.continue()));
   await page.goto("/app/forms");
-  await page.getByTestId("form-row").filter({ hasText: "States form" }).getByTestId("td7-more").click();
+  await openTd7More(page, "States form");
   await page.getByTestId("td7-tab-analytics").click();
   const retry = page.getByRole("button", { name: /retry|try again/i }).first();
   await expect(retry).toBeVisible({ timeout: 15_000 });
@@ -189,7 +202,7 @@ test("settings show loading, error with Retry and offline, at 1280 and 390, ligh
   const save = page.getByTestId("brand-actions").getByRole("button", { name: /save/i });
   if (await save.count()) await save.first().click();
   await page.goto("/app/forms");
-  await page.getByTestId("form-row").filter({ hasText: "States form" }).getByTestId("td7-more").click();
+  await openTd7More(page, "States form");
   await axe(page, "look forest");
   await shot(page, "look-1280-forest");
 });

@@ -172,9 +172,18 @@ describe("incoming webhooks", () => {
     expect(sent.some((s) => JSON.parse(s.body).type === "incoming_hook.received")).toBe(true);
 
     const contact = await c.post("/api/incoming-hooks", { name: "Leads", action: "contact" });
-    const lead = await hookPost(tokenOf(contact.body.url), JSON.stringify({ email: "Lead@Example.com", first_name: "Lea", last_name: "Ng" }));
+    const contactToken = tokenOf(contact.body.url);
+    const lead = await hookPost(contactToken, JSON.stringify({ email: "Lead@Example.com", first_name: "Lea", last_name: "Ng" }));
     expect(lead.status).toBe(201);
     expect(lead.body.result.type).toBe("contact");
+    const contactId = lead.body.result.id as string;
+
+    // Repeat email upserts cleanly (200, not 409) and merges newly supplied fields without blanking existing ones.
+    const repeat = await hookPost(contactToken, JSON.stringify({ email: "lead@example.com", phone: "+61 400 123 456", notes: "Requested pricing" }));
+    expect(repeat.status).toBe(200);
+    expect(repeat.body.result).toEqual({ type: "contact", id: contactId });
+    const saved = (await c.get(`/api/contacts/${contactId}`)).body.contact;
+    expect(saved).toMatchObject({ id: contactId, email: "lead@example.com", name: "Lea Ng", phone: "+61 400 123 456", notes: "Requested pricing" });
   });
 
   it("works over REST and MCP with an API key", async () => {

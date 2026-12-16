@@ -1,11 +1,5 @@
-import { useEffect, useId, type ReactNode } from "react";
-import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Animated, Easing, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useReduceMotion } from "@/lib/motion";
 import { aurora, colors, liquidSurface, radius as R, scheme, shadow } from "@/theme";
@@ -31,16 +25,29 @@ export function AmbientAurora({
   const stops = aurora[preset];
   const reduce = useReduceMotion();
   const skip = reduce || IS_TEST || Platform.OS === "web";
-  const drift = useSharedValue(skip ? 1 : 0);
+  const [drift] = useState(() => new Animated.Value(skip ? 1 : 0));
 
   useEffect(() => {
-    if (skip) return;
-    drift.set(withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) }));
+    if (skip) {
+      drift.setValue(1);
+      return;
+    }
+    const anim = Animated.timing(drift, {
+      toValue: 1,
+      duration: 520,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [skip, drift]);
 
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: 0.72 + 0.28 * drift.get(),
-  }));
+  const opacity = drift.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.72, 1],
+  });
 
   const glowOp = scheme === "dark" ? 0.24 : 0.11;
   const sideOp = scheme === "dark" ? 0.14 : 0.07;
@@ -49,7 +56,7 @@ export function AmbientAurora({
     <Animated.View
       pointerEvents="none"
       testID={testID ?? `aurora-${preset}`}
-      style={[st.auroraWrap, { height }, animStyle]}
+      style={[st.auroraWrap, { height, opacity }]}
     >
       <Svg width="100%" height={height} preserveAspectRatio="none" viewBox="0 0 400 220">
         <Defs>

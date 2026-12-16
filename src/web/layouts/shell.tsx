@@ -9,10 +9,10 @@ import { navTourId } from "@/shared/tours-r130"; // R130: stable tour targets on
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconBookmark, IconArrowRightLeft, IconLink, IconMegaphone, IconReceipt, IconPlugZap, IconCalendarDays, IconSend, IconUserRoundCheck,
-  IconActivity, IconAgent, IconApprovals, IconAttachment, IconBell, IconBriefcase, IconCalendarClock, IconCalendarPlus, IconChart, IconChats,
+  IconActivity, IconAgent, IconApprovals, IconArchive, IconAttachment, IconBell, IconBriefcase, IconCalendarClock, IconCalendarPlus, IconChart, IconChats,
   IconChevronDown, IconChevronRight, IconClipboardList, IconCompose, IconContacts, IconDashboard, IconDocs, IconFilePlus, IconGlobe, IconHome,
-  IconHelp, IconInbox, IconMessageCircle, IconPlug, IconPlus, IconSearch, IconSettings, IconShield, IconShieldCheck, IconSidebar, IconSliders,
-  IconSquarePlus, IconStar, IconHandshake, IconUserRound, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconUpload, IconVideo, IconWrench, IconZap,
+  IconHelp, IconInbox, IconMessageCircle, IconMore, IconPlug, IconPlus, IconSearch, IconSettings, IconSettings2, IconShield, IconShieldCheck, IconSidebar, IconSliders,
+  IconSquarePlus, IconStar, IconHandshake, IconUserRound, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconTrash, IconUpload, IconVideo, IconWrench, IconZap,
   IconPenLine, type IconComponent,
   IconLayers,
 } from "@/web/components/ui/icon";
@@ -29,6 +29,10 @@ import { sectionBadge, withoutHidden } from "@/shared/nav-menu"; // R121
 import { openCustomiseMenu } from "@/web/lib/customise-menu"; // R121
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { retryFailedLoads } from "@/web/lib/load-errors-t1g"; // F13b (MB-320)
+import { useDialogs } from "@/web/components/ui/confirm";
+import { useMe } from "@/web/lib/queries";
+import { showError } from "@/web/lib/show-error";
+import { toast } from "sonner";
 import { tr, tl } from "@/web/i18n"; // R104
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -118,6 +122,9 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
   const loc = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { confirm, dialogs } = useDialogs();
+  const meRole = useMe().data?.organization?.role;
+  const isAdmin = meRole === "owner" || meRole === "admin";
   const spacesOn = section.id === "home" || section.id === "tasks" || section.id === "chat" || section.id === "docs";
   const projects = useQuery({
     queryKey: ["projects"], enabled: section.id === "tasks" || spacesOn || layout.favourites.some((f) => f.kind === "project"), staleTime: 30_000,
@@ -132,6 +139,36 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
   const folded = (id: string) => layout.folded.includes(id);
   const fold = (id: string) => setLayout({ folded: folded(id) ? layout.folded.filter((x) => x !== id) : [...layout.folded, id] });
   const open = (p: ShellProject) => (p.counts.todo ?? 0) + (p.counts.doing ?? 0);
+  const archiveProject = async (p: ShellProject) => {
+    try {
+      await api.patch(`/projects/${p.id}`, { archived: true });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["projects"] }),
+        qc.invalidateQueries({ queryKey: ["tasks"] }),
+        qc.invalidateQueries({ queryKey: ["spaces"] }),
+        qc.invalidateQueries({ queryKey: ["spaces-nav"] }),
+      ]);
+      toast.success(`Archived ${p.name}`);
+      if (openProject === p.id) navigate("/app/tasks");
+    } catch (e) { showError(e as Error); }
+  };
+  const removeProject = async (p: ShellProject) => {
+    const n = (p.counts.todo ?? 0) + (p.counts.doing ?? 0) + (p.counts.done ?? 0);
+    const detail = n > 0 ? `This deletes "${p.name}" and its ${n} ${n === 1 ? "task" : "tasks"}.` : `This deletes the empty project "${p.name}".`;
+    if (!(await confirm({ title: `Delete ${p.name}?`, description: detail, confirmLabel: "Delete project", tone: "danger" }))) return;
+    try {
+      await api.del(`/projects/${p.id}`);
+      if (isFavourite(layout, "project", p.id)) toggleFavourite({ kind: "project", id: p.id, label: p.name, to: `/app/tasks?project=${encodeURIComponent(p.id)}` });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["projects"] }),
+        qc.invalidateQueries({ queryKey: ["tasks"] }),
+        qc.invalidateQueries({ queryKey: ["spaces"] }),
+        qc.invalidateQueries({ queryKey: ["spaces-nav"] }),
+      ]);
+      toast.success(`Deleted ${p.name}`);
+      if (openProject === p.id) navigate("/app/tasks");
+    } catch (e) { showError(e as Error); }
+  };
   const here = pageFor(loc.pathname);
 
   const heading = (id: string, label: string, action?: ReactNode) => (
@@ -166,7 +203,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
             const Icon = NAV_ICONS[p.icon];
             const on = here?.page.to === p.to && !(p.to === "/app/tasks" && openProject);
             return (
-              <NavLink key={p.to} to={p.to} end={p.end} data-tour={navTourId(p.to)} aria-current={on ? "page" : undefined}
+              <NavLink key={p.to} to={p.to} end={p.end || p.to === "/app/contacts"} data-tour={navTourId(p.to)} aria-current={on ? "page" : undefined}
                 className={cn(row, on ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
                 <Icon filled={on} className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{tl("nav", p.label)}</span>
@@ -222,6 +259,16 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
                     )}>
                     <IconStar filled={fav} className="h-3.5 w-3.5" aria-hidden />
                   </button>
+                  <Menu align="end" label={`${p.name} options`} trigger={
+                    <button type="button" aria-label={`${p.name} options`} data-testid={`sidebar-project-menu-${p.id}`}
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded text-subtle opacity-0 pointer-events-none hover:text-fg group-hover/row:opacity-100 group-hover/row:pointer-events-auto group-focus-within/row:opacity-100 group-focus-within/row:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto">
+                      <IconMore className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  }>
+                    <MenuItem icon={<IconSettings2 className="h-4 w-4" />} onSelect={() => navigate(`/app/tasks?project=${encodeURIComponent(p.id)}&editProject=1`)}>Project settings</MenuItem>
+                    <MenuItem icon={<IconArchive className="h-4 w-4" />} onSelect={() => void archiveProject(p)}>Archive project</MenuItem>
+                    {isAdmin && <MenuItem danger icon={<IconTrash className="h-4 w-4" />} onSelect={() => void removeProject(p)}>Delete project</MenuItem>}
+                  </Menu>
                 </div>
               );
             })}
@@ -284,6 +331,7 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
       </nav>
       )}
       {footer}
+      {dialogs}
     </div>
   );
 }

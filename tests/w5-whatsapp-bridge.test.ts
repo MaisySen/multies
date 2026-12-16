@@ -10,7 +10,7 @@ import { Client, makeTestApp } from "./helpers";
 // @ts-expect-error ESM sidecar helper tested directly
 import { createEncryptedAuthStore, decryptAuthState, deriveBridgeKey, encryptAuthState } from "../deploy/whatsapp-bridge/src/crypto-store.mjs";
 // @ts-expect-error ESM sidecar server tested directly
-import { createBridgeServer } from "../deploy/whatsapp-bridge/src/server.mjs";
+import { createBridgeServer, extractMessagePayload, pickChatJid } from "../deploy/whatsapp-bridge/src/server.mjs";
 
 describe("Wave 5 WA-2: Opt-In Linked-Device Bridge, Lease Fencing, Group Chats & Anti-Ban", () => {
   let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -208,6 +208,87 @@ describe("Wave 5 WA-2: Opt-In Linked-Device Bridge, Lease Fencing, Group Chats &
       const disc = await mc.post(`/api/channels/${channelId}/disconnect`, {});
       expect(disc.status).toBe(200);
       expect(disc.body.channel.status).toBe("disconnected");
+    } finally {
+      await srv.closeAllSessions?.();
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts wrapped Baileys message envelopes, ignores status@broadcast, preserves history origin, auto-reprovisions on 404, and keeps linked-device window open", async () => {
+    expect(pickChatJid({ remoteJid: "status@broadcast" })).toBe("");
+    expect(pickChatJid({ remoteJid: "123456@lid", remoteJidAlt: "61412345678:1@s.whatsapp.net" })).toBe("61412345678@s.whatsapp.net");
+    expect(extractMessagePayload({ message: { ephemeralMessage: { message: { viewOnceMessageV2: { message: { imageMessage: { caption: "Receipt" } } } } } } })).toEqual({ kind: "image", text: "Receipt" });
+    expect(extractMessagePayload({ message: { audioMessage: { ptt: true } } })).toEqual({ kind: "audio", text: "[Voice message]" });
+    expect(extractMessagePayload({ message: { protocolMessage: { type: 0 } } })).toBeNull();
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-reprov-"));
+    const srv = createBridgeServer({
+      skipBaileys: true,
+      env: { BRIDGE_ADMIN_SECRET: "admin-super-secret-32-chars-minimum!", BRIDGE_AUTH_DIR: dir, SKIP_BAILEYS: "1" },
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const addr = srv.address() as { port: number };
+      const bridgeUrl = `http://127.0.0.1:${addr.port}`;
+      const managed = await makeTestApp({
+        APP_URL: "https://multies.test",
+        FEATURES: "CHAT_CHANNELS",
+        WHATSAPP_BRIDGE_CONFIG: JSON.stringify({ url: bridgeUrl, secret: "admin-super-secret-32-chars-minimum!" }),
+      }, { fetch: globalThis.fetch });
+      const mc = new Client(managed.app);
+      await mc.signup("reprov@acme.io", "Reprov", "Acme");
+
+      const conn = await mc.post("/api/channels/bridge/connect", { name: "Office Phone" });
+      expect(conn.status).toBe(201);
+      const channelId = conn.body.channel.id as string;
+
+      // Simulate free-tier container restart by clearing in-memory sessions on bridge
+      await srv.closeAllSessions?.();
+
+      // Polling /qr auto-reprovisions the missing session cleanly
+      const qr = await mc.get(`/api/channels/bridge/${channelId}/qr`);
+      expect(qr.status).toBe(200);
+      expect(qr.body.channelId).toBe(channelId);
+
+      // Simulate history sync webhook with old timestamp (48h ago) via valid HMAC
+      const secretRow = await managed.deps.db.query.msgChannels.findFirst({
+        where: (t, { eq: eqFn }) => eqFn(t.id, channelId),
+      });
+      expect(secretRow?.bridgeSecretEnc).toBeTruthy();
+      const { decryptSecret } = await import("@/server/lib/crypto");
+      const plainSecret = await decryptSecret(managed.deps.config.appSecret, secretRow!.bridgeSecretEnc!);
+      const oldTs = new Date(Date.now() - 48 * 3_600_000).toISOString();
+      const histBody = JSON.stringify({
+        channelId,
+        leaseEpoch: 1,
+        healthStatus: "connected",
+        handle: "+61400111222",
+        messages: [{
+          externalId: "hist-1",
+          from: "61499000111@s.whatsapp.net",
+          contactName: "Nina Client",
+          direction: "in",
+          origin: "history",
+          kind: "text",
+          text: "Synced from WhatsApp history",
+          timestamp: oldTs,
+        }],
+      });
+      const sig = `sha256=${await hmacSha256Hex(plainSecret, histBody)}`;
+      const wh = await managed.app.request("/api/webhooks/whatsapp-bridge", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-multies-bridge-signature": sig },
+        body: histBody,
+      });
+      expect(wh.status).toBe(200);
+
+      const list = await mc.get("/api/channels/conversations");
+      expect(list.body.data).toHaveLength(1);
+      expect(list.body.data[0].unreadCount).toBe(0);
+      const detail = await mc.get(`/api/channels/conversations/${list.body.data[0].id}`);
+      expect(detail.body.window.open).toBe(true);
+      expect(detail.body.messages[0].origin).toBe("history");
     } finally {
       await srv.closeAllSessions?.();
       await new Promise<void>((resolve) => srv.close(() => resolve()));

@@ -37,7 +37,7 @@ function Section({ title, icon, items, empty, tone, testId }: { title: string; i
       <div className="hairline-b flex items-center gap-2 px-4 py-3">
         <span className={cn("text-subtle [&_svg]:h-4 [&_svg]:w-4", tone === "danger" && items.length > 0 && "text-bad")}>{icon}</span>
         <h2 className="text-[14px] font-semibold text-fg">{title}</h2>
-        {items.length > 0 && <span className={cn("ml-auto rounded-full px-2 py-0.5 text-[11.5px] font-medium", tone === "danger" ? "bg-bad/10 text-bad" : "bg-brand/10 text-brand-hover")}>{items.length}</span>}
+        {items.length > 0 && <span className={cn("ml-auto rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums", tone === "danger" ? "bg-bad/10 text-bad" : "bg-brand/10 text-brand-hover")}>{items.length}</span>}
       </div>
       {items.length ? (
         <ul className="divide-y divide-line">
@@ -63,7 +63,7 @@ function Section({ title, icon, items, empty, tone, testId }: { title: string; i
 function Stat({ to, icon: Glyph, tint, value, label, sub, testId, action, className, wide }: { className?: string; to: string; icon: IconComponent; tint: string; value: ReactNode; label: string; sub?: ReactNode; testId: string; action?: ReactNode; wide?: boolean }) {
   const shown = typeof value === "number" ? formatCount(value) : value;
   return (
-    <div className={cn("elev-1 pressable relative flex min-w-0 flex-col rounded-[var(--radius-r14)] bg-surface p-4 transition-shadow duration-200 hover:shadow-[var(--shadow-e2)] max-sm:p-3", wide && "max-lg:flex-row max-lg:items-center max-lg:gap-3", className)} data-testid={testId}>
+    <div className={cn("elev-1 pressable relative flex min-w-0 flex-col rounded-[var(--radius-r14)] bg-surface p-4 transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-e2)] max-sm:p-3", wide && "max-lg:flex-row max-lg:items-center max-lg:gap-3", className)} data-testid={testId}>
       <Link to={to} className="absolute inset-0 rounded-[var(--radius-r14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" aria-label={`${label}: ${typeof shown === "string" ? shown : ""}`} />
       <div className={cn("flex items-start justify-between gap-2", wide && "max-lg:contents")}>
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[var(--radius-r10)] text-white max-sm:h-7 max-sm:w-7 max-sm:rounded-full" style={{ background: tint }} aria-hidden><Glyph size={18} filled /></span>

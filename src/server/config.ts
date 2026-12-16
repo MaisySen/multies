@@ -80,6 +80,8 @@ export interface AppConfig {
   askTd1?: boolean;
   /** TD10: CRM_TD10 (CRM suggestions from mail, shortcut switch and CRM keys, saved analyses). Off unless set; off = today exactly. */
   crmTd10?: boolean;
+  /** CRM Leads v2: phone-first leads, dedupe, assignment, consent ledger, sequences and tracked content (CRM_LEADS_V2 or FEATURES). */
+  crmLeadsV2?: boolean;
   /** TD9: PORTAL_TD9 (client portal access per area, live project view, private comments). Needs CLIENT_PORTAL. Off unless set; off = R120 exactly. */
   portalTd9?: boolean;
   /** VID1: VIDEO_REC_VID1 (an owner or admin saves a video of the whole call on their own device; nothing uploaded). Off unless set; off = today exactly. */
@@ -136,6 +138,8 @@ export interface AppConfig {
   formsTd2?: boolean;
   /** TD7 Forms pro B: brand kit, close date, response cap, password, save and resume, analytics, AI draft and import (FORMS_TD7=on). Off unless set. */
   formsTd7?: boolean;
+  /** Forms v2: 36 block types, logic graph, post-submit actions, webhooks with retry, PDF export and multiplayer builder (FORMS_V2 or FEATURES). */
+  formsV2?: boolean;
   /** R112: anonymous reporting channel (Forms > Reports) and data requests (Settings > Data requests) (REPORTING_R112=on). Off unless set. */
   reporting?: boolean;
   /** R93: more workspaces (ids, slugs or names, comma separated) kept out of Forms plus; vv8k is always out. */
@@ -485,6 +489,7 @@ const EnvSchema = z.object({
   FORMS_PLUS_R93: z.string().optional(), // R93
   FORMS_TD2: z.string().optional(), // TD2
   FORMS_TD7: z.string().optional(), // TD7
+  FORMS_V2: z.string().optional(), // Forms v2
   REPORTING_R112: z.string().optional(), // R112
   FORMS_PLUS_EXCLUDE: z.string().optional(), // R93
   SHIELD_DIFFICULTY: z.string().optional(),
@@ -547,6 +552,7 @@ const EnvSchema = z.object({
   ASK_R110: z.string().optional(),
   ASK_TD1: z.string().optional(), // TD1
   CRM_TD10: z.string().optional(), // TD10
+  CRM_LEADS_V2: z.string().optional(), // CRM Leads v2
   PORTAL_TD9: z.string().optional(), // TD9
   VIDEO_REC_VID1: z.string().optional(), // VID1
   VIDEO_REC_VID2: z.string().optional(), // VID2
@@ -934,6 +940,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     askR110: ["1", "true", "on"].includes(String(env.ASK_R110 ?? "").toLowerCase()), // R110
     askTd1: ["1", "true", "on"].includes(String(env.ASK_TD1 ?? "").toLowerCase()), // TD1
     crmTd10: ["1", "true", "on"].includes(String(env.CRM_TD10 ?? "").toLowerCase()), // TD10
+    crmLeadsV2: flagOn(env.CRM_LEADS_V2, "CRM_LEADS_V2", env.FEATURES),
     portalTd9: ["1", "true", "on"].includes(String(env.PORTAL_TD9 ?? "").toLowerCase()), // TD9
     videoRecVid1: flagOn(env.VIDEO_REC_VID1, "VIDEO_REC_VID1", env.FEATURES), // VID1
     videoRecVid2: flagOn(env.VIDEO_REC_VID2, "VIDEO_REC_VID2", env.FEATURES), // VID2 (its own var or FEATURES)
@@ -962,6 +969,7 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     formsPlus: env.FORMS_PLUS_R93 === "true" || env.FORMS_PLUS_R93 === "1", // R93
     formsTd2: ["1", "true", "on"].includes(String(env.FORMS_TD2 ?? "").toLowerCase()), // TD2
     formsTd7: ["1", "true", "on"].includes(String(env.FORMS_TD7 ?? "").toLowerCase()), // TD7
+    formsV2: flagOn(env.FORMS_V2, "FORMS_V2", env.FEATURES),
     reporting: ["1", "true", "on"].includes(String(env.REPORTING_R112 ?? "").toLowerCase()), // R112
     formsPlusExclude: env.FORMS_PLUS_EXCLUDE ?? "", // R93
     shieldDifficulty: env.SHIELD_DIFFICULTY && /^\d{1,2}$/.test(env.SHIELD_DIFFICULTY) ? Math.min(22, Number(env.SHIELD_DIFFICULTY)) : 14,

@@ -69,6 +69,10 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-files-doc-rules", label: "Document rules", to: "/app/files?view=docs&rules=1", icon: IconAttachment, keywords: ["sort documents", "tag bills", "auto file"], flag: "docInbox" }, // R102
   { id: "p-goals", label: "Goals", to: "/app/goals", icon: IconTarget, keywords: ["okr", "objectives"] },
   { id: "p-contacts", label: "Contacts", to: "/app/contacts", icon: IconContacts, keywords: ["crm", "people", "companies", "customers"] },
+  { id: "p-leads", label: "Lead inbox", to: "/app/leads", icon: IconInbox, keywords: ["leads", "inbox", "crm", "whatsapp", "phone", "dialer", "dedupe"], flag: "crmLeadsV2" },
+  { id: "p-lead-sequences", label: "Lead sequences", to: "/app/leads/sequences", icon: IconZap, keywords: ["sequences", "cadence", "follow up", "actions", "leads"], flag: "crmLeadsV2" },
+  { id: "p-lead-team", label: "Team lead performance", to: "/app/leads/team", icon: IconChart, keywords: ["speed to lead", "revenue", "funnel", "leaderboard", "territory", "leads"], flag: "crmLeadsV2" },
+  { id: "p-content-library", label: "Sales content library", to: "/app/contacts/content", icon: IconDocs, keywords: ["templates", "tracked pdf", "brochure", "micro pages", "content", "leads"], flag: "crmLeadsV2" },
   { id: "p-staff", label: "Staff", to: "/app/contacts/staff", icon: IconContacts, keywords: ["staff directory", "employees", "team members", "colleagues", "skills"], flag: "peopleR126" }, // R126
   { id: "p-org-chart", label: "Org chart", to: "/app/contacts/staff?view=org", icon: IconContacts, keywords: ["org chart", "managers", "reports to", "hierarchy"], flag: "peopleR126" }, // R126
   { id: "p-staff-away", label: "Who is away", to: "/app/contacts/staff?view=away", icon: IconContacts, keywords: ["leave", "time off", "days off", "away", "holidays"], flag: "peopleR126" }, // R126

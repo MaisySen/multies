@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import Animated, { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, Segmented } from "@/components/ui";
 import { AmbientAurora, GlassSurface } from "@/components/aurora";
@@ -9,7 +8,6 @@ import { TabSwipeHost } from "@/components/tab-swipe";
 import { AnimatedCheck, MotionSheet, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
 
 type TaskSection = { title: string; data: Task[] };
-const AnimatedSectionList = Animated.createAnimatedComponent(SectionList) as unknown as typeof SectionList<Task, TaskSection>;
 import { NotificationBell } from "@/components/notification-bell";
 import { Sheet } from "@/components/mpar3-ui";
 import { TaskActions, type TaskActionField } from "@/components/task-actions";
@@ -42,7 +40,6 @@ import { kv } from "@/lib/kv";
 import { findMobileDuplicateTasks } from "@/lib/task-dedup";
 import { loadLastQuery, normaliseQuery, QUERY_SUGGESTIONS, queryErrorText, saveLastQuery, toggleTerm } from "@/lib/task-query";
 import { haptic, success, tick, warning } from "@/lib/haptics";
-import { useReduceMotion } from "@/lib/motion";
 import { tr } from "@/i18n";
 import type { Priority, TaskQuery, TaskStatus } from "@/api/types";
 import { colors, font, radius, shadow, space, TOUCH } from "@/theme";
@@ -716,10 +713,10 @@ export default function TasksScreen() {
           </ScrollView>
         </View>
       ) : groupedSections ? (
-        <AnimatedSectionList
+        <SectionList<Task, TaskSection>
           sections={groupedSections}
           keyExtractor={(t: Task) => t.id}
-          {...(collapse.scrollProps as Record<string, unknown>)}
+          {...collapse.jsScrollProps}
           ListHeaderComponent={listHeader}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}
           contentContainerStyle={{ paddingBottom: dockClearance }}
@@ -1053,13 +1050,10 @@ function TaskRow({
 }) {
   const done = item.status === "done";
   const due = dueLabel(item.due);
-  const reduce = useReduceMotion();
-  const skipLayout = reduce || process.env.NODE_ENV === "test";
   const prioInfo = PRIORITIES.find((p) => p.id === item.priority);
 
   return (
-    <Animated.View
-      layout={skipLayout ? undefined : LinearTransition.springify().damping(24).stiffness(260)}
+    <View
       style={[st.rowWrap, st.rowMain, selected && { backgroundColor: colors.brandSoft }]}
     >
       {selectMode ? (
@@ -1132,7 +1126,7 @@ function TaskRow({
           </View>
         ) : null}
       </View>
-    </Animated.View>
+    </View>
   );
 }
 

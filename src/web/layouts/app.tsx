@@ -13,6 +13,7 @@ import { AppearanceControl } from "@/web/components/theme";
 import { Avatar, Kbd } from "@/web/components/ui/misc";
 import { UpdatePill } from "@/web/components/update-pill"; // R32
 import { PaletteHost } from "@/web/components/palette-host"; // R31: the menu itself loads on demand
+import { useMaisyPreferences } from "@/web/maisy/preferences";
 import { AiSidecarHost } from "@/web/components/ai-sidecar-host"; // Wave K1: lazy Cmd+J AI sidecar
 import { ChecklistRing, openGetStarted, openToursList, toursKey, useToursMe, useTourStore } from "@/web/components/tours-r130-entry"; // R130
 const ToursHost = lazyPage(() => import("@/web/components/tours-r130"), "ToursHost", { quiet: true });
@@ -27,6 +28,7 @@ import { watchKeyboardInset } from "@/web/lib/keyboard-inset"; // R49 mobile web
 const CallDockHost = lazyPage(() => import("@/web/pages/app/work/call-r23"), "CallDockHost", { quiet: true });
 const Onboarding = lazyPage(() => import("@/web/pages/app/onboarding"), "Onboarding");
 const TimerChip = lazyPage(() => import("@/web/components/timer-chip"), "TimerChip", { quiet: true });
+const MaisySettings = lazyPage(() => import("@/web/maisy/settings"), "MaisySettings", { quiet: true });
 const CustomiseMenuHost = lazyPage(() => import("@/web/components/nav-p2-r121"), "CustomiseMenuHost", { quiet: true });
 const MoreSheet = lazyPage(() => import("@/web/components/nav-p2-r121"), "MoreSheet", { quiet: true });
 const DesktopShellPanels = lazyPage(() => import("./desktop-shell-r79"), "DesktopShellPanels", { quiet: true });
@@ -47,7 +49,7 @@ import { scopeOf, setOfflineScope } from "@/web/lib/offline-lists"; // R33
 import { OfflineBanner } from "@/web/components/offline-banner-r32"; // R32
 const ImpersonationBanner = lazyPage(() => import("@/web/components/impersonation-banner"), "ImpersonationBanner", { quiet: true }); // OPS1 impersonation
 const AnnouncementBanner = lazyPage(() => import("@/web/components/announcement-banner"), "AnnouncementBanner", { quiet: true }); // OPS1 announcements
-import { useAnnounceWorkspace, WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-banner-r58"; // R58 (MB-245)
+import { useAnnounceWorkspace, useBehindWorkspace, WorkspaceSwitchedBanner } from "@/web/components/workspace-switched-banner-r58"; // R58 (MB-245)
 import { workspaceTabs } from "@/web/lib/workspace-tabs-r58"; // R58 (MB-245)
 const PendingInviteBanner = lazyPage(() => import("@/web/components/pending-invite-banner-r39"), "PendingInviteBanner", { quiet: true }); // R39 (MB-202)
 const PrivateInboxNotice = lazyPage(() => import("@/web/components/mailbox-privacy-priv1a"), "PrivateInboxNotice", { quiet: true }); // PRIV1a (MB-366)
@@ -108,7 +110,7 @@ const nav: NavItem[] = [
   { to: "/app/templates", label: "Project templates", icon: IconTemplate, group: "work" },
   { to: "/app/automations", label: "Automations", icon: IconZap, group: "work" },
   { to: "/app/mail", label: "Mail", icon: IconInbox, group: "mail" },
-  { to: "/app/inbox", label: "Shared inbox", icon: IconChats, group: "mail" },
+  { to: "/app/inbox", label: "Shared", icon: IconChats, group: "mail" },
   { to: "/app/mailboxes", label: "Mailboxes", icon: IconTeam, group: "mail" },
   { to: "/app/domains", label: "Domains", icon: IconGlobe, group: "mail" },
   { to: "/app/deliverability", label: "Deliverability", icon: IconShieldCheck, group: "mail" },
@@ -135,8 +137,9 @@ const withTools = (items: NavItem[], files = false): NavItem[] => items.flatMap(
 
 /** The booking page sits under Meetings when the server has scheduling switched on. */
 /** TD6: One inbox sits above Notifications in the phone drawer while INBOX_TD6 is on. */
-const withOneInbox = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/notifications" ? [{ to: ONE_INBOX_PATH, label: "One inbox", icon: IconLayers, group: "work" as const }, n] : [n])) : items);
+const withOneInbox = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/notifications" ? [{ to: ONE_INBOX_PATH, label: "Inbox", icon: IconLayers, group: "work" as const }, n] : [n])) : items);
 const withWorkspaceAi = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/agents" ? [{ to: "/app/ai", label: "Workspace AI", icon: IconAgent, group: "work" as const }, n] : [n])) : items);
+const withCrmLeads = (on: boolean, items: NavItem[]): NavItem[] => (on ? items.flatMap((n) => (n.to === "/app/contacts" ? [n, { to: "/app/leads", label: "Leads", icon: IconTodo, group: "work" as const }, { to: "/app/leads/sequences", label: "Follow-Ups", icon: IconZap, group: "work" as const }, { to: "/app/contacts/content", label: "Sales Content", icon: IconDocs, group: "work" as const }, { to: "/app/leads/team", label: "Revenue KPI", icon: IconChart, group: "work" as const }] : [n])) : items);
 const withScheduling: NavItem[] = nav.flatMap((n) => (n.to === "/app/meetings" ? [n, { to: "/app/scheduling", label: "Booking page", icon: IconCalendarClock, group: "work" as const }] : [n]));
 
 const DRAWER_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -302,6 +305,11 @@ export function AppLayout() {
   // PRIV1b (P52): only once this person's account answers, and only their own copies (another person's are dropped).
   const heldOwner = me.data ? scopeOf(me.data) : null;
   const heldOwnerKey = heldOwner ? `${heldOwner.userId}|${heldOwner.orgId}` : "";
+  const behind = useBehindWorkspace();
+  const maisyAllowed = import.meta.env.VITE_MAISY !== "0" && !!config.data?.askR110 && !!me.data?.organization
+    && !behind && !me.data.session?.impersonation && !me.data.mfa?.blocked && !signingOut;
+  const { prefs: maisy, update: updateMaisy } = useMaisyPreferences(maisyAllowed ? heldOwnerKey : "");
+  const [maisySettingsFor, setMaisySettingsFor] = useState("");
   useEffect(() => {
     if (!heldOwnerKey) return;
     const [userId, orgId] = heldOwnerKey.split("|");
@@ -443,7 +451,8 @@ export function AppLayout() {
   if (firstInvite && me.data.onboarding?.workspace && !skipInvite) return <Suspense fallback={<AppSkeleton />}><JoinInvitePrompt invite={firstInvite} onSkip={() => setSkipInvite(true)} /></Suspense>;
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
-  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname);
+  const isFormStudio = /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
+  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
 
   const signOut = async (redirectTo = "/login") => {
     if (signingOutRef.current) return;
@@ -468,6 +477,7 @@ export function AppLayout() {
           <div className="px-1.5 pb-1.5 pt-0.5"><AppearanceControl className="w-full [&>button]:flex-1 [&>button]:justify-center" /></div>
           <MenuItem icon={<IconUserCog />} onSelect={() => navigate("/app/settings/account")}>{tr("shell.account_and_security")}</MenuItem>
           <MenuItem icon={<IconSettings />} onSelect={() => navigate("/app/settings")}>{tr("shell.workspace_settings")}</MenuItem>
+          {maisyAllowed && <MenuItem icon={<IconSparkle />} data-testid="menu-maisy" onSelect={() => setMaisySettingsFor(heldOwnerKey)}>Maisy companion</MenuItem>}
           <MenuItem icon={<IconKeyboard />} onSelect={openShortcutsSheet}>{tr("common.keyboard_shortcuts")}</MenuItem>
           {tours.on && <MenuItem icon={<IconFlag />} onSelect={resumeChecklist}>{tr("common.get_started")}</MenuItem>}{/* R130 */}
           {tours.on && <MenuItem icon={<IconMapPin />} onSelect={openToursList}>{tr("shell.tours")}</MenuItem>}
@@ -485,7 +495,7 @@ export function AppLayout() {
   // R79: the desktop shell: icon rail, a resizable sidebar for the open section (Cmd or Ctrl + backslash folds it),
   // and a top bar with breadcrumbs, search, Create and View. Tablets and phones keep their own bars (R46).
   const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && !!sitesUse.data?.inUse, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
-    helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices, workspaceAi: !!config.data?.askR110 || !!config.data?.teamaiTd8 };
+    helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices, workspaceAi: !!config.data?.askR110 || !!config.data?.teamaiTd8, crmLeadsV2: !!config.data?.crmLeadsV2 };
   const sections = visibleSections(navFlags);
   const section = sectionFor(loc.pathname, sections);
   const navCounts: NavCounts = {
@@ -530,7 +540,7 @@ export function AppLayout() {
         <Suspense fallback={null}><MoreSheet sections={sections} counts={navCounts} active={section.id} canPost={navFlags.social} onNavigate={() => setDrawer(false)} /></Suspense>
       ) : (
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))]" aria-label={tr("shell.app")}>
-        {navGroups(withWorkspaceAi(navFlags.workspaceAi, withOneInbox(!!config.data?.inboxTd6, ([...((config.data?.tools ? (x: NavItem[]) => withTools(x, !!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus) : (x: NavItem[]) => x)(config.data?.scheduling ? withScheduling : nav)), ...(me.data?.user.platformAdmin ? [{ to: "/console", label: "Operator", icon: IconShield, end: false, group: "admin" as const }] : [])] as NavItem[])))).map(({ group, items }, gi) => (
+        {navGroups(withCrmLeads(navFlags.crmLeadsV2, withWorkspaceAi(navFlags.workspaceAi, withOneInbox(!!config.data?.inboxTd6, ([...((config.data?.tools ? (x: NavItem[]) => withTools(x, !!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus) : (x: NavItem[]) => x)(config.data?.scheduling ? withScheduling : nav)), ...(me.data?.user.platformAdmin ? [{ to: "/console", label: "Operator", icon: IconShield, end: false, group: "admin" as const }] : [])] as NavItem[]))))).map(({ group, items }, gi) => (
           <div key={group} className={cn(gi > 0 && "pt-4 max-lg:pt-5")}>
           <div data-testid="nav-group" className="px-2.5 pb-1 text-[11.5px] font-semibold text-subtle max-lg:pb-1.5 max-lg:text-[12px] max-lg:uppercase max-lg:tracking-[0.05em]">{tl("nav", GROUP_LABEL[group])}</div>
           {/* R46 mobile: on a phone each group is one rounded card, like the system settings lists. */}
@@ -597,7 +607,7 @@ export function AppLayout() {
             <Suspense fallback={null}><AnnouncementBanner announcement={announcement} role={me.data?.organization?.role} /></Suspense>
           </div>
         )}
-        {desktop && (
+        {desktop && !isFormStudio && (
           <header className="@container hairline-b flex h-12 shrink-0 items-center gap-3 px-4" data-desktop-topbar>
             <Breadcrumbs projectName={projectName} />
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
@@ -632,7 +642,7 @@ export function AppLayout() {
             </div>
           </header>
         )}
-        {!desktop && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
+        {!desktop && !isFormStudio && <header className="sticky top-0 z-20 flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 glass hairline-b pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] lg:hidden" data-topbar>
           {/* R46 mobile: phones get the tab bar (More opens the menu); a tablet keeps the menu button here. */}
           <button type="button" className="hidden h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover transition-colors hover:bg-hover md:grid" onClick={() => setDrawer(true)} aria-label={tr("shell.open_navigation")}><IconMenu className="h-[22px] w-[22px]" /></button>
           <div className="min-w-0"><WorkspaceSwitcher current={organization} variant="chip" compact={!!barTitle} /></div>
@@ -670,12 +680,16 @@ export function AppLayout() {
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
         {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}
-        <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", fullViewport ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
+        <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", isFormStudio ? "h-dvh overflow-hidden bg-surface" : fullViewport ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
           {fullViewport ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
         </main>
-        <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />
+        {!isFormStudio && <PhoneTabBar mailUnread={mailUnread} moreOpen={drawer} onMore={() => setDrawer((d) => !d)} p2={!!config.data?.navP2} chatUnread={chatUnread.data?.total ?? 0} fourth={layout.fourthTab} />}
         <PaletteHost onSignOut={() => void signOut()} />
-        <AiSidecarHost enabled={!!config.data?.askR110} />
+        <AiSidecarHost key={heldOwnerKey} enabled={!!config.data?.askR110}
+          companion={maisyAllowed && maisy.enabled ? { prefs: maisy, unread: unreadNotes.data, approvals: approvals.data?.length } : undefined} />
+        {maisyAllowed && heldOwnerKey && maisySettingsFor === heldOwnerKey && (
+          <Suspense fallback={null}><MaisySettings prefs={maisy} update={updateMaisy} onClose={() => setMaisySettingsFor("")} /></Suspense>
+        )}
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
@@ -695,14 +709,14 @@ export function AppLayout() {
       {!!me.data.session?.impersonation && <Suspense fallback={null}><ImpersonationBanner /></Suspense>}{/* OPS1 impersonation: fixed at the very top while an operator views as this person */}
       <BrandTokens orgId={organization?.id} />
       {createPortal(content, mainHost)}
-      {desktop && createPortal(desktopSidebar, sidebarHost)}
+      {desktop && !isFormStudio && createPortal(desktopSidebar, sidebarHost)}
       {/* R79 (MB-278): the first Tab stop jumps past the navigation to the page. */}
       <a href="#main" data-testid="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.skip_to_content")}</a>
       {/* R82F (MB-282): the second Tab stop opens Create (it sat 24 stops in, behind the rail and the sidebar). */}
-      {desktop && <a href="#create" data-testid="skip-create" onClick={(e) => { e.preventDefault(); const b = document.querySelector<HTMLElement>("[data-testid=create-menu]"); b?.focus(); b?.click(); }}
+      {desktop && !isFormStudio && <a href="#create" data-testid="skip-create" onClick={(e) => { e.preventDefault(); const b = document.querySelector<HTMLElement>("[data-testid=create-menu]"); b?.focus(); b?.click(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-bg">{tr("shell.create_something")}</a>}
-      {desktop ? (<>
+      {desktop && !isFormStudio ? (<>
         <IconRail sections={sections} active={section.id} counts={navCounts} footer={accountButton} />
         <Suspense fallback={<div className="flex min-w-0 flex-1">
           {!sidebarHidden && <aside aria-label={tr("common.sidebar")} className="glass-sidebar w-[248px] shrink-0">{sidebarSlot}</aside>}

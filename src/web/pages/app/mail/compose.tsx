@@ -328,7 +328,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
               <RemindSelect value={remindDays} onChange={setRemindDays} />
               <SavedRepliesButton draft={d} bodyRef={bodyRef} onApply={applySnippet} />
               <button type="button" onClick={() => void insertAvailability()} data-testid="compose-availability-btn" title="Insert calendar availability"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:px-2.5">
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-2.5">
                 <IconCalendarDays className="h-3.5 w-3.5 max-sm:h-4 max-sm:w-4" aria-hidden />
                 <span className="max-sm:hidden">Availability</span>
               </button>

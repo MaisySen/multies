@@ -25,7 +25,7 @@ test("shell (R79): sections in the rail, with Shared inbox in the Mail section",
   await expect(rail.getByTestId("rail-workspace")).toBeVisible();
   await page.goto("/app/inbox"); // R121: Mailboxes moved to Settings, Mail setup (P2); Shared inbox is the Mail section's own page
   const nav = page.getByTestId("context-sidebar");
-  await expect(nav.getByRole("link", { name: "Shared inbox" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /^Shared( inbox)?$/ })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Team inbox" })).toHaveCount(0);
 });
 

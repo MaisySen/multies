@@ -16,6 +16,24 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: "2026-12-15-forms-studio-v2",
+    date: "2026-12-15",
+    title: "Forms Studio with live coediting, logic graph and embeds",
+    body: "Build forms with 36 block types, Cinema themes, a visual logic graph and a live simulator that uses zero quota. Edit drafts together in real time, share across six website embed modes and trigger quotes, invoices, signing or client portals on submit.",
+  },
+  {
+    id: "2026-12-15-lead-crm-and-power-dialer",
+    date: "2026-12-15",
+    title: "Lead inbox, follow up sequences and tracked brochures",
+    body: "Capture phone first leads with automatic deduplication, duty routing and multi channel follow up sequences that pause on reply. Share tracked brochures with page dwell alerts, approve one tap AI drafts and work through 50 leads in the power dialer on web and phone.",
+  },
+  {
+    id: "2026-12-15-revenue-center-and-growth-packs",
+    date: "2026-12-15",
+    title: "Revenue command center, growth packs and project cleanup",
+    body: "Track speed to lead, source to revenue funnels and field visit routes in the Revenue Command Center. Add the new White label and Forms Pro or Leads and Scale packs, pick the one click A$15 growth preset and archive or delete empty projects cleanly.",
+  },
+  {
     id: "2026-12-05-ios-app-store-live",
     date: "2026-12-05",
     title: "Multies for iPhone is live on the App Store",
@@ -70,28 +88,10 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     body: "Docs, Chat, Calendar settings, Compose, Contacts and deals, Meetings and calls, Drive and Files, the social composer, Home widgets and Get started now follow your language. Names and words people typed stay as they wrote them.",
   },
   {
-    id: "2026-11-03-languages-polish",
-    date: "2026-11-03",
-    title: "More of Multies in Nepali and Hindi",
-    body: "Mail folders and tabs, task views, filters and due dates, the calendar and notifications now follow your language. The cookie notice speaks your language and never covers the language switch, and Read aloud says plainly when a device has no voice.",
-  },
-  {
     id: "2026-11-03-nepali-hindi",
     date: "2026-11-03",
     title: "Multies in Nepali and Hindi",
     body: "Pick English, नेपाली or हिन्दी in Settings, Appearance and the app changes straight away, with dates and numbers written the way your language writes them. Sign in pages follow your browser's language, and workspace admins can suggest a better wording.",
-  },
-  {
-    id: "2026-11-03-phone-parity",
-    date: "2026-11-03",
-    title: "Everything on your phone, and the iPhone app",
-    body: "Every action from a computer is now in reach on a phone: row actions show without hovering, docs keep less used actions under More, and the task list can be sorted. Saved call videos show their length, and anyone can download Multies for iPhone from the home page.",
-  },
-  {
-    id: "2026-11-03-translate-read-aloud",
-    date: "2026-11-03",
-    title: "Translate and read aloud",
-    body: "Translate a mail, a doc or a chat message into English, Nepali, Hindi and nine more languages, then switch back to the original with one tap. Read aloud uses your device's own voices, with pause, stop and speed.",
   },
   {
     id: "2026-10-28-whats-new",

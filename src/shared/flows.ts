@@ -4,8 +4,22 @@
  * server runs it (services/suite/flows.ts); the web draws it (pages/app/automations).
  */
 
-export const FLOW_TRIGGERS = ["manual", "task_created", "status_changed", "form_submitted", "booking_made", "page_changed", "feed_item"] as const;
+export const FLOW_TRIGGERS = [
+  "manual",
+  "task_created",
+  "status_changed",
+  "form_submitted",
+  "booking_made",
+  "page_changed",
+  "feed_item",
+  "lead_received",
+  "lead_escalated",
+  "content_viewed",
+  "sequence_completed",
+] as const;
 export type FlowTrigger = (typeof FLOW_TRIGGERS)[number];
+export const CRM_FLOW_TRIGGERS = ["lead_received", "lead_escalated", "content_viewed", "sequence_completed"] as const;
+export type CrmFlowTrigger = (typeof CRM_FLOW_TRIGGERS)[number];
 
 export const FLOW_ACTIONS = ["create_task", "notify", "post_to_channel", "send_webhook", "run_app_action", "add_to_digest", "set_status", "set_priority", "add_label"] as const;
 export type FlowAction = (typeof FLOW_ACTIONS)[number];
@@ -46,6 +60,8 @@ export const STEP_BACKOFF_MS = [60_000, 5 * 60_000] as const;
 export const TRIGGER_LABEL: Record<FlowTrigger, string> = {
   manual: "When I run it", task_created: "When a task is made", status_changed: "When a task changes status",
   form_submitted: "When a form is sent", booking_made: "When someone books a time", page_changed: "When a web page changes", feed_item: "When a feed has a new item",
+  lead_received: "When a new lead arrives", lead_escalated: "When an uncontacted lead escalates",
+  content_viewed: "When a lead views a tracked file", sequence_completed: "When a follow-up sequence finishes",
 };
 export const ACTION_LABEL: Record<FlowAction, string> = {
   create_task: "Make a task", notify: "Notify people", post_to_channel: "Post in a channel", send_webhook: "Send to a webhook",
@@ -62,6 +78,10 @@ export const TRIGGER_FIELDS: Record<FlowTrigger, { key: string; label: string }[
   booking_made: [{ key: "title", label: "Booking" }, { key: "name", label: "Guest name" }, { key: "email", label: "Guest email" }, { key: "start", label: "Starts" }, { key: "link", label: "Booking link" }],
   page_changed: [{ key: "url", label: "Page address" }, { key: "added", label: "Text added" }, { key: "removed", label: "Text removed" }, { key: "summary", label: "Change summary" }],
   feed_item: [{ key: "title", label: "Item title" }, { key: "link", label: "Item link" }, { key: "summary", label: "Item summary" }, { key: "feed", label: "Feed name" }, { key: "published", label: "Published" }],
+  lead_received: [{ key: "name", label: "Lead name" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" }, { key: "source", label: "Lead source" }, { key: "contactId", label: "Contact id" }, { key: "ownerUserId", label: "Owner id" }, { key: "link", label: "Lead link" }],
+  lead_escalated: [{ key: "name", label: "Lead name" }, { key: "phone", label: "Phone" }, { key: "source", label: "Lead source" }, { key: "waitingMinutes", label: "Minutes waiting" }, { key: "previousOwnerId", label: "Previous owner id" }, { key: "ownerUserId", label: "New owner id" }, { key: "link", label: "Lead link" }],
+  content_viewed: [{ key: "name", label: "Lead name" }, { key: "assetTitle", label: "File or page title" }, { key: "assetId", label: "Asset id" }, { key: "viewCount", label: "View count" }, { key: "dwellSeconds", label: "Seconds viewed" }, { key: "ownerUserId", label: "Owner id" }, { key: "link", label: "Lead link" }],
+  sequence_completed: [{ key: "name", label: "Lead name" }, { key: "sequenceName", label: "Sequence name" }, { key: "sequenceId", label: "Sequence id" }, { key: "ownerUserId", label: "Owner id" }, { key: "link", label: "Lead link" }],
 };
 
 // ---------- Conditions ----------
@@ -295,6 +315,13 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
     graph: { nodes: [node("t", "trigger", { trigger: "status_changed" }, 0), node("c1", "condition", { match: "all", rules: [{ field: "trigger.category", op: "equals", value: "done" }] }, 140),
       node("a1", "action", { action: "send_webhook" }, 280, -140), node("a2", "action", { action: "notify", to: "admins", message: "The webhook for {trigger.ref} failed." }, 420, 0)],
       edges: [edge("t", "c1"), edge("c1", "a1", "yes"), edge("a1", "a2", "error")] } },
+  { key: "lead_content_viewed_alert", name: "Alert rep when lead views tracked file", description: "Notify the assigned rep right away when a lead opens a tracked file or page.", trigger: "content_viewed",
+    graph: { nodes: [node("t", "trigger", { trigger: "content_viewed" }, 0), node("a1", "action", { action: "notify", to: "assignee", message: "{trigger.name} viewed {trigger.assetTitle} ({trigger.viewCount} views)." }, 140)],
+      edges: [edge("t", "a1")] } },
+  { key: "lead_escalated_followup", name: "Follow up on escalated uncontacted lead", description: "Make an urgent follow-up task and alert admins when a lead escalates without a reply.", trigger: "lead_escalated",
+    graph: { nodes: [node("t", "trigger", { trigger: "lead_escalated" }, 0), node("a1", "action", { action: "create_task", priority: "urgent", title: "Follow up escalated lead: {trigger.name}", notes: "Source: {trigger.source}. Waiting {trigger.waitingMinutes} min. {trigger.link}" }, 140),
+      node("a2", "action", { action: "notify", to: "admins", message: "Escalated lead: {trigger.name} waiting {trigger.waitingMinutes} min." }, 280)],
+      edges: [edge("t", "a1"), edge("a1", "a2")] } },
 ];
 
 export function emptyGraph(trigger: FlowTrigger = "manual"): FlowGraph {

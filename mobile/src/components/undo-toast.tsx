@@ -1,6 +1,5 @@
-import { useEffect } from "react";
-import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Animated, Text, View } from "react-native";
 import { SPRINGS, useReduceMotion } from "@/lib/motion";
 import { UNDO_WINDOW_MS, type PendingAction } from "@/lib/swipe";
 import { SpringPressable } from "./motion";
@@ -10,34 +9,42 @@ import { colors, radius, shadow, space } from "@/theme";
 export function UndoToast({ pending, onUndo, bottom = space.lg + 82 }: { pending: PendingAction | null; onUndo: (key: string) => void; bottom?: number }) {
   const reduce = useReduceMotion();
   const skip = reduce || process.env.NODE_ENV === "test";
-  const progress = useSharedValue(1);
-  const ty = useSharedValue(skip ? 0 : 18);
-  const opacity = useSharedValue(skip ? 1 : 0);
+  const [progress] = useState(() => new Animated.Value(1));
+  const [ty] = useState(() => new Animated.Value(skip ? 0 : 18));
+  const [opacity] = useState(() => new Animated.Value(skip ? 1 : 0));
 
   useEffect(() => {
     if (!pending) return;
     AccessibilityInfo.announceForAccessibility?.(`${pending.label}. Undo is available.`);
     if (skip) {
-      progress.value = 1;
-      ty.value = 0;
-      opacity.value = 1;
+      progress.setValue(1);
+      ty.setValue(0);
+      opacity.setValue(1);
       return;
     }
-    ty.value = 18;
-    opacity.value = 0;
-    progress.value = 1;
-    opacity.value = withTiming(1, { duration: 160 });
-    ty.value = withSpring(0, SPRINGS.snappy);
-    progress.value = withTiming(0, { duration: UNDO_WINDOW_MS });
+    ty.setValue(18);
+    opacity.setValue(0);
+    progress.setValue(1);
+    const enter = Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.spring(ty, { toValue: 0, ...SPRINGS.snappy, useNativeDriver: true }),
+    ]);
+    const bar = Animated.timing(progress, { toValue: 0, duration: UNDO_WINDOW_MS, useNativeDriver: false });
+    enter.start();
+    bar.start();
+    return () => {
+      enter.stop();
+      bar.stop();
+    };
   }, [pending, skip, progress, ty, opacity]);
 
-  const wrapStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: ty.value }],
-  }));
-  const barStyle = useAnimatedStyle(() => ({
-    width: `${Math.max(0, Math.min(100, progress.value * 100))}%`,
-  }));
+  const wrapStyle = {
+    opacity,
+    transform: [{ translateY: ty }],
+  };
+  const barStyle = {
+    width: progress.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"], extrapolate: "clamp" }),
+  };
 
   if (!pending) return null;
 
