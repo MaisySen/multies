@@ -89,6 +89,17 @@ const refusedFor = (d: Deps) => {
   if (!limiter) { limiter = new RateLimiter(RATE_LIMITS.handoff, 60_000); refused.set(d, limiter); }
   return limiter;
 };
+/**
+ * A join that fails on the database is "try again" for Mnet control (503), never a refusal it would show the person
+ * (Addendum 3, item 10). Refusals and bad requests keep their own answers.
+ */
+async function joining<T>(d: Deps, run: () => Promise<T>): Promise<T> {
+  try { return await run(); } catch (err) {
+    if (err instanceof HttpError) throw err;
+    d.reportError?.(err, { where: "mnet.join" });
+    throw new HttpError(503, "mnet_unavailable", "Mnet cannot add devices right now. Try again in a moment.");
+  }
+}
 // Browser calls made with a Multies session (the Allow page steps, approved devices, the Devices page): limited per
 // person when a signed session cookie is present, so many people behind one office address can each join; without one
 // they fall back to the address. Native and service calls keep their own keys.
@@ -170,8 +181,8 @@ export function mnetRoutes() {
   r.delete("/devices/:id", async (c) => c.json(await revokeMnet(c.var.deps, c.req.raw.headers, c.req.param("id"))));
 
   // Mnet control only (service secret, checked above).
-  r.post("/service/exchange", async (c) => c.json(await serviceExchange(c.var.deps, await body(c, mnetServiceExchange))));
-  r.post("/service/redeem", async (c) => c.json(await serviceRedeem(c.var.deps, await body(c, mnetServiceRedeem))));
+  r.post("/service/exchange", async (c) => c.json(await joining(c.var.deps, async () => serviceExchange(c.var.deps, await body(c, mnetServiceExchange)))));
+  r.post("/service/redeem", async (c) => c.json(await joining(c.var.deps, async () => serviceRedeem(c.var.deps, await body(c, mnetServiceRedeem)))));
   r.post("/service/check", async (c) => c.json(await serviceCheck(c.var.deps, (await body(c, mnetServiceIds, 65_536)).enrollmentIds)));
   r.post("/service/left", async (c) => c.json(await serviceLeft(c.var.deps, (await body(c, mnetServiceIds, 65_536)).enrollmentIds)));
   r.get("/service/state", async (c) => {

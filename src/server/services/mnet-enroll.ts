@@ -79,8 +79,9 @@ async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) =>
       consume(id),
     ]);
   } catch (err) {
+    // A database failure, not a refusal: the route answers 503 so control says "try again", and nothing was consumed.
     d.reportError?.(err, { where: "mnet.enroll" });
-    throw denied();
+    throw new HttpError(503, "mnet_unavailable", "Mnet cannot add devices right now. Try again in a moment.");
   }
   const row = await d.db.select({
     enrollmentId: mnetEnrollments.id, userId: mnetEnrollments.userId, userName: users.name, workspaceId: mnetEnrollments.workspaceId,
