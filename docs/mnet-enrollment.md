@@ -14,10 +14,10 @@ holds a Multies credential.
   answers 404, `POST /api/mnet/add-codes` answers 404 and a sign in link that asks
   to enroll is refused. The desktop device list keeps working.
 - `MNET_CONTROL_URL` is Mnet control's https base URL. Multies reads device online
-  state from it and sends removal notices to it. Without it new joins and add codes
-  are refused like without the secret. Devices that joined earlier still list
-  (with no online state) and can be removed, and control's own check about once a
-  minute still removes devices.
+  state from it and sends removal notices to it. Without it new joins, add codes
+  and the Devices page are refused like without the secret. Devices that joined
+  earlier keep working and can still be removed, and control's own check about once
+  a minute still removes devices.
 - Mnet is offered to chosen workspaces only, through the workspace scoped feature
   flag `mnetEnroll` ("Mnet: add devices" in the operator console). It is off for
   every workspace unless `MNET_ENROLL` is set, and operators turn it on for one
@@ -208,8 +208,10 @@ the database. Control drops them at its next check, within about a minute:
 npx wrangler d1 execute mymail-au --remote --command "UPDATE mnet_enrollments SET status = 'removed', removed_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000, removed_by = 'operator' WHERE workspace_id = '<workspace id>' AND status = 'active'"
 ```
 
-Only operators change the flag, in the operator console (the ops admin role for one
-workspace, the owner role for everyone). A workspace's own owner or admin cannot.
+Only operators change the flag, in the operator console (Operations admin or Owner
+for one workspace, Owner for everyone). A workspace's own owner or admin cannot.
+The database route above writes no audit row and sends control no notice; control
+drops the devices at its next check.
 
 ## Devices page API (browser session)
 
@@ -337,7 +339,8 @@ working on its own.
    ```
 
 6. Turn Mnet on for the first workspace, in the operator console at
-   `https://multies.si/console`, signed in with the ops admin or owner role:
+   `https://multies.si/console`, signed in with two-step sign in as an Operations
+   admin or Owner (the console's operator roles):
    1. Workspaces, find the workspace (for example Fintex) and open it.
    2. Open the Flags tab and choose Show: All flags.
    3. In the row "Mnet: add devices", choose Turn on.

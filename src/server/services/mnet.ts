@@ -198,7 +198,8 @@ export async function decideMnet(d: Deps, headers: Headers, id: string, allow: b
   const row = await d.db.select().from(mnetDevices).where(and(eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId))).get();
   if (!row) throw denied();
   await eligible(d, s.userId, row.workspaceId, s.id, row.capability === "enroll");
-  if (row.capability === "enroll") await requireEnrollWorkspace(d, row.workspaceId);
+  // Allowing needs the workspace turned on; declining never does (it only sends the device back).
+  if (allow && row.capability === "enroll") await requireEnrollWorkspace(d, row.workspaceId);
   const code = randomToken();
   const changed = await d.db.update(mnetDevices).set({ status: allow ? "approved" : "declined", codeHash: allow ? await hash(code) : null }).where(and(
     eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId), eq(mnetDevices.sessionId, s.id),

@@ -104,6 +104,8 @@ describe("Mnet for chosen workspaces", () => {
     expect((await service("exchange", { ...binding, code: allowed.body.code, verifier, workspaceId: pilot.workspaceId })).status).toBe(403);
     expect((await service("redeem", { code: spare, deviceKey: await hash("key late"), deviceName: "Late phone", platform: "android" })).status).toBe(403);
     expect((await pilot.c.post(`/api/mnet/authorizations/${pending.body.id}/decision`, { decision: "allow" })).status).toBe(403);
+    // Declining still works: it only sends the device back.
+    expect((await pilot.c.post(`/api/mnet/authorizations/${pending.body.id}/decision`, { decision: "decline" })).body).toMatchObject({ declined: true });
     expect((await pilot.c.post("/api/mnet/add-codes", { workspaceId: pilot.workspaceId })).status).toBe(403);
     expect((await pilot.c.get(`/api/mnet/workspace-devices?workspaceId=${pilot.workspaceId}`)).status).toBe(403);
     // The device that joined is still allowed, still reported left, and can still be removed.
@@ -148,6 +150,9 @@ describe("Mnet for chosen workspaces", () => {
     expect(JSON.stringify(listed.body)).toContain("\"scope\":\"workspace\"");
     expect(JSON.stringify(listed.body)).toContain("\"runtime\":true");
     expect(FLAG_MEMO_MS).toBe(60_000);
+    // The workspace's Flags tab offers it as changeable (not set at deploy, not platform only).
+    const row = ((await ops.get(`/api/console/flags/workspaces/${owner.workspaceId}?q=mnetEnroll`)).body.items as { key: string; blocked: string | null }[]).find((r) => r.key === "mnetEnroll");
+    expect(row).toMatchObject({ key: "mnetEnroll", blocked: null });
   });
 });
 
