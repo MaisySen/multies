@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconCalendarDays, IconClose, IconInfo, IconMinus, IconSend, IconTrash, IconUndo, IconWarning } from "@/web/components/ui/icon";
 import { computeAvailability, type BusyCalendarItem } from "@/shared/availability";
@@ -241,7 +242,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
     }
   };
 
-  return (
+  const dialog = (
     <div role="dialog" aria-label={tr("compose.new_message")} className={cn(
       "fixed z-50 flex flex-col border border-line-strong bg-elevated shadow-pop animate-pop-in",
       "inset-0 sm:inset-auto sm:bottom-0 sm:right-6 sm:w-[560px] sm:rounded-t-xl",
@@ -339,6 +340,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
       )}
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
