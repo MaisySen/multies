@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Input } from "@/web/components/ui/input";
 import { Avatar, Card, PageHeader } from "@/web/components/ui/misc";
 import { IconCamera, IconLaptop, IconPlus, IconSearch, IconShield, IconSmartphone, IconDevices, type IconComponent } from "@/web/components/ui/icon";
-import { DevicesArt } from "@/web/components/illustrations";
+import { B, Frame } from "@/web/components/illustrations";
 import { ApiError } from "@/web/lib/api";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { NotFound } from "@/web/pages/not-found";
@@ -256,4 +256,23 @@ function DevicesEmpty({ workspaceName, onAdd }: { workspaceName: string; onAdd: 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+/**
+ * A laptop and a phone joined by a dotted line, for a workspace with no devices yet. It lives here, not with the other
+ * pictures, so pages that load the shared illustrations (My Work) do not carry it.
+ */
+function DevicesArt() {
+  return (
+    <Frame label="A laptop and a phone joined together">
+      <rect x="14" y="24" width="56" height="38" rx="6" fill={B} opacity="0.12" />
+      <rect x="14" y="24" width="56" height="38" rx="6" fill="none" stroke={B} strokeWidth="3" />
+      <path d="M6 70h72" fill="none" stroke={B} strokeWidth="3.5" strokeLinecap="round" />
+      <rect x="84" y="20" width="26" height="48" rx="6" fill={B} />
+      <rect x="93" y="25" width="8" height="2.5" rx="1.25" fill="var(--color-surface, #fff)" />
+      <path d="M72 44h9" fill="none" stroke={B} strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 6" />
+      <circle cx="97" cy="46" r="7" fill="var(--color-surface, #fff)" />
+      <path d="M93.5 46l2.5 2.5 4.5-5" fill="none" stroke={B} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </Frame>
+  );
 }

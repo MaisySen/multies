@@ -4,9 +4,10 @@
  * opacity on top of whatever surface sits behind.
  */
 // R36: drawn in currentColor inside a text-brand frame, so every drawing follows the app's brand token in light and dark.
-const B = "currentColor";
+/** Exported with Frame for pictures that live beside their own lazily loaded page (Mnet Devices). */
+export const B = "currentColor";
 
-function Frame({ children, label }: { children: React.ReactNode; label: string }) {
+export function Frame({ children, label }: { children: React.ReactNode; label: string }) {
   return (
     <svg width="120" height="96" viewBox="0 0 120 96" role="img" aria-label={label} className="mx-auto text-brand">
       <ellipse cx="60" cy="86" rx="38" ry="5" fill={B} opacity="0.08" />
@@ -196,22 +197,6 @@ export function GlobeArt() {
       <path d="M30 44h56M58 16c-9 8-13 18-13 28s4 20 13 28c9-8 13-18 13-28s-4-20-13-28z" fill="none" stroke={B} strokeWidth="3" strokeLinejoin="round" opacity="0.7" />
       <circle cx="84" cy="66" r="10" fill={B} />
       <path d="M79.5 66l3 3 5.5-6" fill="none" stroke="var(--color-surface, #fff)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </Frame>
-  );
-}
-
-/** Mnet for Multies: a laptop and a phone joined by a dotted line, for a workspace with no devices yet. */
-export function DevicesArt() {
-  return (
-    <Frame label="A laptop and a phone joined together">
-      <rect x="14" y="24" width="56" height="38" rx="6" fill={B} opacity="0.12" />
-      <rect x="14" y="24" width="56" height="38" rx="6" fill="none" stroke={B} strokeWidth="3" />
-      <path d="M6 70h72" fill="none" stroke={B} strokeWidth="3.5" strokeLinecap="round" />
-      <rect x="84" y="20" width="26" height="48" rx="6" fill={B} />
-      <rect x="93" y="25" width="8" height="2.5" rx="1.25" fill="var(--color-surface, #fff)" />
-      <path d="M72 44h9" fill="none" stroke={B} strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 6" />
-      <circle cx="97" cy="46" r="7" fill="var(--color-surface, #fff)" />
-      <path d="M93.5 46l2.5 2.5 4.5-5" fill="none" stroke={B} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     </Frame>
   );
 }
