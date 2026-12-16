@@ -1,7 +1,7 @@
-import { and, eq, gt, isNull, sql, getTableColumns, type SQLWrapper } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql, getTableColumns, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import type { Deps } from "../context";
-import { mnetDevices, members, organizations, sessions, users } from "../db/schema";
+import { mnetDevices, mnetEnrollments, members, organizations, sessions, users } from "../db/schema";
 import { randomToken, toB64 } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
 import { authHeaders } from "../lib/host-cookie";
@@ -149,10 +149,27 @@ export async function mnetLaunchInfo(d: Deps, headers: Headers, request: z.infer
     .where(and(liveEligibility(d, s.userId, organizations.id, s.id, undefined, enroll), turnedOn))
     .orderBy(sql`CASE WHEN ${organizations.id} = ${s.activeOrganizationId ?? ""} THEN 0 ELSE 1 END`, organizations.name, organizations.id).limit(101);
   const user = await d.db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, s.userId)).get();
+  const workspaces = rows.slice(0, 100);
   return {
-    request, email: user!.email, name: user!.name, workspaces: rows.slice(0, 100), truncated: rows.length > 100,
-    capabilities: [request.capability], deviceName: request.deviceName ?? null, inputAuthorized: false,
+    request, email: user!.email, name: user!.name, workspaces, truncated: rows.length > 100,
+    capabilities: [request.capability], deviceName: request.deviceName ?? null,
+    ...(enroll ? { suggestedWorkspaceId: await suggestedWorkspace(d, s.userId, request.deviceKey, workspaces) } : {}),
+    inputAuthorized: false,
   };
+}
+/**
+ * Which offered workspace an enroll launch preselects, so one quick Allow never joins the wrong company's network.
+ * One offered: that one. Several: where this person last enrolled this same device key (any status, so Join again
+ * after a removal goes back to the same place), only if it is still offered; otherwise none and the person picks.
+ * The query is limited to this person's own enrollments, so it never reveals anyone else's.
+ */
+async function suggestedWorkspace(d: Deps, userId: string, deviceKey: string, offered: { id: string }[]): Promise<string | null> {
+  if (offered.length === 1) return offered[0].id;
+  if (!offered.length) return null;
+  const last = await d.db.select({ workspaceId: mnetEnrollments.workspaceId }).from(mnetEnrollments)
+    .where(and(eq(mnetEnrollments.userId, userId), eq(mnetEnrollments.deviceKey, deviceKey)))
+    .orderBy(desc(mnetEnrollments.createdAt), desc(mnetEnrollments.id)).limit(1).get();
+  return last && offered.some((w) => w.id === last.workspaceId) ? last.workspaceId : null;
 }
 export async function prepareMnet(d: Deps, headers: Headers, input: Omit<z.infer<typeof mnetRequest>, "capability"> & { capability?: "list" | "enroll" }): Promise<MnetPrepared> {
   const request = { ...input, capability: input.capability ?? "list" };

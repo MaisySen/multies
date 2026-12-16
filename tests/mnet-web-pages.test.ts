@@ -242,6 +242,7 @@ describe("Allow page for enroll launches", () => {
     expect(h).not.toContain("<select");
     expect(words).toContain("This device will join the Sample Team network in Mnet. People in Sample Team can see it, and nobody can view its screen without your OK.");
     expect(words).toMatch(/Decline Allow$/);
+    expect(/<button[^>]*data-testid="mnet-allow"[^>]*>/.exec(h)![0]).not.toMatch(/\sdisabled=""/); // one workspace: ready, no pick needed
     expect(h).toContain('href="mnet://multies/callback?state=sssssssssssssssssssssssssssssssssssssssssss&amp;error=access_denied"');
     expect(h).not.toContain('data-testid="mnet-device-key"');
     expect(words).not.toMatch(JARGON);
@@ -251,11 +252,35 @@ describe("Allow page for enroll launches", () => {
     expect(text(html(createElement(EnrollApproval, { info: launch({ name: "Sample Person" }) })))).toContain("Signed in as Sample Person (person@example.test)");
   });
 
-  it("several workspaces: a simple list in the order given (last used first), the first chosen", () => {
-    const h = html(createElement(EnrollApproval, { info: launch({ workspaces: [{ id: "w2", name: "Last Used Team" }, { id: "w1", name: "Other Team" }, { id: "w3", name: "Third Team" }] }) }));
-    const radios = [...h.matchAll(/<input type="radio"[^>]*>/g)].map((m) => m[0]);
+  const several = [{ id: "w2", name: "Last Used Team" }, { id: "w1", name: "Other Team" }, { id: "w3", name: "Third Team" }];
+  const radiosOf = (h: string) => [...h.matchAll(/<input type="radio"[^>]*>/g)].map((m) => m[0]);
+  const allowOf = (h: string) => /<button[^>]*data-testid="mnet-allow"[^>]*>/.exec(h)![0];
+
+  it("several workspaces and no suggestion: the list in the order given (current first), none chosen, Allow waits", () => {
+    const h = html(createElement(EnrollApproval, { info: launch({ workspaces: several, suggestedWorkspaceId: null }) }));
+    const radios = radiosOf(h);
     expect(radios.map((r) => /value="([^"]+)"/.exec(r)![1])).toEqual(["w2", "w1", "w3"]);
-    expect(radios.map((r) => r.includes("checked"))).toEqual([true, false, false]);
+    expect(radios.map((r) => r.includes("checked"))).toEqual([false, false, false]);
+    expect(allowOf(h)).toMatch(/\sdisabled=""/);
+    expect(allowOf(h)).toMatch(/aria-describedby="[^"]+-join"/);
+    expect(text(h)).toContain("Choose the workspace this device joins.");
+    expect(text(h)).not.toContain("This device will join");
+  });
+
+  it("several workspaces: the server's suggestion (where this device last joined) is chosen, even when it is not first", () => {
+    const h = html(createElement(EnrollApproval, { info: launch({ workspaces: several, suggestedWorkspaceId: "w1" }) }));
+    expect(radiosOf(h).map((r) => r.includes("checked"))).toEqual([false, true, false]);
+    expect(allowOf(h)).not.toMatch(/\sdisabled=""/);
+    expect(text(h)).toContain("This device will join the Other Team network in Mnet.");
+    // A suggestion that is not in the list chooses nothing.
+    const stale = html(createElement(EnrollApproval, { info: launch({ workspaces: several, suggestedWorkspaceId: "gone" }) }));
+    expect(radiosOf(stale).some((r) => r.includes("checked"))).toBe(false);
+    expect(allowOf(stale)).toMatch(/\sdisabled=""/);
+  });
+
+  it("several workspaces: a plain list with a legend and no network words", () => {
+    const h = html(createElement(EnrollApproval, { info: launch({ workspaces: several, suggestedWorkspaceId: "w2" }) }));
+    expect(radiosOf(h).map((r) => r.includes("checked"))).toEqual([true, false, false]);
     expect(text(h)).toContain("This device will join the Last Used Team network in Mnet.");
     expect(h).toContain("<legend");
     expect(text(h)).not.toMatch(JARGON);

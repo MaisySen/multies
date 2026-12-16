@@ -150,3 +150,73 @@ describe("Mnet for chosen workspaces", () => {
     expect(FLAG_MEMO_MS).toBe(60_000);
   });
 });
+
+describe("the workspace an enroll launch preselects", () => {
+  async function invite(owner: Awaited<ReturnType<typeof person>>, guest: Awaited<ReturnType<typeof person>>, email: string) {
+    const inv = await owner.c.post("/api/team/invites", { email, role: "member" });
+    expect(inv.status).toBe(201);
+    expect((await guest.c.post(`/api/invites/${inv.body.link.split("/invite/")[1]}/accept`)).status).toBe(200);
+  }
+  async function joinWith(p: Awaited<ReturnType<typeof person>>, workspaceId: string, key: string) {
+    const code = (await p.c.post("/api/mnet/add-codes", { workspaceId })).body.code as string;
+    const r = await service("redeem", { code, deviceKey: await hash(key), deviceName: "Phone", platform: "android" });
+    expect(r.status).toBe(200);
+    return r.body.enrollmentId as string;
+  }
+  const launchFor = async (p: Awaited<ReturnType<typeof person>>, key: string) => {
+    const launch = { ...(await phone("suggest")), deviceKey: await hash(key) };
+    const r = await p.c.get(launchQuery(launch));
+    expect(r.status).toBe(200);
+    return r.body as { workspaces: { id: string }[]; suggestedWorkspaceId?: string | null };
+  };
+
+  it("suggests only where this person last joined this device, if still offered, and never from someone else", async () => {
+    const pat = await person("mnet-suggest-pat@example.test", "Pat Person", "Pat Own");
+    const bob = await person("mnet-suggest-bob@example.test", "Bob Boss", "Bob Team");
+    const cara = await person("mnet-suggest-cara@example.test", "Cara Chief", "Cara Team");
+    await invite(bob, pat, "mnet-suggest-pat@example.test");
+    await invite(cara, pat, "mnet-suggest-pat@example.test");
+    for (const w of [pat.workspaceId, bob.workspaceId, cara.workspaceId]) await setFlag(w, true);
+    const current = (await pat.c.get("/api/account/me")).body.organization.id as string;
+
+    // Several offered and no history for this device: the current workspace first, nothing chosen.
+    const fresh = await launchFor(pat, "key phone one");
+    expect(fresh.workspaces).toHaveLength(3);
+    expect(fresh.workspaces[0].id).toBe(current);
+    expect(fresh.suggestedWorkspaceId).toBeNull();
+
+    // Joined Bob's workspace with this device: that one, also after the device was removed (Join again).
+    const inBob = await joinWith(pat, bob.workspaceId, "key phone one");
+    expect((await launchFor(pat, "key phone one")).suggestedWorkspaceId).toBe(bob.workspaceId);
+    expect((await pat.c.del(`/api/mnet/enrollments/${inBob}`)).status).toBe(200);
+    expect((await launchFor(pat, "key phone one")).suggestedWorkspaceId).toBe(bob.workspaceId);
+    // The latest join of the device wins.
+    await joinWith(pat, cara.workspaceId, "key phone one");
+    expect((await launchFor(pat, "key phone one")).suggestedWorkspaceId).toBe(cara.workspaceId);
+    // A workspace no longer offered is not suggested, and nothing else is chosen instead.
+    await setFlag(cara.workspaceId, false);
+    const without = await launchFor(pat, "key phone one");
+    expect(without.workspaces.map((w) => w.id)).not.toContain(cara.workspaceId);
+    expect(without.suggestedWorkspaceId).toBeNull();
+
+    // Someone else's device in a shared workspace never decides for this person.
+    await joinWith(bob, bob.workspaceId, "key bobs phone");
+    expect((await launchFor(pat, "key bobs phone")).suggestedWorkspaceId).toBeNull();
+    // A different device of this person has no history either.
+    expect((await launchFor(pat, "key phone two")).suggestedWorkspaceId).toBeNull();
+  });
+
+  it("chooses the only workspace offered, and sends no suggestion for the desktop list flow", async () => {
+    const solo = await person("mnet-suggest-solo@example.test", "Sol Solo", "Solo Team");
+    const boss = await person("mnet-suggest-boss@example.test", "Bea Boss", "Boss Team");
+    await invite(boss, solo, "mnet-suggest-solo@example.test");
+    await setFlag(boss.workspaceId, true);
+    const only = await launchFor(solo, "key solo");
+    expect(only.workspaces.map((w) => w.id)).toEqual([boss.workspaceId]);
+    expect(only.suggestedWorkspaceId).toBe(boss.workspaceId);
+    const desktop = { redirectUri: "http://127.0.0.1:32145/mnet/callback", deviceKey: await hash("desk"), challenge: await hash(verifier), state: await hash("desk state"), platform: "linux" };
+    const list = await solo.c.get(`/api/mnet/authorize?${new URLSearchParams(desktop)}`);
+    expect(list.status).toBe(200);
+    expect("suggestedWorkspaceId" in list.body).toBe(false);
+  });
+});

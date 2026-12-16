@@ -61,6 +61,12 @@ export interface MnetLaunchInfo {
   capabilities: MnetCapability[];
   /** The trimmed name the device suggested, or null. */
   deviceName: string | null;
+  /**
+   * Enroll launches: the workspace to preselect. The only one offered when there is one; with several, the one where
+   * this person last enrolled this same device, if it is still offered; otherwise null and nothing is preselected (the
+   * person picks one before Allow). Never derived from anyone else's devices.
+   */
+  suggestedWorkspaceId?: string | null;
   inputAuthorized: false;
 }
 

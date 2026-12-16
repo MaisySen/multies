@@ -117,7 +117,10 @@ export function EnrollApproval({ info: d, initialStay = false }: { info: LaunchI
   const [finished, setFinished] = useState<Finished | null>(null);
   const [stayed, setStayed] = useState(initialStay);
   const nameId = useId();
-  const workspaceId = picked || d.workspaces[0]?.id || "";
+  // One workspace: that one. Several: the person's pick, else the server's suggestion (where this device last joined),
+  // else none, and Allow waits for a pick, so one quick tap never joins the wrong company's network.
+  const suggested = d.workspaces.length === 1 ? d.workspaces[0].id : d.workspaces.some((w) => w.id === d.suggestedWorkspaceId) ? (d.suggestedWorkspaceId ?? "") : "";
+  const workspaceId = picked || suggested;
   const workspace = d.workspaces.find((w) => w.id === workspaceId);
   const leave = (f: Finished) => {
     setFinished(f);
@@ -172,8 +175,10 @@ export function EnrollApproval({ info: d, initialStay = false }: { info: LaunchI
           {d.truncated && <p className="mt-2 text-xs text-muted">Only the first 100 workspaces are shown.</p>}
         </fieldset>
       )}
-      <p className="rounded-xl bg-fill/60 p-3.5 text-sm leading-relaxed text-fg" data-testid="mnet-join-sentence">
-        This device will join the {workspace?.name ?? "workspace"} network in Mnet. People in {workspace?.name ?? "the workspace"} can see it, and nobody can view its screen without your OK.
+      <p id={`${nameId}-join`} className="rounded-xl bg-fill/60 p-3.5 text-sm leading-relaxed text-fg" data-testid="mnet-join-sentence">
+        {workspace
+          ? <>This device will join the {workspace.name} network in Mnet. People in {workspace.name} can see it, and nobody can view its screen without your OK.</>
+          : "Choose the workspace this device joins."}
       </p>
       {allow.error && <p role="alert" className="text-sm text-bad">{enrollErrorText(allow.error)}</p>}
       <div className="grid grid-cols-2 gap-3">
@@ -181,7 +186,7 @@ export function EnrollApproval({ info: d, initialStay = false }: { info: LaunchI
           onClick={(e) => { e.preventDefault(); if (!allow.isPending) leave({ kind: "declined", href: declineLink(d.request.redirectUri, d.request.state) }); }}
           aria-disabled={allow.isPending || undefined}
           className={buttonClass("secondary", "lg", cn("w-full", allow.isPending && "pointer-events-none opacity-40"))}>Decline</a>
-        <Button type="submit" size="lg" className="w-full" loading={allow.isPending} data-testid="mnet-allow">Allow</Button>
+        <Button type="submit" size="lg" className="w-full" loading={allow.isPending} disabled={!workspace} aria-describedby={workspace ? undefined : `${nameId}-join`} data-testid="mnet-allow">Allow</Button>
       </div>
     </form>
   </>);

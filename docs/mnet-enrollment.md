@@ -48,6 +48,12 @@ release's data in it and checks this.
 `mnet://multies/callback`. Android accepts only that exact address and only the
 enroll capability. Desktop keeps its loopback rule and may also ask to enroll.
 The person allows on the Multies page (the device name can be edited there).
+Only workspaces with Mnet turned on are offered. With one, it is shown without a
+chooser. With several, the current workspace comes first but nothing is chosen
+unless this person last joined this same device to one of them (the server answers
+it as `suggestedWorkspaceId`, from this person's own enrollments only); otherwise
+Allow waits until the person picks one, so one quick tap never joins the wrong
+company's network.
 Multies returns `mnet://multies/callback?state=..&workspaceId=..&code=..`. The app
 gives the code to Mnet control, which proves the device holds its key and calls
 `POST /api/mnet/service/exchange` with the code, the PKCE verifier and the exact
