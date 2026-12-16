@@ -14,9 +14,15 @@ holds a Multies credential.
   answers 404, `POST /api/mnet/add-codes` answers 404 and a sign in link that asks
   to enroll is refused. The desktop device list keeps working.
 - `MNET_CONTROL_URL` is Mnet control's https base URL. Multies reads device online
-  state from it and sends removal notices to it. Without it the Devices page shows
-  no online state and notices are skipped. Control's own check about once a minute
-  still removes devices.
+  state from it and sends removal notices to it. Without it new joins and add codes
+  are refused like without the secret. Devices that joined earlier still list
+  (with no online state) and can be removed, and control's own check about once a
+  minute still removes devices.
+- Adding devices is on only when `MNET_DEVICE_BRIDGE`, the secret and the control
+  URL are all set. Signed in pages then get `mnetEnroll: true` from `/api/config`
+  (only the boolean, never the secret or the address). The Devices menu entry, the
+  Devices page, its command and Add a device follow `mnetEnroll`, not the bridge
+  switch alone, because production has the bridge on for the older desktop list.
 - Both names count toward the Worker's limit of 128 text bindings.
 
 ## Two ways in
@@ -54,9 +60,11 @@ membership row still exists for a human member who is not disabled. A browser
 session is not needed. The session and its sign in method are checked when the
 person approves or makes an add code.
 
-Guests are workspace members, so a guest can enroll a device and see the
-workspace's devices under these rules, the same as the earlier device list. If
-guests should be kept out, that is a product decision still to make.
+A member whose workspace role is `guest` is refused: guests cannot approve a
+device to join, make add codes, finish a join or see the workspace's devices, and
+a member made a guest loses their devices at control's next check. The same
+statements that check eligibility check the role. The older desktop device list
+keeps its rules, so a guest can still use it.
 
 ## Service routes (Mnet control only)
 
@@ -135,6 +143,10 @@ result is ignored and its failure changes no answer.
 
 ## Devices page API (browser session)
 
+Calls that carry a Multies session (the Allow page steps, approved devices and the
+Devices page) are limited to 20 a minute per person, so many people behind one
+office address can each join. Calls without a session stay limited per address.
+
 - `GET /api/mnet/workspace-devices?workspaceId=..` lists the workspace's devices
   to any eligible member: `{devices: [{id, deviceName, platform, userId,
   userName, mine, online, lastSeen}], canRemoveAll, truncated}`. At most 100 are
@@ -190,5 +202,8 @@ approvals, exchange and replay, wrong bindings, `/token` refusing an enroll
 approval, the service secret, Cookie and Origin refusal, the service budget,
 redeem with reuse and expiry, check after each kind of lost access, 200 ids in one
 check, devices that left, the Devices page permissions, an unreachable control,
-replacement of the same key and the revocation hooks. `tests/mnet-device-bridge.test.ts`
+replacement of the same key and the revocation hooks. `tests/mnet-access.test.ts`
+covers the `mnetEnroll` signal, guests, the per person limit on the Allow page,
+and the hooks for the admin ban, the content report ban, the automatic
+suspension, workspace deletion and account deletion. `tests/mnet-device-bridge.test.ts`
 still covers the desktop list flow unchanged.
