@@ -62,7 +62,7 @@ function WorkspaceDevices({ workspaceId, workspaceName }: { workspaceId: string;
         : devices.isPending ? <DevicesLoading />
         : notEligible ? <NotEligible onRetry={() => void devices.refetch()} />
         : off ? <NotAvailable onRetry={() => void devices.refetch()} />
-        : devices.isError ? <CantReach onRetry={() => void devices.refetch()} busy={devices.isFetching} />
+        : devices.isError ? <CantReach message={problemText(devices.error)} onRetry={() => void devices.refetch()} busy={devices.isFetching} />
         : <DevicesView data={devices.data} workspaceName={workspaceName} query={query} onQuery={setQuery} onAdd={() => setAdding(true)} onRemove={setAsking} />}
       {remove.isError && !removing && <p role="alert" className="mt-4 text-sm text-bad">{problemText(remove.error)}</p>}
       {remove.isSuccess && !removing && remove.variables && <p role="status" className="mt-4 text-sm text-muted">Removed {remove.variables.deviceName}.</p>}
@@ -100,10 +100,11 @@ function DevicesLoading() {
   );
 }
 
-function CantReach({ onRetry, busy }: { onRetry: () => void; busy?: boolean }) {
+/** A failed read: the plan's "Can't reach Multies right now." when Multies did not answer, else the server's sentence. */
+function CantReach({ message = CANT_REACH, onRetry, busy }: { message?: string; onRetry: () => void; busy?: boolean }) {
   return (
     <Card className="flex flex-col items-center px-6 py-12 text-center" role="alert" data-testid="mnet-devices-error">
-      <h2 className="text-[16px] font-semibold">{CANT_REACH}</h2>
+      <h2 className="text-[16px] font-semibold">{message}</h2>
       <Button className="mt-4" variant="secondary" onClick={onRetry} loading={busy}>Try again</Button>
     </Card>
   );
@@ -136,17 +137,20 @@ export function DevicesView({ data, workspaceName, query, onQuery, onAdd, onRemo
   data: MnetWorkspaceDevices; workspaceName: string; query: string; onQuery: (q: string) => void; onAdd: () => void; onRemove: (d: MnetWorkspaceDevice) => void;
 }) {
   if (!data.devices.length) return <DevicesEmpty workspaceName={workspaceName} onAdd={onAdd} />;
-  const groups = groupDevices(filterDevices(data.devices, query));
+  // The search only applies while its box shows, so a filter can never stay on after the list shrinks to 8 or fewer.
+  const searching = showSearch(data.devices.length);
+  const q = searching ? query.trim() : "";
+  const groups = groupDevices(filterDevices(data.devices, q));
   const hasMine = data.devices.some((d) => d.mine);
   return (
     <div className="space-y-6" data-testid="mnet-devices">
-      {showSearch(data.devices.length) && (
+      {searching && (
         <div className="relative max-w-sm">
           <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
           <Input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search devices or people" aria-label="Search devices or people" className="pl-9" data-testid="mnet-devices-search" />
         </div>
       )}
-      {!hasMine && !query.trim() && (
+      {!hasMine && !q && (
         <section aria-labelledby="mnet-yours">
           <h2 id="mnet-yours" className="mb-2 px-1 text-[13px] font-semibold text-muted">Your devices</h2>
           <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
@@ -171,7 +175,7 @@ export function DevicesView({ data, workspaceName, query, onQuery, onAdd, onRemo
           </section>
         );
       })}
-      {!groups.length && <p role="status" className="px-1 text-sm text-muted">{`No devices match "${query.trim()}".`}</p>}
+      {!groups.length && <p role="status" className="px-1 text-sm text-muted">{`No devices match "${q}".`}</p>}
       {data.truncated && <p className="px-1 text-xs text-muted">This list is too long to show in full.</p>}
     </div>
   );
@@ -186,9 +190,9 @@ function DeviceRow({ d, removable, onRemove }: { d: MnetWorkspaceDevice; removab
       <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-fill", away ? "text-subtle" : "text-fg")} aria-hidden><Icon className="h-5 w-5" /></span>
       <div className="min-w-0 flex-1">
         <p className={cn("text-[14px] font-medium [overflow-wrap:anywhere]", away ? "text-muted" : "text-fg")}>{d.deviceName}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted">
+        {/* No separator dot: at large text the line wraps, and a dot left at the start of a line reads as noise. */}
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] text-muted">
           <StatusText status={status} />
-          <span aria-hidden>·</span>
           <span>{platformLabel(d.platform)}</span>
         </p>
       </div>
@@ -201,7 +205,7 @@ function DeviceRow({ d, removable, onRemove }: { d: MnetWorkspaceDevice; removab
 
 function StatusText({ status }: { status: DeviceStatus }) {
   return (
-    <span className="inline-flex items-center gap-1.5" data-status={status.kind}>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-status={status.kind}>
       <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full",
         status.kind === "online" ? "bg-ok" : status.kind === "unknown" ? "border border-line-strong bg-transparent" : "bg-line-strong")} />
       <span className={status.kind === "online" ? "font-medium text-fg" : undefined}>{status.text}</span>

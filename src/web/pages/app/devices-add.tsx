@@ -15,6 +15,11 @@ export interface LiveCode { url: string; code: string; expiresAt: number }
 export const CANT_REACH = "Can't reach Multies right now.";
 
 /** The sentence for a failed request: the plan's words when Multies did not answer, else the server's own sentence. */
+/** True when asking again can help: not when adding devices is off here (404) or not allowed for this person (403). */
+export function canRetry(err: unknown): boolean {
+  return !(err instanceof ApiError && (err.status === 403 || err.status === 404));
+}
+
 export function problemText(err: unknown): string {
   if (isTransientError(err) || !(err instanceof ApiError) || err.status >= 500 || !err.message) return CANT_REACH;
   return err.message;
@@ -118,7 +123,7 @@ export function AddDeviceBody({ status, error, code, now, busy, onNewCode, newCo
             <span className="sr-only">Code expires in {clockWords(clock.left)}</span>
           </p>
         )}
-        {(clock?.expired || status === "error") && (
+        {(clock?.expired || (status === "error" && canRetry(error))) && (
           <Button ref={newCodeRef} onClick={onNewCode} loading={busy} data-testid="mnet-add-new">
             <IconRefresh className="h-4 w-4" aria-hidden />{status === "error" ? "Try again" : "Get a new code"}
           </Button>

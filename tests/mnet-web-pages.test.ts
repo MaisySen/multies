@@ -41,7 +41,7 @@ const view = (data: MnetWorkspaceDevices, query = "") => html(createElement(Devi
 
 const team = [
   dev({ id: "amy-laptop", deviceName: "Amy laptop", platform: "windows", userId: "amy", userName: "Amy Example", online: false, lastSeen: new Date(NOW - 2 * 3_600_000).toISOString() }),
-  dev({ id: "my-old", deviceName: "Old tablet", platform: "android", userId: "me", userName: "Me Example", mine: true, online: false, lastSeen: NOW - 86_400_000 }),
+  dev({ id: "my-old", deviceName: "Old tablet", platform: "android", userId: "me", userName: "Me Example", mine: true, online: false, lastSeen: new Date(NOW - 86_400_000).toISOString() }),
   dev({ id: "zed-phone", deviceName: "Zed phone", platform: "android", userId: "zed", userName: "Zed Example", online: true }),
   dev({ id: "my-phone", deviceName: "My phone", platform: "android", userId: "me", userName: "Me Example", mine: true, online: true }),
   dev({ id: "bo-mac", deviceName: "Bo Mac", platform: "macos", userId: "bo", userName: "Bo Example", online: null }),
@@ -76,7 +76,7 @@ describe("Devices page list", () => {
   });
 
   it("says Status unavailable (not offline) when Mnet could not say, in words beside the dot", () => {
-    const h = view(list([dev({ id: "x", deviceName: "Unknown laptop", platform: "linux", online: null, lastSeen: NOW - 60_000 })]));
+    const h = view(list([dev({ id: "x", deviceName: "Unknown laptop", platform: "linux", online: null, lastSeen: new Date(NOW - 60_000).toISOString() })]));
     const words = text(h);
     expect(words).toContain("Status unavailable");
     expect(words).not.toMatch(/Offline|Last seen/);
@@ -93,6 +93,14 @@ describe("Devices page list", () => {
     const many = Array.from({ length: 9 }, (_, i) => dev({ id: `d${i}`, deviceName: i === 4 ? "Front desk laptop" : `Phone ${i}`, userId: `u${i}`, userName: `Person ${i}` }));
     expect(order(view(list(many), "desk"))).toEqual(["d4"]);
     expect(text(view(list(many), "nothing like it"))).toContain('No devices match "nothing like it"');
+  });
+
+  it("ignores a typed search once the list is 8 or fewer, so no filter is left on with no box to clear it", () => {
+    const eight = Array.from({ length: 8 }, (_, i) => dev({ id: `d${i}`, deviceName: `Phone ${i}`, userId: `u${i}`, userName: `Person ${i}` }));
+    const h = view(list(eight), "Phone 3");
+    expect(h).not.toContain('data-testid="mnet-devices-search"');
+    expect(order(h)).toHaveLength(8);
+    expect(text(h)).not.toContain("No devices match");
   });
 
   it("explains the page with a picture and Add a device when there are no devices", () => {
@@ -146,6 +154,14 @@ describe("Add a device dialog", () => {
     expect(text(h)).toContain("Can't reach Multies right now.");
     expect(text(h)).toContain("Try again");
     expect(problemText(new ApiError(403, "mnet_denied", "Mnet access is unavailable."))).toBe("Mnet access is unavailable.");
+  });
+
+  it("offers no Try again when adding devices is off or not allowed, since asking again cannot help", () => {
+    const off = body(NOW, "error", new ApiError(404, "not_found", "Adding devices with Multies is not available right now."));
+    expect(text(off)).toContain("Adding devices with Multies is not available right now.");
+    expect(off).not.toContain('data-testid="mnet-add-new"');
+    expect(body(NOW, "error", new ApiError(403, "mnet_denied", "Mnet access is unavailable."))).not.toContain('data-testid="mnet-add-new"');
+    expect(body(NOW, "error", new ApiError(429, "rate_limited", "Too many requests."))).toContain('data-testid="mnet-add-new"');
   });
 });
 
@@ -203,6 +219,8 @@ describe("Devices in the menu", () => {
 
 const launch = (over: Partial<MnetLaunchInfo> = {}, request: Partial<MnetLaunchInfo["request"]> = {}): MnetLaunchInfo => ({
   email: "person@example.test",
+  name: "",
+  inputAuthorized: false,
   request: { deviceKey: "k".repeat(43), state: "s".repeat(43), challenge: "c".repeat(43), platform: "android", redirectUri: "mnet://multies/callback", capability: "enroll", deviceName: "Sample phone", ...request },
   workspaces: [{ id: "w1", name: "Sample Team" }],
   truncated: false,
@@ -243,7 +261,7 @@ describe("Allow page for enroll launches", () => {
 
   it("fills a plain device name when Mnet sent none or an unusable one", () => {
     expect(initialDeviceName({ deviceName: null, request: launch().request })).toBe("Sample phone");
-    expect(initialDeviceName({ deviceName: undefined, request: { ...launch().request, deviceName: undefined } })).toBe("Android phone");
+    expect(initialDeviceName({ deviceName: null, request: { ...launch().request, deviceName: undefined } })).toBe("Android phone");
     expect(initialDeviceName({ deviceName: "x".repeat(41), request: { ...launch().request, platform: "windows", deviceName: undefined } })).toBe("Windows PC");
   });
 
@@ -255,7 +273,7 @@ describe("Allow page for enroll launches", () => {
   });
 
   it("keeps the list only approval unchanged: key check, workspace select, Approve device and Cancel", () => {
-    const info = launch({ capabilities: ["list"], deviceName: undefined, workspaces: [{ id: "w1", name: "Sample Team" }] }, { platform: "linux", redirectUri: "http://127.0.0.1:32145/mnet/callback", capability: undefined, deviceName: undefined });
+    const info = launch({ capabilities: ["list"], deviceName: null, workspaces: [{ id: "w1", name: "Sample Team" }] }, { platform: "linux", redirectUri: "http://127.0.0.1:32145/mnet/callback", capability: "list", deviceName: undefined });
     const h = html(createElement(ListApproval, { info }));
     const words = text(h);
     expect(words).toContain("Connect Mnet to Multies");
