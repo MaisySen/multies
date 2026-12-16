@@ -19,20 +19,21 @@
   --ds-text-xl: 20px;   --ds-lh-xl: 28px;
   --ds-text-2xl: 26px;  --ds-lh-2xl: 32px;
   --ds-space-1: 4px; --ds-space-2: 8px; --ds-space-3: 12px; --ds-space-4: 16px; --ds-space-5: 20px; --ds-space-6: 24px; --ds-space-8: 32px;
-  --ds-radius-card: 14px;
+  --ds-radius-card: 16px;
   --ds-radius-control: 10px;
-  --ds-radius-dialog: 18px;
-  --color-bg: #f2f3f5;
-  --color-hover: #eceef1;
-  --color-line: rgb(15 23 42 / 0.075);
-  --color-line-strong: rgb(15 23 42 / 0.15);
-  --ds-card-ring: rgb(15 23 42 / 0.06);
-  --ds-shadow-card: 0 0 0 1px var(--ds-card-ring), 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 12px -6px rgb(15 23 42 / 0.08);
-  --ds-shadow-card-hover: 0 0 0 1px rgb(15 23 42 / 0.08), 0 2px 4px rgb(15 23 42 / 0.05), 0 12px 28px -12px rgb(15 23 42 / 0.18);
-  --ds-shadow-control: 0 0 0 1px rgb(15 23 42 / 0.10), 0 1px 2px rgb(15 23 42 / 0.06);
-  --ds-shadow-primary: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(15 23 42 / 0.16), 0 4px 10px -4px color-mix(in srgb, var(--color-brand) 55%, transparent);
-  --ds-shadow-dialog: 0 0 0 1px rgb(15 23 42 / 0.06), 0 24px 64px -16px rgb(15 23 42 / 0.32), 0 8px 20px -8px rgb(15 23 42 / 0.12);
-  --ds-canvas-glow: radial-gradient(1200px 520px at 50% -180px, color-mix(in srgb, var(--color-brand) 9%, transparent), transparent 70%);
+  --ds-radius-dialog: 20px;
+  --color-bg: #f7f6f2;
+  --color-elevated: #f4f2ec;
+  --color-hover: #f0eee8;
+  --color-line: rgb(17 18 21 / 0.075);
+  --color-line-strong: rgb(17 18 21 / 0.14);
+  --ds-card-ring: rgb(17 18 21 / 0.065);
+  --ds-shadow-card: 0 0 0 1px var(--ds-card-ring), 0 1px 2px rgb(17 18 21 / 0.035), 0 6px 18px -10px rgb(17 18 21 / 0.09);
+  --ds-shadow-card-hover: 0 0 0 1px rgb(17 18 21 / 0.09), 0 2px 4px rgb(17 18 21 / 0.05), 0 14px 28px -12px rgb(17 18 21 / 0.16);
+  --ds-shadow-control: 0 0 0 1px rgb(17 18 21 / 0.09), 0 1px 2px rgb(17 18 21 / 0.05);
+  --ds-shadow-primary: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(17 18 21 / 0.16), 0 4px 10px -4px color-mix(in srgb, var(--color-brand) 52%, transparent);
+  --ds-shadow-dialog: 0 0 0 1px rgb(17 18 21 / 0.07), 0 24px 64px -16px rgb(17 18 21 / 0.28), 0 8px 20px -8px rgb(17 18 21 / 0.10);
+  --ds-canvas-glow: radial-gradient(1200px 520px at 50% -180px, color-mix(in srgb, var(--color-brand) 7%, transparent), transparent 72%);
   --ds-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :root[data-design="des1"][data-theme="dark"] {
@@ -110,26 +111,20 @@
 :root[data-design="des1"] .ds-row:focus-within { background: color-mix(in srgb, var(--color-brand) 6%, transparent); }
 :root[data-design="des1"] [aria-selected="true"].ds-row { background: var(--color-brand-soft); }
 
-/* Rail: the open section sits in a filled brand tile with a small marker, so where you are reads at a glance. */
+/* Rail: the open section sits in a filled brand tile, so where you are reads at a glance without one-sided edge bars. */
 :root[data-design="des1"] [data-testid="icon-rail"] a { transition: color 150ms var(--ds-ease); }
 :root[data-design="des1"] [data-testid="icon-rail"] a[aria-current="page"] > span:first-child {
   background: var(--color-brand); color: var(--color-brand-fg);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 4px 10px -4px color-mix(in srgb, var(--color-brand) 70%, transparent);
 }
-:root[data-design="des1"] [data-testid="icon-rail"] a[aria-current="page"]::before {
-  content: ""; position: absolute; left: -4px; top: 12px; width: 3px; height: 16px; border-radius: 3px; background: var(--color-brand);
-}
 :root[data-design="des1"] [data-testid="icon-rail"] a:not([aria-current="page"]) > span:first-child { border-radius: 10px; }
 
-/* Sidebar: section rows with a tinted active pill and a brand marker, softer group headings. */
+/* Sidebar: section rows with a clean active pill and softer group headings. */
 :root[data-design="des1"] [data-testid="context-sidebar"] a[aria-current="page"] {
   position: relative; background: var(--color-brand-soft); color: var(--color-fg); font-weight: 600;
 }
 :root[data-design="des1"] [data-testid="context-sidebar"] a[aria-current="page"] > svg:first-child { color: var(--color-brand-hover); }
-:root[data-design="des1"] [data-testid="context-sidebar"] a[aria-current="page"]::before {
-  content: ""; position: absolute; left: -6px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--color-brand);
-}
-:root[data-design="des1"] [data-testid="context-sidebar"] a { border-radius: 8px; }
+:root[data-design="des1"] [data-testid="context-sidebar"] a { border-radius: 10px; }
 
 /* Buttons: a raised primary with a soft brand glow, a surface secondary with a hairline ring, one control radius. */
 :root[data-design="des1"] .ds-btn { border-radius: var(--ds-radius-control); }
@@ -224,9 +219,10 @@
 /* Chips and tags: tinted pills with no outline. */
 :root[data-design="des1"] :is([data-testid="chip"], [data-testid="tag-chip"]) { border-color: transparent; border-radius: 999px; }
 
-/* Selected rows: a soft brand wash with an accent edge. */
+/* Selected rows: soft brand wash with a clean subtle ring instead of a one-sided bar. */
 :root[data-design="des1"] #main :is([aria-selected="true"], [data-selected="true"]):not([role="tab"]):not([role="option"]) {
-  background: color-mix(in srgb, var(--color-brand) 9%, var(--color-surface)); box-shadow: inset 3px 0 0 var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 9%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 24%, transparent);
 }
 
 /* Toolbars: search fields sit on a fill instead of a ruled box. */
@@ -299,11 +295,11 @@
 @media (min-width: 1024px) { :root[data-design="des1"] [data-testid="tours-ring"] { height: 30px; min-width: 0; } }
 :root[data-design="des1"] [data-testid="tours-ring"] svg { width: 16px; height: 16px; }
 :root[data-design="des1"] [data-testid="tours-ring"]::after { content: attr(data-done) "/" attr(data-total); font-size: 12px; font-weight: 600; color: var(--color-brand-hover); font-variant-numeric: tabular-nums; }
-/* DES1 v2: tab strips become segmented controls; in page navigation gets a clear current pill. */
-:root[data-design="des1"] #main [role="tablist"] { background: color-mix(in srgb, var(--color-fill) 80%, transparent); border-radius: 12px; padding: 3px; gap: 2px; border-bottom-color: transparent; width: fit-content; max-width: 100%; }
-:root[data-design="des1"] #main [role="tablist"] > [role="tab"] { border-radius: 9px; border-bottom-color: transparent; box-shadow: none; }
-:root[data-design="des1"] #main [role="tablist"] > [role="tab"][aria-selected="true"] { background: var(--color-surface); box-shadow: var(--ds-shadow-control); color: var(--color-fg); }
-:root[data-design="des1"] #main [role="tablist"] > [role="tab"][aria-selected="true"]::after { display: none; }
+/* DES1 v2: tab strips become segmented controls (unless explicitly opting into underline tabs); in page navigation gets a clear current pill. */
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) { background: color-mix(in srgb, var(--color-fill) 80%, transparent); border-radius: 12px; padding: 3px; gap: 2px; border-bottom-color: transparent; width: fit-content; max-width: 100%; }
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) > [role="tab"] { padding-inline: 10px; border-radius: 9px; border-bottom-color: transparent; box-shadow: none; }
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) > [role="tab"][aria-selected="true"] { background: var(--color-surface); box-shadow: var(--ds-shadow-control); color: var(--color-fg); }
+:root[data-design="des1"] #main [role="tablist"]:not([data-tab-style="underline"]) > [role="tab"][aria-selected="true"]::after { display: none; }
 :root[data-design="des1"] #main nav a[aria-current="page"] { background: color-mix(in srgb, var(--color-brand) 13%, var(--color-surface)); color: var(--color-fg); font-weight: 600; border-radius: 10px; }
 
 /* ===== DES1 v3: mail and one inbox rows, board tiles, headers. ===== */
@@ -330,7 +326,10 @@
   :root[data-design="des1"] [data-testid="mail-row"]:hover [data-testid="mail-select"] > span { opacity: 1; }
   :root[data-design="des1"] [data-testid="mail-row"]:hover .ds-avatar { visibility: hidden; }
 }
-:root[data-design="des1"] [data-testid="mail-row"] button[aria-current="true"] { background: color-mix(in srgb, var(--color-brand) 9%, transparent); box-shadow: inset 3px 0 0 var(--color-brand); }
+:root[data-design="des1"] [data-testid="mail-row"] button[aria-current="true"] {
+  background: color-mix(in srgb, var(--color-brand) 9%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 24%, transparent);
+}
 
 :root[data-design="des1"] [data-testid="one-row"] { padding-top: 14px; padding-bottom: 14px; border-bottom-color: color-mix(in srgb, var(--color-line) 60%, transparent); border-radius: 12px; }
 :root[data-design="des1"] [data-testid="one-row"][aria-current="true"] { background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface)); }
@@ -374,14 +373,14 @@
    use a strong muted ink tinted by the brand. Every colour follows the workspace brand (Forest and custom brands), and
    text keeps 4.5:1 on each ground (measured by e2e/sidebar-contrast-desf1.spec.ts). Dark mode keeps its DES1 values. */
 :root[data-design="des1"] {
-  --ds-shell: color-mix(in srgb, var(--color-brand) 9%, #e4e7ec);
-  --ds-sidebar: color-mix(in srgb, var(--color-brand) 4%, #f0f2f5);
-  --color-bg: color-mix(in srgb, var(--color-brand) 2.5%, #f3f4f7);
-  --color-hover: color-mix(in srgb, var(--color-brand) 6%, #e9ecf0);
-  --ds-card-ring: rgb(15 23 42 / 0.09);
-  --ds-shadow-card: 0 0 0 1px var(--ds-card-ring), 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 14px -6px rgb(15 23 42 / 0.12);
+  --ds-shell: color-mix(in srgb, var(--color-brand) 7%, #e9e6de);
+  --ds-sidebar: color-mix(in srgb, var(--color-brand) 3.5%, #f2f0ea);
+  --color-bg: color-mix(in srgb, var(--color-brand) 2%, #f7f6f2);
+  --color-hover: color-mix(in srgb, var(--color-brand) 5%, #efece4);
+  --ds-card-ring: rgb(17 18 21 / 0.085);
+  --ds-shadow-card: 0 0 0 1px var(--ds-card-ring), 0 1px 2px rgb(17 18 21 / 0.04), 0 6px 18px -10px rgb(17 18 21 / 0.10);
   --ds-elev1: var(--ds-shadow-card);
-  --ds-section-ink: color-mix(in srgb, var(--color-brand) 30%, #3b404c);
+  --ds-section-ink: color-mix(in srgb, var(--color-brand) 26%, #40434e);
 }
 :root[data-design="des1"][data-theme="dark"] { --ds-shell: #040405; --ds-sidebar: transparent; --ds-elev1: var(--shadow-e1); --ds-section-ink: var(--color-muted); }
 @media (prefers-color-scheme: dark) {

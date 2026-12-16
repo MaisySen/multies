@@ -3,6 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
 import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
+import { BrandTile } from "@/components/brand-icons";
 import { Pill } from "@/components/mpar3-ui";
 import { colors, lh, radius, space, TOUCH } from "@/theme";
 import { tr } from "@/i18n";
@@ -63,7 +64,7 @@ export default function OneInbox() {
   };
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="one-inbox-screen">
-      <ScreenHeader title={tr("m.one.title")} back={tr("common.back")} />
+      <ScreenHeader title="Inbox" back={tr("common.back")} />
       {q.error && isOff(q.error) ? <EmptyState icon="inbox" title={tr("m.one.off_title")} body={tr("m.one.off_body")} /> : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.md }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
           <Segmented value={lane} label={tr("m.one.lane")} onChange={(v) => { tick(); setLane(v); }} options={[
@@ -81,11 +82,14 @@ export default function OneInbox() {
                 <View key={oneKey(it)} style={[s.row, i > 0 && s.line]} testID={`one-${it.id}`}>
                   <Pressable onPress={() => open(it)} accessibilityRole="button" accessibilityLabel={`${it.title}${it.who ? `, ${it.who}` : ""}${it.read ? "" : `, ${tr("common.unread")}`}`}
                     style={({ pressed }) => [s.main, pressed && { backgroundColor: colors.hover }]}>
-                    <View style={s.icon}><Icon name={SOURCE_ICON[it.source] ?? "bell"} size={18} color={colors.brand} /></View>
+                    {it.provider ? (
+                      <BrandTile brand={it.provider} size={32} rounded="full" />
+                    ) : (
+                      <View style={s.icon}><Icon name={SOURCE_ICON[it.source] ?? "bell"} size={18} color={colors.brand} /></View>
+                    )}
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={[s.title, !it.read && { fontWeight: "700" }]} numberOfLines={2}>{it.title}</Text>
                       <Text style={s.sub} numberOfLines={1}>{[it.who, timeAgo(it.at)].filter(Boolean).join(" · ")}</Text>
-                      {it.reason ? <Text style={[s.sub, { color: colors.muted }]} numberOfLines={1}>{it.reason}</Text> : null}
                     </View>
                     {!it.read ? <View style={s.dot} accessibilityElementsHidden importantForAccessibility="no" /> : null}
                   </Pressable>

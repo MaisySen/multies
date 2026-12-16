@@ -42,7 +42,24 @@ export const TYPE_CATEGORY: Record<string, Category> = {
   "task.watch_status": "status", // R27: watchers
   "doc.mentioned": "mention", // R103: doc comments
   "doc.commented": "comment", // R103
+  "lead.received": "assignment", // CRM Leads v2
+  "lead.assigned": "assignment",
+  "lead.escalated": "assignment",
+  "lead.content_viewed": "mention",
+  "sequence.step_due": "due_soon",
+  "sequence.completed": "status",
+  "chat.inbound": "chat",
 };
+export const CRM_NOTIFY_TYPES = [
+  "lead.received",
+  "lead.assigned",
+  "lead.escalated",
+  "lead.content_viewed",
+  "sequence.step_due",
+  "sequence.completed",
+  "chat.inbound",
+] as const;
+export type CrmNotifyType = (typeof CRM_NOTIFY_TYPES)[number];
 export const categoryOf = (type: string): Category => TYPE_CATEGORY[type] ?? "status";
 const typesOf = (c: Category) => Object.entries(TYPE_CATEGORY).filter(([, v]) => v === c).map(([k]) => k);
 
@@ -175,6 +192,11 @@ export function linkFor(n: { entityType: string; entityId: string; type: string 
     case "dashboard": return `/app/dashboards/${encodeURIComponent(n.entityId)}`;
     case "social_inbox": return `/app/social/inbox?item=${encodeURIComponent(n.entityId)}`; // R118
     case "social_account": return "/app/social/accounts"; // R118
+    case "contact":
+    case "lead": return `/app/work/leads?contact=${encodeURIComponent(n.entityId)}`;
+    case "sequence_enrollment":
+    case "tracked_link": return "/app/work/leads";
+    case "chat_conversation": return `/app/inbox?conversation=${encodeURIComponent(n.entityId)}`;
     default: return "/app/notifications";
   }
 }

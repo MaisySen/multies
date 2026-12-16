@@ -10,7 +10,7 @@ General, AI; it is encrypted at rest.
 
 - URL: `https://multies.si/api/v1/mcp` (compact mode: `https://multies.si/api/v1/mcp/compact` or `?mode=compact`)
 - Transport: Streamable HTTP, stateless. Built on the official MCP TypeScript SDK.
-- Tools: 213 (202 standard active tools on default workspaces, 7 optional channel tools when enabled, and 4 compact meta-tools on the compact endpoint). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
+- Tools: 241 (230 standard active tools on default workspaces including Forms Engine v2 and Lead CRM, 7 optional channel tools when enabled, and 4 compact meta-tools on the compact endpoint). An agent key sees the agent tools; `create_agent_inbox` and `set_mailbox_reply_to` are for workspace keys and people.
 
 ## Signing in
 
@@ -651,3 +651,38 @@ Connect to `/api/v1/mcp/compact` (or `/api/v1/mcp?mode=compact`) to expose four 
 | `multies_describe_tool` | Fetch full JSON schemas, descriptions, and annotations for up to 10 named tools |
 | `multies_call_tool` | Invoke any authorized workspace tool by name with its arguments object |
 | `multies_batch_read` | Run up to 8 read-only tools in parallel (refuses non-read-only tools) |
+
+### Forms Engine v2 and Lead CRM (28 tools)
+
+Forms v2 tools preserve publish-safety asymmetry: block and content edits (`forms_v2_update_blocks`) stay in draft until explicitly published with `forms_v2_publish`, while settings (`forms_v2_update_settings`) apply live. Destructive tools (`forms_v2_delete_form`, `forms_v2_delete_submission`, `forms_v2_delete_webhook`, `crm_remove_lead`) enforce two-step confirmation tokens.
+
+| Tool | What it does |
+|---|---|
+| `forms_v2_get_definition` | Read a form's canonical v2 draft and published definition, version metadata, and block schema (`forms:read`) |
+| `forms_v2_update_blocks` | Update draft form blocks with optimistic `expectedVersion` conflict guard; stays draft until published (`forms:write`) |
+| `forms_v2_publish` | Publish the current draft form definition as a new immutable version (`forms:write`) |
+| `forms_v2_list_versions` | List saved form versions with timestamps and actor metadata (`forms:read`) |
+| `forms_v2_restore_version` | Restore a prior form version into draft (`forms:write`) |
+| `forms_v2_update_settings` | Update live form settings such as scheduling, limits, spam protection, and branding (`forms:write`) |
+| `forms_v2_update_webhook` | Configure or rotate a form's HMAC-signed webhook URL, secret, and custom headers (`forms:write`) |
+| `forms_v2_list_webhook_events` | Inspect webhook delivery history, retry attempts, and response codes (`forms:read`) |
+| `forms_v2_import_competitor` | Import a form definition from Typeform JSON, Tally JSON, Markdown, or CSV into a reviewable v2 draft (`forms:write`) |
+| `forms_v2_delete_form` | Soft-delete a form into 90-day Trash with mandatory 2-step confirmation (`forms:write`) |
+| `forms_v2_delete_submission` | Delete a single form submission and its uploads with mandatory 2-step confirmation (`forms:write`) |
+| `forms_v2_delete_webhook` | Remove a form webhook endpoint with mandatory 2-step confirmation (`forms:write`) |
+| `crm_ingest_lead` | Idempotently ingest a phone-first or email lead (`source`, `externalEventId`), run dedupe, record optional consent, and route (`leads:write`) |
+| `crm_list_dedupe_review` | List pending email-only duplicate review items awaiting merge or keep-separate decision (`leads:read`) |
+| `crm_resolve_dedupe_review` | Resolve a pending dedupe review item via `merge` or `keep_separate` (`leads:write`) |
+| `crm_set_member_duty` | Toggle a team member's on/off-duty status and working hours for lead assignment (`leads:write`) |
+| `crm_create_assignment_rule` | Create a priority, round-robin, weighted, or subteam lead routing rule (`leads:write`) |
+| `crm_record_consent` | Append an immutable consent record (`GRANTED` or `DENIED`) per channel with method and optional `supersedesConsentId` (`leads:write`) |
+| `crm_list_consents` | List a contact's append-only consent history by channel (`leads:read`) |
+| `crm_list_timeline` | Read a contact's canonical omnichannel timeline (leads, calls, outreach, tracked views, notes, consents) (`leads:read`) |
+| `crm_create_sequence` | Create a multi-channel follow-up sequence with business hours and stop-on-reply (`sequences:write`) |
+| `crm_enroll_sequence` | Enroll a contact into an active follow-up sequence (`sequences:write`) |
+| `crm_pause_sequence` | Pause a sequence or individual enrollment using exact pinned remaining-time arithmetic (`sequences:write`) |
+| `crm_resume_sequence` | Resume a paused sequence or enrollment from its pinned remaining duration (`sequences:write`) |
+| `crm_create_tracked_link` | Mint a per-recipient signed `/t/:token` tracked link for a PDF brochure or personalized micro-page (`leads:write`) |
+| `crm_send_outreach` | Send idempotent omnichannel outreach (`requestId`) with `@clientName` merge and consent enforcement (`leads:write`) |
+| `crm_generate_ai_draft` | Generate a pending AI SDR co-pilot draft with suggested booking slots for 1-tap human approval (`leads:write`) |
+| `crm_remove_lead` | Soft-delete or archive a lead record with mandatory 2-step confirmation (`leads:write`) |

@@ -107,7 +107,8 @@ export function usePagedTasks(opts: { key: QueryKey; path: string; qs: string; e
     queryKey: opts.key, enabled, networkMode: "offlineFirst", refetchInterval: listPollMs(live, POLL_MS),
     queryFn: withOfflineCopy(opts.offlineKey, async () => {
       const r = await refreshList({ path: opts.path, qs: opts.qs, old: qc.getQueryData<Task[]>(opts.key), track: tracks.get(k), now: Date.now(), resort: !opts.sorted });
-      tracks.set(k, r.track);
+      const prev = tracks.get(k);
+      if (!prev || r.full || r.track.cursor >= prev.cursor) tracks.set(k, r.track);
       return r.tasks;
     }),
   });

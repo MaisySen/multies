@@ -72,7 +72,7 @@ export function m1WorkRoute(s: M1WorkState, method: string, path: string, params
     if (parts.length === 1) {
       const q = (params.q ?? "").toLowerCase();
       if (new TextEncoder().encode(`%${q}%`).length > 50) throw new ApiError(500, "internal", "Something went wrong on our side.");
-      const list = s.contacts.filter((c) => !q || c.name.toLowerCase().includes(q) || c.email.includes(q));
+      const list = s.contacts.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.email ?? "").toLowerCase().includes(q) || (c.phone ?? "").toLowerCase().includes(q));
       const limit = Number(params.limit ?? 100);
       return { contacts: list.slice(0, limit), total: list.length };
     }

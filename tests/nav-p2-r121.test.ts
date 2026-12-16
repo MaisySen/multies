@@ -18,7 +18,7 @@ import { isKnownPage } from "@/shared/known-routes";
 
 afterEach(() => nav.setNavModel(false));
 
-const FLAGS: NavFlagKey[] = ["sites", "tools", "files", "scheduling", "operator", "flows", "socialP2", "helpCenter", "socialP2b", "docsPlus", "workspaceAi"];
+const FLAGS: NavFlagKey[] = ["sites", "tools", "files", "scheduling", "operator", "flows", "socialP2", "helpCenter", "socialP2b", "docsPlus", "workspaceAi", "crmLeadsV2"];
 /** Every switch combination would be 1024 cases; all off, all on, each one alone and each one missing covers every page rule. */
 const COMBOS: NavFlagSet[] = [
   {}, Object.fromEntries(FLAGS.map((f) => [f, true])),
@@ -32,7 +32,7 @@ function oldPhoneList(flags: NavFlagSet): string[] {
   const block = src.slice(src.indexOf("const nav: NavItem[] = ["), src.indexOf("];", src.indexOf("const nav: NavItem[] = [")));
   const tos = [...block.matchAll(/to: "([^"]+)"/g)].map((m) => m[1]);
   expect(tos.length).toBeGreaterThan(20);
-  return [...tos, ...(flags.workspaceAi ? ["/app/ai"] : []), ...(flags.tools ? ["/app/tools"] : []), ...(flags.files ? ["/app/files"] : []), ...(flags.scheduling ? ["/app/scheduling"] : []), ...(flags.operator ? ["/console"] : [])]; // OPS1: the operator console moved from /app/admin
+  return [...tos, ...(flags.workspaceAi ? ["/app/ai"] : []), ...(flags.crmLeadsV2 ? ["/app/leads", "/app/leads/sequences", "/app/contacts/content", "/app/leads/team"] : []), ...(flags.tools ? ["/app/tools"] : []), ...(flags.files ? ["/app/files"] : []), ...(flags.scheduling ? ["/app/scheduling"] : []), ...(flags.operator ? ["/console"] : [])]; // OPS1: the operator console moved from /app/admin
 }
 const settingsPanes = (groups: typeof SETTINGS_GROUPS, flags: NavFlagSet) => groups.flatMap((g) => g.items).map((p) => p.to).filter((to) => to !== "/console" || !!flags.operator); // OPS1
 
@@ -74,13 +74,20 @@ describe("R121 placement (layout plan section 3)", () => {
   it("rail order: Home, Mail, Chat, Tasks, Docs, Social, Contacts, Tools, Dashboards, then Agents and Settings", () => {
     expect(SECTIONS_P2.map((s) => s.id)).toEqual(["home", "mail", "chat", "tasks", "docs", "social", "contacts", "tools", "dashboards", "agents", "workspace"]);
   });
-  it("Contacts is its own section with People and Deals, out of Chat", () => {
+  it("Contacts is its own section with People, Leads, Follow-Ups, Sales Content, Deals and Revenue KPI, out of Chat", () => {
     const c = SECTIONS_P2.find((s) => s.id === "contacts")!;
-    expect(c.pages.map((p) => [p.label, p.to])).toEqual([["People", "/app/contacts"], ["Deals", "/app/deals"]]);
+    expect(c.pages.map((p) => [p.label, p.to])).toEqual([
+      ["People", "/app/contacts"],
+      ["Leads", "/app/leads"],
+      ["Follow-Ups", "/app/leads/sequences"],
+      ["Sales Content", "/app/contacts/content"],
+      ["Deals", "/app/deals"],
+      ["Revenue KPI", "/app/leads/team"],
+    ]);
     expect(SECTIONS_P2.find((s) => s.id === "chat")!.pages.map((p) => p.to)).not.toContain("/app/contacts");
   });
   it("Mail keeps only the daily pages; setup lives in Settings, Mail setup", () => {
-    expect(SECTIONS_P2.find((s) => s.id === "mail")!.pages.map((p) => p.label)).toEqual(["Mail", "Shared inbox"]);
+    expect(SECTIONS_P2.find((s) => s.id === "mail")!.pages.map((p) => p.label)).toEqual(["Mail", "Shared"]);
     const ms = SETTINGS_GROUPS_P2.find((g) => g.label === "Mail setup")!;
     expect(ms.items.slice(0, 4).map((p) => p.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);
     expect(MAIL_SETUP.map((m) => m.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);

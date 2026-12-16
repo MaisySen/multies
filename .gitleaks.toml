@@ -87,3 +87,26 @@ condition = "AND"
 paths = ['^tests/console-mail-routes\.test\.ts$', '^tests/console-mail-service\.test\.ts$']
 regexTarget = "secret"
 regexes = ['^PLANTED-ROUTE-CONN-SECRET-m7Hx2Rb6$', '^PLANTED-CONN-SECRET-n5Bv3$']
+
+# Forms v2/v3 and WhatsApp coexistence tests use synthetic mock client_secret, password, and
+# config test strings that hold no real credentials. Allowlisted strictly by exact value and file.
+[[allowlists]]
+description = "Synthetic mock Stripe client_secret in forms v2/v3 payment tests"
+condition = "AND"
+paths = ['^tests/forms-v3-complete\.test\.ts$', '^tests/forms-v2-actions\.test\.ts$']
+regexTarget = "secret"
+regexes = ['^pi_live_once_456_secret_xyz$', '^pi_live_abc123_secret_xyz$']
+
+[[allowlists]]
+description = "Synthetic form unlock password fixture in forms v2 embed test"
+condition = "AND"
+paths = ['^tests/forms-v2-embed\.test\.ts$']
+regexTarget = "secret"
+regexes = ['^secret-vip-2026$']
+
+[[allowlists]]
+description = "Synthetic APP_SECRET config test string in WhatsApp coexistence test"
+condition = "AND"
+paths = ['^tests/w5-whatsapp-coexistence\.test\.ts$']
+regexTarget = "secret"
+regexes = ['^prod-secret-key-at-least-32-chars-long-001$']

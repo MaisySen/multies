@@ -345,8 +345,8 @@ async function contactGroup(c: Ctx): Promise<Candidate[]> {
     .where(and(eq(contacts.orgId, c.v.actor.orgId), isNull(contacts.deletedAt), range(contacts.updatedAt, c.f), onlyIds(c, contacts.id), matchAll([sql`${contacts.name}`, sql`${contacts.email}`], c.words, c.fuzzy)))
     .orderBy(sql`coalesce(${contacts.lastContactAt}, ${contacts.updatedAt}) desc`).limit(fetchN(c));
   return rows.map((r) => ({
-    title: `${r.name} ${r.email}`, body: r.title ?? "", at: new Date(r.lastContactAt ?? r.updatedAt).getTime(),
-    item: { type: "contacts", id: r.id, title: r.name || r.email, subtitle: [r.name ? r.email : "", r.title ?? ""].filter(Boolean).join(" · "), snippet: "", url: `/app/contacts/${encodeURIComponent(r.id)}`, at: iso(r.lastContactAt ?? r.updatedAt) },
+    title: `${r.name} ${r.email ?? ""}`, body: r.title ?? "", at: new Date(r.lastContactAt ?? r.updatedAt).getTime(),
+    item: { type: "contacts", id: r.id, title: r.name || r.email || r.id, subtitle: [r.name ? (r.email ?? "") : "", r.title ?? ""].filter(Boolean).join(" · "), snippet: "", url: `/app/contacts/${encodeURIComponent(r.id)}`, at: iso(r.lastContactAt ?? r.updatedAt) },
   }));
 }
 
@@ -607,7 +607,7 @@ export async function searchIndex(deps: Deps, a: SuiteActor): Promise<{ items: I
     ...taskRows.map((t) => ({ type: "tasks" as const, id: t.id, title: t.title, subtitle: `${t.key}-${t.number} · ${t.projectName}`, url: `/app/tasks?project=${encodeURIComponent(t.projectId)}&task=${encodeURIComponent(t.id)}`, at: iso(t.updatedAt), projectId: t.projectId, personId: t.assigneeType === "member" ? t.assigneeId : null, keys: `${t.key}-${t.number}` })),
     ...docRows.map((d) => ({ type: "docs" as const, id: d.id, title: d.title || "Untitled", subtitle: d.kind === "whiteboard" ? "Whiteboard" : "Doc", url: `/app/docs/${encodeURIComponent(d.id)}`, at: iso(d.updatedAt), projectId: d.projectId, personId: d.createdById })),
     ...projectRows.map((p) => ({ type: "projects" as const, id: p.id, title: p.name, subtitle: `Project · ${p.key}`, url: `/app/tasks?project=${encodeURIComponent(p.id)}`, at: iso(p.updatedAt), projectId: p.id, keys: p.key })),
-    ...contactRows.map((r) => ({ type: "contacts" as const, id: r.id, title: r.name || r.email, subtitle: [r.name ? r.email : "", r.title ?? ""].filter(Boolean).join(" · "), url: `/app/contacts/${encodeURIComponent(r.id)}`, at: iso(r.updatedAt), keys: r.email })),
+    ...contactRows.map((r) => ({ type: "contacts" as const, id: r.id, title: r.name || r.email || r.id, subtitle: [r.name ? (r.email ?? "") : "", r.title ?? ""].filter(Boolean).join(" · "), url: `/app/contacts/${encodeURIComponent(r.id)}`, at: iso(r.updatedAt), keys: r.email ?? "" })),
     ...dealRows.map((d) => ({ type: "deals" as const, id: d.id, title: d.title, subtitle: `Deal · ${STAGE_LABEL[d.stage]}`, url: `/app/deals?deal=${encodeURIComponent(d.id)}`, at: iso(d.updatedAt) })),
     ...named.map((ch) => ({ type: "channels" as const, id: ch.id, title: `#${ch.name}`, subtitle: "Channel", url: `/app/chat/${encodeURIComponent(ch.id)}`, at: null, keys: ch.name })),
     ...tf.map((r) => ({ type: "files" as const, id: r.id, title: r.filename, subtitle: `On ${r.taskTitle}`, url: `/app/tasks?project=${encodeURIComponent(r.projectId)}&task=${encodeURIComponent(r.taskId)}`, at: iso(r.createdAt), projectId: r.projectId })),

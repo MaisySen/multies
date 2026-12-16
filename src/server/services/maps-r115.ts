@@ -181,7 +181,7 @@ export async function visitCandidates(deps: Deps, a: Actor): Promise<{ candidate
   const people = new Map<string, { name: string; email: string; deleted: boolean }>();
   const orgs = new Map<string, { name: string; deleted: boolean }>();
   for (let i = 0; i < cIds.length; i += 90) {
-    for (const c of await deps.db.select({ id: contacts.id, name: contacts.name, email: contacts.email, deletedAt: contacts.deletedAt }).from(contacts).where(and(eq(contacts.orgId, a.orgId), inArray(contacts.id, cIds.slice(i, i + 90)))).all()) people.set(c.id, { name: c.name, email: c.email, deleted: !!c.deletedAt });
+    for (const c of await deps.db.select({ id: contacts.id, name: contacts.name, email: contacts.email, deletedAt: contacts.deletedAt }).from(contacts).where(and(eq(contacts.orgId, a.orgId), inArray(contacts.id, cIds.slice(i, i + 90)))).all()) people.set(c.id, { name: c.name, email: c.email ?? "", deleted: !!c.deletedAt });
   }
   for (let i = 0; i < coIds.length; i += 90) {
     for (const c of await deps.db.select({ id: companies.id, name: companies.name, deletedAt: companies.deletedAt }).from(companies).where(and(eq(companies.orgId, a.orgId), inArray(companies.id, coIds.slice(i, i + 90)))).all()) orgs.set(c.id, { name: c.name, deleted: !!c.deletedAt });

@@ -77,7 +77,7 @@ test("a round robin mail rule assigns new support threads to two people in turn;
 
   // The shared inbox: each one is with a different person.
   await page.goto("/app/inbox");
-  await expect(page.getByRole("heading", { name: "Shared inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Shared (mail|inbox)$/ })).toBeVisible();
   const row = (subject: string) => page.getByRole("listitem").filter({ hasText: subject }).filter({ hasText: support.address });
   await expect(row("Order 1182 arrived damaged").getByTestId("thread-assignee")).toContainText("Assigned to Alex Rivera");
   await expect(row("Can I move my billing date").getByTestId("thread-assignee")).toContainText("Assigned to Priya Shah");

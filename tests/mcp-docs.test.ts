@@ -7,7 +7,7 @@ it("documents every MCP tool", () => {
   const dir = "src/server/routes";
   const src = readdirSync(dir).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(`${dir}/${f}`, "utf8")).join("\n");
   const doc = readFileSync("docs/MCP.md", "utf8");
-  const names = [...src.matchAll(/registerTool\("(\w+)"/g)].map((m) => m[1]);
+  const names = [...src.matchAll(/registerTool\(\s*"(\w+)"/g)].map((m) => m[1]);
   expect(names.length).toBeGreaterThanOrEqual(58);
   const missing = names.filter((n) => !doc.includes(`\`${n}\``));
   expect(missing).toEqual([]);

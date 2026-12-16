@@ -173,6 +173,24 @@ const ACTION_ROUTES: Array<{ method: string; re: RegExp; event: AnalyticsAction;
     ok: (status, location) => status >= 300 && status < 400 && /[?&]connected=/.test(location ?? ""),
   },
   { method: "POST", re: /^\/api\/social\/connect\/?$/, event: "social_connect_started" },
+  // Forms v2 + Studio + Integrations
+  { method: "POST", re: /^\/api\/forms(?:\/v2)?\/?$/, event: "form_created" },
+  { method: "POST", re: /^\/api\/forms\/[^/]+\/v2\/publish\/?$/, event: "form_published" },
+  { method: "POST", re: /^\/api\/forms\/[^/]+\/v2\/(?:ai-edit|ai-chat)\/?$/, event: "form_ai_edited" },
+  { method: "POST", re: /^\/api\/forms\/v2\/brand-kits\/extract\/?$/, event: "form_brand_kit_extracted" },
+  { method: "POST", re: /^\/api\/forms\/[^/]+\/v2\/integrations\/?$/, event: "form_integration_connected" },
+  { method: "POST", re: /^\/api\/forms\/[^/]+\/v2\/comments\/?$/, event: "form_comment_added" },
+  // Lead CRM + Privyr Engagement
+  { method: "POST", re: /^\/api\/crm\/leads\/intake\/?$/, event: "lead_captured" },
+  { method: "POST", re: /^\/api\/crm\/engage\/outreach\/send\/?$/, event: "lead_quick_sent" },
+  { method: "POST", re: /^\/api\/crm\/engage\/sequences\/[^/]+\/enroll\/?$/, event: "lead_sequence_enrolled" },
+  { method: "POST", re: /^\/api\/crm\/engage\/campaigns\/[^/]+\/launch\/?$/, event: "lead_campaign_launched" },
+  { method: "POST", re: /^\/api\/crm\/leads\/keyword-rules\/?$/, event: "lead_keyword_rule_created" },
+  { method: "POST", re: /^\/api\/crm\/engage\/qualifier\/sessions\/?$/, event: "lead_ai_qualifier_started" },
+  { method: "POST", re: /^\/api\/crm\/engage\/qualifier\/sessions\/[^/]+\/handover\/?$/, event: "lead_ai_qualifier_handover" },
+  { method: "POST", re: /^\/api\/crm\/engage\/dialer\/sessions\/?$/, event: "lead_dialer_started" },
+  { method: "POST", re: /^\/api\/crm\/leads\/sources\/backfill\/?$/, event: "lead_oauth_synced" },
+  { method: "POST", re: /^\/api\/crm\/engage\/assets\/[^/]+\/links\/?$/, event: "tracked_content_shared" },
 ];
 
 export function actionFor(method: string, path: string, status: number, location?: string): { event: AnalyticsAction; source?: string } | null {

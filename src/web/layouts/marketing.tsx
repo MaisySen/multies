@@ -49,12 +49,12 @@ export function MarketingLayout() {
   return (
     <div className="min-h-dvh overflow-x-clip">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-fg focus:px-3 focus:py-2 focus:text-bg">{tr("site.skip_to_content")}</a>
-      <header className={cn("fixed inset-x-0 top-0 z-50 transition-[background,border-color,backdrop-filter] duration-200", scrolled || open ? "border-b border-line bg-bg/75 backdrop-blur-xl" : "border-b border-transparent")}>
+      <header className={cn("fixed inset-x-0 top-0 z-50 transition-[background,border-color,backdrop-filter,box-shadow] duration-200", scrolled || open ? "border-b border-line bg-bg/85 shadow-[0_1px_2px_rgb(17_18_21/0.04)] backdrop-blur-xl" : "border-b border-transparent")}>
         <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5" aria-label={tr("site.main")}>
           <Link to="/" aria-label={tr("site.multies_home")} className="inline-flex items-center max-sm:min-h-11"><Logo /></Link>
           <div className="hidden items-center gap-1 md:flex">
             {links.map((l) => (
-              <NavLink key={l.to} to={l.to} className="rounded-md px-3 py-1.5 text-sm text-muted transition-colors hover:bg-hover hover:text-fg aria-[current=page]:font-medium aria-[current=page]:text-fg">{tl("site", l.label)}</NavLink>
+              <NavLink key={l.to} to={l.to} className="rounded-full px-3.5 py-1.5 text-sm text-muted transition-colors hover:bg-hover hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:font-medium aria-[current=page]:text-fg aria-[current=page]:shadow-[var(--ds-shadow-control)]">{tl("site", l.label)}</NavLink>
             ))}
           </div>
           <div className="hidden items-center gap-2 md:flex">

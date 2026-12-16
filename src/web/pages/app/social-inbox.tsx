@@ -10,8 +10,9 @@ import { toast } from "sonner";
 import { api, errorMessage } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { timeAgo } from "@/web/lib/format";
+import { BrandTile } from "@/web/components/ui/brand-icons";
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
-import { Button } from "@/web/components/ui/button";
+import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
 import { Dialog } from "@/web/components/ui/dialog";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
@@ -67,14 +68,14 @@ function ItemRow({ item, active, onOpen, now }: { item: InboxItemView; active: b
       <button type="button" onClick={onOpen} aria-current={active ? "true" : undefined} data-testid={`inbox-item-${item.id}`}
         className={cn("flex w-full gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand",
           active && "bg-fill")}>
-        <Avatar name={item.authorName ?? item.authorHandle} />
+        <BrandTile brand={item.app} size="md" rounded="full" />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-[14px] font-medium text-fg">{item.authorName ?? item.authorHandle ?? "Someone"}</span>
             <span className="ml-auto shrink-0 text-[12px] text-subtle">{timeAgo(item.receivedAt)}</span>
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
-            <span>{INBOX_KIND_LABEL[item.kind]} on {appName(item.app)}</span>
+            <span>{INBOX_KIND_LABEL[item.kind]}</span>
             {item.assigneeName && <span aria-label={`Assigned to ${item.assigneeName}`}>· {item.assigneeName}</span>}
             {item.repliedAt && <span>· {tr("social_inbox.replied")}</span>}
           </span>
@@ -375,15 +376,18 @@ export function SocialInboxPage() {
 
   if (!on) return <div><PageHeader title={tr("social_inbox.title")} /><Card className="p-5 text-sm text-muted">{tr("social_inbox.disabled")}</Card></div>;
   const data = list.data;
+  const visibleItems = (data?.items ?? []).filter((it) => it.kind !== "message" || it.id === selected);
+  const dmCount = (data?.items ?? []).filter((it) => it.kind === "message").length;
   const apps = [...new Set((data?.sources ?? []).filter((s) => s.state !== "posting_only").map((s) => s.app))];
   const counts = data?.counts;
   const problems = (data?.sources ?? []).filter((s) => s.state === "error" || s.state === "posting_only");
-  const noSources = !!data && !data.sources.some((s) => s.state !== "posting_only") && !data.items.length;
+  const noSources = !!data && !data.sources.some((s) => s.state !== "posting_only") && !visibleItems.length;
 
   return (
     <div data-testid="social-inbox">
-      <PageHeader title={tr("social_inbox.title")} description={tr("social_inbox.subtitle")}
-        actions={<div className="flex gap-2">
+      <PageHeader title="Comments" description="Post comments and mentions. Direct messages live in Chat."
+        actions={<div className="flex flex-wrap gap-2">
+          {dmCount > 0 && <ButtonLink variant="outline" size="sm" to="/app/chat?tab=customers" data-testid="social-dms-link"><BrandTile brand="instagram" size="xs" rounded="full" />DMs in Chat ({dmCount})</ButtonLink>}
           <Button variant="outline" size="sm" onClick={() => setSavedOpen(true)} data-testid="inbox-saved"><IconNotes className="h-4 w-4" aria-hidden />{tr("social_inbox.saved_replies")}</Button>
           <Button variant="outline" size="sm" onClick={() => sync.mutate(true)} loading={sync.isPending} data-testid="inbox-refresh"><IconRefresh className="h-4 w-4" aria-hidden />{tr("social_inbox.refresh")}</Button>
         </div>} />
@@ -444,12 +448,12 @@ export function SocialInboxPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,380px)_1fr]">
             <Card className={cn("overflow-hidden", selected && "max-lg:hidden")} data-testid="inbox-list">
-              {!data?.items.length ? (
+              {!visibleItems.length ? (
                 <EmptyState icon={<IconInbox />} title={tab === "done" ? tr("social_inbox.nothing_done_title") : search || app ? tr("social_inbox.no_match_title") : tr("social_inbox.caught_up_title")}
-                  body={tab === "done" ? tr("social_inbox.nothing_done_body") : search || app ? tr("social_inbox.no_match_body") : tr("social_inbox.caught_up_body")} />
+                  body={tab === "done" ? tr("social_inbox.nothing_done_body") : search || app ? tr("social_inbox.no_match_body") : "No new comments or mentions."} />
               ) : (
                 <ul className="max-h-[70vh] divide-y divide-line overflow-y-auto" aria-label={tr("social_inbox.conversations_aria")}>
-                  {data.items.map((it) => <ItemRow key={it.id} item={it} active={it.id === selected} onOpen={() => set("item", it.id)} now={now} />)}
+                  {visibleItems.map((it) => <ItemRow key={it.id} item={it} active={it.id === selected} onOpen={() => set("item", it.id)} now={now} />)}
                 </ul>
               )}
             </Card>

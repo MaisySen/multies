@@ -1,14 +1,15 @@
 /**
  * Public forms: a link anyone can fill in (/f/<slug>). Each submission makes a task (with the
- * answers in its notes) or a contact. Spam protection: Cloudflare Turnstile when it is set up,
- * plus a hidden honeypot field, a minimum fill time and a per-sender rate limit, always.
+ * answers in its notes), a contact, or a review entry. Spam protection: a hidden honeypot field,
+ * a minimum fill time, a per-sender rate limit, and the built-in spam shield when Forms plus is on.
  */
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { formSubmissions, forms, organizations } from "../../db/schema";
-import { hmacSha256Hex, randomToken } from "../../lib/crypto";
+import { randomToken } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, recordWrite, sortableId, type SuiteActor } from "./common";
+import { hashFormSenderIp, loadPublicFormBySlug } from "../forms/common";
 import { createTask, getProject, parseAssignee, validateAssignee } from "./tasks";
 import { requireShield } from "../spam-shield";
 import { releaseCap, reserveCap, td7Completed, td7Guard, td7Public } from "../forms-td7/pro"; // TD7
@@ -19,6 +20,16 @@ import { checkAnswers, checkLogic, cleanLogic, FORM_FIELD_TYPES, isLayout, isUpl
 import { FILE_KINDS, parseTd2, type Td2Settings } from "@/shared/forms-td2";
 import { attachUploads, checkFormImages, releaseUploads, uploadSummary } from "../forms-td2/uploads";
 import { featureOn, featureVariesByWorkspace } from "../console/flags"; // OPS1 feature flags
+import {
+  definitionV2ToLegacyFields,
+  evaluateFormGraph,
+  fillRecall,
+  isInputBlock,
+  type EvaluatedFormGraph,
+  type FormBlockV2,
+  type FormDefinitionV2,
+} from "@/shared/form-engine-v2";
+import type { ConsentChannel } from "@/shared/lead-contracts";
 
 export type FieldType = FormFieldType;
 /** R31: a field can carry "show this question if" logic and answer rules (src/shared/form-logic.ts). */
@@ -108,6 +119,7 @@ function present(f: FormRow, origin?: string, td2?: boolean) {
   return {
     id: f.id, name: f.name, description: f.description, slug: f.slug, url: `${origin ?? ""}/f/${f.slug}`,
     target: f.target, projectId: f.projectId, assigneeId: f.assigneeType && f.assigneeId ? `${f.assigneeType}:${f.assigneeId}` : null,
+    createdById: f.createdById ?? null,
     fields: JSON.parse(f.fields) as FormField[], successMessage: f.successMessage, enabled: f.enabled,
     submitCount: f.submitCount, lastSubmitAt: iso(f.lastSubmitAt), triage: !!f.triage, routing: JSON.parse(f.routing || "[]") as FormRoute[], createdAt: f.createdAt.toISOString(), updatedAt: f.updatedAt.toISOString(), version: f.version,
     // R93: chat style and the Forms plus settings (secret never included).
@@ -246,18 +258,12 @@ export async function deleteForm(deps: Deps, actor: SuiteActor, id: string) {
 /** TD7: a public upload to a closed form is refused, and a password form needs its access token first. */
 export async function td7UploadGate(deps: Deps, slug: string, access: unknown) {
   if (!featureOn(deps, "formsTd7") && !featureVariesByWorkspace(deps, "formsTd7")) return; // OPS1: td7Guard checks the form's workspace
-  await td7Guard(deps, await publicRow(deps, slug), access);
-}
-
-async function publicRow(deps: Deps, slug: string) {
-  const f = await deps.db.select().from(forms).where(and(eq(forms.slug, slug.toLowerCase()), isNull(forms.deletedAt))).get();
-  if (!f || !f.enabled) throw notFound("Form");
-  return f;
+  await td7Guard(deps, await loadPublicFormBySlug(deps, slug), access);
 }
 
 /** What the public form page needs: no ids, no workspace details beyond its name. */
 export async function publicForm(deps: Deps, slug: string, opts: { access?: unknown } = {}) {
-  const f = await publicRow(deps, slug);
+  const f = await loadPublicFormBySlug(deps, slug);
   const org = await deps.db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, f.orgId)).get();
   // TD7: a closed or locked form shows its name only; no questions until it is open and unlocked.
   const td7 = await td7Public(deps, f, opts.access);
@@ -266,27 +272,12 @@ export async function publicForm(deps: Deps, slug: string, opts: { access?: unkn
   const plusOn = await formsPlusOn(deps, f.orgId);
   const plus = plusOn ? parsePlus(f.plus) : null;
   return {
-    name: f.name, description: f.description, fields: JSON.parse(f.fields) as FormField[], workspace: org?.name ?? "", turnstileSiteKey: deps.config.turnstile?.siteKey ?? null,
+    name: f.name, description: f.description, fields: JSON.parse(f.fields) as FormField[], workspace: org?.name ?? "", turnstileSiteKey: null,
     ...(plus ? { plus: { mode: f.mode === "chat" ? "chat" : "classic", hiddenFields: plus.hiddenFields, bubbleLabel: plus.bubbleLabel, review: f.target === "review", deadline: plus.review?.deadline ?? null } } : {}),
     // TD2: layout and pages; an image block's file id stays private (the page loads it through the form's own image path).
     ...(featureOn(deps, "formsTd2", f.orgId) ? { td2: parseTd2(f.td2), fields: (JSON.parse(f.fields) as FormField[]).map((x) => (x.type === "image" ? { ...x, imageId: undefined, hasImage: true } : x)) } : {}),
     ...(td7 ? { td7 } : {}),
   };
-}
-
-export async function verifyTurnstile(deps: Deps, token: string | undefined, ip: string) {
-  const ts = deps.config.turnstile;
-  if (!ts) return true;
-  if (!token) return false;
-  try {
-    const body = new URLSearchParams({ secret: ts.secretKey, response: token, remoteip: ip });
-    const res = await deps.fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } });
-    const j = (await res.json()) as { success?: boolean };
-    return !!j.success;
-  } catch (err) {
-    deps.reportError?.(err, { where: "turnstile" });
-    return false;
-  }
 }
 
 /**
@@ -307,6 +298,145 @@ export interface SubmitMeta {
   hidden?: Record<string, unknown>; shield?: ShieldAnswer; defer?: (p: Promise<unknown>) => void;
   /** TD7: the password access token and the resume token of a saved part. */
   td7?: { access?: unknown; resume?: unknown };
+  /** Forms v2 password when the form is password-protected. */
+  password?: string;
+  /** Forms v3: visitor HTTP headers for 6-dimension analytics, human flag, and partial completion cancellation. */
+  headers?: { userAgent?: string | null; acceptLanguage?: string | null; referer?: string | null; country?: string | null };
+  isHuman?: boolean;
+  isSimulator?: boolean;
+  partialId?: string;
+}
+
+function cleanHiddenVal(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  return String(v).replace(/[\r\n]+/g, " ").trim().slice(0, 200);
+}
+
+function collectV2Hidden(
+  def: FormDefinitionV2,
+  rawHidden: Record<string, unknown> | undefined,
+  plusHiddenKeys: string[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!rawHidden || typeof rawHidden !== "object" || Array.isArray(rawHidden)) return out;
+
+  const allowed = new Set<string>(["_device", "_locale"]);
+  for (const b of def.blocks) {
+    if (b.type === "hidden") {
+      if (b.hiddenKey?.trim()) allowed.add(b.hiddenKey.trim().toLowerCase());
+      allowed.add(b.id.toLowerCase());
+    }
+  }
+  for (const k of plusHiddenKeys) allowed.add(k.toLowerCase());
+
+  for (const [rawKey, rawVal] of Object.entries(rawHidden)) {
+    const key = rawKey.trim().slice(0, 64);
+    if (!key) continue;
+    const lower = key.toLowerCase();
+    if (!lower.startsWith("utm_") && !allowed.has(lower)) continue;
+    const val = cleanHiddenVal(rawVal);
+    if (val) out[key] = val;
+  }
+  return out;
+}
+
+function preserveV2Answers(
+  def: FormDefinitionV2,
+  raw: Record<string, unknown>,
+  visibleBlockIds: string[],
+): Record<string, unknown> {
+  const visSet = new Set(visibleBlockIds);
+  const out: Record<string, unknown> = {};
+  for (const b of def.blocks) {
+    if (!visSet.has(b.id) || !isInputBlock(b.type)) continue;
+    const v = raw[b.id];
+    if (v === undefined || v === null) continue;
+    if (typeof v === "string") {
+      const limit = b.type === "signature" ? 300_000 : 20_000;
+      const trimmed = v.trim();
+      if (trimmed !== "") out[b.id] = trimmed.slice(0, limit);
+    } else if (typeof v === "number") {
+      if (Number.isFinite(v)) out[b.id] = v;
+    } else if (typeof v === "boolean") {
+      out[b.id] = v;
+    } else if (Array.isArray(v)) {
+      const cleaned = v.filter((item) => item !== undefined && item !== null);
+      if (cleaned.length > 0) out[b.id] = cleaned;
+    } else if (typeof v === "object") {
+      out[b.id] = v;
+    }
+  }
+  return out;
+}
+
+function formatAnswerLineValue(val: unknown, block?: Pick<FormBlockV2, "type">): string {
+  if (val === undefined || val === null || val === "") return "";
+  if (block?.type === "signature" && typeof val === "string" && val.startsWith("data:image/")) {
+    return "Signed";
+  }
+  if (typeof val === "string") {
+    if (block && isUpload(block.type as FormFieldType)) return uploadSummary(block as Pick<LogicField, "type">, val);
+    return val;
+  }
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) return val.map((x) => (typeof x === "object" && x !== null ? JSON.stringify(x) : String(x))).join(", ");
+  if (typeof val === "object") {
+    const rec = val as Record<string, unknown>;
+    if (block?.type === "address") {
+      return [rec.line1 ?? rec.street, rec.line2, rec.city, rec.state, rec.postalCode ?? rec.zip, rec.country]
+        .filter((x) => typeof x === "string" && x.trim())
+        .join(", ");
+    }
+    if (block?.type === "payment") {
+      const status = typeof rec.paymentStatus === "string" ? rec.paymentStatus : typeof rec.status === "string" ? rec.status : "recorded";
+      return `Payment (${status})`;
+    }
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
+
+function detectV2ConsentChannel(def: FormDefinitionV2, answers: Record<string, unknown>): ConsentChannel | undefined {
+  for (const b of def.blocks) {
+    if (b.type !== "checkbox" || !b.consentChannel) continue;
+    const v = answers[b.id];
+    if (v === true || v === "true" || v === "yes" || v === "on" || v === "1" || v === 1) {
+      return b.consentChannel;
+    }
+  }
+  return undefined;
+}
+
+function extractPaymentInfo(def: FormDefinitionV2, answers: Record<string, unknown>, evaluated: EvaluatedFormGraph): {
+  paymentIntentId: string | null;
+  paymentStatus: string | null;
+  paymentAmountCents: number | null;
+  paymentCurrency: string | null;
+} {
+  const visSet = new Set(evaluated.visibleBlockIds);
+  const payBlock = def.blocks.find((b) => b.type === "payment" && visSet.has(b.id));
+  if (!payBlock) {
+    return { paymentIntentId: null, paymentStatus: null, paymentAmountCents: null, paymentCurrency: null };
+  }
+  const ans = answers[payBlock.id];
+  const rec = ans && typeof ans === "object" && !Array.isArray(ans) ? (ans as Record<string, unknown>) : null;
+  const rawIntent =
+    (typeof rec?.paymentIntentId === "string" ? rec.paymentIntentId.trim() : "") ||
+    (typeof rec?.intentId === "string" ? rec.intentId.trim() : "") ||
+    (typeof ans === "string" && ans.trim().startsWith("pi_") ? ans.trim() : "");
+  const rawStatus =
+    (typeof rec?.paymentStatus === "string" ? rec.paymentStatus.trim() : "") ||
+    (typeof rec?.status === "string" ? rec.status.trim() : "");
+  const normalizedStatus = rawStatus === "succeeded" ? "paid" : rawStatus || (rawIntent ? "pending" : null);
+  const currency = (payBlock.paymentCurrency || def.settings.defaultCurrency || "AUD").toUpperCase();
+  const amountCents = evaluated.priceCents > 0 ? evaluated.priceCents : (typeof payBlock.paymentAmountCents === "number" ? Math.max(0, Math.round(payBlock.paymentAmountCents)) : null);
+
+  return {
+    paymentIntentId: rawIntent || null,
+    paymentStatus: normalizedStatus,
+    paymentAmountCents: amountCents,
+    paymentCurrency: amountCents !== null || rawIntent ? currency : null,
+  };
 }
 
 /**
@@ -314,31 +444,103 @@ export interface SubmitMeta {
  * a filled honeypot or an instant post gets the normal thank-you and creates nothing.
  */
 export async function submitForm(deps: Deps, slug: string, raw: Record<string, unknown>, meta: SubmitMeta) {
-  const f = await publicRow(deps, slug);
+  const f = await loadPublicFormBySlug(deps, slug);
   const td7 = await td7Guard(deps, f, meta.td7?.access); // TD7: close date, response cap and password, on the server
-  const fields = JSON.parse(f.fields) as FormField[];
+  const reviewDeadline = f.target === "review" ? parsePlus(f.plus).review?.deadline : null;
+  if (reviewDeadline && reviewDeadline < deps.now().toISOString().slice(0, 10)) {
+    throw new HttpError(410, "form_closed", "This call for submissions has closed.");
+  }
   const thanks = { ok: true, message: f.successMessage };
   if (meta.honeypot || (meta.elapsedMs !== undefined && meta.elapsedMs < MIN_FILL_MS)) return thanks;
-  if (!(await verifyTurnstile(deps, meta.turnstileToken, meta.ip))) throw new HttpError(422, "captcha_failed", "Please complete the check and try again.");
   // R93: with Forms plus on, public answers carry the spam shield (signed challenge, proof of work, one use).
   const plusOn = await formsPlusOn(deps, f.orgId);
   if (plusOn) await requireShield(deps, "fplus", meta.shield);
-  const ipHash = (await hmacSha256Hex(deps.config.appSecret, `form:${meta.ip}`)).slice(0, 32);
+  const ipHash = await hashFormSenderIp(deps, meta.ip);
   const since = new Date(deps.now().getTime() - 10 * 60_000);
   const recent = await deps.db.select({ n: sql<number>`count(*)` }).from(formSubmissions)
     .where(and(eq(formSubmissions.formId, f.id), eq(formSubmissions.ipHash, ipHash), gte(formSubmissions.createdAt, since))).get();
   if (Number(recent?.n ?? 0) >= SUBMISSIONS_PER_WINDOW) throw new HttpError(429, "rate_limited", "That's a lot of submissions. Please try again in a few minutes.");
-  // TD2: stricter phone and date checks, and every upload answer tied to this answer before anything is made.
+
   const td2On = featureOn(deps, "formsTd2", f.orgId);
-  const answers = validateAnswers(fields, raw, { strict: td2On });
+  const v2On = featureOn(deps, "formsV2", f.orgId);
+  const isV2Form = v2On && (f.publishedVersion > 0 || Boolean(f.definitionV2));
+
+  let fields: FormField[];
+  let v2Def: FormDefinitionV2 | null = null;
+  let v2Eval: EvaluatedFormGraph | null = null;
+  let storedAnswers: Record<string, unknown>;
+  let stringAnswers: Record<string, string>;
+  let collectedHidden: Record<string, string>;
+
+  const plus = plusOn ? parsePlus(f.plus) : null;
+
+  if (isV2Form) {
+    const { getFormDefinitionV2 } = await import("../forms/versions");
+    const which = f.publishedVersion > 0 ? "published" : "draft";
+    const loaded = await getFormDefinitionV2(deps, f.orgId, f.id, which);
+    v2Def = loaded.definition;
+
+    // V2 password, close date, submission cap, and duplicate prevention guards
+    if (v2Def.settings.password) {
+      const { safeEqual } = await import("../../lib/crypto");
+      const provided = typeof meta.password === "string" ? meta.password : "";
+      if (!provided || !safeEqual(provided, v2Def.settings.password)) {
+        throw new HttpError(401, "password_required", "Enter the form password to submit.");
+      }
+    }
+    if (v2Def.settings.closeAt) {
+      const closeMs = Date.parse(v2Def.settings.closeAt);
+      if (Number.isFinite(closeMs) && closeMs <= deps.now().getTime()) {
+        throw new HttpError(410, "form_closed", v2Def.settings.closedMessage || "This form is closed.");
+      }
+    }
+    if (typeof v2Def.settings.maxSubmissions === "number" && v2Def.settings.maxSubmissions > 0 && f.submitCount >= v2Def.settings.maxSubmissions) {
+      throw new HttpError(410, "form_closed", v2Def.settings.closedMessage || "This form has reached its submission limit.");
+    }
+    if (v2Def.settings.preventDuplicates) {
+      const prior = await deps.db
+        .select({ id: formSubmissions.id })
+        .from(formSubmissions)
+        .where(and(eq(formSubmissions.formId, f.id), eq(formSubmissions.ipHash, ipHash), isNull(formSubmissions.deletedAt)))
+        .get();
+      if (prior) {
+        throw new HttpError(409, "duplicate_submission", "You have already submitted this form.");
+      }
+    }
+
+    collectedHidden = collectV2Hidden(v2Def, meta.hidden, plus?.hiddenFields ?? []);
+    v2Eval = evaluateFormGraph(v2Def, raw, collectedHidden, { validateRequired: true });
+    const firstErrId = v2Def.blocks.find((b) => v2Eval!.errors[b.id])?.id ?? Object.keys(v2Eval.errors)[0];
+    if (firstErrId) {
+      throw new HttpError(400, "validation_failed", v2Eval.errors[firstErrId], { field: firstErrId, fields: v2Eval.errors });
+    }
+
+    storedAnswers = preserveV2Answers(v2Def, raw, v2Eval.visibleBlockIds);
+    fields = definitionV2ToLegacyFields(v2Def);
+    stringAnswers = {};
+    for (const b of v2Def.blocks) {
+      if (!isInputBlock(b.type)) continue;
+      const val = storedAnswers[b.id];
+      if (val === undefined || val === null) continue;
+      stringAnswers[b.id] = Array.isArray(val) ? val.map(String).join(", ") : typeof val === "object" ? JSON.stringify(val) : String(val);
+    }
+  } else {
+    fields = JSON.parse(f.fields) as FormField[];
+    stringAnswers = validateAnswers(fields, raw, { strict: td2On });
+    storedAnswers = stringAnswers;
+    collectedHidden = plus ? pickHidden(plus.hiddenFields, meta.hidden) : {};
+  }
+
   const now = deps.now();
   const sid = sortableId("fsb", now.getTime());
   // TD7: one place under the response cap, taken atomically before any upload is tied; given back if saving fails.
   const reserved = td7 ? await reserveCap(deps, f, td7) : false;
   let uploads = 0;
   try {
-    uploads = td2On ? await attachUploads(deps, f.id, fields, answers, ipHash, sid) : 0;
-    return await saveSubmission(deps, f, fields, answers, meta, { thanks, plusOn, ipHash, reserved, td7: !!td7, now, sid });
+    uploads = (td2On || isV2Form) ? await attachUploads(deps, f.id, fields, stringAnswers, ipHash, sid) : 0;
+    return await saveSubmission(deps, f, fields, storedAnswers, stringAnswers, collectedHidden, meta, {
+      thanks, plusOn, plus, ipHash, reserved, td7: !!td7, now, sid, v2Def, v2Eval,
+    });
   } catch (err) {
     if (uploads) await releaseUploads(deps, sid).catch(() => undefined);
     if (reserved) await releaseCap(deps, f);
@@ -346,71 +548,241 @@ export async function submitForm(deps: Deps, slug: string, raw: Record<string, u
   }
 }
 
-async function saveSubmission(deps: Deps, f: FormRow, fields: FormField[], answers: Record<string, string>, meta: SubmitMeta, ctx: { thanks: { ok: boolean; message: string }; plusOn: boolean; ipHash: string; reserved: boolean; td7: boolean; now: Date; sid: string }) {
-  const { thanks, plusOn, ipHash, now, sid } = ctx;
+async function saveSubmission(
+  deps: Deps,
+  f: FormRow,
+  fields: FormField[],
+  storedAnswers: Record<string, unknown>,
+  stringAnswers: Record<string, string>,
+  hidden: Record<string, string>,
+  meta: SubmitMeta,
+  ctx: {
+    thanks: { ok: boolean; message: string };
+    plusOn: boolean;
+    plus: ReturnType<typeof parsePlus> | null;
+    ipHash: string;
+    reserved: boolean;
+    td7: boolean;
+    now: Date;
+    sid: string;
+    v2Def: FormDefinitionV2 | null;
+    v2Eval: EvaluatedFormGraph | null;
+  },
+) {
+  const { thanks, plus, ipHash, now, sid, v2Def, v2Eval } = ctx;
   const system: SuiteActor = { orgId: f.orgId, userId: "", email: "", name: `Form: ${f.name}`, system: true };
-  const shownText = (x: FormField) => (isUpload(x.type) ? uploadSummary(x, answers[x.id]) : answers[x.id]);
-  const lines = fields.filter((x) => answers[x.id]).map((x) => (x.type === "textarea" ? `${x.label}:\n${answers[x.id]}` : `${x.label}: ${shownText(x)}`));
-  const emailField = fields.find((x) => x.type === "email" && answers[x.id]);
+
+  const blockById = new Map<string, FormBlockV2>((v2Def?.blocks ?? []).map((b) => [b.id, b]));
+  const lines = v2Def
+    ? v2Def.blocks
+        .filter((b) => isInputBlock(b.type) && b.type !== "hidden" && storedAnswers[b.id] !== undefined)
+        .map((b) => {
+          const text = formatAnswerLineValue(storedAnswers[b.id], b);
+          return b.type === "textarea" ? `${b.label}:\n${text}` : `${b.label}: ${text}`;
+        })
+    : fields
+        .filter((x) => stringAnswers[x.id])
+        .map((x) => (x.type === "textarea" ? `${x.label}:\n${stringAnswers[x.id]}` : `${x.label}: ${isUpload(x.type) ? uploadSummary(x, stringAnswers[x.id]) : stringAnswers[x.id]}`));
+
+  const emailField = fields.find((x) => x.type === "email" && stringAnswers[x.id]);
+  const phoneField = fields.find((x) => x.type === "phone" && stringAnswers[x.id]);
   const nameField = fields.find((x) => /name/i.test(x.id) || /name/i.test(x.label));
+  const crmV2On = featureOn(deps, "crmLeadsV2", f.orgId);
+
   let entity: { type: "task" | "contact"; id: string } | null;
   // R93: a call for submissions keeps each entry for review; no task or contact is made.
   if (f.target === "review") {
     entity = null;
   } else if (f.target === "contact") {
-    if (!emailField) {
-      const fallback = fields.find((x) => x.type === "email");
-      throw new HttpError(422, "validation_failed", "An email address is required.", fallback ? { field: fallback.id, fields: { [fallback.id]: `Please fill in "${fallback.label}".` } } : undefined);
+    if (crmV2On) {
+      const emailVal = emailField ? stringAnswers[emailField.id].trim().toLowerCase() : null;
+      const phoneVal = phoneField ? stringAnswers[phoneField.id].trim() : null;
+      if (!emailVal && !phoneVal) {
+        const fallback = fields.find((x) => x.type === "email") ?? fields.find((x) => x.type === "phone");
+        throw new HttpError(
+          422,
+          "validation_failed",
+          "An email address or phone number is required.",
+          fallback ? { field: fallback.id, fields: { [fallback.id]: `Please fill in "${fallback.label}".` } } : undefined,
+        );
+      }
+      const { ingestFromFormSubmission } = await import("../crm/adapters/index");
+      const consentChannel = v2Def ? detectV2ConsentChannel(v2Def, storedAnswers) : undefined;
+      const ingested = await ingestFromFormSubmission(deps, {
+        orgId: f.orgId,
+        formId: f.id,
+        submissionId: `form:${sid}`,
+        answers: storedAnswers,
+        name: nameField && stringAnswers[nameField.id] ? stringAnswers[nameField.id] : undefined,
+        email: emailVal,
+        phone: phoneVal,
+        ...(consentChannel ? { consentChannel } : {}),
+      });
+      entity = { type: "contact", id: ingested.canonicalContactId || ingested.contactId };
+    } else {
+      if (!emailField) {
+        const fallback = fields.find((x) => x.type === "email");
+        throw new HttpError(422, "validation_failed", "An email address is required.", fallback ? { field: fallback.id, fields: { [fallback.id]: `Please fill in "${fallback.label}".` } } : undefined);
+      }
+      const email = stringAnswers[emailField.id];
+      const { contactIdFor, createContact, updateContact } = await import("./contacts");
+      const existing = await contactIdFor(deps, f.orgId, email);
+      const c = existing
+        ? await updateContact(deps, system, existing, { ...(nameField && stringAnswers[nameField.id] ? { name: stringAnswers[nameField.id] } : {}), ...(phoneField ? { phone: stringAnswers[phoneField.id] } : {}) })
+        : await createContact(deps, system, { email, name: nameField ? stringAnswers[nameField.id] : undefined, phone: phoneField ? stringAnswers[phoneField.id] : undefined, notes: `From the form "${f.name}".\n\n${lines.join("\n")}` });
+      entity = { type: "contact", id: c.id };
     }
-    const email = answers[emailField.id];
-    const { contactIdFor, createContact, updateContact } = await import("./contacts");
-    const phone = fields.find((x) => x.type === "phone" && answers[x.id]);
-    const existing = await contactIdFor(deps, f.orgId, email);
-    const c = existing
-      ? await updateContact(deps, system, existing, { ...(nameField && answers[nameField.id] ? { name: answers[nameField.id] } : {}), ...(phone ? { phone: answers[phone.id] } : {}) })
-      : await createContact(deps, system, { email, name: nameField ? answers[nameField.id] : undefined, phone: phone ? answers[phone.id] : undefined, notes: `From the form "${f.name}".\n\n${lines.join("\n")}` });
-    entity = { type: "contact", id: c.id };
   } else {
-    const titleField = fields.find((x) => x.type === "text" && x.id !== nameField?.id && answers[x.id]);
-    const who = nameField && answers[nameField.id] ? answers[nameField.id] : emailField ? answers[emailField.id] : "";
-    const title = (titleField ? answers[titleField.id] : `${f.name}${who ? ` from ${who}` : ""}`).slice(0, 300);
+    const titleField = fields.find((x) => x.type === "text" && x.id !== nameField?.id && stringAnswers[x.id]);
+    const who = nameField && stringAnswers[nameField.id] ? stringAnswers[nameField.id] : emailField ? stringAnswers[emailField.id] : "";
+    const title = (titleField ? stringAnswers[titleField.id] : `${f.name}${who ? ` from ${who}` : ""}`).slice(0, 300);
     // R31: the first routing rule that matches picks the project and the assignee.
-    const route = pickRoute(fields, JSON.parse(f.routing || "[]") as FormRoute[], answers);
+    const route = pickRoute(fields, JSON.parse(f.routing || "[]") as FormRoute[], stringAnswers);
     const routedAssignee = route?.assigneeId ? parseAssignee(route.assigneeId) : null;
     const t = await createTask(deps, system, {
       title, notes: `Sent through the form "${f.name}".\n\n${lines.join("\n\n")}`, projectId: route?.projectId ?? f.projectId ?? undefined,
       assignee: routedAssignee ?? (f.assigneeType && f.assigneeId ? { type: f.assigneeType, id: f.assigneeId } : undefined), labels: ["form"],
       // R21: the form's own "Send to triage" switch, or the project's Triage setting.
-      triage: { source: "form", when: f.triage ? "always" : "if_project", from: emailField ? answers[emailField.id] || null : null },
+      triage: { source: "form", when: f.triage ? "always" : "if_project", from: emailField ? stringAnswers[emailField.id] || null : null },
     });
     entity = { type: "task", id: t.id };
     if (emailField) {
       const { contactIdFor } = await import("./contacts");
       const { link } = await import("./tasks");
-      const cid = await contactIdFor(deps, f.orgId, answers[emailField.id]);
+      const cid = await contactIdFor(deps, f.orgId, stringAnswers[emailField.id]);
       if (cid) await link(deps, f.orgId, { type: "task", id: t.id }, { type: "contact", id: cid }, "about");
     }
   }
+
   // R93: hidden values from the link and the NPS or CSAT score are stored with the answer.
-  const plus = plusOn ? parsePlus(f.plus) : null;
-  const hidden = plus ? pickHidden(plus.hiddenFields, meta.hidden) : {};
-  const extras = plus ? submissionExtras(fields, answers, hidden) : {};
+  const extras = plus ? submissionExtras(fields, stringAnswers, hidden) : {};
+  let pdfToken: string | null = null;
+  if (v2Def && v2Eval) {
+    try {
+      const { signSubmissionPdfToken } = await import("../forms/pdf");
+      pdfToken = await signSubmissionPdfToken(deps, f.orgId, f.id, sid);
+    } catch {
+      pdfToken = null;
+    }
+  }
+  const utm: Record<string, string> = {};
+  for (const [k, v] of Object.entries(hidden)) {
+    if (k.toLowerCase().startsWith("utm_") && v) utm[k] = v;
+  }
+  const { detectIsHuman, parseVisitorAnalyticsMeta, signSubmissionShareToken } = await import("../forms/analytics");
+  const analyticsMeta = parseVisitorAnalyticsMeta({
+    headers: meta.headers,
+    utm,
+    hidden,
+    fallbackLocale: f.locale,
+  });
+  const isHuman = detectIsHuman({
+    userAgent: meta.headers?.userAgent,
+    honeypot: meta.honeypot,
+    elapsedMs: meta.elapsedMs,
+    isSimulator: meta.isSimulator,
+    explicitIsHuman: meta.isHuman,
+  });
+  const shareToken = await signSubmissionShareToken(deps, f.orgId, f.id, sid).catch(() => null);
+  const payment = v2Def && v2Eval ? extractPaymentInfo(v2Def, storedAnswers, v2Eval) : null;
+  const metaJson = Object.keys(hidden).length ? JSON.stringify({ hidden }) : (extras as { meta?: string | null }).meta ?? null;
+
   await Promise.all([
-    deps.db.insert(formSubmissions).values({ id: sid, orgId: f.orgId, formId: f.id, data: JSON.stringify(answers), entityType: entity?.type ?? null, entityId: entity?.id ?? null, ipHash, createdAt: now, ...extras }),
+    deps.db.insert(formSubmissions).values({
+      id: sid, orgId: f.orgId, formId: f.id, data: JSON.stringify(storedAnswers),
+      entityType: entity?.type ?? null, entityId: entity?.id ?? null, ipHash, createdAt: now, ...extras,
+      ...(metaJson ? { meta: metaJson } : {}),
+      analyticsMetaJson: JSON.stringify(analyticsMeta),
+      isHuman,
+      ...(v2Eval ? {
+        version: f.publishedVersion || f.draftVersion || 1,
+        score: v2Eval.score,
+        variablesJson: JSON.stringify(v2Eval.variables),
+        outcomeId: v2Eval.outcome?.id ?? null,
+        paymentIntentId: payment?.paymentIntentId ?? null,
+        paymentStatus: payment?.paymentStatus ?? null,
+        paymentAmountCents: payment?.paymentAmountCents ?? null,
+        paymentCurrency: payment?.paymentCurrency ?? null,
+        durationMs: meta.elapsedMs !== undefined ? Math.max(0, Math.round(meta.elapsedMs)) : null,
+        utmJson: Object.keys(utm).length ? JSON.stringify(utm) : null,
+        pdfToken,
+      } : {}),
+    }),
     ...(ctx.reserved ? [] : [deps.db.update(forms).set({ submitCount: sql`${forms.submitCount} + 1`, lastSubmitAt: now }).where(eq(forms.id, f.id))]),
   ]);
   if (ctx.td7) await td7Completed(deps, f, meta.td7?.resume); // TD7: completion count; the saved part is removed
+  const submittedEmail = emailField ? stringAnswers[emailField.id] : null;
+  const resumePartialId =
+    meta.partialId ??
+    (typeof meta.td7?.resume === "string" && meta.td7.resume.includes(".") ? meta.td7.resume.split(".")[0] : null);
+  if (submittedEmail || resumePartialId) {
+    const { cancelPartialFormReminders } = await import("../forms/notifications");
+    await cancelPartialFormReminders(deps, {
+      formId: f.id,
+      partialId: resumePartialId,
+      email: submittedEmail,
+    }).catch(() => undefined);
+  }
   await recordWrite(deps, system, { entityType: "form", entityId: f.id, op: "update", verb: "form.submitted", data: { submissionId: sid, entity },
-    event: "form.submitted", eventData: { formId: f.id, form: f.name, submissionId: sid, answers, created: entity } });
+    event: "form.submitted", eventData: { formId: f.id, form: f.name, submissionId: sid, answers: storedAnswers, created: entity } });
   // R90: flows on "a form is sent".
-  await (await import("./flows")).fireFlows(deps, f.orgId, "form_submitted", { formId: f.id, form: f.name, summary: lines.join("\n").slice(0, 4000), email: emailField ? answers[emailField.id] : "", name: nameField ? answers[nameField.id] ?? "" : "", link: `${deps.config.appUrl}/app/forms/${f.id}` }, sid);
+  await (await import("./flows")).fireFlows(deps, f.orgId, "form_submitted", { formId: f.id, form: f.name, summary: lines.join("\n").slice(0, 4000), email: emailField ? stringAnswers[emailField.id] : "", name: nameField ? stringAnswers[nameField.id] ?? "" : "", link: `${deps.config.appUrl}/app/forms/${f.id}/edit?tab=results` }, sid);
   if (featureOn(deps, "teamaiTd8", f.orgId)) await (await import("../teamai-td8")).onFormResponse(deps, f.orgId, f.id, sid); // TD8: routines on a form response
-  // R93: the form's own signed webhook, once, after the answer is saved (never holds up the visitor).
-  if (plus && f.webhookUrl && f.webhookSecret && !plus.webhookPaused) {
-    const p = deliverWebhook(deps, f, webhookPayload(f, { id: sid, answers, hidden, score: (extras as { score?: number | null }).score ?? null, createdAt: now }), sid)
+  let v2Actions: import("../forms/actions").ActionExecutionResult[] | undefined;
+  const pdfUrl = pdfToken ? `${deps.config.appUrl}/api/public/forms/pdf/${encodeURIComponent(pdfToken)}` : undefined;
+  if (v2Def && v2Eval) {
+    const { executePostSubmitActions } = await import("../forms/actions");
+    const executed = await executePostSubmitActions(deps, {
+      orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers: storedAnswers, hidden, evaluated: v2Eval,
+    });
+    if (v2Def.actions?.length) {
+      v2Actions = executed;
+    }
+    const { queueFormNotificationsV2 } = await import("../forms/notifications");
+    await queueFormNotificationsV2(deps, {
+      orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers: storedAnswers, hidden, variables: v2Eval.variables, pdfUrl,
+    }).catch((err) => deps.reportError?.(err, { where: "form_v2_notify" }));
+    if (f.webhookUrl) {
+      const { enqueueFormWebhookV2 } = await import("../forms/webhooks");
+      await enqueueFormWebhookV2(deps, {
+        orgId: f.orgId, formId: f.id, submissionId: sid,
+        payload: {
+          event: "form.submitted",
+          formId: f.id,
+          submissionId: sid,
+          answers: storedAnswers,
+          hidden,
+          variables: v2Eval.variables,
+          outcomeId: v2Eval.outcome?.id ?? null,
+          ...(pdfUrl ? { submissionPdfUrl: pdfUrl } : {}),
+          createdAt: now.toISOString(),
+        },
+      }).catch((err) => deps.reportError?.(err, { where: "form_v2_webhook" }));
+    }
+  } else if (plus && f.webhookUrl && f.webhookSecret && !plus.webhookPaused) {
+    // R93: the form's own signed webhook, once, after the answer is saved (never holds up the visitor).
+    const p = deliverWebhook(deps, f, webhookPayload(f, { id: sid, answers: stringAnswers, hidden, score: (extras as { score?: number | null }).score ?? null, createdAt: now }), sid)
       .catch((err) => deps.reportError?.(err, { where: "form_webhook" }));
     if (meta.defer) meta.defer(p); else await p;
   }
-  const message = plus ? fillVariables(f.successMessage, answers, hidden).trim() || f.successMessage : f.successMessage;
-  return { ...thanks, message, created: entity };
+  void blockById;
+  const message = v2Def && v2Eval
+    ? fillRecall(f.successMessage, { answers: storedAnswers, hidden, variables: v2Eval.variables, blocks: v2Def.blocks }).trim() || f.successMessage
+    : plus
+      ? fillVariables(f.successMessage, stringAnswers, hidden).trim() || f.successMessage
+      : f.successMessage;
+  return {
+    ...thanks,
+    submissionId: sid,
+    message,
+    created: entity,
+    ...(v2Eval ? {
+      variables: v2Eval.variables,
+      outcome: v2Eval.outcome,
+      redirectUrl: v2Eval.redirectUrl,
+      ...(pdfUrl ? { pdfUrl } : {}),
+      ...(shareToken ? { shareToken } : {}),
+      ...(v2Actions ? { actions: v2Actions } : {}),
+    } : {}),
+  };
 }

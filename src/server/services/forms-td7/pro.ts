@@ -10,6 +10,7 @@ import { formPartialsTd7, formProTd7, formReachTd7, formStatsTd7, forms, organiz
 import { fromB64, hashPassword, hmacSha256Hex, randomToken, safeEqual, verifyPassword } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
 import { DbRateLimitStore } from "../../lib/rate-limit";
+import { hashFormSenderIp, loadPublicFormBySlug } from "../forms/common";
 import { isFormsPlusExcluded } from "../forms-plus/plus";
 import { aiAllowed } from "../ai-trust-td1";
 import { assertWritable, recordWrite, type SuiteActor } from "../suite/common";
@@ -120,7 +121,6 @@ export async function readResume(deps: Deps, formId: string, token: unknown): Pr
   return safeEqual(s, await sign(deps, `r:${formId}:${id}:${exp}`)) ? id : null;
 }
 
-async function ipKey(deps: Deps, ip: string) { return (await hmacSha256Hex(deps.config.appSecret, `form:${ip}`)).slice(0, 32); }
 async function limited(deps: Deps, key: string, max: number, windowMs: number): Promise<boolean> {
   const store = new DbRateLimitStore(() => deps.db, () => deps.now().getTime());
   store.init({ windowMs });
@@ -181,8 +181,8 @@ export async function td7Completed(deps: Deps, f: FormRow, resume: unknown) {
 }
 
 async function publicRow(deps: Deps, slug: string) {
-  const f = await deps.db.select().from(forms).where(eq(forms.slug, String(slug).toLowerCase())).get();
-  if (!f || f.deletedAt || !f.enabled || !(await td7On(deps, f.orgId))) throw notFound("Form");
+  const f = await loadPublicFormBySlug(deps, slug);
+  if (!(await td7On(deps, f.orgId))) throw notFound("Form");
   return f;
 }
 
@@ -192,7 +192,7 @@ export async function unlock(deps: Deps, slug: string, password: unknown, ip: st
   const closed = closedReason(settings, deps.now(), f.submitCount);
   if (closed) throw new HttpError(410, "form_closed", closedText(settings, closed));
   if (!passwordHash) return { access: null };
-  if (await limited(deps, `td7pw:${f.id}:${await ipKey(deps, ip)}`, UNLOCK_TRIES, UNLOCK_WINDOW_MS)) throw new HttpError(429, "rate_limited", "Too many tries. Please wait 15 minutes and try again.");
+  if (await limited(deps, `td7pw:${f.id}:${await hashFormSenderIp(deps, ip)}`, UNLOCK_TRIES, UNLOCK_WINDOW_MS)) throw new HttpError(429, "rate_limited", "Too many tries. Please wait 15 minutes and try again.");
   if (typeof password !== "string" || !password || password.length > PASSWORD_MAX || !(await verifyPassword(password, passwordHash))) {
     throw new HttpError(401, "wrong_password", "That password isn't right.", { fields: { password: "That password isn't right." } });
   }
@@ -215,7 +215,7 @@ export async function savePartial(deps: Deps, slug: string, body: { answers?: un
   const f = await publicRow(deps, slug);
   const settings = (await td7Guard(deps, f, body.access))!;
   if (!settings.saveResume) throw notFound("Page");
-  if (await limited(deps, `td7ps:${f.id}:${await ipKey(deps, ip)}`, PARTIAL_SAVES, 10 * 60_000)) throw new HttpError(429, "rate_limited", "That's a lot of saves. Please try again in a few minutes.");
+  if (await limited(deps, `td7ps:${f.id}:${await hashFormSenderIp(deps, ip)}`, PARTIAL_SAVES, 10 * 60_000)) throw new HttpError(429, "rate_limited", "That's a lot of saves. Please try again in a few minutes.");
   const answers = cleanAnswers(fieldIdsOf(f), body.answers);
   const json = JSON.stringify(answers);
   if (json.length > PARTIAL_MAX_BYTES) throw new HttpError(413, "too_large", "That's too much to save. Shorten a long answer and try again.");
@@ -257,7 +257,7 @@ export async function recordEvent(deps: Deps, slug: string, body: { kind?: unkno
   const f = await publicRow(deps, slug);
   const kind = body.kind;
   if (kind !== "view" && kind !== "start" && kind !== "reach") throw new HttpError(422, "validation_failed", "Unknown event.");
-  if (await limited(deps, `td7ev:${f.id}:${await ipKey(deps, ip)}`, EVENTS_PER_HOUR, 60 * 60_000)) return; // dropped quietly
+  if (await limited(deps, `td7ev:${f.id}:${await hashFormSenderIp(deps, ip)}`, EVENTS_PER_HOUR, 60 * 60_000)) return; // dropped quietly
   if (kind === "reach") {
     const field = typeof body.field === "string" ? body.field : "";
     if (!fieldIdsOf(f).has(field)) throw new HttpError(422, "validation_failed", "Unknown question.");

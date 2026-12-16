@@ -137,6 +137,8 @@ export interface PublicConfig {
   /** TD2: Forms pro (FORMS_TD2). */
   formsTd2?: boolean;
   formsTd7?: boolean; // TD7: Forms pro B
+  formsV2?: boolean; // Forms v2 engine and studio
+  crmLeadsV2?: boolean; // CRM Leads v2 engine
   homeWidgetsR131?: boolean; // R131
   toursR130?: boolean; // R130
   aiConnectAi2?: boolean; // AI2: Settings, AI connect screen

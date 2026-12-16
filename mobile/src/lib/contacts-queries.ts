@@ -25,33 +25,56 @@ export const notFoundErr = (e: unknown) => !!e && typeof e === "object" && "stat
 const retry = (n: number, e: unknown) => !noAccess(e) && !notFoundErr(e) && n < 2;
 
 export function useContacts(q: string) {
-  const { transport } = useSession();
+  const { transport, mode, status } = useSession();
   const query = contactsQuery(q);
-  return useQuery({ queryKey: contactKeys.list(query), queryFn: () => transport.request<ContactListResponse>("GET", `/contacts${query}`), retry, placeholderData: (prev) => prev });
+  return useQuery({
+    queryKey: [...contactKeys.list(query), mode],
+    enabled: status === "signedIn",
+    queryFn: () => transport.request<ContactListResponse>("GET", `/contacts${query}`),
+    retry,
+    placeholderData: (prev) => prev,
+  });
 }
 
 export function useContact(id: string | undefined) {
-  const { transport } = useSession();
-  return useQuery({ queryKey: contactKeys.one(id ?? ""), enabled: !!id, retry, queryFn: () => transport.request<ContactDetailResponse>("GET", `/contacts/${encodeURIComponent(id!)}`) });
+  const { transport, mode, status } = useSession();
+  return useQuery({
+    queryKey: [...contactKeys.one(id ?? ""), mode],
+    enabled: status === "signedIn" && !!id,
+    retry,
+    queryFn: () => transport.request<ContactDetailResponse>("GET", `/contacts/${encodeURIComponent(id!)}`),
+  });
 }
 
 export function useCompany(id: string | undefined | null) {
-  const { transport } = useSession();
-  return useQuery({ queryKey: contactKeys.company(id ?? ""), enabled: !!id, retry, queryFn: () => transport.request<CompanyDetailResponse>("GET", `/companies/${encodeURIComponent(id!)}`) });
+  const { transport, mode, status } = useSession();
+  return useQuery({
+    queryKey: [...contactKeys.company(id ?? ""), mode],
+    enabled: status === "signedIn" && !!id,
+    retry,
+    queryFn: () => transport.request<CompanyDetailResponse>("GET", `/companies/${encodeURIComponent(id!)}`),
+  });
 }
 
 /** The saved address of a contact or company (maps on only). Null when none is saved. */
 export function usePlace(type: PlaceEntity, id: string | undefined, enabled: boolean) {
-  const { transport } = useSession();
+  const { transport, mode, status } = useSession();
   return useQuery({
-    queryKey: contactKeys.place(type, id ?? ""), enabled: enabled && !!id, retry,
+    queryKey: [...contactKeys.place(type, id ?? ""), mode],
+    enabled: status === "signedIn" && enabled && !!id,
+    retry,
     queryFn: async () => (await transport.request<{ place: PlaceView | null }>("GET", `/maps/places?type=${type}&id=${encodeURIComponent(id!)}`)).place,
   });
 }
 
 export function useVisits(enabled: boolean) {
-  const { transport } = useSession();
-  return useQuery({ queryKey: contactKeys.visits, enabled, retry, queryFn: () => transport.request<VisitsResponse>("GET", "/maps/visits") });
+  const { transport, mode, status } = useSession();
+  return useQuery({
+    queryKey: [...contactKeys.visits, mode],
+    enabled: status === "signedIn" && enabled,
+    retry,
+    queryFn: () => transport.request<VisitsResponse>("GET", "/maps/visits"),
+  });
 }
 
 /** The visit plan saved on this phone. */

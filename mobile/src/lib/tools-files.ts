@@ -4,7 +4,7 @@ import * as DocumentPicker from "expo-document-picker";
 // it; check with `npx expo-modules-autolinking search`), so this update can use it without a new build. It is
 // not a direct dependency yet because the OTA guard refuses any package.json dependency change; make it a
 // direct dependency (same version) with the next store build and change this import to "expo-file-system".
-import { Directory, File, Paths, UploadType } from "../../node_modules/expo/node_modules/expo-file-system";
+import { Directory, File, Paths, UploadType } from "expo-file-system";
 import { concatBytes, makeBoundary, multipartParts, pickerTypes, safeFileName, toolErrorMessage, typeForName, uploadQuery, type PickedFile, type ToolDef, type ToolJob } from "./tools";
 
 import type { FileAuth } from "@/api/transport";

@@ -90,7 +90,7 @@ test(`C1 shots (${PHASE})`, async ({ browser }) => {
     for (const scheme of SCHEMES) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await page.goto("/app/inbox");
-      await expect(page.getByRole("heading", { name: "Shared inbox" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^Shared (mail|inbox)$/ })).toBeVisible();
       await settle(page);
       await shot(page, "inbox", "list", dev, scheme);
       await page.goto(dev === "desktop" ? "/app/settings/team" : "/app/settings");

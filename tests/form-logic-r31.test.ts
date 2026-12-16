@@ -41,6 +41,11 @@ describe("visibility", () => {
     expect(conditionHolds(t, { field: "a", op: "answered" }, "")).toBe(false);
     expect(conditionHolds(t, { field: "a", op: "not_answered" }, "")).toBe(true);
     expect(conditionHolds(q("d", { type: "date" }), { field: "d", op: "gt", value: "2026-10-01" }, "2026-10-26")).toBe(true);
+    expect(conditionHolds(q("tm", { type: "time" }), { field: "tm", op: "gt", value: "09:30" }, "14:00")).toBe(true);
+    expect(conditionHolds(q("tm", { type: "time" }), { field: "tm", op: "lt", value: "09:30" }, "14:00")).toBe(false);
+    expect(conditionHolds(q("tm", { type: "time" }), { field: "tm", op: "lt", value: "14:30:05" }, "14:30:00")).toBe(true);
+    expect(conditionHolds(q("tm", { type: "time" }), { field: "tm", op: "gt", value: "09:30" }, "09:30")).toBe(false);
+    expect(conditionHolds(q("tm", { type: "time" }), { field: "tm", op: "gt", value: "noon" }, "14:00")).toBe(false);
     expect(conditionHolds(q("n", { type: "number" }), { field: "n", op: "lt", value: "3" }, "")).toBe(false);
     expect(conditionHolds(q("n", { type: "number" }), { field: "n", op: "gt", value: "abc" }, "4")).toBe(false);
     const m = q("m", { type: "multiselect", options: ["Red", "Green", "Blue"] });

@@ -24,8 +24,8 @@ const BILLING: BillingView = {
   interval: null,
   subscription: null,
   dunning: null,
-  usage: { domains: 1, mailboxes: 3, seats: 4, sendsToday: 12, storageMb: 640 },
-  limits: { domains: 1, mailboxes: 5, seats: 5, dailySends: 100, storageMb: 5120 },
+  usage: { domains: 1, mailboxes: 3, seats: 4, sendsToday: 12, storageMb: 640, formSubmissions: 42 },
+  limits: { domains: 1, mailboxes: 5, seats: 5, dailySends: 100, storageMb: 5120, formSubmissionsMonthly: 1000 },
 };
 
 /** Answers a path for these screens, or undefined when it is not one of them. */

@@ -36,6 +36,17 @@ import "@/web/i18n/w2/en-chat"; // R104B
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
+function formatContactSub(handle: string, isGroup?: boolean, participantCount?: number | null): string | null {
+  if (isGroup || handle.endsWith("@g.us")) {
+    return participantCount ? `Group · ${participantCount} members` : "Group";
+  }
+  if (!handle || handle.endsWith("@lid")) return null;
+  const at = handle.indexOf("@");
+  const raw = at > 0 ? handle.slice(0, at) : handle;
+  const clean = raw.split(":")[0]?.replace(/^\+/, "") || "";
+  return clean ? `+${clean}` : null;
+}
+
 /* ---------- List ---------- */
 
 /** "all", "email", or one chat provider. */
@@ -188,8 +199,10 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
   }
   const d = q.data;
   const c = d.conversation;
-  const w = closedByServer ? { open: false, closesAt: d.window.closesAt } : (d.window.closesAt ? replyWindow(c.lastInboundAt, now) : d.window);
+  const isLinkedDevice = d.channel.bridgeMode === "linked_device";
+  const w = isLinkedDevice ? { open: true, closesAt: null } : (closedByServer ? { open: false, closesAt: d.window.closesAt } : (d.window.closesAt ? replyWindow(c.lastInboundAt, now) : d.window));
   const pill = windowPill(w, now);
+  const handleSub = formatContactSub(c.contactHandle, c.isGroup, c.participantCount);
   const disconnected = d.channel.status === "disconnected";
 
   return (
@@ -207,7 +220,7 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
               <ChannelChip provider={c.provider} className="max-sm:hidden" />
               <ChannelChip provider={c.provider} compact className="sm:hidden" />
-              <span className="truncate">{c.contactHandle !== c.contactName ? `+${c.contactHandle.replace(/^\+/, "")} · ` : ""}{d.channel.name}</span>
+              <span className="truncate">{handleSub && handleSub !== c.contactName ? `${handleSub} · ` : ""}{d.channel.name}</span>
             </div>
           </div>
           {hdOn && (
@@ -228,11 +241,15 @@ export function ChatView({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
         <ChatControls c={c} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span data-testid="window-pill" data-tone={pill.tone}
-            className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium",
-              pill.tone === "ok" && "bg-ok-soft text-ok", pill.tone === "warn" && "bg-warn-soft text-warn", pill.tone === "closed" && "bg-fill text-muted")}>
-            <IconClock className="h-3.5 w-3.5" aria-hidden />{pill.label}
-          </span>
+          {isLinkedDevice ? (
+            <Badge tone="ok" data-testid="linked-device-pill">Linked device · Direct reply</Badge>
+          ) : (
+            <span data-testid="window-pill" data-tone={pill.tone}
+              className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium",
+                pill.tone === "ok" && "bg-ok-soft text-ok", pill.tone === "warn" && "bg-warn-soft text-warn", pill.tone === "closed" && "bg-fill text-muted")}>
+              <IconClock className="h-3.5 w-3.5" aria-hidden />{pill.label}
+            </span>
+          )}
           {disconnected && <Badge tone="warn">{tr("chat.this_number_is_disconnected")}</Badge>}
         </div>
       </div>
@@ -369,6 +386,7 @@ function Bubble({ m, conversationId }: { m: ChatMessage; conversationId: string 
             : out ? "rounded-br-md bg-brand text-white" : "rounded-bl-md bg-fill text-fg",
           failed && "bg-bad-soft text-fg ring-1 ring-bad/40")}>
         {draft && <span className="mb-1 flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-brand-hover" data-testid="draft-label"><IconAgent className="h-3.5 w-3.5" aria-hidden />{tr("chat.draft_by")} {m.agent?.name ?? tr("chat.an_agent")}</span>}
+        {!out && m.senderName && <span className="mb-0.5 block text-[11.5px] font-semibold text-brand-hover" data-testid="chat-sender">{m.senderName}</span>}
         {m.templateName && <span className={cn("mb-1 block text-[11px] font-medium uppercase tracking-wide", out && !failed && !draft ? "text-white/75" : "text-subtle")}>{tr("chat.template_templatename", { templateName: m.templateName })}</span>}
         {isImage && (
           <a href={m.media!.url!} target="_blank" rel="noreferrer" className="-mx-1.5 -mt-0.5 mb-1 block overflow-hidden rounded-[12px]">

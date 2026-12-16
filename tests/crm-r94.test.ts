@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { makeTestApp, Client } from "./helpers";
 import { parseCsv, guessMapping, checkRows } from "@/shared/crm-csv";
 import { computeForecast, decodeCursor, encodeCursor, formFields, mergePage, normaliseDomain, type TimelineItem } from "@/server/services/suite/crm-r94";
@@ -242,5 +244,52 @@ describe("R94 API", () => {
     expect(upd.body).toMatchObject({ updated: 1 });
     expect((await t.owner.get(`/api/contacts/${t.contact.id}`)).body.contact).toMatchObject({ name: "Samuel", phone: "0400 000 000" });
     expect((await t.owner.post("/api/crm/import/batch", { rows: Array.from({ length: 26 }, (_, i) => ({ email: `p${i}@x.io` })) })).status).toBe(422);
+  });
+
+  it("sets, patches, validates, and returns ownerUserId on contacts", async () => {
+    const t = await setup();
+    const mate = await addMember(t);
+    const ownerId = (await t.owner.get("/api/account/me")).body.user.id as string;
+    const mateId = (await mate.get("/api/account/me")).body.user.id as string;
+
+    const created = await t.owner.post("/api/contacts", { email: "owned@acme.io", name: "Owned Lead", ownerUserId: ownerId });
+    expect(created.status).toBe(201);
+    expect(created.body.contact.ownerUserId).toBe(ownerId);
+
+    const fetched = await t.owner.get(`/api/contacts/${created.body.contact.id}`);
+    expect(fetched.body.contact.ownerUserId).toBe(ownerId);
+
+    const reassigned = await t.owner.patch(`/api/contacts/${created.body.contact.id}`, { ownerUserId: mateId });
+    expect(reassigned.status).toBe(200);
+    expect(reassigned.body.contact.ownerUserId).toBe(mateId);
+
+    const cleared = await t.owner.patch(`/api/contacts/${created.body.contact.id}`, { ownerUserId: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.contact.ownerUserId).toBeNull();
+
+    const invalid = await t.owner.patch(`/api/contacts/${created.body.contact.id}`, { ownerUserId: "usr_not_in_org" });
+    expect(invalid.status).toBe(422);
+  });
+
+  it("MCP contact_timeline returns logged CRM notes and calls alongside the contact summary", async () => {
+    const t = await setup();
+    await t.owner.post("/api/crm/entries", { entityType: "contact", entityId: t.contact.id, kind: "note", body: "Follow up on annual renewal" });
+    await t.owner.post("/api/crm/entries", { entityType: "contact", entityId: t.contact.id, kind: "call", body: "Spoke with Sam about pricing", outcome: "connected", durationMin: 12 });
+
+    const key = (await t.owner.post("/api/developer/keys", { name: "CRM MCP", scope: "full" })).body.secret as string;
+    const fetchViaApp = ((url: string | URL, init?: RequestInit) =>
+      t.app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;
+    const mcp = new McpClient({ name: "test", version: "1.0.0" });
+    await mcp.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/v1/mcp"), { requestInit: { headers: { authorization: `Bearer ${key}` } }, fetch: fetchViaApp }));
+    const res = await mcp.callTool({ name: "contact_timeline", arguments: { id: t.contact.id } });
+    await mcp.close();
+
+    const payload = JSON.parse((res as { content: { text: string }[] }).content[0].text) as {
+      contact: { id: string; email: string };
+      timeline: { kind: string; entry?: { body: string; outcome: string | null; durationMin: number | null } }[];
+    };
+    expect(payload.contact.id).toBe(t.contact.id);
+    expect(payload.timeline.some((i) => i.kind === "note" && i.entry?.body === "Follow up on annual renewal")).toBe(true);
+    expect(payload.timeline.some((i) => i.kind === "call" && i.entry?.outcome === "connected" && i.entry?.durationMin === 12)).toBe(true);
   });
 });

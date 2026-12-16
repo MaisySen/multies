@@ -1,10 +1,9 @@
 import { forwardRef, type ComponentRef, type ReactNode } from "react";
 import { compactCount, groupCount } from "@/lib/numbers";
 import {
-  ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View,
   type PressableProps, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from "react-native";
-import type { SharedValue } from "react-native-reanimated";
 import { colors, font, hairline, motion, radius, scheme, shadow, space, TOUCH } from "@/theme";
 import { initials } from "@/lib/format";
 import { Icon as PlatformIcon } from "./Icon";
@@ -238,7 +237,7 @@ export function Loading({ label = tr("m.common.loading"), rows = 6, variant = "m
 
 /** Scroll-linked collapsible header (supports UI-thread `scrollY` and legacy boolean `collapsed`). */
 export function LargeTitle({ title, subtitle, right, left, top = 0, collapsed = false, scrollY }: {
-  title: string; subtitle?: string | null; right?: ReactNode; left?: ReactNode; top?: number; collapsed?: boolean; scrollY?: SharedValue<number>;
+  title: string; subtitle?: string | null; right?: ReactNode; left?: ReactNode; top?: number; collapsed?: boolean; scrollY?: Animated.Value;
 }) {
   return <AnimatedHeader title={title} subtitle={subtitle} right={right} left={left} top={top} collapsed={collapsed} scrollY={scrollY} />;
 }

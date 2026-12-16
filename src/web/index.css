@@ -20,7 +20,7 @@
  * below with the same names. Every text colour pair here meets WCAG AA. brand/tokens.json mirrors this.
  */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", Roboto, "Inter Variable", Inter, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", Roboto, "Inter Variable", Inter, "Inter Fallback Liberation", "Inter Fallback DejaVu", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "JetBrains Mono Variable", monospace;
 
   --color-bg: #f5f5f7;
@@ -803,4 +803,242 @@ a.ref-chip:focus-visible { outline: 2px solid var(--ring-color); outline-offset:
 }
 @supports not selector(::-webkit-scrollbar) {
   .tasks-scroll { scrollbar-width: auto; scrollbar-color: color-mix(in srgb, var(--color-fg) 38%, transparent) color-mix(in srgb, var(--color-fg) 6%, transparent); }
+}
+
+/* Kinetic Design Primitives (strict-CSP safe: zero inline <style> tags, prefers-reduced-motion safe) */
+@property --kinetic-rot {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes kinetic-rotate {
+  to { --kinetic-rot: 360deg; }
+}
+
+@keyframes kinetic-aurora-float {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-3px) scale(1.02); }
+}
+
+@keyframes kinetic-step-in-next {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes kinetic-step-in-prev {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.kinetic-step-next { animation: kinetic-step-in-next 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.kinetic-step-prev { animation: kinetic-step-in-prev 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.kinetic-aurora-float { animation: kinetic-aurora-float 4.8s ease-in-out infinite; }
+
+/* Radiant Prompt Input: rotating conic-gradient rim + soft outer halo */
+.radiant-input-wrapper {
+  --radiant-border: 2px;
+  --radiant-gradient: conic-gradient(
+    from var(--kinetic-rot) at 50% 50% in oklab,
+    oklch(0.63 0.2 251.22) 25%,
+    oklch(0.67 0.21 25.81) 34%,
+    oklch(0.86 0.16 93.93) 42%,
+    oklch(0.75 0.21 155.49) 52%,
+    oklch(0.63 0.2 251.22) 68%,
+    oklch(0.69 0.19 292.0) 88%,
+    oklch(0.63 0.2 251.22)
+  );
+  animation: kinetic-rotate 6s infinite linear;
+}
+.radiant-input-wrapper::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: var(--radiant-gradient);
+  z-index: 0;
+  filter: blur(8px);
+  opacity: 0.28;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+.radiant-input-wrapper:focus-within::before,
+.radiant-input-wrapper:hover::before {
+  opacity: 0.48;
+}
+.radiant-input-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--radiant-border);
+  background: var(--radiant-gradient);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Glowing Edge Card: pointer-reactive mesh border & edge-closeness glow */
+.glowing-edge-card {
+  --pointer-x: 50%;
+  --pointer-y: 50%;
+  --pointer-deg: 45deg;
+  --pointer-d: 0;
+  --glow-sens: 24;
+  --color-sens: 42;
+}
+.glowing-edge-border {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(at 80% 55%, hsla(268, 95%, 72%, 0.95) 0px, transparent 55%),
+    radial-gradient(at 20% 25%, hsla(212, 95%, 64%, 0.95) 0px, transparent 55%),
+    radial-gradient(at 72% 18%, hsla(188, 92%, 60%, 0.9) 0px, transparent 55%),
+    radial-gradient(at 15% 85%, hsla(340, 92%, 70%, 0.85) 0px, transparent 55%),
+    linear-gradient(var(--color-brand), color-mix(in srgb, var(--color-brand) 60%, #8b5cf6));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: clamp(0, calc((var(--pointer-d) - var(--color-sens)) / (100 - var(--color-sens))), 1);
+  transition: opacity 260ms ease-out;
+}
+.glowing-edge-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    280px circle at var(--pointer-x) var(--pointer-y),
+    color-mix(in srgb, var(--color-brand) 16%, transparent),
+    transparent 65%
+  );
+  opacity: clamp(0, calc((var(--pointer-d) - var(--glow-sens)) / (100 - var(--glow-sens))), 1);
+  transition: opacity 260ms ease-out;
+}
+.glowing-edge-card:not(:hover):not(.glowing-edge-animating) .glowing-edge-border,
+.glowing-edge-card:not(:hover):not(.glowing-edge-animating) .glowing-edge-glow {
+  opacity: 0;
+  transition: opacity 550ms ease-in-out;
+}
+
+/* Cursor-Glow CTA Button */
+.cursor-glow-btn {
+  --glow-x: 50%;
+  --glow-y: 50%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.cursor-glow-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    140px circle at var(--glow-x) var(--glow-y),
+    rgb(255 255 255 / 0.28),
+    transparent 68%
+  );
+}
+.cursor-glow-btn:hover::before,
+.cursor-glow-btn:focus-visible::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radiant-input-wrapper,
+  .kinetic-aurora-float,
+  .kinetic-step-next,
+  .kinetic-step-prev {
+    animation: none !important;
+  }
+}
+
+/* Warm Editorial Atelier + Floating Studio Stage tokens (strict CSP, dark-mode aware) */
+.studio-warm-shell {
+  --studio-bg: #FAF9F6;
+  --studio-rail: #F3F1EC;
+  --studio-paper: #FFFFFF;
+  --studio-ink: #141518;
+  --studio-hover: #EBE8E1;
+  --studio-fill: #EFECE5;
+  background-color: var(--studio-bg);
+}
+
+:where([data-theme="dark"], [data-theme="dark"] *) .studio-warm-shell {
+  --studio-bg: var(--color-bg);
+  --studio-rail: var(--color-surface);
+  --studio-paper: var(--color-elevated);
+  --studio-ink: var(--color-fg);
+  --studio-hover: var(--color-hover);
+  --studio-fill: var(--color-fill);
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) .studio-warm-shell {
+    --studio-bg: var(--color-bg);
+    --studio-rail: var(--color-surface);
+    --studio-paper: var(--color-elevated);
+    --studio-ink: var(--color-fg);
+    --studio-hover: var(--color-hover);
+    --studio-fill: var(--color-fill);
+  }
+}
+
+.studio-dot-grid {
+  background-color: #F4F3EF;
+  background-image: radial-gradient(rgba(20, 21, 24, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+:where([data-theme="dark"], [data-theme="dark"] *) .studio-dot-grid {
+  background-color: var(--color-bg);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) .studio-dot-grid {
+    background-color: var(--color-bg);
+    background-image: radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+}
+
+/* Brand-themed browser chrome: selection, caret, thin scrollbars, underline rhythm, tabular figures */
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+  color: var(--color-fg);
+}
+
+input,
+textarea,
+[contenteditable="true"] {
+  caret-color: var(--color-brand);
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+html {
+  scrollbar-color: color-mix(in srgb, var(--color-fg) 22%, transparent) transparent;
+}
+
+* {
+  scrollbar-width: thin;
+}
+
+.ds-table,
+[data-tabular="true"] {
+  font-variant-numeric: tabular-nums;
 }

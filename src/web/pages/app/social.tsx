@@ -42,7 +42,7 @@ export const useSocialP2b = () => { const c = useConfig().data; return !!c?.soci
 
 /** Phones and small tablets have no shell sidebar, so Social's four pages switch here, under the title. */
 const SOCIAL_TABS = [
-  { to: "/app/social/inbox", get label() { return tr("common.inbox"); }, end: false },
+  { to: "/app/social/inbox", get label() { return "Comments"; }, end: false },
   { to: "/app/social", get label() { return tr("nav.planner"); }, end: true },
   { to: "/app/social/posts", get label() { return tr("nav.posts"); }, end: false },
   { to: "/app/social/new", get label() { return tr("nav.new_post"); }, end: false },

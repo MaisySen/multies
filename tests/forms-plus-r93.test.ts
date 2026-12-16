@@ -214,12 +214,22 @@ describe("R93 forms: chat style, hidden fields, score, webhook", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(4900);
   }, 30_000);
 
-  it("only admins and the maker change settings; members cannot", async () => {
+  it("only admins and the maker change settings; members cannot; createdById is returned in form present()", async () => {
     const t = await setup();
     const f = await makeForm(t);
     const mate = await member(t);
     expect((await mate.put(`/api/forms-plus/forms/${f.id}/settings`, { mode: "chat" })).status).toBe(403);
     expect((await mate.get(`/api/forms-plus/forms/${f.id}/settings`)).status).toBe(403);
+    // present() returns createdById so UI canManagePlus works for non-admin creators (e.g. a member who owns a form).
+    const me = (await t.owner.get("/api/account/me")).body;
+    const ownerForm = (await t.owner.get(`/api/forms/${f.id}`)).body.form as { createdById: string | null };
+    expect(ownerForm.createdById).toBe(me.user.id);
+    const { createForm } = await import("@/server/services/suite/forms");
+    const own = await createForm(t.deps, { orgId: me.organization.id, userId: mate.userId, email: "mate@acme.io", name: "mate Person", role: "member" }, { name: "Member survey", fields: NPS_FIELDS });
+    expect(own.createdById).toBe(mate.userId);
+    const listed = (await mate.get("/api/forms")).body.forms as { id: string; createdById: string | null }[];
+    expect(listed.find((x) => x.id === own.id)?.createdById).toBe(mate.userId);
+    expect((await mate.put(`/api/forms-plus/forms/${own.id}/settings`, { mode: "chat" })).status).toBe(200);
   });
 
   it("is off with the flag off: no settings, no shield needed, no review forms", async () => {
@@ -382,5 +392,22 @@ describe("R93 calls for submissions", () => {
     const q = (await r1.get("/api/forms-plus/reviews")).body.reviews;
     expect(q[0].entry.answers.full_name).toBe("Ann Speaker");
     expect(q[0].blind).toBe(false);
+  });
+
+  it("enforces review deadline in submitForm() with 410 form_closed once past", async () => {
+    const t = await setup();
+    const f = await call(t);
+    // Clock is 2026-11-02T00:00:00Z; deadline today is still open.
+    await t.owner.put(`/api/forms-plus/forms/${f.id}/settings`, {
+      plus: { review: { rubric: [{ label: "Fit", max: 5, weight: 1 }], perEntry: 1, blind: true, deadline: "2026-11-02" } },
+    });
+    const onDay = await answer(t, f.slug, { full_name: "On Time", email: "on@talks.io", talk: "Today" });
+    expect(onDay.status).toBe(200);
+    // Advance clock to 2026-11-03 -> past deadline -> 410 form_closed.
+    t.advance(24 * 60 * 60_000);
+    const late = await answer(t, f.slug, { full_name: "Too Late", email: "late@talks.io", talk: "Tomorrow" });
+    expect(late.status).toBe(410);
+    expect(late.body.error.code).toBe("form_closed");
+    expect(late.body.error.message).toBe("This call for submissions has closed.");
   });
 });

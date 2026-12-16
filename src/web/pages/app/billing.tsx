@@ -7,7 +7,7 @@ import { showError } from "@/web/lib/show-error";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { api } from "@/web/lib/api";
 import { useMe } from "@/web/lib/queries";
-import { ADDON_ORDER, ADDONS, PLANS, YEARLY_BELOW_MONTHLY, YEARLY_MONTHS_CHARGED, chargeFor, yearlyOnly, type Addon, type AddonId, type AddonQuantities, type BillingInterval, type Plan, type PlanId, formatPlanPrice } from "@/shared/plans";
+import { ADDON_ORDER, ADDONS, GROWTH_PRESET_ADDONS, PLANS, YEARLY_BELOW_MONTHLY, YEARLY_MONTHS_CHARGED, chargeFor, yearlyOnly, type Addon, type AddonId, type AddonQuantities, type BillingInterval, type Plan, type PlanId, formatPlanPrice } from "@/shared/plans";
 import { FEATURE_META, PLAN_FEATURES, planHasFeature } from "@/shared/plan-features";
 import { hasWorkspacePermission } from "@/shared/roles";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
@@ -41,7 +41,7 @@ interface BillingInfo {
   subscription: { status: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
   hasCustomer: boolean;
   dunning: { pastDueSince: string; graceEndsAt: string | null; sendingPaused: boolean } | null;
-  usage: { domains: number; mailboxes: number; agentInboxes: number; aliases: number; seats: number; sendsToday: number; storageMb: number; agentMessages: number };
+  usage: { domains: number; mailboxes: number; agentInboxes: number; aliases: number; seats: number; sendsToday: number; storageMb: number; agentMessages: number; formSubmissions?: number };
   limits: Plan["limits"];
 }
 interface AddonPreview { dueNow: number; credit: number; currency: string; charge: BillingInfo["charge"]; dropsDiscount?: boolean }
@@ -140,6 +140,7 @@ export function BillingSettings() {
     { label: tr("billing3.meter.sent_today"), used: b.usage.sendsToday, max: b.limits.dailySends },
     { label: tr("billing3.meter.agent_inboxes"), used: b.usage.agentInboxes, max: b.limits.agentInboxes },
     { label: tr("billing3.meter.agent_messages"), used: b.usage.agentMessages, max: b.limits.agentMessagesMonthly },
+    { label: "Form submissions", used: b.usage.formSubmissions ?? 0, max: b.limits.formSubmissionsMonthly },
     { label: tr("billing3.meter.aliases"), used: b.usage.aliases, max: b.limits.aliases },
   ];
 
@@ -216,6 +217,27 @@ export function BillingSettings() {
       </Section>
 
       <Section title={tr("billing3.addons")} description={`Add only what you need, from A$1 a month. Everything sits on one subscription and one invoice. Pay yearly and get two months free. When your add-ons come to less than ${formatPlanPrice(YEARLY_BELOW_MONTHLY)} a month, they bill once a year, so card fees don't eat a A$1 charge. Prices are ${EXCL_GST}. The price is the price.`}>
+        {isOwner && (
+          <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 border-brand/25 bg-brand-soft/40 p-4" data-testid="growth-preset-card">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-fg">Team Growth Preset</span>
+                <Badge tone="brand">A$15 / month</Badge>
+              </div>
+              <p className="text-xs text-muted">
+                8 seats and mailboxes, 23 GB storage, 26,000 monthly form submissions, White-label and Forms Pro, plus Leads and Scale in one click.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => setDraft({ ...chosen, ...GROWTH_PRESET_ADDONS })}
+              data-testid="apply-growth-preset"
+            >
+              Apply Growth Preset
+            </Button>
+          </Card>
+        )}
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card">
           {ADDON_ORDER.map((id) => {
             const a = ADDONS[id];
@@ -354,7 +376,15 @@ function clean(a: AddonQuantities) {
 }
 
 /** R39: one icon per add-on, drawn in a tinted tile (solid accent once added). */
-const ADDON_ICON: Record<AddonId, React.ReactNode> = { domain: <IconGlobe />, mailboxes: <IconMails />, storage: <IconDatabase />, send_boost: <IconSend />, agent_inbox: <IconInbox /> };
+const ADDON_ICON: Record<AddonId, React.ReactNode> = {
+  domain: <IconGlobe />,
+  mailboxes: <IconMails />,
+  storage: <IconDatabase />,
+  send_boost: <IconSend />,
+  agent_inbox: <IconInbox />,
+  brand_pack: <IconCrown />,
+  leads_pack: <IconPlugZap />,
+};
 
 /** R39: the plan comparison as a native sheet: what Free includes beside what this workspace has now. */
 function ComparePlans({ open, onClose, limits, planId }: { open: boolean; onClose: () => void; limits: BillingInfo["limits"]; planId: PlanId }) {

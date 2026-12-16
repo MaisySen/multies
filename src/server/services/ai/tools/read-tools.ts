@@ -631,7 +631,7 @@ export const READ_TOOLS: WorkspaceTool[] = [
       return {
         items: rows.map((c) => {
           const reg = registerSource(ctx, {
-            type: "contacts", id: c.id, title: c.name || c.email, subtitle: c.email,
+            type: "contacts", id: c.id, title: c.name || c.email || c.phone || c.id, subtitle: c.email ?? c.phone ?? undefined,
             url: `/app/contacts/${encodeURIComponent(c.id)}`, at: c.lastContactAt ?? c.updatedAt,
             sourceSystem: c.source === "import" ? "Imported" : "Multies", isImported: c.source === "import", body: c.notes,
           });

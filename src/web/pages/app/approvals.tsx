@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconAgent, IconCheck, IconClipboardCheck, IconClose, IconEdit } from "@/web/components/ui/icon";
 import { toast } from "sonner";
+import { afterSuccess } from "@/web/maisy/signals";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
@@ -72,7 +73,8 @@ export function ApprovalCard({ a, compact }: { a: Approval; compact?: boolean })
   const done = (msg: string) => { qc.invalidateQueries({ queryKey: ["approvals"] }); qc.invalidateQueries({ queryKey: ["agents"] }); qc.invalidateQueries({ queryKey: ["team-inbox"] }); toast.success(msg); };
   const approve = useMutation({
     mutationFn: () => api.post(`/approvals/${a.id}/approve`, editing ? { subject, text } : {}),
-    onSuccess: () => done("Approved and sent"), onError: (e) => showError(e),
+    onMutate: () => afterSuccess("approval"),
+    onSuccess: (_data, _variables, feedback) => { done("Approved and sent"); feedback?.(); }, onError: (e) => showError(e),
   });
   const reject = useMutation({
     mutationFn: () => api.post(`/approvals/${a.id}/reject`, { note: note.trim() || undefined }),

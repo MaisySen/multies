@@ -3,8 +3,9 @@ import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { makeTestApp, Client } from "./helpers";
 import { eq } from "drizzle-orm";
-import { formSubmissions, forms } from "@/server/db/schema";
+import { formSubmissions, formUploads, forms } from "@/server/db/schema";
 import { csvCell, RESULTS_PAGE } from "@/server/services/suite/form-results";
+import { writeWorkData } from "@/server/services/data-move/export";
 
 /** R31: form logic (show if, rules) end to end, and the results view (responses, summary, CSV, MCP). */
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -216,5 +217,109 @@ describe("form results", () => {
     expect(body.responses[0].answers.tools).toBe("Docs");
     expect(body.questions.find((q: { id: string }) => q.id === "seats")).toMatchObject({ kind: "number", average: 4 });
     await mcp.close();
+  });
+
+  it("summarises rating fields with avg/min/max/count and histogram, exposes hidden/score/reviewState, resolves upload names in CSV, and scrubs webhookSecret in workspace export", async () => {
+    const td2Ctx = await makeTestApp({ FORMS_TD2: "on", FORMS_PLUS_R93: "on", FILES_PLUS_R101: "on" });
+    const owner = new Client(td2Ctx.app);
+    await owner.signup("owner@acme.io");
+    const made = await owner.post("/api/forms", {
+      name: "Feedback form",
+      fields: [
+        { id: "name", label: "Name", type: "text", required: true },
+        { id: "csat", label: "Rating", type: "rating", required: true, rules: { min: 1, max: 5 } },
+        { id: "doc", label: "Attachment", type: "file", maxFiles: 2 },
+      ],
+    });
+    expect(made.status).toBe(201);
+    const form = made.body.form as { id: string; slug: string };
+    const orgId = (await td2Ctx.deps.db.select({ orgId: forms.orgId }).from(forms).where(eq(forms.id, form.id)).get())!.orgId;
+    await td2Ctx.deps.db.update(forms).set({
+      plus: JSON.stringify({ hiddenFields: ["ref", "campaign"] }),
+      webhookUrl: "https://hooks.example.com/in",
+      webhookSecret: "enc_super_secret_value",
+    }).where(eq(forms.id, form.id));
+
+    const up1 = `fu_${"a".repeat(24)}`;
+    const up2 = `fu_${"b".repeat(24)}`;
+    const missingUp = `fu_${"z".repeat(24)}`;
+    const now = new Date("2026-11-02T10:00:00Z");
+    await td2Ctx.deps.db.insert(formSubmissions).values([
+      {
+        id: "fsb_000001", orgId, formId: form.id,
+        data: JSON.stringify({ name: "Ada", csat: "5", doc: `${up1}, ${up2}` }),
+        meta: JSON.stringify({ hidden: { ref: "newsletter", campaign: "=SUM(1,2)" } }),
+        score: 5, reviewState: "shortlisted", entityType: "task", entityId: "tsk_1", ipHash: "h1", createdAt: now,
+      },
+      {
+        id: "fsb_000002", orgId, formId: form.id,
+        data: JSON.stringify({ name: "Ben", csat: "3", doc: missingUp }),
+        meta: JSON.stringify({ hidden: { ref: "docs" } }),
+        score: 3, reviewState: "new", entityType: null, entityId: null, ipHash: "h2", createdAt: new Date(now.getTime() + 60_000),
+      },
+    ]);
+    await td2Ctx.deps.db.insert(formUploads).values([
+      { id: up1, orgId, formId: form.id, fieldId: "doc", submissionId: "fsb_000001", kind: "file", name: "report.pdf", contentType: "application/pdf", size: 120, parts: 1, ipHash: "h1", createdAt: now },
+      { id: up2, orgId, formId: form.id, fieldId: "doc", submissionId: "fsb_000001", kind: "file", name: "=evil.pdf", contentType: "application/pdf", size: 80, parts: 1, ipHash: "h1", createdAt: now },
+    ]);
+
+    // present() returns hidden, score, reviewState, entityType, entityId
+    const resList = await owner.get(`/api/forms/${form.id}/responses`);
+    expect(resList.status).toBe(200);
+    const r1 = resList.body.responses.find((r: { id: string }) => r.id === "fsb_000001");
+    expect(r1).toMatchObject({
+      hidden: { ref: "newsletter", campaign: "=SUM(1,2)" },
+      score: 5,
+      reviewState: "shortlisted",
+      entityType: "task",
+      entityId: "tsk_1",
+    });
+
+    // formSummary() computes numeric stats + distribution histogram for rating fields
+    const sum = (await owner.get(`/api/forms/${form.id}/summary`)).body;
+    const ratingSummary = sum.questions.find((x: { id: string }) => x.id === "csat");
+    expect(ratingSummary).toMatchObject({
+      kind: "number",
+      type: "rating",
+      answered: 2,
+      average: 4,
+      avg: 4,
+      min: 3,
+      max: 5,
+      count: 2,
+      counts: [
+        { option: "1", count: 0 },
+        { option: "2", count: 0 },
+        { option: "3", count: 1 },
+        { option: "4", count: 0 },
+        { option: "5", count: 1 },
+      ],
+    });
+
+    // formResponsesCsv() appends hidden fields + Score and resolves upload filenames safely
+    const csvRes = await td2Ctx.app.request(`/api/forms/${form.id}/responses.csv`, { headers: { cookie: owner.cookie, host: "localhost" } });
+    expect(csvRes.status).toBe(200);
+    const csvLines = (await csvRes.text()).trim().split("\r\n");
+    expect(csvLines[0]).toBe("Submitted at,Name,Rating,Attachment,ref,campaign,Score");
+    const rowBen = csvLines[1];
+    const rowAda = csvLines[2];
+    expect(rowBen).toContain(missingUp); // missing upload falls back to ID
+    expect(rowBen).toContain(",docs,,3");
+    expect(rowAda).toContain('"report.pdf, =evil.pdf"'); // resolved filenames
+    expect(rowAda).toContain(',newsletter,"\'=SUM(1,2)",5'); // formula neutralized hidden field + Score
+
+    // Workspace export scrubs webhookSecret from data/forms.json
+    const exported: Record<string, string> = {};
+    const sink = {
+      file(name: string) {
+        const chunks: string[] = [];
+        return { push: (text: string) => chunks.push(text), end: () => { exported[name] = chunks.join(""); } };
+      },
+    };
+    await writeWorkData(td2Ctx.deps, orgId, sink, new Set());
+    const exportedForms = JSON.parse(exported["data/forms.json"]) as Record<string, unknown>[];
+    expect(exportedForms).toHaveLength(1);
+    expect(exportedForms[0]).not.toHaveProperty("webhookSecret");
+    expect(exported["data/forms.json"]).not.toContain("enc_super_secret_value");
   });
 });

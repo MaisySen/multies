@@ -36,6 +36,17 @@ export function routeForPush(d: PushData): string | null {
   if (d.type === "automation.email" && d.id.startsWith("msg_")) return `/thread/${id}`;
   if (d.type === "automation.status") return "/automations";
   if (d.type.startsWith("social.")) return "/social";
+  if (
+    d.type === "lead.received" ||
+    d.type === "lead.assigned" ||
+    d.type === "lead.escalated" ||
+    d.type === "lead.content_viewed" ||
+    d.type === "sequence.step_due" ||
+    d.type === "sequence.completed"
+  ) {
+    return d.id ? `/contact/${id}` : "/contacts";
+  }
+  if (d.type === "chat.inbound") return `/chat/message/${id}`;
   // Chat & call pushes carry the chat message id; that screen looks it up and opens the channel (and thread).
   if (d.type.startsWith("chat.") || d.type === "call.started") return `/chat/message/${id}`;
   if (d.type === "meeting.booked" || d.type === "meeting.booking_cancelled") return "/meetings";
@@ -48,6 +59,15 @@ export interface PushText { title: string; body: string; channel: "mail" | "appr
 export function channelFor(type: string): PushText["channel"] {
   if (type.startsWith("chat.") || type === "call.started") return "chat";
   if (type === "thread_mention") return "mail";
+  if (
+    type === "lead.received" ||
+    type === "lead.assigned" ||
+    type === "lead.escalated" ||
+    type === "lead.content_viewed"
+  ) {
+    return "approvals";
+  }
+  if (type === "sequence.step_due" || type === "sequence.completed") return "tasks";
   return type.startsWith("approval") ? "approvals" : type.startsWith("message") || type.startsWith("mail") ? "mail" : "tasks";
 }
 
@@ -66,19 +86,46 @@ export function fallbackText(type: string): PushText {
     case "thread_mention": return { title: "You were mentioned on an email thread", body: "Tap to open the thread.", channel };
     case "chat.dm": return { title: "New direct message", body: "Tap to read it.", channel };
     case "chat.reply": return { title: "New reply in a thread", body: "Tap to read it.", channel };
+    case "chat.inbound": return { title: "New inbound message", body: "Tap to open and reply.", channel };
     case "call.started": return { title: "Incoming call", body: "Tap to join.", channel };
     case "meeting.booked": return { title: "New meeting booked", body: "Tap to view meetings.", channel };
     case "meeting.booking_cancelled": return { title: "Meeting cancelled", body: "Tap to view meetings.", channel };
     case "goal.updated": return { title: "A goal was updated", body: "Tap to see your notifications.", channel };
     case "automation.status": return { title: "An automation needs a look", body: "Tap to view automations.", channel };
+    case "lead.received": return { title: "New lead", body: "Tap to open and respond.", channel };
+    case "lead.assigned": return { title: "Lead assigned to you", body: "Tap to view and follow up.", channel };
+    case "lead.escalated": return { title: "Lead escalated", body: "Needs immediate follow-up.", channel };
+    case "lead.content_viewed": return { title: "Lead viewed your content", body: "Tap to see what they read.", channel };
+    case "sequence.step_due": return { title: "Follow-up step due", body: "Tap to send the next touch.", channel };
+    case "sequence.completed": return { title: "Sequence completed", body: "Tap to review next steps.", channel };
     default: return { title: "Multies", body: "Something new is waiting for you.", channel };
   }
 }
 
 const clip = (s: string, n = 140) => (s.length > n ? `${s.slice(0, n - 3).trimEnd()}...` : s);
 
+type PushApi = Api & {
+  contact?: (id: string) => Promise<{
+    contact?: { name?: string | null; email?: string | null; phone?: string | null } | null;
+  }>;
+};
+
+const CONTACT_PUSH_TYPES = new Set([
+  "lead.received",
+  "lead.assigned",
+  "lead.escalated",
+  "lead.content_viewed",
+  "sequence.step_due",
+  "sequence.completed",
+]);
+
+function contactDisplayName(contact: { name?: string | null; email?: string | null; phone?: string | null } | null | undefined): string {
+  if (!contact) return "";
+  return (contact.name || "").trim() || (contact.email || "").trim() || (contact.phone || "").trim();
+}
+
 /** Fetches the item a push is about and words the notification. Never throws. */
-export async function describePush(api: Api | null, d: PushData): Promise<PushText> {
+export async function describePush(api: PushApi | null, d: PushData): Promise<PushText> {
   const base = fallbackText(d.type);
   if (!api || !d.id) return base;
   try {
@@ -96,6 +143,20 @@ export async function describePush(api: Api | null, d: PushData): Promise<PushTe
       if (!a) return base;
       return { ...base, body: clip(`"${a.subject}" to ${a.to[0] ?? "a customer"}. Tap to review.`) };
     }
+    if (CONTACT_PUSH_TYPES.has(d.type)) {
+      if (typeof api.contact !== "function") return base;
+      const res = await api.contact(d.id);
+      const who = contactDisplayName(res?.contact);
+      if (!who) return base;
+      const label = clip(who, 60);
+      if (d.type === "lead.received") return { ...base, title: `New lead: ${label}`, body: "Tap to open and respond." };
+      if (d.type === "lead.assigned") return { ...base, title: `Lead assigned: ${label}`, body: "Tap to view and follow up." };
+      if (d.type === "lead.escalated") return { ...base, title: `Lead escalated: ${label}`, body: "Needs immediate follow-up." };
+      if (d.type === "lead.content_viewed") return { ...base, title: `${label} viewed your content`, body: "Tap to see what they read." };
+      if (d.type === "sequence.step_due") return { ...base, title: `Follow-up due: ${label}`, body: "Tap to send the next touch." };
+      if (d.type === "sequence.completed") return { ...base, title: `Sequence complete: ${label}`, body: "Tap to review next steps." };
+      return base;
+    }
     if (d.type.startsWith("chat.") || d.type === "call.started") {
       const { message: m, channel: c } = await api.chatMessage(d.id);
       const where = channelTitle(c);
@@ -108,6 +169,7 @@ export async function describePush(api: Api | null, d: PushData): Promise<PushTe
       }
       const title = d.type === "chat.mention" ? `${m.author.name} mentioned you in ${where}`
         : d.type === "chat.dm" ? m.author.name
+        : d.type === "chat.inbound" ? `New message from ${m.author.name}`
         : `${m.author.name} replied in ${where}`;
       return { ...base, title, body: clip(plainText(m) || (m.attachments.length ? "Sent a file" : base.body)) };
     }

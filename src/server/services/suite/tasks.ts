@@ -16,7 +16,7 @@ import { actorOf, assertWritable, createdBy, scopeOf, iso, parseDate, recordWrit
 import { checkTypeRules, topLevelCondition, type TaskType } from "./task-types";
 import { claimNumbers } from "./project-counter";
 import { invalidateStatuses, orgStatuses } from "./read-cache";
-import { SQL_IN_CHUNK, inChunks, inIds } from "../../lib/sql-chunks";
+import { SQL_IN_CHUNK, chunkIds, inChunks, inIds } from "../../lib/sql-chunks";
 import { callerKind, isPersonSession, requirePerson } from "../../lib/actor-kind";
 import { isAgentEmail } from "../people";
 import { agentInboxIdAt } from "../agents/agent-address";
@@ -299,6 +299,7 @@ export async function deleteProject(deps: Deps, actor: SuiteActor, id: string) {
     : [];
   await deps.db.update(projects).set({ deletedAt: now, updatedAt: now, version: p.version + 1 }).where(eq(projects.id, id));
   await deps.db.update(tasks).set({ deletedAt: now, updatedAt: now }).where(and(eq(tasks.projectId, id), isNull(tasks.deletedAt)));
+  forgetProjectCounts(actor.orgId);
   await recordWrite(deps, actor, { entityType: "project", entityId: id, op: "delete", verb: "deleted", data: { name: p.name } });
   const by = actorOf(actor);
   const who = { type: by.type, id: by.id, name: by.name };
@@ -811,6 +812,70 @@ export interface UpdateTaskInput {
   triage?: null;
 }
 
+/** Collects all live descendant subtask ids under `rootIds` (bounded to depth 10). */
+export async function collectDescendantIds(deps: Deps, orgId: string, rootIds: string[]): Promise<string[]> {
+  const seen = new Set(rootIds);
+  let frontier = [...seen];
+  const descendants: string[] = [];
+  for (let depth = 0; depth < 10 && frontier.length; depth++) {
+    const next: string[] = [];
+    for (const part of chunkIds(frontier)) {
+      const children = await deps.db.select({ id: tasks.id }).from(tasks)
+        .where(and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), inIds(tasks.parentId, part)));
+      for (const ch of children) {
+        if (seen.has(ch.id)) continue;
+        seen.add(ch.id);
+        descendants.push(ch.id);
+        next.push(ch.id);
+      }
+    }
+    frontier = next;
+  }
+  return descendants;
+}
+
+/**
+ * Moves all live descendant subtasks of `parentIds` into `targetProjectId`, mapping each subtask's status
+ * category to the target project's matching status, claiming sequential numbers, clearing sprint and
+ * foreign custom fields, and recording moved refs so old task refs keep resolving.
+ */
+export async function moveDescendantSubtasks(deps: Deps, orgId: string, parentIds: string[], targetProjectId: string, now: Date): Promise<number> {
+  if (!parentIds.length) return 0;
+  const descendantIds = await collectDescendantIds(deps, orgId, parentIds);
+  if (!descendantIds.length) return 0;
+  const rows: { id: string; projectId: string; status: Category; number: number; version: number }[] = [];
+  for (const part of chunkIds(descendantIds)) {
+    const found = await deps.db.select({ id: tasks.id, projectId: tasks.projectId, status: tasks.status, number: tasks.number, version: tasks.version })
+      .from(tasks)
+      .where(and(eq(tasks.orgId, orgId), isNull(tasks.deletedAt), inIds(tasks.id, part), ne(tasks.projectId, targetProjectId)));
+    rows.push(...(found as typeof rows));
+  }
+  if (!rows.length) return 0;
+  const sts = await statusesOf(deps, targetProjectId);
+  const statusFor = (cat: Category) => sts.find((s) => s.category === cat) ?? sts[0];
+  const firstNum = await claimNumbers(deps, targetProjectId, rows.length);
+  const { movedRefStatements } = await import("./task-refs-r34");
+  const movedRefs = await movedRefStatements(deps, orgId, rows.map((r) => ({ taskId: r.id, projectId: r.projectId, number: r.number })));
+  const stmts: PromiseLike<unknown>[] = [...movedRefs];
+  rows.forEach((r, i) => {
+    const st = statusFor(r.status);
+    stmts.push(deps.db.update(tasks).set({
+      projectId: targetProjectId,
+      statusId: st.id,
+      status: st.category,
+      number: firstNum + i,
+      sprintId: null,
+      updatedAt: now,
+      version: r.version + 1,
+    }).where(eq(tasks.id, r.id)));
+  });
+  const { runBatch } = await import("../../db");
+  await runBatch(deps.db, stmts);
+  for (const r of rows) await clearForeignValues(deps, r.id, targetProjectId);
+  forgetProjectCounts(orgId);
+  return rows.length;
+}
+
 export async function updateTask(deps: Deps, actor: SuiteActor, idOrRef: string, patch: UpdateTaskInput) {
   assertWritable(actor);
   const t = await taskRow(deps, actor.orgId, await resolveTaskId(deps, actor.orgId, idOrRef));
@@ -826,6 +891,7 @@ export async function updateTask(deps: Deps, actor: SuiteActor, idOrRef: string,
   if (patch.labels !== undefined) { set.labels = JSON.stringify(normaliseLabels(patch.labels)); changed.labels = normaliseLabels(patch.labels); }
   if (patch.start !== undefined) { set.startAt = parseDate(patch.start); changed.start = patch.start; }
   if (patch.due !== undefined) { set.dueAt = parseDate(patch.due); set.reminderSentFor = null; changed.due = patch.due; }
+  let parentProjectId: string | null = null;
   if (patch.parentId !== undefined) {
     if (patch.parentId === t.id) throw new HttpError(422, "validation_failed", "A task can't be its own parent.");
     if (patch.parentId) {
@@ -839,6 +905,7 @@ export async function updateTask(deps: Deps, actor: SuiteActor, idOrRef: string,
         if (at === t.id) throw new HttpError(422, "parent_cycle", "A task can't go under one of its own subtasks.");
         at = (await deps.db.select({ parentId: tasks.parentId }).from(tasks).where(and(eq(tasks.orgId, actor.orgId), eq(tasks.id, at))).get())?.parentId ?? null;
       }
+      if (parent.projectId !== t.projectId) parentProjectId = parent.projectId;
     }
     set.parentId = patch.parentId;
   }
@@ -871,8 +938,9 @@ export async function updateTask(deps: Deps, actor: SuiteActor, idOrRef: string,
     added = patch.assignee && !before.has(`${patch.assignee.type}:${patch.assignee.id}`) ? [patch.assignee] : [];
   }
   let projectId = t.projectId;
-  if (patch.projectId && patch.projectId !== t.projectId) {
-    const p = await projectRow(deps, actor.orgId, patch.projectId);
+  const targetProjectId = patch.projectId ?? parentProjectId;
+  if (targetProjectId && targetProjectId !== t.projectId) {
+    const p = await projectRow(deps, actor.orgId, targetProjectId);
     // R34: the ref it leaves behind (OPS-12) keeps opening it after the move.
     const from = await projectRow(deps, actor.orgId, t.projectId).catch(() => null);
     // AIS1 review (row 35): checked before the number claim below writes anything.
@@ -919,7 +987,11 @@ export async function updateTask(deps: Deps, actor: SuiteActor, idOrRef: string,
   } else {
     await deps.db.update(tasks).set(set).where(eq(tasks.id, t.id));
   }
-  if (set.projectId) await clearForeignValues(deps, t.id, set.projectId);
+  if (set.projectId) {
+    await clearForeignValues(deps, t.id, set.projectId);
+    await moveDescendantSubtasks(deps, actor.orgId, [t.id], set.projectId, now);
+  }
+  if (set.projectId || changed.status || changed.triage) forgetProjectCounts(actor.orgId);
   if (patch.fields && Object.keys(patch.fields).length) changed.fields = await setTaskFieldValues(deps, actor.orgId, { id: t.id, projectId }, patch.fields);
   const task = await getTask(deps, actor, t.id);
   const statusChanged = !!changed.status;
@@ -1036,7 +1108,13 @@ export async function deleteTask(deps: Deps, actor: SuiteActor, idOrRef: string,
   const t = await taskRow(deps, actor.orgId, await resolveTaskId(deps, actor.orgId, idOrRef));
   if (!opts.own) await assertNoWaitingItems(deps, actor, [t]);
   const now = deps.now();
-  await deps.db.update(tasks).set({ deletedAt: now, updatedAt: now, version: t.version + 1 }).where(or(eq(tasks.id, t.id), eq(tasks.parentId, t.id)));
+  const descendantIds = await collectDescendantIds(deps, actor.orgId, [t.id]);
+  const doomedIds = [t.id, ...descendantIds];
+  for (const part of chunkIds(doomedIds)) {
+    await deps.db.update(tasks).set({ deletedAt: now, updatedAt: now, version: sql`${tasks.version} + 1` })
+      .where(and(eq(tasks.orgId, actor.orgId), isNull(tasks.deletedAt), inIds(tasks.id, part)));
+  }
+  forgetProjectCounts(actor.orgId);
   await recordWrite(deps, actor, { entityType: "task", entityId: t.id, op: "delete", version: t.version + 1, verb: "deleted", data: { title: t.title }, event: "task.deleted", eventData: { id: t.id } });
   return { ok: true };
 }

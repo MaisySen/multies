@@ -92,7 +92,7 @@ test.describe("R121 P2 navigation on", () => {
     await expect(side.getByRole("link", { name: "Meetings" })).toBeVisible();
     await expect(side.getByRole("link", { name: "Contacts" })).toHaveCount(0);
     await page.goto("/app/inbox");
-    await expect(side.getByRole("link", { name: "Shared inbox" })).toBeVisible();
+    await expect(side.getByRole("link", { name: /^Shared( inbox)?$/ })).toBeVisible();
     await expect(side.getByRole("link", { name: "Mailboxes" })).toHaveCount(0);
     await expect(side.getByRole("link", { name: "Domains" })).toHaveCount(0);
 

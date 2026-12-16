@@ -24,7 +24,7 @@ import { activity, automations, changes, projectStatuses, projects, taskFieldVal
 import { HttpError } from "../../lib/errors";
 import { writeBudget } from "../write-budget";
 import { actorOf, assertWritable, parseDate, sortableId, withCaller, type SuiteActor } from "./common";
-import { assertMoveKeepsTriage, assertNoWaitingItems, coAssigneesOf, machineTriage, moveIntoTriage, parseAssignee, presentTaskRows, updateTask, validateAssignee, type Assignee, type Category, type Priority, type Task } from "./tasks";
+import { assertMoveKeepsTriage, assertNoWaitingItems, coAssigneesOf, collectDescendantIds, forgetProjectCounts, machineTriage, moveDescendantSubtasks, moveIntoTriage, parseAssignee, presentTaskRows, updateTask, validateAssignee, type Assignee, type Category, type Priority, type Task } from "./tasks";
 import { passedTriageIn, triageMeta } from "./triage-settings";
 import { inIds } from "../../lib/sql-chunks";
 import { claimNumbers } from "./project-counter";
@@ -335,6 +335,10 @@ export async function bulkUpdateTasks(deps: Deps, actor: SuiteActor, idsOrRefs: 
   }
   const { runBatch } = await import("../../db");
   await runBatch(deps.db, stmts);
+  if (target && movingProject.length) {
+    await moveDescendantSubtasks(deps, actor.orgId, movingProject.map(([id]) => id), target.id, now);
+  }
+  forgetProjectCounts(actor.orgId);
   await notifyLiveChanges(deps, actor.orgId, 0); // R47 (MB-139)
 
   // Finishing a repeating task makes the next one: that path is updateTask's, one task at a time.
@@ -450,10 +454,13 @@ export async function bulkDeleteTasks(deps: Deps, actor: SuiteActor, idsOrRefs: 
   // AIS1 (audit row 66): a key can't remove items that wait in Triage; refused before any write.
   await assertNoWaitingItems(deps, actor, rows);
   const now = deps.now();
+  const rootIds = rows.map((r) => r.id);
+  const descendantIds = await collectDescendantIds(deps, actor.orgId, rootIds);
+  const allDoomed = [...new Set([...rootIds, ...descendantIds])];
   const stmts: PromiseLike<unknown>[] = [];
-  for (const part of chunk(rows.map((r) => r.id), 45)) {
+  for (const part of chunk(allDoomed, ID_CHUNK)) {
     stmts.push(deps.db.update(tasks).set({ deletedAt: now, updatedAt: now, version: sql`${tasks.version} + 1` })
-      .where(and(eq(tasks.orgId, actor.orgId), isNull(tasks.deletedAt), sql`(${inIds(tasks.id, part)} or ${inIds(tasks.parentId, part)})`)));
+      .where(and(eq(tasks.orgId, actor.orgId), isNull(tasks.deletedAt), inIds(tasks.id, part))));
   }
   stmts.push(...changeRows(deps, actor.orgId, rows.map((r) => ({ id: r.id, version: r.version + 1 })), "delete", now));
   if (level !== "warn") {
@@ -464,6 +471,7 @@ export async function bulkDeleteTasks(deps: Deps, actor: SuiteActor, idsOrRefs: 
   }
   const { runBatch } = await import("../../db");
   await runBatch(deps.db, stmts);
+  forgetProjectCounts(actor.orgId);
   await notifyLiveChanges(deps, actor.orgId, 0); // R47 (MB-139)
   if (await hookTargets(deps, actor.orgId, "task.deleted")) {
     const { emitEvent } = await import("../developer/webhooks");

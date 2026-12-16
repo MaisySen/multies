@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, Card, EmptyState, Loading } from "@/components/ui";
 import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
+import { BrandTile } from "@/components/brand-icons";
 import { connectionStatusLabel, connectionTone, isFullConnection, lastSyncLabel } from "@/lib/mail-connect";
 import { DIRECT_NAMES, appName } from "@/lib/social";
 import { useConnectionActions } from "@/lib/queries";
@@ -50,6 +51,7 @@ export default function ConnectionsScreen() {
   const canManage = appStatus.data?.canManage ?? true;
   const canManageDirect = directStatus.data?.canManage ?? canManage;
   const activeWa = (channelsStatus.data?.channels ?? []).filter((c) => c.status === "active");
+  const pairedWa = activeWa.filter((c) => c.bridgeMode !== "linked_device" || c.healthStatus === "connected" || c.healthStatus === "ok");
 
   const requestRemove = (kind: "app" | "mail", id: string, title: string) => {
     warning();
@@ -140,20 +142,26 @@ export default function ConnectionsScreen() {
             <View style={{ paddingHorizontal: space.lg, gap: space.sm }} testID="conn-whatsapp-section">
               <Text style={[font.tiny, { fontWeight: "700", color: colors.muted, letterSpacing: 0.6 }]}>WHATSAPP & MESSAGING</Text>
               <Card style={{ gap: space.sm }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <BrandTile brand="whatsapp" size={32} />
                   <Text style={[font.headline, { flex: 1 }]}>WhatsApp & Channels</Text>
-                  <Badge label={activeWa.length ? `${activeWa.length} Connected` : "10-sec setup"} tone={activeWa.length ? "ok" : "brand"} />
+                  <Badge
+                    label={pairedWa.length ? `${pairedWa.length} Connected` : activeWa.length ? "Finish setup" : "10-sec setup"}
+                    tone={pairedWa.length ? "ok" : activeWa.length ? "warn" : "brand"}
+                  />
                 </View>
                 <Text style={font.small}>
-                  {activeWa.length
-                    ? activeWa.map((c) => c.handle || c.name).join(" · ")
-                    : "Link personal or Business WhatsApp in seconds using an 8-digit code or QR scan."}
+                  {pairedWa.length
+                    ? pairedWa.map((c) => c.handle || c.name).join(" · ")
+                    : activeWa.length
+                      ? "Enter pairing code or scan QR to start syncing."
+                      : "8-digit code or QR pairing."}
                 </Text>
                 <Button
-                  label={activeWa.length ? "Manage WhatsApp" : "Connect WhatsApp"}
+                  label={pairedWa.length ? "Manage WhatsApp" : activeWa.length ? "Finish pairing" : "Connect WhatsApp"}
                   icon="message-circle"
-                  variant={activeWa.length ? "secondary" : "primary"}
-                  onPress={() => { tick(); router.push((activeWa.length ? "/channels" : "/channels?connect=1") as never); }}
+                  variant={pairedWa.length ? "secondary" : "primary"}
+                  onPress={() => { tick(); router.push((pairedWa.length ? "/channels" : "/channels?connect=1") as never); }}
                   testID="conn-connect-whatsapp"
                 />
               </Card>
@@ -170,7 +178,8 @@ export default function ConnectionsScreen() {
                   return (
                     <View key={c.id} testID={`conn-mail-${c.id}`}>
                       <Card style={{ gap: 6 }}>
-                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                          <BrandTile brand={c.provider || c.providerLabel || "mail"} size={28} />
                           <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{c.email}</Text>
                           <Badge label={connectionStatusLabel(c.status)} tone={connectionTone(c.status)} />
                         </View>
@@ -251,8 +260,9 @@ export default function ConnectionsScreen() {
                     return (
                       <View key={a.id} testID={`conn-app-${a.id}`}>
                         <Card style={{ gap: space.sm }}>
-                          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <Text style={[font.headline, { flex: 1 }]}>{title}</Text>
+                          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                            <BrandTile brand={a.app} size={28} />
+                            <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{title}</Text>
                             <Badge label={st.label} tone={st.tone} />
                           </View>
                           <Text style={font.small}>{appName(a.app, a.appName)}</Text>
@@ -305,8 +315,9 @@ export default function ConnectionsScreen() {
                   {directConnected.map((d) => (
                     <View key={d.provider} testID={`conn-direct-${d.provider}`}>
                       <Card style={{ gap: space.sm }}>
-                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                          <Text style={[font.headline, { flex: 1 }]}>{d.username ? `@${d.username}` : DIRECT_NAMES[d.provider]}</Text>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                          <BrandTile brand={d.provider} size={28} />
+                          <Text style={[font.headline, { flex: 1 }]} numberOfLines={1}>{d.username ? `@${d.username}` : DIRECT_NAMES[d.provider]}</Text>
                           <Badge label={d.status === "expired" ? "Sign in expired" : "Connected"} tone={d.status === "expired" ? "warn" : "ok"} />
                         </View>
                         <Text style={font.small}>{DIRECT_NAMES[d.provider]} · Direct social</Text>

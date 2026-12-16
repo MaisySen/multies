@@ -1,8 +1,7 @@
 /** M3 / 1.13.0: shared chrome pieces with spring progress bar & tactile glass headers. */
-import { useEffect, type ReactNode } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { Animated, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, EmptyState, Icon } from "@/components/ui";
 import { SpringPressable } from "@/components/motion";
@@ -15,19 +14,26 @@ export function ProgressBar({ value, tone = "brand", label }: { value: number; t
   const v = Math.max(0, Math.min(100, Math.round(value)));
   const fill = tone === "ok" ? colors.ok : tone === "warn" ? colors.warn : tone === "bad" ? colors.bad : colors.brand;
   const reduce = useReduceMotion();
-  const pct = useSharedValue(v);
+  const [pct] = useState(() => new Animated.Value(v));
 
   useEffect(() => {
-    if (reduce || process.env.NODE_ENV === "test") pct.value = v;
-    else pct.value = withSpring(v, SPRINGS.gentle);
+    if (reduce || process.env.NODE_ENV === "test") {
+      pct.setValue(v);
+      return;
+    }
+    const anim = Animated.spring(pct, { toValue: v, ...SPRINGS.gentle, useNativeDriver: false });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [v, reduce, pct]);
 
-  const fillStyle = useAnimatedStyle(() => ({ width: `${pct.value}%` }));
+  const width = pct.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"], extrapolate: "clamp" });
 
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: v }}
       style={{ height: 6, borderRadius: radius.pill, backgroundColor: colors.elevated, overflow: "hidden" }}>
-      <Animated.View style={[{ height: 6, borderRadius: radius.pill, backgroundColor: fill }, fillStyle]} />
+      <Animated.View style={{ height: 6, borderRadius: radius.pill, backgroundColor: fill, width }} />
     </View>
   );
 }

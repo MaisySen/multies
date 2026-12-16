@@ -67,6 +67,8 @@ export interface JarStore {
   set(jar: Jar): void;
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+
 /**
  * Talks to the Multies API with the session cookie. The app sends the API's own origin so the
  * server's CSRF check and Better Auth's trusted origins both accept it, the same as the web app.
@@ -76,7 +78,13 @@ export class HttpTransport implements Transport {
   /** When the session cookie runs out (ms), as the last Set-Cookie said; null when unknown. */
   expiresAt: number | null = null;
   lastRefreshAt = 0;
-  constructor(private jar: JarStore, private onUnauthorised: () => void = () => {}, private base = API_BASE, private fetchImpl: typeof fetch = (...a) => fetch(...a)) {}
+  constructor(
+    private jar: JarStore,
+    private onUnauthorised: () => void = () => {},
+    private base = API_BASE,
+    private fetchImpl: typeof fetch = (...a) => fetch(...a),
+    private timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  ) {}
 
   /**
    * R33: one session check in flight at a time. It renews the session cookie (the server slides
@@ -148,14 +156,33 @@ export class HttpTransport implements Transport {
     const url = `${this.base}/api${path}`;
     const payload = body !== undefined ? JSON.stringify(body) : undefined;
     for (let i = 0; i < tries && !res; i++) {
+      let ctrl: AbortController | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timedOut = false;
+      const onCallerAbort = () => { ctrl?.abort(); };
       try {
-        res = opts.onUploadProgress
-          ? await xhrRequest(url, { method, headers, body: payload, signal: opts.signal }, opts.onUploadProgress)
-          : await this.fetchImpl(url, { method, headers, body: payload, credentials: "omit", signal: opts.signal });
+        if (opts.onUploadProgress) {
+          res = await xhrRequest(url, { method, headers, body: payload, signal: opts.signal }, opts.onUploadProgress);
+        } else {
+          let signal = opts.signal;
+          if (this.timeoutMs > 0 && typeof AbortController !== "undefined") {
+            ctrl = new AbortController();
+            if (opts.signal) {
+              if (opts.signal.aborted) ctrl.abort();
+              else opts.signal.addEventListener("abort", onCallerAbort, { once: true });
+            }
+            timer = setTimeout(() => { timedOut = true; ctrl?.abort(); }, this.timeoutMs);
+            signal = ctrl.signal;
+          }
+          res = await this.fetchImpl(url, { method, headers, body: payload, credentials: "omit", signal });
+        }
       } catch (err) {
-        if ((err as Error)?.name === "AbortError") throw err;
+        if (!timedOut && (err as Error)?.name === "AbortError") throw err;
         if (i === tries - 1) throw NETWORK_ERROR();
         await new Promise((r) => setTimeout(r, 700));
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+        if (opts.signal && ctrl) opts.signal.removeEventListener("abort", onCallerAbort);
       }
     }
     if (!res) throw NETWORK_ERROR();

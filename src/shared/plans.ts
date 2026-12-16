@@ -46,6 +46,16 @@ export interface PlanLimits {
   toolRunsDaily: number;
   toolMaxBytes: number;
   toolMaxMergeFiles: number;
+  /** Forms and CRM limits (C8). */
+  formSubmissionsMonthly: number;
+  formMaxUploadMb: number;
+  crmSequences: number;
+  crmTemplates: number;
+  crmTrackedAssets: number;
+  chatDailySoftCap: number;
+  /** Binary capability flags (0 or 1): white-label branding removal and leads scale pack. */
+  removeBranding: number;
+  leadsScale: number;
 }
 
 export interface Plan {
@@ -85,6 +95,8 @@ export const PLANS: Record<PlanId, Plan> = {
       domains: 1, mailboxes: 3, aliases: 10, storagePerMailboxMb: 3 * GB, storageMb: 3 * GB, dailySends: 100, seats: 3,
       agentInboxes: 3, agentMessagesMonthly: 3000, agentDailySends: 100, automationRunsMonthly: 1000, agentMembers: 10,
       toolRunsMonthly: 100, toolRunsDaily: 30, toolMaxBytes: 20 * MB, toolMaxMergeFiles: 10,
+      formSubmissionsMonthly: 1000, formMaxUploadMb: 10, crmSequences: 3, crmTemplates: 10, crmTrackedAssets: 10,
+      chatDailySoftCap: 2000, removeBranding: 0, leadsScale: 0,
     },
     features: [
       "1 custom domain",
@@ -108,6 +120,8 @@ export const PLANS: Record<PlanId, Plan> = {
       domains: 5, mailboxes: 25, aliases: 200, storagePerMailboxMb: 10 * GB, storageMb: 250 * GB, dailySends: 2000, seats: 10,
       agentInboxes: 10, agentMessagesMonthly: 10_000, agentDailySends: 500, automationRunsMonthly: 10_000, agentMembers: 25,
       toolRunsMonthly: 1000, toolRunsDaily: 200, toolMaxBytes: 50 * MB, toolMaxMergeFiles: 20,
+      formSubmissionsMonthly: 10_000, formMaxUploadMb: 50, crmSequences: 50, crmTemplates: 200, crmTrackedAssets: 200,
+      chatDailySoftCap: 5000, removeBranding: 1, leadsScale: 1,
     },
     features: ["5 custom domains", "25 mailboxes", "10 GB per mailbox", "2,000 sends a day", "10 people", "Tasks, boards, docs and contacts", "Bring your own AI"],
   },
@@ -121,6 +135,8 @@ export const PLANS: Record<PlanId, Plan> = {
       domains: 50, mailboxes: 250, aliases: 5000, storagePerMailboxMb: 50 * GB, storageMb: BUSINESS_STORAGE_MB, dailySends: 20_000, seats: 100,
       agentInboxes: 50, agentMessagesMonthly: 50_000, agentDailySends: 2000, automationRunsMonthly: 50_000, agentMembers: 100,
       toolRunsMonthly: 5000, toolRunsDaily: 1000, toolMaxBytes: 100 * MB, toolMaxMergeFiles: 50,
+      formSubmissionsMonthly: 50_000, formMaxUploadMb: 50, crmSequences: 200, crmTemplates: 1000, crmTrackedAssets: 1000,
+      chatDailySoftCap: 10_000, removeBranding: 1, leadsScale: 1,
     },
     features: ["50 custom domains", "250 mailboxes", "50 GB per mailbox", "20,000 sends a day", "100 people", "Tasks, boards, docs and contacts", "Bring your own AI"],
   },
@@ -133,6 +149,8 @@ export const PLANS: Record<PlanId, Plan> = {
       domains: 250, mailboxes: 1000, aliases: 20_000, storagePerMailboxMb: 100 * GB, storageMb: 5000 * GB, dailySends: 100_000, seats: 1000,
       agentInboxes: 250, agentMessagesMonthly: 250_000, agentDailySends: 10_000, automationRunsMonthly: 250_000, agentMembers: 500,
       toolRunsMonthly: 25_000, toolRunsDaily: 5000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 100,
+      formSubmissionsMonthly: 250_000, formMaxUploadMb: 100, crmSequences: 1000, crmTemplates: 5000, crmTrackedAssets: 5000,
+      chatDailySoftCap: 50_000, removeBranding: 1, leadsScale: 1,
     },
     features: [
       "Up to 250 domains and 1,000 seats",
@@ -152,6 +170,8 @@ export const PLANS: Record<PlanId, Plan> = {
       domains: 1000, mailboxes: 5000, aliases: 50_000, storagePerMailboxMb: 250 * GB, storageMb: 25_000 * GB, dailySends: 500_000, seats: 5000,
       agentInboxes: 1000, agentMessagesMonthly: 1_000_000, agentDailySends: 50_000, automationRunsMonthly: 1_000_000, agentMembers: 1000,
       toolRunsMonthly: 100_000, toolRunsDaily: 20_000, toolMaxBytes: 250 * MB, toolMaxMergeFiles: 250,
+      formSubmissionsMonthly: 1_000_000, formMaxUploadMb: 250, crmSequences: 10_000, crmTemplates: 10_000, crmTrackedAssets: 10_000,
+      chatDailySoftCap: 200_000, removeBranding: 1, leadsScale: 1,
     },
     features: ["All Enterprise capabilities included", "Internal operator-managed capacity"],
   },
@@ -167,7 +187,7 @@ export function isPlanId(v: unknown): v is PlanId {
 
 // ---------------------------------------------------------------- add-ons
 
-export type AddonId = "domain" | "storage" | "mailboxes" | "send_boost" | "agent_inbox";
+export type AddonId = "domain" | "storage" | "mailboxes" | "send_boost" | "agent_inbox" | "brand_pack" | "leads_pack";
 
 export interface Addon {
   id: AddonId;
@@ -208,15 +228,32 @@ export const ADDONS: Record<AddonId, Addon> = {
     description: "One more inbox for an AI agent, with 1,000 more agent messages a month.",
     grants: { agentInboxes: 1, agentMessagesMonthly: 1000 }, maxQuantity: 100,
   },
+  brand_pack: {
+    id: "brand_pack", name: "White-label and Forms Pro", priceMonthly: 5, unit: "workspace pack",
+    description: "Remove Multies branding everywhere, custom form and doc domains, custom CSS, partials, drop-off analytics, PDF page heatmaps, multilingual forms, 90 day version history, and high template and sequence limits.",
+    grants: { removeBranding: 1, crmSequences: 500, crmTemplates: 1000, crmTrackedAssets: 1000 }, maxQuantity: 1,
+  },
+  leads_pack: {
+    id: "leads_pack", name: "Leads and Scale", priceMonthly: 5, unit: "growth pack",
+    description: "25,000 more form submissions and 10,000 more automation runs a month, Lead Ads connectors, escalation timers, 50-lead dialer and bulk outreach, Speed-to-Lead dashboard, and higher chat daily cap.",
+    grants: { formSubmissionsMonthly: 25000, automationRunsMonthly: 10000, chatDailySoftCap: 3000, leadsScale: 1 }, maxQuantity: 20,
+  },
 };
 
-export const ADDON_ORDER: AddonId[] = ["domain", "mailboxes", "storage", "send_boost", "agent_inbox"];
+export const ADDON_ORDER: AddonId[] = ["domain", "mailboxes", "storage", "send_boost", "agent_inbox", "brand_pack", "leads_pack"];
 
 export function isAddonId(v: unknown): v is AddonId {
   return typeof v === "string" && v in ADDONS;
 }
 
 export type AddonQuantities = Partial<Record<AddonId, number>>;
+
+/** One-click Team Growth Preset: A$15/mo for 8 people, 23 GB, 26,000 submissions/mo, white-label, and leads scale. */
+export const GROWTH_PRESET_ADDONS: AddonQuantities = { brand_pack: 1, leads_pack: 1, mailboxes: 1, storage: 1 };
+
+/** Soft fair-use burst buffer for monthly form submissions (25% over soft cap, 7 day grace). */
+export const FORM_BURST_BUFFER_RATIO = 0.25;
+export const FORM_BURST_GRACE_DAYS = 7;
 
 /** What a workspace was promised before a limit changed (organizations.legacy_storage_mb). */
 export interface Grandfathered {
@@ -234,6 +271,9 @@ export function effectiveLimits(plan: Plan, addons: AddonQuantities = {}, kept: 
     if (!qty) continue;
     for (const [k, v] of Object.entries(ADDONS[id].grants) as [keyof PlanLimits, number][]) out[k] += v * qty;
   }
+  if ((addons.storage ?? 0) >= 1) out.formMaxUploadMb = Math.max(out.formMaxUploadMb, 50);
+  out.removeBranding = Math.min(1, out.removeBranding);
+  out.leadsScale = Math.min(1, out.leadsScale);
   return out;
 }
 

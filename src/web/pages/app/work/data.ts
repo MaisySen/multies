@@ -1,5 +1,6 @@
 /** Types and data hooks for the suite pages (tasks, projects, docs, contacts, deals, automations). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { completedTask } from "@/web/maisy/signals";
 import { api } from "@/web/lib/api";
 import { withOfflineCopy } from "@/web/lib/offline-lists"; // R33
 import { usePagedTasks } from "./paged-tasks-r46"; // R46 (MB-234)
@@ -45,7 +46,7 @@ export interface ActivityEntry { id: string; actor: { type: string; id: string |
 export interface ThreadMessage { id: string; mailboxId: string; direction: "inbound" | "outbound"; from: { address: string; name: string }; subject: string; date: string; latestText: string; byAgent: boolean }
 export interface Contact {
   id: string; name: string; email: string; phone: string | null; title: string | null; notes: string; source: string;
-  company: { id: string; name: string; domain: string | null } | null; messageCount: number; firstContactAt: string | null; lastContactAt: string | null; version: number;
+  company: { id: string; name: string; domain: string | null } | null; ownerUserId?: string | null; messageCount: number; firstContactAt: string | null; lastContactAt: string | null; version: number;
 }
 export interface TaskDetail {
   task: Task; subtasks: Task[]; comments: Comment[]; thread: ThreadMessage[]; activity: ActivityEntry[]; docs: { id: string; title: string; updatedAt: string }[]; contacts: Contact[];
@@ -98,7 +99,7 @@ export const useTaskDetail = (id: string | null) =>
 
 export function useTaskMutations() {
   const qc = useQueryClient();
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: sk.projects }); refreshSprints(); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }, { cancelRefetch: true }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: sk.projects }); void qc.invalidateQueries({ queryKey: ["spaces-nav"] }); refreshSprints(); };
   // Round 21: the Sprints view and its counts follow task edits.
   const refreshSprints = () => { for (const k of ["sprint", "sprints", "sprint-backlog"]) void qc.invalidateQueries({ queryKey: [k] }); };
   const update = useMutation({
@@ -106,6 +107,7 @@ export function useTaskMutations() {
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => inOrder(`task:${id}`, () => api.patch<{ task: Task }>(`/tasks/${id}`, patch)),
     // Optimistic: lists show the change at once; the server's answer replaces it.
     onMutate: async ({ id, patch }) => {
+      const feedback = completedTask(patch);
       await qc.cancelQueries({ queryKey: ["tasks"] });
       const snapshots = qc.getQueriesData<Task[]>({ queryKey: ["tasks"] });
       // R54: the server takes assignee as an id string; the lists keep an object, so a string is left to the caller's view.
@@ -113,13 +115,35 @@ export function useTaskMutations() {
       const shown: Record<string, unknown> = assignee === null ? { ...rest, assignee: null, assigneeId: null } : assignee && typeof assignee === "object" ? patch : rest;
       const merge = (t: Task) => ({ ...t, ...(shown as Partial<Task>), ...(patch.fields ? { fields: { ...t.fields, ...(patch.fields as Record<string, FieldValue>) } } : {}) });
       for (const [key, list] of snapshots) if (list) qc.setQueryData<Task[]>(key, list.map((t) => (t.id === id ? merge(t) : t)));
-      return { snapshots };
+      const alreadyDone = feedback && snapshots.some(([, tasks]) => tasks?.some((task) => task.id === id && task.status === "done"));
+      return { snapshots, feedback: alreadyDone ? undefined : feedback };
     },
     onError: (e, _v, ctx) => { for (const [key, list] of ctx?.snapshots ?? []) qc.setQueryData(key, list); showError(e as Error); },
-    onSuccess: (r, v) => announceTaskChange(v.id, r?.task?.version), // R40 (MB-204): other tabs refresh this task
+    onSuccess: (r, v, ctx) => {
+      announceTaskChange(v.id, r?.task?.version); // R40 (MB-204): other tabs refresh this task
+      ctx?.feedback?.(r);
+    },
     onSettled: refresh,
   });
-  const create = useMutation({ mutationFn: (body: Record<string, unknown>) => api.create<{ task: Task }>("/tasks", body), onSuccess: refresh, onError: (e) => showError(e as Error) });
+  const create = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.create<{ task: Task }>("/tasks", body),
+    onSuccess: (r) => {
+      const created = r?.task as (Task & { triageState?: string | null }) | undefined;
+      if (created?.id && created.triageState !== "pending") {
+        const snapshots = qc.getQueriesData<Task[]>({ queryKey: ["tasks"] });
+        for (const [key, list] of snapshots) {
+          if (!Array.isArray(list)) continue;
+          const filters = (Array.isArray(key) && key[1] && typeof key[1] === "object" ? key[1] : {}) as Record<string, unknown>;
+          const hasNarrowFilter = Object.entries(filters).some(([k, v]) => k !== "projectId" && k !== "sort" && k !== "dir" && Boolean(v));
+          if (hasNarrowFilter) continue;
+          if (filters.projectId && filters.projectId !== created.projectId) continue;
+          if (!list.some((t) => t.id === created.id)) qc.setQueryData<Task[]>(key, [...list, created]);
+        }
+      }
+      refresh();
+    },
+    onError: (e) => showError(e as Error),
+  });
   const remove = useMutation({ mutationFn: (id: string) => api.del(`/tasks/${id}`), onSuccess: refresh, onError: (e) => showError(e as Error) });
   return { update, create, remove, refresh };
 }

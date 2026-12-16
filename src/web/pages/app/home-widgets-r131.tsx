@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatCount } from "@/web/lib/format-count";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type Announcements, type DragEndEvent } from "@dnd-kit/core";
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, rectIntersection, useSensor, useSensors, type Announcements, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { displayFirstName } from "@/shared/display-name";
@@ -33,6 +33,11 @@ import { ApiError } from "@/web/lib/api";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-home"; // R104B
 import { randomId } from "@/shared/random";
+
+const widgetCollision: CollisionDetection = (args) => {
+  const hits = rectIntersection(args);
+  return hits.length ? hits : closestCenter(args);
+};
 
 export const homeWidgetsKey = ["home-widgets"] as const;
 const CACHE = "home-widgets-r131";
@@ -478,7 +483,7 @@ export function HomeWidgetsPage({ overview }: { overview: ReactNode }) {
           <Button className="mt-4" size="sm" onClick={() => (phone ? setSheetOpen(true) : setDraft(saved))}><IconPlus className="h-4 w-4" />{tr("home.add_widgets")}</Button>
         </div>
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{ announcements, screenReaderInstructions: { draggable: "To pick up a widget, press space or enter. Use the arrow keys to move it. Press space or enter again to drop it, or escape to cancel." } }}>
+        <DndContext sensors={sensors} collisionDetection={widgetCollision} onDragEnd={onDragEnd} accessibility={{ announcements, screenReaderInstructions: { draggable: "To pick up a widget, press space or enter. Use the arrow keys to move it. Press space or enter again to drop it, or escape to cancel." } }}>
           <SortableContext items={visible.map((v) => v.id)} strategy={rectSortingStrategy}>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6" data-testid="widget-grid">
               {visible.map((it, i) => (

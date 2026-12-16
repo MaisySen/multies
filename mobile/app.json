@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#F2F2F7",
+    "backgroundColor": "#F7F6F2",
     "description": "Email on your own domain, with your team and your AI agents in one inbox.",
     "primaryColor": "#0071E3",
     "ios": {
@@ -30,6 +30,7 @@
         "UIBackgroundModes": [
           "remote-notification"
         ],
+        "NSContactsUsageDescription": "Allow Multies to import leads from your phonebook.",
         "ITSAppUsesNonExemptEncryption": false
       },
       "privacyManifests": {
@@ -142,21 +143,108 @@
             "DEFAULT"
           ],
           "data": [
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/mail" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/tasks" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/chat" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/docs" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/calendar" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/crm" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/people" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/projects" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/spaces" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/approvals" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/notifications" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/invite" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/b/" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/f/" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/sign/" }
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/mail"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/tasks"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/chat"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/docs"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/calendar"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/crm"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/leads"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/contacts"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/people"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/projects"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/spaces"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/approvals"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/notifications"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/invite"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/b/"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/f/"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/sign/"
+            }
+          ]
+        },
+        {
+          "action": "SEND",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "mimeType": "text/plain"
+            },
+            {
+              "mimeType": "text/vcard"
+            },
+            {
+              "mimeType": "text/x-vcard"
+            }
           ]
         }
       ],
@@ -168,7 +256,8 @@
       },
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.USE_BIOMETRIC"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.READ_CONTACTS"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
@@ -204,7 +293,7 @@
       "bundler": "metro",
       "name": "Multies",
       "themeColor": "#0071E3",
-      "backgroundColor": "#F2F2F7",
+      "backgroundColor": "#F7F6F2",
       "lang": "en-AU"
     },
     "plugins": [
@@ -238,13 +327,21 @@
       ],
       "expo-asset",
       "./plugins/with-release-signing",
+      "./plugins/with-android-share-text",
       [
         "expo-local-authentication",
         {
           "faceIDPermission": "Multies uses Face ID to unlock the app."
         }
       ],
-      "expo-quick-actions"
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Multies to import leads from your phonebook."
+        }
+      ],
+      "expo-quick-actions",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": false

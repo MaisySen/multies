@@ -40,8 +40,10 @@ async function setup() {
   await a.post("/api/account/demo/seed");
   await b.signup("intruder@other.io");
   const bKey = await b.post("/api/developer/keys", { name: "sweep", scope: "full" });
+  const bMcpKey = await b.post("/api/developer/keys", { name: "sweep-mcp", scope: "full" });
   const aKey = await a.post("/api/developer/keys", { name: "sweep", scope: "full" });
   expect(bKey.status).toBe(201);
+  expect(bMcpKey.status).toBe(201);
   expect(aKey.status).toBe(201);
   const bMe = (await b.get("/api/account/me")).body;
   const own = new Set<string>(JSON.stringify(bMe).match(/[a-z]{2,6}_[a-z0-9]{12,}/g) ?? []);
@@ -84,7 +86,7 @@ async function setup() {
     const res = await asA(r.path.replace(params[0], id).replace(/\{[^}]*\}/g, ""));
     if (res.status === 200) keep(lastSeg(r.path), res.body);
   }
-  return { app, a, b, apiKey: bKey.body.secret as string, bySeg, all, routes };
+  return { app, a, b, apiKey: bKey.body.secret as string, mcpApiKey: bMcpKey.body.secret as string, bySeg, all, routes };
 }
 
 const STEMS: Record<string, string> = { blockedBy: "tasks", threadId: "threads", keyId: "keys", messageId: "messages", channelId: "channels", taskId: "tasks", projectId: "projects", agentId: "agents", mailboxId: "mailboxes", docId: "docs", goalId: "goals" };
@@ -99,7 +101,7 @@ function pick(path: string, param: string, bySeg: Map<string, string[]>, all: st
 
 describe("cross-workspace isolation sweep", () => {
   it("answers 404 or 403 when another workspace's ids are used on the app API, the REST API and MCP", async () => {
-    const { app, b, apiKey, bySeg, all, routes } = await setup();
+    const { app, b, apiKey, mcpApiKey, bySeg, all, routes } = await setup();
         expect(bySeg.size).toBeGreaterThanOrEqual(15);
     if (process.env.SWEEP_DEBUG) console.log("segments", [...bySeg.keys()].join(" "));
     const leaks: string[] = [];
@@ -131,7 +133,7 @@ describe("cross-workspace isolation sweep", () => {
     // answer that carries none of A's records (an empty list for a foreign filter).
     const mcp = new McpClient({ name: "sweep", version: "1" });
     const fetchViaApp = ((url: string | URL, init?: RequestInit) => app.request(new URL(url).pathname, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), host: "localhost" } })) as typeof fetch;
-    await mcp.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/v1/mcp"), { requestInit: { headers: { authorization: `Bearer ${apiKey}` } }, fetch: fetchViaApp }));
+    await mcp.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/v1/mcp"), { requestInit: { headers: { authorization: `Bearer ${mcpApiKey}` } }, fetch: fetchViaApp }));
     const tools = (await mcp.listTools()).tools;
     const mcpLeaks: string[] = [];
     let mcpTried = 0;

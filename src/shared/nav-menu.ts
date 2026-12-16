@@ -14,7 +14,7 @@ export type IconKey =
   | "oneInbox" // TD6
   | "devices"; // Mnet for Multies
 
-export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi" | "mnet";
+export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi" | "crmLeadsV2" | "mnet";
 export interface NavPage { to: string; label: string; icon: IconKey; end?: boolean; flag?: NavFlagKey }
 export interface Section { id: SectionId; label: string; icon: IconKey; to: string; pages: NavPage[] }
 export type NavFlagSet = Partial<Record<NavFlagKey, boolean>>;
@@ -23,17 +23,17 @@ export type NavFlagSet = Partial<Record<NavFlagKey, boolean>>;
 export const SECTIONS_P1: Section[] = [
   { id: "home", label: "Home", icon: "home", to: "/app/my-work", pages: [
     { to: "/app/my-work", label: "My Work", icon: "today" },
+    { to: "/app/one-inbox", label: "Inbox", icon: "oneInbox", flag: "inboxTd6" }, // TD6: unified Inbox triage across Mail, Chat & Social
     { to: "/app", label: "Overview", icon: "overview", end: true },
     { to: "/app/lobby", label: "Company lobby", icon: "overview" },
     { to: "/app/spaces", label: "Spaces", icon: "workspace" },
-    { to: "/app/one-inbox", label: "One inbox", icon: "oneInbox", flag: "inboxTd6" }, // TD6: shown only with INBOX_TD6 on the web
     { to: "/app/notifications", label: "Notifications", icon: "bell" },
     { to: "/app/triage", label: "Triage", icon: "triage" },
     { to: "/app/approvals", label: "Approvals", icon: "approvals" },
   ] },
   { id: "mail", label: "Mail", icon: "mail", to: "/app/mail", pages: [
     { to: "/app/mail", label: "Mail", icon: "mail" },
-    { to: "/app/inbox", label: "Shared inbox", icon: "sharedInbox" },
+    { to: "/app/inbox", label: "Shared", icon: "sharedInbox" },
     { to: "/app/mailboxes", label: "Mailboxes", icon: "mailboxes" },
     { to: "/app/domains", label: "Domains", icon: "domains" },
     { to: "/app/deliverability", label: "Deliverability", icon: "deliverability" },
@@ -54,7 +54,7 @@ export const SECTIONS_P1: Section[] = [
   ] },
   // P1 layout: posting is a daily tool, so it has its own place (it lived in Settings, Connections, Social posts).
   { id: "social", label: "Social", icon: "social", to: "/app/social", pages: [
-    { to: "/app/social/inbox", label: "Inbox", icon: "socialInbox", flag: "socialP2b" }, // R118
+    { to: "/app/social/inbox", label: "Comments", icon: "socialInbox", flag: "socialP2b" }, // R118: public comments and mentions
     { to: "/app/social", label: "Planner", icon: "planner", end: true },
     { to: "/app/social/posts", label: "Posts", icon: "posts" },
     { to: "/app/social/library", label: "Library", icon: "library", flag: "socialP2" }, // R117
@@ -71,6 +71,10 @@ export const SECTIONS_P1: Section[] = [
     { to: "/app/meetings", label: "Meetings", icon: "meetings" },
     { to: "/app/scheduling", label: "Booking page", icon: "booking", flag: "scheduling" },
     { to: "/app/contacts", label: "Contacts", icon: "contacts" },
+    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2", end: true },
+    { to: "/app/leads/sequences", label: "Follow-Ups", icon: "automations", flag: "crmLeadsV2" },
+    { to: "/app/contacts/content", label: "Sales Content", icon: "library", flag: "crmLeadsV2" },
+    { to: "/app/leads/team", label: "Revenue KPI", icon: "analytics", flag: "crmLeadsV2" },
   ] },
   { id: "dashboards", label: "Dashboards", icon: "dashboards", to: "/app/dashboards", pages: [
     { to: "/app/dashboards", label: "Dashboards", icon: "dashboards" },
@@ -104,7 +108,7 @@ export const SECTIONS_P2: Section[] = [
   // Setup pages (Mailboxes, Domains, Deliverability, Routing) live in Settings, Mail setup.
   { id: "mail", label: "Mail", icon: "mail", to: "/app/mail", pages: [
     { to: "/app/mail", label: "Mail", icon: "mail" },
-    { to: "/app/inbox", label: "Shared inbox", icon: "sharedInbox" },
+    { to: "/app/inbox", label: "Shared", icon: "sharedInbox" },
   ] },
   // Chat moves up, next to Mail; Contacts leaves for its own section.
   { id: "chat", label: "Chat", icon: "chat", to: "/app/chat", pages: [
@@ -132,7 +136,11 @@ export const SECTIONS_P2: Section[] = [
   // Contacts out of Chat; Deals gets a home (it had no menu entry).
   { id: "contacts", label: "Contacts", icon: "contacts", to: "/app/contacts", pages: [
     { to: "/app/contacts", label: "People", icon: "people" },
+    { to: "/app/leads", label: "Leads", icon: "triage", flag: "crmLeadsV2", end: true },
+    { to: "/app/leads/sequences", label: "Follow-Ups", icon: "automations", flag: "crmLeadsV2" },
+    { to: "/app/contacts/content", label: "Sales Content", icon: "library", flag: "crmLeadsV2" },
     { to: "/app/deals", label: "Deals", icon: "deals" },
+    { to: "/app/leads/team", label: "Revenue KPI", icon: "analytics", flag: "crmLeadsV2" },
   ] },
   { id: "tools", label: "Tools", icon: "tools", to: "/app/tools", pages: [
     { to: "/app/tools", label: "Tools", icon: "tools", flag: "tools" },

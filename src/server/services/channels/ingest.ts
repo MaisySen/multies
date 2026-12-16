@@ -10,11 +10,13 @@
  * inline up to MEDIA_INLINE_MAX, the body store above it when one is configured, otherwise kept as a name only.
  * That is one more row write (the message's file columns) for a message with a file.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { normalizePhoneE164 } from "@/shared/lead-contracts";
 import { inIds } from "../../lib/sql-chunks";
 import type { Deps } from "../../context";
-import { msgChannels, msgConversations, msgMessages, usageCounters } from "../../db/schema";
+import { contacts, crmSequenceEnrollments, crmSequences, msgChannels, msgConversations, msgMessages, usageCounters } from "../../db/schema";
 import { newId, toB64 } from "../../lib/crypto";
+import { featureOn } from "../console/flags";
 import type { InboundMessage, StatusUpdate, WebhookBatch } from "./provider";
 import { adapterFor, credentialsOf, type ChannelRow } from "./registry";
 
@@ -124,7 +126,7 @@ async function ingestMessage(deps: Deps, ch: ChannelRow, m: InboundMessage): Pro
 
   // Over the soft cap the text still lands (nothing is lost) but files are no longer copied.
   const ref = m.media;
-  const job = ref && !over ? async () => {
+  const mediaJob = ref && !over ? async () => {
     try {
       const file = await adapterFor(deps, ch.provider).fetchMedia(await credentialsOf(deps, ch), ref);
       if (!file) return;
@@ -141,6 +143,78 @@ async function ingestMessage(deps: Deps, ch: ChannelRow, m: InboundMessage): Pro
       deps.log?.warn?.("channels.media_fetch_failed", { channelId: ch.id, error: String((err as Error).message ?? err) });
     }
   } : null;
+
+  // CRM Leads v2: zero sync D1 reads/writes during webhook ingest. featureOn() reads the in-memory memo only.
+  // When enabled for live 1:1 inbound WhatsApp messages, enqueue async lead capture + stop active sequences post-200.
+  const crmCapture =
+    isLiveInbound &&
+    !m.isGroup &&
+    (ch.provider === "whatsapp" || ch.provider === "mock") &&
+    featureOn(deps, "crmLeadsV2", ch.orgId);
+
+  const crmJob = crmCapture ? async () => {
+    try {
+      const { enqueue } = await import("../jobs");
+      await enqueue(
+        deps,
+        "crm.lead_ingest_async",
+        {
+          orgId: ch.orgId,
+          conversationId: conv!.id,
+          messageExternalId: m.externalId,
+          contactExternalId: m.from,
+          contactName: rawName || undefined,
+          text: m.text || undefined,
+          receivedAt: date.getTime(),
+        },
+        { orgId: ch.orgId },
+      );
+    } catch (err) {
+      deps.log?.warn?.("channels.crm_lead_enqueue_failed", { channelId: ch.id, error: String((err as Error)?.message ?? err) });
+    }
+
+    try {
+      const phoneE164 = normalizePhoneE164(m.from.startsWith("+") ? m.from : `+${m.from}`);
+      const matchCond = phoneE164
+        ? or(eq(contacts.whatsappId, m.from), eq(contacts.phoneE164, phoneE164))
+        : eq(contacts.whatsappId, m.from);
+      const existingContact = await deps.db
+        .select({ id: contacts.id, canonicalContactId: contacts.canonicalContactId })
+        .from(contacts)
+        .where(and(eq(contacts.orgId, ch.orgId), isNull(contacts.deletedAt), matchCond))
+        .get();
+      if (existingContact) {
+        const targetId =
+          existingContact.canonicalContactId && !existingContact.canonicalContactId.startsWith("__")
+            ? existingContact.canonicalContactId
+            : existingContact.id;
+        const activeStoppable = await deps.db
+          .select({ id: crmSequenceEnrollments.id })
+          .from(crmSequenceEnrollments)
+          .innerJoin(crmSequences, eq(crmSequenceEnrollments.sequenceId, crmSequences.id))
+          .where(
+            and(
+              eq(crmSequenceEnrollments.orgId, ch.orgId),
+              eq(crmSequenceEnrollments.contactId, targetId),
+              inIds(crmSequenceEnrollments.status, ["active", "paused"]),
+              eq(crmSequences.stopOnReply, true),
+            ),
+          )
+          .get();
+        if (activeStoppable) {
+          const { stopSequencesOnReply } = await import("../crm/sequences");
+          await stopSequencesOnReply(deps, ch.orgId, targetId, "whatsapp");
+        }
+      }
+    } catch (err) {
+      deps.log?.warn?.("channels.crm_stop_on_reply_failed", { channelId: ch.id, error: String((err as Error)?.message ?? err) });
+    }
+  } : null;
+
+  const job = mediaJob && crmJob
+    ? async () => { await Promise.all([mediaJob(), crmJob()]); }
+    : (mediaJob ?? crmJob);
+
   return { over, job };
 }
 

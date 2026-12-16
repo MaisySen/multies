@@ -9,7 +9,7 @@ import { PHONE_QUERY } from "@/web/lib/phone";
 import { PhoneTaskList } from "./tasks-phone-r41";
 import { SaveViewDialog, TagsDialog, ViewTabs, WorkspaceFieldsDialog } from "./tasks-r84"; // R84
 import { GROUP_LABEL, isGroupBy, type GroupBy } from "@/web/lib/task-groups-r84"; // R84
-import { IconListTree, IconAssign, IconBoard, IconMore, IconBookmark, IconCalendarDays, IconChevronDown, IconChevronUp, IconClose, IconList, IconMountain, IconPlus, IconSettings2, IconSliders, IconSprint, IconTeam, IconTimeline, IconTrash, IconTag, IconRows, type IconComponent } from "@/web/components/ui/icon";
+import { IconArchive, IconListTree, IconAssign, IconBoard, IconMore, IconBookmark, IconCalendarDays, IconChevronDown, IconChevronUp, IconClose, IconList, IconMountain, IconPlus, IconSettings2, IconSliders, IconSprint, IconTeam, IconTimeline, IconTrash, IconTag, IconRows, type IconComponent } from "@/web/components/ui/icon";
 
 import { SkeletonRows } from "@/web/components/ui/skeleton-rows"; // R30
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
@@ -27,7 +27,7 @@ import { requireText, useDialogs } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select } from "@/web/components/ui/input";
 import { EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
-import { useConfig } from "@/web/lib/queries"; // R95
+import { useConfig, useMe } from "@/web/lib/queries"; // R95
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { Popover } from "@/web/components/ui/popover"; // R75
 import { ChipSelect } from "@/web/components/ui/chip-select"; // R79
@@ -74,6 +74,8 @@ const FILTER_KEYS = ["q", "assignee", "priority", "label", "status", "type"] as 
 
 export function TasksPage() {
   const { prompt, confirm, dialogs } = useDialogs();
+  const meRole = useMe().data?.organization?.role;
+  const isAdmin = meRole === "owner" || meRole === "admin";
   const [params, setParams] = useSearchParams();
   const projects = useProjects();
   const people = useAssignees();
@@ -227,6 +229,32 @@ export function TasksPage() {
     setEditing("new");
     set({ newProject: null });
   }, [wantsNewProject, set]);
+  const wantsEditProject = params.get("editProject") === "1";
+  useEffect(() => {
+    if (!wantsEditProject || !project) return;
+    setEditing(project);
+    set({ editProject: null });
+  }, [wantsEditProject, project, set]);
+  const archiveCurrentProject = async (target: Project) => {
+    try {
+      await api.patch(`/projects/${target.id}`, { archived: true });
+      await Promise.all([qc.invalidateQueries({ queryKey: sk.projects }), qc.invalidateQueries({ queryKey: ["tasks"] }), qc.invalidateQueries({ queryKey: ["spaces"] }), qc.invalidateQueries({ queryKey: ["spaces-nav"] })]);
+      toast.success(`Archived ${target.name}`);
+      if (projectId === target.id) set({ project: null });
+    } catch (e) { showError(e as Error); }
+  };
+  const deleteCurrentProject = async (target: Project) => {
+    const n = (target.counts.todo ?? 0) + (target.counts.doing ?? 0) + (target.counts.done ?? 0);
+    const detail = n > 0 ? `This deletes "${target.name}" and its ${n} ${n === 1 ? "task" : "tasks"}.` : `This deletes the empty project "${target.name}".`;
+    if (!(await confirm({ title: `Delete ${target.name}?`, description: detail, confirmLabel: "Delete project", tone: "danger" }))) return;
+    try {
+      await api.del(`/projects/${target.id}`);
+      await Promise.all([qc.invalidateQueries({ queryKey: sk.projects }), qc.invalidateQueries({ queryKey: ["tasks"] }), qc.invalidateQueries({ queryKey: ["spaces"] }), qc.invalidateQueries({ queryKey: ["spaces-nav"] })]);
+      toast.success(`Deleted ${target.name}`);
+      setEditing(null);
+      if (projectId === target.id) set({ project: null });
+    } catch (e) { showError(e as Error); }
+  };
   // R31: J/K focus on the visible tasks; S, A, P, L and D act on the focused or open task (lib/commands).
   useTaskListFocus(useMemo(() => (tasks.data ?? []).map((t) => t.id), [tasks.data]), openId);
   const activeFilters = FILTER_KEYS.filter((k) => filters[k]);
@@ -311,6 +339,8 @@ export function TasksPage() {
             {project && <MenuItem icon={<IconSliders />} onSelect={() => setFieldsOpen(true)}>{tr("tasks.fields")}</MenuItem>}
             {project && <MenuItem icon={<IconAssign />} onSelect={() => setGuestsOpen(true)}>{tr("tasks.guests")}</MenuItem>}
             {project && <MenuItem icon={<IconMountain />} onSelect={() => setEpicsOpen(true)}>{tr("tasks.epics")}</MenuItem>}
+            {project && <MenuItem icon={<IconArchive />} onSelect={() => void archiveCurrentProject(project)}>Archive project</MenuItem>}
+            {project && isAdmin && <MenuItem danger icon={<IconTrash />} onSelect={() => void deleteCurrentProject(project)}>Delete project</MenuItem>}
             {project && <div className="my-1 border-t border-line" />}
             <MenuItem icon={<IconTag />} onSelect={() => set({ manage: "tags" })}>{tr("tasks.tags")}</MenuItem>
             <MenuItem icon={<IconRows />} onSelect={() => set({ manage: "fields" })}>{tr("tasks.workspace_fields")}</MenuItem>
@@ -344,7 +374,7 @@ export function TasksPage() {
         {project && <ProjectRollups projectId={project.id} fields={allFields} />}
         {project && <TriageWaiting projectId={project.id} triageOn={!!project.triage} view={view} />}
       </div>
-      <div className="-mx-4 mb-2 flex shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent)] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
+      <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
         <TaskQueryBox value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
         <PhoneFilters groups={[
           { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
@@ -464,7 +494,7 @@ export function TasksPage() {
             onMove={(id, to, position) => void moveInLane(id, to, position)} />
         ) : view === "board" && project ? (
           <Board project={project} limits={board.settings.limits} onSetLimit={setLimit} tasks={tasks.data ?? []} onOpen={open} groupBy={groupField} byEpic={groupEpic} onAdd={(col) => setNewTask(groupField || groupEpic ? {} : { statusId: col })}
-            onQuickAdd={async (col, title) => { await create.mutateAsync({ title, projectId: project.id, statusId: col }); await qc.invalidateQueries({ queryKey: ["tasks"] }); }}
+            onQuickAdd={async (col, title) => { await create.mutateAsync({ title, projectId: project.id, statusId: col }); await qc.invalidateQueries({ queryKey: ["tasks"] }, { cancelRefetch: true }); }}
             onMove={(id, col, position) => groupEpic
               ? void moveToEpic(id, col, position)
               : groupField
@@ -484,7 +514,7 @@ export function TasksPage() {
                 groupBy={listGroup} sort={listSort} onSort={(next) => set({ sort: next?.id ?? null, dir: next ? (next.desc ? "desc" : "asc") : null })} />}
             {/* R42: the board's rapid add at the foot of the list; into the picked project, else the first one. */}
             {(project ?? list[0]) && <div className="shrink-0"><ColumnComposer variant="list" title={(project ?? list[0])!.name}
-              onQuickAdd={async (title) => { await create.mutateAsync({ title, projectId: (project ?? list[0])!.id }); await qc.invalidateQueries({ queryKey: ["tasks"] }); }} /></div>}
+              onQuickAdd={async (title) => { await create.mutateAsync({ title, projectId: (project ?? list[0])!.id }); await qc.invalidateQueries({ queryKey: ["tasks"] }, { cancelRefetch: true }); }} /></div>}
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4">
@@ -501,7 +531,7 @@ export function TasksPage() {
       {openId && <TaskPanel id={openId} onClose={() => set({ task: null })} docked={dockTask} />}
       {newTask && <NewTaskDialog projects={list} projectId={projectId || list[0]?.id} statusId={newTask.statusId} existingTasks={tasks.data} onClose={() => setNewTask(null)}
         onCreate={async (body, more) => { const r = await create.mutateAsync(body); if (more) { toast.success(`Added ${r.task.ref}`); return; } setNewTask(null); open(r.task.id); }} />}
-      {editing && <ProjectDialog project={editing === "new" ? null : editing} defaultUnitId={spaceId || null} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); set({ project: p.id }); }} />}
+      {editing && <ProjectDialog project={editing === "new" ? null : editing} defaultUnitId={spaceId || null} isAdmin={isAdmin} onArchive={archiveCurrentProject} onDelete={deleteCurrentProject} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); set({ project: p.id }); }} />}
     </div>
   );
 }
@@ -594,7 +624,7 @@ const SWATCHES: { color: string; label: string }[] = [
   { color: "#6e6e73", label: "Dark grey" },
 ];
 
-function ProjectDialog({ project, defaultUnitId = null, onClose, onSaved }: { project: Project | null; defaultUnitId?: string | null; onClose: () => void; onSaved: (p: Project) => void }) {
+function ProjectDialog({ project, defaultUnitId = null, isAdmin = false, onArchive, onDelete, onClose, onSaved }: { project: Project | null; defaultUnitId?: string | null; isAdmin?: boolean; onArchive?: (p: Project) => Promise<void>; onDelete?: (p: Project) => Promise<void>; onClose: () => void; onSaved: (p: Project) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(project?.name ?? "");
   const [unitId, setUnitId] = useState(project?.unitId ?? defaultUnitId ?? "");
@@ -636,7 +666,16 @@ function ProjectDialog({ project, defaultUnitId = null, onClose, onSaved }: { pr
   };
   return (
     <Dialog open onClose={onClose} title={project ? "Project settings" : "New project"} description={project || customize ? "Statuses are the board's columns. Each belongs to a group: to do, doing or done." : "Pick how work moves. You can change it any time."}
-      footer={<><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!valid} onClick={save}>{project ? "Save" : "Create project"}</Button></>}>
+      footer={<>
+        {project && (
+          <div className="mr-auto flex items-center gap-1.5">
+            {onArchive && <Button variant="ghost" size="sm" onClick={() => void onArchive(project)}><IconArchive className="h-3.5 w-3.5" />Archive</Button>}
+            {isAdmin && onDelete && <Button variant="danger" size="sm" data-testid="delete-project-btn" onClick={() => void onDelete(project)}><IconTrash className="h-3.5 w-3.5" />Delete project</Button>}
+          </div>
+        )}
+        <Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button>
+        <Button loading={busy} disabled={!valid} onClick={save}>{project ? "Save" : "Create project"}</Button>
+      </>}>
       <div className="space-y-4">
         <Field label={tr("common.name")} error={error ?? undefined}>{(f) => <Input {...f} value={name} onChange={(e) => setName(e.target.value)} placeholder="Client onboarding" autoFocus />}</Field>
         {(spacesQ.data?.length ?? 0) > 0 && (

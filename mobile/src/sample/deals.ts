@@ -27,6 +27,27 @@ export function dealsRoute(store: { deals: Deal[] }, method: string, path: strin
   if (method === "GET" && path === "/deals") {
     return { stages: STAGE_ORDER.map((id) => ({ id, name: STAGE_LABEL[id], total: store.deals.filter((x) => x.stage === id).reduce((n, x) => n + x.value, 0) })), deals: store.deals } satisfies DealsResponse;
   }
+  if (method === "POST" && path === "/deals") {
+    const b = (body ?? {}) as { title?: string; stage?: DealStage; value?: number; currency?: string; contactId?: string | null };
+    const stage: DealStage = b.stage && STAGE_ORDER.includes(b.stage) ? b.stage : "lead";
+    const value = typeof b.value === "number" && Number.isFinite(b.value) ? b.value : 0;
+    const created: Deal = {
+      id: `del_s_${Date.now().toString(36)}`,
+      title: (b.title ?? "").trim() || "New deal",
+      stage,
+      value,
+      currency: (b.currency ?? "AUD").trim() || "AUD",
+      probability: stage === "won" ? 100 : stage === "lost" ? 0 : 25,
+      contact: null,
+      company: null,
+      expectedClose: null,
+      closeReason: null,
+      closedAt: null,
+      version: 1,
+    };
+    store.deals.unshift(created);
+    return { deal: created };
+  }
   const id = decodeURIComponent(path.slice("/deals/".length));
   if (method === "PATCH" && id) {
     const deal = store.deals.find((x) => x.id === id);

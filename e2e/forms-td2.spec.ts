@@ -68,6 +68,10 @@ test("flag off: the builder, the API and the public page are as before", async (
   expect((await page.request.post(`/api/public/forms/${f.slug}/uploads?field=your_name`, { headers: { "x-multies-upload": "1" }, data: Buffer.from("%PDF-1.4") })).status()).toBe(404);
   await page.goto("/app/forms");
   await page.getByRole("button", { name: "New form" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  if (await page.getByTestId("open-classic-form-dialog").count()) {
+    await page.getByTestId("open-classic-form-dialog").click();
+  }
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByLabel("Field 1 type").locator("option")).toHaveCount(9);
   await expect(dlg.getByTestId("add-block")).toHaveCount(0);
@@ -90,6 +94,10 @@ test("builder: new types, blocks, conditions and page settings save", async ({ p
   await demo(page);
   await page.goto("/app/forms");
   await page.getByRole("button", { name: "New form" }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  if (await page.getByTestId("open-classic-form-dialog").count()) {
+    await page.getByTestId("open-classic-form-dialog").click();
+  }
   const dlg = page.getByRole("dialog");
   await dlg.getByLabel("Name").fill("Event sign up");
   await dlg.getByLabel("Field 4 type").selectOption("file");
@@ -142,7 +150,13 @@ test("public form on a phone: pages, progress, uploads with errors, signature, r
   await ctx.close();
   // The owner sees the file and the signature, and can delete the response.
   await page.goto("/app/forms");
-  await page.getByTestId("form-row").filter({ hasText: "Supplier sign up" }).getByRole("button", { name: "Responses" }).click();
+  const supplierRow = page.getByTestId("form-row").filter({ hasText: "Supplier sign up" });
+  if (await supplierRow.getByRole("button", { name: "Responses" }).count()) {
+    await supplierRow.getByRole("button", { name: "Responses" }).click();
+  } else {
+    await supplierRow.locator('[data-testid^="form-menu-"]').click();
+    await page.getByRole("menuitem", { name: "Responses" }).click();
+  }
   const res = page.getByTestId("form-results");
   await expect(res.getByTestId("response-file")).toContainText("licence.pdf");
   await expect(res.getByRole("img", { name: "Signature" })).toBeVisible();
@@ -229,6 +243,10 @@ test("shots: builder and public form at 1280 and 390, light, dark and Forest", a
       await page.setViewportSize({ width: w, height: w === 390 ? 844 : 860 });
       await page.goto("/app/forms");
       await page.getByRole("button", { name: "New form" }).first().click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      if (await page.getByTestId("open-classic-form-dialog").count()) {
+        await page.getByTestId("open-classic-form-dialog").click();
+      }
       const dlg = page.getByRole("dialog");
       await expect(dlg).toBeVisible();
       await dlg.getByLabel("Field 4 type").selectOption("file");

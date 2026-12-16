@@ -4,7 +4,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useConfig } from "@/web/lib/queries";
 import { toast } from "sonner";
 import { IconCalendarClock, IconCheck, IconClipboardList, IconDue, IconEdit, IconHandshake, IconLock, IconMail, IconMeetings, IconNotes, IconPhone, IconTasks, IconTimeline, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
@@ -21,10 +22,10 @@ import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-contacts"; // R104B
 
-/** Whether CRM_TIMELINE is on here (public config, cached with the rest of the app's config). */
+/** Whether CRM_TIMELINE is on here (defaults to on unless explicitly disabled in config). */
 export function useCrmTimelineOn() {
-  const config = useQuery({ queryKey: ["config"], queryFn: () => api.get<{ crmTimeline?: boolean }>("/config"), staleTime: 300_000 });
-  return { on: !!config.data?.crmTimeline, ready: !config.isPending };
+  const config = useConfig();
+  return { on: config.data?.crmTimeline !== false, ready: !config.isPending };
 }
 
 export type TimelineKind = "mail" | "note" | "call" | "meeting" | "task" | "deal" | "form" | "booking";
@@ -51,7 +52,7 @@ export const OUTCOMES: { id: string; label: string }[] = [
   { id: "connected", get label() { return tr("contacts.connected"); } }, { id: "no_answer", get label() { return tr("contacts.no_answer"); } }, { id: "voicemail", get label() { return tr("contacts.left_a_voicemail"); } }, { id: "busy", get label() { return tr("contacts.busy"); } }, { id: "wrong_number", get label() { return tr("contacts.wrong_number"); } },
 ];
 const outcomeLabel = (o: string | null) => OUTCOMES.find((x) => x.id === o)?.label ?? null;
-const aud = (n: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(n);
+export const aud = (n: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(n);
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 
 export function CrmTimeline({ type, id }: { type: "contact" | "company"; id: string }) {
