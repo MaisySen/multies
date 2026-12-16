@@ -19,7 +19,7 @@ export function MnetAddPage() {
 
 export function MnetAddView({ code }: { code: string | null }) {
   return (
-    <div className="ds-auth relative grid min-h-dvh place-items-center overflow-hidden px-4 py-10 sm:px-5 sm:py-12">
+    <div className="ds-auth relative grid min-h-dvh grid-cols-[minmax(0,1fr)] place-items-center overflow-hidden px-4 py-10 sm:px-5 sm:py-12">
       <main className="relative w-full max-w-[420px]">
         <Link to="/" className="mx-auto mb-6 flex w-fit items-center justify-center max-sm:min-h-11" aria-label="Multies home"><Logo /></Link>
         <section className={card} aria-labelledby="mnet-add-title">
@@ -28,15 +28,15 @@ export function MnetAddView({ code }: { code: string | null }) {
             <>
               <h1 id="mnet-add-title" className="mt-4 text-2xl font-semibold tracking-tight">Add this phone to Mnet</h1>
               <p className="mt-2 text-[15px] leading-relaxed text-muted">Tap Open in Mnet to finish. The code works once and lasts 5 minutes.</p>
-              <a href={mnetAddLink(code)} className={buttonClass("primary", "lg", "mt-6 h-14 w-full text-base")} data-testid="mnet-open">Open in Mnet</a>
+              <a href={mnetAddLink(code)} className={buttonClass("primary", "lg", "mt-6 !h-auto min-h-14 w-full !whitespace-normal py-3 text-center text-base")} data-testid="mnet-open">Open in Mnet</a>
               <p className="mt-6 text-sm leading-relaxed text-muted">No Mnet on this phone yet? Get it from Google Play, then come back to this page and tap Open in Mnet.</p>
-              <a href={MNET_PLAY_URL} rel="noopener noreferrer" className={buttonClass("secondary", "lg", "mt-3 w-full")} data-testid="mnet-play">Get Mnet on Google Play</a>
+              <a href={MNET_PLAY_URL} rel="noopener noreferrer" className={buttonClass("secondary", "lg", "mt-3 !h-auto min-h-11 w-full !whitespace-normal py-2.5 text-center")} data-testid="mnet-play">Get Mnet on Google Play</a>
             </>
           ) : (
             <>
               <h1 id="mnet-add-title" className="mt-4 text-2xl font-semibold tracking-tight">This link has no code</h1>
               <p className="mt-2 text-[15px] leading-relaxed text-muted">Get a new code in Multies: open Devices, then Add a device, and scan it with this phone.</p>
-              <a href={MNET_PLAY_URL} rel="noopener noreferrer" className={buttonClass("secondary", "lg", "mt-6 w-full")} data-testid="mnet-play">Get Mnet on Google Play</a>
+              <a href={MNET_PLAY_URL} rel="noopener noreferrer" className={buttonClass("secondary", "lg", "mt-6 !h-auto min-h-11 w-full !whitespace-normal py-2.5 text-center")} data-testid="mnet-play">Get Mnet on Google Play</a>
             </>
           )}
           <p className="mt-6 flex items-start gap-2.5 border-t border-line pt-5 text-sm text-muted">

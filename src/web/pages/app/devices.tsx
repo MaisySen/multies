@@ -186,9 +186,10 @@ function DeviceRow({ d, removable, onRemove }: { d: MnetWorkspaceDevice; removab
   const Icon = PLATFORM_ICON[d.platform] ?? IconDevices;
   const away = status.kind !== "online";
   return (
-    <li className="flex items-center gap-3 px-4 py-3" data-testid="mnet-device-row" data-device-id={d.id}>
+    // Wraps rather than squeezes: at 200% zoom on a phone, Remove moves under the name instead of crushing it.
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3" data-testid="mnet-device-row" data-device-id={d.id}>
       <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-fill", away ? "text-subtle" : "text-fg")} aria-hidden><Icon className="h-5 w-5" /></span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[6rem] flex-1">
         <p className={cn("text-[14px] font-medium [overflow-wrap:anywhere]", away ? "text-muted" : "text-fg")}>{d.deviceName}</p>
         {/* No separator dot: at large text the line wraps, and a dot left at the start of a line reads as noise. */}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] text-muted">
@@ -197,7 +198,7 @@ function DeviceRow({ d, removable, onRemove }: { d: MnetWorkspaceDevice; removab
         </p>
       </div>
       {removable && (
-        <Button variant="ghost" size="sm" className="shrink-0" aria-label={`Remove ${d.deviceName}`} onClick={() => onRemove(d)}>Remove</Button>
+        <Button variant="ghost" size="sm" className="ml-auto shrink-0" aria-label={`Remove ${d.deviceName}`} onClick={() => onRemove(d)}>Remove</Button>
       )}
     </li>
   );
