@@ -14,7 +14,7 @@ import { IconBookmark, IconArrowRightLeft, IconLink, IconMegaphone, IconReceipt,
   IconHelp, IconInbox, IconMessageCircle, IconMore, IconPlug, IconPlus, IconSearch, IconSettings, IconSettings2, IconShield, IconShieldCheck, IconSidebar, IconSliders,
   IconSquarePlus, IconStar, IconHandshake, IconUserRound, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconTrash, IconUpload, IconVideo, IconWrench, IconZap,
   IconPenLine, type IconComponent,
-  IconLayers,
+  IconLayers, IconDevices,
 } from "@/web/components/ui/icon";
 import { buttonClass } from "@/web/components/ui/button";
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
@@ -49,6 +49,7 @@ export const NAV_ICONS: Record<IconKey, IconComponent> = {
   help: IconHelp, // R122
   sites: IconGlobe, // R123
   people: IconUserRound, deals: IconHandshake, // R121: the Contacts section
+  devices: IconDevices, // Mnet for Multies
 };
 
 /** Counts the shell shows, keyed by page path. "alert" counts use the brand colour; the rest stay neutral. */

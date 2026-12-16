@@ -2,7 +2,7 @@
  * R30: what the command menu can jump to and do, in one list, plus its fuzzy matching.
  * tests/palette-r30.test.ts checks every app page in router.tsx has an entry here.
  */
-import { IconSparkle, IconArchive, IconMapPin, IconReceipt, IconBookmark, IconPlugZap, IconMegaphone, IconWrench, IconPenLine, IconActivity, IconAgent, IconAssign, IconBell, IconBook, IconBriefcase, IconCalendarClock, IconCalendarDays, IconChart, IconChats, IconClipboardCheck, IconClipboardList, IconCompose, IconContacts, IconCreditCard, IconDashboard, IconDocs, IconFilePlus, IconGlobe, IconHandshake, IconInbox, IconKey, IconKeyboard, IconLink, IconMail, IconMention, IconMessageCircle, IconMoon, IconPlug, IconPlus, IconSettings, IconShapes, IconShieldCheck, IconSmartphone, IconSquarePlus, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconUpload, IconUserCog, IconVideo, IconZap, IconAttachment, IconWorkflow, IconTag, IconTable, IconLock } from "@/web/components/ui/icon";
+import { IconDevices, IconSparkle, IconArchive, IconMapPin, IconReceipt, IconBookmark, IconPlugZap, IconMegaphone, IconWrench, IconPenLine, IconActivity, IconAgent, IconAssign, IconBell, IconBook, IconBriefcase, IconCalendarClock, IconCalendarDays, IconChart, IconChats, IconClipboardCheck, IconClipboardList, IconCompose, IconContacts, IconCreditCard, IconDashboard, IconDocs, IconFilePlus, IconGlobe, IconHandshake, IconInbox, IconKey, IconKeyboard, IconLink, IconMail, IconMention, IconMessageCircle, IconMoon, IconPlug, IconPlus, IconSettings, IconShapes, IconShieldCheck, IconSmartphone, IconSquarePlus, IconTarget, IconTasks, IconTeam, IconTemplate, IconTimer, IconToday, IconTodo, IconUpload, IconUserCog, IconVideo, IconZap, IconAttachment, IconWorkflow, IconTag, IconTable, IconLock } from "@/web/components/ui/icon";
 
 import type { CommandFlag } from "./commands/types";
 
@@ -118,6 +118,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-approvals", label: "Approvals", to: "/app/approvals", icon: IconClipboardCheck, keywords: ["review", "pending"] },
   { id: "p-integrations", label: "Webhooks", to: "/app/settings/apps/webhooks", icon: IconPlug, keywords: ["integrations", "apps", "connect", "slack", "github", "zapier"] },
   { id: "p-activity", label: "Activity", to: "/app/activity", icon: IconActivity, keywords: ["log", "audit"] },
+  { id: "p-devices", label: "Devices", to: "/app/devices", icon: IconDevices, keywords: ["mnet", "add a device", "phone", "computer", "laptop", "remote access", "view screen", "online"], flag: "mnetEnroll" }, // Mnet for Multies (adding devices set up)
   { id: "p-settings", label: "Settings", to: "/app/settings", icon: IconSettings, keywords: ["workspace", "preferences"] },
   { id: "p-settings-general", label: "General settings", to: "/app/settings/general", icon: IconSettings, keywords: ["workspace name", "logo", "time zone", "preferences"] },
   { id: "p-team", label: "Team", to: "/app/settings/team", icon: IconTeam, keywords: ["members", "people", "invite"] },

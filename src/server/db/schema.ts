@@ -5168,9 +5168,63 @@ export const mnetDevices = sqliteTable("mnet_devices", {
  membershipId: text("membership_id").references(() => members.id, { onDelete: "set null" }),
  deviceKey: text("device_key").notNull(), challenge: text("challenge").notNull(), state: text("state").notNull(), platform: text("platform").notNull(),
   redirectUri: text("redirect_uri").notNull(),
- status: text("status", { enum: ["pending", "approved", "declined", "active", "revoked"] }).notNull(),
+ // "enrolled": an enroll approval whose code Mnet control exchanged for an mnet_enrollments row (never a credential).
+ status: text("status", { enum: ["pending", "approved", "declined", "active", "revoked", "enrolled"] }).notNull(),
  codeHash: text("code_hash"), credentialHash: text("credential_hash"), expiresAt: ts("expires_at").notNull(), credentialExpiresAt: ts("credential_expires_at"),
+ /** "list": the desktop device-list credential through /token. "enroll": joins the workspace network through Mnet control only. */
+ capability: text("capability", { enum: ["list", "enroll"] }).notNull().default("list"),
+ deviceName: text("device_name"),
 }, (t) => [uniqueIndex("mnet_code_uq").on(t.codeHash), uniqueIndex("mnet_credential_uq").on(t.credentialHash), index("mnet_owner_idx").on(t.userId,t.workspaceId)]);
+
+/**
+ * A device that joined a workspace's Mnet network. Not tied to a browser session: it stays while the person stays an
+ * eligible member through the exact membership row it was made with. Mnet control re-checks it about once a minute.
+ * One active row per (workspace, device key); enrolling the same key again replaces the old row.
+ */
+export const mnetEnrollments = sqliteTable("mnet_enrollments", {
+ id: text("id").primaryKey(),
+ userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+ workspaceId: text("workspace_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+ membershipId: text("membership_id").references(() => members.id, { onDelete: "set null" }),
+ deviceKey: text("device_key").notNull(), deviceName: text("device_name").notNull(), platform: text("platform").notNull(),
+ status: text("status", { enum: ["active", "removed"] }).notNull(),
+ createdAt: ts("created_at").notNull(), removedAt: ts("removed_at"),
+ /** Who removed it: a user id, "device" (it left from the Mnet side), "replaced", or "system" (access ended). */
+ removedBy: text("removed_by"),
+}, (t) => [
+ uniqueIndex("mnet_enrollment_active_uq").on(t.workspaceId, t.deviceKey).where(sql`status = 'active'`),
+ index("mnet_enrollment_owner_idx").on(t.userId, t.workspaceId),
+ index("mnet_enrollment_workspace_idx").on(t.workspaceId, t.status),
+]);
+
+/**
+ * Mnet control's registry, kept here because its free host loses its files on every restart. Each row is one stored
+ * generation of one control deployment (scope): an encrypted blob (base64url text, at most 900,000 characters) that
+ * Multies never decodes, parses or logs; only control holds the key. Not tied to any user or workspace, so it is
+ * deliberately left out of workspace export, workspace deletion and the privacy flows. The newest row of a scope is
+ * never deleted. See docs/mnet-enrollment.md for the restore runbook.
+ */
+export const mnetControlState = sqliteTable("mnet_control_state", {
+ scope: text("scope").notNull(),
+ generation: integer("generation").notNull(),
+ epoch: integer("epoch").notNull(),
+ writeId: text("write_id").notNull(),
+ writer: text("writer").notNull(),
+ sha256: text("sha256").notNull(),
+ size: integer("size").notNull(),
+ createdAt: integer("created_at").notNull(),
+ data: text("data").notNull(),
+}, (t) => [primaryKey({ columns: [t.scope, t.generation] })]);
+
+/** One-use, five-minute codes behind "Add a device" QR codes. Only the hash is stored. */
+export const mnetAddCodes = sqliteTable("mnet_add_codes", {
+ id: text("id").primaryKey(),
+ codeHash: text("code_hash").notNull(),
+ userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+ workspaceId: text("workspace_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+ membershipId: text("membership_id").references(() => members.id, { onDelete: "set null" }),
+ expiresAt: ts("expires_at").notNull(), usedAt: ts("used_at"),
+}, (t) => [uniqueIndex("mnet_add_code_uq").on(t.codeHash), index("mnet_add_code_owner_idx").on(t.userId, t.workspaceId)]);
 
 /** TD8 / Module 12: workspace and personal AI memory entries, reusable skills, scheduled routines and run audit log. */
 export const teamaiMemory = sqliteTable("teamai_memory", {

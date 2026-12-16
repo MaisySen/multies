@@ -623,6 +623,8 @@ export async function removeMember(deps: Deps, auth: AuthContext, headers: Heade
   await (await import("../realtime/publish")).closeUserSockets(deps, userId, [auth.orgId]); // PRIV1b (P65): live chat stops at once
   // Review Z9: and they leave the workspace's live calls at once (their room token would last until it expires).
   await (await import("./suite/calls")).disconnectFromCalls(deps, auth.orgId, `member-${userId}`).catch((err: unknown) => deps.reportError?.(err, { where: "member_left.calls" }));
+  // Mnet: their devices leave the workspace network now (never throws; control's own check is the backstop).
+  await (await import("./mnet-control")).endMnetEnrollments(deps, { userId, workspaceId: auth.orgId }, "member_removed", { actorUserId: auth.userId || null });
   return target;
 }
 
@@ -706,6 +708,8 @@ export async function deleteWorkspace(deps: Deps, auth: AuthContext, headers: He
   await confirmPassword(deps, auth, password);
   const org = await deps.db.select().from(organizations).where(eq(organizations.id, auth.orgId)).get();
   if (org) await cancelForDeletion(deps, org);
+  // Mnet: collect and notify before the cascade deletes the enrollment rows (never throws).
+  await (await import("./mnet-control")).endMnetEnrollments(deps, { workspaceId: auth.orgId }, "workspace_deleted", { actorUserId: auth.userId });
   await authFor(deps).api.deleteOrganization({ headers, body: { organizationId: auth.orgId } });
   // Better Auth removes the organization row; make sure the cascade ran on every runtime.
   await deps.db.delete(organizations).where(eq(organizations.id, auth.orgId));

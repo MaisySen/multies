@@ -20,8 +20,15 @@ rejoining. Approvals created before migration 0182 require fresh approval.
 not to possession of a WireGuard private key. Never treat it as VPN enrollment,
 network connectivity or a screen/input/file/recording grant. Network registration
 needs its own device-key proof and registrar. Other people's devices are excluded.
-No mobile callback is implemented. The desktop callback has a fixed path and an
-ephemeral unprivileged port, never a caller-chosen external origin or path.
+The desktop callback has a fixed path and an ephemeral unprivileged port, never a
+caller-chosen external origin or path.
+
+Joining a workspace's network is a separate capability, `enroll`, described in
+`docs/mnet-enrollment.md`. An approval records its capability. `/token` and
+`/check` here serve only `list` approvals, and an approval made to enroll is
+refused at `/token`. The Android return address `mnet://multies/callback` is
+accepted only with `capability=enroll`, so a phone never receives a list
+credential.
 
 ## Journey
 

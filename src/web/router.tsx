@@ -127,11 +127,19 @@ const ResetPasswordPage = lazyPage(() => authPages(), "ResetPasswordPage");
 const EmailVerifiedPage = lazyPage(() => authPages(), "EmailVerifiedPage");
 const MnetDevicesPage = lazyPage(() => import("./pages/mnet-devices"), "MnetDevicesPage");
 const MnetAuthorizePage = lazyPage(() => import("./pages/mnet-authorize"), "MnetAuthorizePage");
-function MnetBridgeGate({ children }: { children: ReactNode }) {
+const MnetAddPage = lazyPage(() => import("./pages/mnet-add"), "MnetAddPage"); // Mnet for Multies: the page the QR code opens
+// Mnet for Multies: workspace Devices. Its gate (mnetEnroll) lives in the lazily loaded page, not in the first load.
+const DevicesPage = lazyPage(() => import("./pages/app/devices"), "DevicesRoute");
+/**
+ * `serverDecides`: the signed out /api/config carries only public switches (MPLAT-78), so before sign in the Mnet switch
+ * is unknown here. The approval page then asks its own API, which answers 404 while Mnet is off and 401 before sign in
+ * (the page sends the person to sign in and back), so Mnet's "Continue with Multies" works from a browser with no session.
+ */
+function MnetBridgeGate({ children, serverDecides }: { children: ReactNode; serverDecides?: boolean }) {
   const config = useConfig();
   if (config.isPending) return null;
   if (config.isError && !config.data) return <div role="alert" data-testid="load-error-inline" className="p-6 text-sm text-muted">Couldn't load workspace settings. <button type="button" className="ml-2 font-medium text-fg underline" onClick={() => void config.refetch()}>Retry</button></div>;
-  if (!config.data?.mnetDeviceBridge) return <NotFound embedded />;
+  if (!config.data?.mnetDeviceBridge && !serverDecides) return <NotFound embedded />;
   return <>{children}</>;
 }
 const OAuthAuthorizePage = lazyPage(() => import("./pages/oauth-authorize"), "OAuthAuthorizePage");
@@ -420,7 +428,7 @@ export const router = createBrowserRouter([
       { path: "/reset-password", element: <ResetPasswordPage /> },
       { path: "/email-verified", element: <EmailVerifiedPage /> },
       { path: "/mnet/devices", element: <MnetBridgeGate><MnetDevicesPage /></MnetBridgeGate> },
-      { path: "/mnet/authorize", element: <MnetBridgeGate><MnetAuthorizePage /></MnetBridgeGate> },
+      { path: "/mnet/authorize", element: <MnetBridgeGate serverDecides><MnetAuthorizePage /></MnetBridgeGate> },
       { path: "/oauth/authorize", element: <OAuthAuthorizePage /> },
     ],
   },
@@ -453,6 +461,7 @@ export const router = createBrowserRouter([
       { path: "ai-control", element: page(<AiControlPage />) }, // MPLAT-32
       { path: "approvals", element: page(<ApprovalsPage />) },
       { path: "activity", element: page(<ActivityPage />) },
+      { path: "devices", element: page(<DevicesPage />) }, // Mnet for Multies (gated on mnetEnroll inside the page)
       { path: "tasks", element: page(<TasksPage />) },
       { path: "tasks/:ref", element: page(<TaskPageRoute />) }, // R84
       { path: "docs", element: page(<DocsPage />) },
@@ -605,6 +614,8 @@ export const router = createBrowserRouter([
   { path: "/g/:token", element: publicPage(<GuestAcceptPage />), errorElement: <RouteError /> },
   { path: "/guest", element: publicPage(<GuestProjectPage />), errorElement: <RouteError /> },
   { path: "/go/*", element: <GoMoved />, errorElement: <RouteError /> }, // R87
+  // Mnet for Multies: the page the Add a device QR code opens on a phone. Signed out, no API calls, no site header.
+  { path: "/mnet/add", element: publicPage(<MnetAddPage />), errorElement: <RouteError /> },
   { path: "/thanks", element: publicPage(<ThanksPage />), errorElement: <RouteError /> },
   { path: "/thank-you", element: publicPage(<ThanksPage />), errorElement: <RouteError /> },
   { path: "/admin", element: <Navigate to="/console" replace /> },

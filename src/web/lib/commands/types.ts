@@ -23,7 +23,7 @@ export type CommandFlag =
   | "mailApps" | "chatChannels" | "tools" | "docsVisual" | "helpCenter" | "sites" | "docsPlus" | "maps" | "filesPlus"
   | "askR110" | "vaultR128" | "peopleR126" | "inboxTd6" | "reporting" | "invoices" | "expenses" | "tablesR125"
   | "docInbox" | "coursesR129" | "blog" | "toursR130" | "billTd4" | "teamaiTd8" | "crmTd10" | "crmLeadsV2" | "socialP2" | "socialP2b"
-  | "mailArchive";
+  | "mailArchive" | "mnetEnroll";
 
 export interface Command {
   id: string;

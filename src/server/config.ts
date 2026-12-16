@@ -345,6 +345,18 @@ export interface AppConfig {
   mobileWebLink?: boolean;
   /** Isolated Mnet bridge branch only; off unless explicitly enabled. */
   mnetDeviceBridge?: boolean;
+  /**
+   * Mnet enrollment (needs mnetDeviceBridge). `serviceSecret` (MNET_SERVICE_SECRET, at least 32 characters) is the shared
+   * secret Mnet control sends to /api/mnet/service/*; without it those routes answer 404 and adding devices is off.
+   * `controlUrl` (MNET_CONTROL_URL, https) is where device presence is read and revocation notices go; without it the
+   * device list shows no online state and notices are skipped (control's own once a minute check still removes devices).
+   */
+  mnet?: { serviceSecret: string | null; controlUrl: string | null };
+  /**
+   * Mnet enrollment for a workspace (MNET_ENROLL, off unless set): the platform wide default of the workspace scoped
+   * flag "mnetEnroll". Operators turn it on for chosen workspaces in the console; joining also needs the settings above.
+   */
+  mnetEnroll?: boolean;
   /** R99: calendar and contacts sync, CalDAV and CardDAV at /dav with app passwords (DAV_SYNC_R99=on). Off unless set. */
   davSync?: boolean;
   /** R103: Docs plus (link library, web clipper, doc comments, spell check), DOCS_PLUS_R103=on. */
@@ -454,6 +466,26 @@ export function operatorTwoFactor(v: string | undefined, mode: string): boolean 
 export const flagOn = (own: string | undefined, name: string, features: string | undefined): boolean =>
   ["1", "true", "on"].includes(String(own ?? "").toLowerCase()) || csv(features).some((s) => s.toUpperCase() === name);
 
+/**
+ * Mnet enrollment settings. A secret shorter than 32 characters counts as unset (the feature stays off rather than
+ * running on a guessable secret). The control URL must be https, except a localhost address outside production; it
+ * may not carry credentials, a query or a fragment. Anything else counts as unset.
+ */
+export function mnetServiceConfig(secret: string | undefined, controlUrl: string | undefined, mode: string): { serviceSecret: string | null; controlUrl: string | null } {
+  const s = (secret ?? "").trim();
+  let url: string | null = null;
+  const raw = (controlUrl ?? "").trim();
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      const schemeOk = u.protocol === "https:" || (u.protocol === "http:" && local && mode !== "production");
+      if (schemeOk && !u.username && !u.password && !u.search && !u.hash) url = `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+    } catch { url = null; }
+  }
+  return { serviceSecret: s.length >= 32 ? s : null, controlUrl: url };
+}
+
 const EnvSchema = z.object({
   NODE_ENV: z.string().optional(),
   APP_MODE: z.enum(["production", "development"]).optional(),
@@ -531,6 +563,9 @@ const EnvSchema = z.object({
   MEET_TD3: z.string().optional(), // TD3
   NAV_P2_R121: z.string().optional(), // R121
   MNET_DEVICE_BRIDGE: z.string().optional(),
+  MNET_SERVICE_SECRET: z.string().optional(), // a secret: shared with Mnet control, never a var
+  MNET_CONTROL_URL: z.string().optional(),
+  MNET_ENROLL: z.string().optional(), // Mnet enrollment default for every workspace (off unless set; operators choose workspaces)
   MOBILE_WEB_LINK: z.string().optional(), // MH1
   DAV_SYNC_R99: z.string().optional(),
   DOCS_PLUS_R103: z.string().optional(),
@@ -1084,6 +1119,8 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
     blogR124: ["on", "true", "1"].includes(String(env.BLOG_R124 ?? "").toLowerCase()) && ["on", "true", "1"].includes(String(env.SITES_R123 ?? "").toLowerCase()), // R124
     navP2R121: ["on", "true", "1"].includes(String(env.NAV_P2_R121 ?? "").toLowerCase()), // R121
     mnetDeviceBridge: flagOn(env.MNET_DEVICE_BRIDGE, "MNET_DEVICE_BRIDGE", env.FEATURES),
+    mnet: mnetServiceConfig(env.MNET_SERVICE_SECRET, env.MNET_CONTROL_URL, mode),
+    mnetEnroll: ["1", "true", "on"].includes(String(env.MNET_ENROLL ?? "").toLowerCase()),
     mobileWebLink: ["on", "true", "1"].includes(String(env.MOBILE_WEB_LINK ?? "").toLowerCase()), // MH1
     davSync: ["on", "true", "1"].includes(String(env.DAV_SYNC_R99 ?? "").toLowerCase()),
     docsPlus: ["on", "true", "1"].includes(String(env.DOCS_PLUS_R103 ?? "").toLowerCase()),

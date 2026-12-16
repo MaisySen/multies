@@ -89,8 +89,8 @@ describe("CHAT_CHANNELS in the web app", () => {
     expect(panes.filter(panesFor({ chatChannels: false }))).not.toContain(channels);
     expect(panes.filter(panesFor(undefined))).not.toContain(channels);
     expect(panes.filter(panesFor({ chatChannels: true }))).toContain(channels);
-    expect(panes.filter(panesFor({})).length).toBe(panes.length - 9); // Wave L admin/sso/delegations require admin role; TD8: Team AI; R111: Archive and retention; R112: Data requests; R130: Tours; 63f1a2bf: mailApps
-    expect(panes.filter(panesFor({}, "admin")).length).toBe(panes.length - 6);
+    expect(panes.filter(panesFor({})).length).toBe(panes.length - 10); // Wave L admin/sso/delegations require admin role; TD8: Team AI; R111: Archive and retention; R112: Data requests; R130: Tours; 63f1a2bf: mailApps; Mnet: Devices
+    expect(panes.filter(panesFor({}, "admin")).length).toBe(panes.length - 7);
     expect(panes.filter(panesFor({ toursR130: true }, "admin")).map((p) => p.to)).toContain("/app/settings/tours");
     expect(panes.filter(panesFor({ toursR130: true }, "member")).map((p) => p.to)).not.toContain("/app/settings/tours");
     expect(panes.filter(panesFor({ reporting: true, toursR130: true })).map((p) => p.to)).toContain("/app/settings/data-requests");
@@ -105,13 +105,18 @@ describe("CHAT_CHANNELS in the web app", () => {
     // Every other page stays in the menu whatever the switch says (Tools has its own switch, Tools P1).
     // Tools P2 entries also need their own feature on (toolFeatures), so they are left out here.
     // R110: Ask rides its own switch (askR110), checked below.
-    const base = navCommands.filter((c) => !c.toolFeature && c.flag !== "askR110" && c.flag !== "vaultR128" && c.flag !== "peopleR126" && c.flag !== "inboxTd6" && c.flag !== "teamaiTd8" && c.flag !== "crmTd10" && c.flag !== "socialP2" && c.flag !== "socialP2b" && c.flag !== "mailApps" && c.flag !== "mailArchive");
+    const base = navCommands.filter((c) => !c.toolFeature && c.flag !== "askR110" && c.flag !== "vaultR128" && c.flag !== "peopleR126" && c.flag !== "inboxTd6" && c.flag !== "teamaiTd8" && c.flag !== "crmTd10" && c.flag !== "socialP2" && c.flag !== "socialP2b" && c.flag !== "mailApps" && c.flag !== "mailArchive" && c.flag !== "mnetEnroll");
     const mailAppsCmd = navCommands.find((c) => c.to === "/app/settings/mail-apps")!;
     expect(flagOn(mailAppsCmd, {})).toBe(false);
     expect(flagOn(mailAppsCmd, { mailApps: true })).toBe(true);
     const mailArchiveCmd = navCommands.find((c) => c.to === "/app/settings/mail-archive")!;
     expect(flagOn(mailArchiveCmd, {})).toBe(false);
     expect(flagOn(mailArchiveCmd, { mailArchive: true })).toBe(true);
+    // Mnet for Multies: Devices rides mnetEnroll (the bridge plus the service secret and control address), not the bridge alone.
+    const devices = navCommands.find((c) => c.to === "/app/devices")!;
+    expect(flagOn(devices, {})).toBe(false);
+    expect(flagOn(devices, { mnetDeviceBridge: true } as Parameters<typeof flagOn>[1])).toBe(false);
+    expect(flagOn(devices, { mnetEnroll: true })).toBe(true);
     const oneInbox = navCommands.filter((c) => c.flag === "inboxTd6"); // TD6
     expect(oneInbox.map((c) => c.to)).toEqual(["/app/one-inbox"]);
     expect(oneInbox.every((c) => !flagOn(c, {}) && flagOn(c, { inboxTd6: true }))).toBe(true);
@@ -148,6 +153,6 @@ describe("CHAT_CHANNELS in the web app", () => {
     expect(base.filter((c) => !flagOn(c, {})).map((c) => c.to)).toEqual(["/app/docs/help-center", "/app/docs/sites", "/app/docs/sites?tab=blog", "/app/docs/learning", "/app/docs/links", "/app/docs/links?save=page", "/app/tools", "/app/tools/convert", "/app/files?view=team", "/app/files?view=brand", "/app/files?view=trash", "/app/files?view=docs", "/app/files?view=docs&rules=1", "/app/leads", "/app/leads/sequences", "/app/leads/team", "/app/contacts/content", "/app/contacts?tab=visits", "/app/contacts/invoices", "/app/contacts/invoices?tab=expenses", "/app/contacts/invoices?tab=time", "/app/contacts/invoices?tab=quotes", "/app/contacts/invoices?new=invoice", "/app/contacts/invoices?new=quote", "/app/forms?tab=reports", "/app/settings/tours", "/app/settings/data-requests", "/app/settings/channels"]); // R101: Files plus entries ride FILES_PLUS_R101 // R115: Plan visits rides MAPS_R115 // R103: Link library rides DOCS_PLUS_R103 // R122: Help center rides HELP_CENTER // R78: Convert hub rides the Tools switch
     expect(base.filter((c) => !flagOn(c, { tools: true })).map((c) => c.to)).toEqual(["/app/docs/help-center", "/app/docs/sites", "/app/docs/sites?tab=blog", "/app/docs/learning", "/app/docs/links", "/app/docs/links?save=page", "/app/files?view=team", "/app/files?view=brand", "/app/files?view=trash", "/app/files?view=docs", "/app/files?view=docs&rules=1", "/app/leads", "/app/leads/sequences", "/app/leads/team", "/app/contacts/content", "/app/contacts?tab=visits", "/app/contacts/invoices", "/app/contacts/invoices?tab=expenses", "/app/contacts/invoices?tab=time", "/app/contacts/invoices?tab=quotes", "/app/contacts/invoices?new=invoice", "/app/contacts/invoices?new=quote", "/app/forms?tab=reports", "/app/settings/tours", "/app/settings/data-requests", "/app/settings/channels"]);
     expect(base.filter((c) => !flagOn(c, { tools: true, helpCenter: true, sites: true, docsPlus: true, maps: true, filesPlus: true, crmLeadsV2: true, invoices: true, expenses: true, billTd4: true, docInbox: true, coursesR129: true, blog: true, reporting: true, toursR130: true })).map((c) => c.to)).toEqual(["/app/settings/channels"]);
-    expect(navCommands.filter((c) => !flagOn(c, { mailApps: true, mailArchive: true, tools: true, helpCenter: true, sites: true, docsPlus: true, maps: true, filesPlus: true, crmLeadsV2: true, invoices: true, expenses: true, billTd4: true, docInbox: true, coursesR129: true, blog: true, reporting: true, toursR130: true, askR110: true, teamaiTd8: true, vaultR128: true, peopleR126: true, inboxTd6: true, crmTd10: true, socialP2: true, socialP2b: true, toolFeatures: [...TOOL_FEATURES] })).map((c) => c.to)).toEqual(["/app/settings/channels"]);
+    expect(navCommands.filter((c) => !flagOn(c, { mnetEnroll: true, mailApps: true, mailArchive: true, tools: true, helpCenter: true, sites: true, docsPlus: true, maps: true, filesPlus: true, crmLeadsV2: true, invoices: true, expenses: true, billTd4: true, docInbox: true, coursesR129: true, blog: true, reporting: true, toursR130: true, askR110: true, teamaiTd8: true, vaultR128: true, peopleR126: true, inboxTd6: true, crmTd10: true, socialP2: true, socialP2b: true, toolFeatures: [...TOOL_FEATURES] })).map((c) => c.to)).toEqual(["/app/settings/channels"]);
   });
 });

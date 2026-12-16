@@ -1296,6 +1296,55 @@
                         "when":  1794300208000,
                         "tag":  "0208_whatsapp_coexistence_and_bridge",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  206,
+                        "version":  "6",
+                        "when":  1794300209000,
+                        "tag":  "0209_fix_project_counts_and_subtask_moves",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  207,
+                        "version":  "6",
+                        "when":  1794300210000,
+                        "tag":  "0210_forms_v2_engine",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  208,
+                        "version":  "6",
+                        "when":  1794300211000,
+                        "tag":  "0211_crm_leads_v2",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  209,
+                        "version":  "6",
+                        "when":  1794300212000,
+                        "tag":  "0212_crm_sequences_content",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  210,
+                        "version":  "6",
+                        "when":  1794300213000,
+                        "tag":  "0213_forms_crm_v3_complete",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  211,
+                        "version":  "6",
+                        "when":  1794300214000,
+                        "tag":  "0214_mnet_enrollment",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  212,
+                        "version":  "6",
+                        "when":  1794300215000,
+                        "tag":  "0215_mnet_control_state",
+                        "breakpoints":  true
                     }
                 ]
 }

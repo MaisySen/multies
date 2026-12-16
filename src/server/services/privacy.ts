@@ -214,6 +214,8 @@ export async function beforeUserDelete(deps: Deps, userId: string) {
       throw new HttpError(409, "transfer_ownership_first", `You are the only owner of ${org?.name ?? "a workspace"} and it has other members. Make someone else an owner first, or delete the workspace.`);
     }
   }
+  // Mnet: collect and notify before the cascades below delete the enrollment rows (never throws).
+  await (await import("./mnet-control")).endMnetEnrollments(deps, { userId }, "account_deleted", { actorUserId: userId });
   for (const m of mine) {
     const others = await db.select({ userId: members.userId }).from(members)
       .where(and(eq(members.organizationId, m.organizationId), ne(members.userId, userId), eq(members.kind, "human")));

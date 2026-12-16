@@ -4,6 +4,7 @@ import type { DnsCheckReport, ExpectedRecord } from "@/shared/dns";
 import type { Address, AuthResults, Folder } from "@/shared/mail";
 import type { PublicAnnouncement } from "@/shared/announcement";
 import type { InvitableRole, LicenceTier, WorkspacePermission, WorkspaceRole } from "@/shared/roles";
+import type { MnetLaunchRequest } from "@/shared/mnet";
 
 export type { Plan, PlanFeature, PlanId, DnsCheckReport, ExpectedRecord, Address, Folder, InvitableRole, LicenceTier, WorkspacePermission, WorkspaceRole };
 
@@ -64,6 +65,8 @@ export interface PublicConfig {
   navP2?: boolean;
   /** Enables the Mnet device approval entry in account settings. */
   mnetDeviceBridge?: boolean;
+  /** Mnet for Multies: adding devices is set up (bridge, service secret and control address). Gates Devices and Add a device. */
+  mnetEnroll?: boolean;
   /** R98: typo tolerant search with filters and instant results (SEARCH_R98). */
   searchR98?: boolean;
   /** R110: Ask across the workspace (ASK_R110). */
@@ -367,3 +370,16 @@ export interface TeamInfo {
 export interface InviteCreated { id: string; link: string; emailed: boolean; emailDetail?: string; /** AIS1 */ status?: "pending" | "awaiting_approval" }
 
 export interface Workspace { id: string; name: string; plan: PlanId; role: Role; isDemo: boolean }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Mnet for Multies (contract v1). The shapes of the /api/mnet answers live in src/shared/mnet.ts, which the server types
+// its answers against; the web uses the same names from here.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type {
+  MnetPlatform, MnetCapability, MnetLaunchRequest, MnetLaunchInfo, MnetPrepared, MnetDecision, MnetWorkspaceDevice, MnetWorkspaceDevices,
+  MnetEnrollmentRemoved, MnetAddCode,
+} from "@/shared/mnet";
+
+/** Web only: the body of POST /api/mnet/authorizations, the launch plus the chosen workspace (strict on the server). */
+export type MnetAuthorizationBody = MnetLaunchRequest & { workspaceId: string };

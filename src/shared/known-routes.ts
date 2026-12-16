@@ -10,6 +10,7 @@ const EXACT = new Set([
   "/", "/mousy", "/download", "/mobile", "/pricing", "/agents", "/developers", "/developers/mcp", "/check", "/trust", "/security", "/status", "/changelog", "/privacy", "/support", "/delete-account", "/terms", "/acceptable-use", "/dpa",
   "/login", "/signup", "/forgot-password", "/reset-password", "/email-verified", "/guest", "/thanks", "/contact", "/thank-you", "/oauth/authorize",
   "/mnet/authorize", "/mnet/devices",
+  "/mnet/add", // Mnet for Multies: the public page the Add a device QR code opens (no sign in)
 ]);
 // R58 (MB-237): the free plan page, the switch list, and one switch page per tool the import reads (unknown tools are a 404).
 for (const p of ["/startups", "/switch", ...SWITCH_SLUGS.map((s) => `/switch/${s}`)]) EXACT.add(p);

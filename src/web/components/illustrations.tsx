@@ -4,9 +4,10 @@
  * opacity on top of whatever surface sits behind.
  */
 // R36: drawn in currentColor inside a text-brand frame, so every drawing follows the app's brand token in light and dark.
-const B = "currentColor";
+/** Exported with Frame for pictures that live beside their own lazily loaded page (Mnet Devices). */
+export const B = "currentColor";
 
-function Frame({ children, label }: { children: React.ReactNode; label: string }) {
+export function Frame({ children, label }: { children: React.ReactNode; label: string }) {
   return (
     <svg width="120" height="96" viewBox="0 0 120 96" role="img" aria-label={label} className="mx-auto text-brand">
       <ellipse cx="60" cy="86" rx="38" ry="5" fill={B} opacity="0.08" />

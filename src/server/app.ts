@@ -274,7 +274,9 @@ export function createApp(deps: Deps) {
     if (write && ACCESS_WRITE.test(c.req.path)) clearAuthCache();
     await next();
     // R40 D1 reads: a write to the workspace drops its cached project counts (services/suite/tasks.ts).
-    if (write) {
+    // Mnet control's service calls (sessionless, every minute) write only Mnet rows, which nothing caches, so they
+    // must not empty every workspace's cached copy in this isolate.
+    if (write && !c.req.path.startsWith("/api/mnet/service/")) {
       forgetProjectCounts(c.var.auth?.orgId);
       // R40 deploy 3: and its cached workspace row and plan. A write with no session (a billing webhook, an
       // operator call) drops every workspace's copy in this isolate.
@@ -390,6 +392,8 @@ export function createApp(deps: Deps) {
     if (p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || p.startsWith("/api/book/") || p.startsWith("/api/widget/") || p.startsWith("/api/check/")) return next();
     // R112: an anonymous report never meets the address based limiter (the case number has its own lock, the page a daily cap).
     if (p.startsWith("/api/pub/report/")) return next();
+    // Mnet control calls these from one address with the service secret; routes/mnet.ts limits them after checking it.
+    if (p.startsWith("/api/mnet/service/")) return next();
     return appLimiter(c, next);
   });
   app.use("/api/scim/*", rateLimit("api", ipKey));
@@ -399,6 +403,9 @@ export function createApp(deps: Deps) {
     if (p.startsWith("/api/campaign-public/")) return next(); // R109: cookie free public pages keyed by a random token (one click unsubscribe is a form POST by design, RFC 8058)
     if (p.startsWith("/api/widget/")) return next(); // R119: the website chat is public and cookie free (origin checked per key)
     if (p.startsWith("/api/scim/") || p.startsWith("/api/sso/saml/")) return next(); // SCIM 2.0 Bearer API & SAML HTTP-POST ACS
+    // Mnet control, server to server with the service secret: routes/mnet.ts refuses any Cookie or Origin there, and
+    // the stored control state is a text/plain body.
+    if (p.startsWith("/api/mnet/service/")) return next();
     if (p.startsWith("/api/inbound/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/auth-hooks/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || isOAuthPublic(p)) return next();
     return csrfGuard(c, next);
   });
@@ -744,6 +751,9 @@ export function createApp(deps: Deps) {
       blog: cf.blog, // R124: the blog in Sites
       navP2: cf.navP2, // R121: layout plan P2 navigation
       ...(cf.mnetDeviceBridge ? { mnetDeviceBridge: true } : {}),
+      // Mnet for Multies: adding devices (the workspace flag, the bridge, and the service secret and control address set).
+      // The platform wide value here; a workspace's own value comes with /api/account/me. Only the boolean is sent.
+      mnetEnroll: cf.mnetEnroll,
       davSync: cf.davSync,
       // R103: Docs plus (DOCS_PLUS_R103=on).
       docsPlus: cf.docsPlus,
