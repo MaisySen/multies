@@ -54,7 +54,7 @@ export function ListApproval({ info: d }: { info: LaunchInfo }) {
     onSuccess: (r) => { window.location.assign(mnetHref(r.redirectTo)); },
   });
   if (cancelled) return card(<><h1 className="text-xl font-semibold">Device not approved</h1><p className="mt-3 text-sm text-muted">You can close this tab. Mnet has no access from this request.</p></>);
-  const platform = { linux: "Linux", windows: "Windows", macos: "macOS", android: "Android" }[d.request.platform] ?? d.request.platform;
+  const platform = { linux: "Linux", windows: "Windows", macos: "macOS", android: "Android", ios: "iPhone" }[d.request.platform] ?? d.request.platform;
   return card(<>
     <h1 className="text-2xl font-semibold tracking-tight">Connect Mnet to Multies</h1>
     <p className="mt-2 break-all text-sm text-muted">Signed in as {d.email}</p>
@@ -95,7 +95,7 @@ export function ListApproval({ info: d }: { info: LaunchInfo }) {
 }
 
 /** The same plain names the server gives a device that sent none. */
-const ENROLL_PLATFORM_NAME: Record<string, string> = { android: "Android phone", windows: "Windows PC", macos: "Mac", linux: "Linux computer" };
+const ENROLL_PLATFORM_NAME: Record<string, string> = { android: "Android phone", ios: "iPhone", windows: "Windows PC", macos: "Mac", linux: "Linux computer" };
 
 /** The device name the field starts with: the one Mnet sent, else a plain one for the kind of device. */
 export function initialDeviceName(d: Pick<LaunchInfo, "deviceName" | "request">): string {

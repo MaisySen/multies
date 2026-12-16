@@ -145,7 +145,7 @@ function NotAvailable({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const PLATFORM_ICON: Record<string, IconComponent> = { android: IconSmartphone, windows: IconLaptop, macos: IconLaptop, linux: IconLaptop };
+const PLATFORM_ICON: Record<string, IconComponent> = { android: IconSmartphone, ios: IconSmartphone, windows: IconLaptop, macos: IconLaptop, linux: IconLaptop };
 
 /** The list itself, from plain props (rendered in tests). */
 export function DevicesView({ data, workspaceName, query, onQuery, onAdd, onRemove }: {

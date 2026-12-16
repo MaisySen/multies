@@ -9,7 +9,7 @@ import { authFor } from "../auth";
 import { audit } from "./audit";
 import { ssoBlocks } from "../auth/session";
 import { featureOn, featureWorkspaces, flagOrgCond, loadFlagOverrides } from "./console/flags";
-import { MNET_ANDROID_REDIRECT, mnetDeviceNameOk, type MnetDecision, type MnetLaunchInfo, type MnetPrepared } from "@/shared/mnet";
+import { MNET_PHONE_REDIRECT, mnetDeviceNameOk, type MnetDecision, type MnetLaunchInfo, type MnetPrepared } from "@/shared/mnet";
 
 export const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/).refine((s) => {
   try { const b = Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "="), (c) => c.charCodeAt(0)); return b.length === 32 && toB64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") === s; } catch { return false; }
@@ -22,14 +22,14 @@ const desktopRedirect = (s: string) => {
   return Number(u.port) >= 1024 && Number(u.port) <= 65535 && u.href === s;
 };
 /**
- * Platform, return address and capability bind together. Android returns only to the app's own fixed address and
+ * Platform, return address and capability bind together. A phone returns only to the app's own fixed address and
  * only to join the workspace network (the phone never holds a Multies credential); desktop keeps the loopback rule.
  */
 export const redirectFits = (r: { platform: string; redirectUri: string; capability?: string }) =>
-  r.platform === "android" ? r.redirectUri === MNET_ANDROID_REDIRECT && r.capability === "enroll" : desktopRedirect(r.redirectUri);
+  r.platform === "android" || r.platform === "ios" ? r.redirectUri === MNET_PHONE_REDIRECT && r.capability === "enroll" : desktopRedirect(r.redirectUri);
 export const mnetWorkspaceId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const mnetVerifier = z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/);
-export const mnetPlatform = z.enum(["linux", "windows", "macos", "android"]);
+export const mnetPlatform = z.enum(["linux", "windows", "macos", "android", "ios"]);
 /** 1 to 40 characters after trimming, no control or direction override characters. */
 export const mnetDeviceName = z.string().max(400).transform((s) => s.normalize("NFC").trim()).refine(mnetDeviceNameOk);
 const launchFields = {

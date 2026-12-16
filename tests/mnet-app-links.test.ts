@@ -153,6 +153,11 @@ describe("the add pages", () => {
     expect(hrefs(dialog)).toContain(mnetAddHref("Code_123456", SAMSUNG_INTERNET));
     expect(text(dialog)).toContain("Using this phone? Open in Mnet");
     asBrowser(OTHERS["Safari on iPhone"]);
-    expect(hrefs(html(createElement(MnetAddView, { code: "Code_123456" })))).toContain("mnet://multies/add?c=Code_123456");
+    const iphone = html(createElement(MnetAddView, { code: "Code_123456" }));
+    expect(hrefs(iphone)).toContain("mnet://multies/add?c=Code_123456");
+    // Google Play has nothing for an iPhone.
+    expect(hrefs(iphone)).not.toContain(MNET_PLAY_URL);
+    expect(text(iphone)).toContain("Mnet for iPhone is in testing");
+    expect(hrefs(html(createElement(MnetAddView, { code: null })))).not.toContain(MNET_PLAY_URL);
   });
 });
