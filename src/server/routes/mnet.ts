@@ -81,8 +81,10 @@ async function body<T>(c: { req: { raw: Request } }, schema: z.ZodType<T>, limit
 }
 
 const SERVICE_PATH = /^\/api\/mnet\/service\//;
-// Signed-in people's Devices page calls: limited per person, not per address, so a shared office address is fine.
-const PERSON_PATH = /^\/api\/mnet\/(workspace-devices$|add-codes$|enrollments\/)/;
+// Browser calls made with a Multies session (the Allow page steps, approved devices, the Devices page): limited per
+// person when a signed session cookie is present, so many people behind one office address can each join; without one
+// they fall back to the address. Native and service calls keep their own keys.
+const PERSON_PATH = /^\/api\/mnet\/(authorize$|authorizations(\/|$)|approved-devices$|workspace-devices$|add-codes$|enrollments\/)/;
 
 /** Constant time: both sides are hashed first, so neither the length nor any prefix of the secret leaks. */
 async function sameSecret(given: string, secret: string) {
@@ -110,9 +112,10 @@ export function mnetRoutes() {
   // Mnet control makes every service call from one address. It authenticates first and then has its own generous
   // budget; only calls without the right secret meet the per-address handoff limiter.
   const serviceLimiter = rateLimit("api", () => "mnet-service");
-  const handoffLimiter = rateLimit("handoff", async (c) => PERSON_PATH.test(c.req.path)
-    ? `mnet-person:${(await verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret)) ?? c.var.ip}`
-    : `mnet:${c.var.ip}`, { countReads: true });
+  const handoffLimiter = rateLimit("handoff", async (c) => {
+    const person = PERSON_PATH.test(c.req.path) ? await verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret) : null;
+    return person ? `mnet-person:${person}` : `mnet:${c.var.ip}`;
+  }, { countReads: true });
   r.use("*", async (c, next) => {
     if (!SERVICE_PATH.test(c.req.path)) return handoffLimiter(c, next);
     const secret = c.var.deps.config.mnet?.serviceSecret;

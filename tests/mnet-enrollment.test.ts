@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
+import { createApp } from "@/server/app";
 import { hash } from "@/server/services/mnet";
 import { auditLogs, members, mnetAddCodes, mnetDevices, mnetEnrollments, organizations, users } from "@/server/db/schema";
 import { banUser } from "@/server/services/console/users";
@@ -111,11 +112,13 @@ describe("Mnet enrollment: launch and approval", () => {
     const info = await owner.get(`/api/mnet/authorize?${new URLSearchParams(q)}`);
     expect(info.status).toBe(200);
     expect(info.body).toMatchObject({ capabilities: ["enroll"], deviceName: "Test Phone", name: "Robin Owner", workspaces: [{ id: workspaceId, name: "Acme" }] });
-    // Each refused call comes from its own address: the per address handoff limit is not what this test checks.
+    // Refused at parsing, before any sign in check: sent without a session, each from its own address, so the
+    // per address limit is not what this test checks.
     let n = 0;
+    const anon = new Client(ctx.app);
     const from = () => ({ "cf-connecting-ip": `198.51.100.${++n}` });
-    const get = (path: string) => owner.call("GET", path, undefined, from());
-    const post = (path: string, body: unknown) => owner.call("POST", path, body, from());
+    const get = (path: string) => anon.call("GET", path, undefined, from());
+    const post = (path: string, body: unknown) => anon.call("POST", path, body, from());
     for (const redirectUri of ["mnet://multies/callback/", "mnet://multies/callback?x=1", "mnet://multies/callback#f", "MNET://multies/callback", "mnet://evil/callback", "mnet://multies/other", "http://127.0.0.1:32145/mnet/callback", "mnet:/multies/callback"]) {
       expect((await get(`/api/mnet/authorize?${new URLSearchParams({ ...q, redirectUri })}`)).status, redirectUri).toBe(400);
       expect((await post("/api/mnet/authorizations", { ...launch, redirectUri, workspaceId })).status, redirectUri).toBe(400);
@@ -466,16 +469,21 @@ describe("Mnet enrollment: Devices page and revocation", () => {
     expect(await allowed(device)).toBe(false);
   });
 
-  it("keeps notices off when control is not configured and never reaches the network", async () => {
-    ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET });
-    owner = new Client(ctx.app);
-    await owner.signup("mnet-no-control@example.test", "No Control");
-    ownerId = await verified("mnet-no-control@example.test");
-    workspaceId = (await ctx.db.select().from(members).where(eq(members.userId, ownerId)).get())!.organizationId;
+  it("refuses new joins without control's address, still lists and removes older devices, and never reaches the network", async () => {
+    // An enrollment made while control's address was set; then the same database restarts without the address.
     const id = await enrollWithCode(owner, "quiet");
+    let reached = 0;
+    const deps = { ...ctx.deps, config: { ...ctx.deps.config, mnet: { serviceSecret: SECRET, controlUrl: null } }, fetch: (async () => { reached++; throw new Error("no network"); }) as typeof fetch };
+    ctx = { ...ctx, deps, app: createApp(deps) };
+    owner = new Client(ctx.app);
+    expect((await owner.login("mnet-enroll-owner@example.test")).status).toBe(200);
+    expect((await owner.post("/api/mnet/add-codes", { workspaceId })).status).toBe(404);
+    expect((await owner.get("/api/config")).body).toMatchObject({ mnetDeviceBridge: true });
+    expect((await owner.get("/api/config")).body.mnetEnroll).toBeUndefined();
     const list = await owner.get(`/api/mnet/workspace-devices?workspaceId=${workspaceId}`);
     expect(list.body.devices).toEqual([expect.objectContaining({ id, online: null })]);
     expect((await owner.del(`/api/mnet/enrollments/${id}`)).status).toBe(200);
     expect(await allowed(id)).toBe(false);
+    expect(reached).toBe(0);
   });
 });
