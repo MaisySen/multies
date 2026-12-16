@@ -18,11 +18,16 @@ holds a Multies credential.
   are refused like without the secret. Devices that joined earlier still list
   (with no online state) and can be removed, and control's own check about once a
   minute still removes devices.
-- Adding devices is on only when `MNET_DEVICE_BRIDGE`, the secret and the control
-  URL are all set. Signed in pages then get `mnetEnroll: true` from `/api/config`
-  (only the boolean, never the secret or the address). The Devices menu entry, the
-  Devices page, its command and Add a device follow `mnetEnroll`, not the bridge
-  switch alone, because production has the bridge on for the older desktop list.
+- Mnet is offered to chosen workspaces only, through the workspace scoped feature
+  flag `mnetEnroll` ("Mnet: add devices" in the operator console). It is off for
+  every workspace unless `MNET_ENROLL` is set, and operators turn it on for one
+  workspace at a time. It changes without a deploy.
+- Adding devices in a workspace needs all of it: `MNET_DEVICE_BRIDGE`, the secret,
+  the control URL and the flag for that workspace. Signed in pages get `mnetEnroll`
+  for their current workspace (only the boolean, never the secret or the address).
+  The Devices menu entry, the Devices page, its command and Add a device follow it,
+  not the bridge switch alone, because production has the bridge on for the older
+  desktop list.
 - Both names count toward the Worker's limit of 128 text bindings.
 
 ## Database
@@ -174,6 +179,32 @@ without the secret, after the response where the runtime allows it, with a 5
 second limit, not following redirects, at most once a minute per isolate. Its
 result is ignored and its failure changes no answer.
 
+## Workspaces with Mnet turned on
+
+The server checks the flag, not only the pages. For a workspace that is off, the
+Allow page offers no such workspace (a person with none sees "This account isn't in a
+workspace that can use Mnet."), and preparing or allowing an enroll approval, making
+an add code, `service/exchange`, `service/redeem` and the Devices list all answer
+403. The flag is read from the operator overrides (each isolate keeps them for 60
+seconds). If they cannot be read, joining answers 503 and nothing is decided on an
+old value.
+
+Devices that already joined never depend on the flag: `service/check`, `left`, the
+stored state and removing a device do not read it. Turning a workspace off stops
+new joins and hides the Devices page; devices that joined keep working until they
+are removed, so a flag problem can never remove everyone's devices.
+
+To end every device of a workspace deliberately, remove them while the flag is still
+on (Devices, then Remove on each device, as an owner or admin), or run this against
+the database. Control drops them at its next check, within about a minute:
+
+```bash
+npx wrangler d1 execute mymail-au --remote --command "UPDATE mnet_enrollments SET status = 'removed', removed_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000, removed_by = 'operator' WHERE workspace_id = '<workspace id>' AND status = 'active'"
+```
+
+Only operators change the flag, in the operator console (the ops admin role for one
+workspace, the owner role for everyone). A workspace's own owner or admin cannot.
+
 ## Devices page API (browser session)
 
 Calls that carry a Multies session (the Allow page steps, approved devices and the
@@ -228,6 +259,9 @@ No detail from control reaches a person.
 ## Tests
 
 `tests/mnet-migration-upgrade.test.ts` covers the upgrade from the live release.
+`tests/mnet-workspace-flag.test.ts` covers Mnet for chosen workspaces: off by default, on for
+one workspace only, turned off again with joined devices kept, an unreadable flag, and
+that only operators can change it.
 `tests/mnet-state.test.ts` covers the stored state (claims, retries, superseded
 and conflicting writes, 20 concurrent writes with one winner, `state_missing`,
 the scope limit, the size limit, checksums, pruning, rows written per write) and
@@ -296,17 +330,38 @@ working on its own.
    scripts/smoke.sh https://mymail.mymail-app.workers.dev "$RELEASE"
    ```
 
+6. Turn Mnet on for the first workspace, in the operator console at
+   `https://multies.si/console`, signed in with the ops admin or owner role:
+   1. Workspaces, find the workspace (for example Fintex) and open it.
+   2. Open the Flags tab and choose Show: All flags.
+   3. In the row "Mnet: add devices", choose Turn on.
+   4. In "Turn on Mnet: add devices for this workspace?", write a reason and choose
+      Save for this workspace.
+
+   The isolate that saved it uses it at once and every other one within 60 seconds.
+   People in that workspace see Devices once their page reloads its account details
+   (on reload, or within 5 minutes). Repeat for each further workspace.
+
 **Check that it worked.**
 
 - `npx wrangler d1 migrations list mymail-au --remote` shows nothing left to apply.
 - `curl -s https://multies.si/version.json` shows `"release"` equal to `$RELEASE`.
 - `curl -s -o /dev/null -w "%{http_code}\n" -X POST https://multies.si/api/mnet/service/check -H "content-type: application/json" -d '{"enrollmentIds":[]}'`
   answers 401. A 404 means the secret is not set or is shorter than 32 characters.
-- Signed in, `/api/config` answers `"mnetEnroll": true` and Devices shows in the menu.
+- Signed in to the chosen workspace, `/api/account/me` answers `"flags": { "mnetEnroll": true }`
+  and Devices shows in the menu. In any other workspace it does not.
 - Control's `GET /api/multies/config` answers `"enabled": true`, and adding a device
   from the Devices page works on a phone.
 
-**Switch Mnet enrollment off again, without a rollback.** Delete the settings:
+**Switch Mnet off for one workspace.** In the same Flags tab row, choose Turn off (or
+Use the default, which is off) and save with a reason. New joins stop and the Devices
+page goes; its devices keep working until removed (see above to end them).
+
+**Switch it off for every workspace at once.** On the console's Feature flags page,
+open "Mnet: add devices", tick Lock so workspaces cannot differ, and choose Turn off
+for everyone (owner role). Devices that joined keep working.
+
+**Switch Mnet enrollment off entirely, without a rollback.** Delete the settings:
 
 ```bash
 npx wrangler secret delete MNET_SERVICE_SECRET --env=""
