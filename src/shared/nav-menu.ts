@@ -11,9 +11,10 @@ export type IconKey =
   | "reports" | "agents" | "integrations" | "connections" | "settings" | "operator" | "convert"
   | "social" | "planner" | "posts" | "accounts" | "library" | "help" | "socialInbox" | "analytics" | "sites"
   | "people" | "deals" // R121
-  | "oneInbox"; // TD6
+  | "oneInbox" // TD6
+  | "devices"; // Mnet for Multies
 
-export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi";
+export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi" | "mnet";
 export interface NavPage { to: string; label: string; icon: IconKey; end?: boolean; flag?: NavFlagKey }
 export interface Section { id: SectionId; label: string; icon: IconKey; to: string; pages: NavPage[] }
 export type NavFlagSet = Partial<Record<NavFlagKey, boolean>>;
@@ -88,6 +89,8 @@ export const SECTIONS_P1: Section[] = [
   { id: "workspace", label: "Settings", icon: "workspace", to: "/app/settings", pages: [
     { to: "/app/settings", label: "Settings", icon: "settings" },
     { to: "/app/settings/apps", label: "Connections", icon: "connections" }, // R80C
+    // Mnet for Multies: the workspace's devices, shown on the web while MNET_DEVICE_BRIDGE is on (not in the phone menu).
+    { to: "/app/devices", label: "Devices", icon: "devices", flag: "mnet" },
     { to: "/app/activity", label: "Activity", icon: "activity" },
     { to: "/console", label: "Operator", icon: "operator", flag: "operator" }, // OPS1: the operator console
   ] },

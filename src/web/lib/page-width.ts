@@ -17,7 +17,7 @@ const READING = [
   /^\/app\/contacts\/(invoices|staff|companies|assets|portals)\/[^/]+$/,
   /^\/app\/(meetings|domains|agents)\/[^/]+$/,
   /^\/app\/social\/(new|posts|accounts)$/, // P1 layout: the composer, the posts list and accounts read best at a line length
-  /^\/app\/(integrations|deliverability|notifications|activity|approvals|admin|scheduling|mailboxes|domains|agents)(\/|$)/,
+  /^\/app\/(integrations|deliverability|notifications|activity|approvals|admin|scheduling|mailboxes|domains|agents|devices)(\/|$)/,
 ];
 /** Tools editors and docs pages that are themselves wide surfaces stay full even under a reading prefix. */
 const FULL_EXCEPTIONS = [/^\/app\/tools\/(pages|forms|compare|merge|workflows|sign)$/, /^\/app\/meetings\/[^/]+$/];
