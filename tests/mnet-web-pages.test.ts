@@ -10,7 +10,7 @@ import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import type { Me, MnetLaunchInfo, MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
-import { DevicesPage, DevicesView, removeWording } from "@/web/pages/app/devices";
+import { DevicesPage, DevicesRoute, DevicesView, removeWording } from "@/web/pages/app/devices";
 import { AddDeviceBody, problemText } from "@/web/pages/app/devices-add";
 import { MnetAddPage } from "@/web/pages/mnet-add";
 import { EnrollApproval, EnrollFinished, initialDeviceName, isEnrollLaunch, ListApproval, MnetAuthorizePage } from "@/web/pages/mnet-authorize";
@@ -308,6 +308,18 @@ describe("Return to Mnet after Allow", () => {
 
 describe("fresh reads after a remount", () => {
   const me = { user: { id: "me", email: "person@example.test", name: "Me Example", emailVerified: true, twoFactor: false, platformAdmin: false }, organization: { id: "ws1", name: "Sample Team", plan: "starter", isDemo: false, role: "member", timezone: "UTC", country: "AU" } } as unknown as Me;
+
+  it("shows the Devices route only while adding devices is set up, not on the bridge switch alone", () => {
+    const client = new QueryClient();
+    client.setQueryData(qk.me, me);
+    client.setQueryData(qk.config, { mnetDeviceBridge: true });
+    expect(html(createElement(DevicesRoute), "/app/devices", client)).toContain('data-testid="mnet-not-found"');
+    client.setQueryData(qk.config, { mnetDeviceBridge: true, mnetEnroll: true });
+    const on = html(createElement(DevicesRoute), "/app/devices", client);
+    expect(on).not.toContain('data-testid="mnet-not-found"');
+    expect(text(on)).toContain("Devices");
+    client.clear();
+  });
 
   it("does not render another mount's cached device rows before a new read", () => {
     const client = new QueryClient();

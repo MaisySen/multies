@@ -7,7 +7,8 @@ import { Avatar, Card, PageHeader } from "@/web/components/ui/misc";
 import { IconCamera, IconLaptop, IconPlus, IconSearch, IconShield, IconSmartphone, IconDevices, type IconComponent } from "@/web/components/ui/icon";
 import { DevicesArt } from "@/web/components/illustrations";
 import { ApiError } from "@/web/lib/api";
-import { useMe } from "@/web/lib/queries";
+import { useConfig, useMe } from "@/web/lib/queries";
+import { NotFound } from "@/web/pages/not-found";
 import { mnetApi, removeAndRefresh } from "@/web/lib/mnet";
 import type { MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
 import { cn } from "@/web/lib/cn";
@@ -19,6 +20,19 @@ import { AddDeviceDialog, CANT_REACH, problemText } from "./devices-add";
  * reads the list again from the server. Every read is new for this mount (a private query key, nothing kept after it
  * unmounts), so a page never shows an earlier visit's or another workspace's rows.
  */
+/**
+ * The /app/devices route. The page shows only while adding devices is set up (mnetEnroll: the bridge plus the service
+ * secret and control address), else the plain not found page (like Tools). The gate lives here, in the lazily loaded
+ * page, so it adds nothing to the first load. The older list only pages keep their own gate in the router.
+ */
+export function DevicesRoute() {
+  const config = useConfig();
+  if (config.isPending) return null;
+  if (config.isError && !config.data) return <div role="alert" data-testid="load-error-inline" className="p-6 text-sm text-muted">Couldn't load workspace settings. <button type="button" className="ml-2 font-medium text-fg underline" onClick={() => void config.refetch()}>Retry</button></div>;
+  if (!config.data?.mnetEnroll) return <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg" data-testid="mnet-not-found"><NotFound embedded /></div>;
+  return <DevicesPage />;
+}
+
 export function DevicesPage() {
   const me = useMe();
   const org = me.data?.organization ?? null;
