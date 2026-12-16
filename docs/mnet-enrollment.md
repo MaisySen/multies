@@ -78,7 +78,60 @@ JSON keys, and never set a cookie.
 A call with the right secret has its own budget of 600 a minute and is not
 counted against the per address limit, because control makes every call from one
 address. A call without the right secret is counted per address (20 a minute) and
-answered 401.
+answered 401. Service calls skip the browser CSRF check (they refuse any Cookie
+or Origin themselves) and do not empty the per isolate workspace caches that a
+write without a session normally empties.
+
+A refused exchange or redeem answers 403, a malformed request 400. 404 means only
+that the feature is off or the secret is unset, because control reads 404 as
+"Multies cannot be reached". `check` answers each distinct id once, so control
+matches results by id, not by position. Enrollment ids look like `enr_` followed
+by 16 lowercase letters and digits. User and workspace ids are `usr_` and `org_`
+ids. All of them match `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`. Approval and add
+codes are 43 characters of base64url.
+
+## Mnet control's stored state
+
+Mnet control's free host loses its files whenever it restarts or sleeps, so control
+keeps its registry in Multies, in the table `mnet_control_state`. Each row is one
+stored generation of one control deployment (its scope, a host name). The `data`
+column is ciphertext: control encrypts it with a key only control holds, and
+Multies never decodes, parses or logs it. The table is not tied to any user or
+workspace, so workspace export, workspace deletion and the privacy flows leave it
+alone.
+
+- `GET /api/mnet/service/state?scope=S` answers the newest blob as `text/plain`
+  with `X-Mnet-State-Exists`, `-Generation`, `-Epoch`, `-Write-Id` and `-Sha256`.
+  With no row it answers `X-Mnet-State-Exists: false`, unless an active
+  enrollment exists, which answers 409 `state_missing` (control lost a registry it
+  must have had). The request header `X-Mnet-State-Init: force` turns that into
+  the empty answer. Force never replaces a stored state.
+- `PUT /api/mnet/service/state?scope=S` stores a new generation. It reads the raw
+  body (at most 900,000 bytes, 413 above), checks its form and its SHA-256 header,
+  then applies the contract's rules: a retry of the stored write answers 200
+  again; a lower epoch answers 409 `state_superseded`; a different base or epoch
+  answers 412 `state_conflict`; otherwise it stores base plus one. The store is a
+  single `INSERT .. SELECT .. WHERE` that checks the head again, so of two
+  concurrent writes on one base exactly one is stored. At most four scopes may
+  hold state (409 `state_scope_limit`).
+- After each stored write Multies keeps the newest 5 generations and the newest
+  generation of each of the last 7 UTC days, and deletes the rest. An accepted
+  write therefore writes about 4 rows (one insert and one pruned row, each for
+  the table and its primary key index). The newest row is never deleted.
+
+**Restoring a kept generation.** Stop control first. Copy the kept row to a new
+row with the same scope, generation one above the current newest, epoch one
+above the current newest epoch, a fresh 22 character `write_id`, and the same
+`writer`, `sha256`, `size` and `data`. Then start control; it reads the new head.
+Never delete the newest row of a scope, and never edit `data`.
+
+## Waking control
+
+There is no scheduled keep-alive anywhere. When someone opens the Allow page with
+`capability=enroll`, or makes an add code, Multies sends `GET {MNET_CONTROL_URL}/healthz`
+without the secret, after the response where the runtime allows it, with a 5
+second limit, not following redirects, at most once a minute per isolate. Its
+result is ignored and its failure changes no answer.
 
 ## Devices page API (browser session)
 
@@ -129,7 +182,10 @@ No detail from control reaches a person.
 
 ## Tests
 
-`tests/mnet-enrollment.test.ts` covers the Android return address, enroll
+`tests/mnet-state.test.ts` covers the stored state (claims, retries, superseded
+and conflicting writes, 20 concurrent writes with one winner, `state_missing`,
+the scope limit, the size limit, checksums, pruning, rows written per write) and
+the wake call. `tests/mnet-enrollment.test.ts` covers the Android return address, enroll
 approvals, exchange and replay, wrong bindings, `/token` refusing an enroll
 approval, the service secret, Cookie and Origin refusal, the service budget,
 redeem with reuse and expiry, check after each kind of lost access, 200 ids in one
