@@ -4,9 +4,10 @@
  */
 import { api } from "./api";
 import type { MnetAddCode, MnetAuthorizationBody, MnetDecision, MnetEnrollmentRemoved, MnetLaunchInfo, MnetPrepared, MnetWorkspaceDevices } from "./types";
+import { MNET_ANDROID_REDIRECT, MNET_APP_ADD_URL, MNET_DEVICE_NAME_MAX, MNET_PLAY_URL, mnetDeviceNameOk } from "@/shared/mnet";
 
-/** The Mnet app on Google Play. */
-export const MNET_PLAY_URL = "https://play.google.com/store/apps/details?id=au.fintex.mnet";
+/** The Mnet app on Google Play (the same address the server and the app use). */
+export { MNET_PLAY_URL };
 
 /** Typed calls for the Mnet routes. Every read is new: callers keep their own per-mount query keys. */
 export const mnetApi = {
@@ -23,7 +24,7 @@ export const ADD_CODE = /^[A-Za-z0-9_-]{8,128}$/;
 
 /** The link the Open in Mnet button follows on the public add page. */
 export function mnetAddLink(code: string): string {
-  return `mnet://multies/add?c=${encodeURIComponent(code)}`;
+  return `${MNET_APP_ADD_URL}?c=${encodeURIComponent(code)}`;
 }
 
 /**
@@ -31,7 +32,7 @@ export function mnetAddLink(code: string): string {
  * listener (the same shape the server accepts). Anything else is refused, so a bad answer can never redirect elsewhere.
  */
 export function isMnetReturn(url: string): boolean {
-  if (/^mnet:\/\/multies\/callback\?[^#\s]*$/.test(url)) return true;
+  if (url.startsWith(`${MNET_ANDROID_REDIRECT}?`) && !/[#\s]/.test(url)) return true;
   const m = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})\/mnet\/callback\?[^#\s]*$/.exec(url);
   return !!m && Number(m[1]) >= 1024 && Number(m[1]) <= 65535;
 }
@@ -75,8 +76,8 @@ export async function removeAndRefresh(id: string, deps: { remove: (id: string) 
 export function deviceNameProblem(name: string): string | null {
   const t = name.normalize("NFC").trim();
   if (!t) return "Enter a name for this device.";
-  if ([...t].length > 40) return "Use 40 characters or fewer.";
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(t)) return "Use letters, numbers and spaces.";
+  if ([...t].length > MNET_DEVICE_NAME_MAX) return `Use ${MNET_DEVICE_NAME_MAX} characters or fewer.`;
+  // The same rule the server applies (src/shared/mnet.ts).
+  if (!mnetDeviceNameOk(t)) return "Use letters, numbers and spaces.";
   return null;
 }
