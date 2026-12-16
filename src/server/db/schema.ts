@@ -5143,6 +5143,25 @@ export const mnetEnrollments = sqliteTable("mnet_enrollments", {
  index("mnet_enrollment_workspace_idx").on(t.workspaceId, t.status),
 ]);
 
+/**
+ * Mnet control's registry, kept here because its free host loses its files on every restart. Each row is one stored
+ * generation of one control deployment (scope): an encrypted blob (base64url text, at most 900,000 characters) that
+ * Multies never decodes, parses or logs; only control holds the key. Not tied to any user or workspace, so it is
+ * deliberately left out of workspace export, workspace deletion and the privacy flows. The newest row of a scope is
+ * never deleted. See docs/mnet-enrollment.md for the restore runbook.
+ */
+export const mnetControlState = sqliteTable("mnet_control_state", {
+ scope: text("scope").notNull(),
+ generation: integer("generation").notNull(),
+ epoch: integer("epoch").notNull(),
+ writeId: text("write_id").notNull(),
+ writer: text("writer").notNull(),
+ sha256: text("sha256").notNull(),
+ size: integer("size").notNull(),
+ createdAt: integer("created_at").notNull(),
+ data: text("data").notNull(),
+}, (t) => [primaryKey({ columns: [t.scope, t.generation] })]);
+
 /** One-use, five-minute codes behind "Add a device" QR codes. Only the hash is stored. */
 export const mnetAddCodes = sqliteTable("mnet_add_codes", {
  id: text("id").primaryKey(),

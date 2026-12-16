@@ -1303,6 +1303,13 @@
                         "when":  1794300209000,
                         "tag":  "0209_mnet_enrollment",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  207,
+                        "version":  "6",
+                        "when":  1794300210000,
+                        "tag":  "0210_mnet_control_state",
+                        "breakpoints":  true
                     }
                 ]
 }

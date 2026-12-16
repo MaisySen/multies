@@ -2212,5 +2212,11 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
       "CREATE UNIQUE INDEX mnet_add_code_uq ON mnet_add_codes(code_hash);",
       "CREATE INDEX mnet_add_code_owner_idx ON mnet_add_codes(user_id, workspace_id);"
     ]
+  },
+  {
+    "name": "0210_mnet_control_state",
+    "statements": [
+      "CREATE TABLE mnet_control_state (\n scope text NOT NULL, generation integer NOT NULL, epoch integer NOT NULL, write_id text NOT NULL, writer text NOT NULL,\n sha256 text NOT NULL, size integer NOT NULL, created_at integer NOT NULL, data text NOT NULL,\n PRIMARY KEY (scope, generation)\n);"
+    ]
   }
 ];
