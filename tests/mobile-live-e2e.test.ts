@@ -200,7 +200,7 @@ describe("Mobile app end-to-end against live Multies backend (zero sample mocks)
     const formsRes = await mobile.get("/api/forms");
     expect(formsRes.status).toBe(200);
     expect(formsRes.body.forms.length).toBeGreaterThanOrEqual(1);
-    const enquiry = formsRes.body.forms.find((f: { name: string }) => f.name === "Website enquiry");
+    const enquiry = formsRes.body.forms.find((f: { name: string }) => f.name === "Client Discovery Intake");
     expect(enquiry).toBeTruthy();
     expect(enquiry.submitCount).toBe(2);
 

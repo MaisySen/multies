@@ -99,7 +99,7 @@ export const useTaskDetail = (id: string | null) =>
 
 export function useTaskMutations() {
   const qc = useQueryClient();
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: sk.projects }); void qc.invalidateQueries({ queryKey: ["spaces-nav"] }); refreshSprints(); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }, { cancelRefetch: true }); void qc.invalidateQueries({ queryKey: ["task"] }); void qc.invalidateQueries({ queryKey: sk.projects }); void qc.invalidateQueries({ queryKey: ["spaces-nav"] }); refreshSprints(); };
   // Round 21: the Sprints view and its counts follow task edits.
   const refreshSprints = () => { for (const k of ["sprint", "sprints", "sprint-backlog"]) void qc.invalidateQueries({ queryKey: [k] }); };
   const update = useMutation({
@@ -125,7 +125,25 @@ export function useTaskMutations() {
     },
     onSettled: refresh,
   });
-  const create = useMutation({ mutationFn: (body: Record<string, unknown>) => api.create<{ task: Task }>("/tasks", body), onSuccess: refresh, onError: (e) => showError(e as Error) });
+  const create = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.create<{ task: Task }>("/tasks", body),
+    onSuccess: (r) => {
+      const created = r?.task as (Task & { triageState?: string | null }) | undefined;
+      if (created?.id && created.triageState !== "pending") {
+        const snapshots = qc.getQueriesData<Task[]>({ queryKey: ["tasks"] });
+        for (const [key, list] of snapshots) {
+          if (!Array.isArray(list)) continue;
+          const filters = (Array.isArray(key) && key[1] && typeof key[1] === "object" ? key[1] : {}) as Record<string, unknown>;
+          const hasNarrowFilter = Object.entries(filters).some(([k, v]) => k !== "projectId" && k !== "sort" && k !== "dir" && Boolean(v));
+          if (hasNarrowFilter) continue;
+          if (filters.projectId && filters.projectId !== created.projectId) continue;
+          if (!list.some((t) => t.id === created.id)) qc.setQueryData<Task[]>(key, [...list, created]);
+        }
+      }
+      refresh();
+    },
+    onError: (e) => showError(e as Error),
+  });
   const remove = useMutation({ mutationFn: (id: string) => api.del(`/tasks/${id}`), onSuccess: refresh, onError: (e) => showError(e as Error) });
   return { update, create, remove, refresh };
 }

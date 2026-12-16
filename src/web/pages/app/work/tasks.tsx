@@ -494,7 +494,7 @@ export function TasksPage() {
             onMove={(id, to, position) => void moveInLane(id, to, position)} />
         ) : view === "board" && project ? (
           <Board project={project} limits={board.settings.limits} onSetLimit={setLimit} tasks={tasks.data ?? []} onOpen={open} groupBy={groupField} byEpic={groupEpic} onAdd={(col) => setNewTask(groupField || groupEpic ? {} : { statusId: col })}
-            onQuickAdd={async (col, title) => { await create.mutateAsync({ title, projectId: project.id, statusId: col }); await qc.invalidateQueries({ queryKey: ["tasks"] }); }}
+            onQuickAdd={async (col, title) => { await create.mutateAsync({ title, projectId: project.id, statusId: col }); await qc.invalidateQueries({ queryKey: ["tasks"] }, { cancelRefetch: true }); }}
             onMove={(id, col, position) => groupEpic
               ? void moveToEpic(id, col, position)
               : groupField
@@ -514,7 +514,7 @@ export function TasksPage() {
                 groupBy={listGroup} sort={listSort} onSort={(next) => set({ sort: next?.id ?? null, dir: next ? (next.desc ? "desc" : "asc") : null })} />}
             {/* R42: the board's rapid add at the foot of the list; into the picked project, else the first one. */}
             {(project ?? list[0]) && <div className="shrink-0"><ColumnComposer variant="list" title={(project ?? list[0])!.name}
-              onQuickAdd={async (title) => { await create.mutateAsync({ title, projectId: (project ?? list[0])!.id }); await qc.invalidateQueries({ queryKey: ["tasks"] }); }} /></div>}
+              onQuickAdd={async (title) => { await create.mutateAsync({ title, projectId: (project ?? list[0])!.id }); await qc.invalidateQueries({ queryKey: ["tasks"] }, { cancelRefetch: true }); }} /></div>}
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto tasks-scroll pb-4">

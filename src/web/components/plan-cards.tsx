@@ -24,15 +24,17 @@ export function PlanCards({ ctaTo = "/signup", headingLevel = 3 }: { ctaTo?: str
           aria-checked={billing === "year"}
           aria-label="Toggle yearly billing"
           onClick={() => setBilling((prev) => (prev === "month" ? "year" : "month"))}
-          className="relative h-7 w-13 rounded-full border border-line-strong bg-fill p-0.5 transition-colors hover:border-brand/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="group inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-13 focus-visible:outline-none"
           data-testid="plan-cards-billing-toggle"
         >
-          <span
-            className={cn(
-              "block h-5.5 w-5.5 rounded-full bg-brand shadow-xs transition-transform duration-200 ease-out",
-              billing === "year" ? "translate-x-6" : "translate-x-0",
-            )}
-          />
+          <span className="relative flex h-7 w-13 items-center rounded-full border border-line-strong bg-fill p-0.5 transition-colors group-hover:border-brand/60 group-focus-visible:ring-2 group-focus-visible:ring-brand">
+            <span
+              className={cn(
+                "block h-5.5 w-5.5 rounded-full bg-brand shadow-xs transition-transform duration-200 ease-out",
+                billing === "year" ? "translate-x-6" : "translate-x-0",
+              )}
+            />
+          </span>
         </button>
         <span className={cn("inline-flex items-center gap-2 text-sm transition-colors", billing === "year" ? "font-medium text-fg" : "text-muted")}>
           Yearly

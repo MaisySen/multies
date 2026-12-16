@@ -28,11 +28,11 @@ export function AuthLayout() {
           <main className="relative w-full max-w-[420px]">
             <Link to="/" className="mx-auto mb-6 flex w-fit items-center justify-center max-sm:min-h-11" aria-label={tr("auth.multies_home")}><Logo /></Link>
             <Outlet />
-            <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-subtle">
+            <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-4 max-sm:gap-x-1 gap-y-1 text-xs text-subtle">
               <LanguageSwitch />
-              <Link to="/terms" className="hover:text-fg hover:underline">{tr("auth.terms")}</Link>
-              <Link to="/privacy" className="hover:text-fg hover:underline">{tr("auth.privacy_policy")}</Link>
-              <Link to="/status" className="hover:text-fg hover:underline">{tr("auth.status")}</Link>
+              <Link to="/terms" className="hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:px-2">{tr("auth.terms")}</Link>
+              <Link to="/privacy" className="hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:px-2">{tr("auth.privacy_policy")}</Link>
+              <Link to="/status" className="hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:px-2">{tr("auth.status")}</Link>
             </footer>
           </main>
         </WhenProvidersKnown>

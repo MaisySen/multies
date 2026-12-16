@@ -20,7 +20,7 @@
  * below with the same names. Every text colour pair here meets WCAG AA. brand/tokens.json mirrors this.
  */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", Roboto, "Inter Variable", Inter, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", Roboto, "Inter Variable", Inter, "Inter Fallback Liberation", "Inter Fallback DejaVu", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "JetBrains Mono Variable", monospace;
 
   --color-bg: #f5f5f7;

@@ -132,7 +132,7 @@ function HeroSignup() {
           className="h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-fg placeholder:text-subtle transition-[border-color,box-shadow] duration-150 ease-out focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 aria-[invalid=true]:border-bad aria-[invalid=true]:focus:ring-bad/15 max-sm:h-11 max-sm:text-base sm:flex-1"
           data-testid="hero-email"
         />
-        <CursorGlowButton type="submit" className="h-10 w-full shrink-0 px-5 sm:w-auto">
+        <CursorGlowButton type="submit" className="h-10 max-sm:h-11 w-full shrink-0 px-5 sm:w-auto">
           {tr("landing.start_free")}
         </CursorGlowButton>
       </div>

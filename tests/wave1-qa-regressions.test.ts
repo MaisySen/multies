@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { SECTIONS_P1, SECTIONS_P2 } from "@/shared/nav-menu";
+import { pageFor } from "@/web/layouts/shell-nav";
 import { makeTestApp, Client } from "./helpers";
 import { contacts, forms, formStatsTd7 } from "@/server/db/schema";
 import { buildFormTelemetryV3 } from "@/server/services/forms/analytics";
@@ -22,14 +23,15 @@ async function signupAndGetOrgId(client: Client, email: string, name: string): P
 }
 
 describe("Wave 1 QA regressions", () => {
-  it("marks /app/contacts and /app/leads with end: true in both nav models", () => {
+  it("marks /app/leads with end: true and routes contacts/leads subpages accurately", () => {
     for (const sections of [SECTIONS_P1, SECTIONS_P2]) {
       const allPages = sections.flatMap((s) => s.pages);
-      const contactsPage = allPages.find((p) => p.to === "/app/contacts");
       const leadsPage = allPages.find((p) => p.to === "/app/leads");
-      expect(contactsPage?.end).toBe(true);
       expect(leadsPage?.end).toBe(true);
     }
+    expect(pageFor("/app/contacts/content")?.page.to).toBe("/app/contacts/content");
+    expect(pageFor("/app/contacts/invoices")?.page.to).toBe("/app/contacts");
+    expect(pageFor("/app/leads/sequences")?.page.to).toBe("/app/leads/sequences");
   });
 
   it("returns 0% completionRate when totalResponses is 0 despite stale form.submitCount", async () => {
