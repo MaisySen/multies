@@ -32,7 +32,7 @@ describe("grouping and order", () => {
       dev({ id: "old", deviceName: "Old laptop", online: false, lastSeen: new Date(NOW - 86_400_000).toISOString() }),
       dev({ id: "unknown", deviceName: "Unknown", online: null }),
       dev({ id: "on", deviceName: "Phone", online: true }),
-      dev({ id: "recent", deviceName: "Tablet", online: false, lastSeen: NOW - 60_000 }),
+      dev({ id: "recent", deviceName: "Tablet", online: false, lastSeen: new Date(NOW - 60_000).toISOString() }),
     ]);
     expect(list.map((d) => d.id)).toEqual(["on", "recent", "old", "unknown"]);
   });
@@ -62,7 +62,7 @@ describe("status words", () => {
     expect(deviceStatus(dev({ online: true }))).toEqual({ kind: "online", text: "Online" });
     expect(deviceStatus(dev({ online: false, lastSeen: new Date(NOW - 2 * 3_600_000).toISOString() }))).toEqual({ kind: "offline", text: "Last seen 2h ago" });
     expect(deviceStatus(dev({ online: false, lastSeen: null }))).toEqual({ kind: "offline", text: "Offline" });
-    expect(deviceStatus(dev({ online: null, lastSeen: NOW - 60_000 }))).toEqual({ kind: "unknown", text: "Status unavailable" });
+    expect(deviceStatus(dev({ online: null, lastSeen: new Date(NOW - 60_000).toISOString() }))).toEqual({ kind: "unknown", text: "Status unavailable" });
   });
 });
 

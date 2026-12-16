@@ -3,7 +3,7 @@
  * React), so the pages stay thin and the rules here are unit tested on their own.
  */
 import { api } from "./api";
-import type { MnetAddCode, MnetAuthorizationBody, MnetDecisionResult, MnetLaunchInfo, MnetWorkspaceDevices } from "./types";
+import type { MnetAddCode, MnetAuthorizationBody, MnetDecision, MnetEnrollmentRemoved, MnetLaunchInfo, MnetPrepared, MnetWorkspaceDevices } from "./types";
 
 /** The Mnet app on Google Play. */
 export const MNET_PLAY_URL = "https://play.google.com/store/apps/details?id=au.fintex.mnet";
@@ -11,11 +11,11 @@ export const MNET_PLAY_URL = "https://play.google.com/store/apps/details?id=au.f
 /** Typed calls for the Mnet routes. Every read is new: callers keep their own per-mount query keys. */
 export const mnetApi = {
   workspaceDevices: (workspaceId: string) => api.get<MnetWorkspaceDevices>(`/mnet/workspace-devices?workspaceId=${encodeURIComponent(workspaceId)}`),
-  removeEnrollment: (id: string) => api.del<unknown>(`/mnet/enrollments/${encodeURIComponent(id)}`),
+  removeEnrollment: (id: string) => api.del<MnetEnrollmentRemoved>(`/mnet/enrollments/${encodeURIComponent(id)}`),
   createAddCode: (workspaceId: string) => api.post<MnetAddCode>("/mnet/add-codes", { workspaceId }),
   launchInfo: (query: string) => api.get<MnetLaunchInfo>(`/mnet/authorize?${query}`),
-  prepare: (body: MnetAuthorizationBody) => api.post<{ id: string }>("/mnet/authorizations", body),
-  decide: (id: string, decision: "allow" | "decline") => api.post<MnetDecisionResult>(`/mnet/authorizations/${encodeURIComponent(id)}/decision`, { decision }),
+  prepare: (body: MnetAuthorizationBody) => api.post<MnetPrepared>("/mnet/authorizations", body),
+  decide: (id: string, decision: "allow" | "decline") => api.post<MnetDecision>(`/mnet/authorizations/${encodeURIComponent(id)}/decision`, { decision }),
 };
 
 /** An add code as the public page accepts it from ?c=. Anything else shows the "missing its code" state. */

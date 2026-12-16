@@ -367,84 +367,89 @@ export interface InviteCreated { id: string; link: string; emailed: boolean; ema
 export interface Workspace { id: string; name: string; plan: PlanId; role: Role; isDemo: boolean }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Mnet for Multies (contract v1). The browser side of the Mnet routes under /api/mnet: the workspace Devices list, one
-// time add codes for the QR flow and the approval launch. The server answers the same field names; keep both in step.
+// Mnet for Multies (contract v1). The browser side of the Mnet routes under /api/mnet: the Allow page launch, the
+// workspace Devices list and one time add codes. Names and shapes match the server's src/shared/mnet.ts exactly
+// (branch claude/mnet-enroll-server); once both branches meet, this block can become a re-export of that file.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The kinds of device Mnet runs on. Android joins from a phone; the rest are computers. */
-export type MnetPlatform = "android" | "windows" | "macos" | "linux";
-
-/** What an approval lets Mnet do: list the person's own devices, or join the device to the workspace's network. */
+export type MnetPlatform = "linux" | "windows" | "macos" | "android";
 export type MnetCapability = "list" | "enroll";
 
-/** One device on the workspace's network, as GET /api/mnet/workspace-devices lists it. */
+// --- GET /api/mnet/authorize?... (the Allow page) ---
+
+/** The launch request echoed back as parsed. POST it to /api/mnet/authorizations with `workspaceId` (and an edited `deviceName`). */
+export interface MnetLaunchRequest {
+  redirectUri: string;
+  deviceKey: string;
+  challenge: string;
+  state: string;
+  platform: MnetPlatform;
+  capability: MnetCapability;
+  deviceName?: string;
+}
+
+export interface MnetLaunchInfo {
+  request: MnetLaunchRequest;
+  /** The signed-in person. */
+  email: string;
+  name: string;
+  /** Eligible workspaces, the session's current workspace first. */
+  workspaces: { id: string; name: string }[];
+  truncated: boolean;
+  /** `["enroll"]` joins the workspace's network; `["list"]` is the older desktop device list. */
+  capabilities: MnetCapability[];
+  /** The trimmed name the device suggested, or null. */
+  deviceName: string | null;
+  inputAuthorized: false;
+}
+
+/** POST /api/mnet/authorizations (201). */
+export interface MnetPrepared {
+  id: string;
+  audience: "mnet";
+  request: MnetLaunchRequest;
+  capabilities: MnetCapability[];
+  deviceName: string | null;
+  inputAuthorized: false;
+  expiresIn: number;
+}
+
+/** POST /api/mnet/authorizations/:id/decision. Navigate to `redirectTo` in both cases. */
+export type MnetDecision =
+  | { code: string; redirectTo: string; expiresIn: number; state: string; audience: "mnet" }
+  | { declined: true; redirectTo: string };
+
+/** Web only: the body of POST /api/mnet/authorizations, the launch plus the chosen workspace (strict on the server). */
+export type MnetAuthorizationBody = MnetLaunchRequest & { workspaceId: string };
+
+// --- Devices page ---
+
 export interface MnetWorkspaceDevice {
-  /** The enrollment id; DELETE /api/mnet/enrollments/:id removes it. */
+  /** The enrollment id. DELETE /api/mnet/enrollments/:id removes it. */
   id: string;
   deviceName: string;
   platform: MnetPlatform;
   userId: string;
   userName: string;
-  /** True for the signed in person's own devices. */
+  /** This device belongs to the signed-in person. */
   mine: boolean;
-  /** null when Mnet could not say (its control service did not answer); shown as "Status unavailable", never offline. */
+  /** null when Mnet could not be asked: shown as "Status unavailable", never offline. */
   online: boolean | null;
-  /** When the device was last connected: an ISO time (epoch milliseconds are read too), or null when never. */
-  lastSeen: string | number | null;
+  /** ISO 8601 time Mnet last heard from the device, or null when unknown. */
+  lastSeen: string | null;
 }
 
-/** GET /api/mnet/workspace-devices?workspaceId=.. */
+/** GET /api/mnet/workspace-devices?workspaceId=... */
 export interface MnetWorkspaceDevices {
   devices: MnetWorkspaceDevice[];
-  /** Owners and admins may remove anyone's device; everyone else only their own. */
+  /** The signed-in person is an owner or admin of this workspace and may remove anyone's device. */
   canRemoveAll: boolean;
-  /** True when the list was cut at the server's limit. */
+  /** More than 100 devices; only the first 100 are listed. */
   truncated: boolean;
 }
 
-/** POST /api/mnet/add-codes {workspaceId}: one use, lasts expiresIn seconds (300). url is the public /mnet/add page. */
-export interface MnetAddCode {
-  code: string;
-  expiresIn: number;
-  url: string;
-}
+/** DELETE /api/mnet/enrollments/:id */
+export interface MnetEnrollmentRemoved { removed: true }
 
-/** The launch fields Mnet puts on /mnet/authorize, echoed back by GET /api/mnet/authorize. */
-export interface MnetLaunchRequest {
-  deviceKey: string;
-  state: string;
-  challenge: string;
-  platform: MnetPlatform;
-  redirectUri: string;
-  /** Optional on the launch; "list" when absent. */
-  capability?: MnetCapability;
-  /** Optional on the launch: 1 to 40 characters, trimmed, no control characters. */
-  deviceName?: string;
-}
-
-/** GET /api/mnet/authorize?<launch>: who is signed in and the workspaces they may approve for. */
-export interface MnetLaunchInfo {
-  email: string;
-  /** The signed in person's name, when the server sends it. */
-  name?: string;
-  request: MnetLaunchRequest;
-  workspaces: { id: string; name: string }[];
-  truncated: boolean;
-  /** The requested capability, for example ["enroll"]. */
-  capabilities?: MnetCapability[];
-  inputAuthorized?: boolean;
-  /** The device name from the launch, when Mnet sent one. */
-  deviceName?: string | null;
-}
-
-/** POST /api/mnet/authorizations: the launch plus the chosen workspace (and, for enroll, the device name as edited). */
-export type MnetAuthorizationBody = MnetLaunchRequest & { workspaceId: string };
-
-/** POST /api/mnet/authorizations/:id/decision. redirectTo is the app's callback, mnet://multies/callback?.. on Android. */
-export interface MnetDecisionResult {
-  redirectTo: string;
-  code?: string;
-  state?: string;
-  expiresIn?: number;
-  declined?: boolean;
-}
+/** POST /api/mnet/add-codes {workspaceId} (201). `url` is the page the QR code opens. */
+export interface MnetAddCode { code: string; expiresIn: number; url: string }

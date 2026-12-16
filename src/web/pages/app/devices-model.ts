@@ -11,8 +11,8 @@ export const showSearch = (count: number) => count > SEARCH_AFTER;
 
 export interface DeviceGroup { userId: string; name: string; mine: boolean; devices: MnetWorkspaceDevice[] }
 
-/** Milliseconds since the epoch, or 0 when the device was never seen (or the value is unreadable). */
-export function seenAt(lastSeen: MnetWorkspaceDevice["lastSeen"]): number {
+/** Milliseconds since the epoch, or 0 when the device was never seen (or the value is unreadable). Epoch milliseconds are read too. */
+export function seenAt(lastSeen: string | number | null | undefined): number {
   if (lastSeen === null || lastSeen === undefined || lastSeen === "") return 0;
   const t = typeof lastSeen === "number" ? lastSeen : Date.parse(lastSeen);
   return Number.isFinite(t) && t > 0 ? t : 0;
