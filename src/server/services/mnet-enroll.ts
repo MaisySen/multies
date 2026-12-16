@@ -107,7 +107,7 @@ export async function serviceExchange(d: Deps, p: z.infer<typeof mnetServiceExch
   // The approving session must still be live: the same rule the desktop list exchange keeps.
   const guard = sql`EXISTS (SELECT 1 FROM mnet_devices a WHERE a.id = ${row.id} AND a.code_hash = ${codeHash}
     AND a.status = 'approved' AND a.capability = 'enroll' AND a.expires_at > ${at} AND a.credential_hash IS NULL
-    AND ${liveEligibility(d, row.userId, row.workspaceId, row.sessionId, row.membershipId)})`;
+    AND ${liveEligibility(d, row.userId, row.workspaceId, row.sessionId, row.membershipId, true)})`;
   return enroll(d, {
     userId: row.userId, workspaceId: row.workspaceId, membershipId: row.membershipId, deviceKey: row.deviceKey,
     deviceName: row.deviceName ?? mnetDefaultDeviceName(p.platform), platform: p.platform,
@@ -174,7 +174,7 @@ export async function serviceLeft(d: Deps, ids: string[]): Promise<{ removed: nu
 /** The workspace's devices for any eligible member, with online state from control when it answers. */
 export async function workspaceDevices(d: Deps, headers: Headers, workspaceId: string): Promise<MnetWorkspaceDevices> {
   const s = await mnetPerson(d, headers);
-  const { member } = await eligible(d, s.userId, workspaceId, s.id);
+  const { member } = await eligible(d, s.userId, workspaceId, s.id, true);
   const rows = await d.db.select({
     id: mnetEnrollments.id, deviceName: mnetEnrollments.deviceName, platform: mnetEnrollments.platform,
     userId: mnetEnrollments.userId, userName: users.name, createdAt: mnetEnrollments.createdAt,
@@ -183,7 +183,7 @@ export async function workspaceDevices(d: Deps, headers: Headers, workspaceId: s
     .where(and(
       eq(mnetEnrollments.workspaceId, workspaceId), eq(mnetEnrollments.status, "active"),
       memberEligibility(mnetEnrollments.userId, mnetEnrollments.workspaceId, mnetEnrollments.membershipId),
-      liveEligibility(d, s.userId, workspaceId, s.id, member.id),
+      liveEligibility(d, s.userId, workspaceId, s.id, member.id, true),
     ))
     .orderBy(users.name, mnetEnrollments.userId, mnetEnrollments.deviceName, mnetEnrollments.id).limit(101);
   const listed = rows.slice(0, 100);
@@ -235,7 +235,7 @@ export async function removeEnrollment(d: Deps, headers: Headers, id: string, de
 export async function createAddCode(d: Deps, headers: Headers, workspaceId: string): Promise<MnetAddCode> {
   if (!mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
-  const { member } = await eligible(d, s.userId, workspaceId, s.id);
+  const { member } = await eligible(d, s.userId, workspaceId, s.id, true);
   const id = newId("mna");
   const code = randomToken();
   const at = ms(d);
@@ -243,7 +243,7 @@ export async function createAddCode(d: Deps, headers: Headers, workspaceId: stri
   await d.db.run(sql`INSERT INTO mnet_add_codes (id, code_hash, user_id, workspace_id, membership_id, expires_at)
     SELECT ${id}, ${await hash(code)}, ${s.userId}, ${workspaceId}, ${member.id}, ${at + MNET_ADD_CODE_SECONDS * 1000}
     WHERE (SELECT COUNT(*) FROM mnet_add_codes WHERE user_id = ${s.userId} AND used_at IS NULL AND expires_at > ${at}) < ${MAX_LIVE_ADD_CODES}
-      AND ${liveEligibility(d, s.userId, workspaceId, s.id, member.id)}`);
+      AND ${liveEligibility(d, s.userId, workspaceId, s.id, member.id, true)}`);
   const inserted = await d.db.select({ id: mnetAddCodes.id }).from(mnetAddCodes).where(eq(mnetAddCodes.id, id)).get();
   if (!inserted) throw new HttpError(429, "mnet_capacity", "Too many codes waiting to be used. Wait a few minutes for them to expire.");
   await audit(d.db, { orgId: workspaceId, actorUserId: s.userId, action: "mnet.add_code_created", targetType: "mnet_add_code", targetId: id });

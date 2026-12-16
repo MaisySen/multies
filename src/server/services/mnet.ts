@@ -65,8 +65,11 @@ export function liveEligibility(
   workspaceId: string | SQLWrapper,
   sessionId: string | SQLWrapper,
   membershipId?: string | SQLWrapper | null,
+  /** Joining the network (capability enroll): workspace guests are refused. The list-only flow passes false. */
+  enroll = false,
 ) {
   const exactMembership = membershipId === undefined ? sql`` : sql`AND m.id = ${membershipId}`;
+  const notGuest = enroll ? sql`AND m.role <> 'guest'` : sql``;
   return sql`EXISTS (SELECT 1 FROM users u
     JOIN members m ON m.user_id = u.id AND m.organization_id = ${workspaceId}
     JOIN organizations o ON o.id = m.organization_id
@@ -75,20 +78,21 @@ export function liveEligibility(
       AND COALESCE(o.is_demo, 0) = 0 AND o.suspended_at IS NULL
       AND m.kind = 'human' AND m.disabled_at IS NULL AND s.impersonated_by IS NULL
       AND s.expires_at > ${now(d).getTime()}
-      ${exactMembership}
+      ${exactMembership} ${notGuest}
       AND (COALESCE(o.require_sso, 0) = 0 OR m.role = 'owner' OR s.login_method IN ('auth0', 'google')))`;
 }
 
 // The same account, workspace and membership predicates for records that outlive a browser session (enrollments,
 // add codes). There is no session, so no session expiry, impersonation or sign in method; those were checked when
-// the person approved or made the code. The exact membership row is required: a NULL id never matches.
+// the person approved or made the code. The exact membership row is required: a NULL id never matches. Only enrollment
+// uses it, so workspace guests are always refused: a member made a guest loses their devices at the next check.
 export function memberEligibility(userId: string | SQLWrapper, workspaceId: string | SQLWrapper, membershipId: string | SQLWrapper | null) {
   return sql`EXISTS (SELECT 1 FROM users u
     JOIN members m ON m.user_id = u.id AND m.organization_id = ${workspaceId}
     JOIN organizations o ON o.id = m.organization_id
     WHERE u.id = ${userId} AND COALESCE(u.banned, 0) = 0 AND u.email_verified = 1
       AND COALESCE(o.is_demo, 0) = 0 AND o.suspended_at IS NULL
-      AND m.kind = 'human' AND m.disabled_at IS NULL AND m.id = ${membershipId})`;
+      AND m.kind = 'human' AND m.disabled_at IS NULL AND m.role <> 'guest' AND m.id = ${membershipId})`;
 }
 
 // No resolveAuth/requireAuth: those may bootstrap a workspace. Resolve only an
@@ -100,13 +104,13 @@ export async function mnetPerson(d: Deps, headers: Headers) {
   if (!row || row.impersonatedBy) throw denied();
   return row;
 }
-export async function eligible(d: Deps, userId: string, workspaceId: string, sessionId: string) {
+export async function eligible(d: Deps, userId: string, workspaceId: string, sessionId: string, enroll = false) {
   const row = await d.db.select({ user: users, org: organizations, member: members, session: sessions }).from(users)
     .innerJoin(members, and(eq(members.userId, users.id), eq(members.organizationId, workspaceId)))
     .innerJoin(organizations, eq(organizations.id, members.organizationId))
     .innerJoin(sessions, and(eq(sessions.userId, users.id), eq(sessions.id, sessionId)))
     .where(eq(users.id, userId)).get();
-  if (!row || row.user.banned || !row.user.emailVerified || row.org.isDemo || row.org.suspendedAt || row.member.kind !== "human" || row.member.disabledAt || row.session.impersonatedBy || row.session.expiresAt <= now(d) || ssoBlocks(row.org.requireSso, row.member.role, row.session.loginMethod)) throw denied();
+  if (!row || row.user.banned || !row.user.emailVerified || row.org.isDemo || row.org.suspendedAt || row.member.kind !== "human" || row.member.disabledAt || row.session.impersonatedBy || row.session.expiresAt <= now(d) || ssoBlocks(row.org.requireSso, row.member.role, row.session.loginMethod) || (enroll && row.member.role === "guest")) throw denied();
   return row;
 }
 export async function mnetLaunchInfo(d: Deps, headers: Headers, request: z.infer<typeof mnetLaunch>): Promise<MnetLaunchInfo> {
@@ -114,7 +118,7 @@ export async function mnetLaunchInfo(d: Deps, headers: Headers, request: z.infer
   const s = await mnetPerson(d, headers);
   // The session's current workspace first (the last one used), then by name.
   const rows = await d.db.select({ id: organizations.id, name: organizations.name }).from(organizations)
-    .where(liveEligibility(d, s.userId, organizations.id, s.id))
+    .where(liveEligibility(d, s.userId, organizations.id, s.id, undefined, request.capability === "enroll"))
     .orderBy(sql`CASE WHEN ${organizations.id} = ${s.activeOrganizationId ?? ""} THEN 0 ELSE 1 END`, organizations.name, organizations.id).limit(101);
   const user = await d.db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, s.userId)).get();
   return {
@@ -126,7 +130,7 @@ export async function prepareMnet(d: Deps, headers: Headers, input: Omit<z.infer
   const request = { ...input, capability: input.capability ?? "list" };
   if (request.capability === "enroll" && !mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
-  const { member } = await eligible(d, s.userId, request.workspaceId, s.id);
+  const { member } = await eligible(d, s.userId, request.workspaceId, s.id, request.capability === "enroll");
   const id = randomToken();
   const at = now(d).getTime();
   // Prune this person's old handoffs only. Keep recent records for diagnostics;
@@ -138,7 +142,7 @@ export async function prepareMnet(d: Deps, headers: Headers, input: Omit<z.infer
     WHERE (SELECT COUNT(*) FROM mnet_devices WHERE user_id = ${s.userId}
       AND membership_id IS NOT NULL
       AND status IN ('pending', 'approved', 'active') AND COALESCE(credential_expires_at, expires_at) > ${at}) < 20
-      AND ${liveEligibility(d, s.userId, request.workspaceId, s.id, member.id)}`);
+      AND ${liveEligibility(d, s.userId, request.workspaceId, s.id, member.id, request.capability === "enroll")}`);
   const inserted = await d.db.select({ id: mnetDevices.id }).from(mnetDevices).where(eq(mnetDevices.id, id)).get();
   if (!inserted) throw new HttpError(429, "mnet_capacity", "Too many current Mnet sign in requests. Wait for an existing request to expire or revoke a device approval.");
   return { id, audience: "mnet", request, capabilities: [request.capability], deviceName: request.deviceName ?? null, inputAuthorized: false, expiresIn: 120 };
@@ -147,12 +151,12 @@ export async function decideMnet(d: Deps, headers: Headers, id: string, allow: b
   const s = await mnetPerson(d, headers);
   const row = await d.db.select().from(mnetDevices).where(and(eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId))).get();
   if (!row) throw denied();
-  await eligible(d, s.userId, row.workspaceId, s.id);
+  await eligible(d, s.userId, row.workspaceId, s.id, row.capability === "enroll");
   const code = randomToken();
   const changed = await d.db.update(mnetDevices).set({ status: allow ? "approved" : "declined", codeHash: allow ? await hash(code) : null }).where(and(
     eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId), eq(mnetDevices.sessionId, s.id),
     eq(mnetDevices.status, "pending"), gt(mnetDevices.expiresAt, now(d)),
-    liveEligibility(d, s.userId, row.workspaceId, s.id, row.membershipId),
+    liveEligibility(d, s.userId, row.workspaceId, s.id, row.membershipId, row.capability === "enroll"),
   )).returning({ id: mnetDevices.id }).get();
   if (!changed) throw denied();
   await audit(d.db, { orgId: row.workspaceId, actorUserId: s.userId, action: allow ? "mnet.approved" : "mnet.declined", targetType: "mnet_device", targetId: row.id, at: now(d) });
