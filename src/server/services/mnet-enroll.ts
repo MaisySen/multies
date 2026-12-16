@@ -1,9 +1,10 @@
-import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Deps } from "../context";
 import { members, mnetAddCodes, mnetDevices, mnetEnrollments, organizations, users } from "../db/schema";
 import { newId, randomToken } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
+import { inIds } from "../lib/sql-chunks";
 import { audit } from "./audit";
 import {
   denied, digest, eligible, enrollOff, hash, liveEligibility, memberEligibility, mnetDeviceName, mnetEnrollOn, mnetPerson,
@@ -144,7 +145,7 @@ export async function serviceCheck(d: Deps, ids: string[]): Promise<{ results: M
     }).from(mnetEnrollments)
       .leftJoin(users, eq(users.id, mnetEnrollments.userId))
       .leftJoin(members, eq(members.id, mnetEnrollments.membershipId))
-      .where(inArray(mnetEnrollments.id, part));
+      .where(inIds(mnetEnrollments.id, part));
     for (const r of rows) found.set(r.id, { id: r.id, allowed: Number(r.allowed) === 1, userId: r.userId, userName: r.userName ?? null, workspaceId: r.workspaceId, role: r.role ?? null });
   }
   return { results: unique.map((id) => found.get(id) ?? { id, allowed: false, userId: null, userName: null, workspaceId: null, role: null }) };
@@ -155,7 +156,7 @@ async function markLeft(d: Deps, ids: string[]): Promise<number> {
   let removed = 0;
   for (const part of chunks([...new Set(ids)], ID_CHUNK)) {
     const rows = await d.db.update(mnetEnrollments).set({ status: "removed", removedAt: d.now(), removedBy: "device" })
-      .where(and(inArray(mnetEnrollments.id, part), eq(mnetEnrollments.status, "active")))
+      .where(and(inIds(mnetEnrollments.id, part), eq(mnetEnrollments.status, "active")))
       .returning({ id: mnetEnrollments.id, workspaceId: mnetEnrollments.workspaceId, userId: mnetEnrollments.userId });
     for (const r of rows) {
       await audit(d.db, { orgId: r.workspaceId, actorUserId: null, action: "mnet.enrollment_left", targetType: "mnet_enrollment", targetId: r.id, metadata: { userId: r.userId } });
