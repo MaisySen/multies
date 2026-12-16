@@ -17,6 +17,8 @@ import { FEATURE_FLAGS, type FlagDef } from "@/shared/feature-flags";
 const DEFS = FEATURE_FLAGS as readonly FlagDef[];
 const RUNTIME = DEFS.filter((d) => d.runtime);
 const LIVEKIT = { LIVEKIT_URL: "wss://video.example.test", LIVEKIT_API_KEY: "k", LIVEKIT_API_SECRET: "s" };
+/** The Mnet settings "mnetEnroll" needs besides its flag (the service secret and control's address). */
+const MNET = { MNET_SERVICE_SECRET: "runtime-flag-test-secret-".padEnd(40, "m"), MNET_CONTROL_URL: "https://control.example.test" };
 /** Every set-at-deploy flag on (their env), so the runtime flags that need one of them can show. */
 const BOOT_ON = Object.fromEntries(DEFS.filter((d) => !d.runtime).map((d) => [d.env, "true"]));
 
@@ -40,7 +42,7 @@ async function clear(db: DB) { await db.delete(featureFlagOverrides); invalidate
 
 describe("every runtime flag with a client name", () => {
   it("a global override decides its /api/config value", async () => {
-    const { ctx, a } = await world({ ...LIVEKIT, ...BOOT_ON });
+    const { ctx, a } = await world({ ...LIVEKIT, ...MNET, ...BOOT_ON });
     for (const def of RUNTIME.filter((d) => d.clientKey)) {
       await clear(ctx.db);
       for (const r of def.requires ?? []) if (DEFS.find((d) => d.key === r)?.runtime) await set(ctx, r, "", true);
@@ -56,7 +58,7 @@ describe("every runtime flag with a client name", () => {
   }, 120_000);
 
   it("a workspace override shows in that workspace's me.flags only (workspace flags)", async () => {
-    const { ctx, a, b, orgA } = await world({ ...LIVEKIT, ...BOOT_ON });
+    const { ctx, a, b, orgA } = await world({ ...LIVEKIT, ...MNET, ...BOOT_ON });
     for (const def of RUNTIME.filter((d) => d.clientKey && d.scope === "workspace")) {
       await clear(ctx.db);
       for (const r of def.requires ?? []) if (DEFS.find((d) => d.key === r)?.runtime) await set(ctx, r, "", true);

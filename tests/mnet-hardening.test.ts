@@ -29,7 +29,7 @@ async function addCode() {
 }
 
 beforeEach(async () => {
-  ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: "https://control.example.test" }, { fetch: (async () => new Response("", { status: 404 })) as typeof fetch });
+  ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: "https://control.example.test", MNET_ENROLL: "on" }, { fetch: (async () => new Response("", { status: 404 })) as typeof fetch });
   owner = new Client(ctx.app);
   await owner.signup("mnet-hardening@example.test", "Hana Hardening");
   const u = (await ctx.db.select().from(users).where(eq(users.email, "mnet-hardening@example.test")).get())!;

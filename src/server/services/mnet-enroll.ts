@@ -7,7 +7,7 @@ import { HttpError } from "../lib/errors";
 import { inIds } from "../lib/sql-chunks";
 import { audit } from "./audit";
 import {
-  denied, digest, eligible, enrollOff, hash, liveEligibility, memberEligibility, mnetDeviceName, mnetEnrollOn, mnetPerson,
+  denied, digest, eligible, enrollOff, hash, liveEligibility, memberEligibility, mnetDeviceName, mnetEnrollOn, mnetPerson, requireEnrollWorkspace,
   mnetPlatform, mnetVerifier, mnetWorkspaceId, redirectFits,
 } from "./mnet";
 import { mnetPresence, noticeMnetRevoked } from "./mnet-control";
@@ -105,6 +105,7 @@ export async function serviceExchange(d: Deps, p: z.infer<typeof mnetServiceExch
   if (!row || row.status !== "approved" || row.capability !== "enroll" || row.workspaceId !== p.workspaceId || row.deviceKey !== p.deviceKey
     || row.platform !== p.platform || row.redirectUri !== p.redirectUri || row.state !== p.state || row.challenge !== p.challenge
     || row.challenge !== await hash(p.verifier) || !row.membershipId) throw denied();
+  await requireEnrollWorkspace(d, row.workspaceId); // a workspace turned off since the approval joins nothing
   const at = ms(d);
   // The approving session must still be live: the same rule the desktop list exchange keeps.
   const guard = sql`EXISTS (SELECT 1 FROM mnet_devices a WHERE a.id = ${row.id} AND a.code_hash = ${codeHash}
@@ -124,6 +125,7 @@ export async function serviceRedeem(d: Deps, p: z.infer<typeof mnetServiceRedeem
   const at = ms(d);
   const row = await d.db.select().from(mnetAddCodes).where(eq(mnetAddCodes.codeHash, codeHash)).get();
   if (!row || row.usedAt || row.expiresAt.getTime() <= at || !row.membershipId) throw denied();
+  await requireEnrollWorkspace(d, row.workspaceId);
   const guard = sql`EXISTS (SELECT 1 FROM mnet_add_codes c WHERE c.id = ${row.id} AND c.code_hash = ${codeHash}
     AND c.used_at IS NULL AND c.expires_at > ${at})`;
   return enroll(d, {
@@ -177,6 +179,7 @@ export async function serviceLeft(d: Deps, ids: string[]): Promise<{ removed: nu
 export async function workspaceDevices(d: Deps, headers: Headers, workspaceId: string): Promise<MnetWorkspaceDevices> {
   const s = await mnetPerson(d, headers);
   const { member } = await eligible(d, s.userId, workspaceId, s.id, true);
+  await requireEnrollWorkspace(d, workspaceId);
   const rows = await d.db.select({
     id: mnetEnrollments.id, deviceName: mnetEnrollments.deviceName, platform: mnetEnrollments.platform,
     userId: mnetEnrollments.userId, userName: users.name, createdAt: mnetEnrollments.createdAt,
@@ -238,6 +241,7 @@ export async function createAddCode(d: Deps, headers: Headers, workspaceId: stri
   if (!mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
   const { member } = await eligible(d, s.userId, workspaceId, s.id, true);
+  await requireEnrollWorkspace(d, workspaceId);
   const id = newId("mna");
   const code = randomToken();
   const at = ms(d);

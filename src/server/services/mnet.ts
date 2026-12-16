@@ -8,6 +8,7 @@ import { authHeaders } from "../lib/host-cookie";
 import { authFor } from "../auth";
 import { audit } from "./audit";
 import { ssoBlocks } from "../auth/session";
+import { featureOn, featureWorkspaces, flagOrgCond, loadFlagOverrides } from "./console/flags";
 import { MNET_ANDROID_REDIRECT, mnetDeviceNameOk, type MnetDecision, type MnetLaunchInfo, type MnetPrepared } from "@/shared/mnet";
 
 export const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/).refine((s) => {
@@ -56,6 +57,29 @@ const now = (d: Deps) => d.now();
  */
 export const mnetEnrollOn = (d: Deps) => !!(d.config.mnetDeviceBridge && d.config.mnet?.serviceSecret && d.config.mnet.controlUrl);
 export const enrollOff = () => new HttpError(404, "not_found", "Adding devices with Multies is not available right now.");
+const workspaceOff = () => new HttpError(403, "mnet_workspace_off", "Mnet is not turned on for this workspace.");
+
+/**
+ * Reads the operator overrides for the workspace scoped flag "mnetEnroll" (60 seconds per isolate, like every flag).
+ * Unlike the request path's safe load, a failed read is not ignored here: joining is refused (503, try again) rather
+ * than decided on an old or default value. Only joining reads the flag; devices that already joined never do.
+ */
+async function loadEnrollFlag(d: Deps) {
+  try { await loadFlagOverrides({ db: d.db, config: d.config, now: () => new Date() }); } catch (err) {
+    d.log?.warn("mnet.enroll_flag_unreadable", { error: String(err).slice(0, 200) });
+    throw new HttpError(503, "mnet_unavailable", "Mnet cannot add devices right now. Try again in a moment.");
+  }
+}
+/** Whether a workspace may add devices now: the server settings and the workspace's flag. */
+export async function mnetEnrollFor(d: Deps, workspaceId: string): Promise<boolean> {
+  if (!mnetEnrollOn(d)) return false;
+  await loadEnrollFlag(d);
+  return featureOn(d, "mnetEnroll", workspaceId);
+}
+/** Refuses joining, add codes and the Devices list for a workspace that is not turned on (403). */
+export async function requireEnrollWorkspace(d: Deps, workspaceId: string) {
+  if (!(await mnetEnrollFor(d, workspaceId))) throw workspaceOff();
+}
 
 // Correlated check in the same statement as a grant transition or device read.
 // A prior SELECT alone would leave a revocation race between checking and use.
@@ -116,9 +140,13 @@ export async function eligible(d: Deps, userId: string, workspaceId: string, ses
 export async function mnetLaunchInfo(d: Deps, headers: Headers, request: z.infer<typeof mnetLaunch>): Promise<MnetLaunchInfo> {
   if (request.capability === "enroll" && !mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
+  // To enroll, only workspaces with Mnet turned on are offered (the flag as one SQL condition, from the loaded overrides).
+  const enroll = request.capability === "enroll";
+  if (enroll) await loadEnrollFlag(d);
+  const turnedOn = enroll ? flagOrgCond(organizations.id, featureWorkspaces(d, "mnetEnroll")) : undefined;
   // The session's current workspace first (the last one used), then by name.
   const rows = await d.db.select({ id: organizations.id, name: organizations.name }).from(organizations)
-    .where(liveEligibility(d, s.userId, organizations.id, s.id, undefined, request.capability === "enroll"))
+    .where(and(liveEligibility(d, s.userId, organizations.id, s.id, undefined, enroll), turnedOn))
     .orderBy(sql`CASE WHEN ${organizations.id} = ${s.activeOrganizationId ?? ""} THEN 0 ELSE 1 END`, organizations.name, organizations.id).limit(101);
   const user = await d.db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, s.userId)).get();
   return {
@@ -131,6 +159,7 @@ export async function prepareMnet(d: Deps, headers: Headers, input: Omit<z.infer
   if (request.capability === "enroll" && !mnetEnrollOn(d)) throw enrollOff();
   const s = await mnetPerson(d, headers);
   const { member } = await eligible(d, s.userId, request.workspaceId, s.id, request.capability === "enroll");
+  if (request.capability === "enroll") await requireEnrollWorkspace(d, request.workspaceId);
   const id = randomToken();
   const at = now(d).getTime();
   // Prune this person's old handoffs only. Keep recent records for diagnostics;
@@ -152,6 +181,7 @@ export async function decideMnet(d: Deps, headers: Headers, id: string, allow: b
   const row = await d.db.select().from(mnetDevices).where(and(eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId))).get();
   if (!row) throw denied();
   await eligible(d, s.userId, row.workspaceId, s.id, row.capability === "enroll");
+  if (row.capability === "enroll") await requireEnrollWorkspace(d, row.workspaceId);
   const code = randomToken();
   const changed = await d.db.update(mnetDevices).set({ status: allow ? "approved" : "declined", codeHash: allow ? await hash(code) : null }).where(and(
     eq(mnetDevices.id, id), eq(mnetDevices.userId, s.userId), eq(mnetDevices.sessionId, s.id),

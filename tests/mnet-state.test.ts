@@ -56,7 +56,7 @@ const rows = (scope = "mnet.example.test") => ctx.db.select({ generation: mnetCo
 beforeEach(async () => {
   fetched = [];
   controlDown = false;
-  ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL }, { fetch: fakeControl as typeof fetch });
+  ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL, MNET_ENROLL: "on" }, { fetch: fakeControl as typeof fetch });
 });
 
 describe("Mnet control state: reads and writes", () => {
@@ -258,7 +258,7 @@ describe("Waking Mnet control", () => {
   });
 
   it("does not wake anything when the control URL is unset", async () => {
-    ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET }, { fetch: fakeControl as typeof fetch });
+    ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_ENROLL: "on" }, { fetch: fakeControl as typeof fetch });
     const owner = new Client(ctx.app);
     await owner.signup("mnet-wake-off@example.test");
     const user = (await ctx.db.select().from(users).where(eq(users.email, "mnet-wake-off@example.test")).get())!;

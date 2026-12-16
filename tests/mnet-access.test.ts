@@ -14,7 +14,8 @@ const SECRET = "test-service-secret-".padEnd(48, "z");
 const CONTROL = "https://control.example.test";
 const PASSWORD = "a-strong-password";
 const verifier = "v".repeat(64);
-const ENV = { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL };
+// MNET_ENROLL turns the workspace flag on for every workspace; tests/mnet-workspace-flag.test.ts covers choosing workspaces.
+const ENV = { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL, MNET_ENROLL: "on" };
 
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
 let revoked: string[];
@@ -85,19 +86,21 @@ describe("Mnet: the signal that adding devices is set up", () => {
     const text = JSON.stringify(config.body);
     expect(text).not.toContain(SECRET);
     expect(text).not.toContain("control.example.test");
-    expect((await new Client(ctx.app).get("/api/config")).body.mnetEnroll).toBeUndefined();
+    expect((await new Client(ctx.app).get("/api/config")).body.mnetEnroll).toBeUndefined(); // signed out: not a public switch
     const partial: Record<string, string>[] = [
-      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET },
-      { MNET_DEVICE_BRIDGE: "on", MNET_CONTROL_URL: CONTROL },
-      { MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL },
-      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: "too-short", MNET_CONTROL_URL: CONTROL },
-      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: "http://control.example.test" },
+      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_ENROLL: "on" },
+      { MNET_DEVICE_BRIDGE: "on", MNET_CONTROL_URL: CONTROL, MNET_ENROLL: "on" },
+      { MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL, MNET_ENROLL: "on" },
+      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: "too-short", MNET_CONTROL_URL: CONTROL, MNET_ENROLL: "on" },
+      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: "http://control.example.test", MNET_ENROLL: "on" },
+      { MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL },
     ];
     for (const env of partial) {
       ctx = await makeTestApp(env, { fetch: fakeControl as typeof fetch });
       const p = await person(`mnet-signal-${++signups}@example.test`, "Sig Nal");
-      expect((await p.c.get("/api/config")).body.mnetEnroll, JSON.stringify(Object.keys(env))).toBeUndefined();
-      expect((await p.c.post("/api/mnet/add-codes", { workspaceId: p.workspaceId })).status).toBe(404);
+      expect((await p.c.get("/api/config")).body.mnetEnroll, JSON.stringify(env)).toBe(false);
+      // 404 while the server settings are incomplete; 403 when only the workspace's flag is off.
+      expect([403, 404]).toContain((await p.c.post("/api/mnet/add-codes", { workspaceId: p.workspaceId })).status);
     }
   });
 });

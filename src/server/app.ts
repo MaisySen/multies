@@ -751,9 +751,9 @@ export function createApp(deps: Deps) {
       blog: cf.blog, // R124: the blog in Sites
       navP2: cf.navP2, // R121: layout plan P2 navigation
       ...(cf.mnetDeviceBridge ? { mnetDeviceBridge: true } : {}),
-      // Mnet for Multies: adding devices works (the bridge plus the service secret and control address are set). Only the
-      // boolean is sent, never the secret or the address.
-      ...(cf.mnetDeviceBridge && deps.config.mnet?.serviceSecret && deps.config.mnet.controlUrl ? { mnetEnroll: true } : {}),
+      // Mnet for Multies: adding devices (the workspace flag, the bridge, and the service secret and control address set).
+      // The platform wide value here; a workspace's own value comes with /api/account/me. Only the boolean is sent.
+      mnetEnroll: cf.mnetEnroll,
       davSync: cf.davSync,
       // R103: Docs plus (DOCS_PLUS_R103=on).
       docsPlus: cf.docsPlus,

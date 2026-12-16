@@ -98,7 +98,7 @@ beforeEach(async () => {
     const rows = await ctx.db.select({ id: mnetEnrollments.id }).from(mnetEnrollments).where(eq(mnetEnrollments.status, "active"));
     return Response.json({ devices: rows.map((r) => ({ enrollment_id: r.id, online: true, last_seen_ms: 1_800_000_000_000, mesh_ip: "100.64.0.2" })) });
   };
-  ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL }, { fetch: fakeControl as typeof fetch });
+  ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: SECRET, MNET_CONTROL_URL: CONTROL, MNET_ENROLL: "on" }, { fetch: fakeControl as typeof fetch });
   owner = new Client(ctx.app);
   await owner.signup("mnet-enroll-owner@example.test", "Robin Owner");
   ownerId = await verified("mnet-enroll-owner@example.test");
@@ -197,7 +197,7 @@ describe("Mnet enrollment: launch and approval", () => {
   });
 
   it("turns enrolling off without the service secret while the desktop list flow keeps working", async () => {
-    ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: "too-short" }, { fetch: fakeControl as typeof fetch });
+    ctx = await makeTestApp({ MNET_DEVICE_BRIDGE: "on", MNET_SERVICE_SECRET: "too-short", MNET_ENROLL: "on" }, { fetch: fakeControl as typeof fetch });
     const off = new Client(ctx.app);
     await off.signup("mnet-off-secret@example.test");
     await verified("mnet-off-secret@example.test");
@@ -469,7 +469,7 @@ describe("Mnet enrollment: Devices page and revocation", () => {
     expect(await allowed(device)).toBe(false);
   });
 
-  it("refuses new joins without control's address, still lists and removes older devices, and never reaches the network", async () => {
+  it("refuses new joins and the Devices list without control's address, still removes older devices, and never reaches the network", async () => {
     // An enrollment made while control's address was set; then the same database restarts without the address.
     const id = await enrollWithCode(owner, "quiet");
     let reached = 0;
@@ -479,9 +479,8 @@ describe("Mnet enrollment: Devices page and revocation", () => {
     expect((await owner.login("mnet-enroll-owner@example.test")).status).toBe(200);
     expect((await owner.post("/api/mnet/add-codes", { workspaceId })).status).toBe(404);
     expect((await owner.get("/api/config")).body).toMatchObject({ mnetDeviceBridge: true });
-    expect((await owner.get("/api/config")).body.mnetEnroll).toBeUndefined();
-    const list = await owner.get(`/api/mnet/workspace-devices?workspaceId=${workspaceId}`);
-    expect(list.body.devices).toEqual([expect.objectContaining({ id, online: null })]);
+    expect((await owner.get("/api/config")).body.mnetEnroll).toBe(false);
+    expect((await owner.get(`/api/mnet/workspace-devices?workspaceId=${workspaceId}`)).status).toBe(403);
     expect((await owner.del(`/api/mnet/enrollments/${id}`)).status).toBe(200);
     expect(await allowed(id)).toBe(false);
     expect(reached).toBe(0);
