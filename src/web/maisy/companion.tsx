@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { inQuietHours, isPaused } from "@/shared/notification-centre";
-import { useNotificationSettings } from "@/web/components/notification-centre-r97";
+import { useQuery } from "@tanstack/react-query";
+import { inQuietHours, isPaused, type Delivery } from "@/shared/notification-centre";
+import { api } from "@/web/lib/api";
 import { useCallSession } from "@/web/lib/call-session-meet";
 import { openAiSidecar } from "@/web/lib/shortcut-events";
 import { mountMaisy, type AssistantState, type MaisyControl } from "./maisy.js";
@@ -9,9 +10,18 @@ import { listenForSuccess, newNotice, type Counts } from "./signals";
 
 export type CompanionProps = Counts & { prefs: MaisyPrefs };
 
+type NotificationSettingsAnswer = {
+  settings: Record<string, { inApp: boolean; push: boolean; mail?: boolean }>;
+  delivery?: Delivery;
+};
+
 function useQuietMode(manual: boolean) {
   const call = useCallSession();
-  const settings = useNotificationSettings();
+  const settings = useQuery({
+    queryKey: ["notifications", "settings-r97"] as const,
+    queryFn: () => api.get<NotificationSettingsAnswer>("/notifications/settings"),
+    staleTime: 30_000,
+  });
   const delivery = settings.data?.delivery;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -99,7 +109,7 @@ export function MaisyLauncher({ prefs, approvals, unread, panelOpen }: Companion
 
   return (
     <div ref={ref} hidden={panelOpen || inCall} data-testid="maisy-launcher"
-      className="pointer-events-none fixed right-3 z-20 h-[76px] w-[76px] sm:h-[92px] sm:w-[92px]"
-      style={{ bottom: "calc(4.5rem + var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px))" }} />
+      className="pointer-events-none fixed right-3 z-20 h-14 w-14 sm:h-[68px] sm:w-[68px]"
+      style={{ bottom: "calc(0.75rem + var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px))" }} />
   );
 }
