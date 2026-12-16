@@ -145,9 +145,12 @@ describe("Mnet enrollment: launch and approval", () => {
     const r = await service("exchange", await exchangeBody(launch, code));
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
-      enrollmentId: expect.stringMatching(/^mne_/), userId: ownerId, userName: "Robin Owner", workspaceId, workspaceName: "Acme",
+      enrollmentId: expect.stringMatching(/^enr_[0-9a-z]{16}$/), userId: ownerId, userName: "Robin Owner", workspaceId, workspaceName: "Acme",
       deviceKey: launch.deviceKey, deviceName: "Test Phone", platform: "android", role: "owner",
     });
+    // Identifiers and codes in the form Mnet control accepts.
+    for (const v of [r.body.enrollmentId, r.body.userId, r.body.workspaceId]) expect(v).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
+    expect(code).toMatch(/^[A-Za-z0-9._~-]{16,512}$/);
     expect((await service("exchange", await exchangeBody(launch, code))).status).toBe(403);
     const rows = await ctx.db.select().from(mnetEnrollments);
     expect(rows).toHaveLength(1);
@@ -236,12 +239,15 @@ describe("Mnet enrollment: service routes", () => {
     const r = await owner.post("/api/mnet/add-codes", { workspaceId });
     expect(r.status).toBe(201);
     expect(r.body).toEqual({ code: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), expiresIn: 300, url: `${ctx.deps.config.appUrl}/mnet/add?c=${r.body.code}` });
+    expect(r.body.code).toMatch(/^[A-Za-z0-9._~-]{16,512}$/);
     const stored = (await ctx.db.select().from(mnetAddCodes).get())!;
     expect(stored.codeHash).toBe(await hash(r.body.code));
     const body = { code: r.body.code, deviceKey: await hash("key e"), deviceName: "  Front Desk Phone ", platform: "android" };
     const first = await service("redeem", body);
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({ userId: ownerId, workspaceId, workspaceName: "Acme", deviceName: "Front Desk Phone", platform: "android", role: "owner" });
+    expect(Object.keys(first.body).sort()).toEqual(["deviceKey", "deviceName", "enrollmentId", "platform", "role", "userId", "userName", "workspaceId", "workspaceName"]);
+    for (const v of [first.body.enrollmentId, first.body.userId, first.body.workspaceId]) expect(v).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
     expect((await service("redeem", body)).status).toBe(403);
     expect((await service("redeem", { ...body, deviceKey: await hash("key f") })).status).toBe(403);
     const later = await addCode(owner);
@@ -279,10 +285,10 @@ describe("Mnet enrollment: service routes", () => {
   it("checks live eligibility without a browser session and refuses unknown ids", async () => {
     const id = await enrollWithCode(owner, "g");
     await ctx.db.delete((await import("@/server/db/schema")).sessions);
-    const ok = await service("check", { enrollmentIds: [id, "mne_unknown", id] });
+    const ok = await service("check", { enrollmentIds: [id, "enr_unknown", id] });
     expect(ok.body.results).toEqual([
       { id, allowed: true, userId: ownerId, userName: "Robin Owner", workspaceId, role: "owner" },
-      { id: "mne_unknown", allowed: false, userId: null, userName: null, workspaceId: null, role: null },
+      { id: "enr_unknown", allowed: false, userId: null, userName: null, workspaceId: null, role: null },
     ]);
     const states: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
       ["member disabled", () => ctx.db.update(members).set({ disabledAt: new Date() }).where(eq(members.userId, ownerId)), () => ctx.db.update(members).set({ disabledAt: null }).where(eq(members.userId, ownerId))],
@@ -308,7 +314,7 @@ describe("Mnet enrollment: service routes", () => {
 
   it("checks 200 ids in one call within the database's bound variable limit", async () => {
     const id = await enrollWithCode(owner, "many");
-    const ids = [id, ...Array.from({ length: 199 }, (_, i) => `mne_fake${i}`)];
+    const ids = [id, ...Array.from({ length: 199 }, (_, i) => `enr_fake${i}`)];
     const r = await service("check", { enrollmentIds: ids });
     expect(r.status).toBe(200);
     expect(r.body.results).toHaveLength(200);
@@ -318,7 +324,7 @@ describe("Mnet enrollment: service routes", () => {
   it("marks devices that left on the Mnet side as removed without calling control back", async () => {
     const id = await enrollWithCode(owner, "left");
     const before = calls.length;
-    expect((await service("left", { enrollmentIds: [id, "mne_unknown"] })).body).toEqual({ removed: 1 });
+    expect((await service("left", { enrollmentIds: [id, "enr_unknown"] })).body).toEqual({ removed: 1 });
     expect((await service("left", { enrollmentIds: [id] })).body).toEqual({ removed: 0 });
     expect(calls.length).toBe(before);
     expect((await ctx.db.select().from(mnetEnrollments).where(eq(mnetEnrollments.id, id)).get())!).toMatchObject({ status: "removed", removedBy: "device" });

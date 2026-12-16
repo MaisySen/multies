@@ -29,7 +29,8 @@ const MAX_LIVE_ADD_CODES = 10;
 const PRESENCE_GRACE_MS = 5 * 60_000;
 const ID_CHUNK = 50;
 
-const enrollmentId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+// The identifier form shared with Mnet control.
+const enrollmentId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 export const mnetServiceExchange = z.object({
   code: digest, verifier: mnetVerifier, workspaceId: mnetWorkspaceId, deviceKey: digest, platform: mnetPlatform,
   redirectUri: z.string().max(120), state: digest, challenge: digest,
@@ -64,7 +65,7 @@ interface Grant { userId: string; workspaceId: string; membershipId: string | nu
  * key: the later unit retires the earlier row, so the one-active-row index never collides.
  */
 async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) => SQL, how: "approval" | "add_code"): Promise<MnetEnrollmentResult> {
-  const id = newId("mne");
+  const id = newId("enr");
   const at = ms(d);
   const ok = sql`${guard} AND ${memberEligibility(g.userId, g.workspaceId, g.membershipId)}
     AND (SELECT COUNT(*) FROM mnet_enrollments cap WHERE cap.user_id = ${g.userId} AND cap.workspace_id = ${g.workspaceId}
