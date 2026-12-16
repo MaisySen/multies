@@ -187,4 +187,5 @@ export const CONFIG_NON_FLAG_KEYS: Readonly<Record<string, string>> = {
   billingEnabled: "On when the Stripe key is set.",
   meetings: "On when the video service keys are set.",
   tools: "On when the document engine and its keys are set.",
+  mnetEnroll: "On when the Mnet device bridge is on and the Mnet service secret and control address are set (adding devices, the Devices page).",
 };

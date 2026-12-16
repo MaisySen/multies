@@ -114,7 +114,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-approvals", label: "Approvals", to: "/app/approvals", icon: IconClipboardCheck, keywords: ["review", "pending"] },
   { id: "p-integrations", label: "Webhooks", to: "/app/settings/apps/webhooks", icon: IconPlug, keywords: ["integrations", "apps", "connect", "slack", "github", "zapier"] },
   { id: "p-activity", label: "Activity", to: "/app/activity", icon: IconActivity, keywords: ["log", "audit"] },
-  { id: "p-devices", label: "Devices", to: "/app/devices", icon: IconDevices, keywords: ["mnet", "add a device", "phone", "computer", "laptop", "remote access", "view screen", "online"], flag: "mnetDeviceBridge" }, // Mnet for Multies
+  { id: "p-devices", label: "Devices", to: "/app/devices", icon: IconDevices, keywords: ["mnet", "add a device", "phone", "computer", "laptop", "remote access", "view screen", "online"], flag: "mnetEnroll" }, // Mnet for Multies (adding devices set up)
   { id: "p-settings", label: "Settings", to: "/app/settings", icon: IconSettings, keywords: ["workspace", "preferences"] },
   { id: "p-settings-general", label: "General settings", to: "/app/settings/general", icon: IconSettings, keywords: ["workspace name", "logo", "time zone", "preferences"] },
   { id: "p-team", label: "Team", to: "/app/settings/team", icon: IconTeam, keywords: ["members", "people", "invite"] },

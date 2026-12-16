@@ -264,7 +264,8 @@ describe("Waking Mnet control", () => {
     const user = (await ctx.db.select().from(users).where(eq(users.email, "mnet-wake-off@example.test")).get())!;
     await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.id, user.id));
     const workspaceId = (await ctx.db.select().from(members).where(eq(members.userId, user.id)).get())!.organizationId;
-    expect((await owner.post("/api/mnet/add-codes", { workspaceId })).status).toBe(201);
+    // Adding devices is off without control's address, and nothing is woken.
+    expect((await owner.post("/api/mnet/add-codes", { workspaceId })).status).toBe(404);
     expect(fetched).toEqual([]);
   });
 });

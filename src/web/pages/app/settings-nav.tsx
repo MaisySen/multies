@@ -77,10 +77,10 @@ export function paneFor(path: string): Pane {
 }
 
 /** R59: panes tied to a server switch (chat channels, CHAT_CHANNELS) are listed only while it is on. */
-export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean; mnetDeviceBridge?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
+export function panesFor(config: { mailApps?: boolean; chatChannels?: boolean; mailArchive?: boolean; reporting?: boolean; toursR130?: boolean; teamaiTd8?: boolean; mnetEnroll?: boolean } | undefined, role?: string | null): (p: Pane) => boolean {
   return (p) =>
     (p.to !== "/app/settings/mail-apps" || !!config?.mailApps) &&
-    (p.to !== "/app/devices" || !!config?.mnetDeviceBridge) &&
+    (p.to !== "/app/devices" || !!config?.mnetEnroll) &&
     (p.to !== "/app/settings/admin" || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/sso" || isWorkspaceAdminRole(role)) &&
     (p.to !== "/app/settings/delegations" || isWorkspaceAdminRole(role) || hasWorkspacePermission(role, "security.archive.manage")) &&

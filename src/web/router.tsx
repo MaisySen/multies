@@ -141,12 +141,16 @@ function MnetBridgeGate({ children, serverDecides }: { children: ReactNode; serv
   if (!config.data?.mnetDeviceBridge && !serverDecides) return <NotFound embedded />;
   return <>{children}</>;
 }
-/** Mnet for Multies: the workspace Devices page shows only while Mnet is on, else the plain not found page (like Tools). */
+/**
+ * Mnet for Multies: the workspace Devices page (and Add a device on it) shows only while adding devices is set up
+ * (mnetEnroll: the bridge plus the service secret and control address), else the plain not found page (like Tools).
+ * The older list-only pages keep MnetBridgeGate.
+ */
 function MnetAppGate({ children }: { children: ReactNode }) {
   const config = useConfig();
   if (config.isPending) return null;
   if (config.isError && !config.data) return <div role="alert" data-testid="load-error-inline" className="p-6 text-sm text-muted">Couldn't load workspace settings. <button type="button" className="ml-2 font-medium text-fg underline" onClick={() => void config.refetch()}>Retry</button></div>;
-  if (!config.data?.mnetDeviceBridge) return <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg" data-testid="mnet-not-found"><NotFound embedded /></div>;
+  if (!config.data?.mnetEnroll) return <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg" data-testid="mnet-not-found"><NotFound embedded /></div>;
   return <>{children}</>;
 }
 const OAuthAuthorizePage = lazyPage(() => import("./pages/oauth-authorize"), "OAuthAuthorizePage");
@@ -462,7 +466,7 @@ export const router = createBrowserRouter([
       { path: "ai-control", element: page(<AiControlPage />) }, // MPLAT-32
       { path: "approvals", element: page(<ApprovalsPage />) },
       { path: "activity", element: page(<ActivityPage />) },
-      { path: "devices", element: page(<MnetAppGate><DevicesPage /></MnetAppGate>) }, // Mnet for Multies (MNET_DEVICE_BRIDGE)
+      { path: "devices", element: page(<MnetAppGate><DevicesPage /></MnetAppGate>) }, // Mnet for Multies (mnetEnroll)
       { path: "tasks", element: page(<TasksPage />) },
       { path: "tasks/:ref", element: page(<TaskPageRoute />) }, // R84
       { path: "docs", element: page(<DocsPage />) },

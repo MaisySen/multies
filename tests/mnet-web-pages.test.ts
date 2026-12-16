@@ -207,13 +207,15 @@ describe("Devices in the menu", () => {
     expect(visibleIn(SECTIONS_P2, { mnet: true }).find((s) => s.id === "workspace")!.pages.map((p) => p.label)).toContain("Devices");
     expect(isKnownPage("/app/devices")).toBe(true);
   });
-  it("lists Devices in the Settings sidebar only while Mnet is on", () => {
+  it("lists Devices in the Settings sidebar only while adding devices is set up", () => {
     const panes = SETTINGS_GROUPS.flatMap((g) => g.items);
     const devices = panes.find((p) => p.to === "/app/devices")!;
     expect(devices.label).toBe("Devices");
     expect(panes.filter(panesFor({}))).not.toContain(devices);
-    expect(panes.filter(panesFor({ mnetDeviceBridge: true }))).toContain(devices);
-    expect(PALETTE_PAGES.find((p) => p.to === "/app/devices")?.flag).toBe("mnetDeviceBridge");
+    // The list-only bridge alone is not enough: production has it on before enrolling is configured.
+    expect(panes.filter(panesFor({ mnetDeviceBridge: true } as Parameters<typeof panesFor>[0]))).not.toContain(devices);
+    expect(panes.filter(panesFor({ mnetEnroll: true }))).toContain(devices);
+    expect(PALETTE_PAGES.find((p) => p.to === "/app/devices")?.flag).toBe("mnetEnroll");
   });
 });
 

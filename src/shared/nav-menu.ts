@@ -89,7 +89,7 @@ export const SECTIONS_P1: Section[] = [
   { id: "workspace", label: "Settings", icon: "workspace", to: "/app/settings", pages: [
     { to: "/app/settings", label: "Settings", icon: "settings" },
     { to: "/app/settings/apps", label: "Connections", icon: "connections" }, // R80C
-    // Mnet for Multies: the workspace's devices, shown on the web while MNET_DEVICE_BRIDGE is on (not in the phone menu).
+    // Mnet for Multies: the workspace's devices, shown on the web while adding devices is set up (mnetEnroll; not in the phone menu).
     { to: "/app/devices", label: "Devices", icon: "devices", flag: "mnet" },
     { to: "/app/activity", label: "Activity", icon: "activity" },
     { to: "/console", label: "Operator", icon: "operator", flag: "operator" }, // OPS1: the operator console

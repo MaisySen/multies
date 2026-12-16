@@ -50,8 +50,11 @@ export const mnetCheck = z.object({ workspaceId: mnetWorkspaceId, capability: z.
 export const hash = async (s: string) => toB64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const denied = () => new HttpError(403, "mnet_denied", "Mnet access is unavailable.");
 const now = (d: Deps) => d.now();
-/** Adding devices needs the bridge and the service secret Mnet control uses to finish the join. */
-export const mnetEnrollOn = (d: Deps) => !!(d.config.mnetDeviceBridge && d.config.mnet?.serviceSecret);
+/**
+ * Adding devices needs the bridge, the service secret Mnet control uses to finish the join, and control's address
+ * (presence and removal notices). The same rule makes /api/config answer mnetEnroll for the Devices page.
+ */
+export const mnetEnrollOn = (d: Deps) => !!(d.config.mnetDeviceBridge && d.config.mnet?.serviceSecret && d.config.mnet.controlUrl);
 export const enrollOff = () => new HttpError(404, "not_found", "Adding devices with Multies is not available right now.");
 
 // Correlated check in the same statement as a grant transition or device read.
