@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { FEATURES } from "@/config";
 import { closeCommandSheet, useCommandSheetOpen } from "@/lib/command-sheet-store";
 import { commandsFor, createHandlers, searchCommands, type Command } from "@/lib/commands";
 import { useFilesAccess } from "@/lib/drive-queries";
 import { SPRINGS, useReduceMotion } from "@/lib/motion";
 import { tick } from "@/lib/haptics";
-import { nativeBlur } from "@/lib/native-modules";
 import { Icon } from "./ui";
 import { IconFrame, SpringPressable } from "./motion";
 import { colors, radius, scheme, shadow, space, TOUCH } from "@/theme";
@@ -26,30 +24,36 @@ export function CommandSheet() {
   const reduce = useReduceMotion();
   const files = useFilesAccess();
 
-  const scale = useSharedValue(0.95);
-  const ty = useSharedValue(-12);
-  const opacity = useSharedValue(0);
+  const [scale] = useState(() => new Animated.Value(0.95));
+  const [ty] = useState(() => new Animated.Value(-12));
+  const [opacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!visible) return;
     if (reduce || process.env.NODE_ENV === "test") {
-      scale.value = 1;
-      ty.value = 0;
-      opacity.value = 1;
+      scale.setValue(1);
+      ty.setValue(0);
+      opacity.setValue(1);
       return;
     }
-    scale.value = 0.95;
-    ty.value = -12;
-    opacity.value = 0;
-    opacity.value = withTiming(1, { duration: 160 });
-    scale.value = withSpring(1, SPRINGS.snappy);
-    ty.value = withSpring(0, SPRINGS.snappy);
+    scale.setValue(0.95);
+    ty.setValue(-12);
+    opacity.setValue(0);
+    const anim = Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
+      Animated.spring(scale, { toValue: 1, ...SPRINGS.snappy, useNativeDriver: true }),
+      Animated.spring(ty, { toValue: 0, ...SPRINGS.snappy, useNativeDriver: true }),
+    ]);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [visible, reduce, scale, ty, opacity]);
 
-  const cardStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: ty.value }, { scale: scale.value }],
-  }));
+  const cardStyle = {
+    opacity,
+    transform: [{ translateY: ty }, { scale }],
+  };
 
   const all = useMemo(
     () => commandsFor(["go", "app"]).filter(
@@ -64,15 +68,11 @@ export function CommandSheet() {
   }), []);
   const close = () => { setQ(""); closeCommandSheet(); };
   const run = (c: Command) => { tick(); close(); setTimeout(() => handlers[c.id]({}), 0); };
-  const B = Platform.OS === "ios" ? nativeBlur() : null;
 
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
-      {B ? (
-        <B.BlurView intensity={25} tint={scheme === "dark" ? "dark" : "light"} style={StyleSheet.absoluteFill} />
-      ) : null}
       <Pressable
-        style={[StyleSheet.absoluteFill, { backgroundColor: scheme === "dark" ? "rgba(0,0,0,0.6)" : "rgba(15,23,42,0.34)" }]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: scheme === "dark" ? "rgba(0,0,0,0.62)" : "rgba(15,23,42,0.38)" }]}
         onPress={close}
         accessibilityLabel="Close"
         accessibilityRole="button"

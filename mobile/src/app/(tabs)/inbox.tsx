@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { Alert, Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NotificationBell } from "@/components/notification-bell";
 import { AmbientAurora } from "@/components/aurora";
 import { TabSwipeHost } from "@/components/tab-swipe";
@@ -515,7 +514,7 @@ function InboxBody() {
 }
 
 function Header({ onSearch, collapsed, scrollY, selecting, canSelect, onSelect }: {
-  onSearch: () => void; collapsed?: boolean; scrollY?: import("react-native-reanimated").SharedValue<number>; selecting?: boolean; canSelect?: boolean; onSelect?: () => void;
+  onSearch: () => void; collapsed?: boolean; scrollY?: Animated.Value; selecting?: boolean; canSelect?: boolean; onSelect?: () => void;
 }) {
   const { me } = useSession();
   const insets = useSafeAreaInsets();
@@ -539,18 +538,25 @@ export function TabBar({ tabs, current, onPick }: { tabs: InboxTab[]; current: s
   const idx = Math.max(0, tabs.findIndex((t) => t.id === current));
   const innerW = Math.max(0, barW - space.sm * 2);
   const tabW = tabs.length > 0 ? innerW / tabs.length : 0;
-  const tx = useSharedValue(idx * tabW);
+  const [tx] = useState(() => new Animated.Value(idx * tabW));
 
   useEffect(() => {
     if (!tabW) return;
-    if (skip) tx.value = idx * tabW;
-    else tx.value = withSpring(idx * tabW, SPRINGS.snappy);
+    if (skip) {
+      tx.setValue(idx * tabW);
+      return;
+    }
+    const anim = Animated.spring(tx, { toValue: idx * tabW, ...SPRINGS.snappy, useNativeDriver: true });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [idx, tabW, skip, tx]);
 
-  const indicatorStyle = useAnimatedStyle(() => ({
+  const indicatorStyle = {
     width: Math.max(0, tabW - 20),
-    transform: [{ translateX: tx.value + space.sm + 10 }],
-  }));
+    transform: [{ translateX: Animated.add(tx, space.sm + 10) }],
+  };
 
   return (
     <View

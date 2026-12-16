@@ -143,23 +143,91 @@
             "DEFAULT"
           ],
           "data": [
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/mail" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/tasks" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/chat" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/docs" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/calendar" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/crm" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/leads" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/contacts" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/people" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/projects" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/spaces" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/approvals" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/app/notifications" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/invite" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/b/" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/f/" },
-            { "scheme": "https", "host": "multies.si", "pathPrefix": "/sign/" }
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/mail"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/tasks"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/chat"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/docs"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/calendar"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/crm"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/leads"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/contacts"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/people"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/projects"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/spaces"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/approvals"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/app/notifications"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/invite"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/b/"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/f/"
+            },
+            {
+              "scheme": "https",
+              "host": "multies.si",
+              "pathPrefix": "/sign/"
+            }
           ]
         },
         {
@@ -168,9 +236,15 @@
             "DEFAULT"
           ],
           "data": [
-            { "mimeType": "text/plain" },
-            { "mimeType": "text/vcard" },
-            { "mimeType": "text/x-vcard" }
+            {
+              "mimeType": "text/plain"
+            },
+            {
+              "mimeType": "text/vcard"
+            },
+            {
+              "mimeType": "text/x-vcard"
+            }
           ]
         }
       ],
@@ -266,7 +340,8 @@
           "contactsPermission": "Allow Multies to import leads from your phonebook."
         }
       ],
-      "expo-quick-actions"
+      "expo-quick-actions",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": false

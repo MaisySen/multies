@@ -28,7 +28,7 @@ function phoneCache(): CacheEntry[] {
   try {
     // Loaded lazily so the web build and tests never touch the native module (see lib/tools-files.ts for the path).
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require("../../node_modules/expo/node_modules/expo-file-system") as typeof import("../../node_modules/expo/node_modules/expo-file-system");
+    const fs = require("expo-file-system") as typeof import("expo-file-system");
     const root = fs.Paths.cache;
     return root.exists ? root.list() : [];
   } catch { return []; }

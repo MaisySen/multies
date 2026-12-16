@@ -3,9 +3,8 @@
  * Workspace AI + Meetings bento showcase, and grouped Inset Directory (no uniform tile grid).
  */
 import { Fragment, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { router } from "expo-router";
-import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, LargeTitle, Skeleton } from "@/components/ui";
 import { AmbientAurora, GlassSurface, HairlineDivider } from "@/components/aurora";

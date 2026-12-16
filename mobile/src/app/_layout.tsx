@@ -15,11 +15,10 @@ import { SAMPLE_ONLY } from "@/config";
 import { tr } from "@/i18n";
 import { colors, scheme, mode as themeMode } from "@/theme";
 import { useReduceMotion } from "@/lib/motion";
-import { LaunchCurtain } from "@/components/motion";
+import { LaunchCurtain } from "@/components/launch-curtain";
 import { HeldSendBar } from "@/components/held-send-bar";
 import { OtaProvider, recordOtaScreen } from "@/lib/ota/provider";
 import { AppErrorBoundary } from "@/components/error-boundary";
-import { nativeGestureHandler } from "@/lib/native-modules";
 import { LockScreen, PrivacyCover } from "@/components/lock-screen";
 import { LockOffer } from "@/components/lock-offer";
 import { useAppLock } from "@/lib/app-lock";
@@ -40,11 +39,8 @@ export default function RootLayout() {
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: shouldRetry, staleTime: 15_000 } },
   }));
-  // R37: gesture handler root on 1.10.0 builds (a plain View where the module is missing).
-  const GH = nativeGestureHandler();
-  const Root = GH ? GH.GestureHandlerRootView : View;
   return (
-    <Root style={{ flex: 1 }}>
+    <View style={{ flex: 1 }}>
     <SafeAreaProvider>
       <QueryClientProvider client={client}>
         <SessionProvider initialMode={SAMPLE_ONLY && process.env.EXPO_PUBLIC_AUTO_SAMPLE === "1" ? "sample" : undefined}>
@@ -57,7 +53,7 @@ export default function RootLayout() {
         </SessionProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
-    </Root>
+    </View>
   );
 }
 
@@ -79,7 +75,7 @@ function Navigator({ client }: { client: QueryClient }) {
     }
   }, [status, pathname]);
   useEffect(() => { if (pathname) recordOtaScreen(pathname); }, [pathname]);
-  useEffect(() => { SplashScreen.hideAsync().catch(() => {}); }, []);
+  useEffect(() => { if (status !== "loading") SplashScreen.hideAsync().catch(() => {}); }, [status]);
   // Never show one account's data to another session, without destroying initial hydration queries.
   const orgId = me?.organization?.id ?? null;
   const prevCacheRef = useRef<SessionCacheSnapshot>({ status, mode, orgId });
@@ -128,7 +124,7 @@ function Navigator({ client }: { client: QueryClient }) {
     <Stack screenOptions={{
       headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.fg, headerTitleStyle: { color: colors.fg },
       contentStyle: { backgroundColor: colors.bg }, headerShadowVisible: false, headerBackButtonDisplayMode: "minimal",
-      animation: reduceMotion ? "none" : "ios_from_right",
+      animation: reduceMotion ? "none" : Platform.OS === "ios" ? "default" : "ios_from_right",
     }}>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />

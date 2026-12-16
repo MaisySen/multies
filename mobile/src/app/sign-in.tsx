@@ -1,16 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, {
-  Easing,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
 import Svg, { Circle, Defs, Path, RadialGradient, Stop } from "react-native-svg";
 import { Banner, Icon, type IconName } from "@/components/ui";
 import { AmbientAurora, GlassSurface, LuminousBadge } from "@/components/aurora";
@@ -81,49 +71,56 @@ export default function SignIn() {
   const reduce = useReduceMotion();
   const skip = reduce || process.env.NODE_ENV === "test" || Platform.OS === "web";
 
-  const auraScale = useSharedValue(1);
-  const auraOpacity = useSharedValue(0.8);
+  const [auraScale] = useState(() => new Animated.Value(1));
+  const [auraOpacity] = useState(() => new Animated.Value(0.8));
 
   const stepSlide = useCallback((dir: -1 | 1) => {
     tick();
     setSlideIdx((cur) => (cur + dir + SHOWCASE_SLIDES.length) % SHOWCASE_SLIDES.length);
   }, []);
 
-  const showcasePan = Gesture.Pan()
-    .enabled(process.env.NODE_ENV !== "test")
-    .activeOffsetX([-18, 18])
-    .onEnd((e) => {
-      "worklet";
-      if (e.translationX < -24) runOnJS(stepSlide)(1);
-      else if (e.translationX > 24) runOnJS(stepSlide)(-1);
-    });
+  const stepSlideRef = useRef(stepSlide);
+  useEffect(() => {
+    stepSlideRef.current = stepSlide;
+  }, [stepSlide]);
+
+  const [showcasePan] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) =>
+        process.env.NODE_ENV !== "test" && Math.abs(g.dx) > 18 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderRelease: (_e, g) => {
+        if (g.dx < -24) stepSlideRef.current(1);
+        else if (g.dx > 24) stepSlideRef.current(-1);
+      },
+    }),
+  );
 
   const activeSlide = SHOWCASE_SLIDES[slideIdx];
 
   useEffect(() => {
     if (skip) return;
-    auraScale.value = withRepeat(
-      withSequence(
-        withTiming(1.12, { duration: 2800, easing: Easing.inOut(Easing.quad) }),
-        withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
+    const anim = Animated.loop(
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(auraScale, { toValue: 1.12, duration: 2800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+          Animated.timing(auraScale, { toValue: 1, duration: 2800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        ]),
+        Animated.sequence([
+          Animated.timing(auraOpacity, { toValue: 1, duration: 2800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+          Animated.timing(auraOpacity, { toValue: 0.65, duration: 2800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        ]),
+      ]),
     );
-    auraOpacity.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0.65, { duration: 2800, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
-    );
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [skip, auraScale, auraOpacity]);
 
-  const auraStyle = useAnimatedStyle(() => ({
-    opacity: auraOpacity.value,
-    transform: [{ scale: auraScale.value }],
-  }));
+  const auraStyle = {
+    opacity: auraOpacity,
+    transform: [{ scale: auraScale }],
+  };
 
   const go = async (mode: "signin" | "signup", which: "google" | "signin" | "signup", connection?: string) => {
     setError(null);
@@ -181,7 +178,7 @@ export default function SignIn() {
           </MotionEntrance>
 
           <MotionEntrance index={2} delay={110} offset={10} style={{ alignSelf: "stretch", marginTop: space.lg }}>
-            <GestureDetector gesture={showcasePan}>
+            <View collapsable={false} {...showcasePan.panHandlers}>
               <Pressable
                 onPress={() => stepSlide(1)}
                 accessibilityRole="button"
@@ -216,7 +213,7 @@ export default function SignIn() {
                   </View>
                 </GlassSurface>
               </Pressable>
-            </GestureDetector>
+            </View>
           </MotionEntrance>
         </View>
 

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { useQueryClient } from "@tanstack/react-query";
-import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Badge, Button, EmptyState, Field, Icon, Loading } from "@/components/ui";
 import { GlassSurface, LuminousBadge } from "@/components/aurora";
