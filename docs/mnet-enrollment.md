@@ -38,6 +38,14 @@ gives the code to Mnet control, which proves the device holds its key and calls
 binding. `/api/mnet/token` refuses an approval made to enroll, so such a code can
 never become a device-list credential.
 
+On Android any app may register the `mnet` scheme, so the Multies pages open Mnet
+there by an `intent://multies/...#Intent;scheme=mnet;package=au.fintex.mnet;end`
+link that only Mnet's own package can receive. The query (state, workspace id,
+code) is carried over exactly as the server encoded it. The add pages also give
+`S.browser_fallback_url` with the Google Play link, for a phone without Mnet. Other
+browsers keep the plain `mnet://` link. The server's return address binding is
+unchanged: the server still answers with `mnet://multies/callback`.
+
 **From Multies on a computer.** A signed in member calls
 `POST /api/mnet/add-codes` with a workspace id and gets a code that works once for
 five minutes, plus the page address `/mnet/add?c=<code>` for a QR code. Only the
@@ -83,14 +91,21 @@ JSON keys, and never set a cookie.
   Mnet side, marks them removed (`removed_by` is `device`) and answers
   `{removed: n}`. It never calls control back.
 
-A call with the right secret has its own budget of 600 a minute and is not
-counted against the per address limit, because control makes every call from one
-address. A call without the right secret is counted per address (20 a minute) and
-answered 401. Service calls skip the browser CSRF check (they refuse any Cookie
+A call with the right secret is not counted against the per address limit,
+because control makes every call from one address. It has one of two budgets.
+Joins (`exchange` and `redeem`) share 300 a minute: anyone who reaches control can
+start one, even with a made-up code, so they must never use up the 600 a minute
+that `check`, `left` and `state` share. Both ride existing rate limit scopes under
+their own keys (`app` and `api`), so production counts them in its edge rate limit
+bindings. A call without the right secret is counted per address (20 a minute) in
+the memory of the isolate that answers it, so it writes nothing to the database,
+and is answered 401. Service calls skip the browser CSRF check (they refuse any Cookie
 or Origin themselves) and do not empty the per isolate workspace caches that a
 write without a session normally empties.
 
-A refused exchange or redeem answers 403, a malformed request 400. 404 means only
+A refused exchange or redeem answers 403, a malformed request 400. A database
+failure during either answers 503 and consumes nothing, so control says "try
+again" and the same code still works. 404 means only
 that the feature is off or the secret is unset, because control reads 404 as
 "Multies cannot be reached". `check` answers each distinct id once, so control
 matches results by id, not by position. Enrollment ids look like `enr_` followed
@@ -130,8 +145,12 @@ alone.
 **Restoring a kept generation.** Stop control first. Copy the kept row to a new
 row with the same scope, generation one above the current newest, epoch one
 above the current newest epoch, a fresh 22 character `write_id`, and the same
-`writer`, `sha256`, `size` and `data`. Then start control; it reads the new head.
-Never delete the newest row of a scope, and never edit `data`.
+`writer`, `sha256`, `size` and `data`. Control seals the generation into each blob
+and refuses a blob whose sealed generation differs from the generation Multies
+reports, so start control once with `MNET_STATE_ACCEPT_GENERATION` set to the kept
+row's original generation (the one sealed inside the copied blob). Remove that
+setting again once control is ready. Never delete the newest row of a scope, and
+never edit `data`.
 
 ## Waking control
 
@@ -202,7 +221,11 @@ approvals, exchange and replay, wrong bindings, `/token` refusing an enroll
 approval, the service secret, Cookie and Origin refusal, the service budget,
 redeem with reuse and expiry, check after each kind of lost access, 200 ids in one
 check, devices that left, the Devices page permissions, an unreachable control,
-replacement of the same key and the revocation hooks. `tests/mnet-access.test.ts`
+replacement of the same key and the revocation hooks. `tests/mnet-hardening.test.ts` covers the two service budgets, 503 on a database
+failure in a join, and that a call without the secret writes nothing.
+`tests/mnet-app-links.test.ts` covers the Android intent links in Chrome, Samsung
+Internet and other Android browsers, the plain links elsewhere, and the encoding of
+state, workspace id and code. `tests/mnet-access.test.ts`
 covers the `mnetEnroll` signal, guests, the per person limit on the Allow page,
 and the hooks for the admin ban, the content report ban, the automatic
 suspension, workspace deletion and account deletion. `tests/mnet-device-bridge.test.ts`
