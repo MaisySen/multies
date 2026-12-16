@@ -53,7 +53,8 @@ const presenceSchema = z.object({
   devices: z.array(z.object({
     enrollment_id: z.string().min(1).max(128),
     online: z.boolean(),
-    last_seen_ms: z.number().int().nonnegative().max(8.64e15).optional(),
+    // Any integer: 0 (never seen) or anything outside a real date is shown as unknown, never a failed answer.
+    last_seen_ms: z.number().int().optional(),
     mesh_ip: z.string().max(64).optional(),
   })).max(20_000),
 });
@@ -74,7 +75,10 @@ export async function mnetPresence(d: Deps, workspaceId: string): Promise<Map<st
     const parsed = presenceSchema.safeParse(JSON.parse(text));
     if (!parsed.success) return null;
     const out = new Map<string, MnetPresence>();
-    for (const dev of parsed.data.devices) out.set(dev.enrollment_id, { online: dev.online, lastSeenMs: dev.last_seen_ms ? dev.last_seen_ms : null });
+    for (const dev of parsed.data.devices) {
+      const seen = dev.last_seen_ms;
+      out.set(dev.enrollment_id, { online: dev.online, lastSeenMs: seen !== undefined && seen > 0 && seen <= 8.64e15 ? seen : null });
+    }
     return out;
   } catch {
     d.log?.warn("mnet.presence_unavailable", {});

@@ -386,6 +386,19 @@ describe("Mnet enrollment: Devices page and revocation", () => {
     expect(presenceCall.auth).toBe(`Bearer ${SECRET}`);
   });
 
+  it("shows a device control has never seen as known but with no last seen time", async () => {
+    const never = await enrollWithCode(owner, "never seen");
+    const odd = await enrollWithCode(owner, "odd time");
+    presence = async () => Response.json({ devices: [
+      { enrollment_id: never, online: false, last_seen_ms: 0, mesh_ip: "" },
+      { enrollment_id: odd, online: true, last_seen_ms: -5, mesh_ip: "100.64.0.9" },
+    ] });
+    const r = await owner.get(`/api/mnet/workspace-devices?workspaceId=${workspaceId}`);
+    expect(r.status).toBe(200);
+    expect(r.body.devices.find((x: { id: string }) => x.id === never)).toMatchObject({ online: false, lastSeen: null });
+    expect(r.body.devices.find((x: { id: string }) => x.id === odd)).toMatchObject({ online: true, lastSeen: null });
+  });
+
   it("treats an older device missing from control's list as gone and keeps a fresh one", async () => {
     const old = await enrollWithCode(owner, "old");
     const fresh = await enrollWithCode(owner, "fresh");
