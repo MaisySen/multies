@@ -6,10 +6,11 @@ describe("Maisy workspace companion", () => {
   let unsubscribe: (() => void) | undefined;
   afterEach(() => { unsubscribe?.(); });
 
-  it("requires an explicit boolean opt-in and keeps sound off by default", () => {
-    for (const raw of [null, "invalid", "null", '{"enabled":"true","sound":1}']) {
-      expect(readPrefs(raw)).toEqual({ enabled: false, quiet: false, sound: false });
+  it("enables Maisy by default while keeping sound off and honoring explicit opt-out", () => {
+    for (const raw of [null, "invalid", "null", '{"enabled":"false","sound":1}']) {
+      expect(readPrefs(raw)).toEqual({ enabled: true, quiet: false, sound: false });
     }
+    expect(readPrefs('{"enabled":false}')).toEqual({ enabled: false, quiet: false, sound: false });
     expect(readPrefs('{"enabled":true,"quiet":true}')).toEqual({ enabled: true, quiet: true, sound: false });
   });
 

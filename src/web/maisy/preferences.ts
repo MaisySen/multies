@@ -1,16 +1,17 @@
 import { useSyncExternalStore } from "react";
 
-// A local, per-person and per-workspace opt-in. Only three booleans are stored.
+// A local, per-person and per-workspace preference. Maisy is enabled by default; sound stays off.
 export type MaisyPrefs = { enabled: boolean; sound: boolean; quiet: boolean };
-const off: MaisyPrefs = { enabled: false, sound: false, quiet: false };
+const defaults: MaisyPrefs = { enabled: true, sound: false, quiet: false };
 const changed = "multies:maisy-preferences";
 const inMemory = new Map<string, string>();
 
 export function readPrefs(raw: string | null): MaisyPrefs {
   try {
     const p = JSON.parse(raw ?? "null");
-    return { enabled: p?.enabled === true, sound: p?.sound === true, quiet: p?.quiet === true };
-  } catch { return off; }
+    if (!p || typeof p !== "object") return defaults;
+    return { enabled: p.enabled !== false, sound: p.sound === true, quiet: p.quiet === true };
+  } catch { return defaults; }
 }
 
 function subscribe(refresh: () => void) {
