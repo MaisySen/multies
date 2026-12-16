@@ -104,8 +104,11 @@ or Origin themselves) and do not empty the per isolate workspace caches that a
 write without a session normally empties.
 
 A refused exchange or redeem answers 403, a malformed request 400. A database
-failure during either answers 503 and consumes nothing, so control says "try
-again" and the same code still works. 404 means only
+failure during either answers 503, so control says "try again". A failure before
+or inside the join itself consumes nothing, so the same code still works. In the
+rare case that the join was stored and only the read back or the audit row
+failed, the code is used and an enrollment exists that control never registered;
+joining the same device again with a fresh code replaces that row. 404 means only
 that the feature is off or the secret is unset, because control reads 404 as
 "Multies cannot be reached". `check` answers each distinct id once, so control
 matches results by id, not by position. Enrollment ids look like `enr_` followed
