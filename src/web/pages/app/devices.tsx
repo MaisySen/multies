@@ -9,6 +9,7 @@ import { DevicesArt } from "@/web/components/illustrations";
 import { ApiError } from "@/web/lib/api";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { NotFound } from "@/web/pages/not-found";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { mnetApi, removeAndRefresh } from "@/web/lib/mnet";
 import type { MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
 import { cn } from "@/web/lib/cn";
@@ -28,7 +29,7 @@ import { AddDeviceDialog, CANT_REACH, problemText } from "./devices-add";
 export function DevicesRoute() {
   const config = useConfig();
   if (config.isPending) return null;
-  if (config.isError && !config.data) return <div role="alert" data-testid="load-error-inline" className="p-6 text-sm text-muted">Couldn't load workspace settings. <button type="button" className="ml-2 font-medium text-fg underline" onClick={() => void config.refetch()}>Retry</button></div>;
+  if (config.isError && !config.data) return <LoadFailure error={config.error} onRetry={() => config.refetch()} />;
   if (!config.data?.mnetEnroll) return <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg" data-testid="mnet-not-found"><NotFound embedded /></div>;
   return <DevicesPage />;
 }
