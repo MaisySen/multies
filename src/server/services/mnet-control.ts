@@ -82,6 +82,32 @@ export async function mnetPresence(d: Deps, workspaceId: string): Promise<Map<st
   }
 }
 
+const WAKE_MS = 5000;
+const WAKE_EVERY_MS = 60_000;
+/** When this isolate last woke control (one Deps per isolate; tests get their own). */
+const lastWake = new WeakMap<Deps, number>();
+
+/**
+ * Control's free host sleeps when idle. When someone starts adding a device, a plain GET /healthz (no secret, result
+ * ignored, redirects not followed) gets it starting while they sign in or scan. At most once a minute per isolate;
+ * there is no scheduled keep-alive anywhere. Never throws and never delays the caller's answer.
+ */
+export function wakeMnetControl(d: Deps, defer?: (p: Promise<unknown>) => void): void {
+  const base = d.config.mnetDeviceBridge ? d.config.mnet?.controlUrl : null;
+  if (!base) return;
+  const now = d.now().getTime();
+  const last = lastWake.get(d);
+  if (last !== undefined && now - last < WAKE_EVERY_MS) return;
+  lastWake.set(d, now);
+  let p: Promise<unknown>;
+  try {
+    p = d.fetch(`${base}/healthz`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(WAKE_MS) })
+      .then((res) => res.body?.cancel())
+      .catch(() => undefined);
+  } catch { return; }
+  if (defer) defer(p); else void p;
+}
+
 /** Tells control to drop these enrollments' nodes now. Best effort: failures are logged without detail and ignored. */
 export async function noticeMnetRevoked(d: Deps, ids: string[]): Promise<void> {
   const t = target(d, "/api/multies/revoked");

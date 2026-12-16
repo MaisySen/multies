@@ -10,6 +10,7 @@ import {
   createAddCode, mnetAddCodeRequest, mnetServiceExchange, mnetServiceIds, mnetServiceRedeem, removeEnrollment, serviceCheck, serviceExchange,
   serviceLeft, serviceRedeem, workspaceDevices,
 } from "../services/mnet-enroll";
+import { wakeMnetControl } from "../services/mnet-control";
 import { MNET_STATE_MAX_CHARS, MNET_STATE_SCOPE, readState, writeState } from "../services/mnet-state";
 
 // --- Mnet control's stored state (contract Addendum 2 B). The blob is opaque: never decoded, parsed or logged. ---
@@ -129,6 +130,8 @@ export function mnetRoutes() {
   r.get("/authorize", async (c) => {
     const parsed = mnetLaunch.safeParse(c.req.query());
     if (!parsed.success || Object.keys(c.req.query()).some((key) => c.req.queries(key)!.length !== 1)) throw new HttpError(400, "invalid_request", "Mnet sign in link is invalid.");
+    // Someone is adding a device: wake control's sleeping host while they sign in and allow (never delays this answer).
+    if (parsed.data.capability === "enroll") wakeMnetControl(c.var.deps, deferFor(c));
     return c.json(await mnetLaunchInfo(c.var.deps, c.req.raw.headers, parsed.data));
   });
   r.post("/authorizations", async (c) => c.json(await prepareMnet(c.var.deps, c.req.raw.headers, await body(c, mnetRequest)), 201));
@@ -198,6 +201,9 @@ export function mnetRoutes() {
     return c.json(await workspaceDevices(c.var.deps, c.req.raw.headers, parsed.data.workspaceId));
   });
   r.delete("/enrollments/:id", async (c) => c.json(await removeEnrollment(c.var.deps, c.req.raw.headers, c.req.param("id"), deferFor(c))));
-  r.post("/add-codes", async (c) => c.json(await createAddCode(c.var.deps, c.req.raw.headers, (await body(c, mnetAddCodeRequest)).workspaceId), 201));
+  r.post("/add-codes", async (c) => {
+    wakeMnetControl(c.var.deps, deferFor(c)); // the code is about to be scanned: wake control's sleeping host now
+    return c.json(await createAddCode(c.var.deps, c.req.raw.headers, (await body(c, mnetAddCodeRequest)).workspaceId), 201);
+  });
   return r;
 }
