@@ -265,7 +265,9 @@ export function createApp(deps: Deps) {
     if (write && ACCESS_WRITE.test(c.req.path)) clearAuthCache();
     await next();
     // R40 D1 reads: a write to the workspace drops its cached project counts (services/suite/tasks.ts).
-    if (write) {
+    // Mnet control's service calls (sessionless, every minute) write only Mnet rows, which nothing caches, so they
+    // must not empty every workspace's cached copy in this isolate.
+    if (write && !c.req.path.startsWith("/api/mnet/service/")) {
       forgetProjectCounts(c.var.auth?.orgId);
       // R40 deploy 3: and its cached workspace row and plan. A write with no session (a billing webhook, an
       // operator call) drops every workspace's copy in this isolate.
@@ -392,6 +394,9 @@ export function createApp(deps: Deps) {
     if (p.startsWith("/api/campaign-public/")) return next(); // R109: cookie free public pages keyed by a random token (one click unsubscribe is a form POST by design, RFC 8058)
     if (p.startsWith("/api/widget/")) return next(); // R119: the website chat is public and cookie free (origin checked per key)
     if (p.startsWith("/api/scim/") || p.startsWith("/api/sso/saml/")) return next(); // SCIM 2.0 Bearer API & SAML HTTP-POST ACS
+    // Mnet control, server to server with the service secret: routes/mnet.ts refuses any Cookie or Origin there, and
+    // the stored control state is a text/plain body.
+    if (p.startsWith("/api/mnet/service/")) return next();
     if (p.startsWith("/api/inbound/") || p.startsWith("/api/webhooks/") || p.startsWith("/api/connections/webhooks/") || p.startsWith("/api/auth-hooks/") || p.startsWith("/api/v1/") || p.startsWith("/api/import-runner/") || p.startsWith("/api/hooks/in/") || p.startsWith("/api/hooks/agent-runs/") || isOAuthPublic(p)) return next();
     return csrfGuard(c, next);
   });
