@@ -109,7 +109,7 @@ export function MaisyLauncher({ prefs, approvals, unread, panelOpen }: Companion
 
   return (
     <div ref={ref} hidden={panelOpen || inCall} data-testid="maisy-launcher"
-      className="pointer-events-none fixed right-3 z-20 h-14 w-14 sm:h-[68px] sm:w-[68px]"
+      className="pointer-events-none fixed right-3 z-10 h-14 w-14 sm:h-[68px] sm:w-[68px]"
       style={{ bottom: "calc(0.75rem + var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px))" }} />
   );
 }
