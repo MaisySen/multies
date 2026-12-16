@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
@@ -5,6 +6,7 @@ import { signUpAs } from "./console-kit";
 import { hash } from "@/server/services/mnet";
 import { invalidateFlagOverrides, FLAG_MEMO_MS } from "@/server/services/console/flags";
 import { members, users } from "@/server/db/schema";
+import { mergeConfigFlags } from "@/web/lib/queries";
 
 // Mnet for chosen workspaces: the workspace scoped flag "mnetEnroll" (off by default, turned on per workspace in the
 // operator console). Joining needs it; devices that already joined never depend on it.
@@ -72,6 +74,13 @@ describe("Mnet for chosen workspaces", () => {
     expect((await other.c.get(launchQuery(await phone("other")))).body.workspaces).toEqual([]);
     expect((await other.c.post("/api/mnet/add-codes", { workspaceId: other.workspaceId })).status).toBe(403);
     expect((await other.c.get("/api/account/me")).body.flags?.mnetEnroll).toBeUndefined();
+    // What the web app shows: the public config (off for everyone) merged with each person's own flags.
+    const shown = async (c: Client) => {
+      const me = (await c.get("/api/account/me")).body;
+      return (mergeConfigFlags((await c.get("/api/config")).body, me.flags, me.workspaceFlags) as unknown as Record<string, unknown>).mnetEnroll;
+    };
+    expect(await shown(pilot.c)).toBe(true);
+    expect(await shown(other.c)).toBe(false);
   });
 
   it("offers only turned on workspaces to a person in several, and says so when there are none", async () => {
@@ -115,6 +124,28 @@ describe("Mnet for chosen workspaces", () => {
     // The older desktop list flow does not use the flag.
     const desktop = { redirectUri: "http://127.0.0.1:32145/mnet/callback", deviceKey: await hash("desk"), challenge: await hash(verifier), state: await hash("desk state"), platform: "linux", workspaceId: pilot.workspaceId };
     expect((await pilot.c.post("/api/mnet/authorizations", desktop)).status).toBe(201);
+  });
+
+  it("ends every device of one workspace with the operator statement in the docs, and no other", async () => {
+    const doc = readFileSync("docs/mnet-enrollment.md", "utf8");
+    const statement = /--command "(UPDATE mnet_enrollments [^"]+)"/.exec(doc)?.[1];
+    expect(statement).toBeDefined();
+    const ended = await person("mnet-flag-ended@example.test", "Eve Ended", "Ended Team");
+    const kept = await person("mnet-flag-kept@example.test", "Kim Kept", "Kept Team");
+    const join = async (p: typeof ended, seed: string) => {
+      await setFlag(p.workspaceId, true);
+      const code = (await p.c.post("/api/mnet/add-codes", { workspaceId: p.workspaceId })).body.code as string;
+      return (await service("redeem", { code, deviceKey: await hash(`key ${seed}`), deviceName: "Phone", platform: "android" })).body.enrollmentId as string;
+    };
+    const gone = [await join(ended, "ended one"), await join(ended, "ended two")];
+    const stays = await join(kept, "kept one");
+    expect((await ended.c.get(`/api/mnet/workspace-devices?workspaceId=${ended.workspaceId}`)).body.devices).toHaveLength(2);
+
+    await ctx.db.run(sql.raw(statement!.replace("<workspace id>", ended.workspaceId)));
+
+    const results = (await service("check", { enrollmentIds: [...gone, stays] })).body.results as { allowed: boolean }[];
+    expect(results.map((r) => r.allowed)).toEqual([false, false, true]);
+    expect((await ended.c.get(`/api/mnet/workspace-devices?workspaceId=${ended.workspaceId}`)).body.devices).toEqual([]);
   });
 
   it("refuses joins when the flag cannot be read, and leaves devices that joined alone", async () => {

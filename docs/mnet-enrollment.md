@@ -191,9 +191,11 @@ The server checks the flag, not only the pages. For a workspace that is off, the
 Allow page offers no such workspace (a person with none sees "This account isn't in a
 workspace that can use Mnet."), and preparing or allowing an enroll approval, making
 an add code, `service/exchange`, `service/redeem` and the Devices list all answer
-403. The flag is read from the operator overrides (each isolate keeps them for 60
-seconds). If they cannot be read, joining answers 503 and nothing is decided on an
-old value.
+403 with the error code `mnet_workspace_off` and the sentence "Mnet is not turned on
+for this workspace." The flag is read from the operator overrides (each isolate
+keeps them for 60 seconds). If they cannot be read, joining answers 503 with the
+error code `mnet_unavailable` and nothing is decided on an old value. Control shows
+the sentence for the first and says "try again" for the second.
 
 Devices that already joined never depend on the flag: `service/check`, `left`, the
 stored state and removing a device do not read it. Turning a workspace off stops
@@ -268,8 +270,10 @@ No detail from control reaches a person.
 
 `tests/mnet-migration-upgrade.test.ts` covers the upgrade from the live release.
 `tests/mnet-workspace-flag.test.ts` covers Mnet for chosen workspaces: off by default, on for
-one workspace only, turned off again with joined devices kept, an unreadable flag, and
-that only operators can change it.
+one workspace only (also as the web app merges the flags), turned off again with joined
+devices kept, an unreadable flag, that only operators can change it, the suggested
+workspace on the Allow page, and the statement above that ends a workspace's devices
+(it runs the exact text from this page).
 `tests/mnet-state.test.ts` covers the stored state (claims, retries, superseded
 and conflicting writes, 20 concurrent writes with one winner, `state_missing`,
 the scope limit, the size limit, checksums, pruning, rows written per write) and
