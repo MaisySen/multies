@@ -25,6 +25,17 @@ holds a Multies credential.
   switch alone, because production has the bridge on for the older desktop list.
 - Both names count toward the Worker's limit of 128 text bindings.
 
+## Database
+
+Migration `0214_mnet_enrollment` adds the columns `capability` (default `list`) and
+`device_name` to `mnet_devices` and the tables `mnet_enrollments` and
+`mnet_add_codes`. Migration `0215_mnet_control_state` adds the table
+`mnet_control_state`. They follow the live release's `0209` to `0213`. Both only
+add tables, indexes and columns (a new column is nullable or has a default), so the
+release that is running keeps working once they are applied and before the new code
+is live. `tests/mnet-migration-upgrade.test.ts` upgrades a database with that
+release's data in it and checks this.
+
 ## Two ways in
 
 **From the phone.** The app opens `/mnet/authorize` with `platform=android`,
@@ -216,6 +227,7 @@ No detail from control reaches a person.
 
 ## Tests
 
+`tests/mnet-migration-upgrade.test.ts` covers the upgrade from the live release.
 `tests/mnet-state.test.ts` covers the stored state (claims, retries, superseded
 and conflicting writes, 20 concurrent writes with one winner, `state_missing`,
 the scope limit, the size limit, checksums, pruning, rows written per write) and
@@ -233,3 +245,77 @@ covers the `mnetEnroll` signal, guests, the per person limit on the Allow page,
 and the hooks for the admin ban, the content report ban, the automatic
 suspension, workspace deletion and account deletion. `tests/mnet-device-bridge.test.ts`
 still covers the desktop list flow unchanged.
+
+## Release
+
+Mnet is released on top of the branch production runs. Use the hand deploy in
+`docs/runbooks/deploy.md`, staging first, then production. The order matters:
+migrations first, then the two settings, then the code. Each step leaves the site
+working on its own.
+
+1. Build the exact commit from a clean checkout:
+
+   ```bash
+   git worktree add /tmp/mm-deploy <commit>
+   cd /tmp/mm-deploy && npm ci
+   export RELEASE=$(git rev-parse --short=12 HEAD)
+   RELEASE=$RELEASE npm run build:web
+   RELEASE=$RELEASE npm run build:worker
+   ```
+
+2. Apply the migrations. They only add, so the running code is not affected:
+
+   ```bash
+   npx wrangler d1 migrations list mymail-staging --remote --env staging   # shows 0214 and 0215 as pending
+   npx wrangler d1 migrations apply mymail-staging --remote --env staging
+   ```
+
+3. Set the two settings as secrets (wrangler asks for each value; nothing goes into
+   the shell history). The running code ignores them. Use the same random secret
+   (at least 32 characters) as control's `MNET_MULTIES_SECRET`:
+
+   ```bash
+   npx wrangler secret put MNET_SERVICE_SECRET --env staging
+   npx wrangler secret put MNET_CONTROL_URL --env staging
+   ```
+
+4. Deploy the code and smoke test it:
+
+   ```bash
+   npx wrangler deploy --env staging --var RELEASE:$RELEASE
+   scripts/smoke.sh https://mymail-staging.mymail-app.workers.dev "$RELEASE"
+   ```
+
+5. Production, the same steps against the production database and worker:
+
+   ```bash
+   npx wrangler d1 migrations apply mymail-au --remote
+   npx wrangler secret put MNET_SERVICE_SECRET --env=""
+   npx wrangler secret put MNET_CONTROL_URL --env=""
+   npx wrangler deploy --env="" --var RELEASE:$RELEASE
+   scripts/smoke.sh https://mymail.mymail-app.workers.dev "$RELEASE"
+   ```
+
+**Check that it worked.**
+
+- `npx wrangler d1 migrations list mymail-au --remote` shows nothing left to apply.
+- `curl -s https://multies.si/version.json` shows `"release"` equal to `$RELEASE`.
+- `curl -s -o /dev/null -w "%{http_code}\n" -X POST https://multies.si/api/mnet/service/check -H "content-type: application/json" -d '{"enrollmentIds":[]}'`
+  answers 401. A 404 means the secret is not set or is shorter than 32 characters.
+- Signed in, `/api/config` answers `"mnetEnroll": true` and Devices shows in the menu.
+- Control's `GET /api/multies/config` answers `"enabled": true`, and adding a device
+  from the Devices page works on a phone.
+
+**Switch Mnet enrollment off again, without a rollback.** Delete the settings:
+
+```bash
+npx wrangler secret delete MNET_SERVICE_SECRET --env=""
+npx wrangler secret delete MNET_CONTROL_URL --env=""
+```
+
+The service routes then answer 404, `mnetEnroll` disappears, Devices and Add a
+device are hidden, and no new device can join. Control reads 404 as "Multies cannot
+be reached" and pauses Multies-enrolled devices after 15 minutes. The desktop device
+list keeps working. The new tables stay; they are harmless. Turning the whole bridge
+off as well means removing `MNET_DEVICE_BRIDGE` from `FEATURES` in `wrangler.toml`
+and deploying.
