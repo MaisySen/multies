@@ -209,7 +209,9 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect(sent[4].body.enrollments).toEqual([{ id: pc, sharing: (await check(pc)).sharing }]);
       const logged = await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.action, "mnet.grant_changed"), eq(auditLogs.targetId, pc)));
       expect(logged).toHaveLength(5);
-      expect(JSON.stringify(logged.map((l) => l.metadata))).not.toMatch(/Sam|Bidur/);
+      // Owners and admins read the audit log: it says that who can use the device changed, never who, what or how much.
+      expect(logged.map((l) => JSON.parse(l.metadata!))).toEqual(Array(5).fill({ via: "multies" }));
+      for (const l of logged) expect(JSON.stringify(l)).not.toMatch(new RegExp(`${sam.id}|${phone}|person|everyone|"see"|"view"|"control"`));
     });
 
     it("refuses a target that cannot have access", async () => {

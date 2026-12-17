@@ -413,9 +413,11 @@ control's check about once a minute, which uses the same live rules.
 `mnet.enrollment_created`, `mnet.enrollment_removed`, `mnet.enrollment_left`,
 `mnet.enrollments_ended`, `mnet.add_code_created`, `mnet.grant_changed`,
 `mnet.device_renamed`, `mnet.always_stopped`, `mnet.device_confirmed` and
-`mnet.policy_changed`. They carry ids, the platform, levels and how the device joined,
-never a person's or a device's name. Owners and admins can read the audit log, so they
-can see there that someone changed who may use a device. They never carry codes, verifiers, secrets or return
+`mnet.policy_changed`. They carry ids, the platform and how the device joined, never a
+person's or a device's name. Owners and admins can read the audit log and may not learn
+whom a teammate shares with, so `mnet.grant_changed` carries only the device's
+enrollment id and whether it was done in Multies or at the device: not who the access
+is for, nor the kind or level. They never carry codes, verifiers, secrets or return
 addresses.
 
 ## Calls to control

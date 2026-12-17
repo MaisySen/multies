@@ -179,7 +179,8 @@ export async function changeGrant(d: Deps, who: Owner, g: { kind: MnetGrantKind;
     throw invalid(g.kind === "person" ? "Choose someone else in this workspace." : "Choose another of your own devices in this workspace.");
   }
   if (before !== g.level) {
-    await record(d, who, "mnet.grant_changed", { kind: g.kind, targetId: g.targetId, level: g.level, before });
+    // Owners and admins read the audit log, and may not learn whom a teammate shares with: only that it changed.
+    await record(d, who, "mnet.grant_changed", {});
     await later(pushSharing(d, { ids: [who.id] }), defer);
   }
   return ownSharing(row, at);
