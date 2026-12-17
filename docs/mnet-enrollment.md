@@ -137,8 +137,8 @@ Joins (`exchange` and `redeem`) share 300 a minute: anyone who reaches control c
 start one, even with a made-up code, so they must never use up the 600 a minute
 that `check`, `left` and `state` share. Devices acting for themselves
 (`service/device`) have a third budget of 300 a minute, so however much they ask, the
-minute check and joins go on. One workspace's devices may use 120 of them, counted in
-the isolate that answers. All ride existing rate limit scopes under their own keys (`app` and `api`), so production counts them in its edge rate limit
+minute check and joins go on. One workspace's devices may use 180 of them, counted in
+the isolate that answers; control itself allows a workspace 120 a minute and 45 at once. All ride existing rate limit scopes under their own keys (`app` and `api`), so production counts them in its edge rate limit
 bindings. A call without the right secret is counted per address (20 a minute) in
 the memory of the isolate that answers it, so it writes nothing to the database,
 and is answered 401. Service calls skip the browser CSRF check (they refuse any Cookie
@@ -274,7 +274,10 @@ allowed to do this; 400 a malformed op or a target that cannot have access; 409
 In `always`, a person needs an `until` at most 90 days away. The end of that day is
 accepted wherever the device is, so up to 91 days and 2 hours from now. Entries whose
 time is over are dropped. `session_level` and `session_end` for a session the device
-did not report change nothing and answer 200, so a retry is always safe.
+did not report change nothing and answer 200, so a retry is always safe. The viewer of a
+`session_start` may have been removed or have left since, up to 90 days ago, so that a
+visit which ended that way is not missing from the history. It must have been in the same
+workspace.
 
 The view is `{device, grants, people, devices, policy, alwaysStop, history,
 notices}`. Multies knows a device's key only as `deviceKey`, the SHA-256 of it, so

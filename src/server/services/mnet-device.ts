@@ -13,7 +13,7 @@ import {
   shapeSharing, sharingColumns, unconfirmed, type Defer, type Owner, type RawSession, type SharingRow,
 } from "./mnet-sharing";
 import { notify } from "./suite/notify";
-import { MNET_FORMER_MEMBER, MNET_MAX_GRANTS, type MnetDeviceView, type MnetNotice, type MnetPlatform, type MnetViewSession } from "@/shared/mnet";
+import { MNET_FORMER_MEMBER, MNET_HISTORY_DAYS, MNET_MAX_GRANTS, type MnetDeviceView, type MnetNotice, type MnetPlatform, type MnetViewSession } from "@/shared/mnet";
 
 /**
  * POST /api/mnet/service/device: one device acting for itself, through Mnet control and with the device's own
@@ -103,9 +103,10 @@ export async function deviceView(d: Deps, id: string, fresh = true): Promise<Mne
 
 /**
  * One workspace's share of the 300 device calls a minute (routes/mnet.ts), so its devices can never use up everyone's.
+ * Control already allows a workspace 120 a minute and 45 more at once, so this only meets a control that does not.
  * Counted in this isolate: control calls from one place, and the shared 300 is the hard limit.
  */
-export const MNET_WORKSPACE_CALLS = 120;
+export const MNET_WORKSPACE_CALLS = 180;
 const workspaceCalls = new WeakMap<Deps, RateLimiter>();
 
 export async function serviceDevice(d: Deps, p: MnetDeviceOp, defer?: Defer): Promise<MnetDeviceView> {
@@ -184,10 +185,13 @@ async function startSession(d: Deps, who: Owner, p: Extract<MnetDeviceOp, { op: 
   const quiet = who.unconfirmed && unattended
     ? sql`CASE WHEN EXISTS (SELECT 1 FROM mnet_sessions WHERE ${onMyDevice(who)} AND started_at > ${at - DAY} AND unattended = 1) THEN ${at} END` : sql`NULL`;
   const id = `${who.id}.${p.sessionId}`;
-  // The viewer may have been removed since (reports wait on the device while it is offline), but it was in this workspace.
+  // The viewer may have been removed or have left since (that ends its session, and reports wait while a device is
+  // offline): the visit still belongs in the owner's history. It has to have been in this workspace, within the time
+  // history is kept.
   const added = await d.db.all<{ quiet: number | null }>(sql`INSERT INTO mnet_sessions (id, workspace_id, host_enrollment_id, host_user_id, host_key, session_id, viewer_enrollment_id, viewer_user_id, viewer_name, level, unattended, started_at, seen_at)
     SELECT ${id}, hd.workspace_id, hd.id, hd.user_id, hd.device_key, ${p.sessionId}, vd.id, vd.user_id, vu.name, ${p.level}, ${unattended}, ${at}, ${quiet}
     FROM mnet_enrollments hd JOIN mnet_enrollments vd ON vd.id = ${p.viewerEnrollmentId} AND vd.workspace_id = hd.workspace_id AND vd.id <> hd.id
+        AND (vd.status = 'active' OR vd.removed_at > ${at - MNET_HISTORY_DAYS * DAY})
       JOIN users vu ON vu.id = vd.user_id
     WHERE hd.id = ${who.id} AND ${who.ok} AND NOT ${known} AND ${room}
     ON CONFLICT (id) DO NOTHING RETURNING seen_at AS "quiet"`);

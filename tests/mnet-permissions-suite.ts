@@ -521,6 +521,41 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect((await device(phone, "seen", { sessions: ["shared-id"], joins: [] })).body.notices).toEqual([]);
     });
 
+    it("takes a late report about a viewer that was removed or left since, but never one from another workspace", async () => {
+      const { pc } = await twoDevices();
+      const report = async (viewer: string, sessionId: string) => {
+        const started = await device(pc, "session_start", { sessionId, viewerEnrollmentId: viewer, level: "control", unattended: true });
+        if (started.status !== 200) return started.status;
+        const ended = await device(pc, "session_end", { sessionId, endedBy: "permission" });
+        expect(ended.status).toBe(200);
+        return ended.body.history!.find((h) => h.id === sessionId);
+      };
+      const visit = (viewerDevice: string) => expect.objectContaining({ viewer: "Sam", viewerDevice, level: "control", unattended: true, endedBy: "permission" });
+      const removed = await enroll(sam, "Sam's phone");
+      await maya.c.call("DELETE", `/api/mnet/enrollments/${removed}`);
+      expect(await report(removed, "after-removal")).toEqual(visit("Sam's phone"));
+      const left = await enroll(sam, "Sam's tablet");
+      await service("left", { enrollmentIds: [left] });
+      expect(await report(left, "after-leaving")).toEqual(visit("Sam's tablet"));
+      // Sam's membership ends: his devices end with it, and the visit is still in the owner's history and notices.
+      const member = await enroll(sam, "Sam's laptop");
+      await ctx.db.delete(notifications);
+      await endMnetEnrollments(ctx.deps, { userId: sam.id, workspaceId: ws }, "member_removed");
+      const row = (await ctx.db.select().from(members).where(and(eq(members.userId, sam.id), eq(members.organizationId, ws))).get())!;
+      await ctx.db.delete(members).where(eq(members.id, row.id));
+      expect(await report(member, "after-membership")).toEqual(visit("Sam's laptop"));
+      await ctx.db.insert(members).values(row);
+      expect((await ctx.db.select().from(notifications)).map((n) => n.title)).toEqual(["Sam opened Bidur's PC without asking"]);
+      // Gone for longer than history is kept: not a late report any more.
+      await ctx.db.run(sql`UPDATE mnet_enrollments SET removed_at = ${ctx.deps.now().getTime() - 91 * DAY} WHERE id = ${left}`);
+      expect(await report(left, "long-gone")).toBe(400);
+      // Another workspace's device, active or removed.
+      const elsewhere = await enroll(stranger, "Elsewhere PC", { workspaceId: strangerWs });
+      expect(await report(elsewhere, "elsewhere")).toBe(400);
+      await stranger.c.call("DELETE", `/api/mnet/enrollments/${elsewhere}`);
+      expect(await report(elsewhere, "elsewhere-removed")).toBe(400);
+    });
+
     it("stops a device that reports without end", async () => {
       const { phone, pc } = await twoDevices();
       const at = ctx.deps.now().getTime() - 60_000;
@@ -710,9 +745,10 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
     it("gives one workspace's devices at most their share, so the others' go on", async () => {
       const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
       const other = await enroll(stranger, "Elsewhere PC", { workspaceId: strangerWs });
-      let refused = 0;
-      for (let i = 0; i < 130; i++) if ((await device(pc, "get")).status === 429) refused++;
-      expect(refused).toBe(10);
+      // Control lets one workspace's devices make 120 calls a minute and 45 more at once: none of those is refused here.
+      let answered = 0;
+      for (let i = 0; i < 190; i++) if ((await device(pc, "get")).status === 200) answered++;
+      expect(answered).toBe(180);
       expect((await device(other, "get")).status).toBe(200);
       expect((await check(pc)).allowed).toBe(true);
     });
