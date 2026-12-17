@@ -3,11 +3,11 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import Database from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import { openD1 } from "./d1";
 import { applyMigrations, migrate, migrationDriver } from "@/server/db";
 import { MIGRATIONS } from "@/server/db/migrations.generated";
-import { openSqlite } from "@/server/db/node";
 
 // Migration 0216 the way a release applies it: `wrangler d1 migrations apply` reading the .sql files, on wrangler's
 // local database (no account, nothing leaves this computer). Then the written repair steps, word for word from
@@ -77,11 +77,14 @@ describe("migration 0216 through wrangler", () => {
 
   it(`the written repair steps bring back a database left after any of its ${statements.length} statements`, async () => {
     expect(steps).toHaveLength(12);
+    const base = new Database(":memory:");
+    await applyMigrations(migrationDriver(base), MIGRATIONS.filter((m) => m.name !== NAME));
+    await migrationDriver(base).atomic(SEED.split("\n"));
+    const image = base.serialize();
     for (let done = 1; done <= statements.length; done++) {
-      const db = openSqlite(":memory:");
-      const driver = migrationDriver((db as unknown as { $client: unknown }).$client);
-      await applyMigrations(driver, MIGRATIONS.filter((m) => m.name !== NAME));
-      for (const s of SEED.split("\n")) await driver.atomic([s]);
+      const db = new Database(image); // a copy for each place it could stop
+      db.pragma("foreign_keys = ON");
+      const driver = migrationDriver(db);
       for (const s of statements.slice(0, done)) await driver.atomic([s]);
       const there = new Set((await driver.all(columns)).map((r) => r.name));
       for (const s of steps) {
@@ -90,7 +93,7 @@ describe("migration 0216 through wrangler", () => {
       }
       expect(await applyMigrations(driver), `after ${done}`).toEqual([`${NAME}.sql`]);
       expect(await driver.all("SELECT enrollment_id, workspace_id, kind, target_id, level FROM mnet_grants")).toEqual(AFTER);
-      (db as unknown as { $client: { close(): void } }).$client.close();
+      db.close();
     }
   }, 120_000);
 
