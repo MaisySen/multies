@@ -79,6 +79,13 @@ describe("Mnet permissions: export and deletion", () => {
     expect(JSON.stringify(sams.devicesYouOpened)).not.toMatch(new RegExp(`Bidur|${bidur.id}|${pc}`));
   });
 
+  it("exports what a device that left by itself keeps for when it comes back", async () => {
+    expect((await raw("left", { enrollmentIds: [pc] })).status).toBe(200);
+    const kept = (await personalData(ctx.deps, bidur.id)).mnet.whoCanUseThem as { enrollment_id: string; kind: string }[];
+    expect(kept.map((g) => [g.enrollment_id, g.kind]).sort()).toEqual([[pc, "mine"], [pc, "person"]]);
+    expect((await exported(bidur, "owner"))("mnet_grants")).toHaveLength(2);
+  });
+
   it("deletes a person's devices, grants and history with them, and their name from others' history", async () => {
     await raw("device", { enrollmentId: samPhone, op: "session_start", sessionId: "s2", viewerEnrollmentId: pc, level: "view", unattended: false });
     await beforeUserDelete(ctx.deps, sam.id);

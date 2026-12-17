@@ -63,7 +63,8 @@ interface Grant { userId: string; workspaceId: string; membershipId: string | nu
  *
  * The same key joining again for the same person is the same device: what it shares, what is shared with it, its place
  * among the person's devices, whether it was confirmed and its counters move to the new row (the device ignores a lower
- * rev). For another person nothing moves. A device that is new here starts with the defaults.
+ * rev). So does what it shares when it comes back after leaving by itself (what others shared with it ended when it
+ * left). For another person nothing moves. A device that is new here, or that a person removed, starts with the defaults.
  */
 async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) => SQL, how: "approval" | "add_code", defer?: Defer): Promise<MnetEnrollmentResult> {
   const id = newId("enr");
@@ -79,6 +80,8 @@ async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) =>
   const taken = sql`SELECT od.id FROM mnet_enrollments od WHERE od.workspace_id = ${g.workspaceId} AND od.device_key = ${g.deviceKey} AND od.user_id <> ${g.userId}
     AND od.status = 'removed' AND od.removed_by = 'replaced' AND od.removed_at = ${at}`;
   const alone = sql`NOT EXISTS (SELECT 1 FROM mnet_enrollments oa WHERE oa.user_id = ${g.userId} AND oa.workspace_id = ${g.workspaceId} AND oa.status = 'active')`;
+  // Its last row, when it left by itself through the same membership: it kept what it shared, which comes back with it.
+  const cameBack = sql`(SELECT CASE WHEN od.removed_by = 'device' AND od.membership_id = ${g.membershipId} THEN od.id END ${earlier} ORDER BY od.created_at DESC, od.id DESC LIMIT 1)`;
   try {
     await atomically(d.db, [
       sql`UPDATE mnet_enrollments SET status = 'removed', removed_at = ${at}, removed_by = 'replaced'
@@ -91,15 +94,18 @@ async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) =>
       sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id <> ${id} AND ${joined}
         AND id IN (SELECT enrollment_id FROM mnet_grants WHERE kind = 'device' AND target_id IN (SELECT od.id ${retired}))`,
       sql`UPDATE mnet_grants SET target_id = ${id} WHERE kind = 'device' AND target_id IN (SELECT od.id ${retired}) AND ${joined}`,
-      sql`UPDATE mnet_grants SET enrollment_id = ${id} WHERE enrollment_id IN (SELECT od.id ${retired}) AND ${joined}`,
+      sql`UPDATE mnet_grants SET enrollment_id = ${id} WHERE (enrollment_id IN (SELECT od.id ${retired}) OR enrollment_id = ${cameBack}) AND ${joined}`,
       sql`DELETE FROM mnet_grants WHERE ${joined} AND (enrollment_id IN (${taken}) OR (kind = 'device' AND target_id IN (${taken})))`,
-      // The defaults, unless the device moved with its own choices (an owner may have taken every grant away).
+      // The defaults, unless the device came back with its own choices: an owner may have taken every grant away, which
+      // a rev above the first one says. Every change raises it; a device that is new here, or that a person removed,
+      // starts anew.
       sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at)
         SELECT 'mgr_' || lower(hex(randomblob(8))), ${id}, ${g.workspaceId}, st.kind, '', st.level, ${at}, ${at}
         FROM (SELECT 'mine' AS kind, 'control' AS level UNION ALL SELECT 'everyone', 'see'
           WHERE EXISTS (SELECT 1 FROM mnet_policies po WHERE po.workspace_id = ${g.workspaceId} AND po.fresh = 'see')) st
         WHERE ${joined} AND NOT EXISTS (SELECT 1 FROM mnet_grants eg WHERE eg.enrollment_id = ${id})
-          AND NOT EXISTS (SELECT 1 ${retired} AND od.sharing_rev > 1)`,
+          AND NOT EXISTS (SELECT 1 ${retired} AND od.sharing_rev > 1)
+          AND NOT EXISTS (SELECT 1 FROM mnet_enrollments lr WHERE lr.id = ${cameBack} AND lr.sharing_rev > 1)`,
       consume(id),
     ]);
   } catch (err) {

@@ -180,6 +180,80 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect(fresh.rev).toBeGreaterThan(before);
     });
 
+    it("never gives back what an owner took away when the device leaves by itself and returns, however often", async () => {
+      await maya.c.call("PUT", `/api/mnet/policy?workspaceId=${ws}`, { alwaysAllowed: true, fresh: "see" });
+      const back = () => enroll(bidur, "Bidur's PC", { platform: "windows" });
+      const leave = (id: string) => service("left", { enrollmentIds: [id] });
+      const grants = async (id: string) => pairs((await check(id)).sharing);
+      let pc = await back();
+      await grant(bidur, pc, "mine", "", "none");
+      await grant(bidur, pc, "everyone", "", "none");
+      for (let i = 0; i < 3; i++) {
+        await leave(pc);
+        pc = await back();
+        expect(await grants(pc), `return ${i + 1}`).toEqual([]);
+      }
+      // Replaced while it holds nothing, then left: still the same device.
+      pc = await back();
+      await leave(pc);
+      pc = await back();
+      expect(await grants(pc)).toEqual([]);
+      // Removed by a person: it starts anew, and goes on as a device nobody changed.
+      await bidur.c.call("DELETE", `/api/mnet/enrollments/${pc}`);
+      pc = await back();
+      expect(await grants(pc)).toEqual(["mine::control", "everyone::see"]);
+      await leave(pc);
+      expect(await grants(await back())).toEqual(["mine::control", "everyone::see"]);
+    });
+
+    it("brings back what its owner chose when the device leaves by itself and returns, and counts none of it while it is away", async () => {
+      const back = () => enroll(bidur, "Bidur's PC", { platform: "windows" });
+      const leave = (id: string) => service("left", { enrollmentIds: [id] });
+      let pc = await back();
+      await grant(bidur, pc, "person", sam.id, "view");
+      await grant(bidur, pc, "mine", "", "none");
+      await grant(bidur, pc, "person", maya.id, "control");
+      const before = (await check(pc)).sharing!;
+      await leave(pc);
+      expect((await check(pc)).allowed).toBe(false);
+      expect((await listed(sam)).map((x) => x.id)).not.toContain(pc);
+      pc = await back();
+      const now = (await check(pc)).sharing!;
+      expect(pairs(now).sort()).toEqual([`person:${maya.id}:control`, `person:${sam.id}:view`].sort());
+      expect(now.rev).toBeGreaterThan(before.rev);
+      expect((await listed(sam)).find((x) => x.id === pc)).toMatchObject({ access: "view" });
+      // Someone it was shared with leaves the workspace while it is away: that does not come back with it.
+      await leave(pc);
+      await endMnetEnrollments(ctx.deps, { userId: sam.id, workspaceId: ws }, "member_removed");
+      pc = await back();
+      expect(pairs((await check(pc)).sharing)).toEqual([`person:${maya.id}:control`]);
+    });
+
+    it("starts a device anew when it returns through another membership of its owner", async () => {
+      const back = () => enroll(sam, "Sam's PC", { platform: "windows" });
+      let pc = await back();
+      await grant(sam, pc, "mine", "", "none");
+      await grant(sam, pc, "person", maya.id, "control");
+      await service("left", { enrollmentIds: [pc] });
+      // Sam leaves the workspace and is invited again while the device is away.
+      const row = (await ctx.db.select().from(members).where(and(eq(members.userId, sam.id), eq(members.organizationId, ws))).get())!;
+      await ctx.db.delete(members).where(eq(members.id, row.id));
+      await ctx.db.insert(members).values({ ...row, id: `${row.id}n`, createdAt: new Date(ctx.deps.now().getTime()) });
+      pc = await back();
+      expect(pairs((await check(pc)).sharing)).toEqual(["mine::control"]);
+    });
+
+    it("keeps the defaults of a device nobody changed, however often it leaves and returns", async () => {
+      let id = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      for (let i = 0; i < 3; i++) {
+        // Stopping Always allow takes nothing away from who may open it.
+        if (i === 1) await bidur.c.post(`/api/mnet/enrollments/${id}/stop-always`);
+        await service("left", { enrollmentIds: [id] });
+        id = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+        expect(pairs((await check(id)).sharing), `return ${i + 1}`).toEqual(["mine::control"]);
+      }
+    });
+
     it("gives a device the previous release enrolled during the rollout what the migration gave the others", async () => {
       const m = (await ctx.db.select().from(members).where(eq(members.userId, bidur.id)).get())!;
       const insert = (id: string, key: string) => ctx.db.run(sql`INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at)
@@ -805,11 +879,12 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect((await check("enr_rolledback")).sharing!.rev).toBe(after.rev); // settled, not done again every minute
     });
 
-    it("deletes the grants of a device that is removed, leaves or ends with its owner's membership", async () => {
+    it("deletes the grants of a device that is removed or ends with its owner's membership, and keeps one's that left by itself only until its owner's membership ends", async () => {
       const rows = async (id: string) => (await ctx.db.select().from(mnetGrants).where(eq(mnetGrants.enrollmentId, id))).length;
+      const ownerLeft = () => endMnetEnrollments(ctx.deps, { userId: bidur.id, workspaceId: ws }, "member_removed");
       const ends: [string, (id: string) => Promise<unknown>][] = [
         ["removed by its owner", (id) => bidur.c.call("DELETE", `/api/mnet/enrollments/${id}`)], ["removed by an admin", (id) => maya.c.call("DELETE", `/api/mnet/enrollments/${id}`)],
-        ["left", (id) => service("left", { enrollmentIds: [id] })], ["owner left", () => endMnetEnrollments(ctx.deps, { userId: bidur.id, workspaceId: ws }, "member_removed")],
+        ["owner left", ownerLeft],
       ];
       for (const [how, end] of ends) {
         const id = await enroll(bidur, "Bidur's PC", { platform: "windows" });
@@ -818,6 +893,14 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
         await end(id);
         expect(await rows(id), how).toBe(0);
       }
+      // Left by itself: kept with the device, so it returns as it was (above), counting nowhere meanwhile.
+      const id = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      await grant(bidur, id, "person", sam.id, "view");
+      await service("left", { enrollmentIds: [id] });
+      expect(await rows(id)).toBe(2);
+      expect((await listed(sam)).map((x) => x.id)).not.toContain(id);
+      await ownerLeft();
+      expect(await rows(id)).toBe(0);
     });
 
     it("accepts a change that a newer one replaced at once, and records both", async () => {

@@ -370,8 +370,9 @@ export async function mnetExport(d: Deps, userId: string | null, workspaceId: st
     workspaceId === null ? [] : d.db.all<Record<string, unknown>>(sql`SELECT workspace_id, always_allowed, fresh, updated_by, updated_at FROM mnet_policies WHERE workspace_id = ${workspaceId}`),
     !userId ? [] : d.db.all<Record<string, unknown>>(sql`SELECT e.id, e.workspace_id, e.device_name, e.platform, e.status, e.created_at, e.removed_at, e.always_copy, e.always_paused
       FROM mnet_enrollments e WHERE e.user_id = ${userId} AND ${inWorkspace(sql`e.workspace_id`)} ORDER BY e.created_at, e.id`),
+    // Active devices' grants, and those a device that left by itself keeps for when it comes back.
     !userId ? [] : d.db.all<Record<string, unknown>>(sql`SELECT g.id, g.enrollment_id, g.kind, g.target_id, g.level, g.created_at, g.updated_at
-      FROM mnet_grants g JOIN mnet_enrollments e ON e.id = g.enrollment_id WHERE e.user_id = ${userId} AND e.status = 'active' AND ${inWorkspace(sql`e.workspace_id`)} ORDER BY g.enrollment_id, g.id`),
+      FROM mnet_grants g JOIN mnet_enrollments e ON e.id = g.enrollment_id WHERE e.user_id = ${userId} AND ${inWorkspace(sql`e.workspace_id`)} ORDER BY g.enrollment_id, g.id`),
     !userId ? [] : d.db.all<Record<string, unknown>>(sql`SELECT se.id, se.workspace_id, se.host_enrollment_id, se.viewer_enrollment_id, se.viewer_user_id,
       CASE WHEN se.viewer_user_id IS NULL THEN NULL ELSE se.viewer_name END AS viewer_name, se.level, se.unattended, se.started_at, se.ended_at, se.ended_by, se.seen_at
       FROM mnet_sessions se WHERE se.host_user_id = ${userId} AND ${inWorkspace(sql`se.workspace_id`)} ORDER BY se.started_at, se.id LIMIT 50000`),

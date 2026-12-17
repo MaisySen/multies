@@ -153,8 +153,9 @@ export async function noticeMnetSharing(d: Deps, devices: { id: string; sharing:
 }
 
 /**
- * Devices that left, were removed or ended: what they shared goes, and so does what was shared with them (the devices
- * that did so get a new rev). Reads look at active devices only, so this is never what keeps anyone out; it never throws.
+ * Devices that left, were removed or ended: what was shared with them goes (the devices that did so get a new rev), and
+ * so does what they shared, except a device's that left by itself. Reads look at active devices only, so this is never
+ * what keeps anyone out; it never throws.
  */
 export async function forgetDevices(d: Deps, ids: string[]): Promise<void> {
   if (!ids.length) return;
@@ -163,15 +164,18 @@ export async function forgetDevices(d: Deps, ids: string[]): Promise<void> {
     await atomically(d.db, [
       sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id IN (SELECT enrollment_id FROM mnet_grants WHERE ${withThem})`,
       sql`DELETE FROM mnet_grants WHERE ${withThem}`,
-      sql`DELETE FROM mnet_grants WHERE ${inIds(sql`enrollment_id`, ids)} AND enrollment_id IN (SELECT id FROM mnet_enrollments WHERE status = 'removed')`,
+      // A device that left by itself keeps what it shares, counted nowhere, for when it comes back (mnet-enroll.ts).
+      sql`DELETE FROM mnet_grants WHERE ${inIds(sql`enrollment_id`, ids)}
+        AND enrollment_id IN (SELECT id FROM mnet_enrollments WHERE status = 'removed' AND COALESCE(removed_by, '') <> 'device')`,
     ]);
   } catch (err) { d.reportError?.(err, { where: "mnet.forget_devices" }); }
 }
 
 /**
  * What other people gave someone, when that person leaves a workspace (or Multies). Reads ignore such a grant anyway;
- * this drops it so it can never count again. With a deleted account their name also goes from others' history, and from
- * the notifications about it (found through the sessions that made them, before those lose the person).
+ * this drops it so it can never count again. So does what their devices that left by themselves kept, which their next
+ * membership never brings back anyway. With a deleted account their name also goes from others' history, and from the
+ * notifications about it (found through the sessions that made them, before those lose the person).
  */
 async function forgetPerson(d: Deps, userId: string, workspaceId: string | undefined, deleted: boolean): Promise<void> {
   const here = workspaceId ? sql` AND workspace_id = ${workspaceId}` : sql``;
@@ -179,6 +183,7 @@ async function forgetPerson(d: Deps, userId: string, workspaceId: string | undef
   await atomically(d.db, [
     sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id IN (SELECT enrollment_id FROM mnet_grants WHERE ${theirs})`,
     sql`DELETE FROM mnet_grants WHERE ${theirs}`,
+    sql`DELETE FROM mnet_grants WHERE enrollment_id IN (SELECT id FROM mnet_enrollments WHERE user_id = ${userId}${here} AND status = 'removed')`,
     ...(deleted ? [
       sql`UPDATE notifications SET title = ${MNET_FORMER_MEMBER} || substr(title, length(actor_name) + 1), actor_name = NULL
         WHERE user_id IN (SELECT host_user_id FROM mnet_sessions WHERE viewer_user_id = ${userId}) AND type = 'security.mnet_opened'

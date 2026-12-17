@@ -94,8 +94,9 @@ workspace marks the old row removed (`removed_by` is `replaced`) and adds a new
 one. Control is not told about a replaced row, because it is registering that key
 again in the same call. Joining again is the same device: its grants, the grants of
 other devices that name it, its history, its place in the order of the person's
-devices and its counters move to the new row, in the same unit as the join. When
-somebody else joins with that key, nothing moves.
+devices and its counters move to the new row, in the same unit as the join. So do its
+own grants when it comes back after leaving by itself (below). When somebody else joins
+with that key, nothing moves.
 
 A device is allowed while its enrollment is active, the account is not banned and
 has a verified email, the workspace is not a demo and not suspended, and the same
@@ -177,9 +178,16 @@ access, and being an owner or admin of the workspace is never looked at.
   newer than the grant, or the device is an active device of the same owner. So a
   person who is removed loses access even if the clean-up fails, and starts with
   nothing if they are invited again. The hooks that end access also delete such grants.
-  When a device leaves, is removed or ends with its owner's membership, what it shared
-  and what was shared with it are deleted. A stored kind or level this release does not
-  know counts as no grant.
+  When a device leaves, is removed or ends with its owner's membership, what was shared
+  with it is deleted, and so is what it shared, except when it left by itself: then its
+  own grants stay with it, counted nowhere, so that it comes back as it was. They go when
+  its owner's membership ends. A stored kind or level this release does not know counts
+  as no grant.
+- A device that comes back with the same key after leaving by itself, through the same
+  membership, gets its own grants back and no defaults. When its owner had taken them all
+  away (its `sharing_rev` is above the first), it comes back with none. One nobody had
+  changed comes back with the defaults it had. A device a person removed starts anew with
+  the defaults.
 - Two people changing the same device at once both count. Each change is one unit:
   the permission check, the new `sharing_rev` and the grant.
 
@@ -304,7 +312,9 @@ the person who exports. It does not hold a teammate's, because owners and admins
 not read those; a person gets their own with their own data export. That one also lists
 when they opened other people's devices and how far, without saying whose or which.
 Deleting a workspace or a person deletes their grants and history. Removing a device
-deletes its grants; its history stays with its owner until it is 90 days old.
+deletes its grants; its history stays with its owner until it is 90 days old. A device
+that left by itself keeps its own grants for when it comes back; they are in its owner's
+export, and they go when the owner's membership ends.
 
 ## Mnet control's stored state
 
