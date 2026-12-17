@@ -1,6 +1,7 @@
 import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Deps } from "../context";
+import { atomically } from "../db";
 import { members, mnetAddCodes, mnetDevices, mnetEnrollments, organizations, users } from "../db/schema";
 import { newId, randomToken } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
@@ -43,19 +44,6 @@ export const mnetAddCodeRequest = z.object({ workspaceId: mnetWorkspaceId }).str
 const ms = (d: Deps) => d.now().getTime();
 const chunks = <T>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 
-/** Runs the statements as one unit: a D1 batch (atomic) on Workers, a SQLite transaction on Node. */
-async function atomically(d: Deps, steps: SQL[]) {
-  const db = d.db as unknown as { batch?: (q: unknown[]) => Promise<unknown>; $client?: { transaction?: (fn: () => void) => () => void } };
-  if (typeof db.batch === "function") { await db.batch(steps.map((s) => d.db.run(s))); return; }
-  const client = db.$client;
-  if (client && typeof client.transaction === "function") {
-    // better-sqlite3 runs each statement at once (no await), so the whole unit commits or rolls back together.
-    client.transaction(() => { for (const s of steps) void d.db.run(s); })();
-    return;
-  }
-  for (const s of steps) await d.db.run(s);
-}
-
 interface Grant { userId: string; workspaceId: string; membershipId: string | null; deviceKey: string; deviceName: string; platform: MnetPlatform }
 
 /**
@@ -72,7 +60,7 @@ async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) =>
     AND (SELECT COUNT(*) FROM mnet_enrollments cap WHERE cap.user_id = ${g.userId} AND cap.workspace_id = ${g.workspaceId}
       AND cap.status = 'active' AND cap.device_key <> ${g.deviceKey}) < ${MNET_MAX_DEVICES_PER_PERSON}`;
   try {
-    await atomically(d, [
+    await atomically(d.db, [
       sql`UPDATE mnet_enrollments SET status = 'removed', removed_at = ${at}, removed_by = 'replaced'
         WHERE workspace_id = ${g.workspaceId} AND device_key = ${g.deviceKey} AND status = 'active' AND ${ok}`,
       sql`INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at)
