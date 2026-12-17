@@ -1,9 +1,11 @@
 /**
  * Mnet for Multies: the rules of the workspace Devices page, without React. Grouping by person (you first), online
- * first, the search threshold, who may remove what, how a device's status reads and the add code countdown.
+ * first, the search threshold, who may remove what, how a device's status reads, the add code countdown, and the words
+ * for who can use a device and who used it.
  */
-import type { MnetPlatform, MnetWorkspaceDevice } from "@/web/lib/types";
-import { timeAgo } from "@/web/lib/format";
+import type { MnetGrantKind, MnetLevel, MnetOwnSharing, MnetPlatform, MnetSession, MnetWorkspaceDevice } from "@/web/lib/types";
+import { mnetRank } from "@/shared/mnet";
+import { timeAgo, tz } from "@/web/lib/format";
 
 /** The search box appears once the list is longer than this. */
 export const SEARCH_AFTER = 8;
@@ -74,4 +76,100 @@ export function clockWords(left: number): string {
   const s = left % 60;
   const part = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   return m && s ? `${part(m, "minute")} ${part(s, "second")}` : m ? part(m, "minute") : part(s, "second");
+}
+
+// --- Who can use a device -----------------------------------------------------------------------------------------
+
+export const LEVEL_LABEL: Record<Exclude<MnetLevel, "none">, string> = { see: "See", view: "View", control: "Control" };
+/** Highest last, as the buttons show them. */
+export const LEVELS = ["see", "view", "control"] as const;
+/** Apple lets nobody open an iPhone from another device. */
+export const canBeOpened = (platform: string) => platform !== "ios";
+/** "this phone", "this PC": the words for a kind of device inside a sentence. */
+export const nounOf = (platform: string) => ({ android: "phone", ios: "iPhone", windows: "PC", macos: "Mac", linux: "computer" })[platform] ?? "device";
+export const targetKey = (kind: MnetGrantKind, id: string) => `${kind}:${id}`;
+
+export function targetName(t: { kind: MnetGrantKind; name: string }, workspaceName: string): string {
+  if (t.kind === "mine") return "My devices";
+  return t.kind === "everyone" ? `Everyone in ${workspaceName}` : t.name || (t.kind === "person" ? "Someone" : "A device");
+}
+
+const names = (list: string[]) => (list.length < 3 ? list.join(" and ") : `${list[0]} and ${list.length - 1} others`);
+
+/** One short line on an own device's row. */
+export function sharedSummary(d: MnetWorkspaceDevice): string {
+  if (!d.sharing) return "";
+  const others = d.sharing.grants.filter((g) => g.kind === "person" || g.kind === "everyone");
+  const always = d.sharing.always.length ? (d.sharing.paused ? " Always allow is paused." : " Always allow is on.") : "";
+  if (!others.length) return (canBeOpened(d.platform) ? "Only you" : "Can open your devices") + (always && `.${always}`);
+  const everyone = others.some((g) => g.kind === "everyone");
+  return `Shared with ${everyone ? "everyone" : names(others.map((g) => g.name || "someone"))}${always && `.${always}`}`;
+}
+
+/** What a level lets someone do, said about them. */
+export function levelLine(t: { kind: MnetGrantKind; name: string }, level: Exclude<MnetLevel, "none">, platform: string, workspaceName: string): string {
+  const it = `this ${nounOf(platform)}`;
+  const who = t.kind === "mine" ? "Your devices" : targetName(t, workspaceName);
+  if (level === "see") {
+    if (t.kind === "mine") return `Your devices show ${it} in their list. They can't open it.`;
+    return t.kind === "device" ? `${who} shows ${it} in its list. It can't open it.` : `${who} can see that ${it} is there. They can't open it.`;
+  }
+  const what = level === "view" ? `can watch ${it}'s screen.` : `can watch, ${platform === "android" ? "tap" : "click"} and type on ${it}.`;
+  return `${who} ${what} Someone there taps Allow each time.`;
+}
+
+/** The Always allow entry for exactly this person or device, if the device reported one. */
+export const alwaysFor = (s: MnetOwnSharing, kind: MnetGrantKind, id: string) => s.always.find((a) => a.kind === kind && a.id === id) ?? null;
+/** Entries with no row of their own (the person or device is covered by everyone or by My devices), so none stays hidden. */
+export const alwaysElsewhere = (s: MnetOwnSharing) => s.always.filter((a) => !s.grants.some((g) => g.kind === a.kind && g.id === a.id));
+/** A level above the one given cannot be picked here while Always allow is on: giving more is for the device itself. */
+export const levelOff = (always: unknown, given: MnetLevel, level: MnetLevel) => !!always && mnetRank(level) > mnetRank(given);
+
+const inZone = (at: number, o: Intl.DateTimeFormatOptions) => new Date(at).toLocaleString("en", { timeZone: tz(), ...o });
+const dayKey = (at: number) => inZone(at, { year: "numeric", month: "numeric", day: "numeric" });
+export const clockText = (at: number) => inZone(at, { hour: "numeric", minute: "2-digit" }).replace(/\u202f/g, " ").toLowerCase();
+/** "Today", "Yesterday", "Tomorrow" or "3 January", in the person's own zone. */
+export function dayText(at: number, now: number): string {
+  for (const [shift, word] of [[0, "Today"], [-1, "Yesterday"], [1, "Tomorrow"]] as const) if (dayKey(at) === dayKey(now + shift * 86_400_000)) return word;
+  return `${inZone(at, { day: "numeric" })} ${inZone(at, { month: "long" })}`;
+}
+/** When an Always allow ends: "until you turn it off", "until midnight", "until the end of 3 January", "until 4:15 pm tomorrow". */
+export function untilText(until: number | null, now: number): string {
+  if (until === null) return "until you turn it off";
+  if (clockText(until) === "12:00 am") {
+    const last = dayText(until - 1, now);
+    return last === "Today" ? "until midnight" : `until the end of ${last === "Tomorrow" ? "tomorrow" : last}`;
+  }
+  const day = dayText(until, now);
+  return `until ${clockText(until)}${day === "Today" ? "" : day === "Tomorrow" ? " tomorrow" : ` on ${day}`}`;
+}
+
+// --- History ------------------------------------------------------------------------------------------------------
+
+/** A session with no end after this long was cut off without a report, not still going. */
+const STILL_GOING_MS = 86_400_000;
+export function durationText(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return "less than a minute";
+  if (min < 60) return min === 1 ? "1 minute" : `${min} minutes`;
+  return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+}
+export function sessionLine(s: MnetSession, now: number): string {
+  const started = Date.parse(s.startedAt);
+  if (!s.endedAt) {
+    if (now - started < STILL_GOING_MS) return s.level === "control" ? "Controlling now" : "Viewing now";
+    return s.level === "control" ? "Controlled" : "Viewed";
+  }
+  const how = { viewer: "", host: ", stopped here", lost: ", connection lost", permission: ", access ended" }[s.endedBy ?? "viewer"];
+  return `${s.level === "control" ? "Controlled" : "Viewed"} · ${durationText(Date.parse(s.endedAt) - started)}${how}`;
+}
+/** Newest first, under one heading for each day. */
+export function historyDays(sessions: MnetSession[], now: number): { day: string; sessions: MnetSession[] }[] {
+  const days: { day: string; sessions: MnetSession[] }[] = [];
+  for (const s of [...sessions].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))) {
+    const day = dayText(Date.parse(s.startedAt), now);
+    if (days[days.length - 1]?.day !== day) days.push({ day, sessions: [] });
+    days[days.length - 1].sessions.push(s);
+  }
+  return days;
 }

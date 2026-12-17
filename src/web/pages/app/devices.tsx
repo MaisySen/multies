@@ -1,25 +1,29 @@
-import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { Button } from "@/web/components/ui/button";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Input } from "@/web/components/ui/input";
-import { Avatar, Card, PageHeader } from "@/web/components/ui/misc";
-import { IconCamera, IconLaptop, IconPlus, IconSearch, IconShield, IconSmartphone, IconDevices, type IconComponent } from "@/web/components/ui/icon";
+import { Avatar, Badge, Card, PageHeader } from "@/web/components/ui/misc";
+import { IconCamera, IconPlus, IconSearch, IconShield, IconSmartphone, IconDevices, type IconComponent } from "@/web/components/ui/icon";
 import { B, Frame } from "@/web/components/illustrations";
 import { ApiError } from "@/web/lib/api";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { NotFound } from "@/web/pages/not-found";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { mnetApi, removeAndRefresh } from "@/web/lib/mnet";
-import type { MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
+import type { MnetOwnSharing, MnetPolicy, MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
 import { cn } from "@/web/lib/cn";
-import { canRemove, deviceStatus, filterDevices, groupDevices, platformLabel, showSearch, type DeviceStatus } from "./devices-model";
+import { initials } from "@/web/lib/format";
+import { canRemove, clockText, dayText, deviceStatus, filterDevices, groupDevices, LEVEL_LABEL, platformLabel, sharedSummary, showSearch, type DeviceStatus } from "./devices-model";
 import { AddDeviceDialog, CANT_REACH, problemText } from "./devices-add";
+import { DEVICE_ICON, DeviceMark, ManageDeviceDialog, WorkspaceSettings } from "./devices-manage";
 
 /**
- * Mnet for Multies: the workspace's devices, grouped by person (yours first), online first. Remove asks first and then
- * reads the list again from the server. Every read is new for this mount (a private query key, nothing kept after it
- * unmounts), so a page never shows an earlier visit's or another workspace's rows.
+ * Mnet for Multies: your devices with who can use them, the devices other people share with you and, for owners and
+ * admins, the rest by name (to remove them) and the workspace's rules. Remove asks first and then reads the list again
+ * from the server. Every read is new for this mount (a private query key, nothing kept after it unmounts), so a page
+ * never shows an earlier visit's or another workspace's rows.
  */
 /**
  * The /app/devices route. The page shows only while adding devices is set up (mnetEnroll: the bridge plus the service
@@ -39,10 +43,10 @@ export function DevicesPage() {
   const org = me.data?.organization ?? null;
   if (!me.data) return <><DevicesHeader /><DevicesLoading /></>;
   if (!org) return <><DevicesHeader /><NotEligible /></>;
-  return <WorkspaceDevices key={org.id} workspaceId={org.id} workspaceName={org.name} />;
+  return <WorkspaceDevices key={org.id} workspaceId={org.id} workspaceName={org.name} role={org.role} />;
 }
 
-const DESCRIPTION = "Phones and computers your team reaches with Mnet. Nobody can view a screen without its owner's OK.";
+const DESCRIPTION = "Nobody can use a device until its owner shares it.";
 
 function DevicesHeader({ onAdd }: { onAdd?: () => void }) {
   return (
@@ -54,12 +58,33 @@ function DevicesHeader({ onAdd }: { onAdd?: () => void }) {
   );
 }
 
-function WorkspaceDevices({ workspaceId, workspaceName }: { workspaceId: string; workspaceName: string }) {
+function WorkspaceDevices({ workspaceId, workspaceName, role }: { workspaceId: string; workspaceName: string; role?: string | null }) {
   const [readId] = useState(() => crypto.randomUUID());
+  const client = useQueryClient();
+  const listKey = ["mnet-workspace-devices", workspaceId, readId];
   const devices = useQuery({
-    queryKey: ["mnet-workspace-devices", workspaceId, readId], gcTime: 0, retry: false,
+    queryKey: listKey, gcTime: 0, retry: false,
     queryFn: () => mnetApi.workspaceDevices(workspaceId), refetchOnWindowFocus: true, refetchInterval: 30_000,
   });
+  const policyKey = ["mnet-policy", workspaceId, readId];
+  const policy = useQuery({ queryKey: policyKey, gcTime: 0, retry: false, enabled: !!devices.data, queryFn: () => mnetApi.policy(workspaceId) });
+  const savePolicy = useMutation({ mutationFn: (p: MnetPolicy) => mnetApi.setPolicy(workspaceId, p), onSuccess: (p) => { client.setQueryData(policyKey, p); void devices.refetch(); } });
+  /** Puts the server's answer for one device into the list at once. A read already on its way is older, so it is dropped. */
+  const patch = (id: string, change: Partial<MnetWorkspaceDevice>) => {
+    void client.cancelQueries({ queryKey: listKey });
+    client.setQueryData<MnetWorkspaceDevices>(listKey, (old) => old && { ...old, devices: old.devices.map((d) => (d.id === id ? { ...d, ...change } : d)) });
+  };
+  const [managing, setManaging] = useState<string | null>(null);
+  const managed = devices.data?.devices.find((d) => d.id === managing && d.mine) ?? null;
+  // A notice opens the device it is about (?device=), once, and only an own device.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("device");
+  useEffect(() => {
+    if (!asked || !devices.data) return;
+    if (devices.data.devices.some((d) => d.id === asked && d.mine && !d.unconfirmedSince)) setManaging(asked);
+    setParams((p) => { p.delete("device"); return p; }, { replace: true });
+  }, [asked, devices.data, setParams]);
+  const confirm = useMutation({ mutationFn: (d: MnetWorkspaceDevice) => mnetApi.confirmDevice(d.id), onSuccess: (_r, d) => patch(d.id, { unconfirmedSince: undefined }) });
   const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState<MnetWorkspaceDevice | null>(null);
   const [query, setQuery] = useState("");
@@ -78,7 +103,14 @@ function WorkspaceDevices({ workspaceId, workspaceName }: { workspaceId: string;
         : notEligible ? <NotEligible onRetry={() => void devices.refetch()} />
         : off ? <NotAvailable onRetry={() => void devices.refetch()} />
         : devices.isError ? <CantReach message={problemText(devices.error)} onRetry={() => void devices.refetch()} busy={devices.isFetching} />
-        : <DevicesView data={devices.data} workspaceName={workspaceName} query={query} onQuery={setQuery} onAdd={() => setAdding(true)} onRemove={setAsking} />}
+        : <DevicesView data={devices.data} workspaceName={workspaceName} role={role} query={query} onQuery={setQuery} onAdd={() => setAdding(true)} onRemove={setAsking}
+            onManage={(d) => setManaging(d.id)} onConfirm={(d) => confirm.mutate(d)} confirming={confirm.isPending ? confirm.variables.id : null} />}
+      {devices.data?.canRemoveAll && !removing && devices.data.devices.length > 0 && (
+        <div className="mt-6">
+          <WorkspaceSettings policy={policy.data} error={policy.error} workspaceName={workspaceName} onRetry={() => void policy.refetch()} onSave={(p) => savePolicy.mutate(p)} saving={savePolicy.isPending} problem={savePolicy.error} />
+        </div>
+      )}
+      {confirm.isError && <p role="alert" className="mt-4 text-sm text-bad">{problemText(confirm.error)}</p>}
       {remove.isError && !removing && <p role="alert" className="mt-4 text-sm text-bad">{problemText(remove.error)}</p>}
       {remove.isSuccess && !removing && remove.variables && <p role="status" className="mt-4 text-sm text-muted">Removed {remove.variables.deviceName}.</p>}
       <ConfirmDialog
@@ -89,6 +121,11 @@ function WorkspaceDevices({ workspaceId, workspaceName }: { workspaceId: string;
         description={asking ? removeWording(asking, workspaceName) : undefined}
         confirmLabel="Remove"
       />
+      <ManageDeviceDialog
+        device={managed} others={(devices.data?.devices ?? []).filter((d) => d.mine && d.id !== managing)} workspaceId={workspaceId} workspaceName={workspaceName}
+        policy={policy.data} admin={!!devices.data?.canRemoveAll} onClose={() => setManaging(null)}
+        onSharing={(id: string, sharing: MnetOwnSharing) => patch(id, { sharing })} onRenamed={(id, deviceName) => patch(id, { deviceName })}
+      />
       <AddDeviceDialog open={adding} onClose={() => setAdding(false)} workspaceId={workspaceId} />
     </>
   );
@@ -96,6 +133,7 @@ function WorkspaceDevices({ workspaceId, workspaceName }: { workspaceId: string;
 
 /** The confirmation names the exact device and says what happens. */
 export function removeWording(d: MnetWorkspaceDevice, workspaceName: string): string {
+  if (d.unconfirmedSince) return "It leaves your account right away and can't ask to use your devices again. Then change your Multies password, in case someone else knows it.";
   return d.mine
     ? `It stops reaching ${workspaceName} right away. You can add it again at any time.`
     : `It stops reaching ${workspaceName} right away. ${d.userName} can add it again if they still need it.`;
@@ -145,20 +183,38 @@ function NotAvailable({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const PLATFORM_ICON: Record<string, IconComponent> = { android: IconSmartphone, ios: IconSmartphone, windows: IconLaptop, macos: IconLaptop, linux: IconLaptop };
-
 /** The list itself, from plain props (rendered in tests). */
-export function DevicesView({ data, workspaceName, query, onQuery, onAdd, onRemove }: {
-  data: MnetWorkspaceDevices; workspaceName: string; query: string; onQuery: (q: string) => void; onAdd: () => void; onRemove: (d: MnetWorkspaceDevice) => void;
+export function DevicesView({ data, workspaceName, role, query, onQuery, onAdd, onRemove, onManage, onConfirm, confirming }: {
+  data: MnetWorkspaceDevices; workspaceName: string; role?: string | null; query: string; onQuery: (q: string) => void; onAdd: () => void; onRemove: (d: MnetWorkspaceDevice) => void;
+  onManage: (d: MnetWorkspaceDevice) => void; onConfirm: (d: MnetWorkspaceDevice) => void; confirming?: string | null;
 }) {
   if (!data.devices.length) return <DevicesEmpty workspaceName={workspaceName} onAdd={onAdd} />;
   // The search only applies while its box shows, so a filter can never stay on after the list shrinks to 8 or fewer.
   const searching = showSearch(data.devices.length);
   const q = searching ? query.trim() : "";
   const groups = groupDevices(filterDevices(data.devices, q));
+  const mine = groups.filter((g) => g.mine), team = groups.filter((g) => !g.mine);
   const hasMine = data.devices.some((d) => d.mine);
+  const group = (g: (typeof groups)[number]) => {
+    const headingId = `mnet-person-${g.userId}`;
+    return (
+      <section key={g.userId} aria-labelledby={headingId} data-testid="mnet-device-group">
+        <Card className="divide-y divide-line">
+          <h2 id={headingId} className="flex items-center gap-2.5 px-4 py-3 text-[14px] font-semibold">
+            <Avatar label={initials(g.name)} className="h-7 w-7 text-[11px]" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{g.name}</span>
+            {g.mine && <Badge>{`You${role === "owner" ? " · Owner" : role === "admin" ? " · Admin" : ""}`}</Badge>}
+          </h2>
+          <ul className="divide-y divide-line">
+            {g.devices.map((d) => <DeviceRow key={d.id} d={d} removable={canRemove(d, data.canRemoveAll)} onRemove={onRemove} onManage={onManage} />)}
+          </ul>
+        </Card>
+      </section>
+    );
+  };
   return (
     <div className="space-y-6" data-testid="mnet-devices">
+      {data.devices.filter((d) => d.mine && d.unconfirmedSince).map((d) => <JoinedNotice key={d.id} d={d} onConfirm={onConfirm} onRemove={onRemove} busy={confirming === d.id} />)}
       {searching && (
         <div className="relative max-w-sm">
           <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" aria-hidden />
@@ -174,47 +230,55 @@ export function DevicesView({ data, workspaceName, query, onQuery, onAdd, onRemo
           </Card>
         </section>
       )}
-      {groups.map((g) => {
-        const headingId = `mnet-person-${g.userId}`;
-        return (
-          <section key={g.userId} aria-labelledby={headingId} data-testid="mnet-device-group">
-            <h2 id={headingId} className="mb-2 flex items-center gap-2 px-1 text-[13px] font-semibold text-muted">
-              {!g.mine && <Avatar label={initials(g.name)} className="h-6 w-6 text-[10px]" />}
-              {g.mine ? "Your devices" : g.name}
-            </h2>
-            <Card>
-              <ul className="divide-y divide-line">
-                {g.devices.map((d) => <DeviceRow key={d.id} d={d} removable={canRemove(d, data.canRemoveAll)} onRemove={onRemove} />)}
-              </ul>
-            </Card>
-          </section>
-        );
-      })}
+      {mine.map(group)}
+      {!!team.length && data.canRemoveAll && <p className="px-1 text-sm leading-relaxed text-muted">Your team's devices. As an {role === "owner" ? "owner" : "admin"} you can remove them, but only the person they belong to decides who can use them.</p>}
+      {team.map(group)}
       {!groups.length && <p role="status" className="px-1 text-sm text-muted">{`No devices match "${q}".`}</p>}
       {data.truncated && <p className="px-1 text-xs text-muted">This list is too long to show in full.</p>}
     </div>
   );
 }
 
-function DeviceRow({ d, removable, onRemove }: { d: MnetWorkspaceDevice; removable: boolean; onRemove: (d: MnetWorkspaceDevice) => void }) {
-  const status = deviceStatus(d);
-  const Icon = PLATFORM_ICON[d.platform] ?? IconDevices;
-  const away = status.kind !== "online";
+/** A device joined with this person's account. Until they say it was them, it is told nothing about the others. */
+function JoinedNotice({ d, onConfirm, onRemove, busy }: { d: MnetWorkspaceDevice; onConfirm: (d: MnetWorkspaceDevice) => void; onRemove: (d: MnetWorkspaceDevice) => void; busy: boolean }) {
+  const at = Date.parse(d.unconfirmedSince ?? "");
   return (
-    // Wraps rather than squeezes: at 200% zoom on a phone, Remove moves under the name instead of crushing it.
+    <Card className="flex flex-wrap items-center gap-x-3 gap-y-3 border-warn/40 px-4 py-3.5" role="region" aria-label={`New device: ${d.deviceName}`} data-testid="mnet-joined">
+      <DeviceMark icon={DEVICE_ICON[d.platform] ?? IconDevices} />
+      <div className="min-w-[12rem] flex-1">
+        <p className="text-[14px] font-semibold [overflow-wrap:anywhere]">{d.deviceName} joined your account</p>
+        <p className="mt-0.5 text-[13px] text-muted">{dayText(at, Date.now())} at {clockText(at)}. It can ask to use your devices. It can't open them by itself.</p>
+      </div>
+      <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+        <Button size="sm" variant="secondary" loading={busy} onClick={() => onConfirm(d)}>It was me</Button>
+        <Button size="sm" variant="danger" onClick={() => onRemove(d)}>It wasn't me</Button>
+      </div>
+    </Card>
+  );
+}
+
+function DeviceRow({ d, removable, onRemove, onManage }: { d: MnetWorkspaceDevice; removable: boolean; onRemove: (d: MnetWorkspaceDevice) => void; onManage: (d: MnetWorkspaceDevice) => void }) {
+  const status = deviceStatus(d);
+  // Owners and admins see that a device exists and whose it is, not whether it is online.
+  const away = d.shared && status.kind !== "online";
+  const access = d.access && d.access !== "none" ? d.access : null;
+  return (
+    // Wraps rather than squeezes: at 200% zoom on a phone, the buttons move under the name instead of crushing it.
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3" data-testid="mnet-device-row" data-device-id={d.id}>
-      <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-fill", away ? "text-subtle" : "text-fg")} aria-hidden><Icon className="h-5 w-5" /></span>
-      <div className="min-w-[6rem] flex-1">
+      <DeviceMark icon={DEVICE_ICON[d.platform] ?? IconDevices} quiet={away} />
+      <div className="min-w-[8rem] flex-1">
         <p className={cn("text-[14px] font-medium [overflow-wrap:anywhere]", away ? "text-muted" : "text-fg")}>{d.deviceName}</p>
         {/* No separator dot: at large text the line wraps, and a dot left at the start of a line reads as noise. */}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] text-muted">
-          <StatusText status={status} />
+          {d.shared && <StatusText status={status} />}
           <span>{platformLabel(d.platform)}</span>
+          {d.mine ? d.sharing && <span data-testid="mnet-shared-with">{sharedSummary(d)}</span> : <span>{access ? `Shared with you: ${LEVEL_LABEL[access]}` : `Owner: ${d.userName}`}</span>}
         </p>
       </div>
-      {removable && (
-        <Button variant="ghost" size="sm" className="ml-auto shrink-0" aria-label={`Remove ${d.deviceName}`} onClick={() => onRemove(d)}>Remove</Button>
-      )}
+      <span className="ml-auto flex shrink-0 items-center">
+        {d.mine && d.sharing && <Button variant="ghost" size="sm" className="text-brand-hover hover:text-brand-hover" aria-label={`Manage ${d.deviceName}`} onClick={() => onManage(d)}>Manage</Button>}
+        {removable && <Button variant="ghost" size="sm" aria-label={`Remove ${d.deviceName}`} onClick={() => onRemove(d)}>Remove</Button>}
+      </span>
     </li>
   );
 }
@@ -239,7 +303,7 @@ function DevicesEmpty({ workspaceName, onAdd }: { workspaceName: string; onAdd: 
     <Card className="flex flex-col items-center px-6 py-12 text-center" data-testid="mnet-devices-empty">
       <DevicesArt />
       <h2 className="mt-4 text-[17px] font-semibold">Add your first device</h2>
-      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">Everyone in {workspaceName} sees who is online and can ask to view a screen. The owner always decides.</p>
+      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">Reach your phones and computers from anywhere. Only you can use a device you add to {workspaceName}, until you share it with someone.</p>
       <ol className="mt-6 grid w-full max-w-md gap-2 text-left">
         {steps.map(([Icon, text], i) => (
           <li key={text} className="flex items-center gap-3 rounded-xl bg-fill/60 px-3.5 py-2.5 text-sm">
@@ -251,11 +315,6 @@ function DevicesEmpty({ workspaceName, onAdd }: { workspaceName: string; onAdd: 
       <Button className="mt-6" size="lg" onClick={onAdd}><IconPlus className="h-4 w-4" aria-hidden />Add a device</Button>
     </Card>
   );
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
 /**

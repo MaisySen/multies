@@ -3,15 +3,16 @@
  * order, who may remove what, search above 8 devices, "Status unavailable" for an unknown status, the add code
  * countdown, the Open in Mnet link, where an approval may send the browser, and remove-then-read-again.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MnetWorkspaceDevice } from "@/web/lib/types";
-import { canRemove, clockWords, codeClock, deviceStatus, filterDevices, groupDevices, seenAt, showSearch, sortDevices } from "@/web/pages/app/devices-model";
+import { canRemove, clockWords, codeClock, deviceStatus, filterDevices, groupDevices, levelLine, levelOff, seenAt, sessionLine, showSearch, sortDevices, untilText } from "@/web/pages/app/devices-model";
 import { ADD_CODE, declineLink, deviceNameProblem, isMnetReturn, mnetAddLink, mnetApi, MNET_PLAY_URL, removeAndRefresh, RETURN_FALLBACK_MS, returnToMnet } from "@/web/lib/mnet";
 import { retryDelays } from "@/web/lib/api";
+import { browserTimeZone, setDisplayTimeZone } from "@/web/lib/format";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const dev = (over: Partial<MnetWorkspaceDevice>): MnetWorkspaceDevice => ({
-  id: "e1", deviceName: "Device", platform: "android", userId: "u1", userName: "Person One", mine: false, online: false, lastSeen: null, ...over,
+  id: "e1", deviceName: "Device", platform: "android", userId: "u1", userName: "Person One", mine: false, online: false, lastSeen: null, shared: true, ...over,
 });
 
 describe("grouping and order", () => {
@@ -187,5 +188,40 @@ describe("API helpers", () => {
     order.length = 0;
     await expect(removeAndRefresh("bad", { remove: mnetApi.removeEnrollment, refresh })).rejects.toThrow("You can only remove your own devices.");
     expect(order).toEqual(["DELETE /api/mnet/enrollments/bad", "GET /api/mnet/workspace-devices?workspaceId=ws1"]);
+  });
+});
+
+describe("who can use a device, in words", () => {
+  const at = (iso: string) => Date.parse(iso);
+  const now = at("2026-12-15T10:00:00Z");
+  beforeEach(() => setDisplayTimeZone("UTC"));
+  afterEach(() => setDisplayTimeZone(browserTimeZone()));
+
+  it("says when Always allow ends", () => {
+    expect(untilText(null, now)).toBe("until you turn it off");
+    expect(untilText(at("2026-12-16T00:00:00Z"), now)).toBe("until midnight");
+    expect(untilText(at("2026-12-17T00:00:00Z"), now)).toBe("until the end of tomorrow");
+    expect(untilText(at("2027-01-04T00:00:00Z"), now)).toBe("until the end of 3 January");
+    expect(untilText(at("2026-12-15T11:15:00Z"), now)).toBe("until 11:15 am");
+    expect(untilText(at("2026-12-16T00:30:00Z"), now)).toBe("until 12:30 am tomorrow");
+  });
+
+  it("says what each level lets someone do", () => {
+    const sam = { kind: "person" as const, name: "Sam" };
+    expect(levelLine(sam, "view", "android", "Fintex")).toBe("Sam can watch this phone's screen. Someone there taps Allow each time.");
+    expect(levelLine(sam, "control", "android", "Fintex")).toBe("Sam can watch, tap and type on this phone. Someone there taps Allow each time.");
+    expect(levelLine({ kind: "everyone", name: "" }, "see", "windows", "Fintex")).toBe("Everyone in Fintex can see that this PC is there. They can't open it.");
+    expect(levelLine({ kind: "mine", name: "" }, "control", "windows", "Fintex")).toBe("Your devices can watch, click and type on this PC. Someone there taps Allow each time.");
+  });
+
+  it("does not let a level above the given one be picked while Always allow is on", () => {
+    expect([levelOff({}, "view", "see"), levelOff({}, "view", "view"), levelOff({}, "view", "control"), levelOff(null, "view", "control")]).toEqual([false, false, true, false]);
+  });
+
+  it("calls a session with no end after a day over, not still going", () => {
+    const s = { id: "1", viewer: "Sam", viewerDevice: "", own: false, level: "control" as const, unattended: true, endedAt: null, endedBy: null };
+    expect(sessionLine({ ...s, startedAt: "2026-12-15T09:00:00Z" }, now)).toBe("Controlling now");
+    expect(sessionLine({ ...s, startedAt: "2026-12-13T09:00:00Z" }, now)).toBe("Controlled");
+    expect(sessionLine({ ...s, startedAt: "2026-12-15T07:00:00Z", endedAt: "2026-12-15T09:05:00Z", endedBy: "permission" }, now)).toBe("Controlled · 2 h 5 min, access ended");
   });
 });

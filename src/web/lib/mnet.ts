@@ -3,7 +3,10 @@
  * React), so the pages stay thin and the rules here are unit tested on their own.
  */
 import { api } from "./api";
-import type { MnetAddCode, MnetAuthorizationBody, MnetDecision, MnetEnrollmentRemoved, MnetLaunchInfo, MnetPrepared, MnetWorkspaceDevices } from "./types";
+import type {
+  MnetAddCode, MnetAuthorizationBody, MnetDecision, MnetEnrollmentRemoved, MnetGrantKind, MnetLaunchInfo, MnetLevel, MnetOwnSharing, MnetPeople,
+  MnetPolicy, MnetPrepared, MnetSession, MnetWorkspaceDevices,
+} from "./types";
 import { MNET_ANDROID_PACKAGE, MNET_PHONE_REDIRECT, MNET_APP_ADD_URL, MNET_DEVICE_NAME_MAX, MNET_PLAY_URL, mnetDeviceNameOk } from "@/shared/mnet";
 
 /** The Mnet app on Google Play (the same address the server and the app use). */
@@ -13,6 +16,15 @@ export { MNET_PLAY_URL };
 export const mnetApi = {
   workspaceDevices: (workspaceId: string) => api.get<MnetWorkspaceDevices>(`/mnet/workspace-devices?workspaceId=${encodeURIComponent(workspaceId)}`),
   removeEnrollment: (id: string) => api.del<MnetEnrollmentRemoved>(`/mnet/enrollments/${encodeURIComponent(id)}`),
+  /** `none` takes the access away. Answers who can use the device now. */
+  setGrant: (id: string, g: { kind: MnetGrantKind; targetId: string; level: MnetLevel }) => api.put<MnetOwnSharing>(`/mnet/enrollments/${encodeURIComponent(id)}/grants`, g),
+  rename: (id: string, deviceName: string) => api.patch<{ deviceName: string }>(`/mnet/enrollments/${encodeURIComponent(id)}`, { deviceName }),
+  stopAlways: (id: string) => api.post<MnetOwnSharing>(`/mnet/enrollments/${encodeURIComponent(id)}/stop-always`),
+  confirmDevice: (id: string) => api.post<{ confirmed: true }>(`/mnet/enrollments/${encodeURIComponent(id)}/confirm`),
+  sessions: (id: string) => api.get<{ sessions: MnetSession[] }>(`/mnet/enrollments/${encodeURIComponent(id)}/sessions`),
+  people: (workspaceId: string) => api.get<MnetPeople>(`/mnet/people?workspaceId=${encodeURIComponent(workspaceId)}`),
+  policy: (workspaceId: string) => api.get<MnetPolicy>(`/mnet/policy?workspaceId=${encodeURIComponent(workspaceId)}`),
+  setPolicy: (workspaceId: string, p: MnetPolicy) => api.put<MnetPolicy>(`/mnet/policy?workspaceId=${encodeURIComponent(workspaceId)}`, p),
   createAddCode: (workspaceId: string) => api.post<MnetAddCode>("/mnet/add-codes", { workspaceId }),
   launchInfo: (query: string) => api.get<MnetLaunchInfo>(`/mnet/authorize?${query}`),
   prepare: (body: MnetAuthorizationBody) => api.post<MnetPrepared>("/mnet/authorizations", body),

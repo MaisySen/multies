@@ -41,6 +41,15 @@ release that is running keeps working once they are applied and before the new c
 is live. `tests/mnet-migration-upgrade.test.ts` upgrades a database with that
 release's data in it and checks this.
 
+Migration `0216_mnet_permissions` adds who can use a device: the tables
+`mnet_grants`, `mnet_policies` and `mnet_sessions`, and six columns on
+`mnet_enrollments`. It gives every active device the grant "my devices: Control",
+which is what its owner could already do, and marks every existing join as
+confirmed. It only adds, so the running release keeps working. A device that the
+running release enrolls between the migration and the deploy has no grant; the
+first `service/check` after the deploy gives it the same one. See "Who can use a
+device".
+
 ## Two ways in
 
 **From the phone.** The app opens `/mnet/authorize` with `platform=android`,
@@ -82,7 +91,10 @@ the device key thumbprint, the device name and the platform. A person may have a
 most 50 active devices in one workspace. Enrolling the same key again in the same
 workspace marks the old row removed (`removed_by` is `replaced`) and adds a new
 one. Control is not told about a replaced row, because it is registering that key
-again in the same call.
+again in the same call. Joining again is the same device: its grants, the grants of
+other devices that name it, its history, its place in the order of the person's
+devices and its counters move to the new row, in the same unit as the join. When
+somebody else joins with that key, nothing moves.
 
 A device is allowed while its enrollment is active, the account is not banned and
 has a verified email, the workspace is not a demo and not suspended, and the same
@@ -100,7 +112,7 @@ keeps its rules, so a guest can still use it.
 
 All use `Authorization: Bearer <MNET_SERVICE_SECRET>`, compared in constant time
 on SHA-256 digests of both sides. They refuse a Cookie or Origin header, read at
-most 8192 bytes (65536 for check and left), refuse unknown fields and duplicate
+most 8192 bytes (65536 for check and left, 16384 for device), refuse unknown fields and duplicate
 JSON keys, and never set a cookie.
 
 - `POST /api/mnet/service/exchange` finishes a join from an enroll approval.
@@ -108,7 +120,12 @@ JSON keys, and never set a cookie.
 - Both answer `{enrollmentId, userId, userName, workspaceId, workspaceName,
   deviceKey, deviceName, platform, role}` or 403 with a plain sentence.
 - `POST /api/mnet/service/check` takes up to 200 enrollment ids and answers one
-  result per distinct id. Unknown ids are not allowed.
+  result per distinct id. Unknown ids are not allowed. An allowed device also has
+  `sharing`: what it shares, described below. Being allowed and the sharing are read
+  in one statement. The largest possible answer (200 devices with 50 grants and 50
+  Always allow entries each) is about 1.5 million characters. A usual device costs
+  about 10 rows read.
+- `POST /api/mnet/service/device` is one device acting for itself, described below.
 - `POST /api/mnet/service/left` takes up to 200 ids of devices that left on the
   Mnet side, marks them removed (`removed_by` is `device`) and answers
   `{removed: n}`. It never calls control back.
@@ -117,8 +134,9 @@ A call with the right secret is not counted against the per address limit,
 because control makes every call from one address. It has one of two budgets.
 Joins (`exchange` and `redeem`) share 300 a minute: anyone who reaches control can
 start one, even with a made-up code, so they must never use up the 600 a minute
-that `check`, `left` and `state` share. Both ride existing rate limit scopes under
-their own keys (`app` and `api`), so production counts them in its edge rate limit
+that `check`, `left` and `state` share. Devices acting for themselves
+(`service/device`) have a third budget of 300 a minute, so however much they ask, the
+minute check and joins go on. All ride existing rate limit scopes under their own keys (`app` and `api`), so production counts them in its edge rate limit
 bindings. A call without the right secret is counted per address (20 a minute) in
 the memory of the isolate that answers it, so it writes nothing to the database,
 and is answered 401. Service calls skip the browser CSRF check (they refuse any Cookie
@@ -137,6 +155,117 @@ matches results by id, not by position. Enrollment ids look like `enr_` followed
 by 16 lowercase letters and digits. User and workspace ids are `usr_` and `org_`
 ids. All of them match `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`. Approval and add
 codes are 43 characters of base64url.
+
+## Who can use a device
+
+Every device has its own list of who may do what, its grants. Nothing else gives
+access, and being an owner or admin of the workspace is never looked at.
+
+- A level is `none`, `see` (it is in their list), `view` (watch the screen) or
+  `control` (watch, tap and type).
+- A grant names `mine` (all the owner's devices), `device` (one of them), `person`
+  (a member of the workspace other than the owner) or `everyone` (the workspace). A
+  device has at most 50.
+- A new device starts with `mine` at `control`. When the workspace's rule for new
+  devices is See, it also has `everyone` at `see`.
+- Nobody can open an iPhone from another device, so the Devices page never shows an
+  iPhone above See. The grant itself is stored as given and Mnet applies the same cap.
+- A grant counts only while its target is live, and every read checks that in the
+  same statement: the person is an eligible member, through a membership that is not
+  newer than the grant, or the device is an active device of the same owner. So a
+  person who is removed loses access even if the clean-up fails, and starts with
+  nothing if they are invited again. The hooks that end access, and removing a
+  device, also delete such grants.
+- Two people changing the same device at once both count. Each change is one unit:
+  the permission check, the new `sharing_rev` and the grant.
+
+**Always allow** lets someone connect with nobody at the device. It is turned on at
+the device, after its own unlock, and is stored there. Multies holds a copy
+(`always_copy`) that is only for showing and never lets anyone in. Multies can only
+stop it: `always_stop` goes up by one, the copy goes, and the device drops its
+entries when it sees the higher number. A copy the device made before it saw the stop
+is ignored. The copy never shows more than the grants still allow. When an admin
+turns Always allow off for the workspace, that counts as a stop on every device in
+it, so a device that was offline the whole time still drops its entries if it is
+allowed again later.
+
+**A new device** is one that joined after another active device of the same owner and
+that nobody has confirmed (`join_seen_at` is null). A QR code lets a device join
+without signing in on it, so until it is confirmed it gets no history, no notices and
+no keys of the other devices, and it cannot confirm or remove anything. It can be
+confirmed by a device that joined before it and is itself confirmed, or by the owner
+in Multies. The owner gets a notification for each new device.
+
+**History** is in `mnet_sessions`, reported by the device that was used, and kept 90
+days (the hourly prune in `services/maintenance.ts`). Only the owner of the device
+reads it. The row id is the device's enrollment id, a dot and the session id the
+device chose, so nobody else can take a session id first. A session someone
+controlled at any time says Control. A session the device never ended is closed as
+`lost` when the next one starts. A device may report 120 sessions an hour. When a
+person deletes their account their name goes from other people's history, which then
+says "Former member".
+
+### What control gets
+
+`sharing` in `service/check`, and `POST {MNET_CONTROL_URL}/api/multies/sharing` with
+`{"enrollments":[{"id":"..","sharing":{..}}]}` after every change (best effort, 3
+second limit, in parts of at most about 200,000 characters). Control ignores a `rev` lower
+than the one it holds, and the minute check is the backstop.
+
+```json
+{"rev":3,"deviceName":"Bidur's Galaxy S23","grants":[{"kind":"mine","id":"","level":"control"}],
+ "alwaysAllowed":true,"alwaysStop":0,
+ "always":[{"kind":"person","id":"usr_..","level":"view","until":1797500000000}],"paused":false}
+```
+
+`rev` goes up with every change of the grants, the name or the stop. It does not go
+up when only the copy of Always allow changes, or when the workspace allows Always
+allow again.
+
+### `POST /api/mnet/service/device`
+
+`{"enrollmentId":"..","op":".."}` and the fields of the op. It acts for that device
+only, and answers the whole device view. 403 means the device is not active or not
+allowed to do this; 400 a malformed op or a target that cannot have access; 409
+`mnet_limit` a 51st grant; 429 too many sessions in an hour; 503 a database failure.
+
+| op | fields |
+| --- | --- |
+| `get` | |
+| `grant` | `kind`, `targetId`, `level` (`none` removes) |
+| `rename` | `deviceName` |
+| `always` | `always` (`[{kind, targetId, level, until}]`), `paused`, `stopSeen` |
+| `session_start` | `sessionId`, `viewerEnrollmentId`, `level`, `unattended` |
+| `session_level` | `sessionId`, `level` |
+| `session_end` | `sessionId`, `endedBy` |
+| `seen` | `sessions`, `joins` (all of them are marked, or none) |
+| `remove` | `enrollmentId2` (a device of the same owner that joined later) |
+
+In `always`, a person needs an `until` at most 90 days away. The end of that day is
+accepted wherever the device is, so up to 91 days and 2 hours from now. Entries whose
+time is over are dropped. `session_level` and `session_end` for a session the device
+did not report change nothing and answer 200, so a retry is always safe.
+
+The view is `{device, grants, people, devices, policy, alwaysStop, history,
+notices}`. Multies knows a device's key only as `deviceKey`, the SHA-256 of it, so
+`devices` carry `deviceKey` and control turns that into the key the app needs. For a
+new device that is not confirmed, `history`, `notices` and every `deviceKey` are left
+out. A device is not told about a session it opened itself and cannot mark it as
+seen. At most 500 people are listed.
+
+### Notifications
+
+A new device (`security.mnet_joined`) and a session opened without asking
+(`security.mnet_opened`) each make a Multies notification for the owner. They are
+account safety notices, so they cannot be turned off, and they open the device on the
+Devices page (`/app/devices?device=<id>`). The same session reported twice makes one.
+
+### Export and deletion
+
+A workspace export holds the workspace's rules, and the devices, grants and history of
+the person who exports. It does not hold a teammate's, because owners and admins may
+not read those; a person gets their own with their own data export. Deleting a
+workspace, a person or a device deletes its grants and history.
 
 ## Mnet control's stored state
 
@@ -217,15 +346,22 @@ drops the devices at its next check.
 
 ## Devices page API (browser session)
 
-Calls that carry a Multies session (the Allow page steps, approved devices and the
-Devices page) are limited to 20 a minute per person, so many people behind one
-office address can each join. Calls without a session stay limited per address.
+Calls that carry a Multies session are limited per person, so many people behind one
+office address can each join: 20 a minute for the Allow page steps, approved devices
+and add codes, and 300 a minute for the Devices page. Calls without a session stay
+limited per address.
 
-- `GET /api/mnet/workspace-devices?workspaceId=..` lists the workspace's devices
-  to any eligible member: `{devices: [{id, deviceName, platform, userId,
-  userName, mine, online, lastSeen}], canRemoveAll, truncated}`. At most 100 are
-  listed. `lastSeen` is an ISO time or null. Online state comes from control's
+- `GET /api/mnet/workspace-devices?workspaceId=..` lists devices: `{devices: [{id,
+  deviceName, platform, userId, userName, mine, online, lastSeen, shared, access |
+  sharing, unconfirmedSince}], canRemoveAll, truncated}`. At most 100 are listed, own
+  ones first. `lastSeen` is an ISO time or null. Online state comes from control's
   `GET /api/multies/presence`, asked with a 2.5 second limit.
+  - A person's own devices have `sharing` (`{rev, grants, always, paused}`, with
+    names), and `unconfirmedSince` when the device is new and not confirmed.
+  - Someone else's device has `access`, what it lets the caller do, and is listed when
+    that is at least `see`. A person does not need a device of their own for this.
+  - Owners and admins also get the rest with `shared` false, `access` `none` and no
+    online state: the name, the owner and the kind, to remove them.
   - If control answers well, a device it does not hold that joined more than five
     minutes ago has left. Multies marks it removed and leaves it out. A newer
     device stays and shows as offline.
@@ -234,6 +370,25 @@ office address can each join. Calls without a session stay limited per address.
 - `DELETE /api/mnet/enrollments/:id` removes a device. Anyone may remove their
   own, even after leaving the workspace. A current owner or admin of that same
   workspace may remove anyone's. Control is told at once.
+
+A device's own routes. Only its owner; an owner or admin of the workspace gets the same
+403 as anyone else.
+
+- `PUT /api/mnet/enrollments/:id/grants` `{kind, targetId, level}` answers the new
+  `sharing`. `targetId` is empty for `mine` and `everyone`.
+- `PATCH /api/mnet/enrollments/:id` `{deviceName}`.
+- `POST /api/mnet/enrollments/:id/stop-always` stops Always allow on the whole device.
+- `POST /api/mnet/enrollments/:id/confirm` is "It was me" for a new device.
+- `GET /api/mnet/enrollments/:id/sessions` is its history, the newest 100.
+
+The workspace's:
+
+- `GET /api/mnet/people?workspaceId=..` is the members who can be given access.
+- `GET` and `PUT /api/mnet/policy?workspaceId=..` `{alwaysAllowed, fresh}`. Members
+  read, owners and admins write.
+
+These need Mnet turned on for the workspace, except taking a grant away and stopping
+Always allow, which always work.
 
 ## When access ends
 
@@ -256,8 +411,11 @@ control's check about once a minute, which uses the same live rules.
 ## Audit
 
 `mnet.enrollment_created`, `mnet.enrollment_removed`, `mnet.enrollment_left`,
-`mnet.enrollments_ended` and `mnet.add_code_created`. They carry ids, the platform
-and how the device joined. They never carry codes, verifiers, secrets or return
+`mnet.enrollments_ended`, `mnet.add_code_created`, `mnet.grant_changed`,
+`mnet.device_renamed`, `mnet.always_stopped`, `mnet.device_confirmed` and
+`mnet.policy_changed`. They carry ids, the platform, levels and how the device joined,
+never a person's or a device's name. Owners and admins can read the audit log, so they
+can see there that someone changed who may use a device. They never carry codes, verifiers, secrets or return
 addresses.
 
 ## Calls to control
@@ -269,6 +427,13 @@ No detail from control reaches a person.
 ## Tests
 
 `tests/mnet-migration-upgrade.test.ts` covers the upgrade from the live release.
+`tests/mnet-permissions-suite.ts` holds who can use a device: every journey and every
+refusal. It runs twice, on better-sqlite3 (`mnet-permissions.test.ts`) and on
+Cloudflare's own D1 engine (`mnet-permissions-d1.test.ts`), because a write that only
+one of them accepts broke joining in production once.
+`tests/mnet-permissions-scale-d1.test.ts` upgrades existing rows on D1 and sends the
+largest possible check. `tests/mnet-permissions-data.test.ts` covers export, deletion,
+the prune, the rate limits, a workspace that is turned off and a failing database.
 `tests/mnet-workspace-flag.test.ts` covers Mnet for chosen workspaces: off by default, on for
 one workspace only (also as the web app merges the flags), turned off again with joined
 devices kept, an unreadable flag, that only operators can change it, the suggested
@@ -312,7 +477,7 @@ working on its own.
 2. Apply the migrations. They only add, so the running code is not affected:
 
    ```bash
-   npx wrangler d1 migrations list mymail-staging --remote --env staging   # shows 0214 and 0215 as pending
+   npx wrangler d1 migrations list mymail-staging --remote --env staging   # shows 0216 as pending (and 0214, 0215 on a database without Mnet)
    npx wrangler d1 migrations apply mymail-staging --remote --env staging
    ```
 
@@ -365,6 +530,12 @@ working on its own.
   and Devices shows in the menu. In any other workspace it does not.
 - Control's `GET /api/multies/config` answers `"enabled": true`, and adding a device
   from the Devices page works on a phone.
+
+**Permissions (0216).** Multies goes first: apply `0216`, then deploy the code. Today's
+control ignores the fields it does not know, so nothing changes for devices until the
+new control runs. Once it does, do not roll Multies back below this release: control
+would keep the grants it holds and learn no changes. Control can be rolled back by
+itself.
 
 **Switch Mnet off for one workspace.** In the same Flags tab row, choose Turn off (or
 Use the default, which is off) and save with a reason. New joins stop and the Devices
