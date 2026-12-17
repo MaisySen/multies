@@ -143,7 +143,7 @@ function DeviceMain({ device, others, workspaceName, policy, admin, onSharing, o
     onSuccess: (s) => { onSharing(device.id, s); setSaid(`Always allow is off. To turn it on again, use the ${noun} itself.`); requestAnimationFrame(() => shareButton.current?.focus()); },
   });
   const pending = change.isPending ? change.variables : null;
-  // An iPhone can't be opened, so My devices means nothing there; what matters is who sees it.
+  // Mnet can't show an iPhone's screen yet, so My devices means nothing there; what matters is who sees it.
   const rows = opens ? sharing.grants : sharing.grants.filter((g) => g.kind !== "mine");
   const elsewhere = alwaysElsewhere(sharing);
   const single = sharing.always.length === 1;
@@ -153,7 +153,7 @@ function DeviceMain({ device, others, workspaceName, policy, admin, onSharing, o
       <NameField device={device} onRenamed={onRenamed} />
       <section aria-labelledby={headingId}>
         <h3 id={headingId} className="mb-2 text-[15px] font-semibold">{opens ? `Who can use this ${noun}` : "Who can see this iPhone"}</h3>
-        {!opens && <p className="mb-3 text-sm leading-relaxed text-muted">Apple doesn't let anyone open an iPhone's screen from another device. You can still use it to open your other devices.</p>}
+        {!opens && <p className="mb-3 text-sm leading-relaxed text-muted">Mnet can't show an iPhone's screen yet. You can still use it to open your other devices.</p>}
         {rows.length ? (
           <ul className="divide-y divide-line rounded-2xl border border-line" data-testid="mnet-grants">
             {rows.map((g) => {

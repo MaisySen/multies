@@ -83,7 +83,7 @@ export function clockWords(left: number): string {
 export const LEVEL_LABEL: Record<Exclude<MnetLevel, "none">, string> = { see: "See", view: "View", control: "Control" };
 /** Highest last, as the buttons show them. */
 export const LEVELS = ["see", "view", "control"] as const;
-/** Apple lets nobody open an iPhone from another device. */
+/** Mnet can't show an iPhone's screen yet. */
 export const canBeOpened = (platform: string) => platform !== "ios";
 /** "this phone", "this PC": the words for a kind of device inside a sentence. */
 export const nounOf = (platform: string) => ({ android: "phone", ios: "iPhone", windows: "PC", macos: "Mac", linux: "computer" })[platform] ?? "device";

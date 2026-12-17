@@ -195,7 +195,7 @@ describe("who can use a device", () => {
     expect(text(manage(mine(), { alwaysAllowed: false, fresh: "none" }))).toContain("Fintex doesn't allow this. Ask an admin.");
     expect(text(manage(mine(), { alwaysAllowed: false, fresh: "none" }, true))).toContain("You can change it in Workspace settings on this page.");
     const iphone = manage(mine({ platform: "ios", deviceName: "Bidur's iPhone", sharing: sharing({ grants: [...sharing().grants, { kind: "everyone", id: "", name: "", level: "see" }] }) }));
-    expect(text(iphone)).toContain("Apple doesn't let anyone open an iPhone's screen from another device.");
+    expect(text(iphone)).toContain("Mnet can't show an iPhone's screen yet. You can still use it to open your other devices.");
     expect(text(iphone)).not.toContain("Share with someone");
     expect(iphone).not.toContain("aria-pressed");
     expect(iphone).toContain('aria-label="Stop sharing with Everyone in Fintex"');

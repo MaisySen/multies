@@ -170,8 +170,8 @@ access, and being an owner or admin of the workspace is never looked at.
   device has at most 50.
 - A new device starts with `mine` at `control`. When the workspace's rule for new
   devices is See, it also has `everyone` at `see`.
-- Nobody can open an iPhone from another device, so the Devices page never shows an
-  iPhone above See. The grant itself is stored as given and Mnet applies the same cap.
+- Mnet can't show an iPhone's screen yet, so the Devices page never shows an iPhone
+  above See. The grant itself is stored as given and Mnet applies the same cap.
 - A grant counts only while its target is live, and every read checks that in the
   same statement: the person is an eligible member, through a membership that is not
   newer than the grant, or the device is an active device of the same owner. So a

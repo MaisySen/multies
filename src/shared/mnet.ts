@@ -32,7 +32,7 @@ export const MNET_MAX_GRANTS = 50;
 export const MNET_HISTORY_DAYS = 90;
 /** Shown in history and notices in place of a person whose account is gone. */
 export const MNET_FORMER_MEMBER = "Former member";
-/** Nobody can open an iPhone from another device, whatever its grants say. */
+/** Mnet can't show an iPhone's screen yet, whatever its grants say. */
 export const mnetCap = (platform: string, level: MnetLevel): MnetLevel => (platform === "ios" && mnetRank(level) > 1 ? "see" : level);
 
 /** `id` is empty for `mine` and `everyone`. */
