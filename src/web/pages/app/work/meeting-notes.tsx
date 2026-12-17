@@ -28,6 +28,7 @@ import { docExtensions, liveDomEvents, liveKeyDown, useCollabDoc, useCollabSessi
 import { collabMode, editingLabel, initialsOf } from "./collab-logic";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-meetings"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 interface Who { type: "member" | "agent"; id: string; name: string }
 interface ActionItem {

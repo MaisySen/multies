@@ -21,6 +21,7 @@ import { MailboxSyncProgress } from "@/web/components/mail-sync-progress";
 import { MailboxPrivacyPanel } from "@/web/components/mailbox-privacy-priv1a"; // PRIV1a
 import { LoadError } from "@/web/components/load-error-t1g";
 import { t } from "@/web/i18n";
+import "@/web/i18n/w3/en-priv1a"; // its English loads with this screen
 
 const STATUS: Record<ConnectionView["status"], { label: string; tone: "ok" | "warn" | "bad" | "neutral" | "brand" }> = {
   active: { label: "Connected", tone: "ok" },

@@ -19,6 +19,7 @@ import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
 import { tr } from "@/web/i18n"; // R104B
 import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2"; // QUAL1
 import "@/web/i18n/w2/en-meetings"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 interface Who { type: "member" | "agent"; id: string; name: string }
 export interface Suggestion {

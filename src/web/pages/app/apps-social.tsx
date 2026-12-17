@@ -27,6 +27,7 @@ import { PlannedHealthNote } from "./social-health"; // R118
 import { LoadErrorInline, LoadFailure } from "@/web/components/load-error-t1g";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-social"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 export const postsKey = ["social", "posts"] as const;
 

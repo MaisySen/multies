@@ -14,6 +14,7 @@ import { download } from "./video-record-vid1";
 import { readyVideos } from "@/web/lib/video-phone-vid3";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-meetings"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 export const LAYOUT_LABEL: Record<LayoutMode, string> = { speaker: "Speaker view", gallery: "Gallery view" };
 export const PAUSED_NOTE = "Recording paused. Nothing is recorded until it resumes.";

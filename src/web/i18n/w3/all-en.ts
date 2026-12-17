@@ -6,10 +6,18 @@ import { enFinance } from "./en-finance";
 import { enWork } from "./en-work";
 import { enChannels } from "./en-channels";
 import { enAdmin } from "./en-admin";
+import { enBranding } from "./en-branding";
+import { enMeetingRec } from "./en-meetingrec";
+import { enOnboarding } from "./en-onboarding";
+import { enPriv1a } from "./en-priv1a";
 
 export const W3_EN = {
   ...enFinance,
   ...enWork,
   ...enChannels,
   ...enAdmin,
+  ...enBranding,
+  ...enMeetingRec,
+  ...enOnboarding,
+  ...enPriv1a,
 } as const;

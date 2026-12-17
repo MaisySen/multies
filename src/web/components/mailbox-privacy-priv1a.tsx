@@ -17,6 +17,7 @@ import { Skeleton } from "@/web/components/ui/misc";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { t } from "@/web/i18n";
+import "@/web/i18n/w3/en-priv1a"; // its English loads with this screen
 import { noticeKey } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66)
 
 type Level = "read" | "reply" | "send_as";
