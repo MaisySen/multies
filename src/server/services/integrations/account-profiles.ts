@@ -17,6 +17,7 @@
  */
 import { and, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import type { Deps } from "../../context";
+import { atomically } from "../../db";
 import { socialAccountProfiles } from "../../db/schema";
 import { audit } from "../audit";
 import { IntegrationError, type Composio, type CpAccount } from "./composio";
@@ -234,19 +235,6 @@ export function pointerSteps(orgId: string, from: string, to: string): SQL[] {
   ];
 }
 
-/** Runs the statements as one unit: a D1 batch (atomic) on Workers, a SQLite transaction on Node. */
-async function atomically(deps: Deps, steps: SQL[]) {
-  const db = deps.db as unknown as { batch?: (q: unknown[]) => Promise<unknown>; $client?: { transaction?: (fn: () => void) => () => void } };
-  if (typeof db.batch === "function") { await db.batch(steps.map((s) => deps.db.run(s))); return; }
-  const client = db.$client;
-  if (client && typeof client.transaction === "function") {
-    // better-sqlite3 runs each statement at once (no await), so the whole unit commits or rolls back together.
-    client.transaction(() => { for (const s of steps) void deps.db.run(s); })();
-    return;
-  }
-  for (const s of steps) await deps.db.run(s);
-}
-
 export interface SettleResult { profile: ProfileRow | null; merged: string[] }
 
 /**
@@ -278,7 +266,7 @@ export async function settleAccount(deps: Deps, cp: Composio, orgId: string, use
   const merged = same.map((o) => o.accountId);
   // One unit: pointers move, the older profile rows go, the kept row is written. If any of it fails nothing changes
   // and the older connection is untouched (still on the platform, still holding its identity and its posts).
-  await atomically(deps, [...merged.flatMap((old) => pointerSteps(orgId, old, a.id)), upsertSql(deps, orgId, row)]);
+  await atomically(deps.db, [...merged.flatMap((old) => pointerSteps(orgId, old, a.id)), upsertSql(deps, orgId, row)]);
   // Only now, with the kept connection holding the identity and everything that pointed at the older one, remove it.
   for (const old of merged) {
     try { await cp.remove(old); } catch (err) {
