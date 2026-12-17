@@ -53,6 +53,7 @@ export function MnetAddView({ code, iphone = isIPhoneBrowser() }: { code: string
         <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-subtle">
           <Link to="/terms" className="hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Terms</Link>
           <Link to="/privacy" className="hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Privacy policy</Link>
+          <Link to="/mnet/privacy" className="hover:text-fg hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" data-testid="mnet-privacy-link">Mnet privacy policy</Link>
         </footer>
       </main>
     </div>

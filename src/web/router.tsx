@@ -342,6 +342,9 @@ const acceptableUseRoute = cachedPublic(() => import("./pages/legal-aup"), "Acce
 const AcceptableUsePage = acceptableUseRoute.Component;
 const dpaRoute = cachedPublic(() => import("./pages/legal-dpa"), "DpaPage");
 const DpaPage = dpaRoute.Component;
+// The Mnet apps' privacy policy: public, no sign in and no Mnet switch, since app reviewers open it from the apps.
+const mnetPrivacyRoute = cachedPublic(() => import("./pages/legal-mnet-privacy"), "MnetPrivacyPage");
+const MnetPrivacyPage = mnetPrivacyRoute.Component;
 
 const PUBLIC_PRELOADERS: Record<string, () => Promise<unknown>> = {
   "/pricing": pricingRoute.preload,
@@ -366,6 +369,7 @@ const PUBLIC_PRELOADERS: Record<string, () => Promise<unknown>> = {
   "/terms": termsRoute.preload,
   "/acceptable-use": acceptableUseRoute.preload,
   "/dpa": dpaRoute.preload,
+  "/mnet/privacy": mnetPrivacyRoute.preload,
 };
 
 export function preloadPublicRoute(pathname: string): Promise<unknown> {
@@ -414,6 +418,7 @@ export const router = createBrowserRouter([
       { path: "/terms", element: publicPage(<TermsPage />) },
       { path: "/acceptable-use", element: publicPage(<AcceptableUsePage />) },
       { path: "/dpa", element: publicPage(<DpaPage />) },
+      { path: "/mnet/privacy", element: publicPage(<MnetPrivacyPage />) },
     ],
   },
   {

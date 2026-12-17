@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
-import { LEGAL_EFFECTIVE, LEGAL_UPDATED, type Block, type LegalDoc } from "@/shared/legal-meta";
+import { LEGAL_EFFECTIVE, LEGAL_UPDATED, MNET_PRIVACY_SLUG, type Block, type LegalDoc } from "@/shared/legal-meta";
 
 function Body({ block }: { block: Block }) {
   if (typeof block === "string") return <p>{block}</p>;
@@ -24,7 +24,9 @@ export function LegalArticle({ doc }: { doc: LegalDoc }) {
       <p className="text-xs uppercase tracking-wide text-subtle">Legal</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">{doc.title}</h1>
       <p className="mt-2 text-muted">{doc.summary}</p>
-      <p className="mt-1 text-xs text-subtle">Effective {LEGAL_EFFECTIVE}. Last updated {LEGAL_UPDATED}. Governed by the laws of New South Wales, Australia.</p>
+      <p className="mt-1 text-xs text-subtle">{doc.dated
+        ? `Effective ${doc.dated.effective}. Last updated ${doc.dated.updated}.`
+        : <>Effective {LEGAL_EFFECTIVE}. Last updated {LEGAL_UPDATED}. Governed by the laws of New South Wales, Australia.</>}</p>
       <nav aria-label="On this page" className="mt-8 rounded-lg border border-line p-4 text-sm">
         <ol className="grid gap-1.5 sm:grid-cols-2">
           {doc.sections.map((s, i) => <li key={s.id}><a href={`#${s.id}`} className="text-muted hover:text-fg">{i + 1}. {s.title}</a></li>)}
@@ -40,6 +42,8 @@ export function LegalArticle({ doc }: { doc: LegalDoc }) {
       </div>
       <p className="mt-14 border-t border-line pt-6 text-sm text-subtle">
         See also <Link to="/privacy" className="hover:text-fg hover:underline">Privacy</Link>, <Link to="/terms" className="hover:text-fg hover:underline">Terms</Link>, <Link to="/acceptable-use" className="hover:text-fg hover:underline">Acceptable use</Link> and the <Link to="/dpa" className="hover:text-fg hover:underline">Data processing agreement</Link>.
+        {/* Same words as legal.tsx, which prerenders these pages: the HTML and the app must say the same thing. */}
+        {doc.slug !== MNET_PRIVACY_SLUG && <> For the Mnet app, see the <Link to="/mnet/privacy" className="hover:text-fg hover:underline">Mnet privacy policy</Link>.</>}
       </p>
     </article>
   );
