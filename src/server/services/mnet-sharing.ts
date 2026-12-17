@@ -43,7 +43,7 @@ export const later = async (p: Promise<unknown>, defer: Defer) => { const quiet 
 const liveTarget = (kind: SQL, target: SQL, since: SQL) => sql`(${kind} IN ('mine', 'everyone')
   OR (${kind} = 'person' AND ${target} <> h.user_id AND EXISTS (SELECT 1 FROM members m
     JOIN users u ON u.id = m.user_id JOIN organizations o ON o.id = m.organization_id
-    WHERE m.user_id = ${target} AND m.organization_id = h.workspace_id AND ${liveMember} AND m.created_at <= ${since}))
+    WHERE m.user_id = ${target} AND m.organization_id = h.workspace_id AND ${liveMember()} AND m.created_at <= ${since}))
   OR (${kind} = 'device' AND ${target} <> h.id AND EXISTS (SELECT 1 FROM mnet_enrollments ld
     WHERE ld.id = ${target} AND ld.user_id = h.user_id AND ld.workspace_id = h.workspace_id AND ld.status = 'active'
       AND ${memberEligibility(sql`ld.user_id`, sql`ld.workspace_id`, sql`ld.membership_id`)})))`;
@@ -278,7 +278,7 @@ export const MNET_MAX_PEOPLE = 500;
 /** People who can be given access, as JSON, for a workspace and without the person asking. */
 export const peopleJson = (workspaceId: SQL, exceptUserId: SQL) => sql`(SELECT json_group_array(json_object('id', pl.id, 'name', pl.name)) FROM (
   SELECT u.id, u.name FROM members m JOIN users u ON u.id = m.user_id JOIN organizations o ON o.id = m.organization_id
-  WHERE m.organization_id = ${workspaceId} AND m.user_id <> ${exceptUserId} AND ${liveMember} ORDER BY u.name COLLATE NOCASE, u.id LIMIT ${MNET_MAX_PEOPLE}) pl)`;
+  WHERE m.organization_id = ${workspaceId} AND m.user_id <> ${exceptUserId} AND ${liveMember()} ORDER BY u.name COLLATE NOCASE, u.id LIMIT ${MNET_MAX_PEOPLE}) pl)`;
 export async function listPeople(d: Deps, headers: Headers, workspaceId: string): Promise<MnetPeople> {
   const { userId, live } = await memberOf(d, headers, workspaceId);
   const row = (await d.db.all<{ people: string }>(sql`SELECT ${peopleJson(sql`${workspaceId}`, sql`${userId}`)} AS "people" WHERE ${live}`))[0];

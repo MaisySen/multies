@@ -303,7 +303,7 @@ describe("Mnet enrollment: service routes", () => {
     await ctx.db.delete((await import("@/server/db/schema")).sessions);
     const ok = await service("check", { enrollmentIds: [id, "enr_unknown", id] });
     expect(ok.body.results).toEqual([
-      { id, allowed: true, userId: ownerId, userName: "Robin Owner", workspaceId, role: "owner" },
+      { id, allowed: true, userId: ownerId, userName: "Robin Owner", workspaceId, role: "owner", sharing: { rev: 1, deviceName: "Device g", grants: [{ kind: "mine", id: "", level: "control" }], alwaysAllowed: true, alwaysStop: 0, always: [], paused: false } },
       { id: "enr_unknown", allowed: false, userId: null, userName: null, workspaceId: null, role: null },
     ]);
     const states: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
@@ -350,7 +350,7 @@ describe("Mnet enrollment: service routes", () => {
 });
 
 describe("Mnet enrollment: Devices page and revocation", () => {
-  it("lists the workspace's devices to members and lets only the owner of a device or an admin remove it", async () => {
+  it("lists a member their own devices and those shared with them, and lets only the owner of a device or an admin remove it", async () => {
     const { mate, id: mateId } = await teammate("mnet-mate@example.test", "Sam Member");
     const mine = await enrollWithCode(owner, "owner device");
     const theirs = await enrollWithCode(mate, "mate device");
@@ -358,10 +358,15 @@ describe("Mnet enrollment: Devices page and revocation", () => {
     expect(seen.status).toBe(200);
     expect(seen.body.canRemoveAll).toBe(false);
     expect(seen.body.truncated).toBe(false);
-    expect(seen.body.devices).toEqual(expect.arrayContaining([
-      { id: mine, deviceName: "Device owner device", platform: "android", userId: ownerId, userName: "Robin Owner", mine: false, online: true, lastSeen: new Date(1_800_000_000_000).toISOString() },
-      { id: theirs, deviceName: "Device mate device", platform: "android", userId: mateId, userName: "Sam Member", mine: true, online: true, lastSeen: new Date(1_800_000_000_000).toISOString() },
-    ]));
+    const own = {
+      id: theirs, deviceName: "Device mate device", platform: "android", userId: mateId, userName: "Sam Member", mine: true, online: true, lastSeen: new Date(1_800_000_000_000).toISOString(),
+      shared: true, sharing: { rev: 1, grants: [{ kind: "mine", id: "", name: "", level: "control" }], always: [], paused: false },
+    };
+    expect(seen.body.devices).toEqual([own]); // nobody else's, until its owner shares it
+    expect((await owner.call("PUT", `/api/mnet/enrollments/${mine}/grants`, { kind: "person", targetId: mateId, level: "view" })).status).toBe(200);
+    expect((await mate.get(`/api/mnet/workspace-devices?workspaceId=${workspaceId}`)).body.devices).toEqual([own, {
+      id: mine, deviceName: "Device owner device", platform: "android", userId: ownerId, userName: "Robin Owner", mine: false, online: true, lastSeen: new Date(1_800_000_000_000).toISOString(), shared: true, access: "view",
+    }]);
     expect((await owner.get(`/api/mnet/workspace-devices?workspaceId=${workspaceId}`)).body.canRemoveAll).toBe(true);
     // Someone outside the workspace (owner of their own) sees and removes nothing here.
     const outsider = new Client(ctx.app);

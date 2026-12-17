@@ -114,12 +114,14 @@ export function memberEligibility(userId: string | SQLWrapper, workspaceId: stri
   return sql`EXISTS (SELECT 1 FROM users u
     JOIN members m ON m.user_id = u.id AND m.organization_id = ${workspaceId}
     JOIN organizations o ON o.id = m.organization_id
-    WHERE u.id = ${userId} AND ${liveMember} AND m.id = ${membershipId})`;
+    WHERE u.id = ${userId} AND ${liveMember()} AND m.id = ${membershipId})`;
 }
 /** What makes a person eligible, over the aliases u (users), m (members) and o (organizations). One rule, used everywhere. */
-export const liveMember = sql`COALESCE(u.banned, 0) = 0 AND u.email_verified = 1
+export function liveMember() {
+  return sql`COALESCE(u.banned, 0) = 0 AND u.email_verified = 1
       AND COALESCE(o.is_demo, 0) = 0 AND o.suspended_at IS NULL
       AND m.kind = 'human' AND m.disabled_at IS NULL AND m.role <> 'guest'`;
+}
 
 // No resolveAuth/requireAuth: those may bootstrap a workspace. Resolve only an
 // existing person's session, then explicitly check the requested membership.
