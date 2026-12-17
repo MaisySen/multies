@@ -219,10 +219,18 @@ export async function stopAlways(d: Deps, who: Owner, defer?: Defer): Promise<Mn
   return ownSharing(await sharingOf(d, who), d.now().getTime());
 }
 
-/** "It was me": the owner, signed in to Multies, confirms a device that joined their account. */
-export async function confirmJoin(d: Deps, who: Owner): Promise<{ confirmed: true }> {
+/**
+ * "It was me": the owner, signed in to Multies, confirms a device that joined their account. No rev changes, but control
+ * is told all the same: it keeps a device's answer for a few seconds, and this changes what that device and the owner's
+ * others (which showed the question) are answered.
+ */
+export async function confirmJoin(d: Deps, who: Owner, defer?: Defer): Promise<{ confirmed: true }> {
   const changed = await d.db.all(sql`UPDATE mnet_enrollments SET join_seen_at = ${d.now().getTime()} WHERE id = ${who.id} AND join_seen_at IS NULL AND ${who.ok} RETURNING id`);
-  if (changed.length) await record(d, who, "mnet.device_confirmed", {});
+  if (changed.length) {
+    await record(d, who, "mnet.device_confirmed", {});
+    const own = await d.db.all<{ id: string }>(sql`SELECT id FROM mnet_enrollments WHERE user_id = ${who.userId} AND workspace_id = ${who.workspaceId} AND status = 'active'`);
+    await later(pushSharing(d, { ids: own.map((r) => r.id) }), defer);
+  }
   return { confirmed: true };
 }
 

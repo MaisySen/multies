@@ -270,7 +270,7 @@ export function mnetRoutes() {
   });
   r.post("/enrollments/:id/stop-always", async (c) => c.json(await stopAlways(c.var.deps, await own(c, false), deferFor(c))));
   // Always there for the owner, so that a device that waits can never be stuck.
-  r.post("/enrollments/:id/confirm", async (c) => c.json(await confirmJoin(c.var.deps, await own(c, false))));
+  r.post("/enrollments/:id/confirm", async (c) => c.json(await confirmJoin(c.var.deps, await own(c, false), deferFor(c))));
   r.get("/enrollments/:id/sessions", async (c) => c.json(await deviceHistory(c.var.deps, c.req.raw.headers, c.req.param("id"))));
   r.delete("/enrollments/:id", async (c) => c.json(await removeEnrollment(c.var.deps, c.req.raw.headers, c.req.param("id"), deferFor(c))));
   r.post("/add-codes", async (c) => {

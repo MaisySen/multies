@@ -249,8 +249,10 @@ than the one it holds, and the minute check is the backstop.
 ```
 
 `rev` goes up with every change of the grants, the name or the stop. It does not go
-up when only the copy of Always allow changes, or when the workspace allows Always
-allow again.
+up when only the copy of Always allow changes, when the workspace allows Always allow
+again, or when a device is confirmed in Multies. Those are sent all the same, so control
+must take a sharing whose `rev` equals the one it holds, and forget what it last answered
+that device.
 
 ### `POST /api/mnet/service/device`
 

@@ -610,7 +610,14 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect((await device(added, "get")).body).toMatchObject({ history: [], notices: [], devices: [{ id: phone, deviceKey: await hash("Bidur's Galaxy S23") }] });
       // Or the owner, signed in to Multies.
       const third = await enroll(bidur, "Tablet");
+      calls = [];
       expect((await bidur.c.post(`/api/mnet/enrollments/${third}/confirm`)).body).toEqual({ confirmed: true });
+      // Control keeps a device's answer for a moment, so it is told: for the new device and those that showed the question.
+      const told = () => calls.filter((c) => c.path === "/api/multies/sharing").flatMap((c) => c.body.enrollments!.map((e) => e.id)).sort();
+      expect(told()).toEqual([phone, added, third].sort());
+      calls = [];
+      expect((await bidur.c.post(`/api/mnet/enrollments/${third}/confirm`)).status).toBe(200);
+      expect(told()).toEqual([]); // nothing changed
       expect((await device(third, "get")).body).toHaveProperty("history");
       expect((await device(phone, "get")).body.notices).toEqual([]);
     });
