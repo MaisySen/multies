@@ -145,7 +145,7 @@ export { INDEX_MIGRATIONS };
  */
 export async function atomically(db: DB, steps: SQL[]): Promise<Record<string, unknown>[][]> {
   if (!steps.length) return [];
-  interface Prepared { bind(...v: unknown[]): unknown; reader: boolean; all(...v: unknown[]): Record<string, unknown>[]; run(...v: unknown[]): unknown }
+  interface Prepared { bind(...v: unknown[]): unknown; reader: boolean; all(...v: unknown[]): Record<string, unknown>[] }
   const client = (db as unknown as { $client?: { batch?: (s: unknown[]) => Promise<{ results?: Record<string, unknown>[] }[]>; prepare(q: string): Prepared; transaction?: <T>(fn: () => T) => () => T } }).$client;
   const dialect = new SQLiteAsyncDialect();
   if (client && typeof client.batch === "function") {
@@ -157,7 +157,7 @@ export async function atomically(db: DB, steps: SQL[]): Promise<Record<string, u
     return client.transaction(() => steps.map((s) => {
       const q = dialect.sqlToQuery(s), st = client.prepare(q.sql);
       if (st.reader) return st.all(...q.params);
-      st.run(...q.params);
+      void db.run(s);
       return [];
     }))();
   }
