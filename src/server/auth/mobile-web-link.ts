@@ -3,21 +3,23 @@
  *
  * POST /api/auth/mobile/web-link: the phone app, signed in with its normal session, asks for a one time code.
  * GET /auth/mobile/web?code=..&next=/app/..: the in app browser opens this; the code is burned on the first
- * attempt, a normal web session cookie is set for the same person and workspace, then 302 to next.
+ * attempt, a normal web session cookie is set for the same person and workspace, then 302 to next. A browser already
+ * signed in as the same person more recently than the phone keeps its own session (only the workspace changes).
  *
  * The code is 256 random bits, lives 60 s, and only its SHA-256 is stored (Better Auth's verifications table,
  * identifier "mwl:<hash>"). Threat list: files/catalogue/mh1/DESIGN.md. Never log or report the code.
  */
 import type { Hono, Context } from "hono";
 import { and, eq } from "drizzle-orm";
-import type { AppEnv } from "../context";
-import { requireAuth, sessionCookieKey } from "./guards";
+import type { AppEnv, Deps } from "../context";
+import { forgetCachedAuth, requireAuth, sessionCookieKey } from "./guards";
 import { authHeaders } from "../lib/host-cookie";
 import { authFor } from "./options";
 import { rateLimit } from "../lib/rate-limit";
 import { randomBytes, sha256Hex, newId } from "../lib/crypto";
-import { members, sessions, users, verifications } from "../db/schema";
+import { members, organizations, sessions, users, verifications } from "../db/schema";
 import { markWorkspace } from "./workspace-mark";
+import { ssoBlocks } from "./session";
 
 export const WEB_LINK_TTL_SECONDS = 60;
 const IDENT_PREFIX = "mwl:";
@@ -116,7 +118,19 @@ export function browserSafeRedirectTarget(target: string): string {
   return target;
 }
 
-interface Bound { u: string; o: string; m: string; c: number }
+/** u person, o workspace, m sign in method, c sign in time, s the phone session the code was made from. */
+interface Bound { u: string; o: string; m: string; c: number; s?: string }
+
+/**
+ * The phone session a code was made from is still live: there, the same person's, unexpired, not an impersonation.
+ * Signing it out (alone or everywhere) voids every code it made. A refresh keeps the session's id (Better Auth updates
+ * the same row), so normal phone use is unaffected.
+ */
+async function sourceSessionLive(db: Deps["db"], bound: Bound): Promise<boolean> {
+  if (!bound.s) return false;
+  const s = await db.select({ userId: sessions.userId, expiresAt: sessions.expiresAt, impersonatedBy: sessions.impersonatedBy }).from(sessions).where(eq(sessions.id, bound.s)).get();
+  return !!s && s.userId === bound.u && new Date(s.expiresAt).getTime() > Date.now() && !s.impersonatedBy;
+}
 
 /** The page the app asked for, marked so the web says this browser kept its own account (MEET fixes). */
 export function accountKept(target: string): string {
@@ -149,7 +163,7 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     if (src.impersonatedBy) return c.json({ error: { code: "forbidden", message: "This is not available while viewing as someone else." } }, 403);
     const code = newWebLinkCode();
     const now = Date.now();
-    const bound: Bound = { u: auth.userId, o: auth.orgId, m: auth.loginMethod ?? "email", c: new Date(src.createdAt).getTime() };
+    const bound: Bound = { u: auth.userId, o: auth.orgId, m: auth.loginMethod ?? "email", c: new Date(src.createdAt).getTime(), s: auth.sessionId };
     await db.insert(verifications).values({
       id: newId("vrf"), identifier: await webLinkIdentifier(code), value: JSON.stringify(bound),
       expiresAt: new Date(now + WEB_LINK_TTL_SECONDS * 1000),
@@ -199,8 +213,11 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     if (!bound?.u || !bound?.o) return refuse("bad_row");
     const user = await db.select({ id: users.id, banned: users.banned }).from(users).where(eq(users.id, bound.u)).get();
     if (!user || user.banned) return refuse("user");
-    const member = await db.select({ id: members.id }).from(members).where(and(eq(members.userId, bound.u), eq(members.organizationId, bound.o))).get();
+    const member = await db.select({ id: members.id, role: members.role }).from(members).where(and(eq(members.userId, bound.u), eq(members.organizationId, bound.o))).get();
     if (!member) return refuse("member");
+    // The phone session that made the code must still be live; a code from before codes named it is refused, as an
+    // expired one is (they last 60 s).
+    if (!(await sourceSessionLive(db, bound))) return refuse(bound.s ? "source_session" : "expired");
     // PRIV1b (P20): never swap a browser already signed in as someone else to this code's person: keep that session.
     // MEET fixes (12 Nov 2026): the browser keeps its own account, but the link is no longer lost. Before, it went
     // to /app with no word, so a Join from the app landed on the wrong account's home page. Now it opens the page
@@ -208,6 +225,27 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     if (sessionCookieKey(c.req.raw.headers)) {
       const current = await authFor(deps).api.getSession({ headers: authHeaders(c.req.raw.headers, deps.config.mode === "production") }).catch(() => null);
       if (current && current.user.id !== bound.u) return refuse("other_user", accountKept(redirectTarget));
+      // The same person, signed in here more recently than on the phone (signing in again in the in app browser, say):
+      // keep that session, with its own sign in time and method, and only open the bound workspace. Replacing it with
+      // one stamped with the phone's older time would ask them to sign in again every time. Kept only when it is not
+      // an impersonation, is genuinely newer (never in the future), and gives the same answer as the phone's method
+      // under the bound workspace's SSO rule, so keeping it never lets in or shuts out anyone the handoff wouldn't.
+      if (current) {
+        const s = current.session as { id: string; createdAt: Date | string; impersonatedBy?: string | null; loginMethod?: string | null };
+        const createdMs = new Date(s.createdAt).getTime();
+        const newer = Number.isFinite(bound.c) && bound.c > 0 && Number.isFinite(createdMs) && createdMs > bound.c && createdMs <= Date.now();
+        if (!s.impersonatedBy && newer) {
+          const org = await db.select({ requireSso: organizations.requireSso }).from(organizations).where(eq(organizations.id, bound.o)).get();
+          const sameSso = ssoBlocks(org?.requireSso, member.role, s.loginMethod ?? "email") === ssoBlocks(org?.requireSso, member.role, bound.m || "email");
+          if (sameSso) {
+            await db.update(sessions).set({ activeOrganizationId: bound.o }).where(and(eq(sessions.id, s.id), eq(sessions.userId, bound.u)));
+            forgetCachedAuth(c.req.raw.headers);
+            markWorkspace(c, bound.o);
+            deps.log?.info("auth.mobile_web_kept_session", { user: bound.u, org: bound.o });
+            return go(redirectTarget);
+          }
+        }
+      }
     }
     let headers: Headers;
     let sessionId: string;
@@ -218,6 +256,12 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     } catch (err) {
       deps.log?.warn("auth.mobile_web_session_failed", { error: String(err).slice(0, 120) });
       return refuse("session");
+    }
+    // A sign out (of that phone session, or everywhere) may have landed while this session was being made: look again
+    // now it exists. If the phone session is gone, this one goes too and no cookie is set.
+    if (!(await sourceSessionLive(db, bound))) {
+      await db.delete(sessions).where(eq(sessions.id, sessionId));
+      return refuse("source_session");
     }
     // The new session opens the bound workspace, keeps the source sign in method (SSO rules) and its age (freshness).
     await db.update(sessions).set({

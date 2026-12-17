@@ -14,6 +14,8 @@ const FRIENDLY: Record<string, string> = {
   INVALID_BACKUP_CODE: "That backup code didn't work, or it was already used.",
   TOO_MANY_REQUESTS: "Too many attempts. Wait a minute and try again.",
   EMAIL_NOT_VERIFIED: "Verify your email first. Check your inbox for the link.",
+  // Login fix (part 5): the server's text points at the web's Settings; on the phone the check screen takes over.
+  MFA_REQUIRED: "Your workspace asks for two step sign in first. Add a passkey, then try again.",
 };
 
 /**

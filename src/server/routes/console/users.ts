@@ -24,7 +24,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../../context";
 import { parseBody, parseQuery } from "../../middleware";
-import { operatorSession, requireOperator } from "../../auth/operator";
+import { assertStepUp, operatorSession, requireOperator } from "../../auth/operator";
 import { clearAuthCache } from "../../auth/guards";
 import { HttpError, notFound } from "../../lib/errors";
 import { operatorAction, reasonSchema } from "../../services/console/audit";
@@ -50,6 +50,7 @@ const ListQuery = z.object({
 
 const idSchema = z.string().min(1).max(100);
 const Reason = z.object({ reason: reasonSchema });
+const RevokeAll = Reason.extend({ removePasskeys: z.boolean().optional() });
 const BanBody = z.object({
   reason: reasonSchema,
   expiresInDays: z.number().int("Give the ban length in whole days.").min(1, "A ban lasts at least 1 day.").max(BAN_MAX_DAYS, `A ban lasts at most ${BAN_MAX_DAYS} days.`).nullish(),
@@ -110,14 +111,17 @@ export function usersRoutes() {
       return c.json({ items: await listUserSessions(c.var.deps, userId(c)), nextCursor: null });
     })
     .post("/:id/sessions/revoke-all", requireOperator("users.sessions"), async (c) => {
-      const { reason } = await parseBody(c, Reason);
+      // removePasskeys (optional, off unless true): a compromised account's Multies passkeys go too. That needs the
+      // operator's recent sign in, as ban and delete do; the person's workspace log and a "removed" mail record it.
+      const { reason, removePasskeys } = await parseBody(c, RevokeAll);
+      if (removePasskeys) await assertStepUp(c, "users.sessions");
       const t = await targetFor(c, { notOperator: "sign them out" });
       const r = await operatorAction(c, {
-        action: "user.sessions_revoked", targetType: "user", targetId: t.id, reason, metadata: { email: t.email },
-        after: (x: { sessionsEnded: number }) => x,
-      }, () => revokeAllUserSessions(c.var.deps, t.id, actor(c)));
+        action: "user.sessions_revoked", targetType: "user", targetId: t.id, reason, metadata: { email: t.email, removePasskeys: !!removePasskeys },
+        after: (x: { sessionsEnded: number; passkeysRemoved?: number }) => x,
+      }, () => revokeAllUserSessions(c.var.deps, t.id, actor(c), { removePasskeys: !!removePasskeys, reason }));
       clearAuthCache();
-      return c.json({ ok: true, sessionsEnded: r.sessionsEnded });
+      return c.json({ ok: true, sessionsEnded: r.sessionsEnded, ...(r.passkeysRemoved === undefined ? {} : { passkeysRemoved: r.passkeysRemoved }) });
     })
     .post("/:id/sessions/:sessionId/revoke", requireOperator("users.sessions"), async (c) => {
       const { reason } = await parseBody(c, Reason);

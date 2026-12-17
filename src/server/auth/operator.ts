@@ -166,13 +166,20 @@ export function requireOperator(permission: Permission, opts: { stepUp?: boolean
       if (c.var.auth && isOperatorRole(role)) await recordDenied(c, c.var.auth, "forbidden", permission); // OPS1 security (L4)
       throw new HttpError(403, "forbidden", "Your operator role can't do that.");
     }
-    if (stepUp && !isFreshSignIn(c.var.deps, c.var.auth)) {
-      await recordDenied(c, c.var.auth, "step_up_required", permission); // OPS1 security (L4)
-      throw new HttpError(403, "step_up_required", `Sign in again to do this. It needs a sign in from the last ${c.var.deps.config.operator.freshMinutes} minutes.`, { freshMinutes: c.var.deps.config.operator.freshMinutes });
-    }
+    if (stepUp) await assertStepUp(c, permission);
     await next();
   };
   return Object.assign(guard, { permission, stepUp });
+}
+
+/**
+ * The step up on its own, for a route that needs it only for some requests (signing someone out everywhere needs it
+ * only when their passkeys go too): 403 step_up_required without a sign in from the fresh window, recorded as denied.
+ */
+export async function assertStepUp(c: Context<AppEnv>, permission: Permission): Promise<void> {
+  if (isFreshSignIn(c.var.deps, c.var.auth)) return;
+  await recordDenied(c, c.var.auth, "step_up_required", permission); // OPS1 security (L4)
+  throw new HttpError(403, "step_up_required", `Sign in again to do this. It needs a sign in from the last ${c.var.deps.config.operator.freshMinutes} minutes.`, { freshMinutes: c.var.deps.config.operator.freshMinutes });
 }
 
 /** The operator's role in a handler (after operatorSession). */

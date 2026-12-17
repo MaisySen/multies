@@ -32,6 +32,7 @@ data looking wrong, a security problem.
 | Outbound provider down | Nothing to do right away: the circuit breaker opens and sends queue as `delayed`. Replay dead jobs from the operator console (`/console/jobs`) once it recovers |
 | Spam or abuse from a workspace | Suspend it or set a send cap in the operator console (`/console/workspaces`, open the workspace) |
 | Leaked secret | Rotate it now ([secrets-rotation.md](../security/secrets-rotation.md)), then look for misuse in the audit log |
+| Someone's account is compromised | Blocking them in Auth0 or resetting their Auth0 password does not stop a Multies passkey, which signs in without Auth0. Ban the account in the operator console (`/console/users`; a banned account's passkey is refused), or sign them out everywhere with `removePasskeys: true` on `POST /api/console/users/:id/sessions/revoke-all` (needs your recent sign in; audited in the console and the person's workspace log, and the person is emailed; the console page doesn't offer it yet). Signing them out everywhere also voids any app-to-web sign in link their phone made, even one not used yet. Signing out one phone does not end browser sessions already opened from that phone, so for a lost or stolen phone use sign out everywhere (or a ban). Then check the workspace audit log for `passkey.added` ([auth.md](../auth.md), "Two-step sign in") |
 | Traffic flood | Rate limits answer 429 on their own; for an attack, turn on Cloudflare Under Attack mode or add a WAF rule |
 
 ## 4. Communicate

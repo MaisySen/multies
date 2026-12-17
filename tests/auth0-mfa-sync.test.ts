@@ -193,10 +193,17 @@ describe("Wave 2 Auth0 MFA and passkeys parity", () => {
     expect(secView.members[0]?.passkeyCount).toBeGreaterThanOrEqual(1);
     expect(secView.members[0]?.mfaSatisfied).toBe(true);
 
-    // Split-brain local passkeys are blocked on Auth0-only deployments
-    const pkBlock = await c.post("/api/passkeys/register/options", {});
-    expect(pkBlock.status).toBe(400);
-    expect(pkBlock.body.error.code).toBe("idp_managed_passkeys");
+    // Multies passkeys work alongside Auth0's on Auth0-only deployments. Adding one needs a sign in from the last 15
+    // minutes: this session is new, a stale one is refused.
+    const pkOptions = await c.post("/api/passkeys/register/options", {});
+    expect(pkOptions.status, JSON.stringify(pkOptions.body)).toBe(200);
+    expect(typeof pkOptions.body.options.challenge).toBe("string");
+    const realNow = ctx.deps.now;
+    ctx.deps.now = () => new Date(Date.now() + 16 * 60_000);
+    const pkStale = await c.post("/api/passkeys/register/options", {});
+    ctx.deps.now = realNow;
+    expect(pkStale.status).toBe(403);
+    expect(pkStale.body.error.code).toBe("reauth_required");
 
     // Enrollment ticket works
     const enrollRes = await c.post("/api/account/auth0-mfa/enroll", {});

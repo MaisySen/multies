@@ -480,7 +480,8 @@ export function MeetingPage() {
       navigate("/app/meetings");
     } catch (e) { showError(e as Error); } finally { setDeleting(false); }
   };
-  if (!m) return q.error ? <Card data-testid="meeting-error"><OtherWorkspace error={q.error} /><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : <Skeleton className="h-40" />; // POL1
+  // Login fix: the ?account=kept notice shows here too: this account can't open the meeting because it is another person's.
+  if (!m) return q.error ? <div>{accountKept}<Card data-testid="meeting-error"><OtherWorkspace error={q.error} /><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card></div> : <Skeleton className="h-40" />; // POL1
   if (call && call.view === "full") {
     return (
       <div>

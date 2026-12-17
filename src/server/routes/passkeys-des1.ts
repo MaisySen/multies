@@ -4,6 +4,9 @@
  * Signed in (session only, API keys 404): GET / (list), POST /register/options, POST /register, PATCH /:id (rename),
  * DELETE /:id (remove; needs a sign in from the last 15 minutes). Signed out: POST /sign-in/options and POST /sign-in,
  * rate limited per address. The challenge rides an HttpOnly cookie scoped to this path; never cached.
+ * Works alongside the identity provider (Auth0): a Multies passkey is a way in and a way past the two-step wall. Adding
+ * any passkey needs a sign in from the last 15 minutes (403 reauth_required), checked on /register/options and again
+ * on /register. A blocked person signs in again, then adds one.
  * OPS1 security (M2 re-check): an operator may add a passkey only from a session that meets the console's two-step
  * rule, and owners are told when they do.
  */
@@ -18,12 +21,11 @@ import { sessions, users } from "../db/schema";
 import { authFor } from "../auth/options";
 import { markWorkspace } from "../auth/workspace-mark";
 import {
-  CHALLENGE_TTL_MS, PK_COOKIE, authenticationOptions, listPasskeys, registerPasskey, registrationOptions, removePasskey, renamePasskey,
-  verifyAuthentication, type Who,
+  CHALLENGE_TTL_MS, PK_COOKIE, authenticationOptions, listPasskeys, notePasskeySignIn, notePasskeySignInRevoked, passkeyRefused,
+  passkeySignInStillAllowed, registerPasskey, registrationOptions, removePasskey, renamePasskey, verifyAuthentication, type Who,
 } from "../services/passkeys-des1";
 import { featureOn } from "../services/console/flags"; // OPS1 feature flags
 import { secondFactorChangeRefusal } from "../auth/operator"; // OPS1 security (M2 re-check)
-import { localPasswordEnabled } from "../auth/config";
 import { isOperatorRole } from "@/shared/operator-permissions";
 
 const PATH = "/api/passkeys";
@@ -52,12 +54,6 @@ const who = (c: Context<AppEnv>): Who => {
  * trusted device, OAuth or the phone's exchange) may not add a passkey, since signing in with it would open the
  * console. 403 two_factor_required with the same reasons the console gives.
  */
-function refuseSplitBrainAuth0Passkey(c: Context<AppEnv>) {
-  if (!localPasswordEnabled(c.var.deps.config) && !!c.var.deps.config.auth.auth0) {
-    throw new HttpError(400, "idp_managed_passkeys", "Passkeys are managed in your sign-in provider security settings.");
-  }
-}
-
 async function refuseUnprovenOperator(c: Context<AppEnv>) {
   const reason = await secondFactorChangeRefusal(c.var.deps, c.var.auth);
   if (!reason) return;
@@ -80,14 +76,12 @@ export function passkeyDes1Routes() {
     })
     .get("/", async (c) => c.json({ passkeys: await listPasskeys(c.var.deps, c.var.auth.userId) }))
     .post("/register/options", async (c) => {
-      refuseSplitBrainAuth0Passkey(c);
       await refuseUnprovenOperator(c);
       const { options, nonce } = await registrationOptions(c.var.deps, who(c));
       setChallenge(c, nonce);
       return c.json({ options });
     })
     .post("/register", async (c) => {
-      refuseSplitBrainAuth0Passkey(c);
       await refuseUnprovenOperator(c);
       const nonce = takeCookie(c);
       const deps = c.var.deps;
@@ -121,7 +115,8 @@ export function passkeyDes1Routes() {
     .post("/sign-in", signInLimiter, async (c) => {
       const deps = c.var.deps;
       const nonce = takeCookie(c);
-      const { userId, orgId, passkeyId } = await verifyAuthentication(deps, nonce, await body(c), { ip: c.var.ip });
+      const { userId, orgId, passkeyId, email } = await verifyAuthentication(deps, nonce, await body(c), { ip: c.var.ip });
+      const signIn = { userId, orgId, passkeyId, email, ip: c.var.ip };
       let headers: Headers;
       let sessionId: string;
       try {
@@ -129,9 +124,23 @@ export function passkeyDes1Routes() {
         headers = r.headers;
         sessionId = r.response.sessionId;
       } catch (err) {
+        // Banned (or the passkey removed) since the check: the normal refusal, not "try again".
+        if (!(await passkeySignInStillAllowed(deps, userId, passkeyId))) {
+          await notePasskeySignInRevoked(deps, signIn);
+          throw passkeyRefused();
+        }
         deps.log?.warn("passkey.session_failed", { error: String(err).slice(0, 120) });
         throw new HttpError(500, "session_failed", "We couldn't sign you in just now. Try again in a minute.");
       }
+      // An operator's "sign out everywhere and remove passkeys", or a ban, may have landed between the check and this
+      // session: look again now that it exists. If so it goes, no cookie is set, and the answer is the normal refusal.
+      if (!(await passkeySignInStillAllowed(deps, userId, passkeyId))) {
+        await deps.db.delete(sessions).where(eq(sessions.id, sessionId));
+        deps.log?.warn("passkey.sign_in_revoked", {});
+        await notePasskeySignInRevoked(deps, signIn);
+        throw passkeyRefused();
+      }
+      await notePasskeySignIn(deps, signIn);
       // A passkey session is not single sign on: a workspace that requires SSO still asks for it (auth/guards.ts).
       await deps.db.update(sessions).set({ loginMethod: "passkey", ...(orgId ? { activeOrganizationId: orgId } : {}) }).where(eq(sessions.id, sessionId));
       // OPS1 security (M2): these passkeys require user verification (passkeys-des1.ts), so the sign in proved a second

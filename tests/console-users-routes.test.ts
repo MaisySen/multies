@@ -7,7 +7,8 @@ import { describe, expect, it, beforeAll } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { Client, makeTestApp } from "./helpers";
 import { signUpAs, type Ctx } from "./console-kit";
-import { platformAuditLogs, sessions, users } from "@/server/db/schema";
+import { auditLogs, members, platformAuditLogs, sessions, users } from "@/server/db/schema";
+import { passkeysDes1 } from "@/server/db/schema-des1";
 import { LOCKOUT, lockedUntil, recordFailure } from "@/server/services/lockout";
 
 const auditRows = async (ctx: Ctx, action: string, targetId: string) =>
@@ -126,6 +127,41 @@ describe("users changes", () => {
     expect(await sessionCount(ctx, cus.id)).toBe(0);
     expect((await cus.c.get("/api/account/me")).status).toBe(401);
     expect((await auditRows(ctx, "user.sessions_revoked", cus.id))[0]).toMatchObject({ actorRole: "ops_billing", reason: "Account takeover report" });
+  }, 60_000);
+
+  it("signs someone out everywhere and removes their passkeys only when asked, audited", async () => {
+    const cus = await signUpAs(ctx, "cus-pk@cust.test", null);
+    const key = (n: number) => ({ id: `pk_console_${n}`, userId: cus.id, credentialId: `cred-console-${n}`, publicKey: "pub", counter: 0, transports: null, deviceType: "singleDevice", backedUp: false, name: `Key ${n}`, createdAt: new Date() });
+    await ctx.db.insert(passkeysDes1).values([key(1), key(2)]);
+    const keys = async () => (await ctx.db.select({ id: passkeysDes1.id }).from(passkeysDes1).where(eq(passkeysDes1.userId, cus.id))).length;
+
+    const plain = await billing.c.post(`/api/console/users/${cus.id}/sessions/revoke-all`, { reason: "Lost phone" });
+    expect(plain.body).toEqual({ ok: true, sessionsEnded: 1 });
+    expect(await keys()).toBe(2);
+
+    await cus.c.login("cus-pk@cust.test");
+    await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.id, cus.id));
+    // Removing passkeys needs the operator's recent sign in, as ban and delete do.
+    const realNow = ctx.deps.now;
+    ctx.deps.now = () => new Date(Date.now() + 60 * 60_000);
+    const stale = await billing.c.post(`/api/console/users/${cus.id}/sessions/revoke-all`, { reason: "Account takeover report", removePasskeys: true });
+    ctx.deps.now = realNow;
+    expect(stale.status).toBe(403);
+    expect(stale.body.error.code).toBe("step_up_required");
+    expect(await keys()).toBe(2);
+
+    const all = await billing.c.post(`/api/console/users/${cus.id}/sessions/revoke-all`, { reason: "Account takeover report", removePasskeys: true });
+    expect(all.body).toEqual({ ok: true, sessionsEnded: 1, passkeysRemoved: 2 });
+    expect(await keys()).toBe(0);
+    const rows = await auditRows(ctx, "user.sessions_revoked", cus.id);
+    expect(rows.some((r) => JSON.stringify(r.after ?? "").includes("passkeysRemoved") && JSON.stringify(r.metadata ?? "").includes("removePasskeys"))).toBe(true);
+    // The person's workspace sees it in its activity log, and the person gets the "removed" mail.
+    const orgId = (await ctx.db.select({ o: members.organizationId }).from(members).where(eq(members.userId, cus.id)).get())!.o;
+    const ws = await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.orgId, orgId), eq(auditLogs.action, "passkeys.removed_by_operator"))).all();
+    expect(ws).toHaveLength(1);
+    expect(JSON.stringify(ws[0]!.metadata)).toContain("operator");
+    expect(ctx.outbound.sent.some((m) => m.to.includes("cus-pk@cust.test") && /passkeys? (were|was) removed/i.test(m.subject))).toBe(true);
+    expect((await billing.c.post(`/api/console/users/${cus.id}/sessions/revoke-all`, { reason: "Again", removePasskeys: "yes" })).status).toBe(422);
   }, 60_000);
 
   it("bans with an expiry and unbans (users.ban, step up), audited; the person can't sign in while banned", async () => {

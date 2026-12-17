@@ -340,13 +340,24 @@ export async function revokeUserSession(deps: Deps, userId: string, sessionId: s
   return { sessionId: s.id, ipAddress: s.ipAddress, userAgent: s.userAgent };
 }
 
-/** Signs the account out everywhere: every session ends, and (as on the person's own "sign out everywhere") their apps' access and live sockets end too. */
-export async function revokeAllUserSessions(deps: Deps, userId: string, actor?: Actor): Promise<{ sessionsEnded: number }> {
+/**
+ * Signs the account out everywhere: every session ends, and (as on the person's own "sign out everywhere") their apps'
+ * access and live sockets end too. A passkey outlives every session, so for a compromised account the operator can
+ * also remove all of the person's Multies passkeys (removePasskeys, off unless asked; the caller audits it).
+ */
+export async function revokeAllUserSessions(deps: Deps, userId: string, actor?: Actor, opts: { removePasskeys?: boolean; reason?: string | null } = {}): Promise<{ sessionsEnded: number; passkeysRemoved?: number }> {
   await getUserTarget(deps, userId);
+  let passkeysRemoved: number | undefined;
+  if (opts.removePasskeys) {
+    // Passkeys first, so a passkey sign in can't land between the two and leave a live session; this also lets the
+    // activity row go to the workspace the person had open. The log row and their "removed" mail come from the service.
+    const { removeAllPasskeys } = await import("../passkeys-des1");
+    passkeysRemoved = await removeAllPasskeys(deps, userId, { operatorId: actor?.userId ?? "operator", operatorEmail: actor?.email ?? null, reason: opts.reason ?? null });
+  }
   const ended = await deps.db.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
   await endAppsAndSockets(deps, userId);
   await endViewAs(deps, userId, { actor });
-  return { sessionsEnded: ended.length };
+  return { sessionsEnded: ended.length, ...(passkeysRemoved === undefined ? {} : { passkeysRemoved }) };
 }
 
 /**
@@ -359,6 +370,7 @@ export async function deleteUserAccount(deps: Deps, userId: string, actor?: Acto
   const { beforeUserDelete } = await import("../privacy");
   await beforeUserDelete(deps, t.id);
   await deps.db.delete(users).where(eq(users.id, t.id));
+  await (await import("../../auth/auth0-mfa")).sweepAuth0DataAfterDelete(deps, [t.id]);
   await endViewAs(deps, t.id, { actor });
   return { id: t.id, email: t.email };
 }

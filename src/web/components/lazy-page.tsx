@@ -15,16 +15,22 @@ import { tr } from "@/web/i18n"; // R104
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComponent = ComponentType<any>;
 
-export interface LazyPageOptions {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export interface LazyPageOptions<P = any> {
   /** Small helpers (the command menu, the call dock): show nothing instead of the note when their code fails. */
   quiet?: boolean;
+  /**
+   * Puts the "could not load" note (with its Retry, the reload after two taps that didn't help, and the load again
+   * when back online) inside the caller's own frame, with more ways forward (the two-step wall adds Sign out).
+   */
+  failed?: (props: P, note: ReactNode) => ReactNode;
 }
 
 /**
  * lazyPage(() => import("./pages/app/work/docs"), "DocsPage"). The module must export `name` as a component, so a
  * renamed export is a build error rather than an undefined page at run time.
  */
-export function lazyPage<M extends Record<K, AnyComponent>, K extends string>(load: () => Promise<M>, name: K, options: LazyPageOptions = {}): ComponentType<ComponentProps<M[K]>> {
+export function lazyPage<M extends Record<K, AnyComponent>, K extends string>(load: () => Promise<M>, name: K, options: LazyPageOptions<ComponentProps<M[K]>> = {}): ComponentType<ComponentProps<M[K]>> {
   const make = () => lazy(async () => ({ default: await loadPageModule<AnyComponent>(load, name) }));
   // `failed`: the last load failed. React.lazy keeps a failed load, so the next time the page is opened (after going
   // back online, say) it starts a fresh load instead of showing the old failure again.
@@ -37,7 +43,8 @@ export function lazyPage<M extends Record<K, AnyComponent>, K extends string>(lo
   function LazyPage(props: ComponentProps<M[K]>) {
     useState(() => { if (holder.failed) fresh(); return 0; });
     return (
-      <PageLoadBoundary page={name} quiet={!!options.quiet} onFailed={() => { holder.failed = true; }} onRetry={fresh}>
+      <PageLoadBoundary page={name} quiet={!!options.quiet} onFailed={() => { holder.failed = true; }} onRetry={fresh}
+        renderFailed={options.failed ? (note) => options.failed!(props, note) : undefined}>
         <Inner {...(props as Record<string, unknown>)} />
       </PageLoadBoundary>
     );
@@ -46,7 +53,7 @@ export function lazyPage<M extends Record<K, AnyComponent>, K extends string>(lo
   return LazyPage;
 }
 
-interface BoundaryProps { page: string; quiet: boolean; onRetry: () => void; onFailed?: () => void; children: ReactNode }
+interface BoundaryProps { page: string; quiet: boolean; onRetry: () => void; onFailed?: () => void; renderFailed?: (note: ReactNode) => ReactNode; children: ReactNode }
 interface BoundaryState { error: unknown; retries: number }
 
 /** Exported for tests. Catches only page load failures; everything else is thrown on to the route's boundary. */
@@ -83,7 +90,8 @@ export class PageLoadBoundary extends Component<BoundaryProps, BoundaryState> {
     if (!isPageLoadError(error)) throw error;
     if (this.props.quiet) return null;
     const offline = error.reason === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false);
-    return <PageLoadFailed offline={offline} onRetry={() => this.retry(false)} />;
+    const note = <PageLoadFailed offline={offline} onRetry={() => this.retry(false)} />;
+    return this.props.renderFailed ? this.props.renderFailed(note) : note;
   }
 }
 

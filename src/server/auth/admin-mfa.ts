@@ -68,8 +68,13 @@ export async function userHasPasskey(deps: Pick<Deps, "db">, userId: string): Pr
   }
 }
 
-/** API routes an MFA-blocked owner or admin may still reach to enroll 2FA, add a passkey, or sign out. */
-export function isMfaEnrollmentPath(path: string): boolean {
+/**
+ * API routes an MFA-blocked owner or admin may still reach to enroll 2FA, add a passkey, or sign out. Signing out also
+ * removes this device's own push registration (the route deletes only the caller's), so exactly those two DELETEs are
+ * allowed; nothing else under /api/push.
+ */
+export function isMfaEnrollmentPath(method: string, path: string): boolean {
+  if (method.toUpperCase() === "DELETE" && (path === "/api/push/web" || /^\/api\/push\/devices\/[^/]+$/.test(path))) return true;
   return path.startsWith("/api/account")
     || path.startsWith("/api/passkeys")
     || path.startsWith("/api/auth")

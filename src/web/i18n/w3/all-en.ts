@@ -6,6 +6,7 @@ import { enFinance } from "./en-finance";
 import { enWork } from "./en-work";
 import { enChannels } from "./en-channels";
 import { enAdmin } from "./en-admin";
+import { enTwoStep } from "./en-twostep";
 import { enBranding } from "./en-branding";
 import { enMeetingRec } from "./en-meetingrec";
 import { enOnboarding } from "./en-onboarding";
@@ -16,6 +17,7 @@ export const W3_EN = {
   ...enWork,
   ...enChannels,
   ...enAdmin,
+  ...enTwoStep,
   ...enBranding,
   ...enMeetingRec,
   ...enOnboarding,

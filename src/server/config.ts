@@ -246,9 +246,16 @@ export interface AppConfig {
    * (OPERATOR_FRESH_MINUTES, default 15) is how recent a sign in must be for the sensitive actions.
    */
   operator: { requireTwoFactor: boolean; ssoMethods: string[]; freshMinutes: number };
-  /** MPLAT-23: require 2FA or a passkey for workspace owners and admins (7-day grace window). */
+  /**
+   * MPLAT-23: require 2FA or a passkey for every workspace owner and admin (7-day grace window from
+   * adminMfaRolloutAt). Opt in: ADMIN_MFA_REQUIRED=on|true|1; unset or anything else is off. A workspace's own
+   * Security policy (mfaScope) applies either way.
+   */
   adminMfaRequired: boolean;
   adminMfaRolloutAt: Date;
+  /** Starting a two-step setup or removing a method at the identity provider, per person per 10 minutes (each calls
+   * Auth0). AUTH0_MFA_CHANGES_PER_10MIN, 1 to 100, default 10. */
+  auth0MfaChangesPer10Min: number;
   /** Demo workspaces the daily purge keeps (the fixed App Review account). KEEP_DEMO_ORG_IDS. */
   keepDemoOrgIds: string[];
   /** New demo workspaces allowed per rolling 24 hours, platform wide (DEMO_DAILY_LIMIT); 0 means no cap. */
@@ -668,6 +675,7 @@ const EnvSchema = z.object({
   OPERATOR_FRESH_MINUTES: z.string().regex(/^\d+$/).optional(), // OPS1
   ADMIN_MFA_REQUIRED: z.string().optional(), // MPLAT-23
   ADMIN_MFA_ROLLOUT_AT: z.string().optional(), // MPLAT-23
+  AUTH0_MFA_CHANGES_PER_10MIN: z.string().optional(),
   KEEP_DEMO_ORG_IDS: z.string().optional(),
   DEMO_DAILY_LIMIT: z.string().optional(),
   DEMO_PER_IP_DAILY: z.string().optional(),
@@ -1062,11 +1070,12 @@ export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
       ssoMethods: csv(env.OPERATOR_SSO_METHODS ?? (env.APP_URL === "https://multies.si" ? "auth0" : undefined)).map((m) => m.toLowerCase()),
       freshMinutes: Math.max(1, Math.min(24 * 60, Number.parseInt(env.OPERATOR_FRESH_MINUTES ?? "15", 10) || 15)),
     },
-    adminMfaRequired: !["0", "false", "off"].includes(String(env.ADMIN_MFA_REQUIRED ?? "").toLowerCase()),
+    adminMfaRequired: ["on", "true", "1"].includes(String(env.ADMIN_MFA_REQUIRED ?? "").trim().toLowerCase()),
     adminMfaRolloutAt: (() => {
       const parsed = env.ADMIN_MFA_ROLLOUT_AT ? new Date(env.ADMIN_MFA_ROLLOUT_AT) : null;
       return parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date("2026-11-30T00:00:00.000Z");
     })(),
+    auth0MfaChangesPer10Min: Math.max(1, Math.min(100, Number.parseInt(env.AUTH0_MFA_CHANGES_PER_10MIN ?? "10", 10) || 10)),
     keepDemoOrgIds: csv(env.KEEP_DEMO_ORG_IDS),
     demoDailyLimit: Math.max(0, Number.parseInt(env.DEMO_DAILY_LIMIT ?? "0", 10) || 0),
     demoPerIpDaily: Math.max(0, Number.parseInt(env.DEMO_PER_IP_DAILY ?? "10", 10) || 0),

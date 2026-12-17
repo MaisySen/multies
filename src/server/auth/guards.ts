@@ -11,7 +11,7 @@ import { newId } from "../lib/crypto";
 import { audit } from "../services/audit";
 import { authFor } from "./options";
 import { adminMfaState, isMfaEnrollmentPath, userHasPasskey } from "./admin-mfa";
-import { getAuth0GuardHints, sessionHasAuth0Mfa } from "./auth0-mfa";
+import { AUTH0_BLOCKED_RECHECK_MS, getAuth0GuardHints, sessionHasAuth0Mfa } from "./auth0-mfa";
 import { ssoBlocks } from "./session";
 import { workspaceMark } from "./workspace-mark";
 import { DEFAULT_COUNTRY, DEFAULT_TIMEZONE, isCountry } from "@/shared/locale";
@@ -204,7 +204,7 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
   const effectiveTwoFactor = !!s.user.twoFactorEnabled || auth0HasMfa;
   const needsPasskeyCheck = !isDemo && !impersonation && (globalEnforced || wsEnforced) && (!!wsPolicy?.requirePasskey || !effectiveTwoFactor);
   const hasPasskey = auth0HasPasskey || (needsPasskeyCheck ? await userHasPasskey(deps, s.user.id) : false);
-  const mfa = adminMfaState({
+  const mfaInput = {
     role: member.role, isDemo, impersonating: !!impersonation, twoFactorEnabled: effectiveTwoFactor, hasPasskey,
     memberCreatedAt: member.createdAt instanceof Date ? member.createdAt : new Date(member.createdAt),
     now: deps.now(), required: deps.config.adminMfaRequired, rolloutAt: deps.config.adminMfaRolloutAt,
@@ -212,10 +212,21 @@ export async function resolveAuth(deps: Deps, rawHeaders: Headers, opts: { autoJ
     workspaceMfaGraceDays: wsPolicy?.mfaGraceDays,
     workspaceMfaEnforcedAt: wsPolicy?.mfaEnforcedAt ? new Date(wsPolicy.mfaEnforcedAt) : null,
     requirePasskey: !!wsPolicy?.requirePasskey,
-  });
+  };
+  let mfa = adminMfaState(mfaInput);
+  // Someone the wall blocks may have just set up an authenticator at the provider: its saved "not set up" is trusted
+  // only briefly for them (at most one lookup per window, auth0-mfa.ts). Everyone else keeps the 5 minute hint.
+  if (mfa.blocked && checkAuth0Mfa && deps.config.auth.auth0Management) {
+    const again = await getAuth0GuardHints(deps, s.user.id, { maxAgeMs: AUTH0_BLOCKED_RECHECK_MS });
+    if (again.mfa || again.passkey) {
+      mfa = adminMfaState({ ...mfaInput, twoFactorEnabled: mfaInput.twoFactorEnabled || again.mfa, hasPasskey: mfaInput.hasPasskey || again.passkey });
+    }
+  }
   return {
     ssoBlocked, loginMethod,
     mfaBlocked: mfa.blocked, mfaGraceEndsAt: mfa.graceEndsAt, mfaDaysLeft: mfa.daysLeft,
+    // The rule applies and only a passkey meets it: the apps offer nothing else (no authenticator, no emailed code).
+    mfaPasskeyOnly: mfa.enforced && !!wsPolicy?.requirePasskey,
     userId: s.user.id, email: s.user.email, name: s.user.name, orgId: member.organizationId, role: member.role,
     sessionId: s.session.id, emailVerified: s.user.emailVerified, twoFactor: !!s.user.twoFactorEnabled,
     platformRole,
@@ -379,7 +390,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     throw new HttpError(403, "sso_required", "This workspace requires single sign on. Sign out, then sign in with your company's SSO.");
   }
   const wsPolicy = auth.impersonatedBy ? null : await getOrgSecurityPolicySafe(c.var.deps.db, auth.orgId);
-  if (auth.mfaBlocked && !isMfaEnrollmentPath(c.req.path)) {
+  if (auth.mfaBlocked && !isMfaEnrollmentPath(c.req.method, c.req.path)) {
     const msg = wsPolicy?.mfaScope === "all"
       ? "This workspace requires two-step verification or a passkey. Open Settings, Account and security to finish setup."
       : "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup.";

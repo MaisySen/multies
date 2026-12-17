@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/web/lib/api";
 import { useAfterFirstPaint } from "@/web/lib/after-first-paint";
+import { useMe } from "@/web/lib/queries";
 import { THEME_KEY, useAppearance } from "@/web/components/theme";
 import { cn } from "@/web/lib/cn";
 import { logoUrl, logoScheme, pickLogo, type Appearance, type Brand, type ContrastCheck, type Personal } from "@/shared/branding-logo";
@@ -20,7 +21,10 @@ const STYLE_ID = "brand-tokens";
 
 export const brandQueryKey = ["branding"] as const;
 export function useBranding(enabled = true) {
-  return useQuery({ queryKey: brandQueryKey, enabled, staleTime: 5 * 60_000, queryFn: () => api.get<BrandingData>("/branding") });
+  // MPLAT-23: not while the two-step wall is up (it would answer 403); the saved copy keeps painting the brand meanwhile.
+  // useMe(false) only reads the account copy already held, so this never asks /me itself.
+  const blocked = !!useMe(false).data?.mfa?.blocked;
+  return useQuery({ queryKey: brandQueryKey, enabled: enabled && !blocked, staleTime: 5 * 60_000, queryFn: () => api.get<BrandingData>("/branding") });
 }
 
 function styleEl(): HTMLStyleElement {

@@ -13,6 +13,17 @@ export const DEFINITE_CODES = new Set(["invalid_grant", "session_revoked", "revo
 export type FailureVerdict = "keep" | "refresh" | "signOut";
 
 /**
+ * Login fix (part 5): the server's answer while a workspace needs two step sign in that this session hasn't done.
+ * It is a 403, so it never signs anyone out and is never refreshed: the session is fine, a second step is missing.
+ * The transport reports it (lib/two-step.ts) and the check screen (components/two-step-gate.tsx) takes it from there.
+ */
+export const MFA_REQUIRED_CODE = "mfa_required";
+
+export function isMfaRequired(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 403 && err.code === MFA_REQUIRED_CODE;
+}
+
+/**
  * What to do after a request failed. `refreshed` is true when this request already went through
  * one refresh and was retried.
  */

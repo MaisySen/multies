@@ -94,6 +94,8 @@ export default function Security() {
           <TintIcon icon="lock" color={s?.on ? colors.ok : colors.brand} size={64} />
           <Text style={[font.heading, { textAlign: "center" }]}>{s?.on ? "Multies is locked when you leave" : "Keep your mail and tasks private"}</Text>
           <Text style={[font.small, { textAlign: "center" }]}>{bioOk ? `${bioName} opens the app. Your PIN works when ${bioName} can't.` : "A PIN opens the app."}</Text>
+          {/* Login fix (part 5): the server can't see this lock, so a workspace that needs two step sign in still asks. */}
+          <Text style={[font.small, { textAlign: "center" }]} testID="lock-scope-note">{"App Lock protects this phone only. It doesn't count as two step sign in, because Multies can't check it from the server."}</Text>
           {done ? <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }} testID="security-done"><Icon name="check-circle" size={16} color={colors.ok} filled /><Text style={{ color: colors.ok, fontSize: 15 }}>{done}</Text></View> : null}
         </View>
         {!s?.on ? (

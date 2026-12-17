@@ -3,6 +3,7 @@ import { Alert, AppState, Platform, Pressable, ScrollView, Share, Text, View } f
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Banner, Button, EmptyState, Icon, Loading } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { FileChip, MailAttachmentSheet, OptionField, RunSteps, SourceButton, ToolTile, openOnWeb } from "@/components/tool-ui";
 import { useSession } from "@/lib/session";
 import { useTools } from "@/lib/queries";
@@ -39,7 +40,7 @@ const ALL_KINDS = JSON.stringify(PII_KINDS.map((k) => k.kind));
  * phone, so it comes back after the app was in the background or closed, and a dropped connection is retried on
  * its own. The same server routes and words as the web Tools page.
  */
-export default function ToolScreen() {
+function ToolScreen() {
   const params = useLocalSearchParams<{ op: string; attachment?: string; name?: string; resume?: string; carried?: string }>();
   const op = String(params.op ?? "");
   const q = useTools();
@@ -586,3 +587,6 @@ const SAMPLE_FOUND = JSON.stringify({ matches: [
   { kind: "tfn", text: "123 456 782", page: 1 }, { kind: "abn", text: "51 824 753 556", page: 1 },
   { kind: "bsb_account", text: "062-000 1234 5678", page: 2 }, { kind: "email", text: "li.chen@greenroofcafe.com.au", page: 2 },
 ] });
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(ToolScreen);
