@@ -81,13 +81,14 @@ export function ManageDeviceDialog(props: Omit<ManageProps, "device"> & { device
 function ManageBody({ view, setView, ...props }: ManageProps & { view: View; setView: (v: View) => void }) {
   const top = useRef<HTMLDivElement>(null);
   const first = useRef(true);
-  // Going to another part of the dialog moves focus to it, so a keyboard or screen reader follows.
+  // Going to another part of the dialog moves focus to it, so a keyboard or screen reader follows. data-autofocus: the
+  // dialog opens here rather than in the name field, which would bring up a phone's keyboard over the list.
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     top.current?.focus();
   }, [view]);
   return (
-    <div ref={top} tabIndex={-1} className="outline-none" data-testid="mnet-manage" data-view={view}>
+    <div ref={top} tabIndex={-1} data-autofocus="" className="outline-none" data-testid="mnet-manage" data-view={view}>
       {view === "main" && <DeviceMain {...props} onShare={() => setView("share")} onHistory={() => setView("history")} />}
       {view === "share" && <SharePicker {...props} onBack={() => setView("main")} />}
       {view === "history" && <DeviceHistory device={props.device} onBack={() => setView("main")} />}
@@ -112,7 +113,7 @@ function NameField({ device, onRenamed }: { device: MnetWorkspaceDevice; onRenam
         </div>
         <Button type="submit" variant="secondary" loading={save.isPending}>Save name</Button>
       </div>
-      <p id={`${fieldId}-note`} role={error ? "alert" : "status"} className={cn("mt-1 min-h-5 text-[13px]", error ? "text-bad" : "text-muted")}>{error ?? (save.isSuccess ? "Name saved." : "")}</p>
+      <p id={`${fieldId}-note`} role={error ? "alert" : "status"} className={cn("text-[13px]", (error || save.isSuccess) && "mt-1.5", error ? "text-bad" : "text-muted")}>{error ?? (save.isSuccess ? "Name saved." : "")}</p>
     </form>
   );
 }

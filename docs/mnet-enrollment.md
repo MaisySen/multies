@@ -180,9 +180,9 @@ access, and being an owner or admin of the workspace is never looked at.
   the permission check, the new `sharing_rev` and the grant.
 
 **Always allow** lets someone connect with nobody at the device. It is turned on at
-the device, after its own unlock, and is stored there. Multies holds a copy
-(`always_copy`) that is only for showing and never lets anyone in. Multies can only
-stop it: `always_stop` goes up by one, the copy goes, and the device drops its
+the device, once its owner has confirmed with a fingerprint, face or PIN, and is
+stored there. Multies holds a copy (`always_copy`) that is only for showing and never
+lets anyone in. Multies can only stop it: `always_stop` goes up by one, the copy goes, and the device drops its
 entries when it sees the higher number. A copy the device made before it saw the stop
 is ignored. The copy never shows more than the grants still allow. When an admin
 turns Always allow off for the workspace, that counts as a stop on every device in
