@@ -4,7 +4,7 @@
  */
 import { api } from "./api";
 import type { MnetAddCode, MnetAuthorizationBody, MnetDecision, MnetEnrollmentRemoved, MnetLaunchInfo, MnetPrepared, MnetWorkspaceDevices } from "./types";
-import { MNET_ANDROID_PACKAGE, MNET_ANDROID_REDIRECT, MNET_APP_ADD_URL, MNET_DEVICE_NAME_MAX, MNET_PLAY_URL, mnetDeviceNameOk } from "@/shared/mnet";
+import { MNET_ANDROID_PACKAGE, MNET_PHONE_REDIRECT, MNET_APP_ADD_URL, MNET_DEVICE_NAME_MAX, MNET_PLAY_URL, mnetDeviceNameOk } from "@/shared/mnet";
 
 /** The Mnet app on Google Play (the same address the server and the app use). */
 export { MNET_PLAY_URL };
@@ -37,6 +37,11 @@ export function isAndroidBrowser(userAgent: string): boolean {
   return /\bAndroid\b/i.test(userAgent);
 }
 
+/** iPhones name themselves in the user agent. There is no Mnet in Google Play for them. */
+export function isIPhoneBrowser(userAgent = browserAgent()): boolean {
+  return /\biPhone\b/.test(userAgent);
+}
+
 /**
  * How a page opens Mnet. On Android any app may register the mnet scheme, so an mnet:// link becomes an intent:// link
  * that names Mnet's package: only Mnet can receive it, and the query (state, workspace, code) is carried over exactly.
@@ -56,11 +61,11 @@ export function mnetAddHref(code: string, userAgent = browserAgent()): string {
 }
 
 /**
- * The only places an approval may send the browser back to: the Android app's callback, or the desktop app's loopback
+ * The only places an approval may send the browser back to: the phone app's callback, or the desktop app's loopback
  * listener (the same shape the server accepts). Anything else is refused, so a bad answer can never redirect elsewhere.
  */
 export function isMnetReturn(url: string): boolean {
-  if (url.startsWith(`${MNET_ANDROID_REDIRECT}?`) && !/[#\s]/.test(url)) return true;
+  if (url.startsWith(`${MNET_PHONE_REDIRECT}?`) && !/[#\s]/.test(url)) return true;
   const m = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{3,4})\/mnet\/callback\?[^#\s]*$/.exec(url);
   return !!m && Number(m[1]) >= 1024 && Number(m[1]) <= 65535;
 }

@@ -3,8 +3,8 @@
  * answers are typed against these, so a change here that the server does not follow fails the typecheck.
  */
 
-/** The only return address an Android Mnet app may use. */
-export const MNET_ANDROID_REDIRECT = "mnet://multies/callback";
+/** The only return address the Mnet phone apps (Android and iPhone) may use. */
+export const MNET_PHONE_REDIRECT = "mnet://multies/callback";
 /** The Mnet Android app's package. On Android, links into the app name it so no other app can catch them. */
 export const MNET_ANDROID_PACKAGE = "au.fintex.mnet";
 /** Where the "Add a device" page sends someone who does not have Mnet yet. */
@@ -16,7 +16,7 @@ export const MNET_ADD_CODE_SECONDS = 300;
 /** Device names: 1 to 40 characters after trimming. */
 export const MNET_DEVICE_NAME_MAX = 40;
 
-export type MnetPlatform = "linux" | "windows" | "macos" | "android";
+export type MnetPlatform = "linux" | "windows" | "macos" | "android" | "ios";
 export type MnetCapability = "list" | "enroll";
 
 /** C0 and C1 controls, the Arabic letter mark, LRM/RLM, line and paragraph separators, embeddings, overrides and isolates. */
@@ -33,7 +33,7 @@ export function mnetDeviceNameOk(name: string): boolean {
 
 /** A name for a device that did not send one. */
 export function mnetDefaultDeviceName(platform: MnetPlatform): string {
-  return { android: "Android phone", windows: "Windows PC", macos: "Mac", linux: "Linux computer" }[platform];
+  return { android: "Android phone", ios: "iPhone", windows: "Windows PC", macos: "Mac", linux: "Linux computer" }[platform];
 }
 
 // --- GET /api/mnet/authorize?... (the Allow page) ---------------------------------------------------------------

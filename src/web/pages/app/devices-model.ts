@@ -39,7 +39,7 @@ export function groupDevices(devices: MnetWorkspaceDevice[]): DeviceGroup[] {
     .sort((a, b) => Number(b.mine) - Number(a.mine) || anyOnline(a) - anyOnline(b) || a.name.localeCompare(b.name));
 }
 
-export const PLATFORM_LABEL: Record<MnetPlatform, string> = { android: "Android", windows: "Windows", macos: "Mac", linux: "Linux" };
+export const PLATFORM_LABEL: Record<MnetPlatform, string> = { android: "Android", ios: "iPhone", windows: "Windows", macos: "Mac", linux: "Linux" };
 export const platformLabel = (p: string) => PLATFORM_LABEL[p as MnetPlatform] ?? "Device";
 
 /** Matches a device by its name, its owner or its kind, ignoring case. An empty search matches everything. */

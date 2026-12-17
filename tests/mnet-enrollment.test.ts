@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
 import { createApp } from "@/server/app";
-import { hash } from "@/server/services/mnet";
+import { hash, redirectFits } from "@/server/services/mnet";
 import { auditLogs, members, mnetAddCodes, mnetDevices, mnetEnrollments, organizations, users } from "@/server/db/schema";
 import { banUser } from "@/server/services/console/users";
 import { suspendWorkspace } from "@/server/services/console/moderation";
@@ -236,6 +236,19 @@ describe("Mnet enrollment: service routes", () => {
     expect(statuses.at(-1)).toBe(429);
     // The address that was refused can still make authenticated calls.
     expect((await service("check", { enrollmentIds: [] }, { "cf-connecting-ip": "203.0.113.8" })).status).toBe(200);
+  });
+
+  it("adds an iPhone as an iPhone, and no other kind of device", async () => {
+    const body = { code: await addCode(owner), deviceKey: await hash("key iphone"), deviceName: "Robin's iPhone", platform: "ios" };
+    expect((await service("redeem", { ...body, platform: "tv" })).status).toBe(400);
+    const joined = await service("redeem", body);
+    expect(joined.status).toBe(200);
+    expect(joined.body).toMatchObject({ deviceName: "Robin's iPhone", platform: "ios" });
+    const fits = (platform: string, redirectUri: string, capability: string) => redirectFits({ platform, redirectUri, capability });
+    expect(fits("ios", "mnet://multies/callback", "enroll")).toBe(true);
+    expect(fits("ios", "mnet://multies/callback", "list")).toBe(false);
+    expect(fits("ios", "http://127.0.0.1:32145/mnet/callback", "enroll")).toBe(false);
+    await ctx.db.delete(mnetEnrollments).where(eq(mnetEnrollments.id, joined.body.enrollmentId));
   });
 
   it("redeems an add code once and refuses reuse and expiry", async () => {
