@@ -19,6 +19,7 @@ import { McpDocsPage } from "./pages/mcp-docs";
 import { StatusPage } from "./pages/status";
 import { ChangelogPage } from "./pages/changelog";
 import { LegalPage } from "./pages/legal";
+import { MnetPrivacyPage } from "./pages/legal-mnet-privacy";
 import { DeleteAccountPage, SupportPage } from "./pages/support";
 import { ContactUsPage } from "./pages/contact";
 import { CheckPage } from "./pages/check";
@@ -135,6 +136,8 @@ const PUBLIC_ELEMENTS: Record<string, () => ReactElement> = {
   "/terms": () => <LegalPage slug="terms" />,
   "/acceptable-use": () => <LegalPage slug="acceptable-use" />,
   "/dpa": () => <LegalPage slug="dpa" />,
+  // The same component as router.tsx, so the app takes over this HTML without redrawing it.
+  "/mnet/privacy": () => <MnetPrivacyPage />,
   "/mousy": () => <MousyPage />,
   "/download": () => <DownloadPage />,
 };

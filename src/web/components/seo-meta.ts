@@ -56,6 +56,8 @@ export const PUBLIC_META: Record<string, PageMeta> = {
   "/mnet/authorize": { title: "Connect Mnet | Multies", description: "Review a device approval request from Mnet.", noindex: true },
   "/mnet/devices": { title: "Mnet device approvals | Multies", description: "Manage your Mnet device approvals.", noindex: true },
   "/mnet/add": { title: "Add this phone to Mnet | Multies", description: "Open Mnet on this phone to finish adding it.", noindex: true },
+  // Public and indexed: the address the Mnet apps and their store listings give as their privacy policy.
+  "/mnet/privacy": { title: "Mnet privacy policy | Multies", description: "What the Mnet app collects to connect your team's devices, who can see it, where it is kept and for how long, and how to delete it. Screens are never saved." },
   "/contact": { title: "Contact us | Multies", description: "Send the Multies team a message: questions, a demo for your team, or help moving your mail. We reply within one business day." },
   "/thank-you": { title: "Thank you | Multies", description: "Thanks for getting in touch with Multies. We reply within one business day.", noindex: true },
   "/thanks": { title: "Thank you | Multies", description: "Thanks for getting in touch with Multies.", noindex: true },
