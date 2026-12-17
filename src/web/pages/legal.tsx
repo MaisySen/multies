@@ -45,6 +45,8 @@ export function LegalPage({ slug: fixed }: { slug?: LegalSlug }) {
       </div>
       <p className="mt-14 border-t border-line pt-6 text-sm text-subtle">
         See also <Link to="/privacy" className="underline underline-offset-2 hover:text-fg">Privacy</Link>, <Link to="/terms" className="underline underline-offset-2 hover:text-fg">Terms</Link>, <Link to="/acceptable-use" className="underline underline-offset-2 hover:text-fg">Acceptable use</Link> and the <Link to="/dpa" className="underline underline-offset-2 hover:text-fg">Data processing agreement</Link>.
+        {/* Same words as legal-article.tsx, which the app renders over this HTML. */}
+        <> For the Mnet app, see the <Link to="/mnet/privacy" className="underline underline-offset-2 hover:text-fg">Mnet privacy policy</Link>.</>
       </p>
     </article>
   );

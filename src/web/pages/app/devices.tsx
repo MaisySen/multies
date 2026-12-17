@@ -31,7 +31,8 @@ export function DevicesRoute() {
   if (config.isPending) return null;
   if (config.isError && !config.data) return <LoadFailure error={config.error} onRetry={() => config.refetch()} />;
   if (!config.data?.mnetEnroll) return <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg" data-testid="mnet-not-found"><NotFound embedded /></div>;
-  return <DevicesPage />;
+  // The page's footer: what Mnet keeps about these devices. A plain link in a new tab, so the list stays as it was.
+  return <><DevicesPage /><p className="mt-8 border-t border-line pt-4 text-xs text-muted" data-testid="mnet-privacy-link">What Mnet keeps about these devices, and for how long: <a href="/mnet/privacy" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-fg">Mnet privacy policy</a></p></>;
 }
 
 export function DevicesPage() {
