@@ -810,6 +810,114 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect((await start(pc, "four")).status).toBe(200);
     });
 
+    const counter = async (key: string) => Number((await ctx.db.all<{ hits: number }>(sql`SELECT hits FROM api_rate_limits WHERE key = ${key}`))[0]?.hits ?? 0);
+    const setCounter = (key: string, hits: number) => ctx.db.run(sql`INSERT INTO api_rate_limits (key, hits, reset_at) VALUES (${key}, ${hits}, ${ctx.deps.now().getTime() + DAY})
+      ON CONFLICT (key) DO UPDATE SET hits = excluded.hits, reset_at = excluded.reset_at`);
+
+    it("counts the sessions of a device that waits against a small day of its own, never its owner's or the workspace's", async () => {
+      const { phone, pc } = await twoDevices();
+      const waiting = await enroll(bidur, "Pixel 7");
+      const viewer = await enroll(sam, "Sam's phone");
+      const start = (host: string, sessionId: string) => device(host, "session_start", { sessionId, viewerEnrollmentId: viewer, level: "view", unattended: true });
+      const person = `mnet-sessions:${ws}:${bidur.id}`, workspace = `mnet-sessions:${ws}`;
+      let taken = 0;
+      while (taken < 60 && (await start(waiting, `w${taken}`)).status === 200) taken++;
+      expect(taken).toBe(20);
+      expect([await counter(person), await counter(workspace)]).toEqual([0, 0]);
+      // Another device that waits has a day of its own, and full days of the owner and the workspace do not stop it.
+      await setCounter(person, 500);
+      await setCounter(workspace, 5000);
+      expect((await start(await enroll(bidur, "Pixel 8"), "other")).status).toBe(200);
+      await ctx.db.run(sql`DELETE FROM api_rate_limits WHERE key IN (${person}, ${workspace})`);
+      await ctx.db.delete(notifications);
+      expect((await start(pc, "real")).status).toBe(200);
+      expect((await ctx.db.select().from(notifications)).map((n) => n.title)).toEqual(["Sam opened Bidur's PC without asking"]);
+      // Confirmed, it counts with its owner's other devices.
+      expect((await device(phone, "seen", { sessions: [], joins: [waiting] })).status).toBe(200);
+      expect((await start(waiting, "confirmed")).status).toBe(200);
+      expect([await counter(person), await counter(workspace)]).toEqual([2, 2]);
+    }, 120_000);
+
+    it("lets a workspace's day grow with its active devices", async () => {
+      const { pc } = await twoDevices();
+      const viewer = await enroll(sam, "Sam's phone");
+      const start = (sessionId: string) => device(pc, "session_start", { sessionId, viewerEnrollmentId: viewer, level: "view", unattended: false });
+      const workspace = `mnet-sessions:${ws}`;
+      await setCounter(workspace, 5000);
+      expect((await start("small")).status).toBe(429);
+      const m = (await ctx.db.select().from(members).where(eq(members.userId, sam.id)).get())!;
+      const at = ctx.deps.now().getTime();
+      await ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 237) INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at)
+        SELECT 'enr_many' || i, ${sam.id}, ${ws}, ${m.id}, 'many' || i, 'Many', 'windows', 'active', ${at} FROM n`);
+      await setCounter(workspace, 5999); // 240 devices: 6,000
+      expect((await start("large")).status).toBe(200);
+      expect((await start("over")).status).toBe(429);
+      await ctx.db.run(sql`UPDATE mnet_enrollments SET status = 'removed' WHERE id = 'enr_many1'`);
+      await setCounter(workspace, 5974); // 239 devices: 5,975
+      expect((await start("fewer")).status).toBe(200);
+      expect((await start("fewest")).status).toBe(429);
+    });
+
+    it("still tells the owner once a day for each device when a limit refuses a session opened without asking", async () => {
+      const { phone, pc } = await twoDevices();
+      const viewer = await enroll(sam, "Sam's phone");
+      const start = (host: string, sessionId: string, unattended = true, viewerEnrollmentId = viewer) => device(host, "session_start", { sessionId, viewerEnrollmentId, level: "view", unattended });
+      const told = async () => (await ctx.db.select().from(notifications)).map((n) => ({ type: n.type, entityId: n.entityId, userId: n.userId, title: n.title, actorName: n.actorName }));
+      const summary = (id: string, name: string) => ({ type: "security.mnet_opened", entityId: id, userId: bidur.id, title: `${name} was opened without asking more often than Mnet can record today`, actorName: null });
+      expect((await start(pc, "listed")).status).toBe(200);
+      for (const [key, hits] of [[`mnet-sessions:${ws}:${bidur.id}`, 500], [`mnet-sessions:${ws}`, 5000]] as const) {
+        await ctx.db.delete(notifications);
+        await ctx.db.run(sql`DELETE FROM api_rate_limits`);
+        await setCounter(key, hits);
+        expect((await start(pc, "asked", false)).status).toBe(429);
+        expect((await start(pc, "nobody", true, "enr_unknown")).status).toBe(400);
+        expect((await start(pc, "listed")).status).toBe(200); // known already
+        expect(await told()).toEqual([]);
+        for (const id of ["r1", "r1", "r2"]) {
+          const r = await start(pc, id);
+          expect([r.status, r.body.error!.code]).toEqual([429, "mnet_capacity"]);
+        }
+        expect(await told()).toEqual([summary(pc, "Bidur's PC")]);
+        expect((await start(phone, "r3")).status).toBe(429);
+        expect(await told()).toHaveLength(2);
+        expect(await told()).toContainEqual(summary(phone, "Bidur's Galaxy S23"));
+      }
+      // The device reports a refused session again later. Once the day has turned it is kept, and told as usual.
+      ahead += DAY + 1000;
+      await ctx.db.delete(notifications);
+      expect((await start(pc, "r1")).status).toBe(200);
+      expect(await told()).toEqual([{ type: "security.mnet_opened", entityId: pc, userId: bidur.id, title: "Sam opened Bidur's PC without asking", actorName: "Sam" }]);
+      await ctx.db.delete(notifications);
+      await setCounter(`mnet-sessions:${ws}`, 5000);
+      expect((await start(pc, "r4")).status).toBe(429);
+      expect(await told()).toEqual([summary(pc, "Bidur's PC")]);
+      // One device's hour, and the day of a device that waits, are limits too.
+      await ctx.db.delete(notifications);
+      await ctx.db.run(sql`DELETE FROM api_rate_limits`);
+      const at = ctx.deps.now().getTime() - 60_000;
+      await ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120) INSERT INTO mnet_sessions (id, workspace_id, host_enrollment_id, host_user_id, host_key, session_id, level, unattended, started_at)
+        SELECT ${phone} || '.h' || i, ${ws}, ${phone}, ${bidur.id}, ${await hash("Bidur's Galaxy S23")}, 'h' || i, 'view', 0, ${at} FROM n`);
+      expect((await start(phone, "r5")).status).toBe(429);
+      const waiting = await enroll(bidur, "Pixel 7");
+      await setCounter(`mnet-sessions:${ws}:${bidur.id}:${await hash("Pixel 7")}`, 20);
+      expect((await start(waiting, "w1")).status).toBe(429);
+      const summaries = (await told()).filter((n) => n.title.includes("more often"));
+      expect(summaries).toHaveLength(2);
+      expect(summaries).toEqual(expect.arrayContaining([summary(phone, "Bidur's Galaxy S23"), summary(waiting, "Pixel 7")]));
+    });
+
+    it("counts no grant on the Devices list that was stored for another workspace, nor lists another workspace's device", async () => {
+      const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      await grant(bidur, pc, "everyone", "", "see");
+      const at = ctx.deps.now().getTime();
+      await ctx.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) VALUES ('mgr_elsewhere', ${pc}, ${strangerWs}, 'person', ${sam.id}, 'control', ${at}, ${at})`);
+      expect((await listed(sam)).find((x) => x.id === pc)).toMatchObject({ mine: false, access: "see" });
+      // A grant row that names this workspace, on a device of another one.
+      const elsewhere = await enroll(stranger, "Elsewhere PC", { workspaceId: strangerWs });
+      await ctx.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) VALUES ('mgr_here', ${elsewhere}, ${ws}, 'everyone', '', 'control', ${at}, ${at})`);
+      for (const p of [sam, maya, bidur]) expect((await listed(p)).map((x) => x.id), p.email).not.toContain(elsewhere);
+    });
+
     it("the clean-up goes on until it has caught up, within a limit for one run", async () => {
       const { pc } = await twoDevices();
       const old = ctx.deps.now().getTime() - 91 * DAY;

@@ -161,9 +161,11 @@ async function storeAlways(d: Deps, who: Owner, p: Extract<MnetDeviceOp, { op: "
 
 /**
  * How many sessions may be reported: by one device in an hour, and for one person's devices and for one workspace in a
- * day. Far above real use; they keep a broken or hostile device from filling the database everyone shares.
+ * day. A workspace's day grows with its active devices. A device that waits to be confirmed has a small day of its own
+ * instead, so it can never use up what its owner's other devices and the workspace need to report what happened. Far
+ * above real use; they keep a broken or hostile device from filling the database everyone shares.
  */
-export const MNET_SESSION_CAPS = { deviceHour: 120, personDay: 500, workspaceDay: 5000 };
+export const MNET_SESSION_CAPS = { deviceHour: 120, personDay: 500, workspaceDay: 5000, workspaceDayPerDevice: 25, waitingDeviceDay: 20 };
 /** Every session of the caller's own device (it keeps them when its key joins again), over the bare table. */
 const onMyDevice = (who: Owner) => sql`workspace_id = ${who.workspaceId} AND host_user_id = ${who.userId} AND host_key = ${who.deviceKey}`;
 /**
@@ -174,12 +176,19 @@ const sessionOf = (who: Owner, id: string) => sql`host_user_id = ${who.userId} A
 
 async function startSession(d: Deps, who: Owner, p: Extract<MnetDeviceOp, { op: "session_start" }>, defer?: Defer) {
   const at = d.now().getTime();
+  const caps = MNET_SESSION_CAPS;
   const known = sql`EXISTS (SELECT 1 FROM mnet_sessions WHERE ${sessionOf(who, p.sessionId)})`;
-  const hour = sql`(SELECT COUNT(*) FROM (SELECT 1 FROM mnet_sessions WHERE ${onMyDevice(who)} AND started_at > ${at - 3_600_000} LIMIT ${MNET_SESSION_CAPS.deviceHour}))`;
-  // The day's counts are two rows in the table of expiring counters, so a busy day costs a start no more than a quiet one.
-  const person = `mnet-sessions:${who.workspaceId}:${who.userId}`, workspace = `mnet-sessions:${who.workspaceId}`;
+  const hour = sql`(SELECT COUNT(*) FROM (SELECT 1 FROM mnet_sessions WHERE ${onMyDevice(who)} AND started_at > ${at - 3_600_000} LIMIT ${caps.deviceHour}))`;
+  // The day's counts are rows in the table of expiring counters, so a busy day costs a start no more than a quiet one.
+  // A device that waits counts by its key, so leaving and joining again does not give it another day.
+  const person = `mnet-sessions:${who.workspaceId}:${who.userId}`, workspace = `mnet-sessions:${who.workspaceId}`, waiting = `${person}:${who.deviceKey}`;
   const today = (key: string) => sql`COALESCE((SELECT hits FROM api_rate_limits WHERE key = ${key} AND reset_at > ${at}), 0)`;
-  const room = sql`${hour} < ${MNET_SESSION_CAPS.deviceHour} AND ${today(person)} < ${MNET_SESSION_CAPS.personDay} AND ${today(workspace)} < ${MNET_SESSION_CAPS.workspaceDay}`;
+  // The workspace's active devices are counted only on a day busy enough to need them (CASE reads them only then).
+  const workspaceRoom = sql`CASE WHEN ${today(workspace)} < ${caps.workspaceDay} THEN 1
+    ELSE ${today(workspace)} < ${caps.workspaceDayPerDevice} * (SELECT COUNT(*) FROM mnet_enrollments ad WHERE ad.workspace_id = ${who.workspaceId} AND ad.status = 'active') END`;
+  const room = sql`${hour} < ${caps.deviceHour} AND ${who.unconfirmed
+    ? sql`${today(waiting)} < ${caps.waitingDeviceDay}`
+    : sql`${today(person)} < ${caps.personDay} AND ${workspaceRoom}`}`;
   // A device that waits to be confirmed raises one notice a day; its other sessions are in the history all the same.
   const unattended = p.unattended ? 1 : 0;
   const quiet = who.unconfirmed && unattended
@@ -188,21 +197,25 @@ async function startSession(d: Deps, who: Owner, p: Extract<MnetDeviceOp, { op: 
   // The viewer may have been removed or have left since (that ends its session, and reports wait while a device is
   // offline): the visit still belongs in the owner's history. It has to have been in this workspace, within the time
   // history is kept.
+  const viewer = sql`FROM mnet_enrollments hd JOIN mnet_enrollments vd ON vd.id = ${p.viewerEnrollmentId} AND vd.workspace_id = hd.workspace_id AND vd.id <> hd.id
+      AND (vd.status = 'active' OR vd.removed_at > ${at - MNET_HISTORY_DAYS * DAY})
+    JOIN users vu ON vu.id = vd.user_id WHERE hd.id = ${who.id}`;
   const added = await d.db.all<{ quiet: number | null }>(sql`INSERT INTO mnet_sessions (id, workspace_id, host_enrollment_id, host_user_id, host_key, session_id, viewer_enrollment_id, viewer_user_id, viewer_name, level, unattended, started_at, seen_at)
     SELECT ${id}, hd.workspace_id, hd.id, hd.user_id, hd.device_key, ${p.sessionId}, vd.id, vd.user_id, vu.name, ${p.level}, ${unattended}, ${at}, ${quiet}
-    FROM mnet_enrollments hd JOIN mnet_enrollments vd ON vd.id = ${p.viewerEnrollmentId} AND vd.workspace_id = hd.workspace_id AND vd.id <> hd.id
-        AND (vd.status = 'active' OR vd.removed_at > ${at - MNET_HISTORY_DAYS * DAY})
-      JOIN users vu ON vu.id = vd.user_id
-    WHERE hd.id = ${who.id} AND ${who.ok} AND NOT ${known} AND ${room}
+    ${viewer} AND ${who.ok} AND NOT ${known} AND ${room}
     ON CONFLICT (id) DO NOTHING RETURNING seen_at AS "quiet"`);
   if (!added.length) {
-    const why = (await d.db.all<{ known: number; room: number }>(sql`SELECT ${known} AS "known", (${room}) AS "room" WHERE ${who.ok}`))[0];
+    const why = (await d.db.all<{ known: number; viewer: number; room: number; host: string }>(sql`SELECT ${known} AS "known", EXISTS (SELECT 1 ${viewer}) AS "viewer",
+      (${room}) AS "room", me.device_name AS "host" FROM mnet_enrollments me WHERE me.id = ${who.id} AND ${who.ok}`))[0];
     if (!why) throw denied();
     if (Number(why.known)) return; // the same report again
-    if (!Number(why.room)) throw new HttpError(429, "mnet_capacity", "Too many sessions for now. Try again later.");
-    throw bad("That device is not in this workspace.");
+    if (!Number(why.viewer)) throw bad("That device is not in this workspace.");
+    // Refused for now: the device reports it again later. Something opened without asking still reaches the owner.
+    if (!Number(why.room) && unattended) await toldOverLimit(d, who, why.host, at, defer);
+    throw new HttpError(429, "mnet_capacity", "Too many sessions for now. Try again later.");
   }
-  await d.db.run(sql`INSERT INTO api_rate_limits (key, hits, reset_at) VALUES (${person}, 1, ${at + DAY}), (${workspace}, 1, ${at + DAY})
+  const counted = who.unconfirmed ? [waiting] : [person, workspace];
+  await d.db.run(sql`INSERT INTO api_rate_limits (key, hits, reset_at) VALUES ${sql.join(counted.map((key) => sql`(${key}, 1, ${at + DAY})`), sql`, `)}
     ON CONFLICT (key) DO UPDATE SET hits = CASE WHEN api_rate_limits.reset_at <= ${at} THEN 1 ELSE api_rate_limits.hits + 1 END,
       reset_at = CASE WHEN api_rate_limits.reset_at <= ${at} THEN ${at + DAY} ELSE api_rate_limits.reset_at END`);
   // A device shows its screen to one viewer at a time and reports in order, so one it never ended was cut off. Each
@@ -214,9 +227,24 @@ async function startSession(d: Deps, who: Owner, p: Extract<MnetDeviceOp, { op: 
     (SELECT vd.device_name FROM mnet_enrollments vd WHERE vd.id = se.viewer_enrollment_id) AS "device", se.viewer_user_id = se.host_user_id AS "own"
     FROM mnet_sessions se JOIN mnet_enrollments hd ON hd.id = se.host_enrollment_id WHERE se.id = ${id}`))[0];
   if (!n) return;
-  const viewer = (Number(n.own) ? n.device : n.person) ?? MNET_FORMER_MEMBER;
+  const viewerName = (Number(n.own) ? n.device : n.person) ?? MNET_FORMER_MEMBER;
   // security.*: an account safety notice, always delivered (suite/notify.ts). notify never throws.
-  await later(notify(d, who.workspaceId, who.userId, { type: "security.mnet_opened", entityType: "mnet_device", entityId: who.id, title: `${viewer} opened ${n.host} without asking`, actorName: viewer }), defer);
+  await later(notify(d, who.workspaceId, who.userId, { type: "security.mnet_opened", entityType: "mnet_device", entityId: who.id, title: `${viewerName} opened ${n.host} without asking`, actorName: viewerName }), defer);
+}
+
+/**
+ * A limit refused a report of a session opened without asking. The owner hears of it all the same, once a day for each
+ * device, through the same notice that cannot be turned off. The day is claimed in one statement, so two refusals at
+ * once make one notice.
+ */
+async function toldOverLimit(d: Deps, who: Owner, host: string, at: number, defer?: Defer) {
+  const key = `mnet-sessions-told:${who.workspaceId}:${who.userId}:${who.deviceKey}`;
+  const claimed = await d.db.all(sql`INSERT INTO api_rate_limits (key, hits, reset_at) VALUES (${key}, 1, ${at + DAY})
+    ON CONFLICT (key) DO UPDATE SET hits = 1, reset_at = excluded.reset_at WHERE api_rate_limits.reset_at <= ${at} RETURNING key`);
+  if (!claimed.length) return;
+  await later(notify(d, who.workspaceId, who.userId, {
+    type: "security.mnet_opened", entityType: "mnet_device", entityId: who.id, title: `${host} was opened without asking more often than Mnet can record today`,
+  }), defer);
 }
 
 /** The caller, as `me`, only while it is allowed and is not itself a new device waiting to be confirmed. */

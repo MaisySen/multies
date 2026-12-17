@@ -232,8 +232,14 @@ notifications about it, which then say "Former member".
 
 **Limits on sessions**, far above real use, so that no device can fill the database the
 whole product shares: 120 an hour for one device, 500 a day for one person's devices in a
-workspace and 5,000 a day for a workspace (429 `mnet_capacity`). The two daily counts are
-rows in `api_rate_limits` and start again 24 hours after their first session.
+workspace, and for a workspace 5,000 a day or 25 for each of its active devices, whichever
+is more (429 `mnet_capacity`). A device that waits to be confirmed has a day of its own
+instead, 20 sessions, counted by its key, and uses none of its owner's or the workspace's,
+so a device nobody confirmed can never silence the others. The daily counts are rows in
+`api_rate_limits` and start again 24 hours after their first session. The workspace's
+active devices are counted only on a day that has already passed 5,000. The device keeps a
+refused report and sends it again later. When a limit refuses a session opened without
+asking, the owner still gets a notice (below).
 
 **What it costs.** `tests/mnet-permissions-cost-d1.test.ts` measures the rows D1 reads
 and fails when they grow. In a workspace of 3,000 people and 2,000 devices, with 20,000
@@ -267,7 +273,8 @@ that device.
 `{"enrollmentId":"..","op":".."}` and the fields of the op. It acts for that device
 only, and answers the whole device view. 403 means the device is not active or not
 allowed to do this; 400 a malformed op or a target that cannot have access; 409
-`mnet_limit` a 51st grant; 429 too many sessions in an hour; 503 a database failure.
+`mnet_limit` a 51st grant; 429 `mnet_capacity` a limit on sessions (the device reports it
+again later); 503 a database failure.
 
 | op | fields |
 | --- | --- |
@@ -302,7 +309,10 @@ replaces its view with each answer; `people` may be up to a minute old except af
 
 A new device (`security.mnet_joined`) and a session opened without asking
 (`security.mnet_opened`) each make a Multies notification for the owner, except that a
-device that still waits to be confirmed makes one a day. They are account safety notices,
+device that still waits to be confirmed makes one a day. When a limit refuses a session
+opened without asking, the owner still gets one notice a day for that device: "Bidur's PC
+was opened without asking more often than Mnet can record today" (also
+`security.mnet_opened`). They are account safety notices,
 so they cannot be turned off, and they open the device on the Devices page (`/app/devices?device=<id>`). The same session reported twice makes one.
 
 ### Export and deletion

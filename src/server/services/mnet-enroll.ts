@@ -272,13 +272,14 @@ export async function workspaceDevices(d: Deps, headers: Headers, workspaceId: s
   // The caller is live through this membership. A grant older than it was given to them before they last left.
   const forMe = sql`g.kind = 'person' AND g.target_id = ${s.userId} AND EXISTS (SELECT 1 FROM members cm WHERE cm.id = ${member.id} AND cm.created_at <= g.updated_at)`;
   const given = sql`COALESCE((SELECT MAX(CASE g.level WHEN 'control' THEN 3 WHEN 'view' THEN 2 WHEN 'see' THEN 1 ELSE 0 END) FROM mnet_grants g
-    WHERE g.enrollment_id = e.id AND (g.kind = 'everyone' OR (${forMe}))), 0)`;
+    WHERE g.enrollment_id = e.id AND g.workspace_id = ${workspaceId} AND (g.kind = 'everyone' OR (${forMe}))), 0)`;
   const admin = sql`EXISTS (SELECT 1 FROM members am WHERE am.id = ${member.id} AND am.user_id = ${s.userId} AND am.organization_id = ${workspaceId} AND am.role IN ('owner', 'admin'))`;
   // The page reads this every 30 seconds, so it never goes through the whole workspace: the caller's own devices, then
   // what is shared with them by name, then with everyone, then (owners and admins) the rest, each from an index and no
   // further than the page can show.
   const sharedWith = (which: SQL) => sql`SELECT e.id FROM mnet_grants g CROSS JOIN mnet_enrollments e ON e.id = g.enrollment_id
-    WHERE ${which} AND g.workspace_id = ${workspaceId} AND g.level IN ('see', 'view', 'control') AND e.status = 'active' AND e.user_id <> ${s.userId} AND ${eligibleOwner} LIMIT 101`;
+    WHERE ${which} AND g.workspace_id = ${workspaceId} AND e.workspace_id = ${workspaceId} AND g.level IN ('see', 'view', 'control') AND e.status = 'active'
+      AND e.user_id <> ${s.userId} AND ${eligibleOwner} LIMIT 101`;
   const rows = await d.db.all<ListedRow>(sql`
     WITH near AS MATERIALIZED (
         SELECT * FROM (SELECT e.id FROM mnet_enrollments e WHERE e.user_id = ${s.userId} AND e.workspace_id = ${workspaceId} AND e.status = 'active' AND ${eligibleOwner} LIMIT 101)
