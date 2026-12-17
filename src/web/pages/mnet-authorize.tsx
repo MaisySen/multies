@@ -177,7 +177,7 @@ export function EnrollApproval({ info: d, initialStay = false }: { info: LaunchI
       )}
       <p id={`${nameId}-join`} className="rounded-xl bg-fill/60 p-3.5 text-sm leading-relaxed text-fg" data-testid="mnet-join-sentence">
         {workspace
-          ? <>This device will join the {workspace.name} network in Mnet. People in {workspace.name} can see it, and nobody can view its screen without your OK.</>
+          ? <>This device will join the {workspace.name} network in Mnet. Only you can use it, until you share it with someone.</>
           : "Choose the workspace this device joins."}
       </p>
       {allow.error && <p role="alert" className="text-sm text-bad">{enrollErrorText(allow.error)}</p>}

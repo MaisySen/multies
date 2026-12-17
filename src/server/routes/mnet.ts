@@ -5,12 +5,17 @@ import type { AppEnv, Deps } from "../context";
 import { HttpError } from "../lib/errors";
 import { RATE_LIMITS, RateLimiter, rateLimit } from "../lib/rate-limit";
 import { verifySessionCookieToken } from "../lib/crypto";
-import { decideMnet, exchangeMnet, listMnet, mnetRequest, mnetProof, prepareMnet, revokeMnet, mnetLaunch, mnetLaunchInfo, ownMnetDevices, mnetCheck, checkMnet, mnetWorkspaceId } from "../services/mnet";
+import { decideMnet, exchangeMnet, listMnet, mnetRequest, mnetProof, prepareMnet, revokeMnet, mnetLaunch, mnetLaunchInfo, ownMnetDevices, mnetCheck, checkMnet } from "../services/mnet";
 import {
   createAddCode, mnetAddCodeRequest, mnetServiceExchange, mnetServiceIds, mnetServiceRedeem, removeEnrollment, serviceCheck, serviceExchange,
   serviceLeft, serviceRedeem, workspaceDevices,
 } from "../services/mnet-enroll";
 import { wakeMnetControl } from "../services/mnet-control";
+import { mnetDeviceOp, serviceDevice } from "../services/mnet-device";
+import {
+  changeGrant, confirmJoin, deviceHistory, listPeople, mnetGrantRequest, mnetPeopleQuery, mnetPolicyRequest, mnetRenameRequest, mnetWorkspaceQuery, ownerInBrowser,
+  readPolicy, renameDevice, stopAlways, writePolicy,
+} from "../services/mnet-sharing";
 import { MNET_STATE_MAX_CHARS, MNET_STATE_SCOPE, readState, writeState } from "../services/mnet-state";
 
 // --- Mnet control's stored state (contract Addendum 2 B). The blob is opaque: never decoded, parsed or logged. ---
@@ -80,7 +85,18 @@ async function body<T>(c: { req: { raw: Request } }, schema: z.ZodType<T>, limit
   finally { reader.releaseLock(); }
 }
 
+/** The query string as `schema` says, each key exactly once and nothing else. */
+function queryOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>): T {
+  const query = c.req.query();
+  const parsed = schema.safeParse(query);
+  if (!parsed.success || Object.keys(query).some((key) => c.req.queries(key)!.length !== 1)) throw new HttpError(400, "invalid_request", "Mnet request is invalid.");
+  return parsed.data;
+}
+/** ?workspaceId=, exactly once and nothing else. */
+const workspaceOf = (c: Context<AppEnv>) => queryOf(c, mnetWorkspaceQuery).workspaceId;
+
 const SERVICE_PATH = /^\/api\/mnet\/service\//;
+const DEVICE_PATH = "/api/mnet/service/device";
 const JOIN_PATH = /^\/api\/mnet\/service\/(exchange|redeem)$/;
 /** Per address counts of service calls without the right secret, kept in memory for this isolate (one Deps each). */
 const refused = new WeakMap<Deps, RateLimiter>();
@@ -93,17 +109,20 @@ const refusedFor = (d: Deps) => {
  * A join that fails on the database is "try again" for Mnet control (503), never a refusal it would show the person
  * (Addendum 3, item 10). Refusals and bad requests keep their own answers.
  */
-async function joining<T>(d: Deps, run: () => Promise<T>): Promise<T> {
+async function joining<T>(d: Deps, run: () => Promise<T>, where = "mnet.join", message = "Mnet cannot add devices right now. Try again in a moment."): Promise<T> {
   try { return await run(); } catch (err) {
     if (err instanceof HttpError) throw err;
-    d.reportError?.(err, { where: "mnet.join" });
-    throw new HttpError(503, "mnet_unavailable", "Mnet cannot add devices right now. Try again in a moment.");
+    d.reportError?.(err, { where });
+    throw new HttpError(503, "mnet_unavailable", message);
   }
 }
 // Browser calls made with a Multies session (the Allow page steps, approved devices, the Devices page): limited per
 // person when a signed session cookie is present, so many people behind one office address can each join; without one
 // they fall back to the address. Native and service calls keep their own keys.
-const PERSON_PATH = /^\/api\/mnet\/(authorize$|authorizations(\/|$)|approved-devices$|workspace-devices$|add-codes$|enrollments\/)/;
+const PERSON_PATH = /^\/api\/mnet\/(authorize$|authorizations(\/|$)|approved-devices$|add-codes$)/;
+// The Devices page reads its list again every 30 seconds and after each change, and someone going through their devices
+// makes many changes, so a signed in person has the app's ordinary 300 a minute there.
+const DEVICES_PATH = /^\/api\/mnet\/(workspace-devices$|people$|policy$|enrollments\/)/;
 
 /** Constant time: both sides are hashed first, so neither the length nor any prefix of the secret leaks. */
 async function sameSecret(given: string, secret: string) {
@@ -114,6 +133,9 @@ async function sameSecret(given: string, secret: string) {
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
+
+/** The signed session this browser carries, only to count its calls. Every route still checks the session itself. */
+const sessionOf = (c: Context<AppEnv>) => verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret);
 
 const deferFor = (c: Context<AppEnv>) => {
   try { const ctx = c.executionCtx; return (p: Promise<unknown>) => ctx.waitUntil(p); } catch { return undefined; }
@@ -134,12 +156,15 @@ export function mnetRoutes() {
   // scopes under their own keys ("app" is 300 a minute, "api" 600), so production counts them in its edge bindings.
   const joinLimiter = rateLimit("app", () => "mnet-service-join");
   const serviceLimiter = rateLimit("api", () => "mnet-service");
+  // Devices acting for themselves have their own 300 a minute, so however many ask, the minute check and joins go on.
+  const deviceLimiter = rateLimit("app", () => "mnet-service-device");
+  const devicesPageLimiter = rateLimit("app", async (c) => `mnet-devices:${await sessionOf(c)}`, { countReads: true });
   const handoffLimiter = rateLimit("handoff", async (c) => {
-    const person = PERSON_PATH.test(c.req.path) ? await verifySessionCookieToken(c.req.header("cookie"), c.var.deps.config.appSecret) : null;
+    const person = PERSON_PATH.test(c.req.path) ? await sessionOf(c) : null;
     return person ? `mnet-person:${person}` : `mnet:${c.var.ip}`;
   }, { countReads: true });
   r.use("*", async (c, next) => {
-    if (!SERVICE_PATH.test(c.req.path)) return handoffLimiter(c, next);
+    if (!SERVICE_PATH.test(c.req.path)) return (DEVICES_PATH.test(c.req.path) && await sessionOf(c) ? devicesPageLimiter : handoffLimiter)(c, next);
     const secret = c.var.deps.config.mnet?.serviceSecret;
     if (!secret) return c.json({ error: { code: "not_found", message: "Not found." } }, 404);
     const given = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
@@ -153,7 +178,7 @@ export function mnetRoutes() {
     }
     // Server to server only: a browser's cookies or Origin never reach these routes.
     if (c.req.header("cookie") || c.req.header("origin")) throw new HttpError(403, "mnet_denied", "Mnet access is unavailable.");
-    return (JOIN_PATH.test(c.req.path) ? joinLimiter : serviceLimiter)(c, next);
+    return (JOIN_PATH.test(c.req.path) ? joinLimiter : c.req.path === DEVICE_PATH ? deviceLimiter : serviceLimiter)(c, next);
   });
   r.get("/authorize", async (c) => {
     const parsed = mnetLaunch.safeParse(c.req.query());
@@ -181,10 +206,13 @@ export function mnetRoutes() {
   r.delete("/devices/:id", async (c) => c.json(await revokeMnet(c.var.deps, c.req.raw.headers, c.req.param("id"))));
 
   // Mnet control only (service secret, checked above).
-  r.post("/service/exchange", async (c) => c.json(await joining(c.var.deps, async () => serviceExchange(c.var.deps, await body(c, mnetServiceExchange)))));
-  r.post("/service/redeem", async (c) => c.json(await joining(c.var.deps, async () => serviceRedeem(c.var.deps, await body(c, mnetServiceRedeem)))));
+  r.post("/service/exchange", async (c) => c.json(await joining(c.var.deps, async () => serviceExchange(c.var.deps, await body(c, mnetServiceExchange), deferFor(c)))));
+  r.post("/service/redeem", async (c) => c.json(await joining(c.var.deps, async () => serviceRedeem(c.var.deps, await body(c, mnetServiceRedeem), deferFor(c)))));
   r.post("/service/check", async (c) => c.json(await serviceCheck(c.var.deps, (await body(c, mnetServiceIds, 65_536)).enrollmentIds)));
   r.post("/service/left", async (c) => c.json(await serviceLeft(c.var.deps, (await body(c, mnetServiceIds, 65_536)).enrollmentIds)));
+  // One device acting for itself (contract, section 4). 503 on a database failure, so control says "try again".
+  r.post("/service/device", async (c) => c.json(await joining(c.var.deps, async () => serviceDevice(c.var.deps, await body(c, mnetDeviceOp, 16_384), deferFor(c)),
+    "mnet.device", "Multies can't do that right now. Try again in a moment.")));
   r.get("/service/state", async (c) => {
     const scope = stateScope(c);
     if (!scope) return stateError(c, 400, "invalid_request");
@@ -223,11 +251,32 @@ export function mnetRoutes() {
 
   // The Devices page (browser session, existing CSRF rules).
   r.get("/workspace-devices", async (c) => {
-    const query = c.req.query();
-    const parsed = z.object({ workspaceId: mnetWorkspaceId }).strict().safeParse(query);
-    if (!parsed.success || Object.keys(query).some((key) => c.req.queries(key)!.length !== 1)) throw new HttpError(400, "invalid_request", "Mnet request is invalid.");
-    return c.json(await workspaceDevices(c.var.deps, c.req.raw.headers, parsed.data.workspaceId));
+    return c.json(await workspaceDevices(c.var.deps, c.req.raw.headers, workspaceOf(c)));
   });
+  r.get("/people", async (c) => {
+    const { workspaceId, q } = queryOf(c, mnetPeopleQuery);
+    return c.json(await listPeople(c.var.deps, c.req.raw.headers, workspaceId, q));
+  });
+  r.get("/policy", async (c) => c.json(await readPolicy(c.var.deps, c.req.raw.headers, workspaceOf(c))));
+  r.put("/policy", async (c) => {
+    const workspaceId = workspaceOf(c);
+    return c.json(await writePolicy(c.var.deps, c.req.raw.headers, workspaceId, await body(c, mnetPolicyRequest), deferFor(c)));
+  });
+  // A person's own device. An owner or admin of the workspace gets the same 403 as anyone else.
+  const own = (c: Context<AppEnv>, needsFlag = true) => ownerInBrowser(c.var.deps, c.req.raw.headers, c.req.param("id") ?? "", needsFlag);
+  r.put("/enrollments/:id/grants", async (c) => {
+    const g = await body(c, mnetGrantRequest);
+    // Taking access away never depends on Mnet still being turned on for the workspace.
+    return c.json(await changeGrant(c.var.deps, await own(c, g.level !== "none"), g, deferFor(c)));
+  });
+  r.patch("/enrollments/:id", async (c) => {
+    const { deviceName } = await body(c, mnetRenameRequest);
+    return c.json(await renameDevice(c.var.deps, await own(c), deviceName, deferFor(c)));
+  });
+  r.post("/enrollments/:id/stop-always", async (c) => c.json(await stopAlways(c.var.deps, await own(c, false), deferFor(c))));
+  // Always there for the owner, so that a device that waits can never be stuck.
+  r.post("/enrollments/:id/confirm", async (c) => c.json(await confirmJoin(c.var.deps, await own(c, false), deferFor(c))));
+  r.get("/enrollments/:id/sessions", async (c) => c.json(await deviceHistory(c.var.deps, c.req.raw.headers, c.req.param("id"))));
   r.delete("/enrollments/:id", async (c) => c.json(await removeEnrollment(c.var.deps, c.req.raw.headers, c.req.param("id"), deferFor(c))));
   r.post("/add-codes", async (c) => {
     wakeMnetControl(c.var.deps, deferFor(c)); // the code is about to be scanned: wake control's sleeping host now

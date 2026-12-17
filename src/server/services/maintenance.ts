@@ -137,6 +137,7 @@ export async function runMaintenance(deps: Deps, opts: { rotate?: boolean; probe
       import("./mailserver").then((m) => m.sweepForeignAppPasswords(deps)), // PRIV1b (P42): app passwords on personal mailboxes their owner didn't make
       import("./suite/calls").then((m) => m.sweepAbandonedCalls(deps)),
       pruneMailboxOpens(deps),
+      import("./mnet-sharing").then((m) => m.pruneMnetSessions(deps)), // Mnet: who used a device, kept 90 days
       pruneWebhookReceipts(deps.db, deps.now()), // Round 2: replay receipts older than about 10 minutes
     ]);
   });
