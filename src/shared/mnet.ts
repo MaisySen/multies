@@ -58,8 +58,13 @@ export interface MnetOwnSharing {
 }
 /** GET and PUT /api/mnet/policy?workspaceId=. Both only ever make things stricter than the defaults (true, "none"), or show that a device exists. */
 export interface MnetPolicy { alwaysAllowed: boolean; fresh: "none" | "see" }
-/** GET /api/mnet/people?workspaceId= */
-export interface MnetPeople { people: { id: string; name: string }[] }
+/**
+ * GET /api/mnet/people?workspaceId=&q= : the first 500 by name, never the caller. `more` when there are others: `q` (part
+ * of a name, at most 100 characters) finds them.
+ */
+export interface MnetPeople { people: { id: string; name: string }[]; more?: true }
+/** The longest search for a person, in UTF-16 code units (what the server counts). */
+export const MNET_PEOPLE_QUERY_MAX = 100;
 export type MnetEndedBy = "viewer" | "host" | "lost" | "permission";
 /** GET /api/mnet/enrollments/:id/sessions (own devices, newest 100). Times are ISO 8601. */
 export interface MnetSession {

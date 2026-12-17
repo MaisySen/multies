@@ -224,6 +224,12 @@ describe("who can use a device", () => {
     expect(/<button type="submit"[^>]*>/.exec(picked)![0]).not.toContain('disabled=""');
     expect(html(createElement(SharePickerView, { ...base, state: "loading", list: [], picked: null }))).toContain('aria-label="Loading people"');
     expect(text(html(createElement(SharePickerView, { ...base, state: "error", error: new ApiError(0, "network", "x"), list: [], picked: null })))).toContain("Can't reach Multies right now. People can't be shown. Try again");
+    // More people than one list holds: the search box is there and says it finds the others.
+    expect(ready).not.toContain("mnet-share-more");
+    const more = html(createElement(SharePickerView, { ...base, state: "ready", list: [sam], picked: null, query: "", more: true }));
+    expect(more).toContain('aria-label="Search people and devices"');
+    expect(text(more)).toContain("Not everyone is listed here. Search by name to find someone.");
+    expect(text(html(createElement(SharePickerView, { ...base, state: "ready", list: [sam], picked: null, query: "Sa", more: true })))).toContain("More people match. Type more of the name.");
   });
 
   it("has the workspace's two rules in Workspace settings", () => {

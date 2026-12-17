@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/web/components/ui/button";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -9,11 +9,12 @@ import { IconArrowLeft, IconDevices, IconHistory, IconLaptop, IconLock, IconPlus
 import { cn } from "@/web/lib/cn";
 import { initials } from "@/web/lib/format";
 import { deviceNameProblem, mnetApi } from "@/web/lib/mnet";
+import { useDebounced } from "@/web/lib/search";
 import type { MnetGrantKind, MnetLevel, MnetOwnSharing, MnetPolicy, MnetSession, MnetWorkspaceDevice } from "@/web/lib/types";
 import { problemText } from "./devices-add";
 import {
-  alwaysElsewhere, alwaysFor, canBeOpened, clockText, historyDays, LEVEL_LABEL, levelLine, levelOff, LEVELS, nounOf, sessionLine, showSearch, targetKey,
-  targetName, untilText,
+  alwaysElsewhere, alwaysFor, canBeOpened, clockText, historyDays, LEVEL_LABEL, levelLine, levelOff, LEVELS, nounOf, peopleSearch, sessionLine, showSearch,
+  targetKey, targetName, untilText,
 } from "./devices-model";
 
 /**
@@ -229,31 +230,42 @@ function AlwaysNote({ who, until, paused, noun, onStop, stopping, stopLabel }: {
 
 const BackButton = ({ onBack }: { onBack: () => void }) => <Button variant="secondary" onClick={onBack}><IconArrowLeft className="h-4 w-4" aria-hidden />Back</Button>;
 
-/** Share with someone: who, then what they can do. People who already have a row are changed there, not here. */
+/**
+ * Share with someone: who, then what they can do. People who already have a row are changed there, not here. A workspace
+ * with more people than one list holds is searched in Multies as the person types; the one picked stays picked.
+ */
 function SharePicker({ device, others, workspaceId, workspaceName, onSharing, onBack }: ManageProps & { onBack: () => void }) {
   const [readId] = useState(() => crypto.randomUUID());
   const people = useQuery({ queryKey: ["mnet-people", workspaceId, readId], gcTime: 0, retry: false, queryFn: () => mnetApi.people(workspaceId) });
   const [picked, setPicked] = useState<Target | null>(null);
   const [level, setLevel] = useState<GivenLevel>("view");
   const [query, setQuery] = useState("");
+  const more = people.data?.more === true;
+  const asked = useDebounced(peopleSearch(query, more), 250);
+  const found = useQuery({
+    queryKey: ["mnet-people", workspaceId, readId, asked], enabled: asked !== "", gcTime: 0, retry: false, placeholderData: keepPreviousData,
+    queryFn: () => mnetApi.people(workspaceId, asked),
+  });
+  const shown = asked ? found : people;
   const share = useMutation({
     mutationFn: (t: Target) => mnetApi.setGrant(device.id, { kind: t.kind, targetId: t.id, level }),
     onSuccess: (s) => { onSharing(device.id, s); onBack(); },
   });
   const has = new Set((device.sharing?.grants ?? []).map((g) => targetKey(g.kind, g.id)));
   const all = ([
-    ...(people.data?.people ?? []).map((p) => ({ kind: "person" as const, ...p })),
+    ...(shown.data?.people ?? []).map((p) => ({ kind: "person" as const, ...p })),
     { kind: "everyone", id: "", name: "" }, { kind: "mine", id: "", name: "" },
     ...others.map((o) => ({ kind: "device" as const, id: o.id, name: o.deviceName, platform: o.platform })),
   ] as Target[]).filter((t) => !has.has(targetKey(t.kind, t.id)));
   const label = (t: Target) => (t.kind === "mine" ? "All my devices" : targetName(t, workspaceName));
-  const searching = showSearch(all.length);
+  const searching = more || showSearch(all.length);
   const q = searching ? query.trim().toLowerCase() : "";
   const list = all.filter((t) => label(t).toLowerCase().includes(q));
   return (
     <SharePickerView
-      state={people.isPending ? "loading" : people.isError ? "error" : "ready"} error={people.error} onRetry={() => void people.refetch()}
-      list={list.map((t) => ({ target: t, label: label(t) }))} query={searching ? query : null} onQuery={setQuery} picked={picked} onPick={setPicked} level={level} onLevel={setLevel}
+      state={shown.isPending ? "loading" : shown.isError ? "error" : "ready"} error={shown.error} onRetry={() => void shown.refetch()}
+      list={list.map((t) => ({ target: t, label: label(t) }))} query={searching ? query : null} onQuery={setQuery} more={shown.data?.more === true}
+      picked={picked} onPick={setPicked} level={level} onLevel={setLevel}
       line={picked ? levelLine(picked, level, device.platform, workspaceName) : "Choose who, then what they can do."}
       saving={share.isPending} problem={share.error} onBack={onBack} onShare={() => { if (picked) share.mutate(picked); }}
     />
@@ -261,10 +273,13 @@ function SharePicker({ device, others, workspaceId, workspaceName, onSharing, on
 }
 
 /** The picker from plain props (rendered in tests). */
-export function SharePickerView({ state, error, onRetry, list, query, onQuery, picked, onPick, level, onLevel, line, saving, problem, onBack, onShare }: {
+export function SharePickerView({ state, error, onRetry, list, query, onQuery, more, picked, onPick, level, onLevel, line, saving, problem, onBack, onShare }: {
   state: "loading" | "error" | "ready"; error?: unknown; onRetry: () => void; list: { target: Target; label: string }[];
   /** Null: too few to need a search box. */
-  query: string | null; onQuery: (q: string) => void; picked: Target | null; onPick: (t: Target) => void; level: GivenLevel; onLevel: (l: GivenLevel) => void;
+  query: string | null; onQuery: (q: string) => void;
+  /** Multies has more people than it listed: say that a search finds them. */
+  more?: boolean;
+  picked: Target | null; onPick: (t: Target) => void; level: GivenLevel; onLevel: (l: GivenLevel) => void;
   line: string; saving: boolean; problem?: unknown; onBack: () => void; onShare: () => void;
 }) {
   const group = useId();
@@ -295,6 +310,9 @@ export function SharePickerView({ state, error, onRetry, list, query, onQuery, p
           </div>
         </fieldset>
       ) : <p role="status" className="text-sm text-muted">{query ? `Nobody matches "${query.trim()}".` : "It is already shared with everyone you can choose."}</p>)}
+      {state === "ready" && more && (
+        <p className="text-[13px] text-muted" data-testid="mnet-share-more">{query?.trim() ? "More people match. Type more of the name." : "Not everyone is listed here. Search by name to find someone."}</p>
+      )}
       <LevelButtons value={level} onPick={onLevel} label="What they can do" wide />
       <p className="min-h-10 text-sm leading-relaxed text-muted" aria-live="polite">{line}</p>
       {!!problem && <p role="alert" className="text-sm text-bad">{problemText(problem)}</p>}

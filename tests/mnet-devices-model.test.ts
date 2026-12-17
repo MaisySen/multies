@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MnetWorkspaceDevice } from "@/web/lib/types";
-import { canRemove, clockWords, codeClock, deviceStatus, filterDevices, groupDevices, levelLine, levelOff, seenAt, sessionLine, showSearch, sortDevices, untilText } from "@/web/pages/app/devices-model";
+import { canRemove, clockWords, codeClock, deviceStatus, filterDevices, groupDevices, levelLine, levelOff, peopleSearch, seenAt, sessionLine, showSearch, sortDevices, untilText } from "@/web/pages/app/devices-model";
 import { ADD_CODE, declineLink, deviceNameProblem, isMnetReturn, mnetAddLink, mnetApi, MNET_PLAY_URL, removeAndRefresh, RETURN_FALLBACK_MS, returnToMnet } from "@/web/lib/mnet";
 import { retryDelays } from "@/web/lib/api";
 import { browserTimeZone, setDisplayTimeZone } from "@/web/lib/format";
@@ -71,6 +71,16 @@ describe("search", () => {
   it("shows the search box only above 8 devices", () => {
     expect(showSearch(8)).toBe(false);
     expect(showSearch(9)).toBe(true);
+  });
+  it("asks Multies for people only when it has more than it listed, never more than it takes", () => {
+    expect(peopleSearch("  Sam ", false)).toBe("");
+    expect(peopleSearch("  Sam ", true)).toBe("Sam");
+    expect(peopleSearch("   ", true)).toBe("");
+    expect(peopleSearch("x".repeat(150), true)).toHaveLength(100);
+    // A character made of two code units is never cut in half (that could not be sent).
+    const cut = peopleSearch(`${"x".repeat(99)}😀`, true);
+    expect(cut).toBe("x".repeat(99));
+    expect(() => encodeURIComponent(cut)).not.toThrow();
   });
   it("matches a device name, its owner or its kind, ignoring case and spaces around", () => {
     const all = [dev({ id: "1", deviceName: "Work laptop", platform: "windows", userName: "Amy Example" }), dev({ id: "2", deviceName: "Phone", platform: "android", userName: "Bo Example" })];

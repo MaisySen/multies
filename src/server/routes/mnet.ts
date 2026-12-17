@@ -13,7 +13,7 @@ import {
 import { wakeMnetControl } from "../services/mnet-control";
 import { mnetDeviceOp, serviceDevice } from "../services/mnet-device";
 import {
-  changeGrant, confirmJoin, deviceHistory, listPeople, mnetGrantRequest, mnetPolicyRequest, mnetRenameRequest, mnetWorkspaceQuery, ownerInBrowser,
+  changeGrant, confirmJoin, deviceHistory, listPeople, mnetGrantRequest, mnetPeopleQuery, mnetPolicyRequest, mnetRenameRequest, mnetWorkspaceQuery, ownerInBrowser,
   readPolicy, renameDevice, stopAlways, writePolicy,
 } from "../services/mnet-sharing";
 import { MNET_STATE_MAX_CHARS, MNET_STATE_SCOPE, readState, writeState } from "../services/mnet-state";
@@ -85,13 +85,15 @@ async function body<T>(c: { req: { raw: Request } }, schema: z.ZodType<T>, limit
   finally { reader.releaseLock(); }
 }
 
-/** ?workspaceId=, exactly once and nothing else. */
-function workspaceOf(c: Context<AppEnv>): string {
+/** The query string as `schema` says, each key exactly once and nothing else. */
+function queryOf<T>(c: Context<AppEnv>, schema: z.ZodType<T>): T {
   const query = c.req.query();
-  const parsed = mnetWorkspaceQuery.safeParse(query);
+  const parsed = schema.safeParse(query);
   if (!parsed.success || Object.keys(query).some((key) => c.req.queries(key)!.length !== 1)) throw new HttpError(400, "invalid_request", "Mnet request is invalid.");
-  return parsed.data.workspaceId;
+  return parsed.data;
 }
+/** ?workspaceId=, exactly once and nothing else. */
+const workspaceOf = (c: Context<AppEnv>) => queryOf(c, mnetWorkspaceQuery).workspaceId;
 
 const SERVICE_PATH = /^\/api\/mnet\/service\//;
 const DEVICE_PATH = "/api/mnet/service/device";
@@ -251,7 +253,10 @@ export function mnetRoutes() {
   r.get("/workspace-devices", async (c) => {
     return c.json(await workspaceDevices(c.var.deps, c.req.raw.headers, workspaceOf(c)));
   });
-  r.get("/people", async (c) => c.json(await listPeople(c.var.deps, c.req.raw.headers, workspaceOf(c))));
+  r.get("/people", async (c) => {
+    const { workspaceId, q } = queryOf(c, mnetPeopleQuery);
+    return c.json(await listPeople(c.var.deps, c.req.raw.headers, workspaceId, q));
+  });
   r.get("/policy", async (c) => c.json(await readPolicy(c.var.deps, c.req.raw.headers, workspaceOf(c))));
   r.put("/policy", async (c) => {
     const workspaceId = workspaceOf(c);

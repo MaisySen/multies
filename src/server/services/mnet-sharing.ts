@@ -9,7 +9,7 @@ import { audit } from "./audit";
 import { denied, eligible, liveEligibility, liveMember, memberEligibility, mnetDeviceName, mnetPerson, mnetWorkspaceId, requireEnrollWorkspace } from "./mnet";
 import { forgetDevices, noticeMnetSharing } from "./mnet-control";
 import {
-  MNET_FORMER_MEMBER, MNET_HISTORY_DAYS, MNET_LEVELS, MNET_MAX_GRANTS, mnetRank,
+  MNET_FORMER_MEMBER, MNET_HISTORY_DAYS, MNET_LEVELS, MNET_MAX_GRANTS, MNET_PEOPLE_QUERY_MAX, mnetRank,
   type MnetEndedBy, type MnetGrantKind, type MnetLevel, type MnetOwnSharing, type MnetPeople, type MnetPolicy, type MnetSession, type MnetSharing,
 } from "@/shared/mnet";
 
@@ -277,42 +277,84 @@ export async function writePolicy(d: Deps, headers: Headers, workspaceId: string
   return now;
 }
 
-/** The most people one list holds. A bigger workspace shows this many; anyone can still be given access by their device. */
+/** The most people one list holds. A bigger workspace shows this many and says there are more: search finds the others. */
 export const MNET_MAX_PEOPLE = 500;
 const PEOPLE_FRESH_MS = 60_000;
-type People = { at: number; people: { id: string; name: string }[] };
-const peopleCache = new WeakMap<Deps, Map<string, People>>();
 /**
- * Members who can be given access, by name. Reads at most MNET_MAX_PEOPLE of them, whatever the workspace's size. `and`
- * is the caller's own permission, checked in the same statement.
+ * A workspace of up to this many people is kept whole once read. A bigger one keeps only its first page, and each search
+ * there reads the database. An object so that a test can reach that path without ten thousand people.
  */
-async function readPeople(d: Deps, workspaceId: string, and: SQL) {
+export const mnetPeopleKept = { max: 10_000 };
+type Person = { id: string; name: string };
+type People = { at: number; people: Person[] };
+const peopleCache = new WeakMap<Deps, Map<string, People>>();
+const listCache = new WeakMap<Deps, Map<string, People & { whole: boolean }>>();
+const cacheFor = <T>(map: WeakMap<Deps, Map<string, T>>, d: Deps) => {
+  let kept = map.get(d);
+  if (!kept) map.set(d, (kept = new Map()));
+  return kept;
+};
+const fresh = <T extends { at: number }>(held: T | undefined, now: number): held is T => !!held && now - held.at < PEOPLE_FRESH_MS && now >= held.at;
+/**
+ * Members who can be given access, at most `limit` of them, by name when `byName`. `and` is the caller's own permission
+ * (and a search), checked in the same statement.
+ */
+async function readPeople(d: Deps, workspaceId: string, and: SQL, limit: number, byName: boolean) {
   // CROSS JOIN keeps this order: the workspace once, then its members through their index, until there are enough.
-  const rows = await d.db.all<{ id: string; name: string }>(sql`SELECT u.id AS "id", u.name AS "name" FROM organizations o
+  return d.db.all<Person>(sql`SELECT u.id AS "id", u.name AS "name" FROM organizations o
     CROSS JOIN members m ON m.organization_id = o.id CROSS JOIN users u ON u.id = m.user_id
-    WHERE o.id = ${workspaceId} AND ${liveMember()} AND ${and} LIMIT ${MNET_MAX_PEOPLE + 1}`);
-  return rows.sort((x, y) => x.name.localeCompare(y.name) || (x.id < y.id ? -1 : 1));
+    WHERE o.id = ${workspaceId} AND ${liveMember()} AND ${and} ${byName ? sql`ORDER BY u.name COLLATE NOCASE, u.id` : sql``} LIMIT ${limit}`);
 }
-const without = (people: People["people"], userId: string) => people.filter((p) => p.id !== userId).slice(0, MNET_MAX_PEOPLE);
-export async function listPeople(d: Deps, headers: Headers, workspaceId: string): Promise<MnetPeople> {
+const page = (people: Person[]): MnetPeople => (people.length > MNET_MAX_PEOPLE ? { people: people.slice(0, MNET_MAX_PEOPLE), more: true } : { people });
+/**
+ * GET /api/mnet/people: the people the caller can give access to, the first 500 by name, with `more` when there are
+ * others. `q` finds people by part of their name, as written: nothing in it is a wildcard. The caller is never listed.
+ *
+ * No index keeps a workspace's members in name order, so the first 500 of a bigger workspace are found by reading all of
+ * them. Such a workspace is then kept for a minute in this isolate, for its list and its searches alike, and each call
+ * reads only the caller's own right. A smaller one is read whole each time, which costs what reading a part of it would.
+ */
+export async function listPeople(d: Deps, headers: Headers, workspaceId: string, q = ""): Promise<MnetPeople> {
   const { userId, live } = await memberOf(d, headers, workspaceId);
-  return { people: without(await readPeople(d, workspaceId, live), userId) };
+  const term = q.trim();
+  const kept = cacheFor(listCache, d);
+  const now = d.now().getTime();
+  let held = kept.get(workspaceId);
+  if (fresh(held, now)) {
+    if (!(await d.db.all(sql`SELECT 1 AS "ok" WHERE ${live}`)).length) return { people: [] };
+  } else {
+    const read = await readPeople(d, workspaceId, live, mnetPeopleKept.max + 1, true);
+    // Two more than a list holds: with the caller left out, one more still says there are others.
+    held = read.length > mnetPeopleKept.max ? { at: now, people: read.slice(0, MNET_MAX_PEOPLE + 2), whole: false } : { at: now, people: read, whole: true };
+    if (read.length > MNET_MAX_PEOPLE + 1) {
+      if (kept.size >= 20) kept.clear();
+      kept.set(workspaceId, held);
+    } else kept.delete(workspaceId);
+  }
+  // instr, not LIKE: D1 refuses a LIKE pattern longer than 50 bytes, and this way no character is a wildcard. SQLite's
+  // lower() folds only A to Z, so there a search is exact about the case of other letters.
+  if (term && !held.whole) return page(await readPeople(d, workspaceId, sql`${live} AND m.user_id <> ${userId} AND instr(lower(u.name), lower(${term})) > 0`, MNET_MAX_PEOPLE + 1, true));
+  const others = held.people.filter((p) => p.id !== userId);
+  const wanted = term.toLowerCase();
+  return page(term ? others.filter((p) => p.name.toLowerCase().includes(wanted)) : others);
 }
 /**
  * The same list for a device that was just checked. Every op answers it, because the app replaces its whole view with
- * each answer, so it is kept up to a minute in this isolate; `fresh` (the op `get`) reads it again. It only names people
- * to choose from: giving access checks the person again.
+ * each answer, so it is kept up to a minute in this isolate; `again` (the op `get`) reads it again. It only names people
+ * to choose from: giving access checks the person again. In a workspace of more than 500 it names some 500 of them, not
+ * the first by name: the apps have no search yet.
  */
-export async function peopleFor(d: Deps, workspaceId: string, exceptUserId: string, fresh: boolean): Promise<MnetPeople["people"]> {
-  let kept = peopleCache.get(d);
-  if (!kept) peopleCache.set(d, (kept = new Map()));
+export async function peopleFor(d: Deps, workspaceId: string, exceptUserId: string, again: boolean): Promise<MnetPeople["people"]> {
+  const kept = cacheFor(peopleCache, d);
   const now = d.now().getTime();
   let held = kept.get(workspaceId);
-  if (fresh || !held || now - held.at >= PEOPLE_FRESH_MS || now < held.at) {
+  if (again || !fresh(held, now)) {
     if (kept.size >= 100) kept.clear();
-    kept.set(workspaceId, (held = { at: now, people: await readPeople(d, workspaceId, sql`1 = 1`) }));
+    // Any 501, not the first by name: finding those would read the whole workspace, for every device that asks.
+    const people = (await readPeople(d, workspaceId, sql`1 = 1`, MNET_MAX_PEOPLE + 1, false)).sort((x, y) => x.name.localeCompare(y.name) || (x.id < y.id ? -1 : 1));
+    kept.set(workspaceId, (held = { at: now, people }));
   }
-  return without(held.people, exceptUserId);
+  return held.people.filter((p) => p.id !== exceptUserId).slice(0, MNET_MAX_PEOPLE);
 }
 
 // --- History ------------------------------------------------------------------------------------------------------
@@ -384,3 +426,4 @@ export async function mnetExport(d: Deps, userId: string | null, workspaceId: st
 }
 export { forgetDevices };
 export const mnetWorkspaceQuery = z.object({ workspaceId: mnetWorkspaceId }).strict();
+export const mnetPeopleQuery = z.object({ workspaceId: mnetWorkspaceId, q: z.string().max(MNET_PEOPLE_QUERY_MAX).optional() }).strict();

@@ -4,12 +4,26 @@
  * for who can use a device and who used it.
  */
 import type { MnetGrantKind, MnetLevel, MnetOwnSharing, MnetPlatform, MnetSession, MnetWorkspaceDevice } from "@/web/lib/types";
-import { mnetRank } from "@/shared/mnet";
+import { MNET_PEOPLE_QUERY_MAX, mnetRank } from "@/shared/mnet";
 import { timeAgo, tz } from "@/web/lib/format";
 
 /** The search box appears once the list is longer than this. */
 export const SEARCH_AFTER = 8;
 export const showSearch = (count: number) => count > SEARCH_AFTER;
+
+/**
+ * What the Share picker asks Multies for: what was typed, only when Multies said there are more people than it listed (a
+ * shorter list is searched where it is). Cut to the longest search Multies takes, never inside a character.
+ */
+export function peopleSearch(typed: string, more: boolean): string {
+  if (!more) return "";
+  let out = "";
+  for (const ch of typed.trim()) {
+    if (out.length + ch.length > MNET_PEOPLE_QUERY_MAX) break;
+    out += ch;
+  }
+  return out.trim();
+}
 
 export interface DeviceGroup { userId: string; name: string; mine: boolean; devices: MnetWorkspaceDevice[] }
 

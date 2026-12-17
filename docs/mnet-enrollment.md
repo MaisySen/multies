@@ -247,7 +247,13 @@ sessions on the asking device, `get` reads about 1,100 rows, any other op fewer 
 and the Devices page about 1,800. History and notices come newest first from an index.
 The page's list takes the person's own devices, what is shared with them and, for owners
 and admins, others until there are enough to show 100, instead of going through the
-workspace.
+workspace. A `session_start` on a day past 5,000 reads about 2,200, because it counts the
+workspace's active devices. The list of people reads every member, about 9,000 rows at
+3,000 people, because no index keeps a workspace's members in name order; it is then kept
+for a minute in that isolate, and the next lists and searches read about 6 rows. Past
+10,000 people only the first page is kept, and each search reads every member again
+(about 2 rows each). Only an index in name order, on a copy of each member's name kept in
+`members`, would let the first page be read alone.
 
 ### What control gets
 
@@ -301,9 +307,12 @@ notices}`. Multies knows a device's key only as `deviceKey`, the SHA-256 of it, 
 `devices` carry `deviceKey` and control turns that into the key the app needs. For a
 new device that is not confirmed, `history`, `notices` and every `deviceKey` are left
 out. A device is not told about a session it opened itself and cannot mark it as
-seen. At most 500 people are listed. Every op answers the whole view, because the app
-replaces its view with each answer; `people` may be up to a minute old except after
-`get`. It only names people to choose from: giving access checks the person again.
+seen. At most 500 people are listed: in a bigger workspace some 500 of them, not the
+first by name, because finding those reads every member and every op answers the view.
+Control and the apps have no field for "more" yet. Every op answers the whole view,
+because the app replaces its view with each answer; `people` may be up to a minute old
+except after `get`. It only names people to choose from: giving access checks the person
+again.
 
 ### Notifications
 
@@ -442,7 +451,11 @@ A device's own routes. Only its owner; an owner or admin of the workspace gets t
 
 The workspace's:
 
-- `GET /api/mnet/people?workspaceId=..` is the members who can be given access.
+- `GET /api/mnet/people?workspaceId=..&q=..` is the members who can be given access,
+  never the caller: `{people: [{id, name}], more}`, the first 500 by name, with `more`
+  true when there are others. `q` (optional, once, at most 100 characters) finds people
+  whose name holds it, as written: `%` and `_` are not wildcards. The Devices page searches
+  with it only when told there are more.
 - `GET` and `PUT /api/mnet/policy?workspaceId=..` `{alwaysAllowed, fresh}`. Members
   read, owners and admins write.
 

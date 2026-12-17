@@ -4,7 +4,7 @@ import { Client, makeTestApp } from "./helpers";
 import { auditLogs, members, mnetEnrollments, mnetGrants, mnetPolicies, mnetSessions, notifications, users } from "@/server/db/schema";
 import { hash } from "@/server/services/mnet";
 import { endMnetEnrollments } from "@/server/services/mnet-control";
-import { changeGrant, ownerInBrowser, pruneMnetSessions } from "@/server/services/mnet-sharing";
+import { changeGrant, mnetPeopleKept, ownerInBrowser, pruneMnetSessions } from "@/server/services/mnet-sharing";
 import type { Deps } from "@/server/context";
 import type { MnetCheckResult, MnetDeviceView, MnetSharing, MnetWorkspaceDevice } from "@/shared/mnet";
 
@@ -462,6 +462,58 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect((await stranger.c.get(`/api/mnet/people?workspaceId=${ws}`)).status).toBe(403);
       expect((await bidur.c.get("/api/mnet/people")).status).toBe(400);
       expect((await bidur.c.get(`/api/mnet/people?workspaceId=${ws}&workspaceId=${ws}`)).status).toBe(400);
+    });
+
+    it("lists the first people by name in a workspace of more than 500, and finds the others by name", async () => {
+      const at = Date.now() - DAY;
+      const numbers = sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)`;
+      // Added from Z to A, so the first ones read are the last by name.
+      await ctx.db.run(sql`${numbers} INSERT INTO users (id, name, email, email_verified, created_at, updated_at) SELECT 'usr_big' || (1000 + i), 'Crowd ' || (2000 - i), 'big' || i || '@example.test', 1, ${at}, ${at} FROM n`);
+      await ctx.db.run(sql`INSERT INTO members (id, organization_id, user_id, role, kind, created_at) SELECT 'mem_' || id, ${ws}, id, 'member', 'human', ${at} FROM users WHERE id LIKE 'usr_big%'`);
+      try {
+        const people = async (q?: string, who: Person = bidur) => {
+          const r = await who.c.get(`/api/mnet/people?workspaceId=${ws}${q === undefined ? "" : `&q=${encodeURIComponent(q)}`}`);
+          expect(r.status, JSON.stringify(r.body)).toBe(200);
+          return r.body as { people: { id: string; name: string }[]; more?: boolean };
+        };
+        const first = await people();
+        expect(first.people).toHaveLength(500);
+        expect(first.more).toBe(true);
+        expect([first.people[0].name, first.people[499].name]).toEqual(["Crowd 1400", "Crowd 1899"]);
+        // Never the person who asks, though the list may have been read for someone else just before.
+        const forMaya = await people(undefined, maya);
+        expect([forMaya.people[0].name, forMaya.people[499].name, forMaya.more]).toEqual(["Bidur", "Crowd 1898", true]);
+        expect(forMaya.people.map((p) => p.id)).not.toContain(maya.id);
+        const searches = async () => {
+          expect(await people("maya")).toEqual({ people: [{ id: maya.id, name: "Maya" }] });
+          expect((await people("crowd 1999")).people.map((p) => p.name)).toEqual(["Crowd 1999"]);
+          expect(await people("crowd")).toMatchObject({ more: true });
+          expect((await people("crowd 18")).people).toHaveLength(100);
+          // Searched for as written: % and _ are letters like any other.
+          expect((await people("%")).people).toEqual([]);
+          expect((await people("Crowd 1_00")).people).toEqual([]);
+          expect((await people("bidur")).people).toEqual([]); // never the person who asks
+          expect((await people(" ")).people).toHaveLength(500);
+          // The longest search, also in letters of several bytes, works on every engine.
+          expect((await people("x".repeat(100))).people).toEqual([]);
+          expect((await people("क".repeat(100))).people).toEqual([]);
+        };
+        await searches(); // from the workspace's people, kept for a minute
+        // A workspace too big to keep whole: its first page is kept, and each search reads the database.
+        mnetPeopleKept.max = 550;
+        ahead += 61_000;
+        expect((await people()).people[499].name).toBe("Crowd 1899");
+        await searches();
+        expect((await bidur.c.get(`/api/mnet/people?workspaceId=${ws}&q=${"x".repeat(101)}`)).status).toBe(400);
+        expect((await bidur.c.get(`/api/mnet/people?workspaceId=${ws}&q=a&q=b`)).status).toBe(400);
+        expect((await bidur.c.get(`/api/mnet/people?workspaceId=${ws}&x=1`)).status).toBe(400);
+        expect((await bidur.c.get(`/api/mnet/policy?workspaceId=${ws}&q=a`)).status).toBe(400);
+        expect((await stranger.c.get(`/api/mnet/people?workspaceId=${ws}&q=maya`)).status).toBe(403);
+      } finally {
+        mnetPeopleKept.max = 10_000;
+        await ctx.db.run(sql`DELETE FROM members WHERE id LIKE 'mem_usr_big%'`);
+        await ctx.db.run(sql`DELETE FROM users WHERE id LIKE 'usr_big%'`);
+      }
     });
 
     it("lets owners and admins change the rules, members read them, and turning Always allow off stops it everywhere for good", async () => {

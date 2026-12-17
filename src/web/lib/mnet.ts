@@ -22,7 +22,8 @@ export const mnetApi = {
   stopAlways: (id: string) => api.post<MnetOwnSharing>(`/mnet/enrollments/${encodeURIComponent(id)}/stop-always`),
   confirmDevice: (id: string) => api.post<{ confirmed: true }>(`/mnet/enrollments/${encodeURIComponent(id)}/confirm`),
   sessions: (id: string) => api.get<{ sessions: MnetSession[] }>(`/mnet/enrollments/${encodeURIComponent(id)}/sessions`),
-  people: (workspaceId: string) => api.get<MnetPeople>(`/mnet/people?workspaceId=${encodeURIComponent(workspaceId)}`),
+  /** The first 500 by name; `q`, part of a name, finds the others when `more` says there are. */
+  people: (workspaceId: string, q = "") => api.get<MnetPeople>(`/mnet/people?workspaceId=${encodeURIComponent(workspaceId)}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
   policy: (workspaceId: string) => api.get<MnetPolicy>(`/mnet/policy?workspaceId=${encodeURIComponent(workspaceId)}`),
   setPolicy: (workspaceId: string, p: MnetPolicy) => api.put<MnetPolicy>(`/mnet/policy?workspaceId=${encodeURIComponent(workspaceId)}`, p),
   createAddCode: (workspaceId: string) => api.post<MnetAddCode>("/mnet/add-codes", { workspaceId }),

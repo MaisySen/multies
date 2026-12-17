@@ -62,14 +62,32 @@ describe("what Mnet permissions cost on Cloudflare D1", () => {
       rename: await cost(() => op({ op: "rename", deviceName: "Another name" })),
       devicesPage: await cost(() => workspaceDevices(ctx.deps, headers, ws)),
       historyPage: await cost(() => owner.get("/api/mnet/enrollments/enr_host/sessions")),
+      // The first 500 by name: a workspace of more than 500 is read whole, then kept for a minute for lists and searches.
+      peoplePage: await cost(() => owner.get(`/api/mnet/people?workspaceId=${ws}`)),
+      peoplePageAgain: await cost(() => owner.get(`/api/mnet/people?workspaceId=${ws}`)),
+      peopleSearch: await cost(() => owner.get(`/api/mnet/people?workspaceId=${ws}&q=${encodeURIComponent("Person 29")}`)),
       check: await cost(() => serviceCheck(ctx.deps, Array.from({ length: Math.min(200, size.devices) }, (_, i) => `enr_c${100001 + i}`))),
+      // A day busy enough that the workspace's active devices are counted to know how far it may go.
+      sessionStartBusyDay: await cost(async () => {
+        await d1.db.run(sql`INSERT INTO api_rate_limits (key, hits, reset_at) VALUES (${`mnet-sessions:${ws}`}, 5000, ${Date.now() + 86_400_000})
+          ON CONFLICT (key) DO UPDATE SET hits = 5000, reset_at = excluded.reset_at`);
+        read = 0;
+        // Refused in the small workspace (fewer than 200 devices keep the floor), recorded in the large one.
+        await op({ op: "session_start", sessionId: "busy", viewerEnrollmentId: "enr_c100001", level: "view", unattended: true }).catch((e: { status?: number }) => expect(e.status).toBe(429));
+      }),
     };
+    await d1.db.run(sql`DELETE FROM api_rate_limits`);
     console.info("rows read", JSON.stringify(size), JSON.stringify(rows));
     // The large workspace is bounded by what one answer can show, not by its size.
     expect(rows.get).toBeLessThan(2500);
     expect(Math.max(rows.session_start, rows.session_end, rows.seen, rows.rename)).toBeLessThan(700);
     expect(rows.devicesPage).toBeLessThan(2500);
     expect(rows.historyPage).toBeLessThan(700);
+    // Reading every member costs about three rows each, once a minute; the rest of the time it is the caller's own check.
+    expect(rows.peoplePage).toBeLessThan(200 + size.people * 4);
+    expect(rows.peoplePageAgain).toBeLessThan(200);
+    expect(rows.peopleSearch).toBeLessThan(200 + size.people * 4);
+    expect(rows.sessionStartBusyDay).toBeLessThan(700 + size.devices * 2);
     expect(rows.check).toBeLessThan(200 * 15);
   }, 300_000);
 });
