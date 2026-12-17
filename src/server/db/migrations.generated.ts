@@ -2254,5 +2254,29 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
     "statements": [
       "CREATE TABLE mnet_control_state (\n scope text NOT NULL, generation integer NOT NULL, epoch integer NOT NULL, write_id text NOT NULL, writer text NOT NULL,\n sha256 text NOT NULL, size integer NOT NULL, created_at integer NOT NULL, data text NOT NULL,\n PRIMARY KEY (scope, generation)\n);"
     ]
+  },
+  {
+    "name": "0216_mnet_permissions",
+    "statements": [
+      "ALTER TABLE mnet_enrollments ADD COLUMN sharing_rev integer NOT NULL DEFAULT 1;",
+      "ALTER TABLE mnet_enrollments ADD COLUMN always_stop integer NOT NULL DEFAULT 0;",
+      "ALTER TABLE mnet_enrollments ADD COLUMN always_copy text;",
+      "ALTER TABLE mnet_enrollments ADD COLUMN always_paused integer NOT NULL DEFAULT 0;",
+      "ALTER TABLE mnet_enrollments ADD COLUMN join_seen_at integer;",
+      "ALTER TABLE mnet_enrollments ADD COLUMN joined_at integer;",
+      "CREATE TABLE mnet_grants (\n id text PRIMARY KEY NOT NULL,\n enrollment_id text NOT NULL REFERENCES mnet_enrollments(id) ON DELETE CASCADE,\n kind text NOT NULL, target_id text NOT NULL DEFAULT '', level text NOT NULL,\n created_at integer NOT NULL, updated_at integer NOT NULL\n);",
+      "CREATE UNIQUE INDEX mnet_grant_target_uq ON mnet_grants(enrollment_id, kind, target_id);",
+      "CREATE INDEX mnet_grant_target_idx ON mnet_grants(target_id, kind);",
+      "CREATE TABLE mnet_policies (\n workspace_id text PRIMARY KEY NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n always_allowed integer NOT NULL DEFAULT 1, fresh text NOT NULL DEFAULT 'none',\n updated_by text REFERENCES users(id) ON DELETE SET NULL, updated_at integer NOT NULL\n);",
+      "CREATE TABLE mnet_sessions (\n id text PRIMARY KEY NOT NULL,\n workspace_id text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n host_enrollment_id text NOT NULL REFERENCES mnet_enrollments(id) ON DELETE CASCADE,\n host_user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,\n viewer_enrollment_id text REFERENCES mnet_enrollments(id) ON DELETE SET NULL,\n viewer_user_id text REFERENCES users(id) ON DELETE SET NULL,\n viewer_name text, level text NOT NULL, unattended integer NOT NULL,\n started_at integer NOT NULL, ended_at integer, ended_by text, seen_at integer\n);",
+      "CREATE INDEX mnet_session_host_idx ON mnet_sessions(host_enrollment_id, started_at);",
+      "CREATE INDEX mnet_session_owner_idx ON mnet_sessions(host_user_id, workspace_id, started_at);",
+      "CREATE INDEX mnet_session_workspace_idx ON mnet_sessions(workspace_id);",
+      "CREATE INDEX mnet_session_viewer_idx ON mnet_sessions(viewer_user_id);",
+      "CREATE INDEX mnet_session_viewer_device_idx ON mnet_sessions(viewer_enrollment_id);",
+      "CREATE INDEX mnet_session_started_idx ON mnet_sessions(started_at);",
+      "UPDATE mnet_enrollments SET join_seen_at = created_at;",
+      "INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at)\n SELECT 'mgr_' || lower(hex(randomblob(8))), id, 'mine', '', 'control', created_at, created_at FROM mnet_enrollments WHERE status = 'active';"
+    ]
   }
 ];

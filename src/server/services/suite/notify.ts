@@ -189,6 +189,7 @@ export function linkFor(n: { entityType: string; entityId: string; type: string 
     case "file_request": return `/app/tools/share?tab=requests&request=${encodeURIComponent(n.entityId)}`; // R88
     case "secret": return "/app/tools/share?tab=secrets"; // R88
     case "share": return "/app/tools/share"; // R88
+    case "mnet_device": return `/app/devices?device=${encodeURIComponent(n.entityId)}`; // Mnet: a device joined, or was opened without asking
     case "dashboard": return `/app/dashboards/${encodeURIComponent(n.entityId)}`;
     case "social_inbox": return `/app/social/inbox?item=${encodeURIComponent(n.entityId)}`; // R118
     case "social_account": return "/app/social/accounts"; // R118

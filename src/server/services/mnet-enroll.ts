@@ -12,8 +12,10 @@ import {
   mnetPlatform, mnetVerifier, mnetWorkspaceId, redirectFits,
 } from "./mnet";
 import { mnetPresence, noticeMnetRevoked } from "./mnet-control";
+import { forgetDevices, joinedAt, later, ownSharing, shapeSharing, sharingColumns, unconfirmed, type Defer, type SharingRow } from "./mnet-sharing";
+import { notify } from "./suite/notify";
 import {
-  MNET_ADD_CODE_SECONDS, mnetDefaultDeviceName,
+  MNET_ADD_CODE_SECONDS, MNET_LEVELS, mnetCap, mnetDefaultDeviceName,
   type MnetAddCode, type MnetCheckResult, type MnetEnrollmentResult, type MnetPlatform, type MnetWorkspaceDevice, type MnetWorkspaceDevices,
 } from "@/shared/mnet";
 
@@ -52,19 +54,40 @@ interface Grant { userId: string; workspaceId: string; membershipId: string | nu
  * live eligibility and the device cap, so a revocation between the caller's read and this write leaves nothing
  * changed. Two calls with the same grant: the second finds it consumed and changes nothing. Two grants for the same
  * key: the later unit retires the earlier row, so the one-active-row index never collides.
+ *
+ * The same key joining again for the same person is the same device: what it shares, what is shared with it, its place
+ * among the person's devices and its counters move to the new row (the device ignores a lower rev). For another person
+ * nothing moves. A device that is new here starts with the defaults.
  */
-async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) => SQL, how: "approval" | "add_code"): Promise<MnetEnrollmentResult> {
+async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) => SQL, how: "approval" | "add_code", defer?: Defer): Promise<MnetEnrollmentResult> {
   const id = newId("enr");
   const at = ms(d);
   const ok = sql`${guard} AND ${memberEligibility(g.userId, g.workspaceId, g.membershipId)}
     AND (SELECT COUNT(*) FROM mnet_enrollments cap WHERE cap.user_id = ${g.userId} AND cap.workspace_id = ${g.workspaceId}
       AND cap.status = 'active' AND cap.device_key <> ${g.deviceKey}) < ${MNET_MAX_DEVICES_PER_PERSON}`;
+  // Every earlier row this person had for this key here, and the one this unit retired.
+  const earlier = sql`FROM mnet_enrollments od WHERE od.workspace_id = ${g.workspaceId} AND od.user_id = ${g.userId} AND od.device_key = ${g.deviceKey} AND od.id <> ${id}`;
+  const retired = sql`${earlier} AND od.status = 'removed' AND od.removed_by = 'replaced' AND od.removed_at = ${at}`;
+  const joined = sql`EXISTS (SELECT 1 FROM mnet_enrollments n WHERE n.id = ${id})`;
   try {
     await atomically(d.db, [
       sql`UPDATE mnet_enrollments SET status = 'removed', removed_at = ${at}, removed_by = 'replaced'
         WHERE workspace_id = ${g.workspaceId} AND device_key = ${g.deviceKey} AND status = 'active' AND ${ok}`,
-      sql`INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at)
-        SELECT ${id}, ${g.userId}, ${g.workspaceId}, ${g.membershipId}, ${g.deviceKey}, ${g.deviceName}, ${g.platform}, 'active', ${at} WHERE ${ok}`,
+      sql`INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at, sharing_rev, always_stop, joined_at, join_seen_at)
+        SELECT ${id}, ${g.userId}, ${g.workspaceId}, ${g.membershipId}, ${g.deviceKey}, ${g.deviceName}, ${g.platform}, 'active', ${at},
+          COALESCE((SELECT MAX(od.sharing_rev) ${earlier}), 0) + 1, COALESCE((SELECT MAX(od.always_stop) ${earlier}), 0),
+          COALESCE((SELECT MIN(${joinedAt("od")}) ${retired}), ${at}), (SELECT MAX(od.join_seen_at) ${retired}) WHERE ${ok}`,
+      sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id <> ${id} AND ${joined}
+        AND id IN (SELECT enrollment_id FROM mnet_grants WHERE kind = 'device' AND target_id IN (SELECT od.id ${retired}))`,
+      sql`UPDATE mnet_grants SET target_id = ${id} WHERE kind = 'device' AND target_id IN (SELECT od.id ${retired}) AND ${joined}`,
+      sql`UPDATE mnet_grants SET enrollment_id = ${id} WHERE enrollment_id IN (SELECT od.id ${retired}) AND ${joined}`,
+      // The defaults, unless the device moved with its own choices (an owner may have taken every grant away).
+      sql`INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at)
+        SELECT 'mgr_' || lower(hex(randomblob(8))), ${id}, st.kind, '', st.level, ${at}, ${at}
+        FROM (SELECT 'mine' AS kind, 'control' AS level UNION ALL SELECT 'everyone', 'see'
+          WHERE EXISTS (SELECT 1 FROM mnet_policies po WHERE po.workspace_id = ${g.workspaceId} AND po.fresh = 'see')) st
+        WHERE ${joined} AND NOT EXISTS (SELECT 1 FROM mnet_grants eg WHERE eg.enrollment_id = ${id})
+          AND NOT EXISTS (SELECT 1 ${retired} AND od.sharing_rev > 1)`,
       consume(id),
     ]);
   } catch (err) {
@@ -75,7 +98,7 @@ async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) =>
   const row = await d.db.select({
     enrollmentId: mnetEnrollments.id, userId: mnetEnrollments.userId, userName: users.name, workspaceId: mnetEnrollments.workspaceId,
     workspaceName: organizations.name, deviceKey: mnetEnrollments.deviceKey, deviceName: mnetEnrollments.deviceName,
-    platform: mnetEnrollments.platform, role: members.role,
+    platform: mnetEnrollments.platform, role: members.role, since: mnetEnrollments.joinedAt,
   }).from(mnetEnrollments)
     .innerJoin(users, eq(users.id, mnetEnrollments.userId))
     .innerJoin(organizations, eq(organizations.id, mnetEnrollments.workspaceId))
@@ -83,11 +106,16 @@ async function enroll(d: Deps, g: Grant, guard: SQL, consume: (newId: string) =>
     .where(and(eq(mnetEnrollments.id, id), eq(mnetEnrollments.status, "active"))).get();
   if (!row) throw denied();
   await audit(d.db, { orgId: g.workspaceId, actorUserId: g.userId, action: "mnet.enrollment_created", targetType: "mnet_enrollment", targetId: id, metadata: { platform: g.platform, via: how } });
-  return { ...row, platform: row.platform as MnetPlatform };
+  const { since, ...result } = row;
+  // A device that is new to this person, not one joining again. security.*: always delivered; notify never throws.
+  if (since?.getTime() === at) {
+    await later(notify(d, g.workspaceId, g.userId, { type: "security.mnet_joined", entityType: "mnet_device", entityId: id, title: `${g.deviceName} joined your account` }), defer);
+  }
+  return { ...result, platform: row.platform as MnetPlatform };
 }
 
 /** Path A: control exchanges the code from an enroll approval, with the device's PKCE verifier and exact binding. */
-export async function serviceExchange(d: Deps, p: z.infer<typeof mnetServiceExchange>): Promise<MnetEnrollmentResult> {
+export async function serviceExchange(d: Deps, p: z.infer<typeof mnetServiceExchange>, defer?: Defer): Promise<MnetEnrollmentResult> {
   const codeHash = await hash(p.code);
   const row = await d.db.select().from(mnetDevices).where(eq(mnetDevices.codeHash, codeHash)).get();
   if (!row || row.status !== "approved" || row.capability !== "enroll" || row.workspaceId !== p.workspaceId || row.deviceKey !== p.deviceKey
@@ -104,11 +132,11 @@ export async function serviceExchange(d: Deps, p: z.infer<typeof mnetServiceExch
     deviceName: row.deviceName ?? mnetDefaultDeviceName(p.platform), platform: p.platform,
   }, guard, (newId) => sql`UPDATE mnet_devices SET status = 'enrolled', code_hash = NULL
     WHERE id = ${row.id} AND code_hash = ${codeHash} AND status = 'approved'
-      AND EXISTS (SELECT 1 FROM mnet_enrollments n WHERE n.id = ${newId})`, "approval");
+      AND EXISTS (SELECT 1 FROM mnet_enrollments n WHERE n.id = ${newId})`, "approval", defer);
 }
 
 /** Path B: control redeems a one-use add code for the device that scanned it. */
-export async function serviceRedeem(d: Deps, p: z.infer<typeof mnetServiceRedeem>): Promise<MnetEnrollmentResult> {
+export async function serviceRedeem(d: Deps, p: z.infer<typeof mnetServiceRedeem>, defer?: Defer): Promise<MnetEnrollmentResult> {
   const codeHash = await hash(p.code);
   const at = ms(d);
   const row = await d.db.select().from(mnetAddCodes).where(eq(mnetAddCodes.codeHash, codeHash)).get();
@@ -120,25 +148,54 @@ export async function serviceRedeem(d: Deps, p: z.infer<typeof mnetServiceRedeem
     userId: row.userId, workspaceId: row.workspaceId, membershipId: row.membershipId, deviceKey: p.deviceKey,
     deviceName: p.deviceName, platform: p.platform,
   }, guard, (newId) => sql`UPDATE mnet_add_codes SET used_at = ${at}
-    WHERE id = ${row.id} AND used_at IS NULL AND EXISTS (SELECT 1 FROM mnet_enrollments n WHERE n.id = ${newId})`, "add_code");
+    WHERE id = ${row.id} AND used_at IS NULL AND EXISTS (SELECT 1 FROM mnet_enrollments n WHERE n.id = ${newId})`, "add_code", defer);
 }
 
-/** Control's once a minute re-check. No browser session is involved; unknown ids are not allowed. */
+/**
+ * Control's once a minute re-check, with what each allowed device shares. No browser session is involved; unknown ids are
+ * not allowed. Whether a device is allowed and what it shares are read in one statement.
+ */
 export async function serviceCheck(d: Deps, ids: string[]): Promise<{ results: MnetCheckResult[] }> {
   const unique = [...new Set(ids)];
   const found = new Map<string, MnetCheckResult>();
+  const now = ms(d);
+  /** Reads one part and returns the allowed devices that have their first rev and no grant. */
+  const ask = async (part: string[]): Promise<string[]> => {
+    const rows = await d.db.all<{ id: string; userId: string; userName: string | null; workspaceId: string; role: string | null; allowed: number } & SharingRow>(sql`
+      WITH c AS MATERIALIZED (SELECT e.*, (e.status = 'active' AND ${memberEligibility(sql`e.user_id`, sql`e.workspace_id`, sql`e.membership_id`)}) AS allowed
+        FROM mnet_enrollments e WHERE ${inIds(sql`e.id`, part)})
+      SELECT c.id AS "id", c.user_id AS "userId", un.name AS "userName", c.workspace_id AS "workspaceId", mr.role AS "role", c.allowed AS "allowed", ${sharingColumns(false)}
+      FROM c LEFT JOIN users un ON un.id = c.user_id LEFT JOIN members mr ON mr.id = c.membership_id LEFT JOIN mnet_enrollments h ON h.id = c.id AND c.allowed = 1`);
+    const bare: string[] = [];
+    for (const r of rows) {
+      const result: MnetCheckResult = { id: r.id, allowed: Number(r.allowed) === 1, userId: r.userId, userName: r.userName ?? null, workspaceId: r.workspaceId, role: r.role ?? null };
+      if (result.allowed) {
+        result.sharing = shapeSharing(r, now);
+        if (result.sharing.rev === 1 && !result.sharing.grants.length) bare.push(r.id);
+      }
+      found.set(r.id, result);
+    }
+    return bare;
+  };
   for (const part of chunks(unique, ID_CHUNK)) {
-    const rows = await d.db.select({
-      id: mnetEnrollments.id, userId: mnetEnrollments.userId, userName: users.name, workspaceId: mnetEnrollments.workspaceId, role: members.role,
-      allowed: sql<number>`CASE WHEN ${mnetEnrollments.status} = 'active'
-        AND ${memberEligibility(mnetEnrollments.userId, mnetEnrollments.workspaceId, mnetEnrollments.membershipId)} THEN 1 ELSE 0 END`,
-    }).from(mnetEnrollments)
-      .leftJoin(users, eq(users.id, mnetEnrollments.userId))
-      .leftJoin(members, eq(members.id, mnetEnrollments.membershipId))
-      .where(inIds(mnetEnrollments.id, part));
-    for (const r of rows) found.set(r.id, { id: r.id, allowed: Number(r.allowed) === 1, userId: r.userId, userName: r.userName ?? null, workspaceId: r.workspaceId, role: r.role ?? null });
+    const bare = await ask(part);
+    if (bare.length && await giveDefaults(d, bare)) await ask(bare);
   }
   return { results: unique.map((id) => found.get(id) ?? { id, allowed: false, userId: null, userName: null, workspaceId: null, role: null }) };
+}
+
+/**
+ * A device the previous release enrolled after migration 0216 ran and before this release was live has no grants. It is
+ * recognised by its first rev (every later change, taking a grant away included, raises it) and gets what the migration
+ * gave the others. Finds nothing once the release is out.
+ */
+async function giveDefaults(d: Deps, ids: string[]): Promise<boolean> {
+  const at = ms(d);
+  const added = await d.db.all(sql`INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at)
+    SELECT 'mgr_' || lower(hex(randomblob(8))), e.id, 'mine', '', 'control', ${at}, ${at} FROM mnet_enrollments e
+    WHERE ${inIds(sql`e.id`, ids)} AND e.status = 'active' AND e.sharing_rev = 1 AND NOT EXISTS (SELECT 1 FROM mnet_grants eg WHERE eg.enrollment_id = e.id)
+    ON CONFLICT (enrollment_id, kind, target_id) DO NOTHING RETURNING id`);
+  return added.length > 0;
 }
 
 /** Marks enrollments removed because the device left on the Mnet side. Never calls back to control. */
@@ -151,6 +208,7 @@ async function markLeft(d: Deps, ids: string[]): Promise<number> {
     for (const r of rows) {
       await audit(d.db, { orgId: r.workspaceId, actorUserId: null, action: "mnet.enrollment_left", targetType: "mnet_enrollment", targetId: r.id, metadata: { userId: r.userId } });
     }
+    await forgetDevices(d, rows.map((r) => r.id));
     removed += rows.length;
   }
   return removed;
@@ -163,22 +221,33 @@ export async function serviceLeft(d: Deps, ids: string[]): Promise<{ removed: nu
 
 // --- Web: the Devices page (browser session, existing CSRF rules) -------------------------------------------------
 
-/** The workspace's devices for any eligible member, with online state from control when it answers. */
+interface ListedRow extends SharingRow {
+  id: string; name: string; platform: MnetPlatform; userId: string; userName: string; createdAt: number; given: number; since: number | null;
+}
+
+/**
+ * The caller's own devices with who can use them, the devices other people share with them, and for owners and admins
+ * the rest by name, owner and kind only (to remove them). Which is which is decided inside the statement that reads.
+ * Online state comes from control when it answers, and only for devices the caller may see.
+ */
 export async function workspaceDevices(d: Deps, headers: Headers, workspaceId: string): Promise<MnetWorkspaceDevices> {
   const s = await mnetPerson(d, headers);
   const { member } = await eligible(d, s.userId, workspaceId, s.id, true);
   await requireEnrollWorkspace(d, workspaceId);
-  const rows = await d.db.select({
-    id: mnetEnrollments.id, deviceName: mnetEnrollments.deviceName, platform: mnetEnrollments.platform,
-    userId: mnetEnrollments.userId, userName: users.name, createdAt: mnetEnrollments.createdAt,
-  }).from(mnetEnrollments)
-    .innerJoin(users, eq(users.id, mnetEnrollments.userId))
-    .where(and(
-      eq(mnetEnrollments.workspaceId, workspaceId), eq(mnetEnrollments.status, "active"),
-      memberEligibility(mnetEnrollments.userId, mnetEnrollments.workspaceId, mnetEnrollments.membershipId),
-      liveEligibility(d, s.userId, workspaceId, s.id, member.id, true),
-    ))
-    .orderBy(users.name, mnetEnrollments.userId, mnetEnrollments.deviceName, mnetEnrollments.id).limit(101);
+  // The caller is live through this membership (below). A grant older than it was given to them before they last left.
+  const given = sql`COALESCE((SELECT MAX(CASE g.level WHEN 'control' THEN 3 WHEN 'view' THEN 2 WHEN 'see' THEN 1 ELSE 0 END) FROM mnet_grants g
+    WHERE g.enrollment_id = e.id AND (g.kind = 'everyone' OR (g.kind = 'person' AND g.target_id = ${s.userId}
+      AND EXISTS (SELECT 1 FROM members cm WHERE cm.id = ${member.id} AND cm.created_at <= g.updated_at)))), 0)`;
+  const admin = sql`EXISTS (SELECT 1 FROM members am WHERE am.id = ${member.id} AND am.user_id = ${s.userId} AND am.organization_id = ${workspaceId} AND am.role IN ('owner', 'admin'))`;
+  const rows = await d.db.all<ListedRow>(sql`
+    WITH v AS MATERIALIZED (SELECT e.id, e.device_name, e.platform, e.user_id, e.created_at, CASE WHEN e.user_id = ${s.userId} THEN 3 ELSE ${given} END AS given
+      FROM mnet_enrollments e WHERE e.workspace_id = ${workspaceId} AND e.status = 'active'
+        AND ${memberEligibility(sql`e.user_id`, sql`e.workspace_id`, sql`e.membership_id`)} AND ${liveEligibility(d, s.userId, workspaceId, s.id, member.id, true)})
+    SELECT v.id AS "id", v.device_name AS "name", v.platform AS "platform", v.user_id AS "userId", un.name AS "userName", v.created_at AS "createdAt", v.given AS "given",
+      CASE WHEN h.id IS NOT NULL AND ${unconfirmed("h")} THEN ${joinedAt("h")} END AS "since", ${sharingColumns(true)}
+    FROM v JOIN users un ON un.id = v.user_id LEFT JOIN mnet_enrollments h ON h.id = v.id AND h.user_id = ${s.userId}
+    WHERE v.given > 0 OR ${admin}
+    ORDER BY v.user_id <> ${s.userId}, v.given = 0, un.name, v.user_id, v.device_name, v.id LIMIT 101`);
   const listed = rows.slice(0, 100);
   const presence = listed.length ? await mnetPresence(d, workspaceId) : null;
   const at = ms(d);
@@ -188,12 +257,17 @@ export async function workspaceDevices(d: Deps, headers: Headers, workspaceId: s
     const p = presence?.get(r.id);
     // Control lists every node it holds for the workspace, online or not. A device it no longer holds has left on
     // the Mnet side, unless it joined in the last few minutes. Without a good answer nothing is treated as gone.
-    if (presence && !p && at - r.createdAt.getTime() > PRESENCE_GRACE_MS) { gone.push(r.id); continue; }
+    if (presence && !p && at - Number(r.createdAt) > PRESENCE_GRACE_MS) { gone.push(r.id); continue; }
+    const mine = r.userId === s.userId;
+    const access = mnetCap(r.platform, MNET_LEVELS[Number(r.given)] ?? "none");
+    const shared = mine || access !== "none";
     devices.push({
-      id: r.id, deviceName: r.deviceName, platform: r.platform as MnetPlatform, userId: r.userId, userName: r.userName,
-      mine: r.userId === s.userId,
-      online: presence ? (p?.online ?? false) : null,
-      lastSeen: p?.lastSeenMs ? new Date(p.lastSeenMs).toISOString() : null,
+      id: r.id, deviceName: r.name, platform: r.platform, userId: r.userId, userName: r.userName, mine,
+      online: shared && presence ? (p?.online ?? false) : null,
+      lastSeen: shared && p?.lastSeenMs ? new Date(p.lastSeenMs).toISOString() : null,
+      shared,
+      ...(mine ? { sharing: ownSharing(r, at) } : { access }),
+      ...(r.since === null ? {} : { unconfirmedSince: new Date(Number(r.since)).toISOString() }),
     });
   }
   if (gone.length) await markLeft(d, gone);
@@ -219,8 +293,8 @@ export async function removeEnrollment(d: Deps, headers: Headers, id: string, de
     .returning({ id: mnetEnrollments.id }).get();
   if (!changed) throw denied();
   await audit(d.db, { orgId: row.workspaceId, actorUserId: s.userId, action: "mnet.enrollment_removed", targetType: "mnet_enrollment", targetId: id, metadata: { own: row.userId === s.userId } });
-  const notice = noticeMnetRevoked(d, [id]).catch(() => undefined);
-  if (defer) defer(notice); else await notice;
+  await forgetDevices(d, [id]);
+  await later(noticeMnetRevoked(d, [id]), defer);
   return { removed: true };
 }
 

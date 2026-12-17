@@ -19,6 +19,63 @@ export const MNET_DEVICE_NAME_MAX = 40;
 export type MnetPlatform = "linux" | "windows" | "macos" | "android" | "ios";
 export type MnetCapability = "list" | "enroll";
 
+// --- Who can use a device ------------------------------------------------------------------------------------------
+
+/** What someone may do with a device, lowest first. `see`: it is in their list. `view`: watch. `control`: watch, tap and type. */
+export const MNET_LEVELS = ["none", "see", "view", "control"] as const;
+export type MnetLevel = (typeof MNET_LEVELS)[number];
+export type MnetGrantKind = "mine" | "device" | "person" | "everyone";
+export const mnetRank = (level: MnetLevel) => MNET_LEVELS.indexOf(level);
+/** People and devices one device may be shared with. */
+export const MNET_MAX_GRANTS = 50;
+/** History and notices are kept this long. */
+export const MNET_HISTORY_DAYS = 90;
+/** Nobody can open an iPhone from another device, whatever its grants say. */
+export const mnetCap = (platform: string, level: MnetLevel): MnetLevel => (platform === "ios" && mnetRank(level) > 1 ? "see" : level);
+
+/** `id` is empty for `mine` and `everyone`. */
+export interface MnetGrant { kind: MnetGrantKind; id: string; level: Exclude<MnetLevel, "none"> }
+/** A device's own copy of an Always allow entry. `until` is Unix milliseconds, null until turned off. Display only. */
+export interface MnetAlways { kind: "device" | "person"; id: string; level: "view" | "control"; until: number | null }
+/** What Mnet control gets for a device: in service/check, and at POST /api/multies/sharing after a change. */
+export interface MnetSharing {
+  rev: number;
+  deviceName: string;
+  grants: MnetGrant[];
+  alwaysAllowed: boolean;
+  alwaysStop: number;
+  always: MnetAlways[];
+  paused: boolean;
+}
+/** The same for the Devices page, on the person's own devices only. `name` is empty for `mine` and `everyone`. */
+export interface MnetOwnSharing {
+  rev: number;
+  grants: (MnetGrant & { name: string })[];
+  always: (MnetAlways & { name: string })[];
+  paused: boolean;
+}
+/** GET and PUT /api/mnet/policy?workspaceId=. Both only ever make things stricter than the defaults (true, "none"), or show that a device exists. */
+export interface MnetPolicy { alwaysAllowed: boolean; fresh: "none" | "see" }
+/** GET /api/mnet/people?workspaceId= */
+export interface MnetPeople { people: { id: string; name: string }[] }
+export type MnetEndedBy = "viewer" | "host" | "lost" | "permission";
+/** GET /api/mnet/enrollments/:id/sessions (own devices, newest 100). Times are ISO 8601. */
+export interface MnetSession {
+  id: string;
+  /** The person, or "Former member" once their account is gone. */
+  viewer: string;
+  viewerDevice: string;
+  /** The viewer used one of the owner's own devices. */
+  own: boolean;
+  /** `control` when they controlled at any time. */
+  level: "view" | "control";
+  /** Opened without asking. */
+  unattended: boolean;
+  startedAt: string;
+  endedAt: string | null;
+  endedBy: MnetEndedBy | null;
+}
+
 /** C0 and C1 controls, the Arabic letter mark, LRM/RLM, line and paragraph separators, embeddings, overrides and isolates. */
 const UNSAFE_NAME_POINTS: readonly (readonly [number, number])[] = [[0x00, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069]];
 
@@ -101,6 +158,14 @@ export interface MnetWorkspaceDevice {
   online: boolean | null;
   /** ISO 8601 time Mnet last heard from the device, or null when unknown. */
   lastSeen: string | null;
+  /** The signed-in person may see it: it is theirs, or its owner shared it. False only for owners and admins, who can remove it. */
+  shared: boolean;
+  /** Someone else's device: what it lets the signed-in person do. */
+  access?: MnetLevel;
+  /** The signed-in person's own device: who can use it. */
+  sharing?: MnetOwnSharing;
+  /** Own device that joined after another of theirs and that nobody has confirmed yet: when it joined (ISO 8601). */
+  unconfirmedSince?: string;
 }
 
 /** GET /api/mnet/workspace-devices?workspaceId=... */
@@ -141,4 +206,30 @@ export interface MnetCheckResult {
   userName: string | null;
   workspaceId: string | null;
   role: string | null;
+  /** Only when allowed is true. */
+  sharing?: MnetSharing;
+}
+
+/** One session in a device view. Times are Unix milliseconds, 0 while it has not ended. */
+export interface MnetViewSession {
+  id: string; viewer: string; viewerDevice: string; level: "view" | "control"; unattended: boolean;
+  startedMs: number; endedMs: number; endedBy: MnetEndedBy | "";
+}
+export type MnetNotice =
+  | { kind: "opened"; session: MnetViewSession; device: string }
+  | { kind: "joined"; id: string; name: string; atMs: number };
+/**
+ * POST /api/mnet/service/device, every op. Mnet control turns the names into snake_case and each `deviceKey` (the
+ * SHA-256 of the device's public key, all Multies knows) into that device's `pubkey`. While the device itself is new
+ * and not confirmed, `history`, `notices` and every `deviceKey` are left out.
+ */
+export interface MnetDeviceView {
+  device: { id: string; name: string; platform: MnetPlatform };
+  grants: (MnetGrant & { name: string })[];
+  people: { id: string; name: string }[];
+  devices: { id: string; name: string; platform: MnetPlatform; deviceKey?: string }[];
+  policy: { alwaysAllowed: boolean };
+  alwaysStop: number;
+  history?: MnetViewSession[];
+  notices?: MnetNotice[];
 }

@@ -17,13 +17,15 @@ import type { Deps } from "@/server/context";
 // tables and columns, so the running release keeps working once they are applied and before the new code is live.
 
 const OURS = ["0214_mnet_enrollment", "0215_mnet_control_state"];
+// Mnet's third one, for permissions, also gives every device that joined before it what its owner could already do.
+const PERMISSIONS = "0216_mnet_permissions";
 
 describe("Mnet migrations on top of the live release", () => {
   it("come right after the live release's last migration and only add tables, indexes and columns", () => {
     const names = MIGRATIONS.map((m) => m.name);
-    expect(names.slice(-2)).toEqual(OURS);
-    expect(names[names.length - 3]).toBe("0213_forms_crm_v3_complete");
-    expect(names.filter((n) => /^021[45]_/.test(n))).toEqual(OURS);
+    expect(names.slice(-3)).toEqual([...OURS, PERMISSIONS]);
+    expect(names[names.length - 4]).toBe("0213_forms_crm_v3_complete");
+    expect(names.filter((n) => /^021[456]_/.test(n))).toEqual([...OURS, PERMISSIONS]);
     for (const statement of MIGRATIONS.filter((m) => OURS.includes(m.name)).flatMap((m) => m.statements)) {
       const s = statement.replace(/\s+/g, " ").trim();
       const add = /^ALTER TABLE \w+ ADD COLUMN \w+ \w+( NOT NULL DEFAULT '[a-z]+')?;$/.test(s);
@@ -34,10 +36,19 @@ describe("Mnet migrations on top of the live release", () => {
     }
   });
 
+  it("0216 only adds, and writes nothing but the confirmed joins and the first grants", () => {
+    const statements = MIGRATIONS.find((m) => m.name === PERMISSIONS)!.statements.map((s) => s.replace(/\s+/g, " ").trim());
+    const add = statements.filter((s) => /^ALTER TABLE mnet_enrollments ADD COLUMN \w+ (text|integer)( NOT NULL DEFAULT \d)?;$/.test(s) || /^CREATE (TABLE|INDEX|UNIQUE INDEX) mnet_/.test(s));
+    expect(statements.filter((s) => !add.includes(s))).toEqual([
+      "UPDATE mnet_enrollments SET join_seen_at = created_at;",
+      "INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_' || lower(hex(randomblob(8))), id, 'mine', '', 'control', created_at, created_at FROM mnet_enrollments WHERE status = 'active';",
+    ]);
+  });
+
   it("upgrade a database that holds the live release's data, and the live release's writes keep working", async () => {
     const db = openSqlite(":memory:");
     const driver = migrationDriver((db as unknown as { $client: unknown }).$client);
-    const live = MIGRATIONS.filter((m) => !OURS.includes(m.name));
+    const live = MIGRATIONS.filter((m) => ![...OURS, PERMISSIONS].includes(m.name));
     expect(await applyMigrations(driver, live)).toHaveLength(live.length);
     const deps: Deps = {
       db, config: loadConfig({ APP_SECRET: "u".repeat(40), ADMIN_MFA_REQUIRED: "off", MNET_DEVICE_BRIDGE: "on" }),
@@ -54,7 +65,7 @@ describe("Mnet migrations on top of the live release", () => {
       VALUES (${id}, ${member.userId}, ${session.id}, ${member.organizationId}, ${member.id}, ${await hash("live key")}, ${await hash("c")}, ${await hash("s")}, 'linux', 'http://127.0.0.1:32145/mnet/callback', 'pending', ${Date.now() + 60_000})`);
     await liveInsert("before-upgrade");
 
-    expect(await migrate(db)).toEqual(OURS.map((n) => `${n}.sql`));
+    expect(await migrate(db)).toEqual([...OURS, PERMISSIONS].map((n) => `${n}.sql`));
     expect(await migrate(db)).toEqual([]);
 
     // Existing rows are kept and read as list approvals; the live release's insert (no new columns) still works.

@@ -5191,10 +5191,71 @@ export const mnetEnrollments = sqliteTable("mnet_enrollments", {
  createdAt: ts("created_at").notNull(), removedAt: ts("removed_at"),
  /** Who removed it: a user id, "device" (it left from the Mnet side), "replaced", or "system" (access ended). */
  removedBy: text("removed_by"),
+ /** Plus one on every change of this device's grants, name or Always allow stop. Mnet ignores anything lower than what it holds. */
+ sharingRev: integer("sharing_rev").notNull().default(1),
+ /** Plus one each time Always allow is stopped from Multies. The device drops its own entries when it sees a higher number. */
+ alwaysStop: integer("always_stop").notNull().default(0),
+ /** The device's own copy of its Always allow entries, for display only (JSON, at most 8 KB). It never lets anyone in. */
+ alwaysCopy: text("always_copy"),
+ alwaysPaused: integer("always_paused").notNull().default(0),
+ /** When the owner, or a device of theirs that joined earlier, confirmed this device. Null: a new device nobody has confirmed. */
+ joinSeenAt: ts("join_seen_at"),
+ /** When this device first joined, kept when the same key joins again (created_at is then the newer row's). Null: created_at. */
+ joinedAt: ts("joined_at"),
 }, (t) => [
  uniqueIndex("mnet_enrollment_active_uq").on(t.workspaceId, t.deviceKey).where(sql`status = 'active'`),
  index("mnet_enrollment_owner_idx").on(t.userId, t.workspaceId),
  index("mnet_enrollment_workspace_idx").on(t.workspaceId, t.status),
+]);
+
+/**
+ * Who may use a device, and how far. `mine`: all the owner's devices; `device`: one of them; `person`: someone in the
+ * workspace; `everyone`: the workspace. Nothing else gives access. A grant counts only while its target is live (every
+ * read joins the membership or the device), so a clean-up that fails never leaves access behind.
+ */
+export const mnetGrants = sqliteTable("mnet_grants", {
+ id: text("id").primaryKey(),
+ enrollmentId: text("enrollment_id").notNull().references(() => mnetEnrollments.id, { onDelete: "cascade" }),
+ kind: text("kind", { enum: ["mine", "device", "person", "everyone"] }).notNull(),
+ targetId: text("target_id").notNull().default(""),
+ level: text("level", { enum: ["see", "view", "control"] }).notNull(),
+ createdAt: ts("created_at").notNull(), updatedAt: ts("updated_at").notNull(),
+}, (t) => [uniqueIndex("mnet_grant_target_uq").on(t.enrollmentId, t.kind, t.targetId), index("mnet_grant_target_idx").on(t.targetId, t.kind)]);
+
+/** A workspace's Mnet rules. No row: Always allow is allowed, and the team sees nothing of a new device. */
+export const mnetPolicies = sqliteTable("mnet_policies", {
+ workspaceId: text("workspace_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+ alwaysAllowed: integer("always_allowed").notNull().default(1),
+ fresh: text("fresh", { enum: ["none", "see"] }).notNull().default("none"),
+ updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+ updatedAt: ts("updated_at").notNull(),
+});
+
+/**
+ * Who used a device, reported by that device and kept 90 days. Only its owner reads it. The id is the device's
+ * enrollment id, a dot and the session id the device chose, so nobody else can take a session id first.
+ */
+export const mnetSessions = sqliteTable("mnet_sessions", {
+ id: text("id").primaryKey(),
+ workspaceId: text("workspace_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+ hostEnrollmentId: text("host_enrollment_id").notNull().references(() => mnetEnrollments.id, { onDelete: "cascade" }),
+ hostUserId: text("host_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+ viewerEnrollmentId: text("viewer_enrollment_id").references(() => mnetEnrollments.id, { onDelete: "set null" }),
+ viewerUserId: text("viewer_user_id").references(() => users.id, { onDelete: "set null" }),
+ /** Never shown once viewer_user_id is null (the person deleted their account), and cleared then. */
+ viewerName: text("viewer_name"),
+ level: text("level", { enum: ["view", "control"] }).notNull(),
+ unattended: integer("unattended").notNull(),
+ startedAt: ts("started_at").notNull(), endedAt: ts("ended_at"),
+ endedBy: text("ended_by", { enum: ["viewer", "host", "lost", "permission"] }),
+ seenAt: ts("seen_at"),
+}, (t) => [
+ index("mnet_session_host_idx").on(t.hostEnrollmentId, t.startedAt),
+ index("mnet_session_owner_idx").on(t.hostUserId, t.workspaceId, t.startedAt),
+ index("mnet_session_workspace_idx").on(t.workspaceId),
+ index("mnet_session_viewer_idx").on(t.viewerUserId),
+ index("mnet_session_viewer_device_idx").on(t.viewerEnrollmentId),
+ index("mnet_session_started_idx").on(t.startedAt),
 ]);
 
 /**

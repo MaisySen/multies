@@ -32,7 +32,8 @@ export async function personalData(deps: Deps, userId: string) {
   const { db } = deps;
   const u = await db.select().from(users).where(eq(users.id, userId)).get();
   if (!u) throw new HttpError(404, "not_found", "Account not found.");
-  const [accs, sess, mships, tf, access, actions] = await Promise.all([
+  const [mnet, accs, sess, mships, tf, access, actions] = await Promise.all([
+    import("./mnet-sharing").then((m) => m.mnetExport(deps, userId, null)),
     db.select({ provider: accounts.providerId, createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.userId, userId)),
     db.select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent }).from(sessions).where(eq(sessions.userId, userId)),
     db.select({ workspace: organizations.name, workspaceId: organizations.id, role: members.role, joinedAt: members.createdAt })
@@ -48,6 +49,7 @@ export async function personalData(deps: Deps, userId: string) {
     sessions: sess.map((s) => ({ ...s, createdAt: iso(s.createdAt), expiresAt: iso(s.expiresAt) })),
     workspaces: mships.map((m) => ({ ...m, joinedAt: iso(m.joinedAt) })),
     sharedMailboxAccess: access.map((a) => ({ ...a, grantedAt: iso(a.grantedAt) })),
+    mnet: { devices: mnet.mnet_devices, whoCanUseThem: mnet.mnet_grants, history: mnet.mnet_sessions },
     activity: actions.map((a) => ({ ...a, at: iso(a.at) })),
     notes: "Mail in your workspaces is exported by a workspace owner or admin from Settings, General, Export workspace data. Passwords and secrets are stored as hashes or encrypted and are never exported.",
   };
@@ -186,6 +188,12 @@ export function exportWorkspace(deps: Deps, auth: AuthContext, opts: { onDone?: 
           mbox.push(new Uint8Array(0), true);
         }
         counts.messages = mailCount;
+        // Mnet: the workspace's rules, and the exporting person's own devices. Who can use a teammate's device, and who
+        // used it, is for that teammate alone; they take it with their own data (personalData).
+        for (const [name, rows] of Object.entries(await (await import("./mnet-sharing")).mnetExport(deps, auth.userId || null, orgId))) {
+          add(`data/${name}.json`, JSON.stringify(rows, null, 2));
+          counts[name] = rows.length;
+        }
         await audit(db, { orgId, actorUserId: auth.userId || null, actorEmail: auth.email || null, action: "workspace.exported", metadata: counts });
         await opts.onDone?.(counts);
         zip.end();

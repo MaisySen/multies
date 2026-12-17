@@ -1,8 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Deps } from "../context";
+import { atomically } from "../db";
 import { mnetEnrollments } from "../db/schema";
 import { audit } from "./audit";
+import type { MnetSharing } from "@/shared/mnet";
 
 /**
  * Calls from Multies to Mnet control (MNET_CONTROL_URL with the shared MNET_SERVICE_SECRET): device presence for
@@ -126,6 +128,43 @@ export async function noticeMnetRevoked(d: Deps, ids: string[]): Promise<void> {
   }
 }
 
+/** One notice carries at most about this many characters, so a workspace with long lists is sent in parts. */
+const SHARING_CHARS = 200_000;
+/** Tells control what these devices share now. Best effort like `revoked`; control ignores a rev lower than it holds. */
+export async function noticeMnetSharing(d: Deps, devices: { id: string; sharing: MnetSharing }[]): Promise<void> {
+  const t = target(d, "/api/multies/sharing");
+  if (!t) return;
+  const parts: string[][] = [];
+  let size = Infinity;
+  for (const item of devices.map((x) => JSON.stringify(x))) {
+    if (size + item.length > SHARING_CHARS) { parts.push([]); size = 0; }
+    parts[parts.length - 1].push(item);
+    size += item.length;
+  }
+  for (const part of parts) {
+    try {
+      const text = await call(d, t.url, t.secret, { method: "POST", body: `{"enrollments":[${part.join(",")}]}`, ms: NOTICE_MS });
+      if (text === null) d.log?.warn("mnet.sharing_notice_refused", { count: part.length });
+    } catch {
+      d.log?.warn("mnet.sharing_notice_unavailable", { count: part.length });
+    }
+  }
+}
+
+/**
+ * What other people gave someone, when that person leaves a workspace (or Multies). Reads ignore such a grant anyway;
+ * this drops it so it can never count again. With a deleted account their name also goes from others' history.
+ */
+async function forgetPerson(d: Deps, userId: string, workspaceId: string | undefined, deleted: boolean): Promise<void> {
+  const here = workspaceId ? sql` AND enrollment_id IN (SELECT id FROM mnet_enrollments WHERE workspace_id = ${workspaceId})` : sql``;
+  const theirs = sql`kind = 'person' AND target_id = ${userId}${here}`;
+  await atomically(d.db, [
+    sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id IN (SELECT enrollment_id FROM mnet_grants WHERE ${theirs})`,
+    sql`DELETE FROM mnet_grants WHERE ${theirs}`,
+    ...(deleted ? [sql`UPDATE mnet_sessions SET viewer_name = NULL WHERE viewer_user_id = ${userId}`] : []),
+  ]);
+}
+
 export type MnetEndReason = "member_removed" | "member_disabled" | "workspace_suspended" | "workspace_deleted" | "user_banned" | "account_deleted";
 
 /**
@@ -134,7 +173,8 @@ export type MnetEndReason = "member_removed" | "member_disabled" | "workspace_su
  *
  * Hooked narrowly into membership removal, member disable (SCIM), workspace suspension, bans and account deletion.
  * Never throws, so it cannot undo or fail the action it follows. Callers without a request's waitUntil await it; the
- * notice has a short time limit. Without enrollments (the usual case) it is one UPDATE and no network call.
+ * notice has a short time limit. What others shared with the person goes too. For someone without devices or grants (the
+ * usual case) it is a few indexed writes that match nothing, and no network call.
  */
 export async function endMnetEnrollments(
   d: Deps,
@@ -143,6 +183,10 @@ export async function endMnetEnrollments(
   opts: { actorUserId?: string | null; defer?: (p: Promise<unknown>) => void } = {},
 ): Promise<void> {
   if (!scope.userId && !scope.workspaceId) return;
+  if (scope.userId) {
+    await forgetPerson(d, scope.userId, scope.workspaceId, reason === "account_deleted")
+      .catch((err: unknown) => d.reportError?.(err, { where: "mnet.forget_person", reason }));
+  }
   let ended: { id: string; workspaceId: string }[];
   try {
     ended = await d.db.update(mnetEnrollments)
