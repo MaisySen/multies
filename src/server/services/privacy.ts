@@ -49,7 +49,7 @@ export async function personalData(deps: Deps, userId: string) {
     sessions: sess.map((s) => ({ ...s, createdAt: iso(s.createdAt), expiresAt: iso(s.expiresAt) })),
     workspaces: mships.map((m) => ({ ...m, joinedAt: iso(m.joinedAt) })),
     sharedMailboxAccess: access.map((a) => ({ ...a, grantedAt: iso(a.grantedAt) })),
-    mnet: { devices: mnet.mnet_devices, whoCanUseThem: mnet.mnet_grants, history: mnet.mnet_sessions },
+    mnet: { devices: mnet.own.mnet_devices, whoCanUseThem: mnet.own.mnet_grants, history: mnet.own.mnet_sessions, devicesYouOpened: mnet.visits },
     activity: actions.map((a) => ({ ...a, at: iso(a.at) })),
     notes: "Mail in your workspaces is exported by a workspace owner or admin from Settings, General, Export workspace data. Passwords and secrets are stored as hashes or encrypted and are never exported.",
   };
@@ -190,7 +190,7 @@ export function exportWorkspace(deps: Deps, auth: AuthContext, opts: { onDone?: 
         counts.messages = mailCount;
         // Mnet: the workspace's rules, and the exporting person's own devices. Who can use a teammate's device, and who
         // used it, is for that teammate alone; they take it with their own data (personalData).
-        for (const [name, rows] of Object.entries(await (await import("./mnet-sharing")).mnetExport(deps, auth.userId || null, orgId))) {
+        for (const [name, rows] of Object.entries((await (await import("./mnet-sharing")).mnetExport(deps, auth.userId || null, orgId)).own)) {
           add(`data/${name}.json`, JSON.stringify(rows, null, 2));
           counts[name] = rows.length;
         }

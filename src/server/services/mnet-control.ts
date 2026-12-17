@@ -3,8 +3,9 @@ import { z } from "zod";
 import type { Deps } from "../context";
 import { atomically } from "../db";
 import { mnetEnrollments } from "../db/schema";
+import { inIds } from "../lib/sql-chunks";
 import { audit } from "./audit";
-import type { MnetSharing } from "@/shared/mnet";
+import { MNET_FORMER_MEMBER, type MnetSharing } from "@/shared/mnet";
 
 /**
  * Calls from Multies to Mnet control (MNET_CONTROL_URL with the shared MNET_SERVICE_SECRET): device presence for
@@ -152,16 +153,39 @@ export async function noticeMnetSharing(d: Deps, devices: { id: string; sharing:
 }
 
 /**
+ * Devices that left, were removed or ended: what they shared goes, and so does what was shared with them (the devices
+ * that did so get a new rev). Reads look at active devices only, so this is never what keeps anyone out; it never throws.
+ */
+export async function forgetDevices(d: Deps, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const withThem = sql`kind = 'device' AND ${inIds(sql`target_id`, ids)}`;
+  try {
+    await atomically(d.db, [
+      sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id IN (SELECT enrollment_id FROM mnet_grants WHERE ${withThem})`,
+      sql`DELETE FROM mnet_grants WHERE ${withThem}`,
+      sql`DELETE FROM mnet_grants WHERE ${inIds(sql`enrollment_id`, ids)} AND enrollment_id IN (SELECT id FROM mnet_enrollments WHERE status = 'removed')`,
+    ]);
+  } catch (err) { d.reportError?.(err, { where: "mnet.forget_devices" }); }
+}
+
+/**
  * What other people gave someone, when that person leaves a workspace (or Multies). Reads ignore such a grant anyway;
- * this drops it so it can never count again. With a deleted account their name also goes from others' history.
+ * this drops it so it can never count again. With a deleted account their name also goes from others' history, and from
+ * the notifications about it (found through the sessions that made them, before those lose the person).
  */
 async function forgetPerson(d: Deps, userId: string, workspaceId: string | undefined, deleted: boolean): Promise<void> {
-  const here = workspaceId ? sql` AND enrollment_id IN (SELECT id FROM mnet_enrollments WHERE workspace_id = ${workspaceId})` : sql``;
+  const here = workspaceId ? sql` AND workspace_id = ${workspaceId}` : sql``;
   const theirs = sql`kind = 'person' AND target_id = ${userId}${here}`;
   await atomically(d.db, [
     sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id IN (SELECT enrollment_id FROM mnet_grants WHERE ${theirs})`,
     sql`DELETE FROM mnet_grants WHERE ${theirs}`,
-    ...(deleted ? [sql`UPDATE mnet_sessions SET viewer_name = NULL WHERE viewer_user_id = ${userId}`] : []),
+    ...(deleted ? [
+      sql`UPDATE notifications SET title = ${MNET_FORMER_MEMBER} || substr(title, length(actor_name) + 1), actor_name = NULL
+        WHERE user_id IN (SELECT host_user_id FROM mnet_sessions WHERE viewer_user_id = ${userId}) AND type = 'security.mnet_opened'
+          AND EXISTS (SELECT 1 FROM mnet_sessions vs WHERE vs.viewer_user_id = ${userId} AND vs.host_user_id = notifications.user_id
+            AND vs.host_enrollment_id = notifications.entity_id AND vs.viewer_name = notifications.actor_name)`,
+      sql`UPDATE mnet_sessions SET viewer_name = NULL, viewer_enrollment_id = NULL WHERE viewer_user_id = ${userId}`,
+    ] : []),
   ]);
 }
 
@@ -203,6 +227,7 @@ export async function endMnetEnrollments(
     return;
   }
   if (!ended.length) return;
+  await forgetDevices(d, ended.map((e) => e.id));
   const perWorkspace = new Map<string, number>();
   for (const e of ended) perWorkspace.set(e.workspaceId, (perWorkspace.get(e.workspaceId) ?? 0) + 1);
   for (const [orgId, count] of perWorkspace) {

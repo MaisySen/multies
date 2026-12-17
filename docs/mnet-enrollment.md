@@ -47,8 +47,9 @@ Migration `0216_mnet_permissions` adds who can use a device: the tables
 which is what its owner could already do, and marks every existing join as
 confirmed. It only adds, so the running release keeps working. A device that the
 running release enrolls between the migration and the deploy has no grant; the
-first `service/check` after the deploy gives it the same one. See "Who can use a
-device".
+first `service/check` after the deploy settles it: the same grant, or, when that
+device was joining again, what it shared before. A device whose owner had changed its
+sharing never gets the default back this way. See "Who can use a device".
 
 ## Two ways in
 
@@ -136,7 +137,8 @@ Joins (`exchange` and `redeem`) share 300 a minute: anyone who reaches control c
 start one, even with a made-up code, so they must never use up the 600 a minute
 that `check`, `left` and `state` share. Devices acting for themselves
 (`service/device`) have a third budget of 300 a minute, so however much they ask, the
-minute check and joins go on. All ride existing rate limit scopes under their own keys (`app` and `api`), so production counts them in its edge rate limit
+minute check and joins go on. One workspace's devices may use 120 of them, counted in
+the isolate that answers. All ride existing rate limit scopes under their own keys (`app` and `api`), so production counts them in its edge rate limit
 bindings. A call without the right secret is counted per address (20 a minute) in
 the memory of the isolate that answers it, so it writes nothing to the database,
 and is answered 401. Service calls skip the browser CSRF check (they refuse any Cookie
@@ -174,8 +176,10 @@ access, and being an owner or admin of the workspace is never looked at.
   same statement: the person is an eligible member, through a membership that is not
   newer than the grant, or the device is an active device of the same owner. So a
   person who is removed loses access even if the clean-up fails, and starts with
-  nothing if they are invited again. The hooks that end access, and removing a
-  device, also delete such grants.
+  nothing if they are invited again. The hooks that end access also delete such grants.
+  When a device leaves, is removed or ends with its owner's membership, what it shared
+  and what was shared with it are deleted. A stored kind or level this release does not
+  know counts as no grant.
 - Two people changing the same device at once both count. Each change is one unit:
   the permission check, the new `sharing_rev` and the grant.
 
@@ -189,21 +193,47 @@ turns Always allow off for the workspace, that counts as a stop on every device 
 it, so a device that was offline the whole time still drops its entries if it is
 allowed again later.
 
-**A new device** is one that joined after another active device of the same owner and
-that nobody has confirmed (`join_seen_at` is null). A QR code lets a device join
-without signing in on it, so until it is confirmed it gets no history, no notices and
-no keys of the other devices, and it cannot confirm or remove anything. It can be
-confirmed by a device that joined before it and is itself confirmed, or by the owner
-in Multies. The owner gets a notification for each new device.
+**A new device** waits to be confirmed while `join_seen_at` is null. A QR code lets a
+device join without signing in on it, so until it is confirmed it gets no history, no
+notices and no keys of the other devices, it can confirm or remove nothing, and it can
+raise one notice a day for its owner. It may be used as a viewer, and it can change its
+own sharing.
+
+- It stays that way whatever happens to the other devices. It is confirmed by a
+  confirmed device that joined before it, or by the owner in Multies ("It was me"),
+  which always works, also while Mnet is turned off for the workspace.
+- It waits for nobody when its owner has no other active device in that workspace as it
+  joins.
+- The same key coming back, after leaving by itself or joining again, is the same
+  device: confirmed or not as it was, in its old place among the owner's devices. One
+  that a person removed starts anew.
+- Only a confirmed device may confirm or remove ("It wasn't me") another, and only one
+  that joined after it. Anything else is done in Multies.
+
+The owner gets a notification for each new device.
 
 **History** is in `mnet_sessions`, reported by the device that was used, and kept 90
-days (the hourly prune in `services/maintenance.ts`). Only the owner of the device
-reads it. The row id is the device's enrollment id, a dot and the session id the
-device chose, so nobody else can take a session id first. A session someone
-controlled at any time says Control. A session the device never ended is closed as
-`lost` when the next one starts. A device may report 120 sessions an hour. When a
-person deletes their account their name goes from other people's history, which then
-says "Former member".
+days, as are the notifications about it. The hourly clean-up in
+`services/maintenance.ts` removes older rows 1,000 at a time until it has caught up, at
+most 20,000 in one run. Only the owner of the device reads its history. The row id is
+the device's enrollment id, a dot and the session id the device chose, so nobody else can
+take a session id first. A session someone controlled at any time says Control. A session
+the device never ended is closed as `lost` when the next one starts. When a person
+deletes their account their name goes from other people's history and from the
+notifications about it, which then say "Former member".
+
+**Limits on sessions**, far above real use, so that no device can fill the database the
+whole product shares: 120 an hour for one device, 500 a day for one person's devices in a
+workspace and 5,000 a day for a workspace (429 `mnet_capacity`). The two daily counts are
+rows in `api_rate_limits` and start again 24 hours after their first session.
+
+**What it costs.** `tests/mnet-permissions-cost-d1.test.ts` measures the rows D1 reads
+and fails when they grow. In a workspace of 3,000 people and 2,000 devices, with 20,000
+sessions on the asking device, `get` reads about 1,100 rows, any other op fewer than 200,
+and the Devices page about 1,800. History and notices come newest first from an index.
+The page's list takes the person's own devices, what is shared with them and, for owners
+and admins, others until there are enough to show 100, instead of going through the
+workspace.
 
 ### What control gets
 
@@ -251,21 +281,25 @@ notices}`. Multies knows a device's key only as `deviceKey`, the SHA-256 of it, 
 `devices` carry `deviceKey` and control turns that into the key the app needs. For a
 new device that is not confirmed, `history`, `notices` and every `deviceKey` are left
 out. A device is not told about a session it opened itself and cannot mark it as
-seen. At most 500 people are listed.
+seen. At most 500 people are listed. Every op answers the whole view, because the app
+replaces its view with each answer; `people` may be up to a minute old except after
+`get`. It only names people to choose from: giving access checks the person again.
 
 ### Notifications
 
 A new device (`security.mnet_joined`) and a session opened without asking
-(`security.mnet_opened`) each make a Multies notification for the owner. They are
-account safety notices, so they cannot be turned off, and they open the device on the
-Devices page (`/app/devices?device=<id>`). The same session reported twice makes one.
+(`security.mnet_opened`) each make a Multies notification for the owner, except that a
+device that still waits to be confirmed makes one a day. They are account safety notices,
+so they cannot be turned off, and they open the device on the Devices page (`/app/devices?device=<id>`). The same session reported twice makes one.
 
 ### Export and deletion
 
 A workspace export holds the workspace's rules, and the devices, grants and history of
 the person who exports. It does not hold a teammate's, because owners and admins may
-not read those; a person gets their own with their own data export. Deleting a
-workspace, a person or a device deletes its grants and history.
+not read those; a person gets their own with their own data export. That one also lists
+when they opened other people's devices and how far, without saying whose or which.
+Deleting a workspace or a person deletes their grants and history. Removing a device
+deletes its grants; its history stays with its owner until it is 90 days old.
 
 ## Mnet control's stored state
 
@@ -387,8 +421,8 @@ The workspace's:
 - `GET` and `PUT /api/mnet/policy?workspaceId=..` `{alwaysAllowed, fresh}`. Members
   read, owners and admins write.
 
-These need Mnet turned on for the workspace, except taking a grant away and stopping
-Always allow, which always work.
+These need Mnet turned on for the workspace, except taking a grant away, stopping
+Always allow and confirming a device, which always work.
 
 ## When access ends
 
@@ -434,7 +468,9 @@ refusal. It runs twice, on better-sqlite3 (`mnet-permissions.test.ts`) and on
 Cloudflare's own D1 engine (`mnet-permissions-d1.test.ts`), because a write that only
 one of them accepts broke joining in production once.
 `tests/mnet-permissions-scale-d1.test.ts` upgrades existing rows on D1 and sends the
-largest possible check. `tests/mnet-permissions-data.test.ts` covers export, deletion,
+largest possible check. `tests/mnet-permissions-cost-d1.test.ts` measures rows read.
+`tests/mnet-permissions-wrangler.test.ts` applies 0216 through wrangler on a local
+database, and runs the repair steps written below from every point it could stop at. `tests/mnet-permissions-data.test.ts` covers export, deletion,
 the prune, the rate limits, a workspace that is turned off and a failing database.
 `tests/mnet-workspace-flag.test.ts` covers Mnet for chosen workspaces: off by default, on for
 one workspace only (also as the web app merges the flags), turned off again with joined
@@ -538,6 +574,40 @@ control ignores the fields it does not know, so nothing changes for devices unti
 new control runs. Once it does, do not roll Multies back below this release: control
 would keep the grants it holds and learn no changes. Control can be rolled back by
 itself.
+
+**If 0216 stops halfway.** Wrangler applies a migration file as one unit, so a failed
+one leaves nothing behind (`tests/mnet-permissions-wrangler.test.ts` checks this on a
+local database) and it can be applied again once the cause is gone. If
+`npx wrangler d1 migrations list` still shows it as pending but some of its tables or
+columns exist, put the database back first. Do this only while the old code is live:
+it deletes everything 0216 made. Nothing from before 0216 is touched, and the running
+release does not use any of it.
+
+1. See which of the six new columns exist:
+
+   ```bash
+   npx wrangler d1 execute mymail-au --remote --command "SELECT name FROM pragma_table_info('mnet_enrollments')"
+   ```
+
+2. Run these one at a time with `npx wrangler d1 execute mymail-au --remote --command "..."`.
+   Leave out the `DROP COLUMN` lines for columns step 1 did not show.
+
+   ```sql
+   DROP TABLE IF EXISTS mnet_sessions;
+   DROP TABLE IF EXISTS mnet_policies;
+   DROP TABLE IF EXISTS mnet_grants;
+   DROP INDEX IF EXISTS mnet_enrollment_key_idx;
+   DROP INDEX IF EXISTS mnet_enrollment_mine_idx;
+   ALTER TABLE mnet_enrollments DROP COLUMN sharing_rev;
+   ALTER TABLE mnet_enrollments DROP COLUMN always_stop;
+   ALTER TABLE mnet_enrollments DROP COLUMN always_copy;
+   ALTER TABLE mnet_enrollments DROP COLUMN always_paused;
+   ALTER TABLE mnet_enrollments DROP COLUMN join_seen_at;
+   ALTER TABLE mnet_enrollments DROP COLUMN joined_at;
+   DELETE FROM d1_migrations WHERE name = '0216_mnet_permissions.sql';
+   ```
+
+3. Apply the migration again and check that `migrations list` shows nothing left.
 
 **Switch Mnet off for one workspace.** In the same Flags tab row, choose Turn off (or
 Use the default, which is off) and save with a reason. New joins stop and the Devices

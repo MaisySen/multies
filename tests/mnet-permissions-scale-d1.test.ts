@@ -58,7 +58,7 @@ describe("Mnet permissions at full size on Cloudflare D1", () => {
     expect(JSON.stringify(list.body)).not.toContain("unconfirmedSince");
   });
 
-  it("answers 200 devices with 50 grants each within D1's limits, and no larger than control reads", async () => {
+  it("answers the largest check, 200 devices with 50 grants and 50 Always allow entries each, in under 2 million characters", async () => {
     // Four people with 50 devices each. Every device: mine, 49 people, and 50 Always allow entries.
     const at = Date.now() - 1000;
     await d1.db.run(sql`DELETE FROM mnet_enrollments`);
@@ -68,9 +68,9 @@ describe("Mnet permissions at full size on Cloudflare D1", () => {
     await d1.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at, join_seen_at, always_copy)
       SELECT 'enr_0000000000000' || (100 + i), 'usr_0000000000000' || (101 + i / 50), ${ws}, 'mem_usr_0000000000000' || (101 + i / 50), 'scale key ' || i, 'A device with a long enough name ' || i, 'windows', 'active', ${at}, ${at},
         (SELECT json_group_array(json_object('kind', 'person', 'id', u.id, 'level', 'view', 'until', 1999999999999)) FROM (SELECT id FROM users WHERE email LIKE 'scale%' ORDER BY id DESC LIMIT 50) u) FROM n`);
-    await d1.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_m' || id, id, 'mine', '', 'control', ${at}, ${at} FROM mnet_enrollments`);
-    await d1.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at)
-      SELECT 'mgr_' || e.id || p.id, e.id, 'person', p.id, 'control', ${at}, ${at} FROM mnet_enrollments e JOIN (SELECT id FROM users WHERE email LIKE 'scale%' ORDER BY id DESC LIMIT 49) p`);
+    await d1.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_m' || id, id, workspace_id, 'mine', '', 'control', ${at}, ${at} FROM mnet_enrollments`);
+    await d1.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at)
+      SELECT 'mgr_' || e.id || p.id, e.id, e.workspace_id, 'person', p.id, 'control', ${at}, ${at} FROM mnet_enrollments e JOIN (SELECT id FROM users WHERE email LIKE 'scale%' ORDER BY id DESC LIMIT 49) p`);
     const ids = (await d1.db.all<{ id: string }>(sql`SELECT id FROM mnet_enrollments`)).map((r) => r.id);
     expect(ids).toHaveLength(200);
 
@@ -97,7 +97,7 @@ describe("Mnet permissions at full size on Cloudflare D1", () => {
     expect((await d1.db.select().from(users).where(eq(users.id, ownerId)).get())!.name).toBe("Bidur");
   }, 120_000);
 
-  it("reads a few rows for each grant, not the whole table", async () => {
+  it("checks one device with at most 40 rows read by default, and under 1,000 with 50 grants and 50 entries", async () => {
     const id = (await d1.db.all<{ id: string }>(sql`SELECT id FROM mnet_enrollments ORDER BY id LIMIT 1`))[0].id;
     read = 0;
     await serviceCheck(ctx.deps, [id]);

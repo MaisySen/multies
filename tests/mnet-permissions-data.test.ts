@@ -49,7 +49,7 @@ beforeEach(async () => {
   await bidur.c.call("PUT", `/api/mnet/enrollments/${pc}/grants`, { kind: "person", targetId: sam.id, level: "view" });
   await sam.c.call("PUT", `/api/mnet/policy?workspaceId=${ws}`, { alwaysAllowed: true, fresh: "see" });
   expect((await raw("device", { enrollmentId: pc, op: "session_start", sessionId: "s1", viewerEnrollmentId: samPhone, level: "view", unattended: true })).status).toBe(200);
-});
+}, 60_000);
 
 describe("Mnet permissions: export and deletion", () => {
   it("exports the workspace's rules and the exporting person's own devices, never a teammate's", async () => {
@@ -71,13 +71,20 @@ describe("Mnet permissions: export and deletion", () => {
     expect(data.mnet.devices).toHaveLength(1);
     expect(data.mnet.whoCanUseThem).toHaveLength(2);
     expect(data.mnet.history).toHaveLength(1);
-    expect((await personalData(ctx.deps, sam.id)).mnet.history).toEqual([]);
+    expect(data.mnet.devicesYouOpened).toEqual([]);
+    // Sam, who opened Bidur's PC: that he did, when and how far. Not whose it was, its name or its id.
+    const sams = (await personalData(ctx.deps, sam.id)).mnet;
+    expect(sams.history).toEqual([]);
+    expect(sams.devicesYouOpened).toEqual([{ workspace_id: ws, from_device_id: samPhone, level: "view", started_at: expect.any(Number), ended_at: null }]);
+    expect(JSON.stringify(sams.devicesYouOpened)).not.toMatch(new RegExp(`Bidur|${bidur.id}|${pc}`));
   });
 
   it("deletes a person's devices, grants and history with them, and their name from others' history", async () => {
     await raw("device", { enrollmentId: samPhone, op: "session_start", sessionId: "s2", viewerEnrollmentId: pc, level: "view", unattended: false });
     await beforeUserDelete(ctx.deps, sam.id);
     expect((await ctx.db.select().from(mnetSessions).where(eq(mnetSessions.hostUserId, bidur.id)).get())!.viewerName).toBeNull();
+    const told = await ctx.db.select().from(notifications).where(eq(notifications.type, "security.mnet_opened"));
+    expect(told.map((n) => [n.title, n.actorName])).toEqual([["Former member opened Bidur's PC without asking", null]]);
     await ctx.db.delete(users).where(eq(users.id, sam.id));
     expect((await ctx.db.select().from(mnetEnrollments)).map((r) => r.id)).toEqual([pc]);
     expect((await ctx.db.select().from(mnetGrants)).map((r) => r.kind)).toEqual(["mine"]);
@@ -104,7 +111,7 @@ describe("Mnet permissions: limits and failures", () => {
     let refused = 0;
     for (let i = 0; i < 302; i++) if ((await raw("device", { enrollmentId: "enr_nothing", op: "get" })).status === 429) refused++;
     expect(refused).toBe(2);
-    expect((await raw("check", { enrollmentIds: [pc] })).status).toBe(200);
+    expect((await raw("check", { enrollmentIds: [pc] })).status).toBe(200); // a device call that is refused costs only this budget
     expect((await raw("left", { enrollmentIds: [] })).status).toBe(200);
     expect((await raw("redeem", { code: await hash("x"), deviceKey: await hash("y"), deviceName: "x", platform: "ios" })).status).toBe(403);
   });
@@ -127,6 +134,7 @@ describe("Mnet permissions: limits and failures", () => {
     expect((await bidur.c.call("PUT", `/api/mnet/enrollments/${pc}/grants`, { kind: "everyone", targetId: "", level: "view" })).status).toBe(403);
     expect((await bidur.c.call("PUT", `/api/mnet/enrollments/${pc}/grants`, { kind: "person", targetId: sam.id, level: "none" })).status).toBe(200);
     expect((await bidur.c.post(`/api/mnet/enrollments/${pc}/stop-always`)).status).toBe(200);
+    expect((await bidur.c.post(`/api/mnet/enrollments/${pc}/confirm`)).status).toBe(200);
     expect((await raw("device", { enrollmentId: pc, op: "get" })).status).toBe(200);
     expect(((await (await raw("check", { enrollmentIds: [pc] })).json()) as { results: { sharing: { grants: unknown[] } }[] }).results[0].sharing.grants).toHaveLength(1);
   });

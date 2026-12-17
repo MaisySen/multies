@@ -4,12 +4,12 @@ import type { Deps } from "../context";
 import { atomically } from "../db";
 import { newId } from "../lib/crypto";
 import { HttpError } from "../lib/errors";
-import { inIds } from "../lib/sql-chunks";
+import { chunkIds, inIds } from "../lib/sql-chunks";
 import { audit } from "./audit";
 import { denied, eligible, liveEligibility, liveMember, memberEligibility, mnetDeviceName, mnetPerson, mnetWorkspaceId, requireEnrollWorkspace } from "./mnet";
-import { noticeMnetSharing } from "./mnet-control";
+import { forgetDevices, noticeMnetSharing } from "./mnet-control";
 import {
-  MNET_LEVELS, MNET_MAX_GRANTS, mnetRank,
+  MNET_FORMER_MEMBER, MNET_HISTORY_DAYS, MNET_LEVELS, MNET_MAX_GRANTS, mnetRank,
   type MnetEndedBy, type MnetGrantKind, type MnetLevel, type MnetOwnSharing, type MnetPeople, type MnetPolicy, type MnetSession, type MnetSharing,
 } from "@/shared/mnet";
 
@@ -47,22 +47,27 @@ const liveTarget = (kind: SQL, target: SQL, since: SQL) => sql`(${kind} IN ('min
   OR (${kind} = 'device' AND ${target} <> h.id AND EXISTS (SELECT 1 FROM mnet_enrollments ld
     WHERE ld.id = ${target} AND ld.user_id = h.user_id AND ld.workspace_id = h.workspace_id AND ld.status = 'active'
       AND ${memberEligibility(sql`ld.user_id`, sql`ld.workspace_id`, sql`ld.membership_id`)})))`;
-const liveGrant = liveTarget(sql`g.kind`, sql`g.target_id`, sql`g.updated_at`);
+/** A level or kind this release does not know counts as no grant at all, and is passed on to nobody. */
+const liveGrant = sql`g.level IN ('see', 'view', 'control') AND ${liveTarget(sql`g.kind`, sql`g.target_id`, sql`g.updated_at`)}`;
 const nameOf = (kind: SQL, target: SQL) => sql`CASE ${kind} WHEN 'person' THEN (SELECT pn.name FROM users pn WHERE pn.id = ${target})
   WHEN 'device' THEN (SELECT dn.device_name FROM mnet_enrollments dn WHERE dn.id = ${target}) ELSE '' END`;
 
 /** The columns of a host's sharing, over the alias `h`. One statement, so a rev is never paired with another rev's grants. */
 export const sharingColumns = (names: boolean): SQL => {
   const name = (kind: SQL, target: SQL) => (names ? sql`, 'name', ${nameOf(kind, target)}` : sql``);
-  const a = { kind: sql`json_extract(a.value, '$.kind')`, target: sql`json_extract(a.value, '$.id')` };
+  // One entry of the copy. Only an object is looked into: json_extract fails the whole statement on anything else.
+  const part = (key: string) => sql`CASE WHEN a.type = 'object' THEN json_extract(a.value, ${sql.raw(`'$.${key}'`)}) END`;
+  const a = { kind: part("kind"), target: part("id") };
   return sql`h.sharing_rev AS "rev", h.device_name AS "deviceName", h.always_stop AS "alwaysStop", h.always_paused AS "paused",
     COALESCE((SELECT po.always_allowed FROM mnet_policies po WHERE po.workspace_id = h.workspace_id), 1) AS "alwaysAllowed",
     (SELECT json_group_array(json_object('kind', g.kind, 'id', g.target_id, 'level', g.level${name(sql`g.kind`, sql`g.target_id`)}))
       FROM mnet_grants g WHERE g.enrollment_id = h.id AND ${liveGrant}) AS "grants",
     CASE WHEN h.always_copy IS NULL THEN NULL ELSE (SELECT json_group_array(json_object('kind', ${a.kind}, 'id', ${a.target},
-        'level', json_extract(a.value, '$.level'), 'until', json_extract(a.value, '$.until')${name(a.kind, a.target)}))
+        'level', ${part("level")}, 'until', ${part("until")}${name(sql`(${a.kind})`, sql`(${a.target})`)}))
       FROM json_each(CASE WHEN json_valid(h.always_copy) THEN h.always_copy ELSE '[]' END) a
-      WHERE ${a.kind} IN ('device', 'person') AND ${liveTarget(a.kind, a.target, sql`9e15`)}) END AS "always"`;
+      WHERE a.type = 'object' AND (${a.kind}) IN ('device', 'person') AND (${part("level")}) IN ('view', 'control')
+        AND COALESCE(CASE WHEN a.type = 'object' THEN json_type(a.value, '$.until') END, '') IN ('integer', 'null')
+        AND ${liveTarget(sql`(${a.kind})`, sql`(${a.target})`, sql`9e15`)}) END AS "always"`;
 };
 export interface SharingRow { rev: number; deviceName: string; alwaysStop: number; paused: number; alwaysAllowed: number; grants: string; always: string | null }
 
@@ -110,16 +115,16 @@ export async function pushSharing(d: Deps, which: { ids: string[] } | { workspac
 /** When a device first joined: kept when the same key joins again. Two devices at the same moment: neither is older. */
 export const joinedAt = (x: string) => sql`COALESCE(${sql.raw(x)}.joined_at, ${sql.raw(x)}.created_at)`;
 /**
- * A new device nobody has confirmed, while its owner has an older active one here. A QR code lets a device join without
- * signing in on it, so until the owner has seen it, it is told nothing it could use to stay hidden.
+ * A device nobody has confirmed. A QR code lets a device join without signing in on it, so until it is confirmed it is
+ * told nothing it could use to stay hidden, and it can confirm or remove nothing. It stays that way whatever happens to
+ * the other devices, until a confirmed device that joined before it, or the owner in Multies, says it is theirs.
  */
-export const unconfirmed = (x: string) => sql`(${sql.raw(x)}.join_seen_at IS NULL AND EXISTS (SELECT 1 FROM mnet_enrollments el
-  WHERE el.user_id = ${sql.raw(x)}.user_id AND el.workspace_id = ${sql.raw(x)}.workspace_id AND el.status = 'active' AND ${joinedAt("el")} < ${joinedAt(x)}))`;
+export const unconfirmed = (x: string) => sql`(${sql.raw(x)}.join_seen_at IS NULL)`;
 
 // --- Changing a device's own sharing ------------------------------------------------------------------------------
 
 /** Who is changing a device: `ok` is true only while that is allowed, and goes into every statement. */
-export interface Owner { id: string; ok: SQL; userId: string; workspaceId: string; via: "multies" | "device" }
+export interface Owner { id: string; ok: SQL; userId: string; workspaceId: string; deviceKey: string; unconfirmed: boolean; via: "multies" | "device" }
 
 /** The signed-in person's own active device. Never an admin's way to somebody else's. */
 export async function ownerInBrowser(d: Deps, headers: Headers, id: string, needsFlag = true): Promise<Owner> {
@@ -127,18 +132,21 @@ export async function ownerInBrowser(d: Deps, headers: Headers, id: string, need
   if (!mnetTargetId.safeParse(id).success) throw denied();
   const ok = sql`EXISTS (SELECT 1 FROM mnet_enrollments ok WHERE ok.id = ${id} AND ok.user_id = ${s.userId} AND ok.status = 'active'
     AND ${liveEligibility(d, s.userId, sql`ok.workspace_id`, s.id, sql`ok.membership_id`, true)})`;
-  const row = (await d.db.all<{ workspaceId: string }>(sql`SELECT e.workspace_id AS "workspaceId" FROM mnet_enrollments e WHERE e.id = ${id} AND ${ok}`))[0];
-  if (!row) throw denied();
+  const row = await ownerRow(d, id, ok);
   if (needsFlag) await requireEnrollWorkspace(d, row.workspaceId);
-  return { id, ok, userId: s.userId, workspaceId: row.workspaceId, via: "multies" };
+  return { id, ok, ...row, via: "multies" };
+}
+async function ownerRow(d: Deps, id: string, ok: SQL) {
+  const row = (await d.db.all<{ userId: string; workspaceId: string; deviceKey: string; held: number }>(sql`SELECT e.user_id AS "userId", e.workspace_id AS "workspaceId",
+    e.device_key AS "deviceKey", ${unconfirmed("e")} AS "held" FROM mnet_enrollments e WHERE e.id = ${id} AND ${ok}`))[0];
+  if (!row) throw denied();
+  return { userId: row.userId, workspaceId: row.workspaceId, deviceKey: row.deviceKey, unconfirmed: Number(row.held) === 1 };
 }
 /** A device acting for itself through Mnet control: active, and its owner still eligible. */
 export async function ownerAtDevice(d: Deps, id: string): Promise<Owner> {
   const ok = sql`EXISTS (SELECT 1 FROM mnet_enrollments ok WHERE ok.id = ${id} AND ok.status = 'active'
     AND ${memberEligibility(sql`ok.user_id`, sql`ok.workspace_id`, sql`ok.membership_id`)})`;
-  const row = (await d.db.all<{ userId: string; workspaceId: string }>(sql`SELECT e.user_id AS "userId", e.workspace_id AS "workspaceId" FROM mnet_enrollments e WHERE e.id = ${id} AND ${ok}`))[0];
-  if (!row) throw denied();
-  return { id, ok, ...row, via: "device" };
+  return { id, ok, ...await ownerRow(d, id, ok), via: "device" };
 }
 
 async function sharingOf(d: Deps, who: Owner): Promise<SharingRow> {
@@ -151,39 +159,41 @@ const record = (d: Deps, who: Owner, action: string, metadata: Record<string, un
 
 /**
  * Sets or removes one grant. One unit: grants whose target is gone are dropped, the rev goes up only when something will
- * change, then the change itself. The last two test the same thing, and nothing between them alters it.
+ * change, then the change itself, then what came of it. The unit says what it did, so a newer change that lands right
+ * after it never makes this one look refused.
  */
 export async function changeGrant(d: Deps, who: Owner, g: { kind: MnetGrantKind; targetId: string; level: MnetLevel }, defer?: Defer): Promise<MnetOwnSharing> {
   const at = d.now().getTime();
-  const before = shapeSharing(await sharingOf(d, who), at).grants.find((x) => x.kind === g.kind && x.id === g.targetId)?.level ?? "none";
   const same = sql`eg.enrollment_id = ${who.id} AND eg.kind = ${g.kind} AND eg.target_id = ${g.targetId}`;
   const held = (extra: SQL) => sql`EXISTS (SELECT 1 FROM mnet_grants eg WHERE ${same}${extra})`;
-  const fits = sql`${who.ok} AND NOT ${held(sql` AND eg.level = ${g.level}`)}
+  const atLevel = g.level === "none" ? sql`NOT ${held(sql``)}` : held(sql` AND eg.level = ${g.level}`);
+  const count = sql`(SELECT COUNT(*) FROM mnet_grants cg WHERE cg.enrollment_id = ${who.id})`;
+  const fits = sql`${who.ok} AND NOT ${atLevel}
     AND EXISTS (SELECT 1 FROM mnet_enrollments h WHERE h.id = ${who.id} AND ${liveTarget(sql`${g.kind}`, sql`${g.targetId}`, sql`${at}`)})
-    AND (${held(sql``)} OR (SELECT COUNT(*) FROM mnet_grants cg WHERE cg.enrollment_id = ${who.id}) < ${MNET_MAX_GRANTS})`;
-  const will = g.level === "none" ? sql`${who.ok} AND ${held(sql``)}` : fits;
-  await atomically(d.db, [
+    AND (${held(sql``)} OR ${count} < ${MNET_MAX_GRANTS})`;
+  const [, bumped, , outcome] = await atomically(d.db, [
     sql`DELETE FROM mnet_grants WHERE enrollment_id = ${who.id} AND ${who.ok} AND id NOT IN (SELECT g.id FROM mnet_grants g
       JOIN mnet_enrollments h ON h.id = g.enrollment_id WHERE g.enrollment_id = ${who.id} AND ${liveGrant})`,
-    sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE id = ${who.id} AND ${will}`,
+    sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE id = ${who.id} AND ${g.level === "none" ? sql`${who.ok} AND NOT ${atLevel}` : fits} RETURNING id`,
     g.level === "none"
       ? sql`DELETE FROM mnet_grants WHERE enrollment_id = ${who.id} AND kind = ${g.kind} AND target_id = ${g.targetId} AND ${who.ok}`
-      : sql`INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at)
-        SELECT ${newId("mgr")}, ${who.id}, ${g.kind}, ${g.targetId}, ${g.level}, ${at}, ${at} WHERE ${fits}
+      : sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at)
+        SELECT ${newId("mgr")}, ${who.id}, ${who.workspaceId}, ${g.kind}, ${g.targetId}, ${g.level}, ${at}, ${at} WHERE ${fits}
         ON CONFLICT (enrollment_id, kind, target_id) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at`,
+    sql`SELECT ${who.ok} AS "ok", ${atLevel} AS "applied", ${count} AS "count"`,
   ]);
-  const row = await sharingOf(d, who);
-  const after = shapeSharing(row, at);
-  if (g.level !== "none" && after.grants.find((x) => x.kind === g.kind && x.id === g.targetId)?.level !== g.level) {
-    if (after.grants.length >= MNET_MAX_GRANTS) throw new HttpError(409, "mnet_limit", `A device can be shared with at most ${MNET_MAX_GRANTS} people and devices. Remove one first.`);
+  const done = outcome[0] as { ok: number; applied: number; count: number };
+  if (!Number(done.ok)) throw denied();
+  if (!Number(done.applied)) {
+    if (Number(done.count) >= MNET_MAX_GRANTS) throw new HttpError(409, "mnet_limit", `A device can be shared with at most ${MNET_MAX_GRANTS} people and devices. Remove one first.`);
     throw invalid(g.kind === "person" ? "Choose someone else in this workspace." : "Choose another of your own devices in this workspace.");
   }
-  if (before !== g.level) {
+  if (bumped.length) {
     // Owners and admins read the audit log, and may not learn whom a teammate shares with: only that it changed.
     await record(d, who, "mnet.grant_changed", {});
     await later(pushSharing(d, { ids: [who.id] }), defer);
   }
-  return ownSharing(row, at);
+  return ownSharing(await sharingOf(d, who), at);
 }
 
 export async function renameDevice(d: Deps, who: Owner, deviceName: string, defer?: Defer): Promise<{ deviceName: string }> {
@@ -214,21 +224,6 @@ export async function confirmJoin(d: Deps, who: Owner): Promise<{ confirmed: tru
   const changed = await d.db.all(sql`UPDATE mnet_enrollments SET join_seen_at = ${d.now().getTime()} WHERE id = ${who.id} AND join_seen_at IS NULL AND ${who.ok} RETURNING id`);
   if (changed.length) await record(d, who, "mnet.device_confirmed", {});
   return { confirmed: true };
-}
-
-/**
- * The grants that point at these devices go, each with a rev, when the devices leave or are removed. Reads ignore such
- * grants anyway, so this only tidies up and never throws.
- */
-export async function forgetDevices(d: Deps, ids: string[]): Promise<void> {
-  if (!ids.length) return;
-  const gone = sql`kind = 'device' AND ${inIds(sql`target_id`, ids)}`;
-  try {
-    await atomically(d.db, [
-      sql`UPDATE mnet_enrollments SET sharing_rev = sharing_rev + 1 WHERE status = 'active' AND id IN (SELECT enrollment_id FROM mnet_grants WHERE ${gone})`,
-      sql`DELETE FROM mnet_grants WHERE ${gone}`,
-    ]);
-  } catch (err) { d.reportError?.(err, { where: "mnet.forget_devices" }); }
 }
 
 // --- Workspace rules and people -----------------------------------------------------------------------------------
@@ -274,48 +269,86 @@ export async function writePolicy(d: Deps, headers: Headers, workspaceId: string
   return now;
 }
 
-/** The most people one list holds. */
+/** The most people one list holds. A bigger workspace shows this many; anyone can still be given access by their device. */
 export const MNET_MAX_PEOPLE = 500;
-/** People who can be given access, as JSON, for a workspace and without the person asking. */
-export const peopleJson = (workspaceId: SQL, exceptUserId: SQL) => sql`(SELECT json_group_array(json_object('id', pl.id, 'name', pl.name)) FROM (
-  SELECT u.id, u.name FROM members m JOIN users u ON u.id = m.user_id JOIN organizations o ON o.id = m.organization_id
-  WHERE m.organization_id = ${workspaceId} AND m.user_id <> ${exceptUserId} AND ${liveMember()} ORDER BY u.name COLLATE NOCASE, u.id LIMIT ${MNET_MAX_PEOPLE}) pl)`;
+const PEOPLE_FRESH_MS = 60_000;
+type People = { at: number; people: { id: string; name: string }[] };
+const peopleCache = new WeakMap<Deps, Map<string, People>>();
+/**
+ * Members who can be given access, by name. Reads at most MNET_MAX_PEOPLE of them, whatever the workspace's size. `and`
+ * is the caller's own permission, checked in the same statement.
+ */
+async function readPeople(d: Deps, workspaceId: string, and: SQL) {
+  // CROSS JOIN keeps this order: the workspace once, then its members through their index, until there are enough.
+  const rows = await d.db.all<{ id: string; name: string }>(sql`SELECT u.id AS "id", u.name AS "name" FROM organizations o
+    CROSS JOIN members m ON m.organization_id = o.id CROSS JOIN users u ON u.id = m.user_id
+    WHERE o.id = ${workspaceId} AND ${liveMember()} AND ${and} LIMIT ${MNET_MAX_PEOPLE + 1}`);
+  return rows.sort((x, y) => x.name.localeCompare(y.name) || (x.id < y.id ? -1 : 1));
+}
+const without = (people: People["people"], userId: string) => people.filter((p) => p.id !== userId).slice(0, MNET_MAX_PEOPLE);
 export async function listPeople(d: Deps, headers: Headers, workspaceId: string): Promise<MnetPeople> {
   const { userId, live } = await memberOf(d, headers, workspaceId);
-  const row = (await d.db.all<{ people: string }>(sql`SELECT ${peopleJson(sql`${workspaceId}`, sql`${userId}`)} AS "people" WHERE ${live}`))[0];
-  if (!row) throw denied();
-  return { people: JSON.parse(row.people) as MnetPeople["people"] };
+  return { people: without(await readPeople(d, workspaceId, live), userId) };
+}
+/**
+ * The same list for a device that was just checked. Every op answers it, because the app replaces its whole view with
+ * each answer, so it is kept up to a minute in this isolate; `fresh` (the op `get`) reads it again. It only names people
+ * to choose from: giving access checks the person again.
+ */
+export async function peopleFor(d: Deps, workspaceId: string, exceptUserId: string, fresh: boolean): Promise<MnetPeople["people"]> {
+  let kept = peopleCache.get(d);
+  if (!kept) peopleCache.set(d, (kept = new Map()));
+  const now = d.now().getTime();
+  let held = kept.get(workspaceId);
+  if (fresh || !held || now - held.at >= PEOPLE_FRESH_MS || now < held.at) {
+    if (kept.size >= 100) kept.clear();
+    kept.set(workspaceId, (held = { at: now, people: await readPeople(d, workspaceId, sql`1 = 1`) }));
+  }
+  return without(held.people, exceptUserId);
 }
 
 // --- History ------------------------------------------------------------------------------------------------------
 
-/** The rows of one device: it keeps its history when the same key joins again for the same person. `x` is that device. */
+/** The sessions on one device, over the alias `se`: an index gives them newest first, so a short list reads few rows. */
+export const sessionsOn = (x: string) => sql`se.workspace_id = ${sql.raw(x)}.workspace_id AND se.host_user_id = ${sql.raw(x)}.user_id AND se.host_key = ${sql.raw(x)}.device_key`;
+/** The enrollments of one device: it stays the same device when its key joins again for the same person. `x` is that device. */
 export const sameDevice = (x: string) => sql`SELECT sd.id FROM mnet_enrollments sd WHERE sd.user_id = ${sql.raw(x)}.user_id AND sd.workspace_id = ${sql.raw(x)}.workspace_id AND sd.device_key = ${sql.raw(x)}.device_key`;
 /** One session as JSON, over the alias `se`. A name is never read once its person's account is gone. */
-export const sessionJson = sql`json_object('id', substr(se.id, instr(se.id, '.') + 1), 'viewer', CASE WHEN se.viewer_user_id IS NULL THEN NULL ELSE se.viewer_name END,
+export const sessionJson = sql`json_object('id', se.session_id, 'viewer', CASE WHEN se.viewer_user_id IS NULL THEN NULL ELSE se.viewer_name END,
   'viewerDevice', (SELECT vd.device_name FROM mnet_enrollments vd WHERE vd.id = se.viewer_enrollment_id), 'own', se.viewer_user_id = se.host_user_id,
   'level', se.level, 'unattended', se.unattended, 'startedMs', se.started_at, 'endedMs', se.ended_at, 'endedBy', se.ended_by)`;
 export interface RawSession { id: string; viewer: string | null; viewerDevice: string | null; own: number | null; level: "view" | "control"; unattended: number; startedMs: number; endedMs: number | null; endedBy: MnetEndedBy | null }
-export const FORMER_MEMBER = "Former member";
-
 export async function deviceHistory(d: Deps, headers: Headers, id: string): Promise<{ sessions: MnetSession[] }> {
   const who = await ownerInBrowser(d, headers, id);
   const row = (await d.db.all<{ sessions: string }>(sql`SELECT (SELECT json_group_array(json(hs.j)) FROM (SELECT ${sessionJson} AS j FROM mnet_sessions se
-    WHERE se.host_enrollment_id IN (${sameDevice("h")}) ORDER BY se.started_at DESC, se.id LIMIT 100) hs) AS "sessions"
+    WHERE ${sessionsOn("h")} ORDER BY se.started_at DESC, se.id DESC LIMIT 100) hs) AS "sessions"
     FROM mnet_enrollments h WHERE h.id = ${id} AND ${who.ok}`))[0];
   if (!row) throw denied();
   return { sessions: (JSON.parse(row.sessions) as RawSession[]).map((s) => ({
-    id: s.id, viewer: s.viewer ?? FORMER_MEMBER, viewerDevice: s.viewerDevice ?? "", own: s.own === 1, level: s.level, unattended: s.unattended === 1,
+    id: s.id, viewer: s.viewer ?? MNET_FORMER_MEMBER, viewerDevice: s.viewerDevice ?? "", own: s.own === 1, level: s.level, unattended: s.unattended === 1,
     startedAt: new Date(s.startedMs).toISOString(), endedAt: s.endedMs === null ? null : new Date(s.endedMs).toISOString(), endedBy: s.endedBy,
   })) };
 }
 
-/** Kept 90 days, in the hourly prune (at most `limit` a pass). Also clears names left behind by a deleted account. */
-export async function pruneMnetSessions(d: Deps, limit = 1000): Promise<number> {
-  const cutoff = d.now().getTime() - 90 * 86_400_000;
-  const old = await d.db.all(sql`DELETE FROM mnet_sessions WHERE id IN (SELECT id FROM mnet_sessions WHERE started_at < ${cutoff} ORDER BY started_at LIMIT ${limit}) RETURNING id`);
-  await d.db.run(sql`UPDATE mnet_sessions SET viewer_name = NULL WHERE viewer_user_id IS NULL AND viewer_name IS NOT NULL`);
-  return old.length;
+/**
+ * History and the notifications about it are kept 90 days. The hourly clean-up runs this until it has caught up, in
+ * batches, and at most `batches` of them in one run. It also clears names an account left behind when it was deleted.
+ */
+export async function pruneMnetSessions(d: Deps, batch = 1000, batches = 20): Promise<number> {
+  const cutoff = d.now().getTime() - MNET_HISTORY_DAYS * 86_400_000;
+  let removed = 0;
+  const owners = new Set<string>();
+  for (let i = 0; i < batches; i++) {
+    const old = await d.db.all<{ owner: string }>(sql`DELETE FROM mnet_sessions WHERE id IN (SELECT id FROM mnet_sessions WHERE started_at < ${cutoff} ORDER BY started_at LIMIT ${batch}) RETURNING host_user_id AS "owner"`);
+    removed += old.length;
+    for (const r of old) owners.add(r.owner);
+    if (old.length < batch) break;
+  }
+  for (const ids of chunkIds([...owners])) {
+    await d.db.run(sql`DELETE FROM notifications WHERE ${inIds(sql`user_id`, ids)} AND type = 'security.mnet_opened' AND created_at < ${cutoff}`);
+  }
+  await d.db.run(sql`UPDATE mnet_sessions SET viewer_name = NULL, viewer_enrollment_id = NULL WHERE viewer_user_id IS NULL AND viewer_name IS NOT NULL`);
+  return removed;
 }
 
 /**
@@ -325,7 +358,7 @@ export async function pruneMnetSessions(d: Deps, limit = 1000): Promise<number> 
  */
 export async function mnetExport(d: Deps, userId: string | null, workspaceId: string | null) {
   const inWorkspace = (col: SQL) => (workspaceId === null ? sql`1 = 1` : sql`${col} = ${workspaceId}`);
-  const [policies, devices, grants, history] = await Promise.all([
+  const [policies, devices, grants, history, visits] = await Promise.all([
     workspaceId === null ? [] : d.db.all<Record<string, unknown>>(sql`SELECT workspace_id, always_allowed, fresh, updated_by, updated_at FROM mnet_policies WHERE workspace_id = ${workspaceId}`),
     !userId ? [] : d.db.all<Record<string, unknown>>(sql`SELECT e.id, e.workspace_id, e.device_name, e.platform, e.status, e.created_at, e.removed_at, e.always_copy, e.always_paused
       FROM mnet_enrollments e WHERE e.user_id = ${userId} AND ${inWorkspace(sql`e.workspace_id`)} ORDER BY e.created_at, e.id`),
@@ -334,7 +367,11 @@ export async function mnetExport(d: Deps, userId: string | null, workspaceId: st
     !userId ? [] : d.db.all<Record<string, unknown>>(sql`SELECT se.id, se.workspace_id, se.host_enrollment_id, se.viewer_enrollment_id, se.viewer_user_id,
       CASE WHEN se.viewer_user_id IS NULL THEN NULL ELSE se.viewer_name END AS viewer_name, se.level, se.unattended, se.started_at, se.ended_at, se.ended_by, se.seen_at
       FROM mnet_sessions se WHERE se.host_user_id = ${userId} AND ${inWorkspace(sql`se.workspace_id`)} ORDER BY se.started_at, se.id LIMIT 50000`),
+    // Where they were the one who connected: when, and what they did. Not whose device it was or what it is called now.
+    !userId || workspaceId !== null ? [] : d.db.all<Record<string, unknown>>(sql`SELECT se.workspace_id, se.viewer_enrollment_id AS "from_device_id", se.level, se.started_at, se.ended_at
+      FROM mnet_sessions se WHERE se.viewer_user_id = ${userId} AND se.host_user_id <> ${userId} ORDER BY se.started_at, se.id LIMIT 50000`),
   ]);
-  return { mnet_policies: policies, mnet_devices: devices, mnet_grants: grants, mnet_sessions: history };
+  return { own: { mnet_policies: policies, mnet_devices: devices, mnet_grants: grants, mnet_sessions: history }, visits };
 }
+export { forgetDevices };
 export const mnetWorkspaceQuery = z.object({ workspaceId: mnetWorkspaceId }).strict();

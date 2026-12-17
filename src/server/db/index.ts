@@ -141,19 +141,25 @@ export { INDEX_MIGRATIONS };
  * Runs raw statements as one unit: all of them commit or none does. A D1 batch on Workers, a SQLite transaction on
  * Node. Raw `db.run(sql)` queries must not go through Drizzle's own D1 `batch` (or `runBatch`): it binds values on a
  * prepared statement that raw queries do not have, so any statement with a value throws. They are bound here instead.
+ * Answers each statement's rows (a SELECT or RETURNING; none otherwise), so a caller can know what its own unit did.
  */
-export async function atomically(db: DB, steps: SQL[]): Promise<void> {
-  if (!steps.length) return;
-  const client = (db as unknown as { $client?: { batch?: (s: unknown[]) => Promise<unknown>; prepare(q: string): { bind(...v: unknown[]): unknown }; transaction?: (fn: () => void) => () => void } }).$client;
+export async function atomically(db: DB, steps: SQL[]): Promise<Record<string, unknown>[][]> {
+  if (!steps.length) return [];
+  interface Prepared { bind(...v: unknown[]): unknown; reader: boolean; all(...v: unknown[]): Record<string, unknown>[]; run(...v: unknown[]): unknown }
+  const client = (db as unknown as { $client?: { batch?: (s: unknown[]) => Promise<{ results?: Record<string, unknown>[] }[]>; prepare(q: string): Prepared; transaction?: <T>(fn: () => T) => () => T } }).$client;
+  const dialect = new SQLiteAsyncDialect();
   if (client && typeof client.batch === "function") {
-    const dialect = new SQLiteAsyncDialect();
-    await client.batch(steps.map((s) => { const q = dialect.sqlToQuery(s); return client.prepare(q.sql).bind(...q.params); }));
-    return;
+    const done = await client.batch(steps.map((s) => { const q = dialect.sqlToQuery(s); return client.prepare(q.sql).bind(...q.params); }));
+    return done.map((r) => r?.results ?? []);
   }
   if (client && typeof client.transaction === "function") {
     // better-sqlite3 runs each statement at once (no await), so the whole unit commits or rolls back together.
-    client.transaction(() => { for (const s of steps) void db.run(s); })();
-    return;
+    return client.transaction(() => steps.map((s) => {
+      const q = dialect.sqlToQuery(s), st = client.prepare(q.sql);
+      if (st.reader) return st.all(...q.params);
+      st.run(...q.params);
+      return [];
+    }))();
   }
   throw new Error("Unsupported database client for an atomic write");
 }

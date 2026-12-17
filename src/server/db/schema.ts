@@ -5198,7 +5198,7 @@ export const mnetEnrollments = sqliteTable("mnet_enrollments", {
  /** The device's own copy of its Always allow entries, for display only (JSON, at most 8 KB). It never lets anyone in. */
  alwaysCopy: text("always_copy"),
  alwaysPaused: integer("always_paused").notNull().default(0),
- /** When the owner, or a device of theirs that joined earlier, confirmed this device. Null: a new device nobody has confirmed. */
+ /** When this device was confirmed: by its owner in Multies, by a confirmed device that joined before it, or at joining when its owner had no other. Null: it waits. */
  joinSeenAt: ts("join_seen_at"),
  /** When this device first joined, kept when the same key joins again (created_at is then the newer row's). Null: created_at. */
  joinedAt: ts("joined_at"),
@@ -5206,6 +5206,8 @@ export const mnetEnrollments = sqliteTable("mnet_enrollments", {
  uniqueIndex("mnet_enrollment_active_uq").on(t.workspaceId, t.deviceKey).where(sql`status = 'active'`),
  index("mnet_enrollment_owner_idx").on(t.userId, t.workspaceId),
  index("mnet_enrollment_workspace_idx").on(t.workspaceId, t.status),
+ index("mnet_enrollment_key_idx").on(t.userId, t.workspaceId, t.deviceKey),
+ index("mnet_enrollment_mine_idx").on(t.userId, t.workspaceId).where(sql`status = 'active'`),
 ]);
 
 /**
@@ -5216,11 +5218,13 @@ export const mnetEnrollments = sqliteTable("mnet_enrollments", {
 export const mnetGrants = sqliteTable("mnet_grants", {
  id: text("id").primaryKey(),
  enrollmentId: text("enrollment_id").notNull().references(() => mnetEnrollments.id, { onDelete: "cascade" }),
+ /** The enrollment's workspace, so that "what is shared with me here" is an index lookup. An enrollment never changes workspace. */
+ workspaceId: text("workspace_id").notNull(),
  kind: text("kind", { enum: ["mine", "device", "person", "everyone"] }).notNull(),
  targetId: text("target_id").notNull().default(""),
  level: text("level", { enum: ["see", "view", "control"] }).notNull(),
  createdAt: ts("created_at").notNull(), updatedAt: ts("updated_at").notNull(),
-}, (t) => [uniqueIndex("mnet_grant_target_uq").on(t.enrollmentId, t.kind, t.targetId), index("mnet_grant_target_idx").on(t.targetId, t.kind)]);
+}, (t) => [uniqueIndex("mnet_grant_target_uq").on(t.enrollmentId, t.kind, t.targetId), index("mnet_grant_shared_idx").on(t.kind, t.targetId, t.workspaceId)]);
 
 /** A workspace's Mnet rules. No row: Always allow is allowed, and the team sees nothing of a new device. */
 export const mnetPolicies = sqliteTable("mnet_policies", {
@@ -5233,14 +5237,18 @@ export const mnetPolicies = sqliteTable("mnet_policies", {
 
 /**
  * Who used a device, reported by that device and kept 90 days. Only its owner reads it. The id is the device's
- * enrollment id, a dot and the session id the device chose, so nobody else can take a session id first.
+ * enrollment id, a dot and the session id the device chose, so nobody else can take a session id first. host_key is the
+ * device's key thumbprint: a device keeps its history when it joins again. The enrollment ids are not foreign keys:
+ * enrollments go only with their person or workspace, and so do these rows.
  */
 export const mnetSessions = sqliteTable("mnet_sessions", {
  id: text("id").primaryKey(),
  workspaceId: text("workspace_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
- hostEnrollmentId: text("host_enrollment_id").notNull().references(() => mnetEnrollments.id, { onDelete: "cascade" }),
+ hostEnrollmentId: text("host_enrollment_id").notNull(),
  hostUserId: text("host_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
- viewerEnrollmentId: text("viewer_enrollment_id").references(() => mnetEnrollments.id, { onDelete: "set null" }),
+ hostKey: text("host_key").notNull(),
+ sessionId: text("session_id").notNull(),
+ viewerEnrollmentId: text("viewer_enrollment_id"),
  viewerUserId: text("viewer_user_id").references(() => users.id, { onDelete: "set null" }),
  /** Never shown once viewer_user_id is null (the person deleted their account), and cleared then. */
  viewerName: text("viewer_name"),
@@ -5250,11 +5258,11 @@ export const mnetSessions = sqliteTable("mnet_sessions", {
  endedBy: text("ended_by", { enum: ["viewer", "host", "lost", "permission"] }),
  seenAt: ts("seen_at"),
 }, (t) => [
- index("mnet_session_host_idx").on(t.hostEnrollmentId, t.startedAt),
- index("mnet_session_owner_idx").on(t.hostUserId, t.workspaceId, t.startedAt),
- index("mnet_session_workspace_idx").on(t.workspaceId),
+ index("mnet_session_history_idx").on(t.workspaceId, t.hostUserId, t.hostKey, t.startedAt, t.id),
+ index("mnet_session_report_idx").on(t.hostUserId, t.sessionId),
+ index("mnet_session_unseen_idx").on(t.hostUserId, t.workspaceId, t.startedAt).where(sql`unattended = 1 AND seen_at IS NULL`),
  index("mnet_session_viewer_idx").on(t.viewerUserId),
- index("mnet_session_viewer_device_idx").on(t.viewerEnrollmentId),
+ index("mnet_session_orphan_idx").on(t.id).where(sql`viewer_user_id IS NULL AND viewer_name IS NOT NULL`),
  index("mnet_session_started_idx").on(t.startedAt),
 ]);
 

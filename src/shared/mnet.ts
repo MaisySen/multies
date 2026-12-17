@@ -30,6 +30,8 @@ export const mnetRank = (level: MnetLevel) => MNET_LEVELS.indexOf(level);
 export const MNET_MAX_GRANTS = 50;
 /** History and notices are kept this long. */
 export const MNET_HISTORY_DAYS = 90;
+/** Shown in history and notices in place of a person whose account is gone. */
+export const MNET_FORMER_MEMBER = "Former member";
 /** Nobody can open an iPhone from another device, whatever its grants say. */
 export const mnetCap = (platform: string, level: MnetLevel): MnetLevel => (platform === "ios" && mnetRank(level) > 1 ? "see" : level);
 
@@ -164,7 +166,7 @@ export interface MnetWorkspaceDevice {
   access?: MnetLevel;
   /** The signed-in person's own device: who can use it. */
   sharing?: MnetOwnSharing;
-  /** Own device that joined after another of theirs and that nobody has confirmed yet: when it joined (ISO 8601). */
+  /** Own device that nobody has confirmed yet: when it joined (ISO 8601). */
   unconfirmedSince?: string;
 }
 

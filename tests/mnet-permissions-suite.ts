@@ -4,7 +4,7 @@ import { Client, makeTestApp } from "./helpers";
 import { auditLogs, members, mnetEnrollments, mnetGrants, mnetPolicies, mnetSessions, notifications, users } from "@/server/db/schema";
 import { hash } from "@/server/services/mnet";
 import { endMnetEnrollments } from "@/server/services/mnet-control";
-import { pruneMnetSessions } from "@/server/services/mnet-sharing";
+import { changeGrant, ownerInBrowser, pruneMnetSessions } from "@/server/services/mnet-sharing";
 import type { Deps } from "@/server/context";
 import type { MnetCheckResult, MnetDeviceView, MnetSharing, MnetWorkspaceDevice } from "@/shared/mnet";
 
@@ -102,7 +102,9 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
     afterAll(async () => { await opened?.close(); });
     beforeEach(async () => {
       calls = [];
+      ahead += 61_000; // a new minute for the limits
       await ctx.db.delete(mnetEnrollments);
+      await ctx.db.delete(mnetSessions);
       await ctx.db.delete(mnetPolicies);
       await ctx.db.delete(notifications);
       await ctx.db.run(sql`DELETE FROM api_rate_limits`);
@@ -131,7 +133,7 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect(row).toMatchObject({ mine: false, shared: true, access: "see" });
     });
 
-    it("keeps everything a device had when the same key joins again, and nothing for another person", async () => {
+    it("keeps a device's sharing, place and history when the same key joins again without leaving, and nothing for another person", async () => {
       const { phone, pc } = await twoDevices();
       await grant(bidur, pc, "person", sam.id, "view");
       await grant(bidur, pc, "device", phone, "control");
@@ -256,13 +258,13 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
       const at = Date.now();
       await ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60)
-        INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_dead' || i, ${pc}, 'device', 'enr_dead' || i, 'view', ${at}, ${at} FROM n`);
+        INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_dead' || i, ${pc}, ${ws}, 'device', 'enr_dead' || i, 'view', ${at}, ${at} FROM n`);
       expect((await grant(bidur, pc, "person", sam.id, "view")).status).toBe(200);
       expect(await ctx.db.select().from(mnetGrants).where(eq(mnetGrants.enrollmentId, pc))).toHaveLength(2);
       const m = (await ctx.db.select().from(members).where(eq(members.userId, bidur.id)).get())!;
       await ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 48)
         INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at) SELECT 'enr_own' || i, ${bidur.id}, ${ws}, ${m.id}, 'own' || i, 'Own ' || i, 'linux', 'active', ${at} FROM n`);
-      await ctx.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_' || id, ${pc}, 'device', id, 'view', ${at}, ${at} FROM mnet_enrollments WHERE id LIKE 'enr_own%'`);
+      await ctx.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_' || id, ${pc}, ${ws}, 'device', id, 'view', ${at}, ${at} FROM mnet_enrollments WHERE id LIKE 'enr_own%'`);
       const full = await grant(bidur, pc, "person", maya.id, "view");
       expect(full.status).toBe(409);
       expect(full.body.error.code).toBe("mnet_limit");
@@ -522,8 +524,8 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
     it("stops a device that reports without end", async () => {
       const { phone, pc } = await twoDevices();
       const at = ctx.deps.now().getTime() - 60_000;
-      await ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120) INSERT INTO mnet_sessions (id, workspace_id, host_enrollment_id, host_user_id, level, unattended, started_at)
-        SELECT ${pc} || '.f' || i, ${ws}, ${pc}, ${bidur.id}, 'view', 0, ${at} FROM n`);
+      await ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120) INSERT INTO mnet_sessions (id, workspace_id, host_enrollment_id, host_user_id, host_key, session_id, level, unattended, started_at)
+        SELECT ${pc} || '.f' || i, ${ws}, ${pc}, ${bidur.id}, ${await hash("Bidur's PC")}, 'f' || i, 'view', 0, ${at} FROM n`);
       expect((await device(pc, "session_start", { sessionId: "more", viewerEnrollmentId: phone, level: "view", unattended: true })).status).toBe(429);
       expect((await device(pc, "session_start", { sessionId: "f1", viewerEnrollmentId: phone, level: "view", unattended: true })).status).toBe(200); // known already
       const view = (await device(pc, "get")).body;
@@ -535,12 +537,14 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       const { pc } = await twoDevices();
       const samPhone = await enroll(sam, "Sam's phone");
       await device(pc, "session_start", { sessionId: "old", viewerEnrollmentId: samPhone, level: "view", unattended: true });
-      ahead += 89 * DAY;
+      const age = (days: number) => ctx.db.run(sql`UPDATE mnet_sessions SET started_at = ${ctx.deps.now().getTime() - days * DAY} WHERE session_id = 'old'`);
+      await age(89);
       expect(await pruneMnetSessions(ctx.deps)).toBe(0);
       await device(pc, "session_start", { sessionId: "new", viewerEnrollmentId: samPhone, level: "view", unattended: true });
-      ahead += 2 * DAY;
+      await age(91);
+      await ctx.db.run(sql`UPDATE notifications SET created_at = ${ctx.deps.now().getTime() - 91 * DAY} WHERE type = 'security.mnet_opened' AND id = (SELECT MIN(id) FROM notifications WHERE type = 'security.mnet_opened')`);
       expect(await pruneMnetSessions(ctx.deps)).toBe(1);
-      ahead -= 91 * DAY;
+      expect(await ctx.db.select().from(notifications).where(eq(notifications.type, "security.mnet_opened"))).toHaveLength(1);
       const left = await ctx.db.select().from(mnetSessions);
       expect(left.map((s) => s.id)).toEqual([`${pc}.new`]);
       // What the foreign key leaves when the account is deleted: the name is not read, and the next prune clears it.
@@ -553,7 +557,7 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
 
     // --- New devices ---------------------------------------------------------------------------------------------
 
-    it("tells a new device little until an older one or Multies confirms it", async () => {
+    it("keeps history, notices and the other devices' keys from a new device until a confirmed older one, or Multies, confirms it", async () => {
       const phone = await enroll(bidur, "Bidur's Galaxy S23");
       expect((await device(phone, "get")).body).toMatchObject({ history: [], notices: [] }); // the first device waits for nobody
       const added = await enroll(bidur, "Pixel 7");
@@ -588,7 +592,7 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       ] as [string, string[], string[]][]) {
         expect((await device(who, "seen", { sessions, joins })).status, JSON.stringify([who, sessions, joins])).toBe(403);
       }
-      expect([await unseen(first), await unseen(second), await unseen(samPhone)]).toEqual([true, true, true]);
+      expect([await unseen(first), await unseen(second), await unseen(samPhone)]).toEqual([true, true, false]); // Sam's only device waits for nobody
       expect((await device(phone, "get")).body.notices).toHaveLength(3);
       for (const [who, target] of [[first, phone], [first, first], [first, second], [second, first], [samPhone, first], [first, samPhone], [phone, samPhone], [phone, phone], [phone, "enr_nothing"]]) {
         expect((await device(who, "remove", { enrollmentId2: target })).status, `${who} removes ${target}`).toBe(403);
@@ -608,13 +612,201 @@ export function permissionSuite(engine: string, open: () => Promise<{ db?: Deps[
       expect((await device(second, "get")).status).toBe(403);
     });
 
+    it("keeps a new device waiting when the older one leaves, and knows the owner's own phone when it returns", async () => {
+      const phone = await enroll(bidur, "Bidur's phone", { key: "phone-key" });
+      const intruder = await enroll(bidur, "Pixel 7");
+      const flagged = async () => (await listed(bidur)).filter((x) => x.unconfirmedSince).map((x) => x.id);
+      expect(await flagged()).toEqual([intruder]);
+      // The phone leaves. Nobody confirmed the other one, so it still waits, now as the only device.
+      expect((await service<{ removed: number }>("left", { enrollmentIds: [phone] })).body.removed).toBe(1);
+      expect((await device(intruder, "get")).body).not.toHaveProperty("history");
+      expect(await flagged()).toEqual([intruder]);
+      // The phone returns with its key: it was confirmed, so it is, and it keeps its place before the other.
+      const back = await enroll(bidur, "Bidur's phone", { key: "phone-key" });
+      expect((await device(back, "get")).body.notices).toEqual([expect.objectContaining({ kind: "joined", id: intruder })]);
+      expect(await flagged()).toEqual([intruder]);
+      expect((await device(intruder, "seen", { sessions: [], joins: [back] })).status).toBe(403);
+      expect((await device(intruder, "remove", { enrollmentId2: back })).status).toBe(403);
+      expect((await device(back, "remove", { enrollmentId2: intruder })).status).toBe(200);
+    });
+
+    it("never leaves anyone stuck: the owner can always confirm in Multies, also the only device", async () => {
+      const phone = await enroll(bidur, "Bidur's phone");
+      const second = await enroll(bidur, "Second");
+      await bidur.c.call("DELETE", `/api/mnet/enrollments/${phone}`);
+      const third = await enroll(bidur, "Third"); // another device is there, though it waits itself
+      for (const id of [second, third]) expect((await device(id, "get")).body).not.toHaveProperty("history");
+      expect((await device(second, "seen", { sessions: [], joins: [third] })).status).toBe(403);
+      for (const id of [second, third]) {
+        expect((await bidur.c.post(`/api/mnet/enrollments/${id}/confirm`)).status).toBe(200);
+        expect((await device(id, "get")).body).toHaveProperty("history");
+      }
+      expect((await device(second, "get")).body.notices).toEqual([]);
+      // With no other device there, a new one waits for nobody.
+      for (const id of [second, third]) await bidur.c.call("DELETE", `/api/mnet/enrollments/${id}`);
+      expect((await device(await enroll(bidur, "Fresh start"), "get")).body).toHaveProperty("history");
+    });
+
+    it("makes a device its owner removed wait again when it returns, though it was confirmed once", async () => {
+      const { pc } = await twoDevices();
+      await bidur.c.call("DELETE", `/api/mnet/enrollments/${pc}`);
+      const again = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      expect(await unseen(again)).toBe(true);
+      expect((await device(again, "get")).body).not.toHaveProperty("history");
+    });
+
+    it("lets a waiting device raise one notice a day for its owner, and keeps all its sessions in the history", async () => {
+      const phone = await enroll(bidur, "Bidur's phone");
+      const waiting = await enroll(bidur, "Pixel 7");
+      const samPhone = await enroll(sam, "Sam's phone");
+      await ctx.db.delete(notifications);
+      for (let i = 0; i < 4; i++) await device(waiting, "session_start", { sessionId: `w${i}`, viewerEnrollmentId: samPhone, level: "view", unattended: true });
+      expect(await ctx.db.select().from(notifications)).toHaveLength(1);
+      expect((await device(phone, "get")).body.notices!.filter((n) => n.kind === "opened")).toHaveLength(1);
+      expect(await ctx.db.select().from(mnetSessions)).toHaveLength(4);
+      ahead += DAY + 1000;
+      await device(waiting, "session_start", { sessionId: "next day", viewerEnrollmentId: samPhone, level: "view", unattended: true }); // not a valid id
+      await device(waiting, "session_start", { sessionId: "nextday", viewerEnrollmentId: samPhone, level: "view", unattended: true });
+      expect(await ctx.db.select().from(notifications)).toHaveLength(2);
+    });
+
+    // --- Limits for the shared database ---------------------------------------------------------------------------
+
+    it("caps sessions a day for one person and for one workspace", async () => {
+      const viewer = await enroll(sam, "Sam's phone");
+      const { phone, pc } = await twoDevices();
+      const start = (host: string, sessionId: string) => device(host, "session_start", { sessionId, viewerEnrollmentId: viewer, level: "view", unattended: false });
+      const fill = (who: string, hits: number) => ctx.db.run(sql`UPDATE api_rate_limits SET hits = ${hits} WHERE key = ${`mnet-sessions:${who}`}`);
+      expect((await start(pc, "one")).status).toBe(200);
+      await fill(`${ws}:${bidur.id}`, 499);
+      expect((await start(pc, "two")).status).toBe(200);
+      for (const host of [pc, phone]) {
+        const over = await start(host, "three");
+        expect(over.status).toBe(429);
+        expect(over.body.error!.code).toBe("mnet_capacity");
+      }
+      expect((await start(pc, "two")).status).toBe(200); // the same report again is still fine
+      expect((await device(pc, "session_end", { sessionId: "two", endedBy: "viewer" })).body.history![0]).toMatchObject({ id: "two", endedBy: "viewer" });
+      await fill(`${ws}:${bidur.id}`, 1);
+      await fill(ws, 5000);
+      expect((await start(pc, "four")).status).toBe(429);
+      ahead += DAY + 1000;
+      expect((await start(pc, "four")).status).toBe(200);
+    });
+
+    it("the clean-up goes on until it has caught up, within a limit for one run", async () => {
+      const { pc } = await twoDevices();
+      const old = ctx.deps.now().getTime() - 91 * DAY;
+      const add = (n: number) => ctx.db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${n}) INSERT INTO mnet_sessions (id, workspace_id, host_enrollment_id, host_user_id, host_key, session_id, level, unattended, started_at)
+        SELECT ${pc} || '.o' || i, ${ws}, ${pc}, ${bidur.id}, 'k', 'o' || i, 'view', 0, ${old} FROM n`);
+      await add(2500);
+      expect(await pruneMnetSessions(ctx.deps)).toBe(2500);
+      expect(await ctx.db.select().from(mnetSessions)).toHaveLength(0);
+      await add(50);
+      expect(await pruneMnetSessions(ctx.deps, 10, 3)).toBe(30);
+      expect(await pruneMnetSessions(ctx.deps, 10, 3)).toBe(20);
+    });
+
+    it("gives one workspace's devices at most their share, so the others' go on", async () => {
+      const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      const other = await enroll(stranger, "Elsewhere PC", { workspaceId: strangerWs });
+      let refused = 0;
+      for (let i = 0; i < 130; i++) if ((await device(pc, "get")).status === 429) refused++;
+      expect(refused).toBe(10);
+      expect((await device(other, "get")).status).toBe(200);
+      expect((await check(pc)).allowed).toBe(true);
+    });
+
+    // --- Damaged or odd rows ---------------------------------------------------------------------------------------
+
+    it("passes on no grant with an unknown kind or level", async () => {
+      const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      const at = ctx.deps.now().getTime();
+      for (const [i, kind, level] of [[1, "everyone", "full"], [2, "team", "view"]] as const) {
+        await ctx.db.run(sql`INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) VALUES (${`mgr_odd${i}`}, ${pc}, ${ws}, ${kind}, '', ${level}, ${at}, ${at})`);
+      }
+      expect(pairs((await check(pc)).sharing)).toEqual(["mine::control"]);
+      expect((await device(pc, "get")).body.grants).toHaveLength(1);
+      expect((await listed(sam)).map((x) => x.id)).not.toContain(pc);
+    });
+
+    it("reads around damaged entries in an Always allow copy, and never fails anyone else's check", async () => {
+      const { phone, pc } = await twoDevices();
+      const good = { kind: "device", id: phone, level: "view", until: null };
+      for (const copy of ['["x"]', '[1, null, [2]]', '"text"', '{"a":1}', JSON.stringify([{ ...good, level: "full" }]), JSON.stringify([{ ...good, until: "soon" }]), JSON.stringify([{ kind: "device" }])]) {
+        await ctx.db.run(sql`UPDATE mnet_enrollments SET always_copy = ${copy} WHERE id = ${pc}`);
+        const r = await service<{ results: MnetCheckResult[] }>("check", { enrollmentIds: [pc, phone] });
+        expect(r.status, copy).toBe(200);
+        expect(r.body.results.map((x) => x.sharing!.always), copy).toEqual([[], []]);
+      }
+      await ctx.db.run(sql`UPDATE mnet_enrollments SET always_copy = ${JSON.stringify(["x", good, 7])} WHERE id = ${pc}`);
+      expect((await check(pc)).sharing!.always).toEqual([good]);
+      expect((await listed(bidur)).find((x) => x.id === pc)!.sharing!.always).toHaveLength(1);
+    });
+
+    it("does not give access back when the previous release joins the same key again after a roll back", async () => {
+      const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      await grant(bidur, pc, "mine", "", "none");
+      await grant(bidur, pc, "person", sam.id, "view");
+      const before = (await check(pc)).sharing!;
+      const row = (await ctx.db.select().from(mnetEnrollments).where(eq(mnetEnrollments.id, pc)).get())!;
+      const at = ctx.deps.now().getTime();
+      // What release 09524085 writes: the row retired, a new one without the new columns.
+      await ctx.db.run(sql`UPDATE mnet_enrollments SET status = 'removed', removed_at = ${at}, removed_by = 'replaced' WHERE id = ${pc}`);
+      await ctx.db.run(sql`INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at)
+        VALUES ('enr_rolledback', ${row.userId}, ${ws}, ${row.membershipId}, ${row.deviceKey}, ${row.deviceName}, 'windows', 'active', ${at})`);
+      const after = (await check("enr_rolledback")).sharing!;
+      expect(pairs(after)).toEqual([`person:${sam.id}:view`]); // its own choices, moved
+      expect(after.rev).toBeGreaterThan(before.rev);
+      expect(await unseen("enr_rolledback")).toBe(false);
+      expect((await check("enr_rolledback")).sharing!.rev).toBe(after.rev); // settled, not done again every minute
+    });
+
+    it("deletes the grants of a device that is removed, leaves or ends with its owner's membership", async () => {
+      const rows = async (id: string) => (await ctx.db.select().from(mnetGrants).where(eq(mnetGrants.enrollmentId, id))).length;
+      const ends: [string, (id: string) => Promise<unknown>][] = [
+        ["removed by its owner", (id) => bidur.c.call("DELETE", `/api/mnet/enrollments/${id}`)], ["removed by an admin", (id) => maya.c.call("DELETE", `/api/mnet/enrollments/${id}`)],
+        ["left", (id) => service("left", { enrollmentIds: [id] })], ["owner left", () => endMnetEnrollments(ctx.deps, { userId: bidur.id, workspaceId: ws }, "member_removed")],
+      ];
+      for (const [how, end] of ends) {
+        const id = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+        expect((await grant(bidur, id, "person", sam.id, "view")).status).toBe(200);
+        expect(await rows(id)).toBe(2);
+        await end(id);
+        expect(await rows(id), how).toBe(0);
+      }
+    });
+
+    it("accepts a change that a newer one replaced at once, and records both", async () => {
+      const pc = await enroll(bidur, "Bidur's PC", { platform: "windows" });
+      const who = await ownerInBrowser(ctx.deps, new Headers({ cookie: bidur.c.cookie, host: "localhost" }), pc);
+      const logged = async () => (await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.action, "mnet.grant_changed"), eq(auditLogs.targetId, pc)))).length;
+      // Right after this change is written, before its answer is read, another tab sets Control.
+      let armed = true;
+      const db = new Proxy(ctx.db, { get(t, k) {
+        const real = Reflect.get(t, k) as unknown;
+        if (k !== "all") return real;
+        return async (q: never) => {
+          if (armed && (await ctx.db.select().from(mnetGrants).where(and(eq(mnetGrants.enrollmentId, pc), eq(mnetGrants.level, "view")))).length) {
+            armed = false;
+            await changeGrant(ctx.deps, who, { kind: "person", targetId: sam.id, level: "control" });
+          }
+          return (real as (q: never) => unknown).call(t, q);
+        };
+      } });
+      const r = await changeGrant({ ...ctx.deps, db } as never, who, { kind: "person", targetId: sam.id, level: "view" });
+      expect(armed).toBe(false);
+      expect(pairs(r)).toEqual(["mine::control", `person:${sam.id}:control`]); // the answer is what counts now
+      expect(await logged()).toBe(2);
+    });
+
     // --- The service route ---------------------------------------------------------------------------------------
 
     it("refuses a malformed op, and acts for nobody without the secret", async () => {
       const { pc } = await twoDevices();
       for (const bad of [{ op: "get" }, { enrollmentId: pc }, { enrollmentId: pc, op: "unknown" }, { enrollmentId: pc, op: "get", extra: 1 }, { enrollmentId: "../x", op: "get" },
         { enrollmentId: pc, op: "session_end", sessionId: "x", endedBy: "me" }, { enrollmentId: pc, op: "session_start", sessionId: "bad id", viewerEnrollmentId: pc, level: "view", unattended: true },
-        { enrollmentId: pc, op: "seen", sessions: Array.from({ length: 101 }, (_, i) => `s${i}`), joins: [] }]) {
+        { enrollmentId: pc, op: "seen", sessions: Array.from({ length: 201 }, (_, i) => `s${i}`), joins: [] }]) {
         expect((await service("device", bad)).status, JSON.stringify(bad).slice(0, 100)).toBe(400);
       }
       const bare = await ctx.app.request("/api/mnet/service/device", { method: "POST", headers: { host: "localhost", "content-type": "application/json", cookie: bidur.c.cookie }, body: JSON.stringify({ enrollmentId: pc, op: "get" }) });

@@ -41,7 +41,7 @@ describe("Mnet migrations on top of the live release", () => {
     const add = statements.filter((s) => /^ALTER TABLE mnet_enrollments ADD COLUMN \w+ (text|integer)( NOT NULL DEFAULT \d)?;$/.test(s) || /^CREATE (TABLE|INDEX|UNIQUE INDEX) mnet_/.test(s));
     expect(statements.filter((s) => !add.includes(s))).toEqual([
       "UPDATE mnet_enrollments SET join_seen_at = created_at;",
-      "INSERT INTO mnet_grants (id, enrollment_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_' || lower(hex(randomblob(8))), id, 'mine', '', 'control', created_at, created_at FROM mnet_enrollments WHERE status = 'active';",
+      "INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at) SELECT 'mgr_' || lower(hex(randomblob(8))), id, workspace_id, 'mine', '', 'control', created_at, created_at FROM mnet_enrollments WHERE status = 'active';",
     ]);
   });
 

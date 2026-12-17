@@ -363,7 +363,7 @@ export function WorkspaceSettings({ policy, error, workspaceName, onRetry, onSav
         <h2 id={headingId} className="flex items-center gap-2 px-4 py-3 text-[14px] font-semibold"><IconSettings className="h-[18px] w-[18px]" aria-hidden />Workspace settings</h2>
         {policy ? (
           <>
-            {row("Allow 'Always allow' in this workspace", policy.alwaysAllowed ? "Owners can let someone connect when nobody is there." : "Off. Someone at the device taps Allow each time.",
+            {row("Allow 'Always allow' in this workspace", policy.alwaysAllowed ? "Each device's owner can let someone connect when nobody is there." : "Off. Someone at the device taps Allow each time.",
               <Switch checked={policy.alwaysAllowed} disabled={saving} label="Allow 'Always allow' in this workspace" onChange={(on) => { if (on) onSave({ ...policy, alwaysAllowed: true }); else setAsking(true); }} />)}
             {row("New devices", policy.fresh === "see" ? "The team sees a new device in their list. They can't open it." : "The team sees nothing until the owner shares it.",
               <div role="group" aria-label="What the team sees of new devices" className="grid grid-cols-2 gap-0.5 rounded-xl bg-fill p-0.5 max-sm:w-full">

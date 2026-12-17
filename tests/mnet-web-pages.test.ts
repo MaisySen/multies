@@ -230,7 +230,7 @@ describe("who can use a device", () => {
     const settings = (policy?: { alwaysAllowed: boolean; fresh: "none" | "see" }, error?: unknown) => html(createElement(WorkspaceSettings, { policy, error, workspaceName: "Fintex", onRetry: nothing, onSave: nothing, saving: false }));
     const on = settings({ alwaysAllowed: true, fresh: "none" });
     expect(on).toMatch(/role="switch" aria-checked="true"/);
-    expect(text(on)).toContain("Owners can let someone connect when nobody is there.");
+    expect(text(on)).toContain("Each device's owner can let someone connect when nobody is there.");
     expect(text(on)).toContain("The team sees nothing until the owner shares it.");
     expect(text(settings({ alwaysAllowed: false, fresh: "see" }))).toContain("Off. Someone at the device taps Allow each time.");
     expect(settings()).toContain('aria-label="Loading workspace settings"');
