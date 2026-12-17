@@ -211,7 +211,11 @@ own sharing.
   confirmed device that joined before it, or by the owner in Multies ("It was me"),
   which always works, also while Mnet is turned off for the workspace.
 - It waits for nobody when its owner has no other active device in that workspace as it
-  joins.
+  joins. This is decided: the first device of a person in a workspace is trusted at once.
+  So whatever device joins first, with an add code or an approval, is the trusted one,
+  and the owner's next device waits for it. An add code that leaks before the owner's
+  first device joins makes the intruder that device. The owner is told, as for every new
+  device, and can remove it on the Devices page.
 - The same key coming back, after leaving by itself or joining again, is the same
   device: confirmed or not as it was, in its old place among the owner's devices. One
   that a person removed starts anew.
@@ -300,7 +304,9 @@ time is over are dropped. `session_level` and `session_end` for a session the de
 did not report change nothing and answer 200, so a retry is always safe. The viewer of a
 `session_start` may have been removed or have left since, up to 90 days ago, so that a
 visit which ended that way is not missing from the history. It must have been in the same
-workspace.
+workspace. This is decided: a late report may name a former member, in the owner's
+history and notices. Only the device that was used reports, through its own enrollment,
+so only a device of the owner can name anyone in the owner's history.
 
 The view is `{device, grants, people, devices, policy, alwaysStop, history,
 notices}`. Multies knows a device's key only as `deviceKey`, the SHA-256 of it, so
