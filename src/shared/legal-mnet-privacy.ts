@@ -132,7 +132,7 @@ export const MNET_PRIVACY: LegalDoc = {
         "The Mnet service's saved copy in Multies: Multies keeps the newest five copies and one from each of the last seven days, so that the service can recover from a fault. Older copies are deleted as new ones are saved.",
         "Service records: written to Render's logs, which Render keeps for a time set by its own service. We do not set that time. The copy on the service's own disk is lost whenever the service restarts.",
         "Multies' record of each device added through Multies (its name, type, key fingerprint, who added it, and when it joined and was removed): for as long as your Multies account and the workspace exist. Deleting either deletes it.",
-        "Sharing choices: until you change them. They are deleted when the device, or the person they name, is removed.",
+        "Sharing choices: until you change them. They are deleted when the device is removed, or when the person they name leaves the workspace. When a device signs out, its own choices are kept in case it is added again, until you leave the workspace.",
         "History, and the notifications about it: 90 days, then deleted. When someone deletes their Multies account, their name is removed from other people's history.",
         "Screen pictures, taps and chat messages: only in the memory of the two devices, never saved.",
         "Emails to us: until we delete them. There is no automatic deletion schedule.",
