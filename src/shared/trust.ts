@@ -56,10 +56,11 @@ export const BACKUPS: TrustFact[] = [
   { label: "Restores", value: "Our restore runbook loads a backup into a new database and checks it before anything touches production." },
 ];
 
-// Source: docs/auth.md (tenant section), src/server/auth/session.ts, src/server/services/developer/api-keys.ts.
+// Source: docs/auth.md (two-step and tenant sections), src/server/auth/session.ts, src/server/services/developer/api-keys.ts,
+// src/shared/plan-features.ts (enforced_mfa is an Enterprise feature).
 export const SIGN_IN: TrustFact[] = [
   { label: "People", value: "Sign in with passkeys you add in Settings, Account and security, using your face, fingerprint or device PIN. Our sign in provider also supports password (at least 12 characters, with dictionary and personal data checks), one time email codes, Google, Apple and GitHub." },
-  { label: "Two factor", value: "Authenticator app, security keys, email codes and recovery codes. Once you enrol a factor, every sign in asks for it." },
+  { label: "Two factor", value: "Authenticator app, security keys, email codes and recovery codes at our sign in provider. A passkey sign in checks your face, fingerprint or device PIN, so it asks for no second code. Workspaces on the Enterprise plan can require two-step sign in or passkeys for their people." },
   { label: "Protection", value: "Brute force lockout and suspicious IP throttling at the identity provider, plus rate limits and a sign in lockout in Multies." },
   { label: "Sessions", value: "An HttpOnly, Secure, SameSite=Lax cookie. Sign out on one device or all of them from Account and security." },
   { label: "Agents and scripts", value: "Personal API keys (full or read only) and MCP tokens. Agents never use a person's password." },

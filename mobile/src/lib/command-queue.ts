@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import type { KV } from "./kv";
 import { ApiError } from "@/api/errors";
+import { isMfaRequired } from "./auth-keep";
 import { isTempId, tempId } from "./pending";
 import type { Api } from "@/api/endpoints";
 import type { TaskCreate, TaskPatch } from "@/api/types";
@@ -50,9 +51,13 @@ function dependsOn(c: Command, temp: string): boolean {
   return (c.kind === "task.update" || c.kind === "task.delete") ? c.taskId === temp : c.kind === "task.create" && c.input.parentId === temp;
 }
 
-/** A definite refusal (the command can never succeed) versus a reason to try again later. */
+/**
+ * A definite refusal (the command can never succeed) versus a reason to try again later. Login fix (part 5): 403
+ * mfa_required is "later": the workspace wants two step sign in first, and the change goes through once that's done.
+ */
 export function isRejection(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
+  if (isMfaRequired(err)) return false;
   if (err.status === 0 || err.status === 401 || err.status === 408 || err.status === 429 || err.status >= 500) return false;
   return err.status >= 400;
 }

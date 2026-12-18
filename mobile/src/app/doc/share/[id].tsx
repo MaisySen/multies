@@ -4,6 +4,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { Button, EmptyState, IconButton, Loading, Segmented } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { useSession } from "@/lib/session";
 import { success, warning } from "@/lib/haptics";
 import { DEFAULT_EXPIRY, EXPIRY_CHOICES, linkLine, noAccess, type Expiry, type ShareLink } from "@/lib/docs";
@@ -14,7 +15,7 @@ import { colors, radius, space } from "@/theme";
  * M1: a read only link to a doc (R26), as on the web's Share sheet: anyone with the link reads the doc without signing in,
  * comments stay private. Make a link, copy it (the full link shows once), and turn links off.
  */
-export default function DocShare() {
+function DocShare() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const { me } = useSession();
@@ -103,3 +104,6 @@ const st = StyleSheet.create({
   linkRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, minHeight: 56 },
   sepTop: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
 });
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(DocShare);

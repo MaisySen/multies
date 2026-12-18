@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { KV } from "./kv";
 import type { MessagePage, MessageSummary, ThreadView } from "@/api/types";
 import { ApiError } from "@/api/errors";
+import { isMfaRequired } from "./auth-keep";
 
 /** How many list pages and threads to keep for reading offline. */
 export const CACHE_LIMITS = { lists: 12, threads: 60, tasks: 60 };
@@ -43,6 +44,9 @@ export async function cached<T>(store: KV, key: string, fetcher: () => Promise<T
         await store.remove(key).catch(() => {});
       }
     }
+    // Login fix (part 5): a workspace asking for two step sign in is not "no longer shared". The saved copy stays for
+    // after the check, and isn't shown instead of it either: the error goes up and the check screen takes over.
+    if (isMfaRequired(err)) throw err;
     // PRIV1b (P53): gone or no longer shared with this person, so the saved copy goes too.
     if (err instanceof ApiError && (err.status === 403 || err.status === 404)) await store.remove(key).catch(() => {});
     throw err;

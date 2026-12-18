@@ -41,7 +41,9 @@ export function idpPlugins(deps: Pick<Deps, "config" | "db" | "now">, activeAppr
   const c = idpProviderConfig(deps.config);
   if (!c) return [];
   const captureMfa = usesOperatorIdpMfa(deps);
-  if (!captureMfa && !activeApproval) return [genericOAuth({ config: [c] })];
+  // The provider's two-step claim (amr) is saved for every web sign in, not only where the console uses the provider's
+  // two-step: the workspace wall and Account and security read it (auth0-mfa.ts). The subject is profile.sub either
+  // way, as Better Auth's own OIDC default, so accounts resolve exactly as before.
   return [
     genericOAuth({
       config: [{

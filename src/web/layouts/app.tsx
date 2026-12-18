@@ -1,7 +1,7 @@
 import { setDisplayLocale } from "@/web/lib/date-input";
 import { badgeCount } from "@/web/lib/format-count";
 import { pageFrameClass, pageWidth } from "@/web/lib/page-width"; // R75: page widths next to the sidebar
-import { Suspense, useEffect, useRef, useState, type ReactElement } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HostSlot, useStableHost } from "./stable-host"; // R100: the page survives the 1024 px layout switch
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -34,7 +34,7 @@ const MoreSheet = lazyPage(() => import("@/web/components/nav-p2-r121"), "MoreSh
 const DesktopShellPanels = lazyPage(() => import("./desktop-shell-r79"), "DesktopShellPanels", { quiet: true });
 import { Menu, MenuItem, MenuLabel } from "@/web/components/ui/menu";
 import { useWhatsNew } from "@/web/lib/whats-new"; // R53 (MB-133)
-import { pickAnnouncement, useConfig, useMe, useWorkspaces } from "@/web/lib/queries";
+import { pickAnnouncement, qk, useConfig, useMe, useWorkspaces } from "@/web/lib/queries";
 import { useDemoSeedCatchUp } from "@/web/lib/demo";
 import type { Me } from "@/web/lib/types";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -54,6 +54,7 @@ import { workspaceTabs } from "@/web/lib/workspace-tabs-r58"; // R58 (MB-245)
 const PendingInviteBanner = lazyPage(() => import("@/web/components/pending-invite-banner-r39"), "PendingInviteBanner", { quiet: true }); // R39 (MB-202)
 const PrivateInboxNotice = lazyPage(() => import("@/web/components/mailbox-privacy-priv1a"), "PrivateInboxNotice", { quiet: true }); // PRIV1a (MB-366)
 const JoinInvitePrompt = lazyPage(() => import("@/web/components/join-invite-prompt-r41"), "JoinInvitePrompt"); // R41 (MB-221)
+
 import { api } from "@/web/lib/api";
 import { toastError } from "@/web/lib/toast-lazy";
 import { endCallForAccountChange } from "@/web/lib/call-session-meet";
@@ -61,6 +62,7 @@ import { endCallForAccountChange } from "@/web/lib/call-session-meet";
 /** Wave 3 review Y5: the tab's call ends (and the server hears the person left) before the account or workspace changes. */
 const leaveCallForAccountChange = () => endCallForAccountChange((id) => api.post(`/chat/calls/${id}/left`, {}));
 import { ONE_INBOX_PATH, useOneInboxCount } from "@/web/lib/one-inbox-td6"; // TD6
+import { watchMfaRequired } from "@/web/lib/mfa-watch"; // MPLAT-23
 import { clearMeCache, isSignedOut } from "@/web/lib/me-cache"; // R40 (MB-200)
 import { ReconnectingPill, ReconnectScreen } from "@/web/components/reconnecting-r40"; // R40 (MB-200)
 import { LoadErrorStrip } from "@/web/components/load-error-t1g"; // T1G (T1-8)
@@ -73,6 +75,8 @@ import { useCollapsingTitle } from "@/web/lib/large-title";
 import { badgeTotal, mailBadgeCount, useCounts, useTitleCount } from "@/web/lib/counts"; // R34: one counts query for every badge
 import { useOpenReportCount } from "@/web/lib/open-report-count"; // R35 (R45: its own module, not the moderation page)
 import { lazyPage } from "@/web/components/lazy-page";
+import type { TwoStepGateProps } from "@/web/components/two-step-gate";
+import { Spinner } from "@/web/components/ui/spinner";
 import { setLayoutUser, sidebarHiddenOn, useLayout } from "@/web/lib/layout-prefs"; // R79
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { Breadcrumbs, ContextSidebar, CreateMenu, IconRail, MOD, SearchEntry, ViewMenu, useSidebarShortcut, type NavCounts } from "./shell"; // R79
@@ -152,11 +156,13 @@ const visibleFocusables = (root: HTMLElement | null) =>
 
 export function AppLayout() {
   const me = useMe();
+  // MPLAT-23: while /me says blocked, every other API answers 403 mfa_required, so the shell's own reads wait until
+  // it doesn't (each query below is enabled again then, and starts by itself).
+  const blocked = !!me.data?.mfa?.blocked;
+  const live = !!me.data?.organization && !blocked;
   const [skipInvite, setSkipInvite] = useState(false); // R41: "Set up my own workspace instead"
   const [mfaNoticeDismissed, setMfaNoticeDismissed] = useState(false); // MPLAT-23
   const [ssoSigningOut, setSsoSigningOut] = useState(false);
-  const [mfaAction, setMfaAction] = useState<"stepup" | "signout" | null>(null);
-  const [mfaError, setMfaError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const signingOutRef = useRef(false);
   // R33: stored list copies are keyed by this person and workspace; set during render so lists started now see it.
@@ -165,12 +171,15 @@ export function AppLayout() {
   setNavModel(!!config.data?.navP2); // R121: P2 navigation (NAV_P2_R121); set during render so the rail and titles agree
   // R123: Sites shows in Docs only once the workspace has a site (one small read when opening Docs/Sites).
   const loc = useLocation();
+  // Account and security stays open while blocked (to set a method up there); every other page shows the wall.
+  const onAccountPage = loc.pathname.startsWith("/app/settings/account") || loc.pathname.startsWith("/app/settings/security");
+  const wallUp = blocked && !onAccountPage;
   const [drawer, setDrawer] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
   const [sitesRequested, setSitesRequested] = useState(false);
   const inDocsOrSites = loc.pathname.startsWith("/app/docs") || loc.pathname.startsWith("/app/sites");
-  const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites && !!me.data?.organization && (inDocsOrSites || sitesRequested || drawer), staleTime: 600_000, refetchOnWindowFocus: false, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
+  const sitesUse = useQuery({ queryKey: ["sites", "in-use"], enabled: !!config.data?.sites && live && (inDocsOrSites || sitesRequested || drawer), staleTime: 600_000, refetchOnWindowFocus: false, retry: false, queryFn: () => api.get<{ inUse: boolean; canStart: boolean; canEdit?: boolean }>("/sites/in-use") });
   useDemoSeedCatchUp(!!me.data?.organization?.isDemo);
   useAnnounceWorkspace(me.data?.organization); // R58 (MB-245): other tabs learn which workspace is open
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
@@ -300,7 +309,7 @@ export function AppLayout() {
   const sidebarHost = useStableHost("h-full");
   useSidebarShortcut();
   const projectParam = loc.pathname === "/app/tasks" ? new URLSearchParams(loc.search).get("project") : null;
-  const projectList = useQuery({ queryKey: ["projects"], enabled: !!projectParam && !!me.data?.organization, staleTime: 30_000,
+  const projectList = useQuery({ queryKey: ["projects"], enabled: !!projectParam && live, staleTime: 30_000,
     queryFn: async () => (await api.get<{ projects: { id: string; name: string }[] }>("/projects")).projects });
   const projectName = projectParam ? projectList.data?.find((p) => p.id === projectParam)?.name ?? null : null;
   // R111: a message whose tab closed during its undo send hold is confirmed as sent or put back in Compose.
@@ -313,23 +322,44 @@ export function AppLayout() {
   const { prefs: maisy, update: updateMaisy } = useMaisyPreferences(maisyAllowed ? heldOwnerKey : "");
   const [maisySettingsFor, setMaisySettingsFor] = useState("");
   useEffect(() => {
-    if (!heldOwnerKey) return;
+    if (!heldOwnerKey || blocked) return; // MPLAT-23: its status checks would only answer 403 while blocked
     const [userId, orgId] = heldOwnerKey.split("|");
     const t = setTimeout(() => { void import("@/web/lib/undo-send").then((m) => m.recoverHeldSends({ owner: { userId, orgId } })); }, 1500);
     return () => clearTimeout(t);
-  }, [heldOwnerKey]);
+  }, [heldOwnerKey, blocked]);
   useEffect(() => watchKeyboardInset(), []); // R49 mobile: composers stay above the on screen keyboard
   const approvals = useQuery({
-    queryKey: ["approvals", "pending"], enabled: !!me.data?.organization, staleTime: 60_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false,
+    queryKey: ["approvals", "pending"], enabled: live, staleTime: 60_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: false,
     queryFn: async () => (await api.get<{ approvals: unknown[] }>("/approvals?status=pending")).approvals,
   });
   const pendingCount = approvals.data?.length ?? 0;
   // R34: every badge reads GET /api/counts (one query, 304 when nothing moved) instead of one request per area.
-  const counts = useCounts(!!me.data?.organization);
-  const oneInbox = useOneInboxCount(!!config.data?.inboxTd6 && !!me.data?.organization); // TD6
+  const counts = useCounts(live);
+  const oneInbox = useOneInboxCount(!!config.data?.inboxTd6 && live); // TD6
   const unreadNotes = { data: counts.data?.notifications.unread };
   const triageCount = { data: counts.data?.triage };
-  const openReports = useOpenReportCount(!!me.data?.user.platformAdmin); // R35: moderation queue badge
+  const openReports = useOpenReportCount(!!me.data?.user.platformAdmin && !blocked); // R35: moderation queue badge
+  // MPLAT-23: once /me stops saying blocked, reads that failed meanwhile (Account and security stays open while
+  // blocked, and its sections read other areas) are read again, so nothing is left showing a 403. Other server
+  // instances may keep the blocked answer for up to 15 seconds (auth/guards.ts AUTH_CACHE_MS), so whatever failed is
+  // read once more after 16.
+  const wasBlocked = useRef(blocked);
+  useEffect(() => {
+    const lifted = wasBlocked.current && !blocked;
+    wasBlocked.current = blocked;
+    if (!lifted) return;
+    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.me[0] });
+    const again = window.setTimeout(() => void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.me[0] && q.state.status === "error" }), 16_000);
+    return () => window.clearTimeout(again);
+  }, [blocked, qc]);
+  // A 403 mfa_required while the copy on screen doesn't say blocked reads /me again (at most every 30 s).
+  useEffect(() => watchMfaRequired(qc), [qc]);
+  // When the wall lifts, focus moves to the page it was covering (screen readers start there, not at the top).
+  const wallWasUp = useRef(wallUp);
+  useEffect(() => {
+    if (wallWasUp.current && !wallUp) requestAnimationFrame(() => document.getElementById("main")?.focus());
+    wallWasUp.current = wallUp;
+  }, [wallUp]);
   const chatUnread = { data: counts.data ? { total: counts.data.chat.unread, mentions: counts.data.chat.mentions } : undefined };
   const mailUnread = mailBadgeCount(counts.data);
   useTitleCount(badgeTotal(counts.data));
@@ -337,7 +367,8 @@ export function AppLayout() {
   // R25: the likely next pages load once the shell is settled and the browser is idle (links warm on hover, see main.tsx).
   useEffect(() => { if (hostsReady) return prefetchWhenIdle(); }, [hostsReady]);
   // R82F (MB-283): every app page names itself in the browser tab ("Tasks · Multies"); the unread count keeps its "(n) ".
-  useEffect(() => { document.title = pageTitle(loc.pathname, loc.search); }, [loc.pathname, loc.search]);
+  // While the two-step wall is up the tab says so, not the page it covers.
+  useEffect(() => { document.title = wallUp ? `${tr("shell.twostep_title")} · Multies` : pageTitle(loc.pathname, loc.search); }, [loc.pathname, loc.search, wallUp]);
   // Assigned during render so the first paint already uses the person's zone: their own, their browser's, else the workspace's.
   setDisplayTimeZone(me.data?.user?.timezone, browserTimeZone(), me.data?.organization?.timezone);
   // R67 (MB-250): date fields follow the workspace's country (dd/mm/yyyy in Australia), in the person's language.
@@ -362,7 +393,7 @@ export function AppLayout() {
       <div className="grid min-h-dvh place-items-center p-6 text-center">
         <div className="max-w-sm">
           <h1 className="text-lg font-semibold">{organization?.name} requires single sign on</h1>
-          <p className="mt-2 text-sm text-muted">{tr("shell.you_signed_in_with_a_password_sign_out_then_choo")}</p>
+          <p className="mt-2 text-sm text-muted">{tr("shell.sso_required_sign_out_then_choose")}</p>
           <Button
             type="button"
             loading={ssoSigningOut}
@@ -380,73 +411,14 @@ export function AppLayout() {
       </div>
     );
   }
-  if (me.data.mfa?.blocked && !loc.pathname.startsWith("/app/settings/account") && !loc.pathname.startsWith("/app/settings/security")) {
-    const auth0Only = !!me.data.mfa?.auth0Managed && !me.data.mfa?.localPasswordEnabled;
-    const startMfaStepUp = async () => {
-      if (mfaAction) return;
-      setMfaAction("stepup");
-      setMfaError(null);
-      try {
-        try {
-          const res = await api.post<{ ticketUrl: string | null }>("/account/auth0-mfa/enroll", {});
-          if (res.ticketUrl) { window.location.assign(res.ticketUrl); return; }
-        } catch { /* fall back to PAPE step-up */ }
-        const { authClient, unwrap } = await authClientModule();
-        await unwrap(authClient.signIn.social({ provider: "auth0", callbackURL: "/app/settings/account?stepup=mfa", errorCallbackURL: "/app/settings/account?error=stepup" }));
-      } catch (e) {
-        setMfaError(e instanceof Error && e.message ? e.message : "Couldn't start two-step verification. Try again.");
-        setMfaAction(null);
-      }
-    };
-    return (
-      <div className="grid min-h-dvh place-items-center p-6 text-center" data-testid="mfa-required-screen">
-        <div className="max-w-md">
-          <h1 className="text-lg font-semibold">Two-step verification required</h1>
-          <p className="mt-2 text-sm text-muted">This workspace requires an authenticator app or passkey for {organization?.name ?? "your account"} before you continue.</p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2">
-            {auth0Only && (
-              <Button
-                type="button"
-                loading={mfaAction === "stepup"}
-                disabled={mfaAction !== null}
-                className="min-h-11"
-                onClick={() => void startMfaStepUp()}
-              >
-                Complete two-step verification
-              </Button>
-            )}
-            <Link to="/app/settings/account" className={auth0Only ? "inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-hover" : "inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg hover:bg-brand-press"}>Open Account and security</Link>
-            <Button
-              type="button"
-              variant="outline"
-              loading={mfaAction === "signout"}
-              disabled={mfaAction !== null}
-              className="min-h-11 border-line bg-surface"
-              onClick={async () => {
-                if (mfaAction) return;
-                setMfaAction("signout");
-                try { await signOutLocal("/login"); } finally { setMfaAction(null); }
-              }}
-            >
-              {tr("common.sign_out")}
-            </Button>
-          </div>
-          {mfaError && (
-            <div role="alert" className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-bad/30 bg-bad-soft px-3.5 py-2.5 text-left text-[13px] text-bad">
-              <span>{mfaError}</span>
-              <button
-                type="button"
-                onClick={() => void startMfaStepUp()}
-                disabled={mfaAction !== null}
-                className="shrink-0 font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-40"
-              >
-                Try again
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
+  // MPLAT-23: the two-step wall (components/two-step-gate.tsx). Account and security stays open so the person can set
+  // a method up there too. Once /me stops saying blocked the page they opened shows by itself.
+  if (wallUp) {
+    // Painted from the saved account copy and /me is still answering for the first time: wait for it rather than flash
+    // the wall at someone it no longer applies to. Once a read has failed the wall stays (no flicker while /me keeps
+    // failing and retrying).
+    if (me.dataUpdatedAt === 0 && me.isFetching && !me.error && me.failureCount === 0) return <AppSkeleton />;
+    return <TwoStepGateHost me={me.data} passkeysOn={config.data ? !!config.data.passkeyDes1 : undefined} onSignOut={signOutLocal} />;
   }
   // R41 (MB-221, MB-202): a pending invite comes before setting up a personal workspace.
   const firstInvite = me.data.pendingInvites?.[0];
@@ -681,7 +653,7 @@ export function AppLayout() {
           </div>
         )}
         {!!me.error && <ReconnectingPill onRetry={() => void me.refetch()} />}
-        {hostsReady && <Suspense fallback={null}><PendingInviteBanner /><PrivateInboxNotice /></Suspense>}
+        {hostsReady && <Suspense fallback={null}><PendingInviteBanner />{!blocked && <PrivateInboxNotice />}</Suspense>}
         <LoadErrorStrip />{/* T1G (T1-8): a failed read never leaves a page on skeletons without a word */}
         <main id="main" tabIndex={-1} ref={setMainEl} className={cn("min-h-0 flex-1 overflow-x-hidden outline-none", isFormStudio ? "h-dvh overflow-hidden bg-surface" : fullViewport ? "overflow-hidden" : "overflow-y-auto overscroll-y-contain")}>
           {fullViewport ? <Outlet /> : <div key={loc.pathname.split("/").slice(0, 3).join("/")} className={pageFrameClass(loc.pathname)} data-page-width={pageWidth(loc.pathname)}><Outlet /></div>}
@@ -698,7 +670,7 @@ export function AppLayout() {
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
         {feedbackOpen && <Suspense fallback={null}><FeedbackHost open={feedbackOpen} onOpenChange={setFeedbackOpen} /></Suspense>}
         {config.data?.navP2 && customiseMounted && <Suspense fallback={null}><CustomiseMenuHost sections={sections} /></Suspense>}{/* R121 */}
-        {hostsReady && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
+        {hostsReady && !blocked && <div className="pointer-events-none fixed bottom-[calc(1rem+var(--tabbar-h,0px))] right-4 z-30 [&>*]:pointer-events-auto"><Suspense fallback={null}><TimerChip /></Suspense></div>}
         <Suspense fallback={null}><CallDockHost /></Suspense>
     </div>
   );
@@ -739,6 +711,41 @@ export function AppLayout() {
           <aside aria-label={tr("common.sidebar")} className="absolute inset-y-0 left-0 w-72 max-w-[85vw] animate-drawer-in border-r border-line bg-surface pt-[env(safe-area-inset-top)] elev-3 max-md:w-[min(20rem,88vw)] max-md:bg-bg">{sidebar}</aside>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * MPLAT-23: the two-step wall's code (its screen, the passkey prompt and its words) loads only when someone is
+ * blocked, not with every first load. Until it arrives: a plain screen, never the app it covers. It loads through
+ * lazyPage, so a failure gets the same recovery as any page: the note with Retry, a reload after two taps that didn't
+ * help (only on a tap, so it can't loop), a load again by itself when back online, and a newer release is reloaded
+ * into. The wall's frame adds Sign out.
+ */
+const TwoStepGate = lazyPage(() => import("@/web/components/two-step-gate"), "TwoStepGate", {
+  failed: (props, note) => <TwoStepGateLoadFailed note={note} onSignOut={props.onSignOut} />,
+});
+const WALL_FRAME = "grid min-h-dvh grid-cols-1 place-items-center bg-canvas p-5";
+
+function TwoStepGateHost(props: TwoStepGateProps) {
+  const loading = (
+    <div className={WALL_FRAME} data-testid="mfa-required-screen">
+      <div role="status" aria-busy="true" aria-label={tr("shell.loading")}><Spinner className="h-5 w-5 text-muted" /><span className="sr-only">{tr("shell.loading")}</span></div>
+    </div>
+  );
+  return <Suspense fallback={loading}><TwoStepGate {...props} /></Suspense>;
+}
+
+function TwoStepGateLoadFailed({ note, onSignOut }: { note: ReactNode; onSignOut: TwoStepGateProps["onSignOut"] }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className={WALL_FRAME} data-testid="mfa-required-screen">
+      <div className="w-full max-w-[420px] rounded-2xl border border-line bg-surface p-5 [&_[data-testid=page-load-failed]]:min-h-0 [&_[data-testid=page-load-failed]]:py-6">
+        {note}
+        <div className="text-center">
+          <Button variant="ghost" loading={busy} onClick={() => { if (busy) return; setBusy(true); void onSignOut("/login").finally(() => setBusy(false)); }}>{tr("common.sign_out")}</Button>
+        </div>
+      </div>
     </div>
   );
 }

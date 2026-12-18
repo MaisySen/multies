@@ -23,6 +23,8 @@ import { LockScreen, PrivacyCover } from "@/components/lock-screen";
 import { LockOffer } from "@/components/lock-offer";
 import { useAppLock } from "@/lib/app-lock";
 import { QuickActionsHost, QuickToastHost } from "@/components/quick-actions";
+import { TwoStepOverlay, TwoStepProvider } from "@/components/two-step-gate";
+import { mfaBlocked } from "@/lib/two-step";
 import { shouldClearQueryCache, type SessionCacheSnapshot } from "@/lib/session-cache";
 import { routeForSharedLeadUrl } from "@/lib/share-intent-capture";
 
@@ -117,10 +119,14 @@ function Navigator({ client }: { client: QueryClient }) {
   }, [status]);
 
   const signedIn = status === "signedIn";
+  // Login fix (part 5): the workspace needs two step sign in this session hasn't done; the check screen is up.
+  const twoStep = signedIn && mode === "live" && mfaBlocked(me);
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
     {status === "loading" ? null : (
-    <>
+    <TwoStepProvider>
+    {/* Login fix (part 5): while the two step check is up, TalkBack and VoiceOver skip the app underneath it. */}
+    <View style={{ flex: 1 }} testID="app-content" importantForAccessibility={twoStep ? "no-hide-descendants" : "auto"} accessibilityElementsHidden={twoStep}>
     <Stack screenOptions={{
       headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.fg, headerTitleStyle: { color: colors.fg },
       contentStyle: { backgroundColor: colors.bg }, headerShadowVisible: false, headerBackButtonDisplayMode: "minimal",
@@ -244,10 +250,14 @@ function Navigator({ client }: { client: QueryClient }) {
     {signedIn && <HeldSendBar />}
     {signedIn ? <QuickActionsHost /> : null}
     <QuickToastHost />
-    {signedIn && !lock.locked ? <LockOffer onDone={lock.refresh} /> : null}
+    </View>
+    {/* Over the app, under App Lock: the lock screen and privacy cover below are mounted after it, so they cover it.
+        Native modal screens (iOS) carry their own copy of the check through withTwoStepCover. */}
+    {signedIn ? <TwoStepOverlay /> : null}
+    {signedIn && !lock.locked && !twoStep ? <LockOffer onDone={lock.refresh} /> : null}
     {signedIn && lock.locked ? <LockScreen onUnlock={lock.unlock} settings={lock.settings} /> : null}
     {signedIn && lock.covered ? <PrivacyCover /> : null}
-    </>
+    </TwoStepProvider>
     )}
     <LaunchCurtain ready={status !== "loading"} />
     </View>

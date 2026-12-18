@@ -12,6 +12,7 @@ import { IconCheck, IconDownload, IconVideo } from "@/web/components/ui/icon";
 import { sizeText } from "@/web/lib/video-rec-vid1";
 import { readyVideos, saveMode, shareGroups, type ReadyVideo, type ShareNav } from "@/web/lib/video-phone-vid3";
 import { useT } from "@/web/i18n";
+import "@/web/i18n/w3/en-meetingrec"; // its English loads with this page
 
 const nav = (): ShareNav | undefined => (typeof navigator !== "undefined" ? (navigator as unknown as ShareNav) : undefined);
 const asFile = (blob: Blob, name: string) => new File([blob], name, { type: blob.type || (/\.mp4$/i.test(name) ? "video/mp4" : "video/webm") });

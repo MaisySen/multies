@@ -46,6 +46,11 @@ Object.assign(process.env, {
   AUTH0_SOCIAL_CONNECTIONS: process.env.AUTH0_SOCIAL_CONNECTIONS ?? "google-oauth2,windowslive",
   // R39: the live demo with password sign up off, as in production (e2e/demo-prod-r39.spec.ts).
   DEMO_MODE: process.env.DEMO_MODE ?? "true",
+  // Login fix part 1: Multies passkeys on, as in production, so the two-step wall's passkey way out runs end to end
+  // (e2e/two-step-gate.spec.ts). The sign in page also shows "Sign in with a passkey" here.
+  PASSKEY_DES1: process.env.PASSKEY_DES1 ?? "on",
+  // The phone app's one time web link (?account=kept on a browser signed in as someone else; e2e/two-step-gate.spec.ts).
+  MOBILE_WEB_LINK: process.env.MOBILE_WEB_LINK ?? "on",
 });
 await import("../../src/entry/node");
 

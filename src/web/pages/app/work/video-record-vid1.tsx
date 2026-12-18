@@ -19,6 +19,7 @@ import { iosTooOld, partFileName, pickPhoneVideoType, readyVideos } from "@/web/
 import { t as tt, tr } from "@/web/i18n";
 import "@/web/i18n/w2/en-meetings"; // R104B
 import { randomId } from "@/shared/random";
+import "@/web/i18n/w3/en-meetingrec"; // its English loads with this page
 
 export const VIDEO_INTRO = "A video of the whole call is saved to this device when you stop. Nothing is uploaded.";
 export const VIDEO_TRANSCRIPT_ON = "A transcript and summary are made too, as with every recording.";

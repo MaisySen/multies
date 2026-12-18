@@ -44,10 +44,13 @@ export async function chatLiveAccess(deps: Deps, request: Request): Promise<Chat
   if (auth.ssoBlocked) {
     return { ok: false, status: 403, message: "This workspace requires single sign on. Sign out, then sign in with your company's SSO." };
   }
-  if (auth.mfaBlocked) {
-    return { ok: false, status: 403, message: "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup." };
-  }
   const wsPolicy = auth.impersonatedBy ? null : await getOrgSecurityPolicySafe(deps.db, auth.orgId);
+  if (auth.mfaBlocked) {
+    // The same words as requireAuth (auth/guards.ts): a workspace that requires everyone is not only about admins.
+    return { ok: false, status: 403, message: wsPolicy?.mfaScope === "all"
+      ? "This workspace requires two-step verification or a passkey. Open Settings, Account and security to finish setup."
+      : "Workspace owners and admins must enable two-step verification or add a passkey. Open Settings, Account and security to finish setup." };
+  }
   if (wsPolicy && wsPolicy.sessionMaxHours < 720 && auth.sessionCreatedAt) {
     const maxMs = wsPolicy.sessionMaxHours * 3_600_000;
     if (deps.now().getTime() - auth.sessionCreatedAt.getTime() > maxMs) {

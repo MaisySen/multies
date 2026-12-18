@@ -4,12 +4,13 @@ import { success, warning } from "@/lib/haptics";
 import { router, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Field } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { useAssignees, useProjects, useTaskMutations } from "@/lib/queries";
 import { parseQuickAdd, quickAddToTask } from "@/lib/quick-add";
 import { isAgentLike, pickable } from "@/lib/assignees"; // Round 2 (PR 23)
 import { colors, font, space, TOUCH } from "@/theme";
 
-export default function NewTask() {
+function NewTask() {
   const insets = useSafeAreaInsets();
   const { create } = useTaskMutations();
   const projects = useProjects();
@@ -66,3 +67,6 @@ export default function NewTask() {
     </ScrollView>
   );
 }
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(NewTask);

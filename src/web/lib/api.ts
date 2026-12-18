@@ -13,6 +13,9 @@ export class ApiError extends Error {
   }
 }
 
+/** MPLAT-23: fired on window whenever a request answers 403 mfa_required (lib/mfa-watch.ts listens). */
+export const MFA_REQUIRED_EVENT = "multies:mfa-required";
+
 /** R40 (MB-205): the one plain message for a server that did not answer properly. */
 export const UNREACHABLE_MESSAGE = "Couldn't reach Multies. Trying again.";
 
@@ -112,6 +115,8 @@ async function once<T>(method: string, path: string, body: unknown, headers: Rec
     if (!e && res.status >= 500) throw attach(new ApiError(res.status, "unreachable", UNREACHABLE_MESSAGE));
     if (!e) throw attach(new ApiError(res.status, "error", res.status >= 500 ? UNREACHABLE_MESSAGE : "Something went wrong. Try again."));
     const code: string = e.code ?? "error";
+    // MPLAT-23: any request refused by the two-step rule tells the app, which reads /me again (lib/mfa-watch.ts).
+    if (res.status === 403 && code === "mfa_required" && typeof window !== "undefined") window.dispatchEvent(new Event(MFA_REQUIRED_EVENT));
     throw attach(new ApiError(res.status, code, TRANSIENT_CODES.has(code) ? UNREACHABLE_MESSAGE : (e.message ?? "Something went wrong. Try again."), e.details?.fields, e.details));
   }
   return json as T;

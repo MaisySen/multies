@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Image, Pressable, Text, View } from "react-na
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Icon } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { space, TOUCH } from "@/theme";
 import { driveError } from "@/lib/drive";
 import { useDriveIo, useFilesAccess } from "@/lib/drive-queries";
@@ -14,7 +15,7 @@ import { imageSource, openDriveFile } from "@/lib/drive-files";
  */
 const SAMPLE_IMAGE = require("../../../assets/icon.png");
 
-export default function FilePreview() {
+function FilePreview() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
   const insets = useSafeAreaInsets();
   const access = useFilesAccess();
@@ -63,3 +64,6 @@ export default function FilePreview() {
     </View>
   );
 }
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(FilePreview);

@@ -179,7 +179,10 @@ export async function removeAgentMember(deps: Deps, actor: Actor, userId: string
   // The user row exists only for this member: deleting it removes the membership too.
   const other = await deps.db.select({ id: members.id }).from(members).where(and(eq(members.userId, userId), inArray(members.kind, ["human"]))).get();
   if (other) await deps.db.delete(members).where(and(eq(members.organizationId, actor.orgId), eq(members.userId, userId)));
-  else await deps.db.delete(users).where(eq(users.id, userId));
+  else {
+    await deps.db.delete(users).where(eq(users.id, userId));
+    await (await import("../auth/auth0-mfa")).sweepAuth0DataAfterDelete(deps, [userId]); // nothing of theirs outlives them
+  }
   await audit(deps.db, { orgId: actor.orgId, actorUserId: actor.userId || null, actorEmail: actor.email, action: "agent_member.removed", targetType: "user", targetId: userId, metadata: { name: p.name } });
   return p;
 }

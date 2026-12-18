@@ -39,7 +39,8 @@ export function useToursMe() {
   const config = useConfig();
   const me = useMe();
   const on = !!config.data?.toursR130;
-  const q = useQuery({ queryKey: toursKey, enabled: on && painted && !!me.data?.organization, staleTime: 60_000, queryFn: () => api.get<ToursMe>("/tours/me") });
+  // MPLAT-23: not while the two-step wall is up (it would answer 403); it starts by itself once /me stops saying blocked.
+  const q = useQuery({ queryKey: toursKey, enabled: on && painted && !!me.data?.organization && !me.data?.mfa?.blocked, staleTime: 60_000, queryFn: () => api.get<ToursMe>("/tours/me") });
   return { on: on && !!q.data?.enabled, data: q.data, query: q };
 }
 

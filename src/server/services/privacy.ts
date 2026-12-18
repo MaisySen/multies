@@ -222,6 +222,9 @@ export async function beforeUserDelete(deps: Deps, userId: string) {
       throw new HttpError(409, "transfer_ownership_first", `You are the only owner of ${org?.name ?? "a workspace"} and it has other members. Make someone else an owner first, or delete the workspace.`);
     }
   }
+  // What was saved about the person's provider two-step (hint, method list, session proofs) goes with them. Before
+  // anything else is deleted, so a failure here leaves the account whole; swept again after the delete (auth0-mfa.ts).
+  await (await import("../auth/auth0-mfa")).forgetAuth0Data(deps, [userId]);
   // Mnet: collect and notify before the cascades below delete the enrollment rows (never throws).
   await (await import("./mnet-control")).endMnetEnrollments(deps, { userId }, "account_deleted", { actorUserId: userId });
   for (const m of mine) {

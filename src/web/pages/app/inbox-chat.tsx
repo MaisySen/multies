@@ -33,6 +33,7 @@ import type { InboxView } from "./inbox-assign";
 import { TicketPanel, useHelpdeskSettings } from "./helpdesk";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-chat"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
