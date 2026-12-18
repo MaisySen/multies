@@ -66,7 +66,7 @@ export function SitesPage() {
   if (q.isLoading) return <div className="space-y-3" aria-busy="true"><Skeleton className="h-8 w-48" /><Skeleton className="h-24 w-full" /><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>;
   if (q.isError || !q.data) return <Card><LoadFailure error={q.error} onRetry={() => q.refetch()} block className="p-6" /></Card>;
   const { site } = q.data;
-  if (!site) return <StartSite d={q.data} />;
+  if (!site) return <StartSite d={q.data} forBlog={tab === "blog" && blogOn} />;
   const tabList: readonly [Tab, string][] = [
     ["pages", tr("sites3.tab.pages")], ["blog", tr("sites3.tab.blog")], ["comments", tr("sites3.tab.comments")],
     ["stats", tr("sites3.tab.stats")], ["settings", tr("sites3.tab.settings")],
@@ -101,7 +101,7 @@ export function SitesPage() {
   );
 }
 
-function StartSite({ d }: { d: SiteOut }) {
+function StartSite({ d, forBlog }: { d: SiteOut; forBlog: boolean }) {
   useLang();
   const qc = useQueryClient();
   const [name, setName] = useState(d.orgName);
@@ -110,9 +110,9 @@ function StartSite({ d }: { d: SiteOut }) {
   const m = useMutation({ mutationFn: () => api.post("/sites", { name, slug }), onSuccess: () => { qc.invalidateQueries({ queryKey: KEY }); toast.success("Your site is ready to build"); }, onError: (e) => toast.error(errorMessage(e)) });
   return (
     <div>
-      <PageHeader title={tr("sites3.title")} description={tr("sites3.description")} />
-      <EmptyState icon={<IconGlobe className="h-6 w-6" aria-hidden />} title={tr("sites3.start_title")}
-        body={d.canStart ? tr("sites3.start_body") : tr("sites3.start_no_site")}
+      <PageHeader title={forBlog ? "Blog" : tr("sites3.title")} description={forBlog ? "Write and publish posts from your workspace site." : tr("sites3.description")} />
+      <EmptyState icon={<IconGlobe className="h-6 w-6" aria-hidden />} title={forBlog ? "Set up a site to start your blog" : tr("sites3.start_title")}
+        body={forBlog ? (d.canStart ? "Create a site and you can write your first post here." : "Ask a workspace admin to create a site for your blog.") : d.canStart ? tr("sites3.start_body") : tr("sites3.start_no_site")}
         action={d.canStart ? (
           <form className="mx-auto mt-2 grid w-full max-w-sm gap-3 text-left" onSubmit={(e) => { e.preventDefault(); if (!bad && name.trim()) m.mutate(); }}>
             <label className="text-sm font-medium" htmlFor="site-name">{tr("sites3.site_name")}</label>

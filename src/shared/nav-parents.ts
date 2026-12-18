@@ -11,7 +11,6 @@ export const NAV_PARENTS: Record<string, NavParent> = {
   "/app/mail/rules": { parent: "/app/mail", file: "src/web/pages/app/webmail.tsx", reason: "Mail rules opens from a mailbox's menu in Mail." },
   "/app/inbox/helpdesk": { parent: "/app/inbox", file: "src/web/pages/app/inbox.tsx", reason: "Help desk settings opens from the Shared inbox header." },
   "/app/social/new": { parent: "/app/social", file: "src/web/layouts/shell-nav.ts", reason: "New post is the Social section's create action (SOCIAL_NEW)." },
-  "/app/docs/learning": { parent: "/app/docs", file: "src/web/pages/app/work/docs.tsx", reason: "My learning opens from the Docs page header." },
   "/app/contacts/assets/labels": { parent: "/app/contacts/staff", file: "src/web/pages/app/people-r126/staff.tsx", reason: "Asset labels opens from the Staff page." },
   "/app/contacts/invoices": { parent: "/app/deals", file: "src/web/pages/app/work/deals.tsx", reason: "Invoices opens from the Deals page header (and from Create, Invoice or Quote)." },
   "/app/contacts/staff": { parent: "/app/contacts", file: "src/web/pages/app/work/contacts.tsx", reason: "Staff is a tab of the Contacts page when PEOPLE_R126 is on." },

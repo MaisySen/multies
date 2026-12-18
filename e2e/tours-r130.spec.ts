@@ -117,7 +117,7 @@ test.describe("R130 guided onboarding", () => {
       await admin.keyboard.press("Enter");
       const pop = admin.getByTestId("tour-popover");
       await expect(pop).toBeVisible({ timeout: 10_000 });
-      await expect(pop).toHaveAttribute("role", "dialog");
+      await expect(admin.getByRole("dialog").filter({ has: pop })).toBeVisible();
       await expect(admin.getByTestId("tour-count")).toHaveText(/^Step 1 of \d/);
       const total = Number((await admin.getByTestId("tour-count").innerText()).match(/of (\d+)/)![1]);
       expect(total).toBeGreaterThanOrEqual(2);

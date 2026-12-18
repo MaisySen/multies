@@ -60,7 +60,7 @@ export function contactTabLabel(search: string) {
 
 /** Settings sub pages read better than their slugs in the breadcrumb. */
 const SUB_LABEL: Record<string, string> = {
-  account: "Account and security", team: "People", billing: "Plan and billing", branding: "Branding", appearance: "Appearance",
+  account: "Account and security", team: "Team", mail: "Mail preferences", billing: "Plan and billing", branding: "Branding", appearance: "Appearance",
   developers: "Developers", "mail-apps": "Mail apps", import: "Import", calendar: "Calendar", security: "Security",
   mailboxes: "Mailboxes", domains: "Domains", deliverability: "Deliverability", // R121: Settings, Mail setup
   admin: "Admin console", delegations: "Delegations and eDiscovery", sso: "SSO and SCIM",
@@ -89,7 +89,7 @@ export function breadcrumbs(pathname: string, search: string, ctx: { projectName
   const params = new URLSearchParams(search);
   if (hit.page.to === "/app/tasks" && params.get("project") && ctx.projectName) out.push({ label: ctx.projectName });
   const rest = pathname.slice(hit.page.to.length).split("/").filter(Boolean);
-  if (hit.page.to === "/app/settings" && rest[0]) out.push({ label: rest[0] === "mail" && navP2 ? "Routing" : SUB_LABEL[rest[0]] ?? titleCase(rest[0]) });
+  if (hit.page.to === "/app/settings" && rest[0]) out.push({ label: SUB_LABEL[rest[0]] ?? titleCase(rest[0]) });
   // R82F (MB-283): a tool's own page names itself (an editor slug reads as words).
   // R108: the Contracts view of Tools > Templates names itself.
   if (hit.page.to === "/app/tools" && rest[0]) out.push({ label: rest[0] === "templates" && params.get("view") === "contracts" ? "Contracts" : TOOL_SUB[rest[0]] ?? titleCase(rest[0]) });

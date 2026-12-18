@@ -155,6 +155,7 @@ const visibleFocusables = (root: HTMLElement | null) =>
   );
 
 const WorkspaceSupportDialog = lazyPage(() => import("@/web/components/workspace-support-dialog"), "WorkspaceSupportDialog", { quiet: true });
+const WhatsNewDialog = lazyPage(() => import("@/web/components/whats-new-dialog"), "WhatsNewDialog", { quiet: true });
 
 export function AppLayout() {
   const me = useMe();
@@ -171,7 +172,7 @@ export function AppLayout() {
   if (me.data) setOfflineScope(scopeOf(me.data));
   const config = useConfig();
   setNavModel(!!config.data?.navP2); // R121: P2 navigation (NAV_P2_R121); set during render so the rail and titles agree
-  // R123: Sites shows in Docs only once the workspace has a site (one small read when opening Docs/Sites).
+  // R123: Docs shows Sites when it exists or this person can start one.
   const loc = useLocation();
   // Account and security stays open while blocked (to set a method up there); every other page shows the wall.
   const onAccountPage = loc.pathname.startsWith("/app/settings/account") || loc.pathname.startsWith("/app/settings/security");
@@ -289,6 +290,7 @@ export function AppLayout() {
       window.removeEventListener("keydown", onKey);
     };
   }, [drawer]);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const whatsNew = useWhatsNew(); // R53 (MB-133): unread dot, localStorage only
   const tours = useToursMe(); // R130: Get started checklist and tours (TOURS_R130)
   const qcTours = useQueryClient();
@@ -465,7 +467,7 @@ export function AppLayout() {
           <MenuItem icon={<IconMessageCircle />} onSelect={openFeedbackDialog} data-testid="menu-send-feedback">
             Send feedback / Wish
           </MenuItem>
-          <MenuItem icon={<IconZap />} onSelect={() => { whatsNew.markSeen(); navigate("/changelog"); }}>
+          <MenuItem icon={<IconZap />} onSelect={() => { whatsNew.markSeen(); setWhatsNewOpen(true); }}>
             What's new
             {whatsNew.unread && <span className="ml-auto flex items-center" data-testid="whats-new-dot"><span className="h-2 w-2 rounded-full bg-brand" aria-hidden /><span className="sr-only">(new)</span></span>}
           </MenuItem>
@@ -475,7 +477,7 @@ export function AppLayout() {
 
   // R79: the desktop shell: icon rail, a resizable sidebar for the open section (Cmd or Ctrl + backslash folds it),
   // and a top bar with breadcrumbs, search, Create and View. Tablets and phones keep their own bars (R46).
-  const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && !!sitesUse.data?.inUse, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
+  const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), coursesR129: !!config.data?.coursesR129, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
     helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices, workspaceAi: !!config.data?.askR110 || !!config.data?.teamaiTd8, crmLeadsV2: !!config.data?.crmLeadsV2, mnet: !!config.data?.mnetEnroll };
   const sections = visibleSections(navFlags);
   const section = sectionFor(loc.pathname, sections);
@@ -673,6 +675,7 @@ export function AppLayout() {
           <Suspense fallback={null}><MaisySettings prefs={maisy} update={updateMaisy} onClose={() => setMaisySettingsFor("")} /></Suspense>
         )}
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
+        {whatsNewOpen && <Suspense fallback={null}><WhatsNewDialog onClose={() => setWhatsNewOpen(false)} /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
         {feedbackOpen && <Suspense fallback={null}><FeedbackHost open={feedbackOpen} onOpenChange={setFeedbackOpen} /></Suspense>}

@@ -112,7 +112,7 @@ test.describe("R121 P2 navigation on", () => {
     await page.goto("/app/settings");
     const list = page.getByTestId("settings-rail");
     await expect(list.getByText("Mail setup", { exact: true })).toBeVisible();
-    for (const name of ["Mailboxes", "Domains", "Deliverability", "Routing"]) await expect(list.getByRole("link", { name, exact: true })).toBeVisible();
+    for (const name of ["Domains", "Mailboxes", "Deliverability", "Mail preferences"]) await expect(list.getByRole("link", { name, exact: true })).toBeVisible();
     await list.getByRole("link", { name: "Domains", exact: true }).click();
     await expect(page).toHaveURL(/\/app\/settings\/domains$/);
     await expect(page.getByTestId("settings-title")).toHaveText("Domains");

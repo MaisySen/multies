@@ -184,7 +184,7 @@ export function SearchError({ onRetry, error }: { onRetry: () => void; error?: u
 export function NoResults({ search, filtered, onClear }: { search: string; filtered: boolean; onClear: () => void }) {
   return (
     <div className="px-4 py-8 text-center text-sm text-muted" data-testid="search-empty">
-      <p className="font-medium text-fg">No results for “{search}”</p>
+      <p className="font-medium text-fg">No workspace records found for “{search.trim()}”</p>
       <p className="mt-1 text-xs text-subtle">{filtered ? "Nothing matches with these filters." : "Check the spelling, or try fewer words."} You only see what you can open.</p>
       {filtered && <button type="button" onClick={onClear} className="mt-3 rounded-md border border-line px-3 py-1.5 text-[13px] font-medium text-fg hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand max-sm:min-h-[40px]">Clear filters</button>}
     </div>

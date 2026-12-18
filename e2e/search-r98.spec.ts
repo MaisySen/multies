@@ -147,7 +147,7 @@ test("filters by chip, by Alt and a number, by typed words, and Backspace takes 
 test("empty and error states", async () => {
   const page = owner.page;
   const d = await openSearch(page, "zzqqxxvv");
-  await expect(page.getByTestId("search-empty")).toContainText("No results for “zzqqxxvv”", { timeout: 10_000 });
+  await expect(page.getByTestId("search-empty")).toContainText("No workspace records found for “zzqqxxvv”", { timeout: 10_000 });
   await page.route("**/api/search?*", (r) => r.fulfill({ status: 500, body: "{}" }));
   await d.getByRole("combobox").fill("osprey wings");
   await expect(page.getByTestId("search-error")).toBeVisible({ timeout: 10_000 });

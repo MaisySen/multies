@@ -60,7 +60,7 @@ function RoleBadge({ role }: { role: Role }) {
   return <Badge>{tr("team3.member")}</Badge>;
 }
 
-/** Business plan: members must sign in through SSO. The owner keeps password access as break glass. */
+/** All plans can enforce an already available sign-in provider. Custom SAML/OIDC and SCIM are separate. */
 function SsoEnforcement({ required }: { required: boolean }) {
   useLang();
   const qc = useQueryClient();
@@ -73,7 +73,7 @@ function SsoEnforcement({ required }: { required: boolean }) {
     <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h2 className="text-sm font-medium">{tr("team3.sso_title")}</h2>
-        <p className="mt-0.5 text-xs text-muted">{tr("team3.sso_desc")}</p>
+        <p className="mt-0.5 text-xs text-muted">Require members to use an available sign-in provider, such as Google. The owner can still sign in with a password. Custom SAML, OIDC and SCIM are separate Enterprise features.</p>
       </div>
       <Button size="sm" variant={required ? "secondary" : "primary"} loading={toggle.isPending} onClick={() => toggle.mutate(!required)}>{required ? tr("team3.sso_turn_off") : tr("team3.sso_require")}</Button>
     </Card>

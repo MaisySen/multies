@@ -55,6 +55,24 @@ describe("VTIMEZONE in the .ics", () => {
   });
 });
 
+describe("dashboard mail flow", () => {
+  it("starts at workspace creation and never shows more than 14 UTC days", async () => {
+    const org = (await ctx.db.query.organizations.findFirst())!;
+    const createdDay = org.createdAt.toISOString().slice(0, 10);
+    ctx.deps.now = () => new Date(org.createdAt);
+    expect((await c.get("/api/dashboard")).body.series).toEqual([{ day: createdDay, inbound: 0, outbound: 0 }]);
+
+    ctx.deps.now = () => new Date(org.createdAt.getTime() + 2 * 86400_000);
+    const young = (await c.get("/api/dashboard")).body.series;
+    expect(young).toHaveLength(3);
+    expect(young[0].day).toBe(createdDay);
+    expect(young[2].day).toBe(ctx.deps.now().toISOString().slice(0, 10));
+
+    ctx.deps.now = () => new Date(org.createdAt.getTime() + 30 * 86400_000);
+    expect((await c.get("/api/dashboard")).body.series).toHaveLength(14);
+  });
+});
+
 describe("dashboard team count", () => {
   it("counts people and AI agent members apart, and an agent does not count as inviting the team", async () => {
     expect((await c.get("/api/dashboard")).body.team).toEqual({ members: 1, agents: 0 });

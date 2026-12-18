@@ -62,6 +62,6 @@ test("dashboard: People counts humans against seats and AI agents apart", async 
   const r = await page.request.post("/api/team/agents", { headers: { origin }, data: { name: "QA", title: "Quality", bio: "An AI agent that tests every release." } });
   expect(r.status()).toBe(201);
   await page.goto("/app");
-  const note = page.getByTestId("stat-note");
+  const note = page.getByRole("group", { name: "People", exact: true }).getByTestId("stat-note");
   await expect(note).toContainText(/AI agents?, no seat used/);
 });

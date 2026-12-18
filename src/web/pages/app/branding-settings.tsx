@@ -294,7 +294,7 @@ function PreviewPane({ brand, data, personal, name, caption }: { brand: Brand; d
   return (
     <div className="space-y-3" data-testid="preview-pane">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold">{tr("branding.live_preview")}</h2>
+        <div><h2 className="text-[15px] font-semibold">{tr("branding.live_preview")}</h2><p className="text-xs text-muted">Sample content to preview your appearance settings.</p></div>
         <Segmented label={tr("branding.preview_in")} value={scheme} onChange={setScheme} options={[{ id: "light", label: tl("theme", "Light"), icon: <IconToday className="h-3.5 w-3.5" /> }, { id: "dark", label: tl("theme", "Dark"), icon: <IconMoon className="h-3.5 w-3.5" /> }]} />
       </div>
       <BrandPreview brand={brand} data={data} personal={personal} scheme={scheme} name={name} />

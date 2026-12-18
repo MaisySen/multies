@@ -95,7 +95,7 @@ test("Cmd+K finds a word in a doc, a task and a chat message and opens each; My 
 
   // Too short a query searches nothing; nothing found says so.
   dialog = await openSearch(page, "zzqx nothing here");
-  await expect(dialog.getByText(/Nothing matches|No results for/).first()).toBeVisible(); // R98 copy when SEARCH_R98 is on
+  await expect(dialog.getByText(/Nothing matches|No results for|No workspace records found/).first()).toBeVisible(); // R98 copy when SEARCH_R98 is on
   await page.keyboard.press("Escape");
 
   // My Work: Home in the rail opens it, and my task due today is there and opens.

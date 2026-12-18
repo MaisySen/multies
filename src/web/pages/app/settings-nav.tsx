@@ -20,7 +20,7 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
     { to: "/app/settings/branding", label: "Branding", icon: IconSparkle, tint: "#FF2D55", keywords: "brand theme logo colours colors company font corners dark light preset accent sidebar", hint: "Logo, colours, typography and workspace theme" },
     { to: "/app/settings/team", label: "Team", icon: IconTeam, tint: "#0071E3", keywords: "members invite roles admin agents guests remove", hint: "Invite people, assign admin roles and manage seats" },
     { to: "/app/settings/team-ai", label: "Team AI", icon: IconSparkle, tint: "#AF52DE", keywords: "ai assistant memory remember instructions prompts routines schedule automation chat answers key", hint: "Shared memory, instructions and Team AI routines" },
-    { to: "/app/settings/channels", label: "Chat channels", icon: IconChats, tint: "#25D366", keywords: "whatsapp messenger instagram facebook meta chat channels connect number customers", hint: "Connect WhatsApp, Messenger and Instagram channels" },
+    { to: "/app/settings/channels", label: "Chat channels", icon: IconChats, tint: "#25D366", keywords: "whatsapp meta chat channels connect number customers", hint: "Connect WhatsApp for customer conversations" },
     { to: "/app/settings/apps", label: "Connections", icon: IconPlugZap, tint: "#5E5CE6", keywords: "apps integrations social media post schedule facebook instagram linkedin pinterest reddit youtube slack notion hubspot connect connected accounts mailbox imap smtp gmail outlook webhooks zapier", hint: "External mail accounts (Gmail, Outlook, IMAP), social and webhooks" },
     // Mnet for Multies: listed while MNET_DEVICE_BRIDGE is on (panesFor).
     { to: "/app/devices", label: "Devices", icon: IconDevices, tint: "#0A84FF", keywords: "mnet devices add a device phone computer laptop android windows mac remote access view screen online qr code", hint: "Phones and computers your team reaches with Mnet" },
@@ -34,7 +34,7 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
     { to: "/app/settings/calendar", label: "Calendar", icon: IconCalendar, tint: "#FF2D55", keywords: "sync working hours booking events time zone", hint: "Working hours, booking links and calendar sync" },
   ] },
   { label: "Mail", items: [
-    { to: "/app/settings/mail", label: "Mail routing", icon: IconMail, tint: "#0A84FF", keywords: "inbound outbound forwarding undo send saved replies read status dns", hint: "Undo send, saved replies, forwarding and read receipts" },
+    { to: "/app/settings/mail", label: "Mail preferences", icon: IconMail, tint: "#0A84FF", keywords: "inbound outbound forwarding undo send saved replies read status dns", hint: "Undo send, saved replies, forwarding and read receipts" },
     { to: "/app/settings/mail-apps", label: "Mail apps", icon: IconSmartphone, tint: "#32ADE6", keywords: "imap phone desktop app password apple mail", hint: "App passwords and IMAP/SMTP details for desktop and mobile apps" },
     { to: "/app/settings/mail-archive", label: "Archive and retention", icon: IconArchive, tint: "#8E8E93", keywords: "retention keep delete years legal hold ediscovery search export case mbox compliance archive", hint: "Retention policies, legal holds and eDiscovery exports" },
     { to: "/app/settings/import", label: "Import and export", icon: IconDownload, tint: "#636366", keywords: "import export move data backup download zip csv calendar contacts mail tasks from another app undo clickup notion sync work sync", hint: "Sync ClickUp and Notion or move mail, contacts, tasks and calendars into or out of Multies" },
@@ -56,14 +56,14 @@ export const SETTINGS_GROUPS: { label: string; items: Pane[] }[] = [
 const ALL_PANES = SETTINGS_GROUPS.flatMap((g) => g.items);
 
 const MAIL_SETUP_PANES: Pane[] = [
-  { to: "/app/settings/mailboxes", label: "Mailboxes", icon: IconTeam, tint: "#0071E3", keywords: "mailbox inbox address alias forward role sales support catch all", hint: "Step 2: create team mailboxes and aliases (add your domain first)" },
   { to: "/app/settings/domains", label: "Domains", icon: IconGlobe, tint: "#30B0C7", keywords: "domain dns records mx spf dkim dmarc verify own name", hint: "Step 1: add your custom domain and verify MX, SPF and DKIM" },
+  { to: "/app/settings/mailboxes", label: "Mailboxes", icon: IconTeam, tint: "#0071E3", keywords: "mailbox inbox address alias forward role sales support catch all", hint: "Step 2: create team mailboxes and aliases (add your domain first)" },
   { to: "/app/settings/deliverability", label: "Deliverability", icon: IconShieldCheck, tint: "#34C759", keywords: "spam inbox placement health score bounces suppression dmarc reports", hint: "Step 3: monitor DNS health, DMARC reports and bounce suppression" },
 ];
 export const SETTINGS_GROUPS_P2: { label: string; items: Pane[] }[] = SETTINGS_GROUPS.map((g) => {
   const importPane = SETTINGS_GROUPS.flatMap((x) => x.items).find((p) => p.to === "/app/settings/import");
   if (g.label === "Workspace") return { ...g, items: importPane ? [...g.items, importPane] : g.items };
-  if (g.label === "Mail") return { label: "Mail setup", items: [...MAIL_SETUP_PANES, ...g.items.filter((p) => p.to !== "/app/settings/import").map((p) => (p.to === "/app/settings/mail" ? { ...p, label: "Routing" } : p))] };
+  if (g.label === "Mail") return { label: "Mail setup", items: [...MAIL_SETUP_PANES, ...g.items.filter((p) => p.to !== "/app/settings/import")] };
   return g;
 });
 const ALL_PANES_P2 = SETTINGS_GROUPS_P2.flatMap((g) => g.items);

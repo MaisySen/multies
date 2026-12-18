@@ -5,7 +5,7 @@
  */
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
-import { docs, invitations, mailboxes, members, organizations, sites, tasks, tourProgress, tours } from "../db/schema";
+import { docs, domains, invitations, mailboxes, mailConnections, members, organizations, sites, tasks, tourProgress, tours } from "../db/schema";
 import { badRequest, forbidden, notFound } from "../lib/errors";
 import { newId } from "../lib/crypto";
 import {
@@ -37,7 +37,14 @@ function parse(raw: string | null | undefined): unknown { if (!raw) return null;
 export async function dataStepDone(deps: Deps, a: Actor, id: ChecklistStepId): Promise<boolean> {
   const one = async (q: { get: () => unknown }) => !!(await q.get());
   switch (id) {
-    case "mail": return one(deps.db.select({ x: mailboxes.id }).from(mailboxes).where(and(eq(mailboxes.orgId, a.orgId), eq(mailboxes.kind, "person"))).limit(1));
+    case "mail": {
+      const hosted = await one(deps.db.select({ x: mailboxes.id }).from(mailboxes)
+        .innerJoin(domains, eq(domains.id, mailboxes.domainId))
+        .where(and(eq(mailboxes.orgId, a.orgId), eq(mailboxes.kind, "person"), eq(mailboxes.status, "active"),
+          eq(domains.orgId, a.orgId), eq(domains.status, "verified"))).limit(1));
+      return hosted || one(deps.db.select({ x: mailConnections.id }).from(mailConnections)
+        .where(and(eq(mailConnections.orgId, a.orgId), sql`${mailConnections.status} in ('active','syncing')`)).limit(1));
+    }
     case "invite": {
       if (await one(deps.db.select({ x: invitations.id }).from(invitations).where(eq(invitations.organizationId, a.orgId)).limit(1))) return true;
       return one(deps.db.select({ x: members.id }).from(members).where(and(eq(members.organizationId, a.orgId), ne(members.userId, a.userId), eq(members.kind, "human"))).limit(1));
@@ -74,8 +81,12 @@ export async function toursMe(deps: Deps, a: Actor): Promise<ToursMe> {
   if (!state.dismissed) {
     let changed = false;
     for (const d of defs) {
-      if (d.kind !== "data" || state.done.includes(d.id)) continue;
-      if (await dataStepDone(deps, a, d.id)) { state.done.push(d.id); changed = true; }
+      if (d.kind !== "data") continue;
+      const wasDone = state.done.includes(d.id);
+      if (wasDone && d.id !== "mail") continue;
+      const done = await dataStepDone(deps, a, d.id);
+      if (done && !wasDone) { state.done.push(d.id); changed = true; }
+      if (wasDone && !done) { state.done = state.done.filter((id) => id !== d.id); changed = true; }
     }
     if (changed) await writeChecklist(deps, a, state);
   }
