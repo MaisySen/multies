@@ -15,12 +15,14 @@ import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { useAgents } from "./agents";
 import { FlowApprovalsSection } from "./automations/approvals-section"; // R90
+import { HtmlBody } from "./mail/html-body";
 import { SocialApprovals } from "./social-approvals";
 import { ExpenseApprovalsSection, LeaveApprovalsSection } from "./approvals-leave-expenses";
 
 export interface Approval {
   id: string; agentId: string; mailboxId: string; threadId: string | null; status: "pending" | "sent" | "rejected" | "failed" | "expired";
   to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; html: string | null; inReplyToId: string | null;
+  replyTo?: string | null; attachments?: { filename: string; contentType: string }[];
   decidedBy: string | null; decidedAt: string | null; note: string | null; messageId: string | null; error: string | null; expiresAt: string; createdAt: string;
 }
 
@@ -86,8 +88,14 @@ export function ApprovalCard({ a, compact }: { a: Approval; compact?: boolean })
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge tone="brand"><IconAgent className="h-3 w-3" aria-hidden />{agent?.name ?? "Agent"}</Badge>
         <span className="text-muted">wants to send to</span>
-        <span className="min-w-0 break-all font-medium">{[...a.to, ...a.cc].join(", ")}</span>
+        <span className="min-w-0 break-all font-medium">{a.to.join(", ")}</span>
         <span className="ml-auto flex items-center gap-2 text-xs text-subtle"><Badge tone={s.tone}>{s.label}</Badge>{timeAgo(a.createdAt)}</span>
+      </div>
+      <div className="mt-2 space-y-1 text-xs text-muted break-words">
+        {!!a.cc.length && <p>Cc: {a.cc.join(", ")}</p>}
+        {!!a.bcc.length && <p>Bcc: {a.bcc.join(", ")}</p>}
+        {a.replyTo && <p>Reply-to: {a.replyTo}</p>}
+        {!!a.attachments?.length && <p>Attachments: {a.attachments.map((file) => file.filename).join(", ")}</p>}
       </div>
       {editing ? (
         <div className="mt-3 space-y-3">
@@ -98,6 +106,7 @@ export function ApprovalCard({ a, compact }: { a: Approval; compact?: boolean })
         <div className="mt-3">
           <div className="font-medium">{a.subject || "(no subject)"}</div>
           <p className="mt-1.5 max-w-[32rem] whitespace-pre-wrap text-sm leading-relaxed text-fg/85">{a.text}</p>
+          {a.html && <details className="mt-2 text-sm"><summary>Preview formatted message</summary><HtmlBody html={a.html} /></details>}
         </div>
       )}
       {a.status !== "pending" && (a.decidedBy || a.error || a.note) && (

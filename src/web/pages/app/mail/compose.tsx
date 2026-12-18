@@ -52,10 +52,14 @@ export interface ComposeDraft {
   resumed?: boolean;
 }
 
-type SendResult = { messageId?: string; internal: string[]; external: { address: string; status: string; detail?: string }[] };
+type SendResult = { status?: "pending_approval"; messageId?: string; internal: string[]; external: { address: string; status: string; detail?: string }[] };
 
 /** The outcome toast after a held message has been posted. */
 function reportSent(r: SendResult) {
+  if (r.status === "pending_approval") {
+    toast.info("Waiting for approval", { description: "Your message is in Approvals and hasn’t been sent." });
+    return;
+  }
   // R34: a sending limit queued the whole message until midnight UTC; Outbox (Scheduled) shows it with the reason.
   const q = (r as SendResult & { queued?: { reason: string } }).queued;
   if (q) { toast.warning(tr("compose.queued_until_tomorrow"), { duration: 10000, description: `${q.reason.replace(/ ?Queued until tomorrow[^.]*\./, "")} It's in Scheduled and goes at midnight UTC.`.trim() }); return; }
@@ -193,6 +197,8 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
       onSent: (r) => {
         void qc.invalidateQueries({ queryKey: ["mail"] });
         void qc.invalidateQueries({ queryKey: ["dashboard"] });
+        void qc.invalidateQueries({ queryKey: ["agents"] });
+        void qc.invalidateQueries({ queryKey: ["approvals"] });
         reportSent(r);
         if (remind && r.messageId) {
           void api.post("/mail-schedules/remind", { messageId: r.messageId, days: remind })

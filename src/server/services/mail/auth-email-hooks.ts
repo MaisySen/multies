@@ -221,7 +221,7 @@ export async function handleSupabaseHook(deps: Deps, id: string, body: string, h
   // R27: switched off on the Sign-up emails settings page.
   if (h.h.enabled === false) return fail(503, "Auth emails are turned off for this workspace in Multies settings.");
   // PRIV1b (W1): a hook saved before the team-mailbox rule may still point at a personal mailbox; it never sends as one.
-  if (h.mb.personal) return fail(503, "This hook's mailbox is a personal mailbox. Pick a team mailbox in Multies settings.");
+  if (h.mb.personal || h.mb.kind === "agent") return fail(503, "Pick a team mailbox in Multies Sign-up emails settings.");
   let payload: SupabasePayload;
   try {
     const secret = await decryptSecret(deps.config.appSecret, h.h.secretEnc);
