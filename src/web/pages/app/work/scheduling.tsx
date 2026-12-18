@@ -6,7 +6,7 @@ import { PollsTab } from "./booking-plus/polls-tab";
 import { EventsTab } from "./booking-plus/events-tab";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { IconCalendarClock, IconExternalLink } from "@/web/components/ui/icon";
+import { IconCalendarClock, IconExternalLink, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { useConfig } from "@/web/lib/queries";
@@ -19,7 +19,7 @@ import { AddressCard, useMapsOn } from "./maps-r115"; // R115
 
 type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 type Hours = Partial<Record<Day, [string, string][]>>;
-interface Page { slug: string; title: string; description: string; timezone: string; hours: Hours; slotMin: number; bufferMin: number; maxDaysAhead: number; minNoticeMin: number; video: boolean; enabled: boolean; url: string }
+interface Page { id: string; slug: string; title: string; description: string; timezone: string; hours: Hours; slotMin: number; bufferMin: number; maxDaysAhead: number; minNoticeMin: number; video: boolean; enabled: boolean; url: string }
 interface Booking { id: string; startsAt: string; durationMin: number; name: string; email: string; note: string; status: "confirmed" | "cancelled"; meetingUrl: string | null }
 
 const DAYS: [Day, string][] = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
@@ -45,7 +45,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const bookings = { isLoading: bookingPages.isLoading, data: bookingPages.data?.pages.flatMap((p) => p.bookings) };
-  const [draft, setDraft] = useState<Omit<Page, "url"> | null>(null);
+  const [draft, setDraft] = useState<Omit<Page, "url" | "id"> | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
@@ -73,10 +73,31 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api.put<{ page: Page }>("/scheduling/page", { ...draft, slug: draft.slug || undefined, title: draft.title || undefined });
+      const r = await api.put<{ page: Page }>("/scheduling/page", { ...draft, id: page.data?.id, slug: draft.slug || undefined, title: draft.title || undefined });
       setDraft(r.page);
       qc.setQueryData(["scheduling", "page"], r.page);
       toast.success("Booking page saved.");
+    } catch (err) { showError(err as Error); } finally { setBusy(false); }
+  };
+  const changeAvailability = async () => {
+    if (!page.data || busy) return;
+    setBusy(true);
+    try {
+      const { page: updated } = await api.put<{ page: Page }>("/scheduling/page", { id: page.data.id, enabled: !page.data.enabled });
+      setDraft((current) => current && { ...current, enabled: updated.enabled });
+      qc.setQueryData(["scheduling", "page"], updated);
+      toast.success(updated.enabled ? "Bookings resumed." : "Bookings paused.");
+    } catch (err) { showError(err as Error); } finally { setBusy(false); }
+  };
+  const removePage = async () => {
+    if (!page.data || busy) return;
+    if (!(await confirm({ title: "Remove this booking page?", description: "Its public link will stop working. Existing bookings, meetings and guest cancellation links will stay. You can create a new page with a different link.", confirmLabel: "Remove page", tone: "danger" }))) return;
+    setBusy(true);
+    try {
+      await api.del(`/scheduling/page/${page.data.id}`);
+      qc.setQueryData(["scheduling", "page"], null);
+      setDraft(null);
+      toast.success("Booking page removed.");
     } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
   const cancel = async (b: Booking) => {
@@ -105,6 +126,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
             <a href={url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium text-fg underline decoration-brand underline-offset-2 hover:text-brand" data-testid="booking-link">{url}</a>
           </div>
           {!page.data?.enabled && <Badge tone="warn">Paused</Badge>}
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void changeAvailability()}>{page.data?.enabled ? "Pause bookings" : "Resume bookings"}</Button>
           <CopyButton value={url} label="Copy link" />
           <a href={url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-muted hover:bg-hover hover:text-fg">Open<IconExternalLink className="h-3.5 w-3.5" aria-hidden /></a>
         </Card>
@@ -147,8 +169,9 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
           <div className="flex items-center justify-between text-sm"><span>Video link on each booking</span><Switch checked={draft.video} onChange={(v) => set("video", v)} label="Video link on each booking" /></div>
           {maps && !page.data && <p className="text-[12.5px] text-muted" data-testid="meeting-place-later">Save your booking page first, then add a meeting place for meetings in person.</p>}
           {maps && page.data && <AddressCard type="scheduling_page" id="mine" title="Meeting place" hint="Optional. For meetings in person, guests see this place with directions." />}
-          <div className="flex items-center justify-between text-sm"><span>Accept bookings</span><Switch checked={draft.enabled} onChange={(v) => set("enabled", v)} label="Accept bookings" /></div>
+          {!page.data && <div className="flex items-center justify-between text-sm"><span>Accept bookings</span><Switch checked={draft.enabled} onChange={(v) => set("enabled", v)} label="Accept bookings" /></div>}
           <Button type="submit" className="w-full" disabled={busy}>{busy ? "Saving..." : url ? "Save changes" : "Create booking page"}</Button>
+          {page.data && <Button type="button" variant="ghost" className="w-full text-bad" disabled={busy} onClick={() => void removePage()}><IconTrash className="h-4 w-4" />Remove booking page</Button>}
         </Card>
       </form>
 

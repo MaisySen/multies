@@ -127,7 +127,7 @@ async function checkEntity(deps: Deps, a: Actor, type: PlaceEntity, id: string, 
     if (!r) throw notFound("Company");
   } else {
     const r = await deps.db.select({ id: schedulingPages.id, userId: schedulingPages.userId }).from(schedulingPages)
-      .where(and(id === "mine" ? eq(schedulingPages.userId, a.userId) : eq(schedulingPages.id, id), eq(schedulingPages.orgId, a.orgId))).get();
+      .where(and(id === "mine" ? eq(schedulingPages.userId, a.userId) : eq(schedulingPages.id, id), eq(schedulingPages.orgId, a.orgId), isNull(schedulingPages.removedAt))).get();
     if (!r) throw notFound("Booking page");
     if (write && r.userId !== a.userId && !isAdmin(a)) throw forbidden("Only the page's owner or an admin can change its meeting place.");
     return r.id;

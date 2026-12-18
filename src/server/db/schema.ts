@@ -1910,9 +1910,10 @@ export const schedulingPages = sqliteTable("scheduling_pages", {
   minNoticeMin: integer("min_notice_min").notNull().default(120),
   video: integer("video", { mode: "boolean" }).notNull().default(true),
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  removedAt: ts("removed_at"),
   createdAt: createdAt(),
   updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
-}, (t) => [uniqueIndex("scheduling_pages_slug_uq").on(t.slug), uniqueIndex("scheduling_pages_user_uq").on(t.orgId, t.userId)]);
+}, (t) => [uniqueIndex("scheduling_pages_slug_uq").on(t.slug), uniqueIndex("scheduling_pages_user_uq").on(t.orgId, t.userId).where(sql`${t.removedAt} is null`)]);
 
 /** A guest's booking on a scheduling page. `slotKey` is set while confirmed, so a slot books once. */
 export const bookings = sqliteTable("bookings", {
@@ -4280,6 +4281,7 @@ export const timePolls = sqliteTable("time_polls", {
   timezone: text("timezone").notNull(),
   video: integer("video", { mode: "boolean" }).notNull().default(true),
   status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
+  editRevision: integer("edit_revision").notNull().default(0),
   winnerOptionId: text("winner_option_id"),
   meetingId: text("meeting_id"),
   deadlineAt: ts("deadline_at"),

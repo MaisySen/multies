@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { makeTestApp, Client } from "./helpers";
+import type { DB } from "@/server/db";
 import { leadingZeroBits, solveWork, checkWork, SHIELD_HONEYPOT_NAME } from "@/shared/spam-shield";
 import { bestOption, csvCell, formatTicketCode, normaliseTicketCode, pollTotals, readScan, ruleProblem, rulesProblem } from "@/shared/booking-plus";
 import { qrPng } from "@/server/services/booking/qr-png";
@@ -12,8 +13,8 @@ import { qrPng } from "@/server/services/booking/qr-png";
 const ON = { SCHEDULING_ENABLED: "true", BOOKING_PLUS: "true", SHIELD_DIFFICULTY: "4", APP_URL: "http://localhost" };
 let ipN = 1;
 
-async function setup(env: Record<string, string> = ON) {
-  const ctx = await makeTestApp(env);
+async function setup(env: Record<string, string> = ON, db?: DB) {
+  const ctx = await makeTestApp(env, { db });
   let clock = Date.parse("2026-11-02T00:00:00Z"); // Monday 11 am in Sydney
   ctx.deps.now = () => new Date(clock);
   const owner = new Client(ctx.app);
@@ -325,4 +326,79 @@ describe("R92 flag off", () => {
     const cfg = await t.owner.get("/api/config");
     expect(cfg.body.bookingPlus).toBe(false);
   });
+});
+
+
+describe.each(["SQLite", "local D1"])("Booking edits and removal on %s", (engine) => {
+  const withApp = async (run: (t: T) => Promise<void>) => {
+    const d1 = engine === "local D1" ? await (await import("./d1")).openD1() : undefined;
+    try { await run(await setup(ON, d1?.db)); } finally { await d1?.close(); }
+  };
+
+  it("edits an unanswered poll, rejects stale votes, and preserves every existing answer after a copy edit", () => withApp(async (t) => {
+    const options = ["2026-11-05T01:00:00Z", "2026-11-05T03:00:00Z"];
+    const { body: { poll } } = await t.owner.post("/api/booking/polls", { title: "Team call", options });
+    const path = `/api/booking/polls/${poll.id}`;
+    const publicPath = `/api/pub/booking/polls/${poll.url.split("/").at(-1)}`;
+    const mate = await member(t);
+    expect((await mate.get(path)).body.poll.canManage).toBe(false);
+    expect((await mate.patch(path, { title: "Member edit" })).status).toBe(403);
+    const kept = poll.options[0].id;
+    const stale = poll.options[1].id;
+    const updated = await t.owner.patch(path, { options: [options[0], "2026-11-06T01:00:00Z"], editRevision: poll.editRevision });
+    expect(updated.status).toBe(200);
+    expect(updated.body.poll).toMatchObject({ url: poll.url, canManage: true, editRevision: 1, options: [{ id: kept }, { startsAt: "2026-11-06T01:00:00.000Z" }] });
+    expect((await t.owner.patch(path, { title: "Outdated editor", editRevision: 0 })).body.error.code).toBe("poll_changed");
+    const vote = async (answers: Record<string, string>) => pub(t, "POST", `${publicPath}/votes`, { name: "Guest", answers, shield: await shield(t, "poll") });
+    expect((await vote({ [kept]: "yes", [stale]: "no" })).body.error.code).toBe("poll_changed");
+    const valid = await vote({ [kept]: "yes" });
+    expect(valid.status).toBe(201);
+    expect(valid.body.poll.editRevision).toBeUndefined();
+    expect((await t.owner.patch(path, { options })).body.error.code).toBe("poll_has_votes");
+    expect((await t.owner.patch(path, { durationMin: 90, title: "Do not save half" })).body.error.code).toBe("poll_has_votes");
+    const copy = await t.owner.patch(path, { title: "Team call, updated", description: "Bring the agenda" });
+    expect(copy.body.poll).toMatchObject({ title: "Team call, updated", description: "Bring the agenda", durationMin: 30, options: updated.body.poll.options, votes: [{ answers: { [kept]: "yes" } }] });
+    expect((await pub(t, "PUT", `${publicPath}/votes/${valid.body.voteId}`, { editToken: valid.body.editToken, name: "Guest", answers: { [kept]: "maybe" } })).status).toBe(200);
+    expect((await t.owner.post(`${path}/pick`, { optionId: kept })).status).toBe(200);
+    expect((await t.owner.patch(path, { title: "Too late" })).body.error.code).toBe("decided");
+  }), 60_000);
+
+  it("blocks new bookings while paused and after removal, preserving guest links, meetings and history", () => withApp(async (t) => {
+    const path = "/api/scheduling/page";
+    const saved = await t.owner.put(path, { slug: "retired-cal", title: "Local test", timezone: "UTC", minNoticeMin: 0, video: false });
+    const id = saved.body.page.id;
+    const publicPath = "/api/book/retired-cal";
+    const active = await pub(t, "GET", publicPath);
+    const book = async () => pub(t, "POST", publicPath, { startsAt: active.body.slots[0], name: "Guest", email: "guest@example.test", shield: await shield(t, "book") });
+    const booked = await book();
+    expect(booked.status).toBe(201);
+    expect((await t.owner.put(path, { id, enabled: false })).body.page.enabled).toBe(false);
+    const paused = await pub(t, "GET", publicPath);
+    expect(paused.status).toBe(409);
+    expect(paused.body.error.code).toBe("booking_paused");
+    expect((await book()).body.error.code).toBe("booking_paused");
+    expect((await t.owner.put(path, { id, enabled: true })).body.page.enabled).toBe(true);
+    expect((await pub(t, "GET", publicPath)).status).toBe(200);
+    const mate = await member(t);
+    expect((await mate.del(`${path}/${id}`)).status).toBe(404);
+    expect((await t.owner.del(`${path}/${id}`)).body.page).toBeNull();
+    expect((await t.owner.get(path)).body.page).toBeNull();
+    expect((await pub(t, "GET", publicPath)).status).toBe(404);
+    expect((await book()).status).toBe(404);
+    expect((await t.owner.put(path, { id, enabled: true })).body.error.code).toBe("page_changed");
+    expect((await t.owner.put(path, { slug: "retired-cal" })).body.error.code).toBe("slug_taken");
+    expect((await t.owner.put(path, { slug: "replacement-cal", timezone: "UTC" })).body.page.id).not.toBe(id);
+    const upcoming = await t.owner.get("/api/scheduling/bookings?upcoming=1&status=confirmed");
+    expect(upcoming.body.bookings).toMatchObject([{ id: booked.body.booking.id, status: "confirmed" }]);
+    expect((await t.owner.get(`/api/meetings/${booked.body.booking.meetingId}`)).status).toBe(200);
+    const guest = `/api/book/bookings/${booked.body.booking.id}`;
+    const token = booked.body.cancelToken;
+    expect((await pub(t, "GET", `${guest}?t=${token}`)).body.page.slug).toBe("retired-cal");
+    const calendar = (await pub(t, "GET", `${guest}/ics?t=${token}`)).body;
+    expect(calendar).toContain("BEGIN:VCALENDAR");
+    expect(calendar).not.toContain("/book/retired-cal");
+    expect(calendar).not.toContain("Join the video meeting");
+    expect((await pub(t, "POST", `${guest}/cancel`, { token })).body.booking.status).toBe("cancelled");
+    expect((await t.owner.get("/api/scheduling/bookings?status=cancelled")).body.bookings).toMatchObject([{ id: booked.body.booking.id }]);
+  }), 60_000);
 });

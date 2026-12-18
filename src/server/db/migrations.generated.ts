@@ -2280,5 +2280,14 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
       "UPDATE mnet_enrollments SET join_seen_at = created_at;",
       "INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at)\n SELECT 'mgr_' || lower(hex(randomblob(8))), id, workspace_id, 'mine', '', 'control', created_at, created_at FROM mnet_enrollments WHERE status = 'active';"
     ]
+  },
+  {
+    "name": "0217_booking_page_and_poll_edit",
+    "statements": [
+      "ALTER TABLE scheduling_pages ADD COLUMN removed_at integer;",
+      "DROP INDEX scheduling_pages_user_uq;",
+      "CREATE UNIQUE INDEX scheduling_pages_user_uq ON scheduling_pages (org_id, user_id) WHERE removed_at IS NULL;",
+      "ALTER TABLE time_polls ADD COLUMN edit_revision integer DEFAULT 0 NOT NULL;"
+    ]
   }
 ];

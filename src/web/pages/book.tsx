@@ -80,13 +80,16 @@ export function BookingPage() {
   const current = day ?? days[0]?.[0] ?? null;
 
   if (q.isLoading) return <Shell><Skeleton className="h-80" /></Shell>;
+  if (q.error instanceof ApiError && q.error.code === "booking_paused") {
+    return <Shell><Card><EmptyState icon={<IconCalendarX />} title="Bookings are paused" body="This page isn’t accepting new bookings right now. Existing bookings are unchanged." action={<Button variant="secondary" onClick={() => q.refetch()} disabled={q.isFetching}>Check again</Button>} /></Card></Shell>;
+  }
   if (q.isError || !q.data) {
     return (
       <BookingErrorState
         isError={q.isError}
         error={q.error}
         notFoundTitle="This booking page isn't available"
-        notFoundBody="The link may be wrong, or the page is paused. Check with the person who sent it."
+        notFoundBody="The link may be wrong or the page may have been removed. Check with the person who sent it."
         retryTitle="Could not load this booking page"
         isFetching={q.isFetching}
         onRetry={() => q.refetch()}
@@ -103,7 +106,7 @@ export function BookingPage() {
       setDone(await shield.send((s) => api.post<Booked>(`/book/${encodeURIComponent(slug)}`, { startsAt: slot, name: form.name, email: form.email, note: form.note || undefined, timezone: zone(), shield: s })));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
-      if (err instanceof ApiError && err.status === 409) { setSlot(null); q.refetch(); }
+      if (err instanceof ApiError && (err.status === 409 || err.status === 404)) { setSlot(null); q.refetch(); }
     } finally { setBusy(false); }
   };
 
