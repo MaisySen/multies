@@ -402,13 +402,14 @@ async function sendLink(deps: Deps, r: RequestRow, s: SignerRow, reminder: boole
     ? sql`update sign_signers set token_hash = ${h}, reminded_at = ${now} where id = ${s.id}`
     : sql`update sign_signers set token_hash = ${h}, status = 'sent', sent_at = ${now} where id = ${s.id}`);
   const url = `${appUrl(deps)}/sign/${token}`;
-  const until = new Date(r.expires_at).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const until = new Date(r.expires_at).toLocaleString("en-AU", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
   const text = [
     `Hi ${s.name},`, "",
     reminder ? `A reminder: ${auth.name || auth.email} asked you to sign ${r.title}.` : `${auth.name || auth.email} asked you to sign ${r.title}.`,
     ...(r.message ? ["", r.message] : []), "",
     `Open the document and sign: ${url}`, "",
-    `This link is just for you and works until ${until}. You can also decline there and say why.`,
+    `This link is just for you. The request is open until ${until}. You can also decline there and say why.`,
+    ...(r.remind_days && !reminder ? ["If you receive a reminder, use its link. It replaces this one."] : []),
     ...(reminder ? ["Links in earlier emails about this no longer work."] : []),
   ].join("\n");
   const { sendMessage } = await import("../mail/send");
@@ -436,7 +437,7 @@ export async function findSigner(deps: Deps, token: string): Promise<SignerView 
   else if (s.status === "declined") state = "declined";
   else if (r.status !== "out" || r.expires_at <= now || r.tools_mode === "off") state = "closed";
   else if (!turnOf(r, signers, s)) state = "waiting_turn";
-  return { r, s, signers, workspace: r.ws ?? "", sender: r.sender ?? "", state };
+  return { r: liveStatus(r, now), s, signers, workspace: r.ws ?? "", sender: r.sender ?? "", state };
 }
 
 export async function markViewed(deps: Deps, v: SignerView, country: string | null, ctx: EventCtx = {}) {
@@ -621,11 +622,11 @@ export async function listRequests(deps: Deps, auth: AuthContext): Promise<SignR
   return rows.map((r) => info(liveStatus(r, now), all.filter((s) => s.request_id === r.id)));
 }
 
-const liveStatus = (r: RequestRow, now: number): RequestRow => (r.expires_at <= now && (r.status === "out" || r.status === "draft") ? { ...r, status: "expired" } : r);
+const liveStatus = (r: RequestRow, now: number): RequestRow => (r.expires_at <= now && (r.status === "out" || r.status === "draft" || r.status === "finishing") ? { ...r, status: "expired" } : r);
 
 export async function requestDetail(deps: Deps, auth: AuthContext, id: string): Promise<SignRequestInfo> {
   let r = await ownRequest(deps, auth, id);
-  if (r.status === "finishing") r = await advance(deps, r).catch(() => r);
+  if (r.status === "finishing" && r.expires_at > deps.now().getTime()) r = await advance(deps, r).catch(() => r);
   return info(liveStatus(r, deps.now().getTime()), await signersOf(deps, r.id), await eventsOf(deps, r.id));
 }
 
