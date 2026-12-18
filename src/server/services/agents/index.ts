@@ -688,7 +688,7 @@ export async function requestSend(deps: Deps, actor: Actor, agentId: string, inp
     await assertSendLevel(deps.db, actor, from, input);
     if (input.forwardOfId && await forwardedMark(deps, actor, { ...input, mailboxId: from.id })) {
       // Do not snapshot protected forwarded content into an agent approval.
-      throw await block("agent_protected_forward", "Forward this Multies account message from a personal mailbox instead.");
+      throw await block("agent_protected_forward", "Forward this account message from a personal mailbox instead.");
     }
   }
   const recipients = [...input.to, ...(input.cc ?? []), ...(input.bcc ?? [])];
