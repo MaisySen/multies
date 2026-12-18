@@ -68,7 +68,7 @@ export function ToursSettings() {
         <Card className="divide-y divide-line">
           {BUILTIN_TOURS.map((t) => (
             <div key={t.id} className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1"><p className="text-[13.5px] font-medium">{t.name}</p><p className="text-[12.5px] text-muted">{t.phoneOnly ? "Phones only. " : t.desktopOnly ? "Computers and tablets only. " : ""}{`${stepsLabel(t.steps.length)}. Started from the account menu, Tours.`}</p></div>
+              <div className="min-w-0 flex-1"><p className="text-[13.5px] font-medium">{t.name}</p><p className="text-[12.5px] text-muted">{t.phoneOnly ? "Phones only. " : t.desktopOnly ? "Computers and tablets only. " : ""}Steps vary by screen and available features. Start from the account menu, Tours.</p></div>
             </div>
           ))}
         </Card>

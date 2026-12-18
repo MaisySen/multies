@@ -16,7 +16,7 @@ export type StepKind = "data" | "mark";
 export interface ChecklistStepDef { id: ChecklistStepId; kind: StepKind; title: string; body: string; to?: string; action?: "palette" | "tour" }
 
 const STEP: Record<ChecklistStepId, ChecklistStepDef> = {
-  mail: { id: "mail", kind: "data", title: "Set up mail", body: "Add a mailbox or connect the one you already use.", to: "/app/settings/mailboxes" },
+  mail: { id: "mail", kind: "data", title: "Set up mail", body: "Set up a mailbox on your verified domain or connect an existing email account.", to: "/app/settings/mailboxes" },
   invite: { id: "invite", kind: "data", title: "Invite a teammate", body: "Work together on mail, tasks and docs.", to: "/app/settings/team" },
   task: { id: "task", kind: "data", title: "Create a task", body: "Write down the first thing to get done.", to: "/app/tasks" },
   site: { id: "site", kind: "data", title: "Set up a site", body: "Pick a name and publish your first page.", to: "/app/docs/sites" },
@@ -101,7 +101,7 @@ export const BUILTIN_TOURS: TourDef[] = [
     { target: "pane-app-settings-mailboxes", title: "Mailboxes", body: "Add addresses for people and teams, like sales or support." },
     { target: "pane-app-settings-domains", title: "Domains", body: "Use your own domain and check its records." },
     { target: "pane-app-settings-deliverability", title: "Deliverability", body: "See if your mail lands in the inbox." },
-    { target: "pane-app-settings-mail", title: "Routing", body: "Forwarding, undo send and saved replies." },
+    { target: "pane-app-settings-mail", title: "Mail preferences", body: "Forwarding, undo send and saved replies." },
   ] },
   { id: "builtin:docs_files", name: "Docs and files", page: "/app/docs", builtin: true, desktopOnly: true, steps: [
     { target: "rail-docs", title: "Docs", body: "Docs, Files, Forms and Sites live together here." },

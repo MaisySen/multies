@@ -14,7 +14,7 @@ export type IconKey =
   | "oneInbox" // TD6
   | "devices"; // Mnet for Multies
 
-export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi" | "crmLeadsV2" | "mnet";
+export type NavFlagKey = "sites" | "tools" | "files" | "scheduling" | "operator" | "flows" | "socialP2" | "helpCenter" | "socialP2b" | "docsPlus" | "inboxTd6" | "workspaceAi" | "crmLeadsV2" | "mnet" | "coursesR129";
 export interface NavPage { to: string; label: string; icon: IconKey; end?: boolean; flag?: NavFlagKey }
 export interface Section { id: SectionId; label: string; icon: IconKey; to: string; pages: NavPage[] }
 export type NavFlagSet = Partial<Record<NavFlagKey, boolean>>;
@@ -23,7 +23,7 @@ export type NavFlagSet = Partial<Record<NavFlagKey, boolean>>;
 export const SECTIONS_P1: Section[] = [
   { id: "home", label: "Home", icon: "home", to: "/app/my-work", pages: [
     { to: "/app/my-work", label: "My Work", icon: "today" },
-    { to: "/app/one-inbox", label: "Inbox", icon: "oneInbox", flag: "inboxTd6" }, // TD6: unified Inbox triage across Mail, Chat & Social
+    { to: "/app/one-inbox", label: "One inbox", icon: "oneInbox", flag: "inboxTd6" }, // TD6: unified Inbox triage across Mail, Chat & Social
     { to: "/app", label: "Overview", icon: "overview", end: true },
     { to: "/app/lobby", label: "Company lobby", icon: "overview" },
     { to: "/app/spaces", label: "Spaces", icon: "workspace" },
@@ -50,6 +50,7 @@ export const SECTIONS_P1: Section[] = [
     { to: "/app/forms", label: "Forms", icon: "forms" },
     { to: "/app/docs/links", label: "Link library", icon: "library", flag: "docsPlus" }, // R103
     { to: "/app/docs/help-center", label: "Customer help centre", icon: "help", flag: "helpCenter" }, // R122
+    { to: "/app/docs/learning", label: "My learning", icon: "docs", flag: "coursesR129" },
     { to: "/app/docs/sites", label: "Sites", icon: "sites", flag: "sites" }, // R123: shown once the workspace has a site
   ] },
   // P1 layout: posting is a daily tool, so it has its own place (it lived in Settings, Connections, Social posts).
@@ -130,6 +131,7 @@ export const SECTIONS_P2: Section[] = [
     { to: "/app/forms", label: "Forms", icon: "forms" },
     { to: "/app/docs/links", label: "Link library", icon: "library", flag: "docsPlus" },
     { to: "/app/docs/help-center", label: "Customer help centre", icon: "help", flag: "helpCenter" },
+    { to: "/app/docs/learning", label: "My learning", icon: "docs", flag: "coursesR129" },
     { to: "/app/docs/sites", label: "Sites", icon: "sites", flag: "sites" },
   ] },
   p1("social"),

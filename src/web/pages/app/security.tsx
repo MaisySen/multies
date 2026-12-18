@@ -264,17 +264,19 @@ function TwoFactorSection() {
             <IconShieldCheck className={`mt-0.5 h-5 w-5 ${a0?.enrolled || a0?.sessionMfaVerified ? "text-ok" : "text-muted"}`} aria-hidden="true" />
             <div className="min-w-0 flex-1 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-fg">Managed at sign-in</span>
+                <span className="font-medium text-fg">Sign-in provider</span>
                 {a0 && (
                   <Badge tone={a0.enrolled || a0.sessionMfaVerified ? "ok" : "neutral"}>
-                    {a0.enrolled || a0.sessionMfaVerified ? "Two-step on" : "Not set up"}
+                    {a0.enrolled || a0.sessionMfaVerified ? "Two-step on" : a0.managementConfigured ? "No two-step method enrolled" : "Enrollment not available"}
                   </Badge>
                 )}
               </div>
               <p className="mt-0.5 text-muted">
                 {a0?.enrolled || a0?.sessionMfaVerified
                   ? "Your sign-in provider protects your account with two-step verification."
-                  : config.data?.passkeyDes1
+                  : a0 && !a0.managementConfigured
+                    ? "Your provider manages two-step. Multies cannot verify enrollment status for this account."
+                    : config.data?.passkeyDes1
                     ? "Set up an authenticator app with your sign-in provider, or add a passkey under Passkeys below."
                     : "Set up an authenticator app with your sign-in provider to protect your account."}
               </p>

@@ -18,7 +18,7 @@ import { isKnownPage } from "@/shared/known-routes";
 
 afterEach(() => nav.setNavModel(false));
 
-const FLAGS: NavFlagKey[] = ["sites", "tools", "files", "scheduling", "operator", "flows", "socialP2", "helpCenter", "socialP2b", "docsPlus", "workspaceAi", "crmLeadsV2"];
+const FLAGS: NavFlagKey[] = ["sites", "tools", "files", "scheduling", "operator", "flows", "socialP2", "helpCenter", "socialP2b", "docsPlus", "workspaceAi", "crmLeadsV2", "coursesR129"];
 /** Every switch combination would be 1024 cases; all off, all on, each one alone and each one missing covers every page rule. */
 const COMBOS: NavFlagSet[] = [
   {}, Object.fromEntries(FLAGS.map((f) => [f, true])),
@@ -89,8 +89,8 @@ describe("R121 placement (layout plan section 3)", () => {
   it("Mail keeps only the daily pages; setup lives in Settings, Mail setup", () => {
     expect(SECTIONS_P2.find((s) => s.id === "mail")!.pages.map((p) => p.label)).toEqual(["Mail", "Shared"]);
     const ms = SETTINGS_GROUPS_P2.find((g) => g.label === "Mail setup")!;
-    expect(ms.items.slice(0, 4).map((p) => p.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);
-    expect(MAIL_SETUP.map((m) => m.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);
+    expect(ms.items.slice(0, 4).map((p) => p.label)).toEqual(["Domains", "Mailboxes", "Deliverability", "Mail preferences"]);
+    expect(MAIL_SETUP.map((m) => m.label)).toEqual(["Domains", "Mailboxes", "Deliverability", "Mail preferences"]);
   });
   it("Files joins Docs with the same switch and address; Tools keeps Tools and Convert", () => {
     const docs = SECTIONS_P2.find((s) => s.id === "docs")!;
@@ -115,7 +115,7 @@ describe("R121 the switch: off is the old navigation, unchanged", () => {
     expect(nav.sectionFor("/app/contacts").id).toBe("chat");
     expect(nav.sectionFor("/app/files").id).toBe("tools");
     expect(nav.appHref("/app/domains/d1?x=1")).toBe("/app/domains/d1?x=1");
-    expect(paneFor("/app/settings/mail").label).toBe("Mail routing");
+    expect(paneFor("/app/settings/mail").label).toBe("Mail preferences");
   });
   it("on: Contacts, Files in Docs, Mail setup crumbs and titles", () => {
     nav.setNavModel(true);
@@ -124,11 +124,12 @@ describe("R121 the switch: off is the old navigation, unchanged", () => {
     expect(nav.sectionFor("/app/files").id).toBe("docs");
     expect(nav.sectionFor("/app/chat").id).toBe("chat");
     expect(nav.breadcrumbs("/app/settings/domains/abc", "").map((c) => c.label)).toEqual(["Settings", "Domains"]);
-    expect(nav.breadcrumbs("/app/settings/mail", "").map((c) => c.label)).toEqual(["Settings", "Routing"]);
+    expect(nav.breadcrumbs("/app/settings/mail", "").map((c) => c.label)).toEqual(["Settings", "Mail preferences"]);
     expect(nav.pageTitle("/app/settings/mailboxes")).toBe("Mailboxes · Settings · Multies");
+    expect(nav.pageTitle("/app/settings/team")).toBe("Team · Settings · Multies");
     expect(nav.appHref("/app/mailboxes?tab=aliases")).toBe("/app/settings/mailboxes?tab=aliases");
     expect(paneFor("/app/settings/domains/abc").label).toBe("Domains");
-    expect(paneFor("/app/settings/mail").label).toBe("Routing");
+    expect(paneFor("/app/settings/mail").label).toBe("Mail preferences");
   });
 });
 
@@ -199,7 +200,7 @@ describe("R121 GET /api/nav/menu (the model the mobile app reads)", () => {
     const m = menuFor(base, { role: "member" });
     expect(m.navP2).toBe(true);
     expect(m.sections.map((s) => s.id)).toEqual(["home", "mail", "chat", "tasks", "docs", "social", "contacts", "tools", "dashboards", "agents", "workspace"]);
-    expect(m.mailSetup.map((x) => x.label)).toEqual(["Mailboxes", "Domains", "Deliverability", "Routing"]);
+    expect(m.mailSetup.map((x) => x.label)).toEqual(["Domains", "Mailboxes", "Deliverability", "Mail preferences"]);
     expect(m.phoneTabs.order).toEqual(["home", "mail", "chat", "fourth", "more"]);
     const mailPage = m.sections.find((s) => s.id === "mail")!.pages[0] as { count?: string };
     expect(mailPage.count).toBe(COUNT_KEYS["/app/mail"]);

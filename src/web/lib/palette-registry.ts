@@ -16,6 +16,7 @@ export type PaletteActionKind = "navigate" | "shortcuts" | "theme" | "external";
 export interface PaletteAction { id: string; label: string; icon: PaletteIcon; kind: PaletteActionKind; to?: string; keywords?: string[]; flag?: CommandFlag; toolFeature?: string[] }
 
 export const PALETTE_PAGES: PalettePage[] = [
+  { id: "p-multies-support", label: "Help and support", to: "/support", icon: IconMessageCircle, keywords: ["multies support", "help with Multies", "contact support", "troubleshooting"] },
   { id: "p-my-work", label: "My Work", to: "/app/my-work", icon: IconToday, keywords: ["today", "due", "home", "mentions"] },
   { id: "p-overview", label: "Overview", to: "/app", icon: IconDashboard, keywords: ["dashboard", "home"] },
   { id: "p-lobby", label: "Company lobby", to: "/app/lobby", icon: IconMegaphone, keywords: ["announcements", "lobby", "company", "spaces"] },

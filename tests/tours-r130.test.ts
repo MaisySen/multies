@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { makeTestApp, Client } from "./helpers";
+import { eq } from "drizzle-orm";
+import { domains, users } from "@/server/db/schema";
 import {
   audienceMatches, BUILTIN_TOURS, checklistFor, checklistView, checklistVisible, inApp, isMarkable, navTourId, pageMatches, parseChecklist,
 } from "@/shared/tours-r130";
@@ -64,6 +66,28 @@ describe("R130 tours: rules", () => {
     expect(isToursExcluded({ id: "org_2", slug: "acme", name: "Acme" })).toBe(false);
     expect(isToursExcluded({ id: "org_2", slug: "acme", name: "Acme" }, "acme")).toBe(true);
   });
+});
+
+it("gets the mail checklist state from a verified custom mailbox, not the free address", async () => {
+  const ctx = await makeTestApp({ TOURS_R130: "on", FREE_MAIL_DOMAIN: "free.test" } as never);
+  const client = new Client(ctx.app);
+  const address = await client.signup("shell-owner@example.com", "Shell Owner");
+  await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, address));
+  const status = async () => (await client.get("/api/tours/me")).body.checklist.steps
+    .find((step: { id: string }) => step.id === "mail").done;
+  expect(await status()).toBe(false);
+  expect((await client.post("/api/free-address", { localPart: "sally.acme" })).status).toBe(201);
+  expect(await status()).toBe(false);
+  const added = await client.post("/api/domains", { name: "shell-example.test" });
+  expect(added.status).toBeLessThan(300);
+  const domainId = added.body.domain.id;
+  await ctx.db.update(domains).set({ status: "verified" }).where(eq(domains.id, domainId));
+  expect(await status()).toBe(false);
+  const mailbox = await client.post("/api/mailboxes", { domainId, localPart: "office", displayName: "Office" });
+  expect(mailbox.status).toBeLessThan(300);
+  expect(await status()).toBe(true);
+  await ctx.db.update(domains).set({ status: "pending" }).where(eq(domains.id, domainId));
+  expect(await status()).toBe(false);
 });
 
 describe("R130 tours: routes", () => {

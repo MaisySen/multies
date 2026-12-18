@@ -151,7 +151,7 @@ export function MyWorkPage() {
               <Button size="sm" variant="secondary" onClick={() => void q.refetch()} data-testid="mywork-retry">{tr("common.retry")}</Button>
             </p>
           )}
-          {q.cachedAt !== null && !q.isError && (
+          {q.cachedAt !== null && q.isFetching && !q.isError && (
             <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-elevated px-2.5 py-1 text-[12px] font-medium text-muted" role="status" data-testid="mywork-updating">
               <IconRefresh className="h-3.5 w-3.5 motion-safe:animate-spin [animation-duration:1.6s]" aria-hidden="true" />{tr("mywork.updating_list", { time: ui ? formatDateIn(new Date(q.cachedAt), ui, { hour: "numeric", minute: "2-digit" }) : new Date(q.cachedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) })}
             </p>
@@ -167,7 +167,7 @@ export function MyWorkPage() {
           <IconPlus size={16} className="text-brand-hover" />{tr("mywork.new_task")}
         </button>
         {QUICK.map((k) => (
-          <Link key={k.label} to={k.to} className="pressable elev-1 inline-flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full bg-surface px-3.5 text-[13px] font-medium text-fg hover:bg-hover max-sm:min-h-11 max-sm:px-4 max-sm:text-[14px] last:mr-6 sm:last:mr-0">
+          <Link key={k.label} to={k.to} className="pressable inline-flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-sm:min-h-11 max-sm:px-4 max-sm:text-[14px] last:mr-6 sm:last:mr-0">
             <k.icon size={16} className="text-brand-hover" />{tl("mywork", k.label)}
           </Link>
         ))}

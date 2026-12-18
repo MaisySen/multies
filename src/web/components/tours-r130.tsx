@@ -72,6 +72,7 @@ function TourRunner({ run, onEnd }: { run: NonNullable<RunningTour>; onEnd: (sta
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [vw, setVw] = useState(() => window.innerWidth);
   const pop = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   const titleId = useId(); const bodyId = useId();
 
@@ -119,6 +120,13 @@ function TourRunner({ run, onEnd }: { run: NonNullable<RunningTour>; onEnd: (sta
     return () => { clearTimeout(t); cancelAnimationFrame(raf); window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure, true); };
   }, [step, go]);
 
+  const ready = !!step;
+  useLayoutEffect(() => {
+    const d = dialog.current;
+    if (!ready || !d) return;
+    if (!d.open) d.showModal();
+    return () => { if (d.open) d.close(); };
+  }, [ready]);
   useEffect(() => { if (step) pop.current?.querySelector<HTMLElement>("[data-tour-primary]")?.focus(); }, [step]);
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -144,13 +152,15 @@ function TourRunner({ run, onEnd }: { run: NonNullable<RunningTour>; onEnd: (sta
   const bottom = r && !below ? Math.max(12, window.innerHeight - r.top + pad + 10) : undefined;
   const last = i === steps.length - 1;
   return (
-    <div data-tour-ui className="fixed inset-0 z-[90]" onKeyDown={onKey}>
+    <dialog ref={dialog} data-tour-ui aria-labelledby={titleId} aria-describedby={bodyId}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-transparent p-0 text-fg"
+      onCancel={(e) => { e.preventDefault(); close("skipped"); }} onKeyDown={onKey}>
       {/* Clicks outside the popover do nothing: a tour never changes the page under it. */}
       <div className="absolute inset-0" aria-hidden onMouseDown={(e) => e.preventDefault()} />
       {r && <div aria-hidden data-testid="tour-spotlight" className="pointer-events-none absolute rounded-lg ring-2 ring-brand motion-safe:transition-all motion-safe:duration-200"
         style={{ left: r.left - pad, top: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2, boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.45)" }} />}
       {!r && <div aria-hidden className="absolute inset-0 bg-black/45" />}
-      <div ref={pop} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId} data-testid="tour-popover"
+      <div ref={pop} data-testid="tour-popover"
         className="absolute rounded-xl border border-line bg-surface p-4 text-fg shadow-card motion-safe:animate-fade-in"
         style={{ left, top, bottom, width: W }}>
         <div className="flex items-start gap-3">
@@ -174,7 +184,7 @@ function TourRunner({ run, onEnd }: { run: NonNullable<RunningTour>; onEnd: (sta
         </div>
         <p className="sr-only" aria-live="polite">{tr("home.step_count_of_length_title", { count: i + 1, length: steps.length, title: builtIn(step.title) })}</p>
       </div>
-    </div>
+    </dialog>
   );
 }
 

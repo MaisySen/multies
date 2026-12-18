@@ -413,23 +413,24 @@ function ComparePlans({ open, onClose, limits, planId }: { open: boolean; onClos
           </ul>
         </div>
         <div className="overflow-hidden rounded-xl border border-line">
-          <div className={cn("grid bg-fill/60 px-3 py-2 text-[12px] font-medium text-muted", planId === "business" ? "grid-cols-[minmax(0,1fr)_64px_76px]" : "grid-cols-[minmax(0,1fr)_76px]")}>
-            <span>Capabilities</span>
-            {planId === "business" && <span className="text-right">Business</span>}
-            <span className="text-right">Enterprise</span>
-          </div>
-          <ul className="divide-y divide-line text-xs">
-            {PLAN_FEATURES.map((f) => (
-              <li key={f} className={cn("grid items-center px-3 py-2", planId === "business" ? "grid-cols-[minmax(0,1fr)_64px_76px]" : "grid-cols-[minmax(0,1fr)_76px]")}>
-                <span className="text-fg">
-                  {FEATURE_META[f].label}
-                  {planHasFeature(planId, f) && <Badge tone="ok" className="ml-2">Included</Badge>}
-                </span>
-                {planId === "business" && <span className="text-right text-muted">{planHasFeature("business", f) ? "Yes" : "-"}</span>}
-                <span className="text-right text-muted">{planHasFeature("enterprise", f) ? "Yes" : "-"}</span>
-              </li>
-            ))}
-          </ul>
+          <table className="w-full table-fixed text-xs">
+            <thead className="bg-fill/60 font-medium text-muted">
+              <tr>
+                <th scope="col" className="px-3 py-2 text-left font-medium">Capabilities</th>
+                <th scope="col" className="w-24 px-2 text-right font-medium">{PLANS[planId].name} (you)</th>
+                {planId !== "enterprise" && <th scope="col" className="w-24 px-3 text-right font-medium">Enterprise</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {PLAN_FEATURES.map((f) => (
+                <tr key={f}>
+                  <th scope="row" className="px-3 py-2 text-left font-medium text-fg">{FEATURE_META[f].label}</th>
+                  <td className="px-2 py-2 text-right text-muted">{planHasFeature(planId, f) ? "Included" : "Not included"}</td>
+                  {planId !== "enterprise" && <td className="px-3 py-2 text-right text-muted">{planHasFeature("enterprise", f) ? "Included" : "Not included"}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </Dialog>
