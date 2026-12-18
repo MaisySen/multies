@@ -276,7 +276,7 @@ export function SocialPostsPage() {
           ))}
         </div>
       </div>
-      <PostList canManage={!!status.data?.canManage} filter={filter} heading={false} />
+      <PostList canManage={!!status.data?.canManage} filter={filter} heading={false} draftEnabled={p2} />
     </div>
   );
 }
@@ -310,22 +310,25 @@ function SocialNewPostV2() {
   const canPublish = !!status.data?.canManage;
   return (
     <div data-testid="social-new">
-      <PageHeader title={draft ? tr("social.edit_post") : tr("nav.new_post")} description={canPublish ? tr("social.pick_a_format_write_once_and_adjust_the_text_per") : tr("social.write_a_post_and_send_it_for_approval_an_owner_o")} />
+      <PageHeader title={draft ? tr("social.edit_post") : tr("nav.new_post")} description={tr("social.draft_composer_description")} />
       <SocialSwitcher />
       {waitingOn ? <div className="space-y-4" aria-busy="true"><Skeleton className="h-72 rounded-xl" /></div>
         : status.error ? <LoadError error={status.error} retry={() => void status.refetch()} what="Social" />
-        : accounts.error ? <LoadError error={accounts.error} retry={() => void accounts.refetch()} what="your accounts" />
-        : direct.error ? <LoadError error={direct.error} retry={() => void direct.refetch()} what="direct accounts" />
-        : soc1 && pages.error ? <LoadError error={pages.error} retry={() => void pages.refetch()} what="your pages" />
         : draftId && posts.error ? <LoadError error={posts.error} retry={() => void posts.refetch()} what="your draft" />
         : libId && lib.error ? <LoadError error={lib.error} retry={() => void lib.refetch()} what="the library" />
         : draftId && !draft ? <Card><EmptyState icon={<IconMegaphone />} title={tr("social.that_draft_is_gone")} body="It may have been sent, discarded or approved already." action={<ButtonLink to="/app/social/posts?status=drafts" variant="outline" size="sm">{tr("social.see_drafts")}</ButtonLink>} /></Card>
-        : !list.length ? (
-          <Card data-testid="social-empty"><EmptyState icon={<IconMegaphone />} title={tr("social.connect_a_social_account_first")} body="Connect Facebook Pages, Instagram, LinkedIn, Pinterest, Reddit, Threads or TikTok, then write one post and send it to all of them." action={<ButtonLink to="/app/social/accounts" size="sm"><IconPlug className="h-4 w-4" aria-hidden />{tr("social.connect_an_account")}</ButtonLink>} /></Card>
-        ) : (
-          <ComposerV2 key={draft?.id ?? libItem?.id ?? "new"} accounts={list} canPublish={canPublish} draft={draft} presetAt={params.get("at")} presetAccount={params.get("account")} campaigns={campaigns} multi={soc1} rememberKey={rememberKey}
+        : (
+          <>
+            {(accounts.error || direct.error || (soc1 && pages.error)) &&
+              <div className="mb-4"><LoadError error={accounts.error ?? direct.error ?? pages.error} retry={() => {
+                if (accounts.error) void accounts.refetch();
+                if (direct.error) void direct.refetch();
+                if (soc1 && pages.error) void pages.refetch();
+              }} what="some social accounts" /></div>}
+            <ComposerV2 key={draft?.id ?? libItem?.id ?? "new"} accounts={list} canPublish={canPublish} draft={draft} presetAt={params.get("at")} presetAccount={params.get("account")} campaigns={campaigns} multi={soc1} rememberKey={rememberKey}
             presetLibraryText={libItem && libItem.kind !== "image" ? libItem.body : null}
             presetImage={libItem?.kind === "image" && libItem.imageUrl && libItem.mediaId ? { url: libItem.imageUrl, mediaId: libItem.mediaId } : null} />
+          </>
         )}
     </div>
   );

@@ -27,6 +27,45 @@ async function connect(page: Page, origin: string, apps: string[]) {
   return ids;
 }
 
+test("draft and preview a post without a connected account", async ({ page, context }) => {
+  if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await demo(page);
+  await page.goto("/app/social/posts");
+  await page.getByTestId("posts-empty").getByRole("link", { name: "Write a draft" }).click();
+  await expect(page.getByTestId("draft-only")).toBeVisible();
+  await expect(page.getByTestId("social-submit")).toBeDisabled();
+  await expect(page.getByTestId("social-target-hint")).toContainText("connected account");
+  const previews = page.getByTestId("draft-networks");
+  await previews.getByRole("button", { name: "LinkedIn", exact: true }).click();
+  await previews.getByRole("button", { name: "Reddit", exact: true }).click();
+  await page.getByTestId("tab-linkedin").click();
+  await page.getByTestId("social-text").fill("A draft written without an account.");
+  await page.getByTestId("open-preview").click();
+  const preview = page.getByRole("dialog");
+  await preview.getByRole("tab", { name: "LinkedIn" }).click();
+  await expect(preview.getByTestId("preview-linkedin")).toContainText("A draft written without an account.");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("when-later").click();
+  await expect(page.getByTestId("social-submit")).toHaveText("Schedule");
+  await expect(page.getByTestId("social-submit")).toBeDisabled();
+  await page.getByTestId("save-draft").click();
+  await expect(page).toHaveURL(/status=drafts/);
+  const saved = page.getByTestId("social-post").filter({ hasText: "A draft written without an account." });
+  await expect(saved).toHaveAttribute("data-status", "draft");
+  await expect(saved).toContainText("Draft previews: LinkedIn, Reddit");
+  const response = await page.request.get("/api/social/posts?all=1");
+  expect((await response.json()).posts).toEqual([expect.objectContaining({ status: "draft", targets: [] })]);
+
+  await page.reload();
+  await saved.getByTestId("post-edit").click();
+  await expect(previews.getByRole("button", { name: "Reddit" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("tab-linkedin").click();
+  await expect(page.getByTestId("social-text")).toHaveValue("A draft written without an account.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
 for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as const) {
   test(`social p2: composer, slots, planner, library, approvals (${label})`, async ({ page, context, baseURL }) => {
     test.setTimeout(150_000);

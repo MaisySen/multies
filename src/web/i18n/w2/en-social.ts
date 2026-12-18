@@ -5,6 +5,19 @@
 import { addEnglish } from "../index";
 
 export const enSocial = {
+  "social.draft_composer_description": "Write a post, preview it on different networks, and save it as a draft.",
+  "social.draft_without_account": "You can write, preview and save drafts without a connected social account.",
+  "social.preview_networks": "Preview networks",
+  "social.preview_only_networks": "Choose how your draft should look. These choices don't send anything.",
+  "social.pick_network_to_preview": "Choose a network to see how your draft will look.",
+  "social.account_needed_to_publish": "Select a connected account to post or schedule. You can still save a draft.",
+  "social.account_needed_for_approval": "Select a connected account to submit for approval. You can still save a draft.",
+  "social.tiktok_needs_publisher": "An owner or admin can post to TikTok directly. You can save a draft for them to finish.",
+  "social.posts_empty_drafts_available": "Start with a draft, even without a connected account. Add an account when you're ready to post or schedule.",
+  "social.posts_empty_find_drafts": "Your drafts are in Drafts. Posts you send or schedule appear here.",
+  "social.draft_date_only": "A draft can keep this date, but nothing will go out until the post is scheduled.",
+  "social.write_a_draft": "Write a draft",
+  "social.draft_previews_for": "Draft previews: {networks}",
   "social.1_account_is_left_out": "1 account is left out",
   "social.1_day": "1 day",
   "social.a_pretend_network_for_trying_posts_approvals_the": "A pretend network for trying posts, approvals, the inbox and analytics. It never reaches a real network.",
