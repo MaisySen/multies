@@ -122,8 +122,16 @@ export function insertMention(text: string, name: string): string {
 }
 
 export function filterPeople(people: ChatPerson[], query: string, limit = 6): ChatPerson[] {
-  const q = query.toLowerCase();
-  return people.filter((p) => !q || p.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) || p.name.toLowerCase().startsWith(q) || p.email.toLowerCase().startsWith(q)).slice(0, limit);
+  const q = (query ?? "").toLowerCase();
+  return people
+    .filter((p) => {
+      if (p.paused) return false;
+      if (!q) return true;
+      const name = (p.name ?? "").toLowerCase();
+      const email = (p.email ?? "").toLowerCase();
+      return name.split(/\s+/).some((w) => w.startsWith(q)) || name.startsWith(q) || email.startsWith(q);
+    })
+    .slice(0, limit);
 }
 
 /** Channels first (by name), then DMs (newest first). Archived channels are left out. */

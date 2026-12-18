@@ -3,6 +3,12 @@
 All notable changes to the Multies mobile app. Versions follow the store version (versionName on
 Android, CFBundleShortVersionString on iOS).
 
+## 1.13.1 (OTA, runs on Android versionCode 21 and iOS build 36), 18 Dec 2026
+
+- Team chat @mention fix: mentioning teammates or AI agents in chat no longer crashes when an agent has no email address, and paused members stay hidden from the picker.
+- Maisy workspace lookup and record picker: run model-free local lookups for tasks and workspace records, or choose specific records to compare directly inside Ask.
+- Forms, Docs, Contacts and Sign-in reliability: live response limits and share controls for Forms, smoother Contacts search, Mnet device access updates, and a smoother two-step sign-in flow with passkeys.
+
 ## 1.13.0 (Store build, Android versionCode 19 and iOS build 33), 12 Dec 2026
 
 - Flagship Liquid Glass & micro-aurora design: interactive horizontal swipe-to-switch-tabs across screens, dock thumb scrubbing with liquid spring feedback, top-lit inset cards, and animated micro-interactions throughout.

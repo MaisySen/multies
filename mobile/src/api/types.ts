@@ -400,7 +400,7 @@ export interface ChatMessage {
   body: string; mentions: ChatMention[]; links: ChatLink[]; attachments: ChatAttachment[];
   replyCount: number; lastReplyAt: string | null; editedAt: string | null; deleted: boolean; createdAt: string; updatedAt: string;
 }
-export interface ChatPerson { id: string; type: "member" | "agent"; name: string; email: string }
+export interface ChatPerson { id: string; type: "member" | "agent"; name: string; email: string | null; isAgent?: boolean; paused?: boolean }
 export interface ChatUnread { total: number; mentions: number; channels: Record<string, { unread: number; mentions: number }> }
 export interface ChatSend { body: string; parentId?: string; attachments?: { filename: string; contentType?: string; contentBase64: string }[] }
 

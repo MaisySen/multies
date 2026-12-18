@@ -349,9 +349,9 @@ export function Composer({ people, placeholder, onSend, sending, testID = "compo
             <Pressable key={p.id} testID={`mention-${p.id}`} accessibilityRole="button" accessibilityLabel={tr("m.chat.mention_name", { name: p.name })}
               onPress={() => { setText(insertMention(text, p.name)); setPicked((x) => [...x, p]); }}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: TOUCH, paddingHorizontal: space.lg, backgroundColor: pressed ? colors.hover : "transparent" })}>
-              <Avatar name={p.name} agent={p.type === "agent"} size={28} />
+              <Avatar name={p.name} agent={p.type === "agent" || !!p.isAgent} size={28} />
               <Text style={{ color: colors.fg, fontSize: 15, flex: 1 }}>{p.name}</Text>
-              <Text style={font.tiny}>{p.type === "agent" ? tr("m.chat.agent") : p.email}</Text>
+              <Text style={font.tiny}>{p.type === "agent" || p.isAgent ? tr("m.chat.agent") : (p.email ?? "")}</Text>
             </Pressable>
           ))}
         </View>
