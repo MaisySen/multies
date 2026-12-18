@@ -48,7 +48,7 @@ async function queueDocumentAfterSave(c: Context<AppEnv>, item: Awaited<ReturnTy
   } catch (error) {
     // The file is already durable. A secondary indexing failure must not invite another upload.
     deps.reportError?.(error, { where: "drive.doc-inbox.enqueue" });
-    deps.log.warn("Drive file saved but document indexing could not be queued", { itemId: item.id });
+    deps.log?.warn("Drive file saved but document indexing could not be queued", { itemId: item.id });
   }
 }
 
