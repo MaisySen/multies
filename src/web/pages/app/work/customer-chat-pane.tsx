@@ -161,7 +161,10 @@ export function CustomerSidebar({
             {filter === "all" ? "No messages yet" : "No conversations match this filter"}
           </p>
           {filter !== "all" ? <button type="button" className="mt-2 text-[12px] text-brand-hover underline" onClick={() => onFilter("all")}>Show all conversations</button>
-            : !pairedWa && !chatOn && <p className="mt-1 text-[12px] text-subtle">Connect a channel to receive customer messages.</p>}
+            : !pairedWa && <>
+              {!chatOn && <p className="mt-1 text-[12px] text-subtle">Connect a channel to receive customer messages.</p>}
+              <ButtonLink to="/app/settings/channels" size="sm" variant="secondary" className="mt-2 sm:hidden">Connect WhatsApp</ButtonLink>
+            </>}
         </div>
       ) : (
         <ul className="space-y-0.5" aria-label="Customer conversations">

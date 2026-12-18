@@ -45,4 +45,6 @@ test("Chat can reopen a thread, hides deleted leaf messages and shows one custom
   await expect(page.getByTestId("chat-message").locator("strong")).toHaveText("from the toolbar");
   await page.getByRole("tab", { name: "Customers" }).click();
   await expect(page.getByRole("link", { name: "Connect WhatsApp", exact: true })).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("link", { name: "Connect WhatsApp", exact: true })).toHaveCount(1);
 });
