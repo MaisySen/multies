@@ -9,7 +9,8 @@ import { createElement, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import type { Me, MnetLaunchInfo, MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
+import type { Me, MnetLaunchInfo, MnetOwnSharing, MnetSession, MnetWorkspaceDevice, MnetWorkspaceDevices } from "@/web/lib/types";
+import { HistoryList, ManageDeviceDialog, SharePickerView, WorkspaceSettings } from "@/web/pages/app/devices-manage";
 import { DevicesPage, DevicesRoute, DevicesView, removeWording } from "@/web/pages/app/devices";
 import { AddDeviceBody, problemText } from "@/web/pages/app/devices-add";
 import { MnetAddPage } from "@/web/pages/mnet-add";
@@ -34,10 +35,11 @@ const JARGON = /\b(server|key|keys|relay|peer|peers|address|addresses)\b/i;
 const order = (h: string) => [...h.matchAll(/data-device-id="([^"]+)"/g)].map((m) => m[1]);
 
 const dev = (over: Partial<MnetWorkspaceDevice>): MnetWorkspaceDevice => ({
-  id: "e1", deviceName: "Device", platform: "android", userId: "u1", userName: "Person One", mine: false, online: false, lastSeen: null, ...over,
+  id: "e1", deviceName: "Device", platform: "android", userId: "u1", userName: "Person One", mine: false, online: false, lastSeen: null, shared: true, ...over,
 });
 const list = (devices: MnetWorkspaceDevice[], canRemoveAll = false): MnetWorkspaceDevices => ({ devices, canRemoveAll, truncated: false });
-const view = (data: MnetWorkspaceDevices, query = "") => html(createElement(DevicesView, { data, workspaceName: "Sample Team", query, onQuery: () => {}, onAdd: () => {}, onRemove: () => {} }));
+const nothing = () => {};
+const view = (data: MnetWorkspaceDevices, query = "", role = "member") => html(createElement(DevicesView, { data, workspaceName: "Sample Team", role, query, onQuery: nothing, onAdd: nothing, onRemove: nothing, onManage: nothing, onConfirm: nothing }));
 
 const team = [
   dev({ id: "amy-laptop", deviceName: "Amy laptop", platform: "windows", userId: "amy", userName: "Amy Example", online: false, lastSeen: new Date(NOW - 2 * 3_600_000).toISOString() }),
@@ -56,8 +58,8 @@ describe("Devices page list", () => {
     const h = view(list(team));
     expect(order(h)).toEqual(["my-phone", "my-old", "zed-phone", "amy-laptop", "bo-mac"]);
     const words = text(h);
-    expect(words.indexOf("Your devices")).toBeLessThan(words.indexOf("Zed Example"));
-    expect(words).not.toContain("Me Example");
+    expect(words.indexOf("Me Example You")).toBeGreaterThanOrEqual(0);
+    expect(words.indexOf("Me Example You")).toBeLessThan(words.indexOf("Zed Example"));
     expect(words).toContain("Online");
     expect(words).toContain("Last seen 2h ago");
     expect(words).toContain("Last seen 1d ago");
@@ -119,6 +121,126 @@ describe("Devices page list", () => {
 
   it("uses no network words in the list", () => {
     expect(text(view(list(team, true)))).not.toMatch(JARGON);
+  });
+});
+
+describe("who can use a device", () => {
+  const sharing = (over: Partial<MnetOwnSharing> = {}): MnetOwnSharing => ({ rev: 1, grants: [{ kind: "mine", id: "", name: "", level: "control" }], always: [], paused: false, ...over });
+  const mine = (over: Partial<MnetWorkspaceDevice> = {}) => dev({ id: "pc", deviceName: "Bidur's PC", platform: "windows", userId: "me", userName: "Bidur", mine: true, online: true, sharing: sharing(), ...over });
+  const manage = (device: MnetWorkspaceDevice, policy?: { alwaysAllowed: boolean; fresh: "none" | "see" }, admin = false) => html(createElement(ManageDeviceDialog, {
+    device, others: [dev({ id: "s23", deviceName: "Bidur's Galaxy S23", mine: true })], workspaceId: "w", workspaceName: "Fintex", policy, admin, onClose: nothing, onSharing: nothing, onRenamed: nothing,
+  }));
+  const pressed = (h: string) => [...h.matchAll(/<button type="button" aria-pressed="true"[^>]*>([^<]+)</g)].map((m) => m[1]);
+
+  it("says on each own device who it is shared with, and offers Manage there only", () => {
+    const h = view(list([mine(), dev({ id: "sam", deviceName: "Sam's PC", userId: "sam", userName: "Sam", access: "view" })]));
+    expect(text(h)).toContain("Only you");
+    expect(text(h)).toContain("Shared with you: View");
+    expect([...h.matchAll(/aria-label="Manage ([^"]+)"/g)].map((m) => m[1])).toEqual(["Bidur&#x27;s PC"]);
+    const grants = (...people: string[]) => [...sharing().grants, ...people.map((name, i) => ({ kind: "person" as const, id: `u${i}`, name, level: "view" as const }))];
+    expect(text(view(list([mine({ sharing: sharing({ grants: grants("Sam", "Maya") }) })])))).toContain("Shared with Sam and Maya");
+    expect(text(view(list([mine({ sharing: sharing({ grants: grants("Sam", "Maya", "Ana") }) })])))).toContain("Shared with Sam and 2 others");
+    expect(text(view(list([mine({ platform: "ios" })])))).toContain("Can open your devices");
+  });
+
+  it("gives owners and admins a teammate's device by name and owner, with no state and no way in but Remove", () => {
+    const hidden = dev({ id: "x", deviceName: "Maya's phone", userId: "maya", userName: "Maya", shared: false, online: null, access: "none" });
+    const h = view(list([mine(), hidden], true), "", "admin");
+    const row = h.slice(h.indexOf('data-device-id="x"'));
+    expect(text(row)).toContain("Owner: Maya");
+    expect(text(row)).not.toMatch(/Online|Offline|Status unavailable|Manage|Shared/);
+    expect(row).toContain('aria-label="Remove Maya&#x27;s phone"');
+    expect(text(h)).toContain("You · Admin");
+    expect(text(h)).toContain("As an admin you can remove them, but only the person they belong to decides who can use them.");
+  });
+
+  it("asks about a device that joined, with both answers", () => {
+    const h = view(list([mine(), mine({ id: "new", deviceName: "Pixel 7", platform: "android", unconfirmedSince: new Date(NOW).toISOString() })]));
+    expect(text(h)).toContain("Pixel 7 joined your account");
+    expect(text(h)).toContain("It can ask to use your devices. It can't open them by itself.");
+    expect(text(h)).toMatch(/It was me It wasn't me/);
+    expect(removeWording(mine({ unconfirmedSince: "x" }), "Fintex")).toContain("change your Multies password");
+  });
+
+  it("shows each grant with its level, and only lets Always allow be stopped", () => {
+    const h = manage(mine({ sharing: sharing({
+      grants: [...sharing().grants, { kind: "person", id: "sam", name: "Sam", level: "view" }, { kind: "everyone", id: "", name: "", level: "see" }],
+      always: [{ kind: "person", id: "sam", name: "Sam", level: "view", until: Date.now() + 90 * 60_000 }],
+    }) }));
+    const words = text(h);
+    expect(words).toContain("Who can use this PC");
+    expect(pressed(h)).toEqual(["Control", "View", "See"]);
+    expect(words).toContain("My devices Asks each time");
+    expect(words).toContain("Sam No need to ask");
+    expect(words).toContain("Everyone in Fintex Can't open it");
+    expect(words).toMatch(/Always allow, until .+\. To give more, use the PC itself\. Stop/);
+    expect(h).toContain('aria-label="Stop Always allow for Sam"');
+    expect(words).toContain("Always allow: Turn this on at the device. Here you can only stop it.");
+    // Giving more than Always allow was turned on for is done at the device.
+    const sam = h.slice(h.indexOf('aria-label="What Sam can do"'), h.indexOf('aria-label="Stop sharing with Sam"'));
+    expect(/<button[^>]*disabled=""[^>]*>Control</.test(sam)).toBe(true);
+    expect(words).not.toMatch(JARGON);
+    expect(words).not.toMatch(/Nobody was there|Share my screen/);
+  });
+
+  it("has one honest Stop when several are always allowed, and shows one that has no row of its own", () => {
+    const h = manage(mine({ sharing: sharing({ paused: true, grants: [...sharing().grants, { kind: "person", id: "sam", name: "Sam", level: "view" }],
+      always: [{ kind: "person", id: "sam", name: "Sam", level: "view", until: Date.now() + 1 }, { kind: "device", id: "s23", name: "Bidur's Galaxy S23", level: "control", until: null }] }) }));
+    expect(text(h)).toContain("Stop Always allow for all 2");
+    expect(h).not.toContain('aria-label="Stop Always allow for Sam"');
+    expect(text(h)).toMatch(/Bidur's Galaxy S23: Always allow, paused ?\./);
+  });
+
+  it("says when the workspace does not allow Always allow, and what an iPhone can do", () => {
+    expect(text(manage(mine(), { alwaysAllowed: false, fresh: "none" }))).toContain("Fintex doesn't allow this. Ask an admin.");
+    expect(text(manage(mine(), { alwaysAllowed: false, fresh: "none" }, true))).toContain("You can change it in Workspace settings on this page.");
+    const iphone = manage(mine({ platform: "ios", deviceName: "Bidur's iPhone", sharing: sharing({ grants: [...sharing().grants, { kind: "everyone", id: "", name: "", level: "see" }] }) }));
+    expect(text(iphone)).toContain("Mnet can't show an iPhone's screen yet. You can still use it to open your other devices.");
+    expect(text(iphone)).not.toContain("Share with someone");
+    expect(iphone).not.toContain("aria-pressed");
+    expect(iphone).toContain('aria-label="Stop sharing with Everyone in Fintex"');
+  });
+
+  it("lists history by day with who, how long and Opened without asking", () => {
+    const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+    const s = (over: Partial<MnetSession>): MnetSession => ({ id: "s", viewer: "Sam", viewerDevice: "Sam's phone", own: false, level: "view", unattended: false, startedAt: at(1), endedAt: at(0.5), endedBy: "viewer", ...over });
+    const h = html(createElement(HistoryList, { now: NOW, sessions: [s({ id: "1", unattended: true, level: "control", endedBy: "host" }), s({ id: "2", own: true, viewer: "Bidur", viewerDevice: "Bidur's iPhone", startedAt: at(26), endedAt: at(25.98) }), s({ id: "3", startedAt: at(0.1), endedAt: null, endedBy: null })] }));
+    const words = text(h);
+    expect(words).toMatch(/^Today Sam|^Today S Sam/);
+    expect(words).toContain("Viewing now");
+    expect(words).toContain("Controlled · 30 minutes, stopped here");
+    expect(words).toContain("Opened without asking");
+    expect(words).toMatch(/Yesterday.*Bidur's iPhone Viewed · 1 minute/);
+    expect(text(html(createElement(HistoryList, { now: NOW, sessions: [] })))).toBe("Nobody has used it yet.");
+  });
+
+  it("shows the sharing picker in each state", () => {
+    const base = { onRetry: nothing, onQuery: nothing, onPick: nothing, onLevel: nothing, onBack: nothing, onShare: nothing, level: "view" as const, query: null, saving: false, line: "Choose who, then what they can do." };
+    const sam = { target: { kind: "person" as const, id: "sam", name: "Sam" }, label: "Sam" };
+    const ready = html(createElement(SharePickerView, { ...base, state: "ready", list: [sam], picked: null }));
+    expect(ready).toMatch(/<input type="radio"[^>]*value="person:sam"/);
+    expect(/<button type="submit"[^>]*>/.exec(ready)![0]).toContain('disabled=""');
+    const picked = html(createElement(SharePickerView, { ...base, state: "ready", list: [sam], picked: sam.target }));
+    expect(/<button type="submit"[^>]*>/.exec(picked)![0]).not.toContain('disabled=""');
+    expect(html(createElement(SharePickerView, { ...base, state: "loading", list: [], picked: null }))).toContain('aria-label="Loading people"');
+    expect(text(html(createElement(SharePickerView, { ...base, state: "error", error: new ApiError(0, "network", "x"), list: [], picked: null })))).toContain("Can't reach Multies right now. People can't be shown. Try again");
+    // More people than one list holds: the search box is there and says it finds the others.
+    expect(ready).not.toContain("mnet-share-more");
+    const more = html(createElement(SharePickerView, { ...base, state: "ready", list: [sam], picked: null, query: "", more: true }));
+    expect(more).toContain('aria-label="Search people and devices"');
+    expect(text(more)).toContain("Not everyone is listed here. Search by name to find someone.");
+    expect(text(html(createElement(SharePickerView, { ...base, state: "ready", list: [sam], picked: null, query: "Sa", more: true })))).toContain("More people match. Type more of the name.");
+  });
+
+  it("has the workspace's two rules in Workspace settings", () => {
+    const settings = (policy?: { alwaysAllowed: boolean; fresh: "none" | "see" }, error?: unknown) => html(createElement(WorkspaceSettings, { policy, error, workspaceName: "Fintex", onRetry: nothing, onSave: nothing, saving: false }));
+    const on = settings({ alwaysAllowed: true, fresh: "none" });
+    expect(on).toMatch(/role="switch" aria-checked="true"/);
+    expect(text(on)).toContain("Each device's owner can let someone connect when nobody is there.");
+    expect(text(on)).toContain("The team sees nothing until the owner shares it.");
+    expect(text(settings({ alwaysAllowed: false, fresh: "see" }))).toContain("Off. Someone at the device taps Allow each time.");
+    expect(settings()).toContain('aria-label="Loading workspace settings"');
+    expect(text(settings(undefined, new ApiError(0, "network", "x")))).toContain("Try again");
   });
 });
 
@@ -240,7 +362,7 @@ describe("Allow page for enroll launches", () => {
     expect(h).toContain('data-testid="mnet-workspace-name"');
     expect(h).not.toContain('type="radio"');
     expect(h).not.toContain("<select");
-    expect(words).toContain("This device will join the Sample Team network in Mnet. People in Sample Team can see it, and nobody can view its screen without your OK.");
+    expect(words).toContain("This device will join the Sample Team network in Mnet. Only you can use it, until you share it with someone.");
     expect(words).toMatch(/Decline Allow$/);
     expect(/<button[^>]*data-testid="mnet-allow"[^>]*>/.exec(h)![0]).not.toMatch(/\sdisabled=""/); // one workspace: ready, no pick needed
     expect(h).toContain('href="mnet://multies/callback?state=sssssssssssssssssssssssssssssssssssssssssss&amp;error=access_denied"');

@@ -379,7 +379,7 @@ export interface Workspace { id: string; name: string; plan: PlanId; role: Role;
 
 export type {
   MnetPlatform, MnetCapability, MnetLaunchRequest, MnetLaunchInfo, MnetPrepared, MnetDecision, MnetWorkspaceDevice, MnetWorkspaceDevices,
-  MnetEnrollmentRemoved, MnetAddCode,
+  MnetEnrollmentRemoved, MnetAddCode, MnetLevel, MnetGrantKind, MnetOwnSharing, MnetPolicy, MnetPeople, MnetSession,
 } from "@/shared/mnet";
 
 /** Web only: the body of POST /api/mnet/authorizations, the launch plus the chosen workspace (strict on the server). */

@@ -5,8 +5,14 @@ export const LEGAL_UPDATED = "4 December 2026";
 
 export type Block = string | { list: string[] } | { table: string[][] };
 export interface LegalSection { id: string; title: string; body: Block[] }
-export interface LegalDoc { slug: string; title: string; summary: string; sections: LegalSection[] }
+/**
+ * dated: a document with dates of its own (the Mnet privacy policy). The Multies documents leave it out and share
+ * LEGAL_EFFECTIVE and LEGAL_UPDATED, with the governing law line.
+ */
+export interface LegalDoc { slug: string; title: string; summary: string; sections: LegalSection[]; dated?: { effective: string; updated: string } }
 export type LegalSlug = "privacy" | "terms" | "acceptable-use" | "dpa";
+/** The Mnet privacy policy (src/shared/legal-mnet-privacy.ts) is its own document, outside LEGAL_DOCS: it names its providers. */
+export const MNET_PRIVACY_SLUG = "mnet-privacy";
 
 /**
  * The Privacy policy names providers by what they do (owner rule, 30 October 2026); the Data processing

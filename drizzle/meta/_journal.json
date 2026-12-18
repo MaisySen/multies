@@ -1345,6 +1345,13 @@
                         "when":  1794300215000,
                         "tag":  "0215_mnet_control_state",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  213,
+                        "version":  "6",
+                        "when":  1794300216000,
+                        "tag":  "0216_mnet_permissions",
+                        "breakpoints":  true
                     }
                 ]
 }

@@ -34,13 +34,15 @@ export function enforceD1VariableLimit(db: ReturnType<typeof openSqlite>) {
   };
 }
 
-export async function makeTestApp(env: Record<string, string> = {}, opts: { fetch?: typeof fetch; noIndexDb?: boolean } = {}) {
-  const db = openSqlite(":memory:");
-  await migrate(db);
+export async function makeTestApp(env: Record<string, string> = {}, opts: { fetch?: typeof fetch; noIndexDb?: boolean; db?: Deps["db"] } = {}) {
+  // `db`: an already migrated database to use instead (tests/d1.ts opens Cloudflare's own engine).
+  const sqlite = opts.db ? undefined : openSqlite(":memory:");
+  const db: Deps["db"] = opts.db ?? sqlite!;
+  if (sqlite) await migrate(sqlite);
   // Tools P2 (17): the separate attachment text index database, as INDEX_DB is on Workers.
   const indexDb = opts.noIndexDb ? undefined : openSqlite(":memory:");
   if (indexDb) await migrateIndex(indexDb);
-  enforceD1VariableLimit(db);
+  if (sqlite) enforceD1VariableLimit(sqlite);
   const dns = new StaticResolver();
   const outbound = new LogOutbound();
   const fetchImpl = opts.fetch ?? (async () => { throw new Error("network disabled in tests"); });

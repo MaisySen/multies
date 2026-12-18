@@ -1,4 +1,5 @@
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
+import type { SQL } from "drizzle-orm";
+import { SQLiteAsyncDialect, type BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import * as schema from "./schema";
 import { MIGRATIONS } from "./migrations.generated";
 import { INDEX_MIGRATIONS } from "./index-migrations.generated"; // Tools P2 (17): the separate attachment text index database
@@ -135,3 +136,30 @@ export async function migrateIndex(db: DB): Promise<string[]> {
 }
 
 export { INDEX_MIGRATIONS };
+
+/**
+ * Runs raw statements as one unit: all of them commit or none does. A D1 batch on Workers, a SQLite transaction on
+ * Node. Raw `db.run(sql)` queries must not go through Drizzle's own D1 `batch` (or `runBatch`): it binds values on a
+ * prepared statement that raw queries do not have, so any statement with a value throws. They are bound here instead.
+ * Answers each statement's rows (a SELECT or RETURNING; none otherwise), so a caller can know what its own unit did.
+ */
+export async function atomically(db: DB, steps: SQL[]): Promise<Record<string, unknown>[][]> {
+  if (!steps.length) return [];
+  interface Prepared { bind(...v: unknown[]): unknown; reader: boolean; all(...v: unknown[]): Record<string, unknown>[] }
+  const client = (db as unknown as { $client?: { batch?: (s: unknown[]) => Promise<{ results?: Record<string, unknown>[] }[]>; prepare(q: string): Prepared; transaction?: <T>(fn: () => T) => () => T } }).$client;
+  const dialect = new SQLiteAsyncDialect();
+  if (client && typeof client.batch === "function") {
+    const done = await client.batch(steps.map((s) => { const q = dialect.sqlToQuery(s); return client.prepare(q.sql).bind(...q.params); }));
+    return done.map((r) => r?.results ?? []);
+  }
+  if (client && typeof client.transaction === "function") {
+    // better-sqlite3 runs each statement at once (no await), so the whole unit commits or rolls back together.
+    return client.transaction(() => steps.map((s) => {
+      const q = dialect.sqlToQuery(s), st = client.prepare(q.sql);
+      if (st.reader) return st.all(...q.params);
+      void db.run(s);
+      return [];
+    }))();
+  }
+  throw new Error("Unsupported database client for an atomic write");
+}
