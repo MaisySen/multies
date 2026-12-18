@@ -185,6 +185,18 @@ export function AppLayout() {
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const barTitle = useCollapsingTitle(mainEl, loc.pathname); // R35: large title folds into the bar on phones
   const navigate = useNavigate();
+  useEffect(() => {
+    if (!live) return;
+    const openNotifications = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || (event.code !== "KeyT" && event.key.toLowerCase() !== "t")) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=dialog]"))) return;
+      event.preventDefault();
+      void navigate("/app/notifications");
+    };
+    window.addEventListener("keydown", openNotifications);
+    return () => window.removeEventListener("keydown", openNotifications);
+  }, [live, navigate]);
   const qc = useQueryClient();
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
@@ -337,6 +349,15 @@ export function AppLayout() {
   const counts = useCounts(live);
   const oneInbox = useOneInboxCount(!!config.data?.inboxTd6 && live); // TD6
   const unreadNotes = { data: counts.data?.notifications.unread };
+  const notificationBell = (mobile: boolean) => live && (
+    <Link to="/app/notifications" data-testid="topbar-notifications" aria-keyshortcuts="Alt+T"
+      aria-label={`${tr("nav.notifications")}${unreadNotes.data ? `, ${unreadNotes.data} unread` : ""}`}
+      className={cn("relative grid shrink-0 place-items-center rounded-full text-fg/80 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-brand",
+        mobile ? "h-11 w-11" : "h-8 w-8")}>
+      <IconBell className={mobile ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
+      {!!unreadNotes.data && <span aria-hidden className="absolute right-0 top-0 rounded-full bg-brand px-1 text-[9px] font-semibold leading-tight text-brand-fg">{badgeCount(unreadNotes.data)}</span>}
+    </Link>
+  );
   const triageCount = { data: counts.data?.triage };
   const openReports = useOpenReportCount(!!me.data?.user.platformAdmin && !blocked); // R35: moderation queue badge
   // MPLAT-23: once /me stops saying blocked, reads that failed meanwhile (Account and security stays open while
@@ -588,6 +609,7 @@ export function AppLayout() {
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
             <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1">
               <ChecklistRing />
+              {notificationBell(false)}
               <button
                 type="button"
                 onClick={() => openFeedbackDialog()}
@@ -624,6 +646,7 @@ export function AppLayout() {
           {barTitle && <span className="pointer-events-none flex h-12 min-w-0 flex-1 animate-fade-in items-center justify-center px-1 text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
           <div className="ml-auto flex shrink-0 items-center">
             <ChecklistRing />
+            {notificationBell(true)}
             <button
               type="button"
               onClick={() => openFeedbackDialog()}
