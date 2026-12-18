@@ -23,8 +23,9 @@ const PERMISSIONS = "0216_mnet_permissions";
 describe("Mnet migrations on top of the live release", () => {
   it("come right after the live release's last migration and only add tables, indexes and columns", () => {
     const names = MIGRATIONS.map((m) => m.name);
-    expect(names.slice(-3)).toEqual([...OURS, PERMISSIONS]);
-    expect(names[names.length - 4]).toBe("0213_forms_crm_v3_complete");
+    const before = names.indexOf("0213_forms_crm_v3_complete");
+    expect(before).toBeGreaterThanOrEqual(0);
+    expect(names.slice(before + 1, before + 4)).toEqual([...OURS, PERMISSIONS]);
     expect(names.filter((n) => /^021[456]_/.test(n))).toEqual([...OURS, PERMISSIONS]);
     for (const statement of MIGRATIONS.filter((m) => OURS.includes(m.name)).flatMap((m) => m.statements)) {
       const s = statement.replace(/\s+/g, " ").trim();
@@ -48,7 +49,7 @@ describe("Mnet migrations on top of the live release", () => {
   it("upgrade a database that holds the live release's data, and the live release's writes keep working", async () => {
     const db = openSqlite(":memory:");
     const driver = migrationDriver((db as unknown as { $client: unknown }).$client);
-    const live = MIGRATIONS.filter((m) => ![...OURS, PERMISSIONS].includes(m.name));
+    const live = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.name === OURS[0]));
     expect(await applyMigrations(driver, live)).toHaveLength(live.length);
     const deps: Deps = {
       db, config: loadConfig({ APP_SECRET: "u".repeat(40), ADMIN_MFA_REQUIRED: "off", MNET_DEVICE_BRIDGE: "on" }),
@@ -65,7 +66,7 @@ describe("Mnet migrations on top of the live release", () => {
       VALUES (${id}, ${member.userId}, ${session.id}, ${member.organizationId}, ${member.id}, ${await hash("live key")}, ${await hash("c")}, ${await hash("s")}, 'linux', 'http://127.0.0.1:32145/mnet/callback', 'pending', ${Date.now() + 60_000})`);
     await liveInsert("before-upgrade");
 
-    expect(await migrate(db)).toEqual([...OURS, PERMISSIONS].map((n) => `${n}.sql`));
+    expect((await migrate(db)).slice(0, 3)).toEqual([...OURS, PERMISSIONS].map((n) => `${n}.sql`));
     expect(await migrate(db)).toEqual([]);
 
     // Existing rows are kept and read as list approvals; the live release's insert (no new columns) still works.
