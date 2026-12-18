@@ -37,6 +37,7 @@ export default function ApprovalDetail() {
   }
   if (!a) return <EmptyState icon="alert-circle" title="This request is gone" body="It may have expired or been decided on another device." />;
 
+  const details = a as typeof a & { replyTo?: string | null; attachments?: { filename: string }[] };
   const pending = a.status === "pending";
   const edited = subject !== a.subject || text !== a.text;
   const st = APPROVAL_STATUS[a.status];
@@ -59,6 +60,10 @@ export default function ApprovalDetail() {
         <View style={{ gap: 4 }}>
           <Text style={font.small}>To: {a.to.join(", ")}</Text>
           {a.cc.length ? <Text style={font.small}>Cc: {a.cc.join(", ")}</Text> : null}
+          {a.bcc.length ? <Text style={font.small}>Bcc: {a.bcc.join(", ")}</Text> : null}
+          {details.replyTo ? <Text style={font.small}>Reply-to: {details.replyTo}</Text> : null}
+          {details.attachments?.length ? <Text style={font.small}>Attachments: {details.attachments.map((file) => file.filename).join(", ")}</Text> : null}
+          {a.html ? <Text style={font.tiny}>This message also has a formatted version. Review it in the web app or edit the body to send plain text.</Text> : null}
           <Text style={font.tiny}>Asked {longDate(a.createdAt)}{agent ? ` by ${agent.address}` : ""}</Text>
         </View>
         {pending ? (
@@ -71,7 +76,7 @@ export default function ApprovalDetail() {
               <Text style={font.tiny}>{edited ? "Your edits go out instead of the agent's version." : "You can edit before you approve."}</Text>
             </View>
             {rejecting ? <Field label="Note for the agent (optional)" value={note} onChangeText={setNote} placeholder="Why it shouldn't go" /> : null}
-            <Button label={edited ? "Approve with my edits" : "Approve and send"} icon="check" onPress={() => run("approve")} loading={decide.isPending && decide.variables?.decision === "approve"} disabled={decide.isPending} testID="approve" />
+            <Button label={edited ? "Approve with my edits" : "Approve and send"} icon="check" onPress={() => run("approve")} loading={decide.isPending && decide.variables?.decision === "approve"} disabled={decide.isPending || (!!a.html && text === a.text)} testID="approve" />
             <Button label={rejecting ? "Reject this message" : "Reject"} variant={rejecting ? "danger" : "secondary"} icon="x"
               onPress={() => (rejecting ? run("reject") : setRejecting(true))} loading={decide.isPending && decide.variables?.decision === "reject"} disabled={decide.isPending} testID="reject" />
           </>

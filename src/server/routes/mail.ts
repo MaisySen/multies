@@ -1,19 +1,19 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
 import type { AppEnv } from "../context";
 import { parseBody, parseQuery, requireAuth } from "../middleware";
 import { saveDraftSchema, sendMessageSchema, updateMessageSchema } from "@/shared/schemas";
 import type { Folder } from "@/shared/mail";
-import { attachments, idempotencyKeys, mailboxes, messages } from "../db/schema";
+import { agents, attachments, idempotencyKeys, mailboxes, messages } from "../db/schema";
 import { audit } from "../services/audit";
 import { assertSendLevel, sendMessage } from "../services/mail/send";
 import { toolFilesAsAttachments } from "../services/tools/attach"; // Tools P2
 import { attachmentBytes, releaseBytes, storeMessage } from "../services/mail/store";
 import { assertNotHeld } from "../services/mail/archive-r111"; // R111: legal holds
 import { deleteMessagesPermanently, getMessage, getThread, heldDeliveriesFor, listMessages, mailboxOverview, presentMessage } from "../services/mail/mailbox-view";
-import { badRequest, nothingToChange, notFound, tooMany } from "../lib/errors";
-import { fromB64 } from "../lib/crypto";
+import { badRequest, HttpError, nothingToChange, notFound, tooMany } from "../lib/errors";
+import { fromB64, toB64 } from "../lib/crypto";
 import { COMPOSE_ATTACH_MAX_BYTES, COMPOSE_ATTACH_MAX_FILES, formatMb } from "@/shared/tools-automation";
 
 /** Tools P2: a send from the composer may carry files (base64). */
@@ -290,6 +290,34 @@ export function mailRoutes() {
         ...fromComposer,
         ...(toolFiles?.length ? await toolFilesAsAttachments(deps, auth, toolFiles, used) : []),
       ];
+      const mailbox = await deps.db.select({ kind: mailboxes.kind }).from(mailboxes)
+        .where(and(eq(mailboxes.id, input.mailboxId), eq(mailboxes.orgId, auth.orgId))).get();
+      if (mailbox?.kind === "agent") {
+        const agent = await deps.db.select({ id: agents.id }).from(agents)
+          .where(and(eq(agents.mailboxId, input.mailboxId), eq(agents.orgId, auth.orgId))).get();
+        if (!agent) throw new HttpError(409, "agent_inbox", "This inbox has no active agent configuration.");
+        const { draftId, ...mail } = plain;
+        const { requestSend } = await import("../services/agents");
+        const outcome = await requestSend(deps, auth, agent.id, {
+          ...mail,
+          attachments: extra.length ? extra.map((file) => ({
+            filename: file.filename, contentType: file.contentType, contentBase64: toB64(file.content),
+          })) : undefined,
+        });
+        if (draftId) {
+          // The approval (or sent message) already holds the complete snapshot. Cleanup can't undo it or trigger a retry.
+          await deps.db.delete(messages)
+            .where(and(eq(messages.id, draftId), eq(messages.orgId, auth.orgId), eq(messages.mailboxId, input.mailboxId),
+              eq(messages.folder, "drafts"), or(isNull(messages.sentByUserId), eq(messages.sentByUserId, auth.userId))))
+            .returning({ sizeBytes: messages.sizeBytes })
+            .then((rows) => releaseBytes(deps.db, input.mailboxId, rows))
+            .catch((err: unknown) => deps.log?.warn("agent_mail.draft_cleanup_failed", { error: String(err) }));
+        }
+        if (outcome.status === "pending_approval") {
+          return c.json({ status: outcome.status, approvalId: outcome.approval.id, messageId: "", internal: [], external: [] }, 202);
+        }
+        return c.json(outcome.result, 201);
+      }
       const result = await sendMessage(deps, auth, plain, extra.length ? { attachments: extra } : {});
       // R34: a sending limit queued it until midnight UTC (202 with the reason), not sent.
       if (result.queued) return c.json(result, 202);

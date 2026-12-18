@@ -65,6 +65,7 @@ const Approval = z.object({
   id: z.string().openapi({ example: "apr_2b4d6f8h0j2l4n6p" }), agentId: z.string(), mailboxId: z.string(), threadId: z.string().nullable(),
   status: z.enum(["pending", "sent", "rejected", "failed", "expired"]),
   to: z.array(z.string()), cc: z.array(z.string()), bcc: z.array(z.string()), subject: z.string(), text: z.string(), html: z.string().nullable(), inReplyToId: z.string().nullable(),
+  replyTo: z.string().nullable().optional(), attachments: z.array(z.object({ filename: z.string(), contentType: z.string() })).optional(),
   decidedBy: z.string().nullable(), decidedAt: z.string().nullable(), note: z.string().nullable(), messageId: z.string().nullable(), error: z.string().nullable(),
   expiresAt: z.string(), createdAt: z.string(),
 }).openapi("Approval");
