@@ -174,6 +174,19 @@ describe("P19: a comp workspace counts as Business everywhere", () => {
     expect(free.body.compPlan).toBe(false);
   }, 60_000);
 
+  it("shows the same Free seat cap and reserved invites in Team, Billing and Overview", async () => {
+    const { owner } = await world();
+    expect((await owner.post("/api/team/invites", { email: "qa-seat@example.net", role: "member" })).status).toBe(201);
+    const [t, b, d] = await Promise.all([owner.get("/api/team"), owner.get("/api/billing"), owner.get("/api/dashboard")]);
+    for (const response of [t, b, d]) expect(response.status).toBe(200);
+    expect(t.body.seats).toMatchObject({ members: 2, pendingInvites: 1, limit: 3 });
+    expect(b.body.limits.seats).toBe(t.body.seats.limit);
+    expect(d.body.plan.limits.seats).toBe(t.body.seats.limit);
+    for (const usage of [b.body.usage, d.body.usage]) {
+      expect(usage.seats).toBe(t.body.seats.members);
+      expect(usage.pendingSeatInvites).toBe(t.body.seats.pendingInvites);
+    }
+  });
   it("a comp workspace cannot start an add-on checkout (409 comp_plan); a normal one still can", async () => {
     const { ctx, owner, orgId } = await world();
     await comp(ctx, orgId, true);

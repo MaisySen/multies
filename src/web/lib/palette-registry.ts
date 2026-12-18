@@ -26,7 +26,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-tasks", label: "Tasks", to: "/app/tasks", icon: IconTasks, keywords: ["board", "list", "kanban", "projects", "todo"] },
   { id: "p-triage", label: "Triage", to: "/app/triage", icon: IconTodo, keywords: ["intake", "requests"] },
   { id: "p-docs", label: "Docs", to: "/app/docs", icon: IconDocs, keywords: ["documents", "notes", "wiki", "pages"] },
-  { id: "p-help-center", label: "Help center", to: "/app/docs/help-center", icon: IconDocs, keywords: ["knowledge base", "faq", "questions", "answers", "public help", "articles"], flag: "helpCenter" }, // R122
+  { id: "p-help-center", label: "Customer help centre", to: "/app/docs/help-center", icon: IconDocs, keywords: ["knowledge base", "faq", "questions", "answers", "public help", "articles"], flag: "helpCenter" }, // R122
   { id: "p-sites", label: "Sites", to: "/app/docs/sites", icon: IconDocs, keywords: ["website", "web page", "page builder", "landing page", "publish", "comments"], flag: "sites" }, // R123
   { id: "p-blog", label: "Blog", to: "/app/docs/sites?tab=blog", icon: IconBook, keywords: ["posts", "articles", "newsletter", "subscribers", "rss"], flag: "blog" }, // R124
   { id: "p-my-learning", label: "My learning", to: "/app/docs/learning", icon: IconBook, keywords: ["courses", "training", "lessons", "certificate", "quiz"], flag: "coursesR129" }, // R129

@@ -35,6 +35,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
   const me = useMe();
   const { data, isPending, error, refetch } = useDashboard();
   const first = displayFirstName(me.data?.user.name, me.data?.user.email); // R41 (MB-224)
+  const reservedSeats = data?.usage.pendingSeatInvites ?? 0;
   const tours = useToursMe(); // R130: the new checklist replaces Get set up while TOURS_R130 is on
   return (
     <>
@@ -48,7 +49,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
             <Stat icon={<IconGlobe />} label="Domains" value={`${data.domains.filter((d) => d.status === "verified").length}/${data.usage.domains}`} sub={`verified, plan allows ${data.plan.limits.domains}`} used={data.usage.domains} max={data.plan.limits.domains} />
             <Stat icon={<IconTeam />} label="Mailboxes" value={formatCount(data.usage.mailboxes)} sub={`of ${data.plan.limits.mailboxes}`} used={data.usage.mailboxes} max={data.plan.limits.mailboxes} />
-            <Stat icon={<IconUserRound />} label="People" value={formatCount(data.team.members)} sub={`of ${data.plan.limits.seats} seats`} used={data.team.members} max={data.plan.limits.seats}
+            <Stat icon={<IconUserRound />} label="People" value={formatCount(data.team.members)} sub={`${data.team.members + reservedSeats} of ${data.plan.limits.seats} seats used${reservedSeats ? ` · ${reservedSeats} invited` : ""}`} used={data.team.members + reservedSeats} max={data.plan.limits.seats}
               note={<span className="inline-flex items-center gap-1"><IconAgent className="h-3.5 w-3.5" aria-hidden="true" />{data.team.agents === 1 ? "1 AI agent" : `${data.team.agents} AI agents`}, no seat used</span>} />
             <Stat icon={<IconMention />} label="Aliases" value={formatCount(data.usage.aliases)} sub={`of ${data.plan.limits.aliases.toLocaleString(LOCALE)}`} used={data.usage.aliases} max={data.plan.limits.aliases} />
             <Stat icon={<IconSend />} label="Sent today" value={formatCount(data.sentToday)} sub={`of ${data.plan.limits.dailySends.toLocaleString(LOCALE)}`} used={data.sentToday} max={data.plan.limits.dailySends} />
