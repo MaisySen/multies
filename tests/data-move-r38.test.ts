@@ -172,6 +172,11 @@ describe("move your data: imports, undo and the export round trip", () => {
     expect(JSON.stringify(JSON.parse(strFromU8(files["data/meetings.json"])))).not.toContain("guestToken");
     const hist = (await a.c.get("/api/data-moves")).body.items[0];
     expect(hist.finishedAt).not.toBeNull();
+    expect(hist.total).toBe(hist.done);
+    expect(hist.total).toBe(Object.values(hist.counts as Record<string, number>).reduce((a, b) => a + b, 0));
+    expect(hist.historyDownloadPath).not.toContain("token=");
+    expect((await raw(hist.historyDownloadPath)).status).toBe(401);
+    expect((await a.c.get(hist.historyDownloadPath)).status).toBe(200);
 
     let s = "";
     for (const b of bytes) s += String.fromCharCode(b);
@@ -196,6 +201,7 @@ describe("move your data: imports, undo and the export round trip", () => {
     expect(r.body.expiresAt).toBeTruthy();
     const later = new Date(Date.now() + 25 * 3600_000);
     a.deps.now = () => later;
+    expect((await a.c.get(`/api/data-moves/exports/${r.body.id}/own-download`)).status).toBe(410);
     const res = await a.app.request(r.body.downloadPath, { headers: { host: "localhost" } });
     expect(res.status).toBe(410);
     const { startExport } = await import("@/server/services/data-move/service");

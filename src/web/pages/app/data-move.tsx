@@ -37,6 +37,7 @@ interface Move {
   projectId: string | null; total: number; done: number; counts: Record<string, number>; created: number; canUndo: boolean; awaitingApproval?: boolean; expiresAt: string | null; by: string | null; createdAt: string; finishedAt: string | null;
   /** R43: the upload is kept, so the run finishes on the server if this page closes. */
   background?: boolean;
+  historyDownloadPath?: string;
 }
 interface TaskPreview {
   kind: "tasks"; source: string; sourceLabel: string; name: string | null; headers: string[]; fields: { id: string; label: string }[]; mapping: Mapping;
@@ -464,7 +465,9 @@ function ExportCard() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["data-moves"] }),
   });
   const r = exp.data;
-  const link = r ? new URL(r.downloadPath, window.location.origin).toString() : "";
+  const history = useQuery({ queryKey: ["data-moves"], queryFn: () => api.get<{ items: Move[] }>("/data-moves") });
+  const current = r ? history.data?.items.find((m) => m.id === r.id) ?? r : null;
+  const link = r?.downloadPath ? new URL(r.downloadPath, window.location.origin).toString() : "";
   return (
     <Section id="move-out" title="Export everything" description="One ZIP with all of your workspace in open formats any tool can read. Passwords, keys and private links are never in it.">
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
@@ -484,11 +487,11 @@ function ExportCard() {
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ok text-white [&_svg]:h-5 [&_svg]:w-5" aria-hidden><IconCheck /></span>
               <div>
                 <p className="text-[14px] font-semibold">Your export is ready</p>
-                <p className="text-[12.5px] text-muted">{plural(r.counts.tasks, "task")}, {plural(r.counts.docs, "doc")}, {plural(r.counts.meetings, "meeting")}, {plural(r.counts.contacts, "contact")}. The link works until {r.expiresAt ? new Date(r.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "this time tomorrow"}.</p>
+                <p className="text-[12.5px] text-muted">{current?.finishedAt ? `${plural(current.total, "record")} in the last ZIP` : `${plural(current?.total, "core record")} estimated, plus mail and related records`}. The link works until {r.expiresAt ? new Date(r.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "this time tomorrow"}.</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <a href={r.downloadPath} download className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press max-sm:min-h-11" data-testid="move-download"><IconDownload className="h-4 w-4" aria-hidden />Download ZIP</a>
+              <ExportDownload href={r.downloadPath} />
               <CopyButton value={link} label="Copy link" />
             </div>
           </div>
@@ -498,6 +501,21 @@ function ExportCard() {
       <p className="mt-3 text-[12.5px] text-muted">To keep another tool in sync after you move, use webhooks or the API in <Link to="/app/settings/developers" className="font-medium text-brand hover:underline">Developers</Link>.</p>
     </Section>
   );
+}
+
+function ExportDownload({ href, history }: { href: string; history?: boolean }) {
+  const [started, setStarted] = useState(false);
+  const qc = useQueryClient();
+  const start = () => {
+    setStarted(true);
+    // The browser handles the stream without buffering the workspace in JS.
+    window.setTimeout(() => void qc.invalidateQueries({ queryKey: ["data-moves"] }), 2000);
+  };
+  return <div className="flex flex-col items-start gap-1">
+    <a href={href} download onClick={start} className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg hover:bg-brand-press max-sm:min-h-11"
+      data-testid={history ? "move-history-download" : "move-download"}><IconDownload className="h-4 w-4" aria-hidden />Download ZIP</a>
+    {started && <p role="status" className="text-xs text-muted">Download requested. Check your browser’s downloads.</p>}
+  </div>;
 }
 
 // ------------------------------------------------------------------ history
@@ -527,11 +545,11 @@ function HistoryRow({ m }: { m: Move }) {
       <span className={"grid h-8 w-8 shrink-0 place-items-center rounded-[9px] [&_svg]:h-4 [&_svg]:w-4 " + (m.kind === "export" ? "bg-brand-soft text-brand" : "bg-fill text-muted")} aria-hidden>{m.kind === "export" ? <IconDownload /> : <IconUpload />}</span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13.5px] font-medium">{label}{m.fileName ? <span className="font-normal text-muted"> · {m.fileName}</span> : null}</p>
-        <p className="text-[12px] text-muted">{timeAgo(m.createdAt)}{m.by ? ` by ${m.by}` : ""}{m.kind === "import" ? ` · ${plural(m.created, noun)} ${noun === "message" ? "brought in" : "made"}${m.total && m.done < m.total ? `, ${m.done} of ${m.total} read` : ""}${m.status === "stopped" ? ". Choose the same file again to carry on" : ""}` : ` · ${plural(m.total, "item")}`}</p>
+        <p className="text-[12px] text-muted">{timeAgo(m.createdAt)}{m.by ? ` by ${m.by}` : ""}{m.kind === "import" ? ` · ${plural(m.created, noun)} ${noun === "message" ? "brought in" : "made"}${m.total && m.done < m.total ? `, ${m.done} of ${m.total} read` : ""}${m.status === "stopped" ? ". Choose the same file again to carry on" : ""}` : ` · ${m.finishedAt ? plural(m.total, "record") + " in the last ZIP" : plural(m.total, "core record") + " estimated"}`}</p>
       </div>
       <Badge tone={st.tone}>{st.label}</Badge>
       {m.awaitingApproval && !approvedPath && <Button size="sm" onClick={() => approve.mutate()} loading={approve.isPending} data-testid="move-export-approve">Approve export</Button>}
-      {approvedPath && <a href={approvedPath} download className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-brand-fg hover:bg-brand-press" data-testid="move-download"><IconDownload className="h-3.5 w-3.5" aria-hidden />Download ZIP</a>}
+      {(approvedPath || m.historyDownloadPath) && <ExportDownload href={(approvedPath || m.historyDownloadPath)!} history />}
       {m.canUndo && <Button size="sm" variant="ghost" onClick={() => setConfirm(true)} aria-label={`Undo ${label}`}><IconUndo className="h-4 w-4" aria-hidden />Undo</Button>}
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={() => undo.mutate()} busy={undo.isPending} title="Undo this import?"
         description={noun === "message" ? `This deletes the ${plural(m.created, "message")} it brought in, and frees the space they used. Other mail is not touched.` : `This removes the ${m.created} items it made, including any changes made to them since. Nothing else is touched.`} confirmLabel="Undo import" />

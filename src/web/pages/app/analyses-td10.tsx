@@ -204,7 +204,7 @@ function Filters({ template, value, onChange, refEl }: { template: AnalysisTempl
       {keys.includes("billable") && (
         <Field label="Billable" className="w-40">{(p) => (
           <Select {...p} value={value.billable ?? ""} onChange={(e) => onChange({ billable: (e.target.value || undefined) as AnalysisFilters["billable"] })}>
-            <option value="">All time</option><option value="yes">Billable</option><option value="no">Not billable</option>
+            <option value="">Any billable status</option><option value="yes">Billable</option><option value="no">Not billable</option>
           </Select>
         )}</Field>
       )}

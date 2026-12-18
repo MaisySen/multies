@@ -117,7 +117,13 @@ export function presentMove(m: typeof dataMoves.$inferSelect) {
 export async function listMoves(deps: Deps, actor: SuiteActor) {
   const rows = await deps.db.select().from(dataMoves).where(eq(dataMoves.orgId, actor.orgId)).orderBy(desc(dataMoves.createdAt)).limit(50);
   const now = deps.now().getTime();
-  return { items: rows.map((r) => presentMove(r.status === "ready" && r.expiresAt && r.expiresAt.getTime() < now ? { ...r, status: "expired" as const } : r)) };
+  return { items: rows.map((r) => {
+    const fresh = r.status === "ready" && r.expiresAt && r.expiresAt.getTime() > now;
+    const item = presentMove(r.status === "ready" && !fresh ? { ...r, status: "expired" as const } : r);
+    const canDownload = fresh && r.kind === "export" && !!r.tokenHash && r.createdByUserId === actor.userId && !exportWithholds(r)
+      && isPersonSession(actor) && (actor.role === "owner" || actor.role === "admin");
+    return { ...item, ...(canDownload ? { historyDownloadPath: `/api/data-moves/exports/${r.id}/own-download` } : {}) };
+  }) };
 }
 
 async function moveRow(deps: Deps, orgId: string, id: string) {
@@ -226,9 +232,20 @@ export async function openExport(deps: Deps, id: string, token: string) {
 }
 
 /** Marks a finished download (essential: one update, the person sees it in the history). */
+export async function reopenOwnExport(deps: Deps, actor: SuiteActor, id: string) {
+  requirePerson(actor, "Downloading from export history");
+  requireAdmin(actor);
+  const move = await moveRow(deps, actor.orgId, id);
+  if (move.kind !== "export" || move.status !== "ready" || !move.tokenHash || move.createdByUserId !== actor.userId || exportWithholds(move)) {
+    throw notFound("Export");
+  }
+  if (!move.expiresAt || move.expiresAt.getTime() <= deps.now().getTime()) throw new HttpError(410, "expired", "This export expired. Start a new export.");
+  return move;
+}
+
 export async function exportFinished(deps: Deps, id: string, counts: Record<string, number>) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  await deps.db.update(dataMoves).set({ done: total, finishedAt: deps.now(), updatedAt: deps.now() }).where(eq(dataMoves.id, id));
+  await deps.db.update(dataMoves).set({ total, done: total, counts: JSON.stringify(counts), finishedAt: deps.now(), updatedAt: deps.now() }).where(eq(dataMoves.id, id));
 }
 
 // ------------------------------------------------------------------ imports

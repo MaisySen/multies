@@ -63,10 +63,12 @@ export function SitesPage() {
   const tab = (SITE_TABS.find((k) => k === params.get("tab")) ?? "pages") as Tab;
   const [newOpen, setNewOpen] = useState(params.get("new") === "1" && params.get("tab") !== "blog");
   const blogOn = useBlogOn(); // R124
+  const pages = usePages(!!q.data?.site);
   if (q.isLoading) return <div className="space-y-3" aria-busy="true"><Skeleton className="h-8 w-48" /><Skeleton className="h-24 w-full" /><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>;
   if (q.isError || !q.data) return <Card><LoadFailure error={q.error} onRetry={() => q.refetch()} block className="p-6" /></Card>;
   const { site } = q.data;
   if (!site) return <StartSite d={q.data} />;
+  const liveHome = pages.data?.pages.find((p) => p.isHome)?.url;
   const tabList: readonly [Tab, string][] = [
     ["pages", tr("sites3.tab.pages")], ["blog", tr("sites3.tab.blog")], ["comments", tr("sites3.tab.comments")],
     ["stats", tr("sites3.tab.stats")], ["settings", tr("sites3.tab.settings")],
@@ -75,7 +77,8 @@ export function SitesPage() {
     <div>
       <PageHeader title={tr("sites3.title")} description={tr("sites3.description")}
         actions={<>
-          <a className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted hover:text-fg" href={site.url} target="_blank" rel="noopener noreferrer"><IconExternalLink className="h-4 w-4" aria-hidden />{tr("sites3.view_site")}</a>
+          {liveHome ? <a className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted hover:text-fg" href={liveHome} target="_blank" rel="noopener noreferrer"><IconExternalLink className="h-4 w-4" aria-hidden />{tr("sites3.view_site")}</a>
+            : pages.isSuccess && <span className="self-center text-sm text-muted">Home page is not published</span>}
           {site.canEdit && tab !== "blog" && <Button onClick={() => setNewOpen(true)}><IconPlus className="h-4 w-4" aria-hidden /><span className="max-sm:sr-only">{tr("sites3.new_page")}</span></Button>}
         </>} />
       <Card className="mb-5 flex flex-wrap items-center gap-3 p-4">

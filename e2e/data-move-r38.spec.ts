@@ -45,6 +45,9 @@ test("exports the workspace and the link downloads a ZIP", async () => {
   await expect(page.getByText("Your export is ready")).toBeVisible({ timeout: 30_000 });
   const href = await page.getByTestId("move-download").getAttribute("href");
   expect(href).toMatch(/\/api\/data-moves\/exports\/.+\/download\?token=/);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("move-download").click()]);
+  expect(await download.failure()).toBeNull();
+  await expect(page.getByRole("status").filter({ hasText: "Download requested" })).toBeVisible();
   const res = await page.request.get(href!);
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toContain("zip");
@@ -52,6 +55,8 @@ test("exports the workspace and the link downloads a ZIP", async () => {
   expect(body.subarray(0, 2).toString()).toBe("PK");
   // A second export within 10 minutes is refused.
   await page.reload();
+  const [again] = await Promise.all([page.waitForEvent("download"), page.getByTestId("move-history-download").click()]);
+  expect(await again.failure()).toBeNull();
   await page.getByTestId("move-export-start").click();
   await expect(page.getByRole("alert")).toContainText(/minute/);
 });

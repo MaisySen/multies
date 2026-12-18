@@ -22,13 +22,14 @@ export async function dashboard(deps: Deps, actor: SuiteActor, q: ReportQuery = 
   const from = new Date(now.getTime() - days * DAY);
   const org = actor.orgId;
   const base = and(eq(tasks.orgId, org), isNull(tasks.deletedAt), isNull(tasks.parentId), isNull(tasks.triageState), q.projectId ? eq(tasks.projectId, q.projectId) : undefined);
-  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  // Match the dashboard overdue cutoff: an open task is late once its due time has passed.
+  const overdueAt = now;
   const [byStatus, byAssignee, overdueRows, doneByDay, createdCount, dealRows, secs, prs] = await Promise.all([
     deps.db.select({ statusId: tasks.statusId, category: tasks.status, n: sql<number>`count(*)` }).from(tasks).where(base).groupBy(tasks.statusId, tasks.status),
-    deps.db.select({ type: tasks.assigneeType, id: tasks.assigneeId, n: sql<number>`count(*)`, overdue: sql<number>`sum(case when ${tasks.dueAt} < ${todayStart.getTime()} then 1 else 0 end)` })
+    deps.db.select({ type: tasks.assigneeType, id: tasks.assigneeId, n: sql<number>`count(*)`, overdue: sql<number>`sum(case when ${tasks.dueAt} < ${overdueAt.getTime()} then 1 else 0 end)` })
       .from(tasks).where(and(base, ne(tasks.status, "done"))).groupBy(tasks.assigneeType, tasks.assigneeId),
     deps.db.select({ id: tasks.id, number: tasks.number, title: tasks.title, projectId: tasks.projectId, dueAt: tasks.dueAt, assigneeType: tasks.assigneeType, assigneeId: tasks.assigneeId, priority: tasks.priority })
-      .from(tasks).where(and(base, ne(tasks.status, "done"), lt(tasks.dueAt, todayStart))).orderBy(tasks.dueAt).limit(20),
+      .from(tasks).where(and(base, ne(tasks.status, "done"), lt(tasks.dueAt, overdueAt))).orderBy(tasks.dueAt).limit(20),
     deps.db.select({ day: sql<string>`strftime('%Y-%m-%d', ${tasks.completedAt} / 1000, 'unixepoch')`, n: sql<number>`count(*)` })
       .from(tasks).where(and(base, eq(tasks.status, "done"), isNull(tasks.importKey), gte(tasks.completedAt, from))).groupBy(sql`1`),
     deps.db.select({ n: sql<number>`count(*)` }).from(tasks).where(and(base, isNull(tasks.importKey), gte(tasks.createdAt, from))).get(),
