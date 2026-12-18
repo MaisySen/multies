@@ -209,7 +209,7 @@ export const enMeetings = {
   "meetings.only_the_host_or_an_admin_can_turn_on_webinar_mo": "Only the host or an admin can turn on webinar mode.",
   "meetings.open_doc": "Open doc",
   "meetings.open_it_a_few_minutes_before_the_start": "Open it a few minutes before the start.",
-  "meetings.open_settings_ai": "Open Settings > AI",
+  "meetings.open_settings_ai": "Open AI settings",
   "meetings.open_task": "Open task",
   "meetings.open_the_replay": "Open the replay",
   "meetings.open_webinar": "Open webinar",

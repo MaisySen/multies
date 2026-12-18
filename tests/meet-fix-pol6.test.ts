@@ -158,6 +158,18 @@ describe("d) meeting links that keep working", () => {
     expect((await row(call.meeting.id))!.status).toBe("ended");
   });
 
+  it("keeps the 60-minute slot but reports a one-minute ended chat call in Meetings", async () => {
+    const g = ((await c.get("/api/chat/channels")).body.channels as { id: string; name: string }[]).find((x) => x.name === "general")!;
+    const { meeting: m } = (await c.post(`/api/chat/channels/${g.id}/call`, {})).body;
+    const scheduled = (await c.get(`/api/meetings/${m.id}`)).body.meeting;
+    expect(scheduled).toMatchObject({ status: "scheduled", durationMin: 60, callDurationSec: null });
+    clock = Date.parse(scheduled.startsAt) + 60_000;
+    tick = 0;
+    expect((await c.post(`/api/chat/calls/${m.id}/left`, {})).body.state).toBe("ended");
+    expect((await c.get(`/api/meetings/${m.id}`)).body.meeting).toMatchObject({ status: "ended", durationMin: 60, callDurationSec: 60 });
+    expect((await c.get("/api/meetings")).body.meetings).toContainEqual(expect.objectContaining({ id: m.id, status: "ended", callDurationSec: 60 }));
+  });
+
   it("a weekly series keeps its link: closed after this week's call, open again for next week's", async () => {
     // Thursday 12 Nov 2026, 01:00 UTC: weekly on Thursdays at 02:00 UTC.
     const startsAt = new Date(clock + 3600_000).toISOString();
