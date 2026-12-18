@@ -71,7 +71,7 @@ test("first visit explains Ask, and a question gets an answer with its sources a
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto("/app/ai");
   await expect(page.getByTestId("ask-empty")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("ask-usage")).toHaveText("15 of 15 questions left today");
+  await expect(page.getByTestId("ask-usage")).toHaveText("15 of 15 built-in Workspace AI questions left today");
   await askUi(page, "When is the plover launch?");
   const answer = page.getByTestId("ask-answer").last();
   await expect(answer).toBeVisible({ timeout: 15_000 });
@@ -90,7 +90,7 @@ test("nothing found spends nothing and says so", async () => {
   await askUi(page, "anything about zebra crossings");
   await expect(page.getByTestId("ask-answer").last()).toHaveAttribute("data-status", "no_sources", { timeout: 15_000 });
   await expect(page.getByTestId("ask-answer").last()).toContainText("could not find anything");
-  await expect(page.getByTestId("ask-usage")).toHaveText("14 of 15 questions left today");
+  await expect(page.getByTestId("ask-usage")).toHaveText("14 of 15 built-in Workspace AI questions left today");
 });
 
 test("a change card applies only on the click; dismiss changes nothing", async () => {
@@ -212,7 +212,7 @@ test("at the daily limit the page says so calmly and asks nothing", async () => 
   }
   await page.goto("/app/ai");
   await page.setViewportSize({ width: 1280, height: 860 });
-  await expect(page.getByTestId("ask-usage")).toHaveText("Daily limit reached, try again tomorrow.", { timeout: 20_000 });
+  await expect(page.getByTestId("ask-usage")).toHaveText("Workspace AI has reached its daily built-in question limit. Try again tomorrow.", { timeout: 20_000 });
   await expect(page.getByTestId("ask-submit")).toBeDisabled();
   await shot(page, "r110-limit-1280-light");
 });

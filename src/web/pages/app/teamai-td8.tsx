@@ -110,7 +110,7 @@ export function AiStatus({ s }: { s: TeamAiState }) { // exported for tests (QUA
     return (
       <Card className="mb-4 border-warning/40 p-4" data-testid="teamai-key-problem" role="status">
         <p className="text-[14px] font-semibold text-fg">{standingIn ? `Your ${s.ai.provider ?? "AI"} key needs attention: built in AI is answering for now` : `Your ${s.ai.provider ?? "AI"} key needs attention: nothing can run`}</p>
-        <p className="mt-1 text-[13px] text-muted">{s.ai.keyProblemMessage}{standingIn ? ` Until then Team AI uses free built in AI, within ${Math.max(0, s.ai.freeLimit - s.ai.freeUsed)} of ${s.ai.freeLimit} free runs left ${s.ai.freePeriod === "week" ? "this week" : "today"}, and each answer says so.` : ""}</p>
+        <p className="mt-1 text-[13px] text-muted">{s.ai.keyProblemMessage}{standingIn ? ` Until then Team AI uses free built in AI, within ${Math.max(0, s.ai.freeLimit - s.ai.freeUsed)} of ${s.ai.freeLimit} free channel and routine runs left ${s.ai.freePeriod === "week" ? "this week" : "today"}, and each answer says so.` : ""}</p>
         {s.isAdmin ? <Link to={AI_KEY_FIX_PATH} className="mt-2 inline-flex min-h-9 items-center text-[13px] font-medium text-brand-hover hover:underline">Fix the key in Settings, AI</Link>
           : <p className="mt-2 text-[13px] text-muted">Ask an admin to fix it.</p>}
       </Card>
@@ -123,10 +123,10 @@ export function AiStatus({ s }: { s: TeamAiState }) { // exported for tests (QUA
       <Card className="mb-4 p-4" data-testid="teamai-built-in" role="status">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[14px] font-semibold text-fg">Ready on free built in AI</p>
-          <Badge tone={left === 0 ? "warn" : "neutral"}>{left} of {s.ai.freeLimit} free runs left {when}</Badge>
+          <Badge tone={left === 0 ? "warn" : "neutral"}>{left} of {s.ai.freeLimit} free channel and routine runs left {when}</Badge>
         </div>
-        <p className="mt-1 text-[13px] text-muted">Your workspace has no AI key of its own, so Team AI uses free built in AI with a {s.ai.freePeriod === "week" ? "weekly" : "daily"} limit. It is never charged. Ask in any channel: type <span className="font-mono text-fg">@assistant</span> and your question.{left === 0 ? (s.ai.freePeriod === "week" ? " This week's free runs are used up; they come back on Monday." : " Today's free runs are used up; they come back tomorrow.") : ""}</p>
-        {s.isAdmin && <Link to={AI_KEY_FIX_PATH} className="mt-2 inline-flex min-h-9 items-center text-[13px] font-medium text-brand-hover hover:underline">Add your own key for unlimited use</Link>}
+        <p className="mt-1 text-[13px] text-muted">Your workspace has no AI key of its own, so Team AI uses free built in AI with a {s.ai.freePeriod === "week" ? "weekly" : "daily"} limit. This counter is separate from Workspace AI questions; both share built-in AI capacity. Ask in any channel: type <span className="font-mono text-fg">@assistant</span> and your question.{left === 0 ? (s.ai.freePeriod === "week" ? " This week's free runs are used up; they come back on Monday." : " Today's free runs are used up; they come back tomorrow.") : ""}</p>
+        {s.isAdmin && <Link to={AI_KEY_FIX_PATH} className="mt-2 inline-flex min-h-9 items-center text-[13px] font-medium text-brand-hover hover:underline">Use your own AI key</Link>}
       </Card>
     );
   }

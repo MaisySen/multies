@@ -5,7 +5,8 @@ import { sql } from "drizzle-orm";
 import type { Deps } from "../../context";
 import type { PlanId } from "@/shared/plans";
 import { dayKeyInZone } from "@/shared/teamai-td8";
-import { adjustRow, planOf, reserve, reserveRow } from "../tools/ai-meter";
+import { AI_DAILY_UNITS, GLOBAL_ROW, globalCap, adjustRow, planOf, reserve, reserveRow } from "../tools/ai-meter";
+import type { AskLimit, AskUsage } from "@/shared/ask-usage";
 import { dayOf } from "../tools/usage";
 
 export const ASK_DAILY_QUESTIONS: Record<PlanId, number> = {
@@ -24,41 +25,44 @@ async function orgTimezone(deps: Deps, orgId: string): Promise<string> {
   return o?.timezone || "UTC";
 }
 
-export interface AskUsage { used: number; cap: number; left: number; reached: boolean }
+export type { AskUsage };
 
 export async function askUsage(deps: Deps, orgId: string): Promise<AskUsage> {
   const utcDay = dayOf(deps.now());
   const [tz, plan] = await Promise.all([orgTimezone(deps, orgId), planOf(deps, orgId)]);
   const orgDay = dayKeyInZone(deps.now().getTime(), tz);
   const rows = await deps.db.all<{ org_id: string; units: number }>(
-    sql`select org_id, units from ai_usage_daily where (day = ${orgDay} and org_id = ${askRow(orgId)}) or (day = ${utcDay} and org_id = ${ASK_GLOBAL_ROW})`,
+    sql`select org_id, units from ai_usage_daily where (day = ${orgDay} and org_id = ${askRow(orgId)}) or (day = ${utcDay} and org_id in (${ASK_GLOBAL_ROW}, ${GLOBAL_ROW}, ${orgId}))`,
   );
   const used = rows.find((r) => r.org_id === askRow(orgId))?.units ?? 0;
-  const global = rows.find((r) => r.org_id === ASK_GLOBAL_ROW)?.units ?? 0;
+  const units = (id: string) => rows.find((r) => r.org_id === id)?.units ?? 0;
   const cap = ASK_DAILY_QUESTIONS[plan];
-  const reached = used >= cap || global >= ASK_GLOBAL_DAILY_UNITS - 60;
-  return { used, cap, left: reached ? 0 : Math.max(0, cap - used), reached };
+  const blocker: AskLimit | undefined = used >= cap ? "questions"
+    : units(orgId) >= AI_DAILY_UNITS[plan] ? "workspace_compute"
+    : units(ASK_GLOBAL_ROW) >= ASK_GLOBAL_DAILY_UNITS || units(GLOBAL_ROW) >= globalCap(deps) ? "service_compute"
+    : undefined;
+  return { used, cap, left: Math.max(0, cap - used), reached: !!blocker, ...(blocker ? { blocker } : {}) };
 }
 
-/** Counts one question and its units against every cap before the call; gives everything back when any cap says no. */
-export async function reserveAsk(deps: Deps, orgId: string, plan: PlanId, units: number, day: string, orgDay = day): Promise<boolean> {
-  if (!(await reserveRow(deps, orgDay, askRow(orgId), 1, ASK_DAILY_QUESTIONS[plan]))) return false;
+/** Count a question once, but reserve model capacity on every turn. Roll back each hold on refusal. */
+export async function reserveAskTurn(
+  deps: Deps, orgId: string, plan: PlanId, units: number, day: string, orgDay: string | null,
+): Promise<AskLimit | "too_big" | null> {
+  if (orgDay && !(await reserveRow(deps, orgDay, askRow(orgId), 1, ASK_DAILY_QUESTIONS[plan]))) return "questions";
+  const releaseQuestion = () => orgDay ? adjustRow(deps, orgDay, askRow(orgId), -1, true) : Promise.resolve();
   if (!(await reserveRow(deps, day, ASK_GLOBAL_ROW, units, ASK_GLOBAL_DAILY_UNITS))) {
-    await adjustRow(deps, orgDay, askRow(orgId), -1, true);
-    return false;
+    await releaseQuestion();
+    return "service_compute";
   }
-  if (await reserve(deps, orgId, plan, units, day)) {
+  const refused = await reserve(deps, orgId, plan, units, day);
+  if (refused) {
     await adjustRow(deps, day, ASK_GLOBAL_ROW, -units, true);
-    await adjustRow(deps, orgDay, askRow(orgId), -1, true);
-    return false;
+    await releaseQuestion();
+    return refused.reason === "workspace_limit" ? "workspace_compute" : refused.reason === "too_big" ? "too_big" : "service_compute";
   }
-  return true;
+  return null;
 }
 
-export async function settleAsk(deps: Deps, orgId: string, day: string, reserved: number, actual: number) {
-  const delta = Math.min(reserved, actual) - reserved;
-  if (!delta) return;
-  await adjustRow(deps, day, orgId, delta);
-  await adjustRow(deps, day, "*", delta);
-  await adjustRow(deps, day, ASK_GLOBAL_ROW, delta);
+export async function reserveAsk(deps: Deps, orgId: string, plan: PlanId, units: number, day: string, orgDay = day): Promise<boolean> {
+  return !(await reserveAskTurn(deps, orgId, plan, units, day, orgDay));
 }

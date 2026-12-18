@@ -1,3 +1,4 @@
+import { askUsageLine } from "@/shared/ask-usage";
 /**
  * Wave K1: Ambient Cmd+J AI Sidecar drawer rendered on top of any /app route.
  * Auto-detects the open Doc, Table, Task, Meeting, Contact, or Deal from URL + React Query cache,
@@ -508,6 +509,8 @@ export function AiSidecar({
         throw new ApiError(400, streamErrorEvent.code, streamErrorEvent.message);
       }
       if (finalPayload) {
+        const usage = finalPayload.usage;
+        if (usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage } : s));
         if (finalPayload.message.status === "limit") {
           setStreamError(finalPayload.message.answer);
           setQuestion(q);
@@ -515,7 +518,6 @@ export function AiSidecar({
         }
         setQuestion("");
         if (mode === "selected") selection.setRecords([]);
-        if (finalPayload.usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: finalPayload!.usage } : s));
         setThreadId(finalPayload.thread.id);
         await qc.invalidateQueries({ queryKey: ["ask-thread", finalPayload.thread.id] });
         await qc.invalidateQueries({ queryKey: ["ask-threads"] });
@@ -719,7 +721,13 @@ export function AiSidecar({
                             ? `Selected records · ${cited} of ${m.sources.length} cited`
                             : m.mode === "message"
                               ? "Text only"
-                              : `${cited} cited ${cited === 1 ? "source" : "sources"}`}
+                              : m.presentation === "records"
+                                ? "Workspace records · AI didn’t finish"
+                                : m.routing?.source === "own_key"
+                                  ? `Workspace AI · ${m.routing.provider}`
+                                  : m.routing?.source === "built_in"
+                                    ? "Workspace AI · Built-in model"
+                                    : `${cited} cited ${cited === 1 ? "source" : "sources"}`}
                       </span>
                       <CopyButton value={m.answer} label="Copy" />
                     </div>
@@ -763,7 +771,7 @@ export function AiSidecar({
           <MaisyScope previous={messages.at(-1)} selection={selection} selectionMax={s?.selectionMax} lookupOnly={s?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming} />
           {blocked && (
             <p className="mb-2 text-[12px] text-warn">
-              Daily built-in AI limit reached. <Link to={AI_KEY_FIX_PATH} onClick={() => onOpenChange(false)} className="font-semibold underline">Connect your key</Link> for unlimited use.
+              {s?.usage && askUsageLine(s.usage)} Local lookup still works.
             </p>
           )}
           <div className="flex items-end gap-2">

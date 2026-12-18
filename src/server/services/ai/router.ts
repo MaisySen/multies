@@ -20,7 +20,8 @@ import {
 import { dayOf } from "../tools/usage";
 import { dayKeyInZone } from "@/shared/teamai-td8";
 import { sql } from "drizzle-orm";
-import { ASK_DAILY_QUESTIONS, ASK_GLOBAL_DAILY_UNITS, ASK_GLOBAL_ROW, askRow, reserveAsk } from "./ask-meter";
+import { ASK_GLOBAL_ROW, reserveAskTurn } from "./ask-meter";
+import { ASK_LIMIT_COPY } from "@/shared/ask-usage";
 
 export type WorkspaceRoutingSource = "own_key" | "built_in";
 
@@ -47,7 +48,7 @@ export interface RoutedChatResult {
 
 export interface RouteChatOptions {
   /** Which meter to check when running on built-in Workers AI. BYOK bypasses built-in meters. */
-  meter?: "ask" | "teamai" | "none";
+  meter?: "ask" | "ask_followup" | "teamai" | "none";
   skipOwnKey?: boolean;
   /** Prefer deps.askAi test hook / Ask built-in runner when using built-in AI. */
   allowAskAiHook?: boolean;
@@ -270,7 +271,9 @@ export async function routeWorkspaceChat(
   const workersModel = opts.modelOverride ?? (opts.allowAskAiHook && deps.askAi && !deps.ai ? CHAT_MODEL : STRONG_CHAT_MODEL);
   const meterKind = opts.meter ?? "teamai";
   const hasNativeTools = !!(req.tools?.length && !(opts.allowAskAiHook && deps.askAi === runner));
-  const workersMessages = toWorkersMessages(req, hasNativeTools);
+  // A final turn has no new tools, but must still carry the prior tool results.
+  const nativeToolHistory = req.messages.some((m) => m.role === "tool") && !(opts.allowAskAiHook && deps.askAi === runner);
+  const workersMessages = toWorkersMessages(req, hasNativeTools || nativeToolHistory);
   const estTokensIn = estimateTokens(workersMessages.map((m) => String(m.content ?? "")).join("\n")) + 40;
   const maxTokens = req.maxTokens ?? 900;
   const meterModel = workersModel === CHAT_MODEL ? CHAT_MODEL : STRONG_CHAT_MODEL;
@@ -278,18 +281,18 @@ export async function routeWorkspaceChat(
   const day = dayOf(deps.now());
   const plan = await planOf(deps, orgId);
 
-  let reservedAsk = false;
-  if (meterKind === "ask") {
-    const tz = await orgTimezone(deps, orgId);
-    const orgDay = dayKeyInZone(deps.now().getTime(), tz);
-    if (!(await reserveAsk(deps, orgId, plan, estUnits, day, orgDay))) {
-      throw new HttpError(429, "ask_limit_reached", "Daily limit reached, try again tomorrow.");
+  const reservedAsk = meterKind === "ask" || meterKind === "ask_followup";
+  if (reservedAsk) {
+    const orgDay = meterKind === "ask" ? dayKeyInZone(deps.now().getTime(), await orgTimezone(deps, orgId)) : null;
+    const refusal = await reserveAskTurn(deps, orgId, plan, estUnits, day, orgDay);
+    if (refusal === "too_big") {
+      throw new HttpError(422, "ai_request_too_large", "That is too much text for one AI request. Try a shorter question or start a new chat.");
     }
-    reservedAsk = true;
+    if (refusal) throw new HttpError(429, "ask_limit_reached", ASK_LIMIT_COPY[refusal]);
   } else if (meterKind === "teamai") {
     const refused = await reserve(deps, orgId, plan, estUnits, day);
     if (refused) {
-      throw new HttpError(429, "builtin_ai_limit", "Today's free AI limit is used up. Add your own AI key in Settings or try again tomorrow.");
+      throw new HttpError(429, "builtin_ai_limit", "The built-in AI capacity for this workspace or service is used up. Try again tomorrow or use your own AI key in Settings.");
     }
   }
 
@@ -298,7 +301,7 @@ export async function routeWorkspaceChat(
     type WorkersOut = {
       response?: unknown;
       tool_calls?: { id?: string; name?: string; arguments?: unknown; function?: { name?: string; arguments?: unknown } }[];
-      choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
+      choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const invokeWorkers = (msgs: Record<string, unknown>[]) => runner.run(workersModel, {
@@ -358,7 +361,7 @@ export async function routeWorkspaceChat(
       response: {
         text: finalText,
         toolCalls,
-        finishReason: toolCalls.length ? "tool_calls" : "stop",
+        finishReason: toolCalls.length ? "tool_calls" : out.choices?.[0]?.finish_reason === "length" ? "length" : "stop",
         ...(typeof pin === "number" && typeof pout === "number" ? { usage: { promptTokens: pin, completionTokens: pout } } : {}),
         model: workersModel,
       },
