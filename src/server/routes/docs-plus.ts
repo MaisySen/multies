@@ -18,7 +18,7 @@ import { addMemberComment, changeComment, listForMember, removeComment, setLinkC
 import { COMMENT_MAX } from "@/shared/docs-plus";
 
 const Tags = z.union([z.array(z.string().max(64)).max(30), z.string().max(800)]);
-const LinkIn = z.object({ url: z.string().min(1).max(2000), title: z.string().max(300).optional(), tags: Tags.optional(), note: z.string().max(2000).optional() }).strict();
+const LinkIn = z.object({ url: z.string().min(1).max(2000), title: z.string().max(300).optional(), tags: Tags.optional(), note: z.string().max(2000).optional(), skipPreview: z.boolean().optional() }).strict();
 const LinkPatch = z.object({ title: z.string().max(300).optional(), tags: Tags.optional(), note: z.string().max(2000).optional() }).strict();
 const ClipIn = z.object({ url: z.string().min(1).max(2000), parentId: z.string().max(80).nullable().optional(), tags: Tags.optional(), title: z.string().max(300).optional() }).strict();
 const CommentIn = z.object({ body: z.string().max(COMMENT_MAX + 200), thread: z.enum(["team", "public"]).optional() }).strict();

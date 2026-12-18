@@ -1,6 +1,6 @@
 /** Templates: the starter gallery and saved project, task and doc templates, saved from an item or written from scratch. */
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconDocs, IconPlus, IconTemplate, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
@@ -11,7 +11,6 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { LoadError } from "@/web/components/load-error-t1g";
-import { Link } from "react-router";
 import { useConfig } from "@/web/lib/queries";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-docs"; // R104B
@@ -26,13 +25,16 @@ export function TemplatesPage() {
   const { confirm, dialogs } = useDialogs();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const docsOnly = params.get("kind") === "doc";
   const [using, setUsing] = useState<Template | null>(null);
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const q = useQuery({ queryKey: ["templates"], queryFn: async () => (await api.get<{ templates: Template[] }>("/templates")).templates });
   const projects = useQuery({ queryKey: ["projects"], queryFn: async () => (await api.get<{ projects: Project[] }>("/projects")).projects });
-  const starters = (q.data ?? []).filter((t) => t.builtin);
-  const mine = (q.data ?? []).filter((t) => !t.builtin);
+  const visible = (q.data ?? []).filter((t) => !docsOnly || t.kind === "doc");
+  const starters = visible.filter((t) => t.builtin);
+  const mine = visible.filter((t) => !t.builtin);
   const remove = async (t: Template) => {
     if (!(await confirm({ title: tr("docs.delete_the_template_name", { name: t.name }), description: tr("docs.projects_made_from_it_stay_as_they_are"), confirmLabel: tr("docs.delete_template") }))) return;
     try { await api.del(`/templates/${t.id}`); await qc.invalidateQueries({ queryKey: ["templates"] }); } catch (e) { showError(e as Error); }
@@ -50,9 +52,9 @@ export function TemplatesPage() {
   return (
     <div>
       {dialogs}
-      <PageHeader title={tr("nav.project_templates")} description={tr("docs.start_a_project_with_its_statuses_fields_and_tas")}
-        actions={<div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setSaving(true)}>{tr("docs.save_a_project_as_a_template")}</Button><Button size="sm" onClick={() => setWriting(true)}><IconPlus className="h-4 w-4" />{tr("docs.new_template")}</Button></div>} />
-      {contracts && (
+      <PageHeader title={docsOnly ? tr("docs.doc_templates") : tr("nav.project_templates")} description={docsOnly ? tr("docs.doc_templates_hint") : tr("docs.start_a_project_with_its_statuses_fields_and_tas")}
+        actions={<div className="flex flex-wrap gap-2">{docsOnly ? <Link to="/app/templates" className="self-center text-sm font-medium text-brand hover:underline">{tr("docs.all_templates")}</Link> : <Button size="sm" variant="secondary" onClick={() => setSaving(true)}>{tr("docs.save_a_project_as_a_template")}</Button>}<Button size="sm" onClick={() => setWriting(true)}><IconPlus className="h-4 w-4" />{tr("docs.new_template")}</Button></div>} />
+      {contracts && !docsOnly && (
         <Card data-testid="contracts-entry" className="mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="min-w-0"><p className="text-[14px] font-semibold">{tr("docs.contract_templates")}</p><p className="text-[13px] text-muted">{tr("docs.service_agreements_ndas_contractor_agreements_qu")}</p></div>
           <Link to="/app/tools/templates?view=contracts" className="shrink-0 text-[13px] font-medium text-brand hover:underline">{tr("docs.open_contracts")}</Link>
@@ -64,14 +66,14 @@ export function TemplatesPage() {
           <div className="mm-card-grid">{starters.map(card)}</div>
           <h2 className="mb-3 mt-8 text-[15px] font-semibold">{tr("docs.your_templates")}</h2>
           {mine.length ? <div className="mm-card-grid">{mine.map(card)}</div>
-            : <EmptyState icon={<IconTemplate />} title={tr("docs.no_saved_templates_yet")} body="Write one from scratch with New template, save any project as a template, or save a task from its menu." />}
+            : <EmptyState icon={<IconTemplate />} title={tr("docs.no_saved_templates_yet")} body={docsOnly ? tr("docs.doc_templates_empty") : "Write one from scratch with New template, save any project as a template, or save a task from its menu."} />}
         </>
       )}
       <UseDialog t={using} projects={projects.data ?? []} onClose={() => setUsing(null)} onDone={(r) => {
         setUsing(null); void qc.invalidateQueries({ queryKey: ["projects"] });
         navigate(r.doc ? `/app/docs/${r.doc.id}` : r.project ? `/app/tasks?project=${r.project.id}&view=list` : `/app/tasks?task=${r.task!.id}`);
       }} />
-      <NewDialog open={writing} onClose={() => setWriting(false)} onDone={() => { setWriting(false); void qc.invalidateQueries({ queryKey: ["templates"] }); }} />
+      <NewDialog key={docsOnly ? "doc" : "all"} defaultKind={docsOnly ? "doc" : "task"} open={writing} onClose={() => setWriting(false)} onDone={() => { setWriting(false); void qc.invalidateQueries({ queryKey: ["templates"] }); }} />
       <SaveDialog open={saving} projects={projects.data ?? []} onClose={() => setSaving(false)} onDone={() => { setSaving(false); void qc.invalidateQueries({ queryKey: ["templates"] }); }} />
     </div>
   );
@@ -119,8 +121,8 @@ function SaveDialog({ open, projects, onClose, onDone }: { open: boolean; projec
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
 /** A template written from scratch: a task with subtasks, a doc, or a project with its tasks. */
-function NewDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
-  const [kind, setKind] = useState<Template["kind"]>("task");
+function NewDialog({ defaultKind, open, onClose, onDone }: { defaultKind: Template["kind"]; open: boolean; onClose: () => void; onDone: () => void }) {
+  const [kind, setKind] = useState<Template["kind"]>(defaultKind);
   const [name, setName] = useState(""); const [description, setDescription] = useState("");
   const [title, setTitle] = useState(""); const [body, setBody] = useState(""); const [items, setItems] = useState(""); const [busy, setBusy] = useState(false);
   const reset = () => { setName(""); setDescription(""); setTitle(""); setBody(""); setItems(""); };

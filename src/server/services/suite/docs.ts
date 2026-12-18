@@ -56,7 +56,7 @@ export function docFromText(text: string): PMNode {
   return { type: "doc", content };
 }
 
-function validDoc(content: unknown): PMNode {
+export function validDoc(content: unknown): PMNode {
   if (!content || typeof content !== "object" || (content as PMNode).type !== "doc") throw new HttpError(422, "validation_failed", "content must be a Tiptap document (type: doc).");
   const s = JSON.stringify(content);
   if (s.length > 1_000_000) throw new HttpError(413, "too_large", "That doc is over 1 MB.");

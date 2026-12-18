@@ -9,14 +9,15 @@ import { CatchupCard } from "@/web/components/catchup-card"; // R31
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Transaction } from "@tiptap/pm/state";
-import { IconArrowLeft, IconBold, IconDocs, IconDownload, IconHeading2, IconItalic, IconLink, IconList, IconListOrdered, IconMaximize, IconMinimize, IconPlay, IconPlus, IconQuote, IconShapes, IconSparkle, IconBook, IconTable, IconTasks, IconTemplate, IconTrash, IconUser } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconBold, IconDocs, IconDownload, IconFolderPlus, IconHeading2, IconItalic, IconLink, IconList, IconListOrdered, IconMaximize, IconMinimize, IconPlay, IconPlus, IconQuote, IconShapes, IconSpellcheck, IconSparkle, IconBook, IconTable, IconTasks, IconTemplate, IconTrash, IconUser } from "@/web/components/ui/icon";
 import { DocBubbleMenu, DocInlineAiPrompt } from "./doc-ai-k1";
-import { api } from "@/web/lib/api";
+import { api, ApiError } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { EditorExit } from "./editor-exit";
 import { useDialogs } from "@/web/components/ui/confirm";
-import { Input } from "@/web/components/ui/input";
+import { Dialog } from "@/web/components/ui/dialog";
+import { Field, Input } from "@/web/components/ui/input";
 import { EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
@@ -44,7 +45,6 @@ import { TrashDialog, restoreDoc, usePolishOn } from "@/web/components/trash-pol
 import { SpellButton } from "@/web/components/spell-check-r103";
 import { SpellAttrs, fixInEditor } from "./doc-spell-r103";
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
-import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { AskAboutButton, askAboutHref, useAskAboutOn } from "@/web/components/ask-about-td1"; // TD1
 import { DocLangLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
@@ -61,6 +61,7 @@ type DocMode = "doc" | "mindmap";
 
 export function DocsPage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [raw, setQ] = useState("");
   const term = useDebounced(raw.trim());
   const q = raw.trim() ? term : "";
@@ -68,7 +69,8 @@ export function DocsPage() {
   const docs = useQuery({ queryKey: ["docs", q], queryFn: async () => (await api.get<{ docs: DocSummary[] }>(`/docs${q ? `?q=${encodeURIComponent(q)}` : ""}`)).docs });
   const results = useProgressiveList(q, raw.trim() === q ? docs.data?.length ?? 0 : 0);
   const visual = useConfig().data?.docsVisual !== false; // R89
-  const [creating, setCreating] = useState<"doc" | "whiteboard" | null>(null);
+  const [creating, setCreating] = useState<"doc" | "whiteboard" | "folder" | null>(null);
+  const [folderName, setFolderName] = useState<string | null>(null);
   const create = async (kind: "doc" | "whiteboard" = "doc") => {
     if (creating) return;
     setCreating(kind);
@@ -97,12 +99,29 @@ export function DocsPage() {
   }, [params, tablesOn, coursesOn]);
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:gap-6">
+      {folderName !== null && <Dialog open onClose={() => { if (!creating) setFolderName(null); }} title={tr("docs.new_folder")} description={tr("docs.folder_hint")}>
+        <form className="space-y-3" onSubmit={async (event) => {
+          event.preventDefault();
+          if (!folderName.trim() || creating) return;
+          setCreating("folder");
+          try {
+            const { doc } = await api.post<{ doc: Doc }>("/docs", { title: folderName.trim(), text: "" });
+            void qc.invalidateQueries({ queryKey: ["doc-tree"] });
+            void qc.invalidateQueries({ queryKey: ["docs"] });
+            navigate(`/app/docs/${doc.id}`);
+          } catch (error) { showError(error as Error); }
+          finally { setCreating(null); }
+        }}>
+          <Field label={tr("docs.folder_name")}>{(p) => <Input {...p} autoFocus maxLength={200} value={folderName} onChange={(e) => setFolderName(e.target.value)} />}</Field>
+          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" disabled={!!creating} onClick={() => setFolderName(null)}>{tr("common.cancel")}</Button><Button type="submit" disabled={!folderName.trim() || !!creating} loading={creating === "folder"}>{tr("common.create")}</Button></div>
+        </form>
+      </Dialog>}
       {newTable && <NewTableDialog open onClose={() => setNewTable(false)} />}
       <DocTreeSidebar />
       <div className="min-w-0 flex-1">
       {newCourse && <NewCourseDialog open onClose={() => setNewCourse(false)} />}
       {trashOpen && <TrashDialog open onClose={() => setTrashOpen(false)} />}
-      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>*]:justify-center">{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 max-sm:min-h-11 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} disabled={creating !== null} loading={creating === "whiteboard"} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
+      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>*]:justify-center"><Link to="/app/templates?kind=doc" className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"><IconTemplate className="h-4 w-4" />{tr("docs.doc_templates")}</Link><Button size="sm" variant="ghost" onClick={() => setFolderName("")} disabled={creating !== null}><IconFolderPlus className="h-4 w-4" />{tr("docs.new_folder")}</Button>{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 max-sm:min-h-11 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} disabled={creating !== null} loading={creating === "whiteboard"} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
       <Input ref={search} type="search" aria-label={tr("docs.search_docs")} placeholder={tr("docs.search_docs")} value={raw} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
       {raw.trim() !== q ? <Skeleton className="h-40" /> : docs.isError && !docs.data ? <LoadError onRetry={() => docs.refetch()} /> : docs.isPending ? <Skeleton className="h-40" /> : !docs.data?.length ? (
         <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body={q ? tr("docs.try_another_search") : "Write a brief or notes and link it to the work it belongs to."}
@@ -156,8 +175,9 @@ function DocPageMain() {
   const onReplaced = useCallback((d: Doc) => { qc.setQueryData(["doc", id], d); setReplaced((n) => n + 1); }, [qc, id]);
 
   // R129: a course doc is its own page (learn, build, assign, progress). R125: a table doc is its own page (grid, kanban, calendar, form) instead of the text editor.
-  const body = (q.data as { kind?: string } | undefined)?.kind === "course" ? <CourseDoc docId={id} /> : q.data?.kind === "table" ? <><AskAboutButton kind="tables" id={id} title={q.data?.title} wrap="mb-2 flex justify-end" /><TableDoc docId={id} /></> : q.isPending || !collab ? <div className="mx-auto max-w-3xl space-y-3"><Skeleton className="h-9 w-1/2" /><Skeleton className="h-64" /></div>
-    : q.error && !isServerLoadError(q.error) ? <EmptyState icon={<IconDocs />} title={tr("docs.doc_not_found")} body="It may have been deleted." action={<Button onClick={() => navigate("/app/docs")}>{tr("docs.all_docs")}</Button>} />
+  const body = q.error instanceof ApiError && q.error.status === 404
+    ? <EmptyState icon={<IconDocs />} title={tr("docs.doc_not_found")} body="It may have been deleted." action={<Button onClick={() => navigate("/app/docs")}>{tr("docs.all_docs")}</Button>} />
+    : (q.data as { kind?: string } | undefined)?.kind === "course" ? <CourseDoc docId={id} /> : q.data?.kind === "table" ? <><AskAboutButton kind="tables" id={id} title={q.data?.title} wrap="mb-2 flex justify-end" /><TableDoc docId={id} /></> : q.isPending || !collab ? <div className="mx-auto max-w-3xl space-y-3"><Skeleton className="h-9 w-1/2" /><Skeleton className="h-64" /></div>
     : q.data === undefined ? <LoadError onRetry={() => q.refetch()} /> // T1G (T1-8): a server failure is not "not found"
     : <DocEditor key={`${id}:${collab.session ? "live" : "solo"}:${replaced}`} doc={q.data} session={collab.session} onReplaced={onReplaced} />;
   // R24.5: the page tree beside the doc.
@@ -280,10 +300,34 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   const mode: DocMode = visual && !isBoard && sp.get("mode") === "mindmap" ? "mindmap" : "doc";
   const presenting = visual && !isBoard && sp.get("present") === "1";
   const setParam = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v === null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const templateInFlight = useRef(false);
   const saveAsTemplate = async () => {
-    // Save pending edits first: the template copies the stored doc.
-    if (state !== "saved" && !(await save())) return;
-    try { await api.post("/templates", { kind: "doc", fromDocId: id, name: title.trim() || undefined }); toast.success(tr("docs.saved_as_a_doc_template")); } catch (err) { showError(err as Error); }
+    if (!editor || editor.isDestroyed || templateInFlight.current) return;
+    templateInFlight.current = true;
+    setSavingTemplate(true);
+    try {
+      // Save the visible editor snapshot, including edits the collaboration leader has not persisted yet.
+      await api.post("/templates", {
+        kind: "doc", fromDocId: id, name: titleRef.current.trim().slice(0, 120) || undefined,
+        docSnapshot: { title: titleRef.current.trim().slice(0, 200), content: editor.getJSON() },
+      });
+      void qc.invalidateQueries({ queryKey: ["templates"] });
+      toast.success(tr("docs.saved_as_a_doc_template"), {
+        action: { label: tr("docs.doc_templates"), onClick: () => navigate("/app/templates?kind=doc") },
+      });
+    } catch (err) { showError(err as Error); }
+    finally { templateInFlight.current = false; setSavingTemplate(false); }
+  };
+  const [exporting, setExporting] = useState(false);
+  const exportPdf = async () => {
+    if (!editor || editor.isDestroyed || exporting) return;
+    setExporting(true);
+    try {
+      const { downloadDocPdf } = await import("@/web/lib/doc-pdf-r103");
+      await downloadDocPdf(titleRef.current || "Untitled", editor.getJSON());
+    } catch (err) { showError(err as Error); }
+    finally { setExporting(false); }
   };
   const polishOn = usePolishOn();
   const deleteDoc = async () => {
@@ -294,6 +338,8 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
       void qc.invalidateQueries({ queryKey: ["docs"] });
       void qc.invalidateQueries({ queryKey: ["doc-tree"] });
       void qc.invalidateQueries({ queryKey: ["doc-trash"] });
+      qc.removeQueries({ queryKey: ["doc", id], exact: true });
+      void qc.invalidateQueries({ queryKey: ["docs-links-r103"] });
       navigate("/app/docs");
       if (polishOn) {
         toast.success(`${isBoard ? "Whiteboard" : "Doc"} moved to the trash`, {
@@ -364,9 +410,10 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
             {wide ? <IconMinimize className="h-4 w-4" /> : <IconMaximize className="h-4 w-4" />}
           </button>
         )}
+        {!isBoard && <button type="button" aria-label={tr("docs.download_text_pdf")} title={tr("docs.text_pdf_tooltip")} className="inline-flex items-center rounded p-1.5 hover:bg-hover hover:text-fg max-sm:hidden" disabled={exporting || !editor} aria-busy={exporting} onClick={() => void exportPdf()}><IconDownload className="h-4 w-4" /></button>}
         {translateOn && !isBoard && <DocLangLazy editor={editor} title={title} />}
         <DocHistoryButton onOpen={openHistory} />
-        <button type="button" aria-label={tr("docs.save_as_template")} title={tr("docs.save_as_template")} className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-sm:hidden" onClick={() => void saveAsTemplate()}>
+        <button type="button" aria-label={tr("docs.save_as_template")} title={tr("docs.save_as_template")} className="inline-flex items-center justify-center gap-1 rounded px-1.5 py-1 hover:bg-hover hover:text-fg max-sm:hidden" onClick={() => void saveAsTemplate()} disabled={savingTemplate || !editor} aria-busy={savingTemplate}>
           <IconTemplate className="h-4 w-4" /><span className="max-2xl:hidden">{tr("docs.save_as_template")}</span>
         </button>
         {!embed && <button type="button" aria-label={tr("docs.delete_doc")} className="inline-flex shrink-0 items-center justify-center rounded p-1 hover:text-bad max-sm:hidden" onClick={() => void deleteDoc()}><IconTrash className="h-4 w-4" /></button>}
@@ -375,8 +422,9 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
           <Menu label={tr("docs.more_doc_actions")} sheet trigger={<button type="button" aria-label={tr("docs.more_doc_actions")} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg"><IconMore className="h-5 w-5" aria-hidden /></button>}>
             {!embed && askAboutOn && <MenuItem icon={<IconSparkle />} title="Ask a question about this item" onSelect={() => navigate(askAboutHref("docs", id, title))}>Ask about this</MenuItem>}
             {!isBoard && mode === "doc" && <MenuItem icon={wide ? <IconMinimize /> : <IconMaximize />} onSelect={toggleWide}>{wide ? "Standard page width" : "Full page width"}</MenuItem>}
-            {docsPlus && e && !isBoard && mode === "doc" && <MenuItem onSelect={() => spellOpenRef.current?.()}>{tr("docs.spelling")}</MenuItem>}
-            <MenuItem icon={<IconTemplate />} onSelect={() => void saveAsTemplate()}>{tr("docs.save_as_template")}</MenuItem>
+            {docsPlus && e && !isBoard && mode === "doc" && <MenuItem icon={<IconSpellcheck />} onSelect={() => spellOpenRef.current?.()}>{tr("docs.spelling")}</MenuItem>}
+            {!isBoard && <MenuItem icon={<IconDownload />} title={tr("docs.text_pdf_tooltip")} disabled={exporting || !editor} onSelect={() => void exportPdf()}>{tr("docs.download_text_pdf")}</MenuItem>}
+            <MenuItem icon={<IconTemplate />} disabled={savingTemplate || !editor} onSelect={() => void saveAsTemplate()}>{tr("docs.save_as_template")}</MenuItem>
             {!embed && <MenuItem icon={<IconTrash />} danger onSelect={() => void deleteDoc()}>{tr("docs.delete_doc")}</MenuItem>}
           </Menu>
         </div>

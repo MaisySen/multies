@@ -5,6 +5,7 @@
 import { addEnglish } from "../index";
 
 export const enFiles = {
+  "files.sharing_permission_missing": "Only the owner can share this item.",
   "files.1_upload_a_bill_receipt_or_tax_paper_or_add_one": "1. Upload a bill, receipt or tax paper, or add one from your mail.",
   "files.2_we_read_the_text_and_find_the_dates_amounts_an": "2. We read the text and find the dates, amounts and GST.",
   "files.3_rules_tag_and_file_them_for_you_you_check_and": "3. Rules tag and file them for you. You check and fix anything off.",

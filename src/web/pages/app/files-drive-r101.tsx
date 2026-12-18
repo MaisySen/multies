@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { useDebounced } from "@/web/lib/search";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { useConfig, useMe, useTeam } from "@/web/lib/queries";
 import { officeActionLabel, officeEditPath, officeKindOf } from "@/shared/office-r113/kind"; // R113
 import { cn } from "@/web/lib/cn";
@@ -859,6 +860,9 @@ function ShareDialog({ id, onClose, onSaved }: { id: string; onClose: () => void
   const d = useQuery({ queryKey: ["drive", "item", id], queryFn: () => api.get<DriveDetail>(`/drive/items/${encodeURIComponent(id)}`) });
   const [roles, setRoles] = useState<Record<string, DriveRole | "">>({});
   useEffect(() => { if (d.data) setRoles(Object.fromEntries(d.data.shares.map((s) => [s.userId, s.role]))); }, [d.data]);
+  const pending = team.isPending || d.isPending || me.isPending;
+  const failed = team.isError || d.isError || me.isError;
+  const canShare = !!d.data?.canShare;
   const people = (team.data?.members ?? []).filter((m) => m.kind === "human" && m.userId !== me.data?.user.id);
   const save = useMutation({
     mutationFn: () => api.put(`/drive/items/${encodeURIComponent(id)}/shares`, { shares: Object.entries(roles).filter(([, r]) => r).map(([userId, role]) => ({ userId, role })) }),
@@ -867,8 +871,10 @@ function ShareDialog({ id, onClose, onSaved }: { id: string; onClose: () => void
   });
   return (
     <Dialog open onClose={onClose} title={d.data ? tr("files.share_name", { name: d.data.item.name }) : tr("tasks.share")} description={tr("files.teammates_you_add_see_it_under_shared_with_me_a")}
-      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => save.mutate()} disabled={save.isPending || !d.data} data-testid="drive-share-save">{tr("common.save")}</Button></>}>
-      {team.isPending || d.isPending ? <Skeleton className="h-24 w-full" /> : people.length === 0 ? <p className="text-[13px] text-muted">{tr("files.invite_teammates_first_then_share_with_them_here")}</p> : (
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => save.mutate()} disabled={save.isPending || pending || failed || !canShare || !people.length} data-testid="drive-share-save">{tr("common.save")}</Button></>}>
+      {failed ? <LoadFailure error={d.error ?? team.error ?? me.error} onRetry={() => Promise.all([
+        team.isError && team.refetch(), d.isError && d.refetch(), me.isError && me.refetch(),
+      ])} /> : pending ? <Skeleton className="h-24 w-full" /> : !canShare ? <p role="alert" className="text-[13px] text-muted">{tr("files.sharing_permission_missing")}</p> : people.length === 0 ? <p className="text-[13px] text-muted">{tr("files.invite_teammates_first_then_share_with_them_here")}</p> : (
         <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-xl border border-line" data-testid="drive-share-list">
           {people.map((p) => (
             <li key={p.userId} className="flex items-center gap-3 px-3 py-2">
