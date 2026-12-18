@@ -906,6 +906,7 @@ export const hi: Bundle = {
   "meetings.close_panel": "पैनल बंद करें",
   "meetings.close_so_far": "अब तक का बंद करें",
   "meetings.closed": "बंद",
+  "meetings.reconnecting": "फिर से जुड़ रहा है…",
   "meetings.connecting": "जुड़ रहा है",
   "meetings.couldn_t_connect_to_the_call_check_your_connecti": "कॉल से जुड़ नहीं सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
   "meetings.couldn_t_open_that_file_for_writing_try_another": "वह फ़ाइल लिखने के लिए नहीं खुल सकी। कोई दूसरी जगह आज़माएँ, या इसकी जगह आख़िर में सेव करें।",

@@ -111,13 +111,15 @@ export function beginCall(o: {
   room.on(RoomEvent.Reconnected, onReconnected);
   room.on(RoomEvent.Disconnected, onDisconnected);
 
-  room.connect(o.join.url, o.join.token)
+  // Do not leave a chat call parked on Connecting when the media service never answers.
+  room.connect(o.join.url, o.join.token, { websocketTimeout: 10_000, peerConnectionTimeout: 12_000, maxRetries: 0 })
     .then(async () => {
       if (getCallSession()?.connection !== room) {
         stopLocalRoomTracks(room);
         void room.disconnect();
         return;
       }
+      if (!connected) onConnected();
       await Promise.all([
         room.localParticipant.setMicrophoneEnabled(!!media.audio, typeof media.audio === "object" ? media.audio : undefined),
         room.localParticipant.setCameraEnabled(!!media.video, typeof media.video === "object" ? media.video : undefined),

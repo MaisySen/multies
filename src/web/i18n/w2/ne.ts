@@ -906,6 +906,7 @@ export const ne: Bundle = {
   "meetings.close_panel": "प्यानल बन्द गर्नुहोस्",
   "meetings.close_so_far": "अहिलेसम्मको बन्द गर्नुहोस्",
   "meetings.closed": "बन्द",
+  "meetings.reconnecting": "फेरि जोडिँदैछ…",
   "meetings.connecting": "जोडिँदैछ",
   "meetings.couldn_t_connect_to_the_call_check_your_connecti": "कलमा जोडिन सकिएन। आफ्नो जडान जाँचेर फेरि प्रयास गर्नुहोस्।",
   "meetings.couldn_t_open_that_file_for_writing_try_another": "त्यो फाइल लेख्न खोल्न सकिएन। अर्को ठाउँ प्रयास गर्नुहोस्, वा बरु अन्त्यमा सेभ गर्नुहोस्।",

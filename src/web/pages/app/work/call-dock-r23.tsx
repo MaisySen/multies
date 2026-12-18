@@ -256,7 +256,7 @@ function CompactDockStage({
                   {initials(session.title || "?")}
                 </span>
                 <p className="text-[12.5px] font-medium text-white/90">
-                  {participants.length > 1 ? `${participants.length} in call` : session.state === "connecting" ? tr("meetings.connecting") : "Audio active (cameras off)"}
+                  {session.state === "connecting" ? tr("meetings.connecting") : session.state === "reconnecting" ? tr("meetings.reconnecting") : participants.length > 1 ? `${participants.length} in call` : "Audio active (cameras off)"}
                 </p>
               </div>
             )}
@@ -280,7 +280,7 @@ function CompactDockStage({
               </button>
             )}
           </div>
-          {showControls && (
+          {showControls && session.state === "connected" && (
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#14171f]/95 px-2.5 py-1.5">
               <div className="flex items-center gap-1.5">
                 <button
@@ -544,10 +544,11 @@ function DockWindow({ ask, session }: { ask: ReturnType<typeof useCallDock>; ses
           onDoubleClick={() => { if (!isPhone) setOffset({ x: 0, y: 0 }); }}
           className="flex cursor-grab items-center gap-1 border-b border-white/10 bg-[#14171f] px-2.5 py-2 active:cursor-grabbing max-sm:cursor-default sm:gap-1.5 sm:px-3"
         >
-          <span className={cn("h-2 w-2 shrink-0 rounded-full", docked?.state === "reconnecting" ? "bg-amber-400 animate-pulse" : docked?.state === "failed" ? "bg-bad" : "bg-ok")} aria-hidden />
+          <span className={cn("h-2 w-2 shrink-0 rounded-full", docked?.state === "connected" ? "bg-ok" : docked?.state === "failed" ? "bg-bad" : "bg-amber-400 animate-pulse")} aria-hidden />
           <div className="min-w-[3.5rem] flex-1">
             <h2 className="truncate text-[13px] font-semibold leading-tight text-white">{call.title}</h2>
-            {docked && <span className="text-[11px] tabular-nums text-white/65 max-sm:block sm:hidden" data-testid="call-dock-elapsed">{elapsed}</span>}
+            {docked?.state === "connected" && <span className="text-[11px] tabular-nums text-white/65 max-sm:block sm:hidden" data-testid="call-dock-elapsed">{elapsed}</span>}
+            {(docked?.state === "connecting" || docked?.state === "reconnecting") && <span role="status" className="text-[11px] text-white/75 max-sm:block sm:sr-only">{tr(docked.state === "connecting" ? "meetings.connecting" : "meetings.reconnecting")}</span>}
           </div>
           {docked && !isRoom && <DockSoFar meetingId={docked.meetingId} upward={isPhone && phoneCollapsed} />}
           {docked && !isRoom && (
@@ -555,7 +556,7 @@ function DockWindow({ ask, session }: { ask: ReturnType<typeof useCallDock>; ses
               <IconNotes className="h-3.5 w-3.5" aria-hidden /><span>{tr("meetings.notes")}</span>
             </button>
           )}
-          {isPhone && docked && docked.state !== "failed" && phoneCollapsed && (
+          {isPhone && docked?.state === "connected" && phoneCollapsed && (
             <CallStage session={docked} className="contents">
               <PhoneCollapsedControls />
             </CallStage>
@@ -583,7 +584,7 @@ function DockWindow({ ask, session }: { ask: ReturnType<typeof useCallDock>; ses
           className={cn(
             "relative min-h-0 flex-1",
             !docked && "bg-surface text-fg",
-            isPhone && phoneCollapsed && "h-0 overflow-hidden",
+            isPhone && phoneCollapsed && docked?.state !== "failed" && "h-0 overflow-hidden",
           )}
           data-lk-theme="default"
         >

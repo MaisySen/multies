@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
 const remote = !!process.env.E2E_BASE_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(process.env.E2E_BASE_URL);
 test.skip(remote, "Uses local test accounts, local storage, and a fake media socket.");
 
 async function setup(page: Page) {
-  const headers = { origin: new URL(test.info().project.use.baseURL!).origin };
-  const tag = Math.random().toString(36).slice(2, 10);
+  const suffix = 100 + ["normal pointer", "Live toggles", "duplicate room", "audio and video", "Meetings lists", "the Chat call"].findIndex((s) => test.info().title.startsWith(s));
+  const headers = { origin: new URL(test.info().project.use.baseURL!).origin, "x-forwarded-for": `10.221.0.${suffix}` };
+  const tag = randomUUID();
   expect((await page.request.post("/api/auth/sign-up/email", {
     data: { name: "QA Host", email: `meeting-qa-${tag}@example.com`, password: "qa-not-a-real-password" }, headers,
   })).ok()).toBeTruthy();
@@ -121,4 +123,28 @@ test("Meetings lists the elapsed minute of an ended Chat call", async ({ page })
   await expect(row).not.toContainText("60 min");
   await row.click();
   await expect(page.getByTestId("meeting-page").getByText(/· 1 min\b/)).toBeVisible();
+});
+
+test("the Chat call dock shows connection failure and retry without bogus media state", async ({ page }) => {
+  await setup(page);
+  const { channels } = await (await page.request.get("/api/chat/channels")).json() as { channels: { id: string; name: string }[] };
+  const channel = channels.find((c) => c.name === "general")!;
+  await page.route(`**/api/chat/channels/${channel.id}/call`, async (route) => {
+    const response = await route.fetch();
+    const out = await response.json();
+    await route.fulfill({ response, json: { ...out, meeting: { ...out.meeting, videoEnabled: true } } });
+  });
+  await page.route(/\/api\/meetings\/[^/]+\/join$/, (route) =>
+    route.fulfill({ json: { url: "wss://127.0.0.1:9", token: "stub", room: "stub" } }),
+  );
+  await page.routeWebSocket(/127\.0\.0\.1:9/, () => { /* hold the media handshake open until it times out */ });
+  await page.goto(`/app/chat/${channel.id}`);
+  await page.getByTestId("chat-call").click();
+  await page.getByTestId("prejoin-join").click();
+  await expect(page.getByTestId("call-dock").getByRole("status").filter({ hasText: "Connecting" }).first()).toBeAttached();
+  await expect(page.getByTestId("call-dock-count")).toHaveCount(0);
+  await expect(page.getByTestId("call-dock-mic")).toHaveCount(0);
+  await expect(page.getByTestId("call-dock-retry")).toBeVisible({ timeout: 18_000 });
+  await page.getByTestId("call-dock-leave").click();
+  await expect(page.getByTestId("call-dock-retry")).toHaveCount(0);
 });

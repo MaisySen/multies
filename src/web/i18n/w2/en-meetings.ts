@@ -73,6 +73,7 @@ export const enMeetings = {
   "meetings.close_so_far": "Close So far",
   "meetings.closed": "Closed",
   "meetings.connecting": "Connecting",
+  "meetings.reconnecting": "Reconnecting…",
   "meetings.couldn_t_connect_to_the_call_check_your_connecti": "Couldn't connect to the call. Check your connection and try again.",
   "meetings.couldn_t_open_that_file_for_writing_try_another": "Couldn't open that file for writing. Try another place, or save at the end instead.",
   "meetings.create_task": "Create task",
