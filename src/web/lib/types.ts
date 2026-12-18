@@ -303,7 +303,7 @@ export interface AuditEntry {
 
 export interface Dashboard {
   plan: Plan;
-  usage: { domains: number; mailboxes: number; aliases: number };
+  usage: { domains: number; mailboxes: number; aliases: number; pendingSeatInvites?: number };
   domains: { id: string; name: string; status: Domain["status"]; lastCheckedAt: string | null }[];
   storageBytes: number;
   sentToday: number;

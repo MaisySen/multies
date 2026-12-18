@@ -41,7 +41,7 @@ interface BillingInfo {
   subscription: { status: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
   hasCustomer: boolean;
   dunning: { pastDueSince: string; graceEndsAt: string | null; sendingPaused: boolean } | null;
-  usage: { domains: number; mailboxes: number; agentInboxes: number; aliases: number; seats: number; sendsToday: number; storageMb: number; agentMessages: number; formSubmissions?: number };
+  usage: { domains: number; mailboxes: number; agentInboxes: number; aliases: number; seats: number; pendingSeatInvites?: number; sendsToday: number; storageMb: number; agentMessages: number; formSubmissions?: number };
   limits: Plan["limits"];
 }
 interface AddonPreview { dueNow: number; credit: number; currency: string; charge: BillingInfo["charge"]; dropsDiscount?: boolean }
@@ -135,7 +135,7 @@ export function BillingSettings() {
   const meters: { label: string; used: number; max: number; show?: (n: number) => string }[] = [
     { label: tr("billing3.meter.domains"), used: b.usage.domains, max: b.limits.domains },
     { label: tr("billing3.meter.mailboxes"), used: b.usage.mailboxes, max: b.limits.mailboxes },
-    { label: tr("billing3.meter.people"), used: b.usage.seats, max: b.limits.seats },
+    { label: "Seats used", used: b.usage.seats + (b.usage.pendingSeatInvites ?? 0), max: b.limits.seats },
     { label: tr("billing3.meter.storage"), used: b.usage.storageMb, max: b.limits.storageMb, show: gb },
     { label: tr("billing3.meter.sent_today"), used: b.usage.sendsToday, max: b.limits.dailySends },
     { label: tr("billing3.meter.agent_inboxes"), used: b.usage.agentInboxes, max: b.limits.agentInboxes },

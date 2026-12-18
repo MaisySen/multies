@@ -414,7 +414,7 @@ export function ToursHost() {
             <li key={x.id} className="flex items-center gap-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-medium">{x.name}</p>
-                <p className="text-[12.5px] text-muted">{t.data?.seen.includes(x.id) ? tr("home.seen") : `${x.steps.length} short ${x.steps.length === 1 ? "step" : "steps"}`}</p>
+                <p className="text-[12.5px] text-muted">{t.data?.seen.includes(x.id) ? tr("home.seen") : "Steps vary by screen and available features"}</p>
               </div>
               <Button size="sm" variant="secondary" data-testid={`tours-start-${x.id.replace("builtin:", "")}`}
                 onClick={() => { setTourStore({ list: false }); if (pageMatches(x.page, loc.pathname) || x.page === "/app") { if (x.page !== "/app" || loc.pathname === "/app") startTour(x); else { setTourStore({ pending: x }); navigate(x.page); } } else { setTourStore({ pending: x }); navigate(x.page); } }}>

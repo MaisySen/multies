@@ -1,6 +1,6 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import type { DB } from "../db";
-import { aliases, domains, mailboxes, members, orgAddons, organizations, usageCounters } from "../db/schema";
+import { aliases, domains, invitations, mailboxes, members, orgAddons, organizations, usageCounters } from "../db/schema";
 import { ADDONS, ADDON_ORDER, FORM_BURST_BUFFER_RATIO, PLANS, effectiveLimits, isAddonId, isPlanId, type AddonId, type AddonQuantities, type Plan, type PlanId, type PlanLimits } from "@/shared/plans";
 import { planHasFeature, requiredPlanForFeature, type PlanFeature } from "@/shared/plan-features";
 import { HttpError, notFound, planLimit } from "../lib/errors";
@@ -108,6 +108,14 @@ export async function bumpCounter(db: DB, orgId: string, metric: string, now: Da
   return readCounter(db, orgId, metric, now);
 }
 
+/** Invites reserve a human seat until accepted, revoked or expired. */
+export function pendingSeatInvites(orgId: string, now: Date) {
+  return sql<number>`(select count(*) from ${invitations}
+    where ${invitations.organizationId} = ${orgId}
+    and ${invitations.status} in ('pending', 'awaiting_approval')
+    and ${invitations.expiresAt} > ${sql.param(now, invitations.expiresAt)})`;
+}
+
 export async function usage(db: DB, orgId: string, now = new Date()) {
   // R40 (MB-199): one statement with scalar subqueries instead of seven queries. Each query costs the Worker
   // a round of statement building, binding and result mapping, and this runs on every /api/org and billing read.
@@ -120,12 +128,13 @@ export async function usage(db: DB, orgId: string, now = new Date()) {
     a: sql<number>`(select count(*) from ${aliases} where ${aliases.orgId} = ${orgId})`,
     // AI agent members take no seat (they have their own limit, agentMembers).
     s: sql<number>`(select count(*) from ${members} where ${members.organizationId} = ${orgId} and ${members.kind} = 'human')`,
+    pendingSeatInvites: pendingSeatInvites(orgId, now),
     st: sql<number>`(select coalesce(sum(${mailboxes.usedBytes}), 0) from ${mailboxes} where ${mailboxes.orgId} = ${orgId})`,
     am: sql<number>`(select ${usageCounters.count} from ${usageCounters} where ${usageCounters.orgId} = ${orgId} and ${usageCounters.period} = ${period} and ${usageCounters.metric} = 'agent_messages')`,
     fs: sql<number>`(select ${usageCounters.count} from ${usageCounters} where ${usageCounters.orgId} = ${orgId} and ${usageCounters.period} = ${period} and ${usageCounters.metric} = 'form_submissions')`,
   }).from(sql`(select 1)`).get();
   return {
-    domains: Number(row?.d ?? 0), mailboxes: Number(row?.m ?? 0), agentInboxes: Number(row?.ag ?? 0), aliases: Number(row?.a ?? 0), seats: Number(row?.s ?? 0),
+    domains: Number(row?.d ?? 0), mailboxes: Number(row?.m ?? 0), agentInboxes: Number(row?.ag ?? 0), aliases: Number(row?.a ?? 0), seats: Number(row?.s ?? 0), pendingSeatInvites: Number(row?.pendingSeatInvites ?? 0),
     storageMb: Math.ceil(Number(row?.st ?? 0) / (1024 * 1024)), agentMessages: Number(row?.am ?? 0), formSubmissions: Number(row?.fs ?? 0),
   };
 }

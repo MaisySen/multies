@@ -154,6 +154,8 @@ const visibleFocusables = (root: HTMLElement | null) =>
     (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
   );
 
+const WorkspaceSupportDialog = lazyPage(() => import("@/web/components/workspace-support-dialog"), "WorkspaceSupportDialog", { quiet: true });
+
 export function AppLayout() {
   const me = useMe();
   // MPLAT-23: while /me says blocked, every other API answers 403 mfa_required, so the shell's own reads wait until
@@ -189,6 +191,7 @@ export function AppLayout() {
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const painted = useAfterFirstPaint();
   const [shortcutsTriggered, setShortcutsTriggered] = useState(false);
   const tourStore = useTourStore();
@@ -456,6 +459,9 @@ export function AppLayout() {
           <MenuItem icon={<IconKeyboard />} onSelect={openShortcutsSheet}>{tr("common.keyboard_shortcuts")}</MenuItem>
           {tours.on && <MenuItem icon={<IconFlag />} onSelect={resumeChecklist}>{tr("common.get_started")}</MenuItem>}{/* R130 */}
           {tours.on && <MenuItem icon={<IconMapPin />} onSelect={openToursList}>{tr("shell.tours")}</MenuItem>}
+          <MenuItem icon={<IconMessageCircle />} onSelect={() => setSupportOpen(true)} data-testid="menu-multies-support">
+            Multies help &amp; support
+          </MenuItem>
           <MenuItem icon={<IconMessageCircle />} onSelect={openFeedbackDialog} data-testid="menu-send-feedback">
             Send feedback / Wish
           </MenuItem>
@@ -640,6 +646,7 @@ export function AppLayout() {
             {accountMenu(<button type="button" className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-hover" aria-label={tr("common.account")} data-testid="topbar-account"><span className="relative"><Avatar label={initials(user.name)} className="h-8 w-8" drawn />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span></button>, "end")}
           </div>
         </header>}
+        {supportOpen && <Suspense fallback={null}><WorkspaceSupportDialog onClose={() => setSupportOpen(false)} /></Suspense>}
         <WorkspaceSwitchedBanner />
         <ReadOnlyBanner />
         <OfflineBanner />

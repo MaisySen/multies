@@ -43,7 +43,7 @@ export function dashboardRoutes() {
     const [plan, org, used, doms, stats, daily, recent] = await Promise.all([
       getPlanCached(db, orgId), // R40 deploy 3: a short per isolate copy (services/plans.ts)
       getOrgCached(db, orgId),
-      usage(db, orgId),
+      usage(db, orgId, now()),
       db.select({ id: domains.id, name: domains.name, status: domains.status, lastCheckedAt: domains.lastCheckedAt }).from(domains).where(eq(domains.orgId, orgId)),
       statsQ,
       db.select({
