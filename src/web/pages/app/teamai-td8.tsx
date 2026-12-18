@@ -257,7 +257,8 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   const [busy, setBusy] = useState<{ id: string; kind: "run" | "delete" } | null>(null);
   const { confirm, dialogs } = useDialogs();
   const run = async (i: InstructionSet) => {
-    if (busy?.id === i.id) return;
+    if (busy) return;
+    setResult(null);
     setBusy({ id: i.id, kind: "run" });
     try { const r = await api.post<RunEntry>(`/team-ai/instructions/${encodeURIComponent(i.id)}/run`); setResult(r); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); }
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
@@ -271,6 +272,7 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   };
   const items = q.data?.instructions ?? [];
   const canRun = canRunNow(s.ai);
+  const running = busy?.kind === "run" ? items.find((i) => i.id === busy.id) : undefined;
   return (
     <section aria-label="Instructions" className="space-y-3">
       <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ ins: null })} data-testid="ins-new">New instruction set</Button></div>
@@ -287,7 +289,7 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
                     <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[13px] text-muted">{i.body}</p>
                   </div>
                   <div className="flex shrink-0 gap-1">
-                    <Button size="sm" variant="secondary" loading={busy?.id === i.id && busy.kind === "run"} disabled={!canRun || busy?.id === i.id} onClick={() => void run(i)} title={canRun ? undefined : "Needs AI on and an AI source"}>Try it</Button>
+                    <Button size="sm" variant="secondary" loading={running?.id === i.id} disabled={!canRun || !!busy} onClick={() => void run(i)} title={canRun ? undefined : "Needs AI on and an AI source"}>{running?.id === i.id ? "Running…" : "Try it"}</Button>
                     {i.canEdit && <Button size="sm" variant="ghost" disabled={busy?.id === i.id} onClick={() => setEdit({ ins: i })} aria-label={`Edit ${i.name}`}>Edit</Button>}
                     {i.canEdit && <Button size="sm" variant="ghost" loading={busy?.id === i.id && busy.kind === "delete"} disabled={busy?.id === i.id} onClick={() => void remove(i)} aria-label={`Delete ${i.name}`}>Delete</Button>}
                   </div>
@@ -297,6 +299,7 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
           ))}
         </ul>
       )}
+      <p role="status" className={running ? "text-[13px] text-muted" : "sr-only"}>{running ? `Preparing a draft for ${running.name}…` : ""}</p>
       {edit && <InstructionDialog s={s} open initial={edit.ins} onClose={() => setEdit(null)} />}
       <Dialog open={!!result} onClose={() => setResult(null)} title={result?.status === "done" ? "Draft" : "Not run"} footer={<><Button variant="secondary" onClick={() => setResult(null)}>Done</Button></>}>
         {result?.status === "done" ? (
@@ -487,7 +490,10 @@ function RunsTab({ s }: { s: TeamAiState }) {
             <li key={r.id}>
               <Card className="p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 text-[14px] text-fg"><span className="font-semibold">{r.label || KIND_TEXT[r.kind]}</span> <span className="text-[12.5px] text-muted">{KIND_TEXT[r.kind]}, {r.actorName ? `${r.actorName}, ` : ""}{when(r.createdAt)}</span></p>
+                  <div className="min-w-0 text-[14px] text-fg">
+                    <p className="font-semibold">{r.label || KIND_TEXT[r.kind]}</p>
+                    <p className="text-[12.5px] text-muted">{[KIND_TEXT[r.kind], r.actorName?.trim(), when(r.createdAt)].filter(Boolean).join(" · ")}</p>
+                  </div>
                   <Badge tone={STATUS_TONE[r.status]}>{STATUS_TEXT[r.status]}</Badge>
                 </div>
                 {r.reason && <p className="mt-1 text-[13px] text-muted">{r.reasonText ?? REASON_TEXT[r.reason] ?? "It did not run."}</p>}

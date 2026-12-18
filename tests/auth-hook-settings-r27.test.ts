@@ -124,7 +124,7 @@ describe("Sign-up emails settings", () => {
     expect((await mia.post("/api/auth-email-settings/secret", {})).status).toBe(403);
     expect((await mia.post("/api/auth-email-settings/test", {})).status).toBe(403);
     expect((await mia.post("/api/auth-email-settings/preview", {})).status).toBe(403);
-    const agent = (await owner.post("/api/agents", { name: "Bot", localPart: "bot" })).body.apiKey.secret;
+    const agent = (await owner.post("/api/agents", { createKey: true, name: "Bot", localPart: "bot" })).body.apiKey.secret;
     expect((await api(agent, "GET", "/auth-email-settings")).status).toBe(403);
     const ro = (await owner.post("/api/developer/keys", { name: "ro", scope: "read" })).body.secret;
     expect((await api(ro, "PUT", "/auth-email-settings", { enabled: false })).status).toBe(403);

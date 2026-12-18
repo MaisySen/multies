@@ -12,7 +12,7 @@ import { timeAgo } from "@/web/lib/format";
 import { useMe } from "@/web/lib/queries";
 import { FLOW_TEMPLATES, TRIGGER_LABEL, emptyGraph, type FlowTemplate } from "@/shared/flows";
 import { flowKeys, RUN_STATUS, useFlows, type FlowDto, type RunStatus } from "./api";
-import { RunsList } from "./runs";
+import { AutomationRunOverview } from "./runs";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-work";
@@ -56,7 +56,7 @@ export function AutomationsHubPage() {
       </div>
       {tab === "flows" && <FlowsTab isAdmin={isAdmin} />}
       {tab === "rules" && <Suspense fallback={<Skeleton className="h-64" />}><RulesPage /></Suspense>}
-      {tab === "runs" && <RunsList />}
+      {tab === "runs" && <AutomationRunOverview />}
     </div>
   );
 }

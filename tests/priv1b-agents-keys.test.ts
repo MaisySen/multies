@@ -27,7 +27,7 @@ const wsKey = async (c: W["admin"]["c"]) => (await c.post("/api/developer/keys",
 /** Pat becomes an admin (members can't make agents) and makes an agent on her own personal mailbox. */
 async function patAgent(w: W, approvalMode: "always" | "never" = "always") {
   expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
-  const r = await w.pat.c.post("/api/agents", { name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode, mailboxIds: [w.boxes.personal], allowedRecipients: null }); // AIS1: a person picks "anyone"
+  const r = await w.pat.c.post("/api/agents", { createKey: true, name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode, mailboxIds: [w.boxes.personal], allowedRecipients: null }); // AIS1: a person picks "anyone"
   expect(r.status).toBe(201);
   expect(r.body.agent.mailboxIds).toContain(w.boxes.personal);
   return { id: r.body.agent.id as string, inbox: r.body.agent.inboxId as string, secret: r.body.apiKey.secret as string, keyId: r.body.apiKey.id as string };
@@ -69,7 +69,7 @@ describe("PRIV1b P3/P4: personal mailboxes go on an agent only by their owner", 
   it("a maker's share no longer opens the mailbox to the agent's key: no read, no bulk trash", async () => {
     const w = await privacyWorld();
     await w.pat.c.put(`/api/mailboxes/${w.boxes.personal}/sharing/${w.admin.id}`, { level: "send_as" });
-    const ag = await w.admin.c.post("/api/agents", { name: "Ada helper", localPart: `adahelper${w.n}`, mailboxIds: [w.boxes.team] });
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Ada helper", localPart: `adahelper${w.n}`, mailboxIds: [w.boxes.team] });
     expect(ag.status).toBe(201);
     // An attachment made before this fix (or by the share path) is still in the table.
     await w.ctx.db.insert(agentMailboxAccess).values({ agentId: ag.body.agent.id, mailboxId: w.boxes.personal, orgId: w.orgId });
@@ -95,7 +95,7 @@ describe("PRIV1b P3/P4: personal mailboxes go on an agent only by their owner", 
   it("inbound events reach only agents the owner made, and event reads keep to the caller's scope", async () => {
     const w = await privacyWorld();
     const pa = await patAgent(w);
-    const ada = await w.admin.c.post("/api/agents", { name: "Ada helper", localPart: `adahelper${w.n}`, mailboxIds: [w.boxes.team] });
+    const ada = await w.admin.c.post("/api/agents", { createKey: true, name: "Ada helper", localPart: `adahelper${w.n}`, mailboxIds: [w.boxes.team] });
     const adaAgent = ada.body.agent.id as string;
     await w.ctx.db.insert(agentMailboxAccess).values({ agentId: adaAgent, mailboxId: w.boxes.personal, orgId: w.orgId });
     const inbound = (mailboxId: string, tag: string) => notifyAgentsOfInbound(w.ctx.deps, { id: mailboxId, orgId: w.orgId }, { id: `msg_${tag}`, threadId: `thr_${tag}`, from: { address: "x@example.com" }, subject: `CODE-${tag}`, text: "Your code is 482913" });
@@ -149,7 +149,7 @@ describe("PRIV1b P51: external approval mode treats other workspaces as outside"
     const otherDomain = await verifiedDomain(w.ctx, w.outsider, `other${w.n}.io`);
     const mb = await w.outsider.post("/api/mailboxes", { domainId: otherDomain, localPart: "hello", displayName: "Hello" });
     expect(mb.status).toBe(201);
-    const ag = await w.admin.c.post("/api/agents", { name: "Outreach", localPart: `outreach${w.n}`, approvalMode: "external", mailboxIds: [w.boxes.team], allowedRecipients: null }); // AIS1: "anyone", or the other workspace is off the list
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Outreach", localPart: `outreach${w.n}`, approvalMode: "external", mailboxIds: [w.boxes.team], allowedRecipients: null }); // AIS1: "anyone", or the other workspace is off the list
     const key = ag.body.apiKey.secret as string;
     const inside = await v1(w, key, "POST", `/agents/${ag.body.agent.id}/send`, { to: ["team@acme.io"], subject: "Inside", text: "x" });
     expect(inside.status).toBe(200);
@@ -184,7 +184,7 @@ describe("PRIV1b P47: the agent event stream ends once its key is revoked", () =
 
   it("a revoked key gets nothing more and the stream closes; a live key keeps getting events", async () => {
     const w = await privacyWorld();
-    const ag = await w.admin.c.post("/api/agents", { name: "Streamer", localPart: `streamer${w.n}` });
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Streamer", localPart: `streamer${w.n}` });
     const { id, inboxId } = ag.body.agent;
     const realNow = Date.now.bind(Date);
     try {
@@ -217,7 +217,7 @@ describe("PRIV1b P27: v1 read status with an agent key uses the agent's scope", 
   it("an agent key can't read status of team or creator-shared personal mail; a workspace key still can", async () => {
     const w = await privacyWorld();
     await w.pat.c.put(`/api/mailboxes/${w.boxes.personal}/sharing/${w.admin.id}`, { level: "read" });
-    const ag = await w.admin.c.post("/api/agents", { name: "Helper", localPart: `helper${w.n}` });
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Helper", localPart: `helper${w.n}` });
     const key = ag.body.apiKey.secret as string;
     for (const id of [w.msgs.team, w.msgs.personal]) {
       const r = await v1(w, key, "GET", `/mail/messages/${id}/read-status`);
@@ -234,7 +234,7 @@ describe("PRIV1b P27: v1 read status with an agent key uses the agent's scope", 
 describe("PRIV1b P8: agent keys can't export or import the workspace", () => {
   it("refuses the agent key on v1, MCP and the service; a workspace key still exports", async () => {
     const w = await privacyWorld();
-    const ag = await w.admin.c.post("/api/agents", { name: "Helper", localPart: `helper${w.n}` });
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Helper", localPart: `helper${w.n}` });
     const key = ag.body.apiKey.secret as string;
     const ex = await v1(w, key, "POST", "/data-moves/exports");
     expect(ex.status).toBe(403);
@@ -349,7 +349,7 @@ describe("PRIV1b S2/S3: aliases that forward outside, and approval events", () =
     const w = await privacyWorld();
     expect((await w.owner.post("/api/aliases", { domainId: w.domainId, localPart: `fwd${w.n}`, destinations: ["someone@gmail.com"] })).status).toBe(201);
     expect((await w.owner.post("/api/aliases", { domainId: w.domainId, localPart: `inner${w.n}`, destinations: ["team@acme.io"] })).status).toBe(201);
-    const ag = await w.admin.c.post("/api/agents", { name: "Outreach", localPart: `outreach${w.n}`, approvalMode: "external", mailboxIds: [w.boxes.team] });
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Outreach", localPart: `outreach${w.n}`, approvalMode: "external", mailboxIds: [w.boxes.team] });
     const key = ag.body.apiKey.secret as string;
     const out = await v1(w, key, "POST", `/agents/${ag.body.agent.id}/send`, { to: [`fwd${w.n}@acme.io`], subject: "Via alias", text: "x" });
     expect(out.status).toBe(202);
@@ -364,7 +364,7 @@ describe("PRIV1b S2/S3: aliases that forward outside, and approval events", () =
     const pa = await patAgent(w, "always");
     const q = await v1(w, pa.secret, "POST", `/agents/${pa.id}/send`, { mailboxId: w.boxes.personal, to: [`max${w.n}@acme.io`], subject: "APPROVE-PERSONAL", text: "x" });
     expect(q.status).toBe(202);
-    const team = await w.admin.c.post("/api/agents", { name: "Team bot", localPart: `teambot${w.n}`, mailboxIds: [w.boxes.team] });
+    const team = await w.admin.c.post("/api/agents", { createKey: true, name: "Team bot", localPart: `teambot${w.n}`, mailboxIds: [w.boxes.team] });
     expect((await v1(w, team.body.apiKey.secret, "POST", `/agents/${team.body.agent.id}/send`, { mailboxId: w.boxes.team, to: [`max${w.n}@acme.io`], subject: "APPROVE-TEAM", text: "x" })).status).toBe(202);
     const adaKey = await wsKey(w.admin.c);
     const seen = JSON.stringify((await v1(w, adaKey, "GET", "/events?limit=500")).body);
@@ -421,7 +421,7 @@ describe("PRIV1b S4: test gaps", () => {
 
   it("P8: MCP import_file and undo_import refuse an agent key", async () => {
     const w = await privacyWorld();
-    const ag = await w.admin.c.post("/api/agents", { name: "Helper", localPart: `helper${w.n}` });
+    const ag = await w.admin.c.post("/api/agents", { createKey: true, name: "Helper", localPart: `helper${w.n}` });
     const m = await mcpFor(w, ag.body.apiKey.secret);
     try {
       const imp = await m.call("import_file", { kind: "contacts", content: "BEGIN:VCARD\nFN:A\nEND:VCARD" });

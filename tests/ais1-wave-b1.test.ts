@@ -174,7 +174,7 @@ describe("MPLAT-19: agent inbox key real scope label and strict enforcement", ()
     await setupVerifiedDomain();
     const ch = (await owner.post("/api/chat/channels", { name: "general-ops" })).body.channel;
 
-    const made = await owner.post("/api/agents", { name: "Support Bot", localPart: "support" });
+    const made = await owner.post("/api/agents", { createKey: true, name: "Support Bot", localPart: "support" });
     expect(made.status).toBe(201);
     const agentKey = made.body.apiKey.secret as string;
     const agentKeyId = made.body.apiKey.id as string;

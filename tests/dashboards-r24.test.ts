@@ -177,7 +177,7 @@ describe("dashboards: widget numbers on seeded data", () => {
     expect((w(data, 4) as unknown as { total: { threads: number } }).total.threads).toBe(1);
     expect(w(data, 5)).toEqual({ sprint: null, burndown: null });
     // MPLAT-19: an agent inbox key holds only mail:read mail:send, so dashboard/task endpoints return 403 insufficient_scope.
-    const { apiKey } = (await c.post("/api/agents", { name: "Outreach", localPart: "outreach" })).body;
+    const { apiKey } = (await c.post("/api/agents", { createKey: true, name: "Outreach", localPart: "outreach" })).body;
     const res = await ctx.app.request(`/api/v1/dashboards/${d.id}/data?tz=UTC`, { headers: { host: "localhost", authorization: `Bearer ${apiKey.secret}` } });
     expect(res.status).toBe(403);
     expect((await res.json() as { error: { code: string } }).error.code).toBe("insufficient_scope");

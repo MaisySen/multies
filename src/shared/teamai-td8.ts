@@ -61,6 +61,7 @@ export const REASON_TEXT: Record<string, string> = {
   owner_gone: "The person who made the routine left the workspace",
   item_gone: "The item it was about is gone",
   empty: "The AI gave an empty answer",
+  preview_incomplete: "The AI didn’t finish the draft. Try again or make the instruction more specific.",
   // QUAL1 (audit row 14): the provider refused the workspace's own key, its credit or its model.
   key_refused: "Your AI provider refused the workspace's AI key. An admin can fix it in Settings, AI",
   no_credit: "Your AI provider account has no credit left. An admin can fix it in Settings, AI",

@@ -1,3 +1,5 @@
+import { useConfig } from "@/web/lib/queries";
+import { useAutomationRules } from "./rules-api";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -48,7 +50,7 @@ export function RunsList({ flowId: fixedFlow }: { flowId?: string } = {}) {
       </div>
       {q.isPending ? <div className="space-y-2" aria-busy="true"><Skeleton className="h-14" /><Skeleton className="h-14" /><Skeleton className="h-14" /></div>
         : q.isError ? <Card className="p-6"><LoadError onRetry={() => q.refetch()} /></Card>
-        : !q.data.runs.length ? <Card className="p-2"><EmptyState icon={<IconHistory />} title={status || flowId ? "No runs match" : "No runs yet"} body={status || flowId ? "Try another filter." : "Each time a flow runs, it shows here with every step."} /></Card>
+        : !q.data.runs.length ? <Card className="p-2"><EmptyState icon={<IconHistory />} title={status || flowId ? "No runs match" : "No flow runs yet"} body={status || flowId ? "Try another filter." : "Only matching events or a manual run start a flow. Each flow run appears here with its steps."} /></Card>
         : (
           <Card className="divide-y divide-line">
             {q.data.runs.map((r) => <RunRow key={r.id} run={r} showFlow={!fixedFlow} />)}
@@ -83,8 +85,49 @@ function StatusIcon({ status }: { status: RunDto["status"] }) {
   return <IconClock className={cn(cls, status === "waiting_approval" ? "text-warn" : "text-muted")} aria-hidden />;
 }
 
+export function AutomationRunOverview() {
+  const rules = useAutomationRules();
+  const config = useConfig();
+  const activity = (rules.data?.automations ?? []).filter((r) => r.lastRunAt !== null)
+    .sort((a, b) => Date.parse(b.lastRunAt!) - Date.parse(a.lastRunAt!));
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[15px] font-semibold">Flow runs</h2>
+        {config.data?.teamaiTd8 && <Link className="text-[13px] text-brand-hover underline underline-offset-2" to="/app/settings/team-ai?tab=runs">Team AI run log</Link>}
+      </div>
+      <RunsList />
+      <section aria-label="Rule activity">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-semibold">Rule activity</h2>
+            <p className="text-[13px] text-muted">The latest run and total for each rule. Rules only run when their conditions match.</p>
+          </div>
+          <Button size="sm" variant="secondary" loading={rules.isFetching} onClick={() => void rules.refetch()}>Refresh rule activity</Button>
+        </div>
+        {rules.isPending ? <Skeleton className="h-14" /> : rules.isError && !rules.data ? <Card className="p-4"><LoadError onRetry={() => void rules.refetch()} /></Card> :
+          activity.length ? (
+            <Card className="divide-y divide-line">
+              {activity.map((rule) => (
+                <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium">{rule.name}</p>
+                    <p className="text-[12px] text-muted">{rule.runCount} {rule.runCount === 1 ? "run" : "runs"} · Latest {timeAgo(rule.lastRunAt!)}</p>
+                    {rule.lastError && <p className="break-words text-[12px] text-bad">{rule.lastError}</p>}
+                  </div>
+                  <Badge tone={rule.lastError ? "bad" : "ok"}>{rule.lastError ? "Needs attention" : "Done"}</Badge>
+                </div>
+              ))}
+            </Card>
+          ) : <Card className="p-2"><EmptyState icon={<IconHistory />} title="No rule activity yet" body="An enabled rule will appear here when an event matches it." /></Card>}
+        <Link className="mt-2 inline-block text-[13px] text-brand-hover underline underline-offset-2" to="/app/automations?tab=rules">Open rules</Link>
+      </section>
+    </div>
+  );
+}
+
 export function RunsPage() {
-  return <div><PageHeader title="Automation runs" description="Every run of every flow, with each step it took." /><RunsList /></div>;
+  return <div><PageHeader title="Automation runs" description="Review flow runs and the latest activity for each rule." /><AutomationRunOverview /></div>;
 }
 
 /** One run: each step with what went in and what came out (secrets hidden), and what can be done next. */

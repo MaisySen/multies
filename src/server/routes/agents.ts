@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../context";
 import { parseBody, parseQuery, requireAdmin, requireAuth } from "../middleware";
 import {
-  agentAudit, approveSend, createAgent, createAgentKey, deleteAgent, getAgent, listAgentKeys, listAgents, listApprovals, listThreads, readThread,
+  agentAudit, agentInboxOptions, approveSend, createAgent, createAgentKey, deleteAgent, getAgent, listAgentKeys, listAgents, listApprovals, listThreads, readThread,
   rejectSend, revokeAgentKey, scopeFor, updateAgent,
 } from "../services/agents";
 import { agentTrackRecord } from "../services/agents/autonomy";
@@ -21,12 +21,13 @@ export function agentRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
     .get("/", async (c) => c.json({ agents: await listAgents(c.var.deps, c.var.auth.orgId) }))
+    .get("/inbox-options", requireAdmin, async (c) => c.json(await agentInboxOptions(c.var.deps, c.var.auth)))
     .post("/", requireAdmin, async (c) => {
       const input = await parseBody(c, z.object({
         name: z.string().trim().min(1).max(80), description: z.string().max(500).optional(),
         localPart: z.string().trim().min(1).max(64).regex(/^[a-z0-9._-]+$/i, "Use letters, numbers, dots, dashes or underscores.").optional(),
         domainId: z.string().optional(), approvalMode: ApprovalMode.optional(), sendCapDaily: z.number().int().min(0).max(100_000).optional(),
-        allowedRecipients: Recipients, mailboxIds: z.array(z.string()).max(50).optional(),
+        allowedRecipients: Recipients, mailboxIds: z.array(z.string()).max(50).optional(), createKey: z.boolean().default(false),
       }));
       return c.json(await createAgent(c.var.deps, c.var.auth, input), 201);
     })

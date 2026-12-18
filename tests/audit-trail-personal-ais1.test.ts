@@ -30,7 +30,7 @@ describe("AIS1: an agent's read of a personal mailbox thread keeps its subject o
     const w = await privacyWorld();
     // Pat becomes an admin (members can't make agents) and puts her own personal mailbox on an agent (PRIV1b P3/P4).
     expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
-    const made = await w.pat.c.post("/api/agents", { name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode: "always", mailboxIds: [w.boxes.personal] });
+    const made = await w.pat.c.post("/api/agents", { createKey: true, name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode: "always", mailboxIds: [w.boxes.personal] });
     expect(made.status).toBe(201);
     const secret = made.body.apiKey.secret as string;
     const agentId = made.body.agent.id as string;
@@ -65,7 +65,7 @@ describe("AIS1 review 2: an agent's reply in a personal thread keeps the subject
     const w = await privacyWorld();
     expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
     // AIS1 (PR 22): a new agent only sends to the workspace's own domains unless a person chooses its recipients. Here the person chooses anyone (null), so the send reaches the outside address this test is about.
-    const made = await w.pat.c.post("/api/agents", { name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode: "always", mailboxIds: [w.boxes.personal], allowedRecipients: null });
+    const made = await w.pat.c.post("/api/agents", { createKey: true, name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode: "always", mailboxIds: [w.boxes.personal], allowedRecipients: null });
     expect(made.status).toBe(201);
     const secret = made.body.apiKey.secret as string;
     const agentId = made.body.agent.id as string;
@@ -120,7 +120,7 @@ describe("AIS1 review 2: an agent's reply in a personal thread keeps the subject
   it("a team mailbox send still names its subject and recipients for an admin; a member sees neither, and keeps a plan change's from and to", async () => {
     const w = await privacyWorld();
     // AIS1 (PR 22): a new agent only sends to the workspace's own domains unless a person chooses its recipients. Here the person chooses anyone (null), so the send reaches the outside address this test is about.
-    const made = await w.owner.post("/api/agents", { name: "Desk", localPart: `desk${w.n}`, approvalMode: "always", allowedRecipients: null });
+    const made = await w.owner.post("/api/agents", { createKey: true, name: "Desk", localPart: `desk${w.n}`, approvalMode: "always", allowedRecipients: null });
     expect(made.status).toBe(201);
     const secret = made.body.apiKey.secret as string;
     const agentId = made.body.agent.id as string;

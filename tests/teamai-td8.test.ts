@@ -47,6 +47,29 @@ async function setup(env: Record<string, string> = { TEAMAI_TD8: "on" }, ai = fa
 
 beforeEach(() => { gate.on = true; });
 
+describe("Team AI instruction preview", () => {
+  it("returns the requested final sentence and offers no write proposals", async () => {
+    const t = await setup({ TEAMAI_TD8: "on" }, fakeAi("The launch is ready for review."));
+    await t.addKey();
+    const made = await t.admin.post("/api/team-ai/instructions", { name: "QA preview", body: "Write one sentence confirming the launch is ready." });
+    expect(made.status).toBe(201);
+    const result = await t.admin.post(`/api/team-ai/instructions/${made.body.id}/run`);
+    expect(result.body).toMatchObject({ status: "done", result: "The launch is ready for review." });
+    const [call] = t.providerCalls();
+    expect(call.body).toContain("return just its requested deliverable");
+    expect(call.body).not.toContain('"name":"propose_');
+  });
+
+  it("marks a plan as incomplete without saving or displaying it as a draft", async () => {
+    const t = await setup({ TEAMAI_TD8: "on" }, fakeAi("## Step 1: Think through the prompt\n## Step 2: Write the actual draft later."));
+    await t.addKey();
+    const made = await t.admin.post("/api/team-ai/instructions", { name: "One-sentence QA preview", body: "Write one sentence about the launch." });
+    const result = await t.admin.post(`/api/team-ai/instructions/${made.body.id}/run`);
+    expect(result.body).toMatchObject({ status: "failed", reason: "preview_incomplete", result: null });
+    expect((await t.runs())[0].result).toBeNull();
+  });
+});
+
 describe("TD8 pure rules", () => {
   it("mentions, questions, schedules, citations and clean text", () => {
     expect(mentionsAssistant("@assistant what is due?")).toBe(true);

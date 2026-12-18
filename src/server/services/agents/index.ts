@@ -260,13 +260,23 @@ export async function recordEvent(deps: Deps, orgId: string, agentId: string | n
  * The agent's address. A workspace domain when it has one (verified first); otherwise the
  * shared agent domain, when the deployment sets AGENT_MAIL_DOMAIN.
  */
+const preferredDomainOrder = sql`case when ${domains.status} = 'verified' then 0 else 1 end`;
+
+/** Read-only address choices. Expose the configured fallback, never provision it to open the dialog. */
+export async function agentInboxOptions(deps: Deps, actor: Actor) {
+  assertWorkspaceActor(actor);
+  const own = await deps.db.select({ id: domains.id, name: domains.name, status: domains.status }).from(domains)
+    .where(eq(domains.orgId, actor.orgId)).orderBy(preferredDomainOrder, asc(domains.createdAt), asc(domains.id));
+  return { domains: own, sharedDomain: own.length ? null : deps.config.agents.sharedDomain ?? null };
+}
+
 async function pickDomain(deps: Deps, orgId: string, domainId?: string) {
   if (domainId) {
     const d = await deps.db.select().from(domains).where(and(eq(domains.id, domainId), eq(domains.orgId, orgId))).get();
     if (!d) throw notFound("Domain");
     return { domain: d, shared: false };
   }
-  const own = await deps.db.select().from(domains).where(eq(domains.orgId, orgId)).orderBy(sql`case when ${domains.status} = 'verified' then 0 else 1 end`, asc(domains.createdAt)).get();
+  const own = await deps.db.select().from(domains).where(eq(domains.orgId, orgId)).orderBy(preferredDomainOrder, asc(domains.createdAt), asc(domains.id)).get();
   if (own) return { domain: own, shared: false };
   const shared = deps.config.agents.sharedDomain;
   if (!shared) throw new HttpError(409, "domain_required", "Add a domain first: agent inboxes get an address on one of your domains.");
