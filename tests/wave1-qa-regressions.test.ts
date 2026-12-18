@@ -2,7 +2,7 @@
  * Wave 1 QA Regression Tests:
  * 1. Sidebar nav exact-match (`end: true`) prevents double-highlighting on /app/leads/* and /app/contacts/content.
  * 2. Form telemetry returns 0% completion rate when totalResponses === 0 even if legacy form.submitCount > 0.
- * 3. CRM reportCard treats contacts with messageCount > 0 as contacted (matching client humanLeadState).
+ * 3. CRM reportCard counts qualified leads and does not treat imported mailbox history as CRM outreach.
  */
 import { describe, expect, it } from "vitest";
 import { SECTIONS_P1, SECTIONS_P2 } from "@/shared/nav-menu";
@@ -66,7 +66,7 @@ describe("Wave 1 QA regressions", () => {
     expect(telemetry.dropOff.completionRate).toBe(0);
   });
 
-  it("counts contacts with messageCount > 0 as contacted in getLeadStatsBySource", async () => {
+  it("counts qualified leads without mistaking mailbox history for CRM outreach", async () => {
     const { app, deps } = await makeTestApp({ APP_URL: "http://localhost" });
     const client = new Client(app);
     const orgId = await signupAndGetOrgId(client, "owner@crm-qa.test", "Owner");
@@ -100,8 +100,8 @@ describe("Wave 1 QA regressions", () => {
     });
 
     const stats = await getLeadStatsBySource(deps, orgId);
-    expect(stats.reportCard.totalLeads).toBe(2);
-    expect(stats.reportCard.contactedLeads).toBe(1);
+    expect(stats.reportCard.totalLeads).toBe(1);
+    expect(stats.reportCard.contactedLeads).toBe(0);
     expect(stats.reportCard.uncontactedLeads).toBe(1);
   });
 });
