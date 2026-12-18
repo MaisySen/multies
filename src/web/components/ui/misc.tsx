@@ -60,7 +60,7 @@ export function CopyButton({ value, label, className, toastText, context }: { va
         }
       }}
       className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill px-2 text-xs text-muted transition-colors hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:px-3", className)}
-      aria-label={context ? `${action} — ${context}` : action}
+      aria-label={context ? `${action}, ${context}` : action}
     >
       {done ? <IconCheck className="h-3.5 w-3.5 text-ok" /> : <IconCopy className="h-3.5 w-3.5" />}
       <span>{done ? tr("common.copied") : label ?? tr("common.copy")}</span>

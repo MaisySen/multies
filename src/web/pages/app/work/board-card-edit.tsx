@@ -96,7 +96,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
     <span {...keep} className="flex min-w-0 flex-wrap items-center gap-0.5" data-testid="card-quick-edits">
       {/* The column already says the status, so its chip shows on hover or keyboard focus only (no extra ink at rest). */}
       <span className="hidden pointer-coarse:inline-flex group-focus-within:inline-flex group-hover:inline-flex">
-      <Menu align="start" label={`Status: ${t.statusName} — ${t.title}`} trigger={
+      <Menu align="start" label={`Status: ${t.statusName} for ${t.title}`} trigger={
         <button type="button" className={chip} title={t.statusName} data-testid="card-status"><span className="h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: t.statusColor }} /></button>}>
         {project.statuses.map((s) => (
           <MenuItem key={s.id} onSelect={() => s.id !== t.statusId && save({ statusId: s.id }, (x) => ({ ...x, statusId: s.id, statusName: s.name, statusColor: s.color, status: s.category }), `Moved to ${s.name}`)}
@@ -106,7 +106,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
         ))}
       </Menu>
       </span>
-      <Menu align="start" label={`Priority: ${PRIORITY_LABEL[t.priority]} — ${t.title}`} trigger={
+      <Menu align="start" label={`Priority: ${PRIORITY_LABEL[t.priority]} for ${t.title}`} trigger={
         <button type="button" className={cn(chip, t.priority !== "none" && PRIORITY_COLOR[t.priority])} data-testid="card-priority">
           <IconFlag className="h-3 w-3" />{t.priority !== "none" && <span>{PRIORITY_LABEL[t.priority]}</span>}
         </button>}>
@@ -133,7 +133,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
           them as a whole word (WCAG 2.5.3). Not in brackets: axe drops parenthetical text before it compares, which is why
           R43's "Assignee: Ann Brown (AB)" still failed. */}
       <span ref={assignRef} className="relative">
-        <button type="button" className={chip} aria-label={`${assignLabel} — ${t.title}`} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
+        <button type="button" className={chip} aria-label={`${assignLabel} ${currentAssignees.length ? "for task" : "task"} ${t.title}`} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
           {currentAssignees.length > 1 ? (
             <span className="inline-flex items-center">
               {currentAssignees.slice(0, 3).map((a, i) => (

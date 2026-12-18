@@ -663,7 +663,7 @@ export function FormResultsV2Panel({
           )}
           {matching > PAGE_SIZE && <nav aria-label="Response pages" className="flex flex-wrap items-center justify-between gap-2">
             <Button variant="secondary" disabled={!offset} onClick={() => goTo(offset - PAGE_SIZE)}>Previous</Button>
-            <span role="status" className="text-sm">{offset + 1}–{offset + filteredResponses.length} of {matching}</span>
+            <span role="status" className="text-sm">{offset + 1} to {offset + filteredResponses.length} of {matching}</span>
             <Button variant="secondary" disabled={offset + PAGE_SIZE >= matching} onClick={() => goTo(offset + PAGE_SIZE)}>Next</Button>
           </nav>}
         </div>
