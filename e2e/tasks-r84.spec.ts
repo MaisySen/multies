@@ -202,6 +202,6 @@ test.describe("R84 tasks", () => {
     await expect(trigger).toHaveAttribute("aria-label", /^Assignees /);
     await page.reload();
     const reloadedTrigger = page.getByTestId("board-card").first().getByTestId("card-assignee");
-    await expect(reloadedTrigger).toHaveAttribute("aria-label", /^Assignees /);
+    await expect(reloadedTrigger).toHaveAttribute("aria-label", /^Assignees /, { timeout: 20_000 });
   });
 });

@@ -41,6 +41,7 @@ export function useContacts(q: string) {
       contacts: Array.from(new Map(pages.flatMap(page => page.contacts.map(c => [c.id, c] as const))).values()),
     }),
     retry,
+    placeholderData: (prev) => prev,
   });
 }
 

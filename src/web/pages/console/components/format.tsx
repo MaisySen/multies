@@ -184,6 +184,7 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   "crm.lead_ingest_async": "Async lead intake",
   "crm.sequence_step": "Sequence step run",
   "crm.escalation_check": "Lead escalation check",
+  "crm.follow_up": "Lead follow-up reminder",
 };
 /** A background job type in plain words ("mail.deliver" -> "Mail delivery"). */
 export const jobTypeLabel = (type: string | null | undefined) => lookup(JOB_TYPE_LABELS, type);

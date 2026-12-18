@@ -623,7 +623,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                         type="button"
                         onClick={() => setPlusFor(f)}
                         data-testid="form-more"
-                        aria-label={`Embed and score ${f.name}`}
+                        aria-label={`Embed and score: ${f.name}`}
                         title="Embed and score"
                         className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:size-11"
                       >
@@ -735,7 +735,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                       type="button"
                       onClick={() => setPlusFor(f)}
                       data-testid="form-more"
-                      aria-label={`Embed and score ${f.name}`}
+                      aria-label={`Embed and score: ${f.name}`}
                       title="Embed and score"
                       className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:size-11"
                     >
